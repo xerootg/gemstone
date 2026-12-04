@@ -1,0 +1,51 @@
+package io.github.xerootg.zunelauncher.media
+
+import androidx.media3.common.C
+import androidx.media3.common.Player
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class PlaybackRulesTest {
+    @Test
+    fun playState() {
+        assertEquals(PlayState.Playing, PlaybackRules.playState(Player.STATE_READY, true, true))
+        // Ready and wanting to play but held back, as when another app has audio focus.
+        assertEquals(PlayState.Paused, PlaybackRules.playState(Player.STATE_READY, true, false))
+        assertEquals(PlayState.Paused, PlaybackRules.playState(Player.STATE_READY, false, false))
+        assertEquals(PlayState.Buffering, PlaybackRules.playState(Player.STATE_BUFFERING, true, false))
+        assertEquals(PlayState.Paused, PlaybackRules.playState(Player.STATE_BUFFERING, false, false))
+        assertEquals(PlayState.Idle, PlaybackRules.playState(Player.STATE_IDLE, true, false))
+        assertEquals(PlayState.Ended, PlaybackRules.playState(Player.STATE_ENDED, true, false))
+    }
+
+    @Test
+    fun repeatModeRoundTrips() {
+        for (mode in RepeatMode.entries) {
+            assertEquals(mode, PlaybackRules.repeatMode(PlaybackRules.playerRepeatMode(mode)))
+        }
+    }
+
+    @Test
+    fun playNextGoesRightAfterTheCurrentItem() {
+        assertEquals(0, PlaybackRules.playNextIndex(queueSize = 0, currentIndex = 0))
+        assertEquals(0, PlaybackRules.playNextIndex(queueSize = 0, currentIndex = -1))
+        assertEquals(3, PlaybackRules.playNextIndex(queueSize = 5, currentIndex = 2))
+        assertEquals(5, PlaybackRules.playNextIndex(queueSize = 5, currentIndex = 4))
+    }
+
+    @Test
+    fun unknownTimesBecomeZero() {
+        assertEquals(0, PlaybackRules.knownTime(C.TIME_UNSET))
+        assertEquals(0, PlaybackRules.knownTime(-5))
+        assertEquals(1500, PlaybackRules.knownTime(1500))
+    }
+
+    @Test
+    fun validIndex() {
+        assertTrue(PlaybackRules.validIndex(0, 1))
+        assertFalse(PlaybackRules.validIndex(1, 1))
+        assertFalse(PlaybackRules.validIndex(-1, 3))
+    }
+}

@@ -1,0 +1,217 @@
+package io.github.xerootg.zunelauncher.media
+
+import android.Manifest
+import android.content.ContentUris
+import android.content.Context
+import android.content.pm.PackageManager
+import android.database.ContentObserver
+import android.database.Cursor
+import android.net.Uri
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.provider.MediaStore
+import android.util.Log
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+
+/** Music and video files on the phone, read through MediaStore. */
+class LocalMediaSource(private val context: Context) : MediaSource {
+    override val name = "local"
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val loadLock = Mutex()
+
+    @Volatile
+    private var library: LocalLibrary? = null
+    private var pendingChange: Job? = null
+
+    private val _access = MutableStateFlow(SourceAccess(audio = false, video = false))
+    override val access: StateFlow<SourceAccess> = _access
+
+    private val _revision = MutableStateFlow(0)
+    override val revision: StateFlow<Int> = _revision
+
+    /** What the screens ask for when [access] is missing something. */
+    val permissions: List<String> = listOf(AUDIO_PERMISSION, VIDEO_PERMISSION).distinct()
+
+    init {
+        // Watching needs no permission, and registering once means a later grant just works.
+        val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
+            override fun onChange(selfChange: Boolean) = changed()
+        }
+        for (uri in listOf(AUDIO_URI, VIDEO_URI)) {
+            try {
+                context.contentResolver.registerContentObserver(uri, true, observer)
+            } catch (e: Exception) {
+                Log.w(TAG, "cannot watch $uri", e)
+            }
+        }
+        refresh()
+    }
+
+    /** Re-checks permission; call after a permission answer and when the app comes back. */
+    fun refresh() {
+        val now = SourceAccess(audio = granted(AUDIO_PERMISSION), video = granted(VIDEO_PERMISSION))
+        if (now == _access.value) return
+        _access.value = now
+        library = null
+        _revision.value++
+    }
+
+    // A scan or a copy arrives as a burst of change calls; wait for it to finish.
+    private fun changed() {
+        pendingChange?.cancel()
+        pendingChange = scope.launch {
+            delay(CHANGE_SETTLE_MS)
+            library = null
+            _revision.value++
+        }
+    }
+
+    override suspend fun artists() = library().artists()
+
+    override suspend fun albums(artist: MediaId?) = library().albums(artist)
+
+    override suspend fun tracks(within: MediaId?) = library().tracks(within)
+
+    override suspend fun genres() = library().genres()
+
+    override suspend fun videos(): List<Video> = withContext(Dispatchers.IO) {
+        if (!_access.value.video) return@withContext emptyList()
+        val found = ArrayList<Video>()
+        query(
+            VIDEO_URI,
+            arrayOf(MediaStore.Video.Media._ID, MediaStore.Video.Media.TITLE, MediaStore.Video.Media.DISPLAY_NAME, MediaStore.Video.Media.DURATION),
+            null,
+        ) { cursor ->
+            val id = cursor.getLong(0)
+            val title = LocalLibrary.clean(cursor.getString(1))
+                ?: LocalLibrary.clean(cursor.getString(2))?.substringBeforeLast('.')
+                ?: LocalLibrary.UNKNOWN
+            val uri = ContentUris.withAppendedId(VIDEO_URI, id).toString()
+            // A video's own URI is its artwork: screens ask the resolver for a thumbnail of it.
+            found += Video(MediaId(name, MediaId.Kind.Video, id.toString()), title, cursor.getLong(3).coerceAtLeast(0), uri, uri)
+        }
+        found.sortedBy { LocalLibrary.sortKey(it.title) }
+    }
+
+    private suspend fun library(): LocalLibrary {
+        library?.let { return it }
+        return loadLock.withLock {
+            library ?: run {
+                val seen = _revision.value
+                val loaded = withContext(Dispatchers.IO) { load() }
+                // A change that landed mid-load makes this copy stale: hand it out, do not keep it.
+                if (_revision.value == seen) library = loaded
+                loaded
+            }
+        }
+    }
+
+    private fun load(): LocalLibrary {
+        val rows = ArrayList<AudioRow>()
+        if (_access.value.audio) {
+            // Before API 30 the genre is not a column on the track; it comes from a side table.
+            val modern = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
+            val sideGenres = if (modern) emptyMap() else genresBeforeR()
+            val columns = mutableListOf(
+                MediaStore.Audio.Media._ID,
+                MediaStore.Audio.Media.TITLE,
+                MediaStore.Audio.Media.DISPLAY_NAME,
+                MediaStore.Audio.Media.ARTIST,
+                MediaStore.Audio.Media.ARTIST_ID,
+                MediaStore.Audio.Media.ALBUM,
+                MediaStore.Audio.Media.ALBUM_ID,
+                MediaStore.Audio.Media.YEAR,
+                MediaStore.Audio.Media.TRACK,
+                MediaStore.Audio.Media.DURATION,
+            )
+            if (modern) {
+                columns += listOf(MediaStore.Audio.Media.ALBUM_ARTIST, MediaStore.Audio.Media.GENRE_ID, MediaStore.Audio.Media.GENRE)
+            }
+            // Ringtones, alarms and voice notes are audio too, but not music.
+            query(AUDIO_URI, columns.toTypedArray(), "${MediaStore.Audio.Media.IS_MUSIC} != 0") { cursor ->
+                val id = cursor.getLong(0)
+                val side = sideGenres[id]
+                rows += AudioRow(
+                    id = id,
+                    title = cursor.getString(1),
+                    fileName = cursor.getString(2),
+                    artist = cursor.getString(3),
+                    artistId = cursor.getLong(4),
+                    album = cursor.getString(5),
+                    albumId = cursor.getLong(6),
+                    albumArtist = if (modern) cursor.getString(10) else null,
+                    year = cursor.getInt(7),
+                    track = cursor.getInt(8),
+                    durationMs = cursor.getLong(9),
+                    genreId = if (modern) (if (cursor.isNull(11)) null else cursor.getLong(11)) else side?.first,
+                    genre = if (modern) cursor.getString(12) else side?.second,
+                )
+            }
+        }
+        return LocalLibrary(
+            source = name,
+            rows = rows,
+            trackUri = { ContentUris.withAppendedId(AUDIO_URI, it).toString() },
+            albumArt = { ContentUris.withAppendedId(ALBUM_ART_URI, it).toString() },
+        )
+    }
+
+    /** Track id to its genre, for API 28 and 29. A track in several genres keeps the first. */
+    private fun genresBeforeR(): Map<Long, Pair<Long, String>> {
+        val genres = ArrayList<Pair<Long, String>>()
+        @Suppress("DEPRECATION")
+        query(MediaStore.Audio.Genres.EXTERNAL_CONTENT_URI, arrayOf(MediaStore.Audio.Genres._ID, MediaStore.Audio.Genres.NAME), null) {
+            it.getString(1)?.let { name -> genres += it.getLong(0) to name }
+        }
+        val byTrack = HashMap<Long, Pair<Long, String>>()
+        for (genre in genres) {
+            @Suppress("DEPRECATION")
+            query(MediaStore.Audio.Genres.Members.getContentUri("external", genre.first), arrayOf(MediaStore.Audio.Genres.Members.AUDIO_ID), null) {
+                byTrack.putIfAbsent(it.getLong(0), genre)
+            }
+        }
+        return byTrack
+    }
+
+    private fun query(uri: Uri, columns: Array<String>, selection: String?, row: (Cursor) -> Unit) {
+        try {
+            context.contentResolver.query(uri, columns, selection, null, null)?.use { cursor ->
+                while (cursor.moveToNext()) row(cursor)
+            }
+        } catch (e: Exception) {
+            // Permission revoked between the check and the query, or a provider quirk: an
+            // empty list is the honest answer, and access reports the rest.
+            Log.w(TAG, "query failed for $uri", e)
+        }
+    }
+
+    private fun granted(permission: String) =
+        context.checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED
+
+    private companion object {
+        const val TAG = "LocalMediaSource"
+        const val CHANGE_SETTLE_MS = 500L
+        val AUDIO_URI: Uri = MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
+        val VIDEO_URI: Uri = MediaStore.Video.Media.EXTERNAL_CONTENT_URI
+        val ALBUM_ART_URI: Uri = Uri.parse("content://media/external/audio/albumart")
+
+        val AUDIO_PERMISSION =
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) Manifest.permission.READ_MEDIA_AUDIO
+            else Manifest.permission.READ_EXTERNAL_STORAGE
+        val VIDEO_PERMISSION =
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) Manifest.permission.READ_MEDIA_VIDEO
+            else Manifest.permission.READ_EXTERNAL_STORAGE
+    }
+}

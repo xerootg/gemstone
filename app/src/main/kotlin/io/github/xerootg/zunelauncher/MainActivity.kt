@@ -82,6 +82,7 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         app.contacts.refresh()
+        app.localMedia.refresh()
     }
 
     private fun applyBars(dark: Boolean, background: Int) {
