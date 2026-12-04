@@ -21,6 +21,21 @@ class PlaybackRulesTest {
     }
 
     @Test
+    fun playPauseFollowsIntentNotSound() {
+        fun action(state: Int, playWhenReady: Boolean, items: Int = 3) = PlaybackRules.playPauseAction(state, playWhenReady, items)
+        assertEquals(PlayPauseAction.Pause, action(Player.STATE_READY, true))
+        // Buffering, or held back by audio focus: nothing is heard yet, but the press must pause.
+        assertEquals(PlayPauseAction.Pause, action(Player.STATE_BUFFERING, true))
+        assertEquals(PlayPauseAction.Play, action(Player.STATE_BUFFERING, false))
+        assertEquals(PlayPauseAction.Play, action(Player.STATE_READY, false))
+        // Ended or never prepared: play starts things again even though play was last asked for.
+        assertEquals(PlayPauseAction.Play, action(Player.STATE_ENDED, true))
+        assertEquals(PlayPauseAction.Play, action(Player.STATE_IDLE, true))
+        assertEquals(PlayPauseAction.Nothing, action(Player.STATE_READY, true, items = 0))
+        assertEquals(PlayPauseAction.Nothing, action(Player.STATE_IDLE, false, items = 0))
+    }
+
+    @Test
     fun repeatModeRoundTrips() {
         for (mode in RepeatMode.entries) {
             assertEquals(mode, PlaybackRules.repeatMode(PlaybackRules.playerRepeatMode(mode)))

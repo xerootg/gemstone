@@ -7,7 +7,8 @@ import kotlinx.coroutines.flow.StateFlow
  * The player and the screens only ever talk to this, so adding a source touches neither.
  *
  * Calls never throw for ordinary trouble (no permission, server down): they return an empty
- * list and [access] says why. Artwork and playable URIs are plain strings so this layer stays
+ * list. [access] only says whether music and video may be read at all; a server source will
+ * need it to grow reasons such as "unreachable" or "not signed in". Artwork and playable URIs are plain strings so this layer stays
  * free of Android types; a `content://` or `https://` string is what the loaders expect.
  */
 interface MediaSource {

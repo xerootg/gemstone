@@ -22,6 +22,8 @@ class PlaybackService : MediaSessionService() {
 
     override fun onCreate() {
         super.onCreate()
+        // Music for every item, videos included: the player holds one set of attributes. The
+        // video player should switch to movie content when it starts a video.
         val attributes = AudioAttributes.Builder()
             .setUsage(C.USAGE_MEDIA)
             .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
@@ -66,6 +68,9 @@ class PlaybackService : MediaSessionService() {
     private inner class SessionCallback : MediaSession.Callback {
         // No onConnect override: Media3 already gives apps that are not this one or part of the
         // system read-only access, so nothing else can choose what this service plays.
+        // "Trusted" also covers any app with an enabled notification listener: it can queue
+        // items with any URI and read each queued item's URI. Keep credentials out of playable
+        // URIs, or add a check here before a server source does otherwise.
 
         override fun onAddMediaItems(
             mediaSession: MediaSession,

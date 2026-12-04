@@ -90,10 +90,10 @@ class Playback(private val context: Context) {
     }
 
     fun playPause() = command {
-        when {
-            it.isPlaying -> it.pause()
-            it.mediaItemCount == 0 -> Unit
-            else -> {
+        when (PlaybackRules.playPauseAction(it.playbackState, it.playWhenReady, it.mediaItemCount)) {
+            PlayPauseAction.Pause -> it.pause()
+            PlayPauseAction.Nothing -> Unit
+            PlayPauseAction.Play -> {
                 if (it.playbackState == Player.STATE_IDLE) it.prepare()
                 // At the end of the queue, play means start the current item again.
                 if (it.playbackState == Player.STATE_ENDED) it.seekToDefaultPosition()
@@ -113,6 +113,7 @@ class Playback(private val context: Context) {
         if (items.isNotEmpty()) command { it.addMediaItems(items.map(Playable::toMediaItem)) }
     }
 
+    /** Inserts after the current item in queue order; see [PlaybackRules.playNextIndex] for shuffle. */
     fun playNext(items: List<Playable>) {
         if (items.isEmpty()) return
         command {

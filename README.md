@@ -32,7 +32,9 @@ album or genre), genres and videos, plus whether access is granted and a revisio
 goes up when the content changes. Every item carries a `MediaId` of source, kind and key, so
 the same album number from two sources never collides, and tracks and videos carry a playable
 URI and an artwork reference as plain strings. Local files through MediaStore are the first
-source; servers slot in beside it without touching the player.
+source; servers slot in beside it without touching the player. Lists come back whole, with no
+paging: fine for a phone's files, but a server library of tens of thousands of tracks will need
+the interface to grow paging or limits when the first server source lands.
 
 `Playback` is the one object screens use to play things: it exposes the current item, play
 state, position, duration, queue, shuffle and repeat as `StateFlow`s and sends commands to a

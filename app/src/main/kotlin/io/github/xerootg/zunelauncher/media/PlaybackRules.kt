@@ -7,6 +7,9 @@ enum class PlayState { Idle, Buffering, Playing, Paused, Ended }
 
 enum class RepeatMode { Off, One, All }
 
+/** What a play/pause press should do. */
+internal enum class PlayPauseAction { Pause, Play, Nothing }
+
 /** The small decisions between the player's numbers and what screens show, kept testable. */
 internal object PlaybackRules {
     /**
@@ -22,6 +25,18 @@ internal object PlaybackRules {
         else -> PlayState.Paused
     }
 
+    /**
+     * Decided on what the owner asked for, not on whether sound is coming out: a player that
+     * is buffering, or held back by another app's audio focus, still means to play, so the
+     * press pauses it. Otherwise the press would do nothing and sound would start once the
+     * data arrived or focus came back.
+     */
+    fun playPauseAction(playbackState: Int, playWhenReady: Boolean, itemCount: Int): PlayPauseAction = when {
+        itemCount == 0 -> PlayPauseAction.Nothing
+        playWhenReady && playbackState != Player.STATE_IDLE && playbackState != Player.STATE_ENDED -> PlayPauseAction.Pause
+        else -> PlayPauseAction.Play
+    }
+
     fun repeatMode(playerMode: Int): RepeatMode = when (playerMode) {
         Player.REPEAT_MODE_ONE -> RepeatMode.One
         Player.REPEAT_MODE_ALL -> RepeatMode.All
@@ -34,7 +49,11 @@ internal object PlaybackRules {
         RepeatMode.All -> Player.REPEAT_MODE_ALL
     }
 
-    /** Where "play next" inserts: right after the current item, or at the start of an empty queue. */
+    /**
+     * Where "play next" inserts: right after the current item, or at the start of an empty
+     * queue. This is a queue position; with shuffle on, the player's shuffle order puts new
+     * items at a random point, so they are not necessarily heard next.
+     */
     fun playNextIndex(queueSize: Int, currentIndex: Int): Int =
         if (queueSize == 0 || currentIndex < 0) 0 else (currentIndex + 1).coerceAtMost(queueSize)
 

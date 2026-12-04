@@ -19,6 +19,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -64,8 +65,7 @@ class LocalMediaSource(private val context: Context) : MediaSource {
         val now = SourceAccess(audio = granted(AUDIO_PERMISSION), video = granted(VIDEO_PERMISSION))
         if (now == _access.value) return
         _access.value = now
-        library = null
-        _revision.value++
+        invalidate()
     }
 
     // A scan or a copy arrives as a burst of change calls; wait for it to finish.
@@ -73,9 +73,16 @@ class LocalMediaSource(private val context: Context) : MediaSource {
         pendingChange?.cancel()
         pendingChange = scope.launch {
             delay(CHANGE_SETTLE_MS)
-            library = null
-            _revision.value++
+            invalidate()
         }
+    }
+
+    // Called from the main thread and from IO, so the bump must be atomic. Bumping before
+    // clearing closes the gap in library(): a load that checks the revision before the bump
+    // may cache its copy, but the clear right after removes it.
+    private fun invalidate() {
+        _revision.update { it + 1 }
+        library = null
     }
 
     override suspend fun artists() = library().artists()
