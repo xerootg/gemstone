@@ -1,0 +1,234 @@
+package io.github.xerootg.zunelauncher.media
+
+import android.content.ComponentName
+import android.content.Context
+import android.os.Looper
+import android.util.Log
+import androidx.core.content.ContextCompat
+import androidx.media3.common.Player
+import androidx.media3.session.MediaController
+import androidx.media3.session.SessionToken
+import com.google.common.util.concurrent.ListenableFuture
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+
+/**
+ * The one object screens use for playback: state to read and commands to send. It talks to
+ * [PlaybackService] through a Media3 controller, connecting on the first command or on
+ * [connect], so the service does not start until something is played or shown.
+ *
+ * Commands may be called from any thread; they run on the main thread in the order given,
+ * including those sent while the connection is still being made.
+ */
+class Playback(private val context: Context) {
+    private val main = ContextCompat.getMainExecutor(context)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var connecting: ListenableFuture<MediaController>? = null
+    private var controller: MediaController? = null
+    private val pending = ArrayList<(MediaController) -> Unit>()
+    private var ticker: Job? = null
+
+    private val _current = MutableStateFlow<Playable?>(null)
+    val current: StateFlow<Playable?> = _current
+
+    private val _state = MutableStateFlow(PlayState.Idle)
+    val state: StateFlow<PlayState> = _state
+
+    private val _position = MutableStateFlow(0L)
+    val positionMs: StateFlow<Long> = _position
+
+    private val _duration = MutableStateFlow(0L)
+    val durationMs: StateFlow<Long> = _duration
+
+    /** In the order items were queued; with shuffle on the player picks from it at random. */
+    private val _queue = MutableStateFlow<List<Playable>>(emptyList())
+    val queue: StateFlow<List<Playable>> = _queue
+
+    /** Index into [queue] of the current item, or -1 when the queue is empty. */
+    private val _currentIndex = MutableStateFlow(-1)
+    val currentIndex: StateFlow<Int> = _currentIndex
+
+    private val _shuffle = MutableStateFlow(false)
+    val shuffle: StateFlow<Boolean> = _shuffle
+
+    private val _repeat = MutableStateFlow(RepeatMode.Off)
+    val repeat: StateFlow<RepeatMode> = _repeat
+
+    private val listener = object : Player.Listener {
+        override fun onEvents(player: Player, events: Player.Events) =
+            sync(player, events.contains(Player.EVENT_TIMELINE_CHANGED))
+    }
+
+    /** Starts the connection early, so a now-playing screen shows state without a command. */
+    fun connect() {
+        if (!onMain { connect() }) return
+        if (connecting != null) return
+        val token = SessionToken(context, ComponentName(context, PlaybackService::class.java))
+        val future = MediaController.Builder(context, token)
+            .setListener(object : MediaController.Listener {
+                override fun onDisconnected(controller: MediaController) = drop()
+            })
+            .buildAsync()
+        connecting = future
+        future.addListener({ connected(future) }, main)
+    }
+
+    fun play(items: List<Playable>, startIndex: Int = 0) {
+        if (items.isEmpty()) return
+        command {
+            it.setMediaItems(items.map(Playable::toMediaItem), startIndex.coerceIn(items.indices), 0)
+            it.prepare()
+            it.play()
+        }
+    }
+
+    fun playPause() = command {
+        when (PlaybackRules.playPauseAction(it.playbackState, it.playWhenReady, it.mediaItemCount)) {
+            PlayPauseAction.Pause -> it.pause()
+            PlayPauseAction.Nothing -> Unit
+            PlayPauseAction.Play -> {
+                if (it.playbackState == Player.STATE_IDLE) it.prepare()
+                // At the end of the queue, play means start the current item again.
+                if (it.playbackState == Player.STATE_ENDED) it.seekToDefaultPosition()
+                it.play()
+            }
+        }
+    }
+
+    fun next() = command { it.seekToNext() }
+
+    /** Back to the previous item, or to the start of this one when it is a few seconds in. */
+    fun previous() = command { it.seekToPrevious() }
+
+    fun seek(positionMs: Long) = command { it.seekTo(positionMs.coerceAtLeast(0)) }
+
+    fun addToQueue(items: List<Playable>) {
+        if (items.isNotEmpty()) command { it.addMediaItems(items.map(Playable::toMediaItem)) }
+    }
+
+    /** Inserts after the current item in queue order; see [PlaybackRules.playNextIndex] for shuffle. */
+    fun playNext(items: List<Playable>) {
+        if (items.isEmpty()) return
+        command {
+            val at = PlaybackRules.playNextIndex(it.mediaItemCount, it.currentMediaItemIndex)
+            it.addMediaItems(at, items.map(Playable::toMediaItem))
+        }
+    }
+
+    fun removeFromQueue(index: Int) = command {
+        if (PlaybackRules.validIndex(index, it.mediaItemCount)) it.removeMediaItem(index)
+    }
+
+    fun move(from: Int, to: Int) = command {
+        if (PlaybackRules.validIndex(from, it.mediaItemCount) && PlaybackRules.validIndex(to, it.mediaItemCount)) {
+            it.moveMediaItem(from, to)
+        }
+    }
+
+    fun setShuffle(enabled: Boolean) = command { it.shuffleModeEnabled = enabled }
+
+    fun setRepeat(mode: RepeatMode) = command { it.repeatMode = PlaybackRules.playerRepeatMode(mode) }
+
+    /** Lets go of the service. Playback that was started carries on there until it stops. */
+    fun release() {
+        if (!onMain { release() }) return
+        val future = connecting
+        pending.clear()
+        drop()
+        future?.let(MediaController::releaseFuture)
+    }
+
+    private fun command(block: (MediaController) -> Unit) {
+        if (!onMain { command(block) }) return
+        val ready = controller
+        if (ready != null) {
+            block(ready)
+        } else {
+            pending += block
+            connect()
+        }
+    }
+
+    private fun connected(future: ListenableFuture<MediaController>) {
+        if (connecting !== future) return // released while connecting
+        val ready = try {
+            future.get()
+        } catch (e: Exception) {
+            Log.w(TAG, "cannot reach the playback service; dropping ${pending.size} commands", e)
+            connecting = null
+            pending.clear()
+            return
+        }
+        controller = ready
+        ready.addListener(listener)
+        sync(ready, timelineChanged = true)
+        val queued = pending.toList()
+        pending.clear()
+        queued.forEach { it(ready) }
+    }
+
+    private fun sync(player: Player, timelineChanged: Boolean) {
+        if (timelineChanged) {
+            // Only this app can put items in the queue, so every item reads back.
+            _queue.value = (0 until player.mediaItemCount).mapNotNull { player.getMediaItemAt(it).toPlayable() }
+        }
+        val current = player.currentMediaItem?.toPlayable()
+        _current.value = current
+        _currentIndex.value = if (player.mediaItemCount == 0) -1 else player.currentMediaItemIndex
+        _state.value = PlaybackRules.playState(player.playbackState, player.playWhenReady, player.isPlaying)
+        _position.value = PlaybackRules.knownTime(player.currentPosition)
+        _duration.value = PlaybackRules.knownTime(player.duration).takeIf { it > 0 } ?: current?.durationMs ?: 0
+        _shuffle.value = player.shuffleModeEnabled
+        _repeat.value = PlaybackRules.repeatMode(player.repeatMode)
+        tick(player.isPlaying)
+    }
+
+    // The player reports position only when asked, so ask while it moves and stop when it does not.
+    private fun tick(playing: Boolean) {
+        if (!playing) {
+            ticker?.cancel()
+            ticker = null
+        } else if (ticker == null) {
+            ticker = scope.launch {
+                while (isActive) {
+                    delay(TICK_MS)
+                    controller?.let { _position.value = PlaybackRules.knownTime(it.currentPosition) }
+                }
+            }
+        }
+    }
+
+    private fun drop() {
+        controller?.removeListener(listener)
+        controller = null
+        connecting = null
+        tick(false)
+        _current.value = null
+        _state.value = PlayState.Idle
+        _position.value = 0
+        _duration.value = 0
+        _queue.value = emptyList()
+        _currentIndex.value = -1
+        _shuffle.value = false
+        _repeat.value = RepeatMode.Off
+    }
+
+    /** True when already on the main thread; otherwise posts [again] there and returns false. */
+    private inline fun onMain(crossinline again: () -> Unit): Boolean {
+        if (Looper.myLooper() == Looper.getMainLooper()) return true
+        main.execute { again() }
+        return false
+    }
+
+    private companion object {
+        const val TAG = "Playback"
+        const val TICK_MS = 250L
+    }
+}

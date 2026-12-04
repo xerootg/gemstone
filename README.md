@@ -23,6 +23,24 @@ Music, videos and podcasts are on the menu but greyed out until they are built. 
 built-in players for local files, plus Navidrome (Subsonic API), Audiobookshelf, gpodder
 sync, and Jellyfin for films and television as sources.
 
+## Media engine
+
+Playback, queue and library live in `media/` with no screens yet; the music and video screens
+will only read from it. Every place media comes from implements one small interface,
+`MediaSource`: list artists, albums (all or by artist), tracks (all, or within an artist,
+album or genre), genres and videos, plus whether access is granted and a revision number that
+goes up when the content changes. Every item carries a `MediaId` of source, kind and key, so
+the same album number from two sources never collides, and tracks and videos carry a playable
+URI and an artwork reference as plain strings. Local files through MediaStore are the first
+source; servers slot in beside it without touching the player. Lists come back whole, with no
+paging: fine for a phone's files, but a server library of tens of thousands of tracks will need
+the interface to grow paging or limits when the first server source lands.
+
+`Playback` is the one object screens use to play things: it exposes the current item, play
+state, position, duration, queue, shuffle and repeat as `StateFlow`s and sends commands to a
+Media3 `MediaSessionService`, which keeps music going in the background with the system media
+controls, headset buttons, audio focus and pausing when headphones are pulled out.
+
 ## The motion framework
 
 Everything in `motion/` and `ui/Components.kt` exists to make screens move the Zune HD way,

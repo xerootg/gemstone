@@ -1,0 +1,65 @@
+package io.github.xerootg.zunelauncher.media
+
+import androidx.media3.common.C
+import androidx.media3.common.Player
+
+enum class PlayState { Idle, Buffering, Playing, Paused, Ended }
+
+enum class RepeatMode { Off, One, All }
+
+/** What a play/pause press should do. */
+internal enum class PlayPauseAction { Pause, Play, Nothing }
+
+/** The small decisions between the player's numbers and what screens show, kept testable. */
+internal object PlaybackRules {
+    /**
+     * Playing only while sound is actually coming out. Waiting for data counts as buffering
+     * only when the owner asked to play; a paused, ready player is paused, and so is one held
+     * back by another app taking audio focus.
+     */
+    fun playState(playbackState: Int, playWhenReady: Boolean, isPlaying: Boolean): PlayState = when {
+        isPlaying -> PlayState.Playing
+        playbackState == Player.STATE_IDLE -> PlayState.Idle
+        playbackState == Player.STATE_ENDED -> PlayState.Ended
+        playbackState == Player.STATE_BUFFERING && playWhenReady -> PlayState.Buffering
+        else -> PlayState.Paused
+    }
+
+    /**
+     * Decided on what the owner asked for, not on whether sound is coming out: a player that
+     * is buffering, or held back by another app's audio focus, still means to play, so the
+     * press pauses it. Otherwise the press would do nothing and sound would start once the
+     * data arrived or focus came back.
+     */
+    fun playPauseAction(playbackState: Int, playWhenReady: Boolean, itemCount: Int): PlayPauseAction = when {
+        itemCount == 0 -> PlayPauseAction.Nothing
+        playWhenReady && playbackState != Player.STATE_IDLE && playbackState != Player.STATE_ENDED -> PlayPauseAction.Pause
+        else -> PlayPauseAction.Play
+    }
+
+    fun repeatMode(playerMode: Int): RepeatMode = when (playerMode) {
+        Player.REPEAT_MODE_ONE -> RepeatMode.One
+        Player.REPEAT_MODE_ALL -> RepeatMode.All
+        else -> RepeatMode.Off
+    }
+
+    fun playerRepeatMode(mode: RepeatMode): Int = when (mode) {
+        RepeatMode.Off -> Player.REPEAT_MODE_OFF
+        RepeatMode.One -> Player.REPEAT_MODE_ONE
+        RepeatMode.All -> Player.REPEAT_MODE_ALL
+    }
+
+    /**
+     * Where "play next" inserts: right after the current item, or at the start of an empty
+     * queue. This is a queue position; with shuffle on, the player's shuffle order puts new
+     * items at a random point, so they are not necessarily heard next.
+     */
+    fun playNextIndex(queueSize: Int, currentIndex: Int): Int =
+        if (queueSize == 0 || currentIndex < 0) 0 else (currentIndex + 1).coerceAtMost(queueSize)
+
+    /** The player says "unknown" with a sentinel; screens get zero instead. */
+    fun knownTime(ms: Long): Long = if (ms == C.TIME_UNSET || ms < 0) 0 else ms
+
+    /** Index checks the player would otherwise answer with an exception. */
+    fun validIndex(index: Int, queueSize: Int) = index in 0 until queueSize
+}
