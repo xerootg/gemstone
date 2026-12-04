@@ -56,9 +56,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
 import io.github.xerootg.zunelauncher.Screen
 import io.github.xerootg.zunelauncher.ZuneApp
-import io.github.xerootg.zunelauncher.apps.AppIcon
-import io.github.xerootg.zunelauncher.apps.appActions
-import io.github.xerootg.zunelauncher.apps.launchApp
+import io.github.xerootg.zunelauncher.apps.AppListRow
+import io.github.xerootg.zunelauncher.data.NotificationService
 import io.github.xerootg.zunelauncher.data.Contact
 import io.github.xerootg.zunelauncher.data.Pin
 import io.github.xerootg.zunelauncher.motion.HeroOrigin
@@ -272,7 +271,10 @@ private fun QuickList(app: ZuneApp, onOpenContact: (Contact) -> Unit, modifier: 
     val palette = LocalPalette.current
     val overlay = LocalOverlay.current
     val apps by app.apps.apps.collectAsState()
+    val notes by NotificationService.notes.collectAsState()
     val byKey = remember(apps) { apps.associateBy { it.key } }
+    // A package can have several launcher activities; the first stands for it.
+    val byOwner = remember(apps) { apps.asReversed().associateBy { it.owner } }
     Column(
         modifier
             .fillMaxSize()
@@ -281,6 +283,15 @@ private fun QuickList(app: ZuneApp, onOpenContact: (Contact) -> Unit, modifier: 
             .navigationBarsPadding()
             .padding(top = 72.dp, bottom = 48.dp),
     ) {
+        // Apps with something new come first, each carrying its own notification.
+        val fresh = remember(notes, byOwner) {
+            notes.entries.sortedByDescending { it.value.first().time }.mapNotNull { byOwner[it.key] }
+        }
+        if (fresh.isNotEmpty()) {
+            SectionLabel("new", Modifier.padding(start = zuneUnits(8f), bottom = 6.dp))
+            for (entry in fresh) AppListRow(app, entry, notes[entry.owner])
+            Spacer(Modifier.height(28.dp))
+        }
         SectionLabel("pins", Modifier.padding(start = zuneUnits(8f), bottom = 6.dp))
         if (app.prefs.pins.isEmpty()) {
             ZuneText(
@@ -295,12 +306,7 @@ private fun QuickList(app: ZuneApp, onOpenContact: (Contact) -> Unit, modifier: 
             when (pin) {
                 is Pin.App -> {
                     val entry = byKey[pin.key] ?: continue
-                    ZuneRow(
-                        title = entry.label,
-                        leading = { AppIcon(app.apps, entry) },
-                        onLongClick = { appActions(app, overlay, entry) },
-                        onClick = { launchApp(app, entry) },
-                    )
+                    AppListRow(app, entry, notes[entry.owner])
                 }
                 is Pin.Contact -> {
                     val contact = Contact(pin.id, pin.lookup, pin.name, starred = false)
@@ -319,14 +325,7 @@ private fun QuickList(app: ZuneApp, onOpenContact: (Contact) -> Unit, modifier: 
         if (recents.isNotEmpty()) {
             Spacer(Modifier.height(28.dp))
             SectionLabel("history", Modifier.padding(start = zuneUnits(8f), bottom = 6.dp))
-            for (entry in recents) {
-                ZuneRow(
-                    title = entry.label,
-                    leading = { AppIcon(app.apps, entry) },
-                    onLongClick = { appActions(app, overlay, entry) },
-                    onClick = { launchApp(app, entry) },
-                )
-            }
+            for (entry in recents) AppListRow(app, entry, notes[entry.owner])
         }
     }
 }

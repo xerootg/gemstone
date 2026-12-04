@@ -22,7 +22,10 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.concurrent.ConcurrentHashMap
 
-class AppEntry(val label: String, val component: ComponentName, val user: UserHandle, val key: String)
+class AppEntry(val label: String, val component: ComponentName, val user: UserHandle, val key: String) {
+    /** Matches the key notifications are grouped under: every activity of a package shares it. */
+    val owner: String = component.packageName + key.substring(key.lastIndexOf('#'))
+}
 
 /** Every launchable activity across the user's profiles, kept current as packages change. */
 class AppsRepo(private val context: Context) {

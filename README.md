@@ -8,16 +8,20 @@ with Jetpack Compose. Licensed under the GNU GPL v3.
 
 - **Home**: the main menu, with the quick list (pins and history) shrunk at the left edge.
   Swipe right or tap it to bring it forward. Pull the menu down to open notifications.
-- **Apps**: every launchable app across profiles, grouped by letter. Tap a letter tile for the
-  jump list, type in the search row to filter, long-press for pin, app info and uninstall.
+- **Apps**: every launchable app across profiles, grouped by letter. Drag along the index on
+  the right edge to run through the alphabet, tap a letter tile for the letter picker, type
+  in the search row to filter, long-press for pin, app info and uninstall.
+- **Notifications**: with notification access allowed, each app's row carries its own newest
+  notification, and apps with something new are listed first on the quick list. Tapping
+  opens the notification; long-press can clear them.
 - **Contacts**: all and favorites as a twist list. A contact opens to call, text and email
   rows. Calling opens the dialer with the number filled in; it never dials by itself.
 - **Phone**: opens the dialer.
 - **Settings**: default home, theme (follows the system, dark, light), accent colour, icons.
 
 Music, videos and podcasts are on the menu but greyed out until they are built. The plan is
-built-in players for local files, plus Navidrome (Subsonic API), Audiobookshelf and gpodder
-sync as sources.
+built-in players for local files, plus Navidrome (Subsonic API), Audiobookshelf, gpodder
+sync, and Jellyfin for films and television as sources.
 
 ## The motion framework
 

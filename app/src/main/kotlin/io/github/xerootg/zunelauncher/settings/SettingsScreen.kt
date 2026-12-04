@@ -6,6 +6,7 @@ import android.content.Intent
 import android.os.Build
 import android.provider.Settings
 import androidx.compose.foundation.background
+import androidx.core.app.NotificationManagerCompat
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
@@ -80,9 +81,20 @@ fun SettingsScreen(app: ZuneApp, requestContacts: () -> Unit) {
                 )
             }
             item {
+                // Read on every recomposition; returning from the system screen recomposes.
+                val allowed = NotificationManagerCompat.getEnabledListenerPackages(context).contains(context.packageName)
+                ZuneRow(
+                    "notifications",
+                    Modifier.zuneItem(5),
+                    detail = if (allowed) "shown under each app; tap to change" else "tap to allow, then each app shows its own",
+                ) {
+                    context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                }
+            }
+            item {
                 ZuneRow(
                     "about",
-                    Modifier.zuneItem(5),
+                    Modifier.zuneItem(6),
                     detail = "version $version · GPL v3 · Selawik font under the SIL Open Font License",
                 ) {}
             }

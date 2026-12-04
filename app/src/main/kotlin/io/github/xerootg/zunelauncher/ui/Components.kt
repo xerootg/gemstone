@@ -31,6 +31,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorProducer
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.clipRect
@@ -172,6 +173,7 @@ fun ZuneRow(
     modifier: Modifier = Modifier,
     detail: String? = null,
     enabled: Boolean = true,
+    titleColor: Color = Color.Unspecified,
     onLongClick: (() -> Unit)? = null,
     leading: (@Composable () -> Unit)? = null,
     onClick: () -> Unit,
@@ -190,7 +192,15 @@ fun ZuneRow(
             Spacer(Modifier.size(14.dp))
         }
         Column {
-            ZuneText(title, ZuneType.Item, color = if (enabled) palette.text else palette.faint)
+            ZuneText(
+                title,
+                ZuneType.Item,
+                color = when {
+                    !enabled -> palette.faint
+                    titleColor != Color.Unspecified -> titleColor
+                    else -> palette.text
+                },
+            )
             if (detail != null) ZuneText(detail, ZuneType.Detail, color = palette.text.copy(alpha = 0.6f), maxLines = 2)
         }
     }
@@ -208,7 +218,7 @@ fun LetterTile(letter: String, modifier: Modifier = Modifier, active: Boolean = 
             letter,
             if (size > 72.dp) ZuneType.Tile else ZuneType.Item,
             Modifier.padding(start = size * 0.1f, bottom = size * 0.04f),
-            color = if (active) androidx.compose.ui.graphics.Color.White else palette.dim,
+            color = if (active) Color.White else palette.dim,
         )
     }
 }

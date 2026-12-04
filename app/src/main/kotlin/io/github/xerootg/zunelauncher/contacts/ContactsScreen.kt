@@ -16,7 +16,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import io.github.xerootg.zunelauncher.ZuneApp
-import io.github.xerootg.zunelauncher.apps.groupLetter
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.ui.Alignment
+import io.github.xerootg.zunelauncher.ui.AlphabetScrubber
+import io.github.xerootg.zunelauncher.ui.groupLetter
 import io.github.xerootg.zunelauncher.data.Contact
 import io.github.xerootg.zunelauncher.data.ContactMethods
 import io.github.xerootg.zunelauncher.data.Pin
@@ -96,22 +100,31 @@ private fun ContactList(app: ZuneApp, contacts: List<Contact>, grouped: Boolean,
             }
         }
     }
-    LazyColumn(
-        state = listState,
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = WindowInsets.navigationBars.asPaddingValues(),
-    ) {
-        itemsIndexed(rows, key = { _, row -> (row.first ?: "c") + row.second.id }) { index, (header, contact) ->
-            val slot = Modifier.zuneItem { index - listState.firstVisibleItemIndex + 1 }
-            if (header != null) {
-                LetterTile(header, slot.padding(start = zuneUnits(8f), top = 14.dp, bottom = 6.dp))
-            } else {
-                ZuneRow(
-                    title = contact.name,
-                    modifier = slot,
-                    onLongClick = { contactActions(app, overlay, contact) },
-                    onClick = { onOpen(contact) },
-                )
+    val present = remember(rows) { rows.mapNotNull { it.first }.toSet() }
+    Box(Modifier.fillMaxSize()) {
+        LazyColumn(
+            state = listState,
+            modifier = Modifier.fillMaxSize().padding(end = if (grouped) 36.dp else 0.dp),
+            contentPadding = WindowInsets.navigationBars.asPaddingValues(),
+        ) {
+            itemsIndexed(rows, key = { _, row -> (row.first ?: "c") + row.second.id }) { index, (header, contact) ->
+                val slot = Modifier.zuneItem { index - listState.firstVisibleItemIndex + 1 }
+                if (header != null) {
+                    LetterTile(header, slot.padding(start = zuneUnits(8f), top = 14.dp, bottom = 6.dp))
+                } else {
+                    ZuneRow(
+                        title = contact.name,
+                        modifier = slot,
+                        onLongClick = { contactActions(app, overlay, contact) },
+                        onClick = { onOpen(contact) },
+                    )
+                }
+            }
+        }
+        if (grouped && present.isNotEmpty()) {
+            AlphabetScrubber(present, Modifier.align(Alignment.CenterEnd).navigationBarsPadding()) { letter ->
+                val target = rows.indexOfFirst { it.first == letter }
+                if (target >= 0) listState.requestScrollToItem(target)
             }
         }
     }

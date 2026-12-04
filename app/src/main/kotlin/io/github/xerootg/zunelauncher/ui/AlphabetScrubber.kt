@@ -1,0 +1,114 @@
+package io.github.xerootg.zunelauncher.ui
+
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+
+const val IndexLetters = "#ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+
+/** The letter a name files under; everything that is not a letter goes under '#'. */
+fun groupLetter(name: String): String {
+    val first = name.trim().firstOrNull() ?: return "#"
+    return if (first.isLetter()) first.uppercaseChar().toString() else "#"
+}
+
+/**
+ * The index down the right edge of a list. Touch it and drag: the list follows the letter
+ * under the finger, and a tile beside the finger shows which letter that is. Letters with
+ * nothing filed under them are dimmed and resolve to the next one that has something.
+ */
+@Composable
+fun AlphabetScrubber(present: Set<String>, modifier: Modifier = Modifier, onLetter: (String) -> Unit) {
+    val palette = LocalPalette.current
+    val haptics = LocalHapticFeedback.current
+    val currentPresent by rememberUpdatedState(present)
+    val currentOnLetter by rememberUpdatedState(onLetter)
+    var active by remember { mutableStateOf<String?>(null) }
+    var fingerY by remember { mutableFloatStateOf(0f) }
+
+    Box(modifier.fillMaxHeight()) {
+        Column(
+            Modifier
+                .align(Alignment.CenterEnd)
+                .fillMaxHeight()
+                .width(36.dp)
+                .pointerInput(Unit) {
+                    fun pick(y: Float) {
+                        fingerY = y
+                        val index = (y / size.height * IndexLetters.length).toInt().coerceIn(0, IndexLetters.lastIndex)
+                        // Fall forward to the next letter that has entries, then backward.
+                        val letter = (index..IndexLetters.lastIndex).map { IndexLetters[it].toString() }.firstOrNull { it in currentPresent }
+                            ?: (index downTo 0).map { IndexLetters[it].toString() }.firstOrNull { it in currentPresent }
+                            ?: return
+                        if (letter != active) {
+                            active = letter
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            currentOnLetter(letter)
+                        }
+                    }
+                    awaitEachGesture {
+                        val down = awaitFirstDown()
+                        down.consume()
+                        pick(down.position.y)
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                            if (!change.pressed) break
+                            if (change.positionChange().y != 0f) pick(change.position.y)
+                            change.consume()
+                        }
+                        active = null
+                    }
+                }
+                .padding(vertical = 4.dp),
+            verticalArrangement = Arrangement.SpaceBetween,
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            for (char in IndexLetters) {
+                val letter = char.toString()
+                ZuneText(
+                    letter,
+                    ZuneType.Sub.copy(fontSize = 13.sp, lineHeight = 15.sp, fontWeight = FontWeight.SemiBold),
+                    color = when {
+                        letter == active -> palette.accent
+                        letter in present -> palette.text
+                        else -> palette.faint
+                    },
+                )
+            }
+        }
+        active?.let { letter ->
+            val tile = zuneUnits(64f)
+            LetterTile(
+                letter,
+                Modifier
+                    .align(Alignment.TopEnd)
+                    .offset { IntOffset(-52.dp.roundToPx(), (fingerY - tile.toPx() / 2).toInt().coerceAtLeast(0)) },
+                size = tile,
+            )
+        }
+    }
+}
