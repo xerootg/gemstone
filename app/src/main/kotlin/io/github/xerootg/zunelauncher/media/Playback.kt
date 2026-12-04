@@ -109,6 +109,15 @@ class Playback(private val context: Context) {
 
     fun seek(positionMs: Long) = command { it.seekTo(positionMs.coerceAtLeast(0)) }
 
+    /** Plays the queue item at [index] from its start. */
+    fun skipTo(index: Int) = command {
+        if (PlaybackRules.validIndex(index, it.mediaItemCount)) {
+            it.seekToDefaultPosition(index)
+            if (it.playbackState == Player.STATE_IDLE) it.prepare()
+            it.play()
+        }
+    }
+
     fun addToQueue(items: List<Playable>) {
         if (items.isNotEmpty()) command { it.addMediaItems(items.map(Playable::toMediaItem)) }
     }

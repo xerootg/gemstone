@@ -31,7 +31,19 @@ import io.github.xerootg.zunelauncher.contacts.ContactsScreen
 import io.github.xerootg.zunelauncher.data.Contact
 import io.github.xerootg.zunelauncher.home.HomeScreen
 import io.github.xerootg.zunelauncher.home.HomeState
+import io.github.xerootg.zunelauncher.media.Album
+import io.github.xerootg.zunelauncher.media.Artist
+import io.github.xerootg.zunelauncher.media.Genre
+import io.github.xerootg.zunelauncher.motion.HeroOrigin
 import io.github.xerootg.zunelauncher.motion.LocalBack
+import io.github.xerootg.zunelauncher.motion.NavTiming
+import io.github.xerootg.zunelauncher.music.AlbumPage
+import io.github.xerootg.zunelauncher.music.ArtistPage
+import io.github.xerootg.zunelauncher.music.GenrePage
+import io.github.xerootg.zunelauncher.music.LocalArtwork
+import io.github.xerootg.zunelauncher.music.MusicScreen
+import io.github.xerootg.zunelauncher.music.NowPlayingListScreen
+import io.github.xerootg.zunelauncher.music.NowPlayingScreen
 import io.github.xerootg.zunelauncher.motion.ZuneNavHost
 import io.github.xerootg.zunelauncher.motion.ZuneNavigator
 import io.github.xerootg.zunelauncher.settings.SettingsScreen
@@ -49,6 +61,12 @@ sealed interface Screen {
     data object Contacts : Screen
     data class ContactDetail(val contact: Contact) : Screen
     data object Settings : Screen
+    data object Music : Screen
+    data class MusicArtist(val artist: Artist) : Screen
+    data class MusicAlbum(val album: Album) : Screen
+    data class MusicGenre(val genre: Genre) : Screen
+    data object NowPlaying : Screen
+    data object NowPlayingList : Screen
 }
 
 class MainActivity : ComponentActivity() {
@@ -59,6 +77,10 @@ class MainActivity : ComponentActivity() {
         app.contacts.refresh()
     }
 
+    private val mediaPermission = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        app.localMedia.refresh()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
@@ -67,6 +89,7 @@ class MainActivity : ComponentActivity() {
                 app = app,
                 homePresses = homePresses.intValue,
                 requestContacts = { contactsPermission.launch(Manifest.permission.READ_CONTACTS) },
+                requestMedia = { mediaPermission.launch(app.localMedia.permissions.toTypedArray()) },
                 expandNotifications = ::expandNotifications,
                 applyBars = ::applyBars,
             )
@@ -110,6 +133,7 @@ private fun ZuneRoot(
     app: ZuneApp,
     homePresses: Int,
     requestContacts: () -> Unit,
+    requestMedia: () -> Unit,
     expandNotifications: () -> Unit,
     applyBars: (Boolean, Int) -> Unit,
 ) {
@@ -123,7 +147,12 @@ private fun ZuneRoot(
     SideEffect { applyBars(dark, palette.background.toArgb()) }
 
     val scope = rememberCoroutineScope()
-    val navigator = remember { ZuneNavigator<Screen>(scope, Screen.Home) }
+    val navigator = remember {
+        ZuneNavigator<Screen>(scope, Screen.Home) {
+            if (it == Screen.NowPlaying || it == Screen.NowPlayingList) NavTiming.NowPlaying else NavTiming.Page
+        }
+    }
+    val open: (Screen, HeroOrigin?) -> Unit = { target, hero -> navigator.push(target, hero) }
     val overlay = remember { OverlayState() }
     val home = remember { HomeState() }
 
@@ -142,6 +171,7 @@ private fun ZuneRoot(
         LocalPalette provides palette,
         LocalOverlay provides overlay,
         LocalBack provides { navigator.pop() },
+        LocalArtwork provides app.artwork,
     ) {
         Box(Modifier.fillMaxSize().background(palette.background)) {
             ZuneNavHost(navigator) { screen ->
@@ -151,6 +181,7 @@ private fun ZuneRoot(
                         state = home,
                         onOpen = { target, hero -> navigator.push(target, hero) },
                         onOpenContact = { navigator.push(Screen.ContactDetail(it)) },
+                        onOpenNowPlaying = { navigator.push(Screen.NowPlaying) },
                         expandNotifications = expandNotifications,
                     )
                     Screen.Apps -> AppsScreen(app)
@@ -161,6 +192,12 @@ private fun ZuneRoot(
                     )
                     is Screen.ContactDetail -> ContactDetailScreen(app, screen.contact)
                     Screen.Settings -> SettingsScreen(app, requestContacts)
+                    Screen.Music -> MusicScreen(app, requestMedia, open)
+                    is Screen.MusicArtist -> ArtistPage(app, screen.artist, open)
+                    is Screen.MusicAlbum -> AlbumPage(app, screen.album, open)
+                    is Screen.MusicGenre -> GenrePage(app, screen.genre, open)
+                    Screen.NowPlaying -> NowPlayingScreen(app, open)
+                    Screen.NowPlayingList -> NowPlayingListScreen(app)
                 }
             }
             ZuneMenuOverlay(overlay)

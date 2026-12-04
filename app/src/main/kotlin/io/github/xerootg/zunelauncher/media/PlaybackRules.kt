@@ -33,9 +33,16 @@ internal object PlaybackRules {
      */
     fun playPauseAction(playbackState: Int, playWhenReady: Boolean, itemCount: Int): PlayPauseAction = when {
         itemCount == 0 -> PlayPauseAction.Nothing
-        playWhenReady && playbackState != Player.STATE_IDLE && playbackState != Player.STATE_ENDED -> PlayPauseAction.Pause
+        isOngoing(playbackState, playWhenReady, itemCount) -> PlayPauseAction.Pause
         else -> PlayPauseAction.Play
     }
+
+    /**
+     * Whether the owner means music to be playing now. A queue that has run to its end still
+     * has play asked for, but nothing more will be heard, so it is not ongoing.
+     */
+    fun isOngoing(playbackState: Int, playWhenReady: Boolean, itemCount: Int): Boolean =
+        itemCount > 0 && playWhenReady && playbackState != Player.STATE_IDLE && playbackState != Player.STATE_ENDED
 
     fun repeatMode(playerMode: Int): RepeatMode = when (playerMode) {
         Player.REPEAT_MODE_ONE -> RepeatMode.One

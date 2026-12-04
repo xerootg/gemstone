@@ -4,6 +4,7 @@ import android.app.Application
 import io.github.xerootg.zunelauncher.data.AppsRepo
 import io.github.xerootg.zunelauncher.data.ContactsRepo
 import io.github.xerootg.zunelauncher.data.Prefs
+import io.github.xerootg.zunelauncher.media.Artwork
 import io.github.xerootg.zunelauncher.media.LocalMediaSource
 import io.github.xerootg.zunelauncher.media.Playback
 
@@ -16,6 +17,8 @@ class ZuneApp : Application() {
         private set
     lateinit var localMedia: LocalMediaSource
         private set
+    lateinit var artwork: Artwork
+        private set
 
     /** Connects to the playback service on first use, not at startup. */
     lateinit var playback: Playback
@@ -27,6 +30,7 @@ class ZuneApp : Application() {
         apps = AppsRepo(this)
         contacts = ContactsRepo(this)
         localMedia = LocalMediaSource(this)
+        artwork = Artwork(this)
         playback = Playback(this)
         apps.refresh()
         contacts.refresh()

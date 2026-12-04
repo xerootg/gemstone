@@ -43,6 +43,9 @@ interface Playable {
 
     /** The second line wherever the item is shown: the artist for a track. */
     val subtitle: String
+
+    /** The album a track comes from; null for anything that has none. */
+    val album: String? get() = null
     val artwork: String?
     val uri: String
 
@@ -68,7 +71,7 @@ data class Track(
     override val title: String,
     val artist: String,
     val artistId: MediaId?,
-    val album: String,
+    override val album: String,
     val albumId: MediaId?,
     /** Disc and position on that disc; null when untagged. */
     val disc: Int?,

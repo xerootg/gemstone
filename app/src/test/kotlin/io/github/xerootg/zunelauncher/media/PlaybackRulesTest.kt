@@ -36,6 +36,17 @@ class PlaybackRulesTest {
     }
 
     @Test
+    fun ongoingOnlyWhileMoreIsMeantToBeHeard() {
+        assertTrue(PlaybackRules.isOngoing(Player.STATE_READY, true, 3))
+        assertTrue(PlaybackRules.isOngoing(Player.STATE_BUFFERING, true, 3))
+        assertFalse(PlaybackRules.isOngoing(Player.STATE_READY, false, 3))
+        // Played to the end of the queue: play is still asked for, but nothing more will come.
+        assertFalse(PlaybackRules.isOngoing(Player.STATE_ENDED, true, 3))
+        assertFalse(PlaybackRules.isOngoing(Player.STATE_IDLE, true, 3))
+        assertFalse(PlaybackRules.isOngoing(Player.STATE_READY, true, 0))
+    }
+
+    @Test
     fun repeatModeRoundTrips() {
         for (mode in RepeatMode.entries) {
             assertEquals(mode, PlaybackRules.repeatMode(PlaybackRules.playerRepeatMode(mode)))

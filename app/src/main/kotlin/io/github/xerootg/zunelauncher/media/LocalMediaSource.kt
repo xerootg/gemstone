@@ -19,7 +19,6 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -31,6 +30,10 @@ class LocalMediaSource(private val context: Context) : MediaSource {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val loadLock = Mutex()
+
+    // Guards the revision bump with the clear, and the revision check with the store, so a
+    // load can never keep a copy that a change has already made stale.
+    private val cacheLock = Any()
 
     @Volatile
     private var library: LocalLibrary? = null
@@ -77,12 +80,12 @@ class LocalMediaSource(private val context: Context) : MediaSource {
         }
     }
 
-    // Called from the main thread and from IO, so the bump must be atomic. Bumping before
-    // clearing closes the gap in library(): a load that checks the revision before the bump
-    // may cache its copy, but the clear right after removes it.
+    // Called from the main thread and from IO.
     private fun invalidate() {
-        _revision.update { it + 1 }
-        library = null
+        synchronized(cacheLock) {
+            _revision.value += 1
+            library = null
+        }
     }
 
     override suspend fun artists() = library().artists()
@@ -119,7 +122,7 @@ class LocalMediaSource(private val context: Context) : MediaSource {
                 val seen = _revision.value
                 val loaded = withContext(Dispatchers.IO) { load() }
                 // A change that landed mid-load makes this copy stale: hand it out, do not keep it.
-                if (_revision.value == seen) library = loaded
+                synchronized(cacheLock) { if (_revision.value == seen) library = loaded }
                 loaded
             }
         }

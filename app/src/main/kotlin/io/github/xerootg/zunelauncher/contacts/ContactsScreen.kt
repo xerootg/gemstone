@@ -55,7 +55,7 @@ fun ContactsScreen(app: ZuneApp, requestAccess: () -> Unit, onOpen: (Contact) ->
     val granted by app.contacts.granted.collectAsState()
     val contacts by app.contacts.contacts.collectAsState()
     val palette = LocalPalette.current
-    ZuneScreen("contacts") {
+    ZuneScreen("contacts", contentTop = 65f) {
         if (!granted) {
             ZuneRow(
                 title = "allow contacts access",

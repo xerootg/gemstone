@@ -61,6 +61,8 @@ import io.github.xerootg.zunelauncher.data.NotificationService
 import io.github.xerootg.zunelauncher.data.Contact
 import io.github.xerootg.zunelauncher.data.Pin
 import io.github.xerootg.zunelauncher.motion.HeroOrigin
+import io.github.xerootg.zunelauncher.music.AlbumArt
+import io.github.xerootg.zunelauncher.music.nowPlayingLine
 import io.github.xerootg.zunelauncher.motion.LocalTransition
 import io.github.xerootg.zunelauncher.motion.Phase
 import io.github.xerootg.zunelauncher.motion.Settle
@@ -94,6 +96,8 @@ private class MenuEntry(
     val label: String,
     /** Why the entry cannot be used yet; null when it works. */
     val blocked: String? = null,
+    /** A small line under a usable word, such as what is playing. */
+    val detail: String? = null,
     val target: Screen? = null,
     val action: (() -> Unit)? = null,
 )
@@ -106,12 +110,17 @@ fun HomeScreen(
     state: HomeState,
     onOpen: (Screen, HeroOrigin) -> Unit,
     onOpenContact: (Contact) -> Unit,
+    onOpenNowPlaying: () -> Unit,
     expandNotifications: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
-    val entries = remember {
+    val playing by app.playback.current.collectAsState()
+    val queued by app.playback.queue.collectAsState()
+    // What is playing shows under "music" for as long as anything is queued.
+    val musicLine = playing?.takeIf { queued.isNotEmpty() }?.let(::nowPlayingLine)
+    val entries = remember(musicLine) {
         listOf(
-            MenuEntry("music", "music", blocked = NextBuild),
+            MenuEntry("music", "music", target = Screen.Music, detail = musicLine),
             MenuEntry("videos", "videos", blocked = NextBuild),
             MenuEntry("podcasts", "podcasts", blocked = NextBuild),
             MenuEntry("contacts", "contacts", target = Screen.Contacts),
@@ -141,6 +150,7 @@ fun HomeScreen(
             QuickList(
                 app = app,
                 onOpenContact = onOpenContact,
+                onOpenNowPlaying = onOpenNowPlaying,
                 modifier = Modifier
                     .zuneHomeContent()
                     .graphicsLayer {
@@ -258,8 +268,9 @@ private fun MainMenu(
                     ),
                     maxLines = 1,
                 )
-                if (entry.blocked != null) {
-                    ZuneText(entry.blocked, ZuneType.Sub, Modifier.padding(start = 4.dp), color = palette.text.copy(alpha = 0.4f))
+                val line = entry.blocked ?: entry.detail
+                if (line != null) {
+                    ZuneText(line, ZuneType.Sub, Modifier.padding(start = 4.dp), color = palette.text.copy(alpha = 0.4f))
                 }
             }
         }
@@ -267,9 +278,11 @@ private fun MainMenu(
 }
 
 @Composable
-private fun QuickList(app: ZuneApp, onOpenContact: (Contact) -> Unit, modifier: Modifier) {
+private fun QuickList(app: ZuneApp, onOpenContact: (Contact) -> Unit, onOpenNowPlaying: () -> Unit, modifier: Modifier) {
     val palette = LocalPalette.current
     val overlay = LocalOverlay.current
+    val playing by app.playback.current.collectAsState()
+    val queued by app.playback.queue.collectAsState()
     val apps by app.apps.apps.collectAsState()
     val notes by NotificationService.notes.collectAsState()
     val byKey = remember(apps) { apps.associateBy { it.key } }
@@ -283,6 +296,16 @@ private fun QuickList(app: ZuneApp, onOpenContact: (Contact) -> Unit, modifier: 
             .navigationBarsPadding()
             .padding(top = 72.dp, bottom = 48.dp),
     ) {
+        val now = playing
+        if (now != null && queued.isNotEmpty()) {
+            ZuneRow(
+                title = "now playing",
+                detail = nowPlayingLine(now),
+                leading = { AlbumArt(now.artwork, 44.dp) },
+                onClick = onOpenNowPlaying,
+            )
+            Spacer(Modifier.height(28.dp))
+        }
         // Apps with something new come first, each carrying its own notification.
         val fresh = remember(notes, byOwner) {
             notes.entries.sortedByDescending { it.value.first().time }.mapNotNull { byOwner[it.key] }

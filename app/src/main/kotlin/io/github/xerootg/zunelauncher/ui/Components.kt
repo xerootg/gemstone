@@ -48,7 +48,14 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.toSize
 import androidx.compose.ui.util.lerp
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.layout.Arrangement
+import io.github.xerootg.zunelauncher.motion.Away
 import io.github.xerootg.zunelauncher.motion.LocalBack
+import io.github.xerootg.zunelauncher.motion.Move
+import io.github.xerootg.zunelauncher.motion.Moves
+import io.github.xerootg.zunelauncher.motion.ZuneMotion
+import io.github.xerootg.zunelauncher.motion.zuneMotion
 import io.github.xerootg.zunelauncher.motion.LocalTransition
 import io.github.xerootg.zunelauncher.motion.Phase
 import io.github.xerootg.zunelauncher.motion.Settle
@@ -81,7 +88,8 @@ fun GiantHeader(text: String, modifier: Modifier = Modifier) {
     val transition = LocalTransition.current
     val palette = LocalPalette.current
     var rest by remember { mutableStateOf<Rect?>(null) }
-    val flying = transition.hero != null && (transition.phase == Phase.EnterForward || transition.phase == Phase.ExitBack)
+    // The word flies only when there is a tapped word to fly from (or back to).
+    val flying = transition.phase == Phase.EnterForward || transition.phase == Phase.ExitBack
 
     BasicText(
         text = text,
@@ -95,10 +103,10 @@ fun GiantHeader(text: String, modifier: Modifier = Modifier) {
             .onGloballyPositioned { rest = it.rootRect() }
             .graphicsLayer {
                 transformOrigin = TransformOrigin(0f, 0.5f)
-                val hero = transition.hero
+                val from = transition.hero?.bounds
                 val at = rest
                 val width = transition.screenWidthPx
-                if (flying && hero != null) {
+                if (flying && from != null) {
                     if (at == null || at.height == 0f) {
                         alpha = 0f
                         return@graphicsLayer
@@ -109,11 +117,11 @@ fun GiantHeader(text: String, modifier: Modifier = Modifier) {
                     } else {
                         1f - Settle.Soft.transform(transition.heroProgress())
                     }
-                    val scale = lerp(hero.bounds.height / at.height, 1f, e)
+                    val scale = lerp(from.height / at.height, 1f, e)
                     scaleX = scale
                     scaleY = scale
-                    translationX = lerp(hero.bounds.left - at.left, 0f, e)
-                    translationY = lerp(hero.bounds.center.y - at.center.y, 0f, e)
+                    translationX = lerp(from.left - at.left, 0f, e)
+                    translationY = lerp(from.center.y - at.center.y, 0f, e)
                     alpha = lerp(HeaderFlightAlpha, HeaderRestAlpha, e)
                     return@graphicsLayer
                 }
@@ -143,21 +151,28 @@ fun GiantHeader(text: String, modifier: Modifier = Modifier) {
 
 /**
  * Standard page: the giant header behind the top of the screen, content over it. The top strip
- * is the back button. Transparent; the host owns the background.
+ * is the back button. Transparent; the host owns the background. Content starts [contentTop]
+ * units down: list pages put their first line at 70, twist pages their section strip at 65.
  */
 @Composable
-fun ZuneScreen(title: String, content: @Composable ColumnScope.() -> Unit) {
+fun ZuneScreen(title: String, contentTop: Float = 70f, content: @Composable ColumnScope.() -> Unit) {
+    Box(Modifier.fillMaxSize()) {
+        PageHeader(title)
+        Column(Modifier.fillMaxSize().padding(top = zuneUnits(contentTop)).zuneContent(), content = content)
+    }
+}
+
+/** The giant header in its resting place, and the strip across the top that goes back. */
+@Composable
+fun PageHeader(title: String) {
     val back = LocalBack.current
     // The word's baseline rests just above where the content starts, so its top is cropped by the screen.
     val baseline = with(LocalDensity.current) { (ZuneType.Giant.lineHeight * 0.8f).toDp() }
-    Box(Modifier.fillMaxSize()) {
-        GiantHeader(title, Modifier.offset(x = zuneUnits(-24f), y = zuneUnits(58f) - baseline))
-        Box(
-            Modifier.fillMaxWidth().height(zuneUnits(65f))
-                .clickable(remember { MutableInteractionSource() }, indication = null) { back() },
-        )
-        Column(Modifier.fillMaxSize().padding(top = zuneUnits(70f)).zuneContent(), content = content)
-    }
+    GiantHeader(title, Modifier.offset(x = zuneUnits(-24f), y = zuneUnits(58f) - baseline))
+    Box(
+        Modifier.fillMaxWidth().height(zuneUnits(65f))
+            .clickable(remember { MutableInteractionSource() }, indication = null) { back() },
+    )
 }
 
 /** Small uppercase section label in the accent colour. */
@@ -223,16 +238,34 @@ fun LetterTile(letter: String, modifier: Modifier = Modifier, active: Boolean = 
     }
 }
 
+/** The strip waits while the page comes in, then grows into place from below and to the right. */
+private val StripMoves = Moves(
+    enterForward = Move(Away(x = 100f, y = 95f, scale = 0.2f), Settle.Standard, delay = 13, frames = 16),
+    exitBack = Move(Away(y = 10f, z = 400f), Settle(70), frames = 11),
+)
+
 /**
  * Twist navigation: a strip of section names above swipeable pages. The current name sits at
- * the left edge in full colour and the rest trail off to the right, dimmed.
+ * the left edge in full colour and the rest trail off to the right, dimmed. Changing section
+ * does not slide whole pages: the old content moves a short way toward the side it leaves by
+ * and fades while the new content comes in the same short way from the other side.
  */
 @Composable
 fun ZunePivot(tabs: List<String>, modifier: Modifier = Modifier, page: @Composable (Int) -> Unit) {
     val pager = rememberPagerState { tabs.size }
+    val slideUnits = ZuneMotion.SectionSlide
     Column(modifier.fillMaxSize()) {
-        PivotStrip(tabs, pager, Modifier.padding(start = zuneUnits(14f), top = zuneUnits(6f), bottom = zuneUnits(10f)))
-        HorizontalPager(pager, Modifier.weight(1f)) { page(it) }
+        PivotStrip(tabs, pager, Modifier.height(zuneUnits(45f)).padding(start = zuneUnits(13f)).zuneMotion(StripMoves))
+        HorizontalPager(pager, Modifier.weight(1f).padding(top = zuneUnits(6f))) { index ->
+            Box(
+                Modifier.fillMaxSize().graphicsLayer {
+                    // Where this page sits, in pages from the one in view.
+                    val away = index - pager.currentPage - pager.currentPageOffsetFraction
+                    translationX = -away * size.width + away.coerceIn(-1f, 1f) * size.width * slideUnits / 272f
+                    alpha = 1f - abs(away).coerceIn(0f, 1f)
+                },
+            ) { page(index) }
+        }
     }
 }
 
@@ -251,22 +284,23 @@ private fun PivotStrip(tabs: List<String>, pager: PagerState, modifier: Modifier
         content = {
             tabs.forEachIndexed { index, tab ->
                 BasicText(
-                    text = tab.uppercase(),
-                    style = ZuneType.Label,
+                    text = tab,
+                    style = ZuneType.Pivot,
                     maxLines = 1,
                     softWrap = false,
                     color = ColorProducer {
                         val distance = abs(pager.currentPage + pager.currentPageOffsetFraction - index).coerceIn(0f, 1f)
-                        lerp(palette.text, palette.dim, distance)
+                        palette.text.copy(alpha = lerp(1f, 0.4f, distance))
                     },
                     modifier = Modifier.clickable(remember { MutableInteractionSource() }, indication = null) {
-                        scope.launch { pager.animateScrollToPage(index) }
+                        scope.launch { pager.animateScrollToPage(index, animationSpec = tween(ZuneMotion.SectionChange, easing = Settle.Soft)) }
                     },
                 )
             }
         },
     ) { measurables, constraints ->
-        val gap = 22.dp.roundToPx()
+        // Names sit 6 units apart; the strip is the screen less its 13-unit inset.
+        val gap = (constraints.maxWidth * 6f / 259f).toInt()
         val placeables = measurables.map { it.measure(constraints.copy(minWidth = 0, maxWidth = Constraints.Infinity)) }
         var x = 0
         placeables.forEachIndexed { index, placeable ->
@@ -279,7 +313,8 @@ private fun PivotStrip(tabs: List<String>, pager: PagerState, modifier: Modifier
     }
 }
 
-class MenuAction(val label: String, val run: () -> Unit)
+/** One entry of a context menu. [blocked] says why it cannot be used, and how to make it usable. */
+class MenuAction(val label: String, val blocked: String? = null, val run: () -> Unit)
 
 /** One full-screen overlay at a time: a context menu of actions for the long-pressed thing. */
 class OverlayState {
@@ -342,18 +377,23 @@ fun ZuneMenuOverlay(state: OverlayState) {
             color = palette.accent,
         )
         for (action in actions) {
-            Box(
+            // An entry that cannot be used stays where it is, greyed, with the reason under it.
+            val usable = action.blocked == null
+            Column(
                 Modifier
                     .fillMaxWidth()
-                    .height(zuneUnits(48f))
-                    .zunePress(highlight = palette.background) {
+                    .heightIn(min = zuneUnits(48f))
+                    .zunePress(enabled = usable, highlight = palette.background) {
                         state.dismiss()
                         action.run()
                     }
                     .padding(horizontal = zuneUnits(8f)),
-                contentAlignment = Alignment.CenterStart,
+                verticalArrangement = Arrangement.Center,
             ) {
-                ZuneText(action.label, ZuneType.Action, color = palette.background)
+                ZuneText(action.label, ZuneType.Action, color = palette.background.copy(alpha = if (usable) 1f else 0.4f))
+                if (action.blocked != null) {
+                    ZuneText(action.blocked, ZuneType.Sub, color = palette.background.copy(alpha = 0.6f), maxLines = 2)
+                }
             }
         }
     }
