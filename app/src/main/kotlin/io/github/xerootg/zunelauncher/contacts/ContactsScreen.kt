@@ -31,6 +31,7 @@ import io.github.xerootg.zunelauncher.ui.ZuneRow
 import io.github.xerootg.zunelauncher.ui.ZuneScreen
 import io.github.xerootg.zunelauncher.ui.ZuneText
 import io.github.xerootg.zunelauncher.ui.ZuneType
+import io.github.xerootg.zunelauncher.ui.zuneUnits
 
 private fun pinOf(contact: Contact) = Pin.Contact(contact.lookup, contact.id, contact.name)
 
@@ -67,7 +68,7 @@ fun ContactsScreen(app: ZuneApp, requestAccess: () -> Unit, onOpen: (Contact) ->
                 ZuneText(
                     if (page == 0) "no contacts on this phone" else "star a contact to see it here",
                     ZuneType.Detail,
-                    Modifier.padding(horizontal = 24.dp, vertical = 12.dp).zuneItem(1),
+                    Modifier.padding(horizontal = zuneUnits(8f), vertical = 12.dp),
                     color = palette.dim,
                 )
             } else {
@@ -103,7 +104,7 @@ private fun ContactList(app: ZuneApp, contacts: List<Contact>, grouped: Boolean,
         itemsIndexed(rows, key = { _, row -> (row.first ?: "c") + row.second.id }) { index, (header, contact) ->
             val slot = Modifier.zuneItem { index - listState.firstVisibleItemIndex + 1 }
             if (header != null) {
-                LetterTile(header, slot.padding(start = 24.dp, top = 14.dp, bottom = 6.dp))
+                LetterTile(header, slot.padding(start = zuneUnits(8f), top = 14.dp, bottom = 6.dp))
             } else {
                 ZuneRow(
                     title = contact.name,

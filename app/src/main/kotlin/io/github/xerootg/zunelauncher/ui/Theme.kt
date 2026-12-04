@@ -10,6 +10,9 @@ import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.xerootg.zunelauncher.R
 
@@ -47,15 +50,25 @@ val Selawik = FontFamily(
     Font(R.font.selawik_bold, FontWeight.Bold),
 )
 
-/** The fixed type ramp. Zune HD used very few sizes, and the contrast between them does the work. */
+/**
+ * The fixed type ramp, in the Zune HD's proportions: the header is 3.75 times the menu word,
+ * and list text is large. Sizes are about twice the device's point sizes, which keeps the
+ * same share of the screen width on a phone.
+ */
 object ZuneType {
-    val Giant = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.Light, fontSize = 128.sp, lineHeight = 128.sp, letterSpacing = (-4).sp)
-    val Menu = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.Light, fontSize = 56.sp, lineHeight = 62.sp, letterSpacing = (-1).sp)
-    val Title = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.Light, fontSize = 34.sp, lineHeight = 40.sp)
-    val Item = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.Normal, fontSize = 25.sp, lineHeight = 31.sp)
-    val Detail = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.Medium, fontSize = 15.sp, lineHeight = 19.sp)
-    val Label = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.Bold, fontSize = 15.sp, lineHeight = 19.sp, letterSpacing = 1.sp)
+    val Giant = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.Light, fontSize = 240.sp, lineHeight = 240.sp, letterSpacing = (-8).sp)
+    val Menu = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.Light, fontSize = 64.sp, lineHeight = 64.sp, letterSpacing = (-1).sp)
+    val Tile = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.Normal, fontSize = 42.sp, lineHeight = 46.sp)
+    val Item = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.Normal, fontSize = 28.sp, lineHeight = 34.sp)
+    val Action = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.Normal, fontSize = 22.sp, lineHeight = 28.sp)
+    val Detail = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.Normal, fontSize = 19.sp, lineHeight = 23.sp)
+    val Sub = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.Medium, fontSize = 16.sp, lineHeight = 19.sp)
+    val Label = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.SemiBold, fontSize = 20.sp, lineHeight = 24.sp, letterSpacing = 0.5.sp)
 }
+
+/** Canvas units as dp: the Zune HD canvas is 272 units wide, whatever the screen. */
+@Composable
+fun zuneUnits(count: Float): Dp = (LocalConfiguration.current.screenWidthDp * count / 272f).dp
 
 @Composable
 fun ZuneText(

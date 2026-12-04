@@ -1,42 +1,76 @@
 package io.github.xerootg.zunelauncher.motion
 
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.CubicBezierEasing
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.Easing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.util.lerp
+import kotlin.math.pow
 
 /**
- * Timing and curves for every Zune transition. Elements leave fast and arrive on a long,
- * soft deceleration, one after another from the top of the screen down.
+ * Timing for every transition, in the Zune HD's own terms: durations are counted in frames at
+ * 60 per second, distances in units of a canvas 272 wide, and depth is a push away from or
+ * toward the viewer, drawn as a scale about the centre of the screen.
  */
 object ZuneMotion {
-    const val NavMillis = 560
-    val Arrive = CubicBezierEasing(0.08f, 0.82f, 0.17f, 1f)
-    val Leave = CubicBezierEasing(0.6f, 0f, 0.9f, 0.4f)
+    private const val Frame = 1000f / 60f
 
-    /** Delay between consecutive elements, and the share of the phase each one animates for. */
-    const val Stagger = 0.075f
-    const val Window = 0.5f
-    const val MaxSlot = 9
+    fun frames(count: Int): Int = (count * Frame).toInt()
 
-    /** The leaving screen uses the first part of the transition, the arriving screen the rest. */
-    const val LeaveEnd = 0.5f
-    const val ArriveStart = 0.22f
+    /** Going forward, the leaving and the arriving screen both take this long. */
+    val Forward = frames(29)
+
+    /** Going back, likewise. */
+    val Back = frames(19)
+
+    /** Home waits for the header word to land, then fades up. */
+    val HomeFadeIn = frames(14)
+
+    val HomeSwitch = frames(30)
+    val Overlay = frames(15)
+
+    /** Viewing distance: something pushed back by z draws at Depth / (Depth + z). */
+    private const val Depth = 1000f
+
+    fun depthScale(z: Float): Float = Depth / (Depth + z)
+
+    /** Delay between consecutive rows fading in, as a share of the arrival. */
+    const val Stagger = 0.035f
+    const val MaxSlot = 10
 }
+
+/** Fast start, long settle. [strength] runs 0..100; the device uses 50 to 60 almost everywhere. */
+class Settle(strength: Int) : Easing {
+    private val power = 1f + strength / 40f
+
+    override fun transform(fraction: Float): Float = 1f - (1f - fraction.coerceIn(0f, 1f)).pow(power)
+
+    companion object {
+        val Soft = Settle(50)
+        val Standard = Settle(60)
+        val Firm = Settle(80)
+        val Hard = Settle(100)
+    }
+}
+
+/** One canvas unit in pixels for the layer being drawn (the canvas is 272 units wide). */
+fun GraphicsLayerScope.units(count: Float, screenWidthPx: Float): Float = count * screenWidthPx / 272f
 
 enum class Phase { Idle, EnterForward, ExitForward, EnterBack, ExitBack }
 
@@ -44,86 +78,115 @@ enum class Phase { Idle, EnterForward, ExitForward, EnterBack, ExitBack }
 data class HeroOrigin(val key: String, val bounds: Rect)
 
 /**
- * What a screen needs to animate itself. [progress] already runs 0..1 over this screen's own
- * part of the transition. [hero] is set on the screen whose header flies; [hiddenHeroKey] on the
- * screen that owns the tapped label, which stays hidden while the header stands in for it.
+ * What a screen needs to animate itself. [progress] runs 0..1 over this screen's own part of
+ * the transition. [hero] is set on the screen whose header flies and [heroProgress] times that
+ * flight; [hiddenHeroKey] is set on the screen that owns the tapped word, which stays hidden
+ * while the header stands in for it.
  */
 class TransitionScope(
     val phase: Phase,
     val progress: () -> Float,
     val hero: HeroOrigin? = null,
     val hiddenHeroKey: String? = null,
-    /** The whole transition, 0..1. The flying header uses it so it never leaves a gap. */
-    val clock: () -> Float = { 1f },
+    val heroProgress: () -> Float = progress,
+    val screenWidthPx: Float = 1080f,
 )
 
 val LocalTransition = compositionLocalOf { TransitionScope(Phase.Idle, { 1f }) }
 
-internal fun staggered(progress: Float, slot: Int): Float {
-    val start = slot.coerceIn(0, ZuneMotion.MaxSlot) * ZuneMotion.Stagger
-    return ((progress - start) / ZuneMotion.Window).coerceIn(0f, 1f)
+/**
+ * The block of content under a header. It arrives from behind and below, leaves toward the
+ * viewer, and on the way back does the reverse: every move is in depth, never sideways.
+ */
+fun Modifier.zuneContent(): Modifier = composed {
+    val transition = LocalTransition.current
+    graphicsLayer {
+        val p = transition.progress()
+        val width = transition.screenWidthPx
+        when (transition.phase) {
+            Phase.Idle -> Unit
+            Phase.EnterForward -> {
+                val e = Settle.Standard.transform(p)
+                val scale = lerp(ZuneMotion.depthScale(300f), 1f, e)
+                scaleX = scale
+                scaleY = scale
+                translationY = units(65f, width) * (1f - e)
+                alpha = e
+            }
+            Phase.ExitForward -> {
+                val e = Settle.Soft.transform(p)
+                val scale = lerp(1f, ZuneMotion.depthScale(-300f), e)
+                scaleX = scale
+                scaleY = scale
+                alpha = 1f - e
+            }
+            Phase.EnterBack -> {
+                val e = Settle.Soft.transform(p)
+                val scale = lerp(ZuneMotion.depthScale(-200f), 1f, e)
+                scaleX = scale
+                scaleY = scale
+                alpha = e
+            }
+            Phase.ExitBack -> {
+                val e = Settle.Standard.transform(p)
+                val scale = lerp(1f, ZuneMotion.depthScale(200f), e)
+                scaleX = scale
+                scaleY = scale
+                translationY = units(65f, width) * e
+                alpha = 1f - e
+            }
+        }
+    }
 }
 
 /**
- * Makes an element take part in screen transitions. [slot] is its visual order from the top of
- * the screen; it is read during drawing, so it may depend on scroll position.
+ * Home's menu and quick list. They leave and first appear like any content, but when the user
+ * comes back they only fade up, late, once the header word has landed in its place.
+ */
+fun Modifier.zuneHomeContent(): Modifier = composed {
+    val transition = LocalTransition.current
+    if (transition.phase != Phase.EnterBack) return@composed zuneContent()
+    graphicsLayer {
+        val p = transition.progress()
+        alpha = if (p <= 0f) 0f else lerp(0.4f, 1f, p)
+    }
+}
+
+/**
+ * Rows fade in one after another as their screen arrives. [slot] is the row's visual order
+ * from the top; it is read during drawing, so it may depend on scroll position.
  */
 fun Modifier.zuneItem(slot: () -> Int): Modifier = composed {
     val transition = LocalTransition.current
     graphicsLayer {
-        val phase = transition.phase
-        if (phase == Phase.Idle) return@graphicsLayer
-        val local = staggered(transition.progress(), slot())
-        val travel = 220.dp.toPx()
-        transformOrigin = TransformOrigin(0f, 0.5f)
-        cameraDistance = 16f * density
-        when (phase) {
-            Phase.EnterForward -> {
-                val e = ZuneMotion.Arrive.transform(local)
-                translationX = (1f - e) * travel
-                rotationY = (1f - e) * -50f
-                alpha = (local * 2.5f).coerceAtMost(1f)
-            }
-            Phase.ExitForward -> {
-                val e = ZuneMotion.Leave.transform(local)
-                translationX = -e * travel
-                rotationY = e * 50f
-                alpha = 1f - e
-            }
-            Phase.EnterBack -> {
-                val e = ZuneMotion.Arrive.transform(local)
-                translationX = -(1f - e) * travel
-                rotationY = (1f - e) * 50f
-                alpha = (local * 2.5f).coerceAtMost(1f)
-            }
-            Phase.ExitBack -> {
-                val e = ZuneMotion.Leave.transform(local)
-                translationX = e * travel
-                rotationY = e * -50f
-                alpha = 1f - e
-            }
-            Phase.Idle -> Unit
-        }
+        if (transition.phase != Phase.EnterForward) return@graphicsLayer
+        val start = slot().coerceIn(0, ZuneMotion.MaxSlot) * ZuneMotion.Stagger
+        alpha = ((transition.progress() - start) / (1f - ZuneMotion.MaxSlot * ZuneMotion.Stagger)).coerceIn(0f, 1f)
     }
 }
 
 fun Modifier.zuneItem(slot: Int): Modifier = zuneItem { slot }
 
-/** Tap and long-press with the Zune press response: the element sinks slightly, no ripple. */
+/**
+ * Tap and long-press with the Zune press response: a highlight lights up behind the element
+ * while it is held and fades when released. No ripple, no movement.
+ */
 @OptIn(ExperimentalFoundationApi::class)
 fun Modifier.zunePress(
     enabled: Boolean = true,
+    highlight: Color = Color.Unspecified,
     onLongClick: (() -> Unit)? = null,
     onClick: () -> Unit,
 ): Modifier = composed {
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsPressedAsState()
-    val scale by animateFloatAsState(if (pressed) 0.94f else 1f, spring(stiffness = 900f), label = "press")
+    val glow = remember { Animatable(0f) }
+    LaunchedEffect(pressed) {
+        if (pressed) glow.snapTo(1f) else glow.animateTo(0f, tween(ZuneMotion.frames(8), easing = LinearEasing))
+    }
     this
-        .graphicsLayer {
-            scaleX = scale
-            scaleY = scale
-            transformOrigin = TransformOrigin(0.1f, 0.5f)
+        .drawBehind {
+            if (highlight != Color.Unspecified && glow.value > 0f) drawRect(highlight, alpha = 0.16f * glow.value)
         }
         .combinedClickable(
             interactionSource = source,
@@ -134,12 +197,10 @@ fun Modifier.zunePress(
         )
 }
 
-/** Plays the staggered arrival once when an overlay (menu, jump list) appears. */
-@androidx.compose.runtime.Composable
-fun rememberArrival(millis: Int = 420): () -> Float {
+/** Runs 0..1 once when an overlay (context menu, letter picker) appears. */
+@Composable
+fun rememberArrival(millis: Int = ZuneMotion.Overlay): () -> Float {
     val anim = remember { Animatable(0f) }
-    LaunchedEffect(Unit) {
-        anim.animateTo(1f, androidx.compose.animation.core.tween(millis, easing = androidx.compose.animation.core.LinearEasing))
-    }
+    LaunchedEffect(Unit) { anim.animateTo(1f, tween(millis, easing = LinearEasing)) }
     return { anim.value }
 }

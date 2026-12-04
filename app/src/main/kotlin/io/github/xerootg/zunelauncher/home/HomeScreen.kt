@@ -1,8 +1,17 @@
 package io.github.xerootg.zunelauncher.home
 
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.foundation.background
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.ui.graphics.Shadow
+import io.github.xerootg.zunelauncher.ui.zuneUnits
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
@@ -55,8 +64,9 @@ import io.github.xerootg.zunelauncher.data.Pin
 import io.github.xerootg.zunelauncher.motion.HeroOrigin
 import io.github.xerootg.zunelauncher.motion.LocalTransition
 import io.github.xerootg.zunelauncher.motion.Phase
-import io.github.xerootg.zunelauncher.motion.zuneItem
-import io.github.xerootg.zunelauncher.motion.zunePress
+import io.github.xerootg.zunelauncher.motion.Settle
+import io.github.xerootg.zunelauncher.motion.ZuneMotion
+import io.github.xerootg.zunelauncher.motion.zuneHomeContent
 import io.github.xerootg.zunelauncher.ui.LocalOverlay
 import io.github.xerootg.zunelauncher.ui.LocalPalette
 import io.github.xerootg.zunelauncher.ui.MenuAction
@@ -72,11 +82,11 @@ class HomeState {
     val reveal = Animatable(0f)
 
     suspend fun open() {
-        reveal.animateTo(1f, spring(dampingRatio = 0.85f, stiffness = 260f))
+        reveal.animateTo(1f, tween(ZuneMotion.HomeSwitch, easing = Settle.Firm))
     }
 
     suspend fun close() {
-        reveal.animateTo(0f, spring(dampingRatio = 0.85f, stiffness = 260f))
+        reveal.animateTo(0f, tween(ZuneMotion.HomeSwitch, easing = Settle.Firm))
     }
 }
 
@@ -114,10 +124,10 @@ fun HomeScreen(
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val widthPx = constraints.maxWidth.toFloat()
-        val stripWidth = maxWidth * 0.3f
-        val menuButtonWidth = maxWidth * 0.36f
+        val stripWidth = maxWidth * (52f / 272f)
+        val menuButtonWidth = maxWidth * 0.3f
         val drag = rememberDraggableState { delta ->
-            scope.launch { state.reveal.snapTo((state.reveal.value + delta / (widthPx * 0.6f)).coerceIn(0f, 1f)) }
+            scope.launch { state.reveal.snapTo((state.reveal.value + delta / (widthPx * 0.7f)).coerceIn(0f, 1f)) }
         }
         Box(
             Modifier.fillMaxSize().draggable(
@@ -133,30 +143,31 @@ fun HomeScreen(
                 app = app,
                 onOpenContact = onOpenContact,
                 modifier = Modifier
-                    .zuneItem(0)
+                    .zuneHomeContent()
                     .graphicsLayer {
                         val r = state.reveal.value
                         transformOrigin = TransformOrigin(0f, 0.5f)
                         val scale = lerp(0.3f, 1f, r)
                         scaleX = scale
                         scaleY = scale
-                        alpha = lerp(0.45f, 1f, r)
+                        alpha = lerp(0.6f, 1f, r)
                     }
-                    .padding(end = stripWidth),
+                    .padding(end = menuButtonWidth),
             )
             MainMenu(
                 entries = entries,
                 onOpen = onOpen,
                 expandNotifications = expandNotifications,
                 modifier = Modifier
+                    .zuneHomeContent()
                     .graphicsLayer {
                         val r = state.reveal.value
                         transformOrigin = TransformOrigin(0f, 0.5f)
-                        val scale = lerp(1f, 0.42f, r)
+                        val scale = lerp(1f, 0.5f, r)
                         scaleX = scale
                         scaleY = scale
-                        translationX = lerp(0f, widthPx * 0.62f, r)
-                        alpha = lerp(1f, 0.4f, r)
+                        translationX = lerp(0f, widthPx * (190f / 272f), r)
+                        alpha = lerp(1f, 0.6f, r)
                     }
                     .padding(start = stripWidth),
             )
@@ -215,29 +226,41 @@ private fun MainMenu(
             .verticalScroll(rememberScrollState())
             .statusBarsPadding()
             .navigationBarsPadding()
-            .padding(top = 72.dp, bottom = 48.dp),
+            .padding(start = zuneUnits(8f), top = zuneUnits(60f), bottom = 48.dp),
     ) {
-        entries.forEachIndexed { index, entry ->
+        for (entry in entries) {
             var bounds by remember { mutableStateOf(Rect.Zero) }
+            val source = remember { MutableInteractionSource() }
+            val pressed by source.collectIsPressedAsState()
+            // The word glows while pressed, and the glow dies away over eight frames.
+            val glow by animateFloatAsState(
+                if (pressed) 1f else 0f,
+                if (pressed) snap() else tween(ZuneMotion.frames(8), easing = LinearEasing),
+                label = "glow",
+            )
             Column(
                 Modifier
-                    .zuneItem(index)
-                    .zunePress(enabled = entry.blocked == null) {
+                    .heightIn(min = zuneUnits(64f))
+                    .clickable(source, indication = null, enabled = entry.blocked == null) {
                         entry.action?.invoke()
                         entry.target?.let { onOpen(it, HeroOrigin(entry.key, bounds)) }
                     },
+                verticalArrangement = Arrangement.Center,
             ) {
-                ZuneText(
+                BasicText(
                     entry.label,
-                    ZuneType.Menu,
                     Modifier
                         .onGloballyPositioned { bounds = it.rootRect() }
                         // The flying header stands in for this word during its transition.
                         .graphicsLayer { alpha = if (transition.phase != Phase.Idle && transition.hiddenHeroKey == entry.key) 0f else 1f },
-                    color = if (entry.blocked == null) palette.text else palette.faint,
+                    style = ZuneType.Menu.copy(
+                        color = if (entry.blocked == null) palette.text else palette.faint,
+                        shadow = if (glow > 0f) Shadow(palette.text.copy(alpha = 0.9f * glow), blurRadius = 28f) else null,
+                    ),
+                    maxLines = 1,
                 )
                 if (entry.blocked != null) {
-                    ZuneText(entry.blocked, ZuneType.Detail, Modifier.padding(start = 4.dp, bottom = 6.dp), color = palette.dim)
+                    ZuneText(entry.blocked, ZuneType.Sub, Modifier.padding(start = 4.dp), color = palette.text.copy(alpha = 0.4f))
                 }
             }
         }
@@ -258,12 +281,12 @@ private fun QuickList(app: ZuneApp, onOpenContact: (Contact) -> Unit, modifier: 
             .navigationBarsPadding()
             .padding(top = 72.dp, bottom = 48.dp),
     ) {
-        SectionLabel("pins", Modifier.padding(start = 24.dp, bottom = 6.dp))
+        SectionLabel("pins", Modifier.padding(start = zuneUnits(8f), bottom = 6.dp))
         if (app.prefs.pins.isEmpty()) {
             ZuneText(
                 "long-press an app or a contact to pin it here",
                 ZuneType.Detail,
-                Modifier.padding(horizontal = 24.dp),
+                Modifier.padding(horizontal = zuneUnits(8f)),
                 color = palette.dim,
                 maxLines = 3,
             )
@@ -295,7 +318,7 @@ private fun QuickList(app: ZuneApp, onOpenContact: (Contact) -> Unit, modifier: 
         val recents = app.prefs.recents.mapNotNull { byKey[it] }
         if (recents.isNotEmpty()) {
             Spacer(Modifier.height(28.dp))
-            SectionLabel("history", Modifier.padding(start = 24.dp, bottom = 6.dp))
+            SectionLabel("history", Modifier.padding(start = zuneUnits(8f), bottom = 6.dp))
             for (entry in recents) {
                 ZuneRow(
                     title = entry.label,

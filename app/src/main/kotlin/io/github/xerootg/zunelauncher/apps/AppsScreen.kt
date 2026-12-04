@@ -51,7 +51,9 @@ import io.github.xerootg.zunelauncher.ui.ZuneRow
 import io.github.xerootg.zunelauncher.ui.ZuneScreen
 import io.github.xerootg.zunelauncher.ui.ZuneText
 import io.github.xerootg.zunelauncher.ui.ZuneType
-import io.github.xerootg.zunelauncher.ui.zuneArrive
+import io.github.xerootg.zunelauncher.ui.zuneUnits
+import io.github.xerootg.zunelauncher.motion.Settle
+import androidx.compose.ui.graphics.graphicsLayer
 import kotlinx.coroutines.launch
 
 /** The letter a name files under; everything that is not a letter goes under '#'. */
@@ -136,7 +138,7 @@ fun AppsScreen(app: ZuneApp) {
                     focus.clearFocus()
                     query = ""
                 }),
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp).zuneItem(0),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = zuneUnits(8f), vertical = 8.dp),
                 decorationBox = { field ->
                     Box {
                         if (query.isEmpty()) ZuneText("search", ZuneType.Item, color = palette.faint)
@@ -154,7 +156,7 @@ fun AppsScreen(app: ZuneApp) {
                     when (row) {
                         is AppRow.Header -> LetterTile(
                             row.letter,
-                            slot.padding(start = 24.dp, top = 14.dp, bottom = 6.dp).zunePress { jumping = true },
+                            slot.padding(start = zuneUnits(8f), top = 14.dp, bottom = 6.dp).zunePress { jumping = true },
                         )
                         is AppRow.App -> ZuneRow(
                             title = row.entry.label,
@@ -183,27 +185,42 @@ fun AppsScreen(app: ZuneApp) {
     }
 }
 
-/** Full-screen letter grid; tapping a lit letter jumps the list to that group. */
+/**
+ * Letter picker: the list dims and a grid of letter tiles rises into place. Tapping a lit
+ * letter jumps the list to that group.
+ */
 @Composable
 fun JumpList(present: Set<String>, onDismiss: () -> Unit, onPick: (String) -> Unit) {
     val palette = LocalPalette.current
-    val arrival = rememberArrival(360)
+    val arrival = rememberArrival()
+    val rise = zuneUnits(100f)
+    val tile = zuneUnits(60f)
+    val gap = zuneUnits(4f)
     Box(
         Modifier
             .fillMaxSize()
-            .background(palette.background.copy(alpha = 0.95f))
-            .clickable(remember { MutableInteractionSource() }, indication = null, onClick = onDismiss)
+            .graphicsLayer { alpha = Settle.Hard.transform(arrival()) }
+            .background(palette.background.copy(alpha = 0.92f))
+            .clickable(remember { MutableInteractionSource() }, indication = null, onClick = onDismiss),
+    )
+    Column(
+        Modifier
             .statusBarsPadding()
-            .padding(start = 24.dp, top = 72.dp),
+            .padding(start = zuneUnits(8f), top = zuneUnits(30f))
+            .graphicsLayer {
+                // Holds still for the first fifth, then rises while it fades in.
+                val e = Settle.Firm.transform(((arrival() - 0.2f) / 0.8f).coerceIn(0f, 1f))
+                translationY = rise.toPx() * (1f - e)
+                alpha = e
+            },
+        verticalArrangement = Arrangement.spacedBy(gap),
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            JumpLetters.chunked(5).forEachIndexed { rowIndex, letters ->
-                Row(Modifier.zuneArrive(arrival, rowIndex), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    for (char in letters) {
-                        val letter = char.toString()
-                        val active = letter in present
-                        LetterTile(letter, Modifier.zunePress(enabled = active) { onPick(letter) }, active = active)
-                    }
+        JumpLetters.chunked(4).forEach { letters ->
+            Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
+                for (char in letters) {
+                    val letter = char.toString()
+                    val active = letter in present
+                    LetterTile(letter, Modifier.zunePress(enabled = active) { onPick(letter) }, active = active, size = tile)
                 }
             }
         }

@@ -21,17 +21,23 @@ sync as sources.
 
 ## The motion framework
 
-Everything in `motion/` and `ui/Components.kt` exists to make screens move the Zune way, so
-that a new screen gets the behaviour by declaring what its parts are:
+Everything in `motion/` and `ui/Components.kt` exists to make screens move the Zune HD way,
+so that a new screen gets the behaviour by declaring what its parts are. Timings and
+distances follow the device: durations are counted in frames at 60 per second, distances in
+units of a canvas 272 wide, and movement is in depth (things arrive from behind and leave
+toward you), not sideways.
 
-- `ZuneNavigator` / `ZuneNavHost`: a back stack driven by one clock. Both screens stay on
-  screen during a transition and each element animates itself.
-- `Modifier.zuneItem(slot)`: an element that leaves and arrives in turn, top of the screen
-  first, with the turnstile swing.
-- `GiantHeader`: the cropped title. It is the tapped menu word, which flies from its place in
-  the menu and flies back when you leave. Tapping it goes back.
+- `ZuneMotion` / `Settle`: the frame counts and the fast-start, long-settle easing.
+- `ZuneNavigator` / `ZuneNavHost`: a back stack driven by one clock. Forward takes 29 frames,
+  back 19; both screens stay on screen and each element animates itself.
+- `GiantHeader`: the tapped menu word, grown to 3.75 times its size, dimmed, behind the top of
+  the page and cropped by the screen. It flies from the word's place and back, and grows on
+  and fades out when you go a level deeper.
+- `Modifier.zuneContent()`: the page body, which rises out of the depth on the way in and
+  drops back on the way out.
 - `ZunePivot`: the twist strip of section names over swipeable pages.
-- `Modifier.zunePress`: the press response (the element sinks; no ripple).
+- `Modifier.zunePress`: a highlight while held that fades on release; nothing moves.
+- Context menu and letter picker overlays with their own short arrivals.
 
 No Material components are used.
 
