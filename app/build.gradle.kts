@@ -4,6 +4,15 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
+// Release signing comes only from the environment, which the release workflow fills from
+// repository secrets. When any part is missing the config is left out, so local and CI
+// debug builds never need the key.
+val releaseKeystore = providers.environmentVariable("RELEASE_KEYSTORE_PATH").orNull
+val releaseKeyPassword = providers.environmentVariable("RELEASE_KEYSTORE_PASSWORD").orNull
+val releaseKeyAlias = providers.environmentVariable("RELEASE_KEY_ALIAS").orNull
+val canSignRelease = listOf(releaseKeystore, releaseKeyPassword, releaseKeyAlias)
+    .all { !it.isNullOrEmpty() }
+
 android {
     namespace = "io.github.xerootg.zunelauncher"
     compileSdk = 36
@@ -11,12 +20,25 @@ android {
         applicationId = "io.github.xerootg.zunelauncher"
         minSdk = 28
         targetSdk = 36
-        versionCode = 1
-        versionName = "0.1.0"
+        // The release workflow passes both from the git tag; these are the local defaults.
+        versionCode = providers.gradleProperty("versionCode").orNull?.toInt() ?: 1
+        versionName = providers.gradleProperty("versionName").orNull ?: "0.1.0"
+    }
+    signingConfigs {
+        if (canSignRelease) {
+            create("release") {
+                storeFile = file(releaseKeystore!!)
+                // One password for the store and the key, as the release key was made.
+                storePassword = releaseKeyPassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
+            }
+        }
     }
     buildTypes {
         release {
             isMinifyEnabled = false
+            if (canSignRelease) signingConfig = signingConfigs.getByName("release")
         }
     }
     buildFeatures { compose = true }
