@@ -1,0 +1,88 @@
+package io.github.xerootg.zunelauncher.data
+
+import android.content.Context
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.core.content.edit
+
+/** A pinned app or contact on the home quick list. */
+sealed interface Pin {
+    val encoded: String
+
+    data class App(val key: String) : Pin {
+        override val encoded get() = "app|$key"
+    }
+
+    data class Contact(val lookup: String, val id: Long, val name: String) : Pin {
+        override val encoded get() = "contact|$lookup|$id|$name"
+    }
+
+    companion object {
+        fun decode(text: String): Pin? {
+            val parts = text.split('|', limit = 4)
+            return when {
+                parts[0] == "app" && parts.size >= 2 -> App(text.substringAfter('|'))
+                parts[0] == "contact" && parts.size == 4 -> parts[2].toLongOrNull()?.let { Contact(parts[1], it, parts[3]) }
+                else -> null
+            }
+        }
+    }
+}
+
+/** Settings and small lists, held as Compose state and written through to SharedPreferences. */
+class Prefs(context: Context) {
+    private val store = context.getSharedPreferences("zune", Context.MODE_PRIVATE)
+
+    var theme by mutableStateOf(store.getString("theme", "system") ?: "system")
+        private set
+    var accent by mutableIntStateOf(store.getInt("accent", 0))
+        private set
+    var showIcons by mutableStateOf(store.getBoolean("showIcons", true))
+        private set
+
+    val pins = mutableStateListOf<Pin>().apply { addAll(readList("pins").mapNotNull(Pin::decode)) }
+    val recents = mutableStateListOf<String>().apply { addAll(readList("recents")) }
+
+    fun cycleTheme() {
+        theme = when (theme) {
+            "system" -> "dark"
+            "dark" -> "light"
+            else -> "system"
+        }
+        store.edit { putString("theme", theme) }
+    }
+
+    fun cycleAccent(count: Int) {
+        accent = (accent + 1) % count
+        store.edit { putInt("accent", accent) }
+    }
+
+    fun toggleIcons() {
+        showIcons = !showIcons
+        store.edit { putBoolean("showIcons", showIcons) }
+    }
+
+    fun isPinned(pin: Pin) = pins.any { it.encoded == pin.encoded }
+
+    fun togglePin(pin: Pin) {
+        if (!pins.removeAll { it.encoded == pin.encoded }) pins.add(pin)
+        writeList("pins", pins.map { it.encoded })
+    }
+
+    fun noteLaunch(appKey: String) {
+        recents.remove(appKey)
+        recents.add(0, appKey)
+        while (recents.size > 8) recents.removeAt(recents.lastIndex)
+        writeList("recents", recents)
+    }
+
+    private fun readList(name: String): List<String> =
+        store.getString(name, "").orEmpty().split('\n').filter { it.isNotEmpty() }
+
+    private fun writeList(name: String, values: List<String>) {
+        store.edit { putString(name, values.joinToString("\n")) }
+    }
+}

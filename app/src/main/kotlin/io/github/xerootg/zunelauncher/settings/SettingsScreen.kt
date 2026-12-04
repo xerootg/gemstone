@@ -1,0 +1,91 @@
+package io.github.xerootg.zunelauncher.settings
+
+import android.app.role.RoleManager
+import android.content.Context
+import android.content.Intent
+import android.os.Build
+import android.provider.Settings
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import io.github.xerootg.zunelauncher.ZuneApp
+import io.github.xerootg.zunelauncher.motion.zuneItem
+import io.github.xerootg.zunelauncher.ui.LocalPalette
+import io.github.xerootg.zunelauncher.ui.ZuneAccents
+import io.github.xerootg.zunelauncher.ui.ZuneRow
+import io.github.xerootg.zunelauncher.ui.ZuneScreen
+
+private fun isDefaultHome(context: Context): Boolean =
+    Build.VERSION.SDK_INT >= 29 && context.getSystemService(RoleManager::class.java).isRoleHeld(RoleManager.ROLE_HOME)
+
+@Composable
+fun SettingsScreen(app: ZuneApp, requestContacts: () -> Unit) {
+    val context = LocalContext.current
+    val prefs = app.prefs
+    val palette = LocalPalette.current
+    val contactsGranted by app.contacts.granted.collectAsState()
+    val version = context.packageManager.getPackageInfo(context.packageName, 0).versionName
+    ZuneScreen("settings") {
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = WindowInsets.navigationBars.asPaddingValues()) {
+            item {
+                ZuneRow(
+                    "home screen",
+                    Modifier.zuneItem(0),
+                    detail = if (isDefaultHome(context)) "this is your home screen" else "tap to choose this as your home screen",
+                ) {
+                    context.startActivity(Intent(Settings.ACTION_HOME_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                }
+            }
+            item {
+                ZuneRow(
+                    "theme",
+                    Modifier.zuneItem(1),
+                    detail = when (prefs.theme) {
+                        "dark" -> "dark"
+                        "light" -> "light"
+                        else -> "follows the system"
+                    },
+                ) { prefs.cycleTheme() }
+            }
+            item {
+                ZuneRow(
+                    "accent",
+                    Modifier.zuneItem(2),
+                    detail = ZuneAccents[prefs.accent % ZuneAccents.size].first,
+                    leading = { Box(Modifier.size(44.dp).background(palette.accent)) },
+                ) { prefs.cycleAccent(ZuneAccents.size) }
+            }
+            item {
+                ZuneRow("app icons", Modifier.zuneItem(3), detail = if (prefs.showIcons) "shown in lists" else "hidden") {
+                    prefs.toggleIcons()
+                }
+            }
+            item {
+                ZuneRow(
+                    "contacts access",
+                    Modifier.zuneItem(4),
+                    detail = if (contactsGranted) "allowed" else "tap to allow",
+                    onClick = if (contactsGranted) ({}) else requestContacts,
+                )
+            }
+            item {
+                ZuneRow(
+                    "about",
+                    Modifier.zuneItem(5),
+                    detail = "version $version · GPL v3 · Selawik font under the SIL Open Font License",
+                ) {}
+            }
+        }
+    }
+}

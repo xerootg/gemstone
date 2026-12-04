@@ -1,0 +1,168 @@
+package io.github.xerootg.zunelauncher
+
+import android.Manifest
+import android.annotation.SuppressLint
+import android.content.Intent
+import android.graphics.drawable.ColorDrawable
+import android.os.Bundle
+import android.util.Log
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.toArgb
+import androidx.core.view.WindowCompat
+import io.github.xerootg.zunelauncher.apps.AppsScreen
+import io.github.xerootg.zunelauncher.contacts.ContactDetailScreen
+import io.github.xerootg.zunelauncher.contacts.ContactsScreen
+import io.github.xerootg.zunelauncher.data.Contact
+import io.github.xerootg.zunelauncher.home.HomeScreen
+import io.github.xerootg.zunelauncher.home.HomeState
+import io.github.xerootg.zunelauncher.motion.LocalBack
+import io.github.xerootg.zunelauncher.motion.ZuneNavHost
+import io.github.xerootg.zunelauncher.motion.ZuneNavigator
+import io.github.xerootg.zunelauncher.settings.SettingsScreen
+import io.github.xerootg.zunelauncher.ui.LocalOverlay
+import io.github.xerootg.zunelauncher.ui.LocalPalette
+import io.github.xerootg.zunelauncher.ui.OverlayState
+import io.github.xerootg.zunelauncher.ui.ZuneAccents
+import io.github.xerootg.zunelauncher.ui.ZuneMenuOverlay
+import io.github.xerootg.zunelauncher.ui.zunePalette
+import kotlinx.coroutines.launch
+
+sealed interface Screen {
+    data object Home : Screen
+    data object Apps : Screen
+    data object Contacts : Screen
+    data class ContactDetail(val contact: Contact) : Screen
+    data object Settings : Screen
+}
+
+class MainActivity : ComponentActivity() {
+    private val app get() = application as ZuneApp
+    private val homePresses = mutableIntStateOf(0)
+
+    private val contactsPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) {
+        app.contacts.refresh()
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        enableEdgeToEdge()
+        super.onCreate(savedInstanceState)
+        setContent {
+            ZuneRoot(
+                app = app,
+                homePresses = homePresses.intValue,
+                requestContacts = { contactsPermission.launch(Manifest.permission.READ_CONTACTS) },
+                expandNotifications = ::expandNotifications,
+                applyBars = ::applyBars,
+            )
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        // Home pressed while already here: return to the top of the menu.
+        if (intent.hasCategory(Intent.CATEGORY_HOME)) homePresses.intValue++
+    }
+
+    override fun onResume() {
+        super.onResume()
+        app.contacts.refresh()
+    }
+
+    private fun applyBars(dark: Boolean, background: Int) {
+        window.setBackgroundDrawable(ColorDrawable(background))
+        WindowCompat.getInsetsController(window, window.decorView).apply {
+            isAppearanceLightStatusBars = !dark
+            isAppearanceLightNavigationBars = !dark
+        }
+    }
+
+    // There is no public API for a launcher to open the shade; this is the long-standing hidden one.
+    @SuppressLint("WrongConstant", "PrivateApi")
+    private fun expandNotifications() {
+        try {
+            val service = getSystemService("statusbar")
+            Class.forName("android.app.StatusBarManager").getMethod("expandNotificationsPanel").invoke(service)
+        } catch (e: Exception) {
+            Log.w("MainActivity", "cannot expand notifications", e)
+        }
+    }
+}
+
+@Composable
+private fun ZuneRoot(
+    app: ZuneApp,
+    homePresses: Int,
+    requestContacts: () -> Unit,
+    expandNotifications: () -> Unit,
+    applyBars: (Boolean, Int) -> Unit,
+) {
+    val prefs = app.prefs
+    val dark = when (prefs.theme) {
+        "dark" -> true
+        "light" -> false
+        else -> isSystemInDarkTheme()
+    }
+    val palette = zunePalette(dark, ZuneAccents[prefs.accent % ZuneAccents.size].second)
+    SideEffect { applyBars(dark, palette.background.toArgb()) }
+
+    val scope = rememberCoroutineScope()
+    val navigator = remember { ZuneNavigator<Screen>(scope, Screen.Home) }
+    val overlay = remember { OverlayState() }
+    val home = remember { HomeState() }
+
+    LaunchedEffect(homePresses) {
+        if (homePresses == 0) return@LaunchedEffect
+        overlay.dismiss()
+        if (navigator.atRoot) home.close() else navigator.popToRoot()
+    }
+
+    BackHandler {
+        if (overlay.dismiss()) return@BackHandler
+        if (!navigator.pop()) scope.launch { home.close() }
+    }
+
+    CompositionLocalProvider(
+        LocalPalette provides palette,
+        LocalOverlay provides overlay,
+        LocalBack provides { navigator.pop() },
+    ) {
+        Box(Modifier.fillMaxSize().background(palette.background)) {
+            ZuneNavHost(navigator) { screen ->
+                when (screen) {
+                    Screen.Home -> HomeScreen(
+                        app = app,
+                        state = home,
+                        onOpen = { target, hero -> navigator.push(target, hero) },
+                        onOpenContact = { navigator.push(Screen.ContactDetail(it)) },
+                        expandNotifications = expandNotifications,
+                    )
+                    Screen.Apps -> AppsScreen(app)
+                    Screen.Contacts -> ContactsScreen(
+                        app = app,
+                        requestAccess = requestContacts,
+                        onOpen = { navigator.push(Screen.ContactDetail(it)) },
+                    )
+                    is Screen.ContactDetail -> ContactDetailScreen(app, screen.contact)
+                    Screen.Settings -> SettingsScreen(app, requestContacts)
+                }
+            }
+            ZuneMenuOverlay(overlay)
+        }
+    }
+}
