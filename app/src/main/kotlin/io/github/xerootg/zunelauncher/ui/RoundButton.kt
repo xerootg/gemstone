@@ -19,15 +19,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.PathFillType
 import androidx.compose.ui.graphics.drawscope.DrawScope
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.translate
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.DpSize
@@ -218,169 +215,21 @@ private fun DrawScope.drawRing(colour: Color, radius: Float, half: Float, feathe
 
 /**
  * Draws [icon] in a [box]-sized square from the top left. The glyphs are small in their box,
- * because the ring is drawn inside the same box around them.
+ * because the ring is drawn inside the same box around them. Each glyph is one path of outlines
+ * that never cross or overlap ([Glyphs]), filled once, so [color]'s alpha falls on the finished
+ * icon as a single layer and no part of it shows brighter than another.
  */
 fun DrawScope.drawIcon(icon: ZuneIcon, color: Color, box: Float) {
     val c = box / 2f
     val r = box * 0.17f
-    val line = Stroke(width = box * 0.05f, cap = StrokeCap.Round)
-    when (icon) {
-        ZuneIcon.Play -> drawPath(
-            Path().apply {
-                moveTo(c - r * 0.7f, c - r)
-                lineTo(c + r, c)
-                lineTo(c - r * 0.7f, c + r)
-                close()
-            },
-            color,
-        )
-        ZuneIcon.Pause -> {
-            val w = r * 0.55f
-            drawRect(color, Offset(c - r * 0.8f, c - r), Size(w, r * 2f))
-            drawRect(color, Offset(c + r * 0.8f - w, c - r), Size(w, r * 2f))
-        }
-        ZuneIcon.Add, ZuneIcon.VolumeUp -> {
-            drawLine(color, Offset(c - r, c), Offset(c + r, c), line.width, StrokeCap.Round)
-            drawLine(color, Offset(c, c - r), Offset(c, c + r), line.width, StrokeCap.Round)
-        }
-        ZuneIcon.VolumeDown -> drawLine(color, Offset(c - r, c), Offset(c + r, c), line.width, StrokeCap.Round)
-        ZuneIcon.Back -> {
-            drawLine(color, Offset(c - r, c), Offset(c + r, c), line.width, StrokeCap.Round)
-            drawLine(color, Offset(c - r, c), Offset(c - r * 0.3f, c - r * 0.7f), line.width, StrokeCap.Round)
-            drawLine(color, Offset(c - r, c), Offset(c - r * 0.3f, c + r * 0.7f), line.width, StrokeCap.Round)
-        }
-        ZuneIcon.Shuffle -> {
-            val path = Path().apply {
-                moveTo(c - r, c - r * 0.6f)
-                cubicTo(c, c - r * 0.6f, c, c + r * 0.6f, c + r, c + r * 0.6f)
-                moveTo(c - r, c + r * 0.6f)
-                cubicTo(c, c + r * 0.6f, c, c - r * 0.6f, c + r, c - r * 0.6f)
+    val path = Path().apply {
+        fillType = PathFillType.EvenOdd
+        for (outline in Glyphs.of(icon).outlines) {
+            outline.forEachIndexed { i, p ->
+                if (i == 0) moveTo(c + p.x * r, c + p.y * r) else lineTo(c + p.x * r, c + p.y * r)
             }
-            drawPath(path, color, style = line)
-            for (y in listOf(c - r * 0.6f, c + r * 0.6f)) {
-                drawLine(color, Offset(c + r, y), Offset(c + r * 0.6f, y - r * 0.35f), line.width, StrokeCap.Round)
-                drawLine(color, Offset(c + r, y), Offset(c + r * 0.6f, y + r * 0.35f), line.width, StrokeCap.Round)
-            }
-        }
-        ZuneIcon.Previous, ZuneIcon.Next -> {
-            // A bar and a triangle pointing away from the middle; previous is next mirrored.
-            val way = if (icon == ZuneIcon.Next) 1f else -1f
-            drawPath(
-                Path().apply {
-                    moveTo(c - way * r * 0.7f, c - r)
-                    lineTo(c + way * r * 0.5f, c)
-                    lineTo(c - way * r * 0.7f, c + r)
-                    close()
-                },
-                color,
-            )
-            val w = r * 0.3f
-            val barLeft = if (way > 0f) c + r * 0.55f else c - r * 0.55f - w
-            drawRect(color, Offset(barLeft, c - r), Size(w, r * 2f))
-        }
-        ZuneIcon.FromStart -> {
-            // A bar, then a play triangle: play from the very start.
-            val w = r * 0.3f
-            drawRect(color, Offset(c - r, c - r), Size(w, r * 2f))
-            drawPath(
-                Path().apply {
-                    moveTo(c - r * 0.45f, c - r)
-                    lineTo(c + r, c)
-                    lineTo(c - r * 0.45f, c + r)
-                    close()
-                },
-                color,
-            )
-        }
-        ZuneIcon.JumpBack, ZuneIcon.JumpAhead -> {
-            // Three quarters of a circle round the button's caption, the arrow at its top end
-            // pointing the way the jump goes; back is ahead mirrored.
-            val way = if (icon == ZuneIcon.JumpAhead) 1f else -1f
-            val radius = r * 1.25f
-            drawArc(
-                color,
-                startAngle = if (way > 0f) 0f else 180f,
-                sweepAngle = 270f * way,
-                useCenter = false,
-                topLeft = Offset(c - radius, c - radius),
-                size = Size(radius * 2f, radius * 2f),
-                style = line,
-            )
-            val tip = Offset(c, c - radius)
-            val wing = r * 0.4f
-            drawLine(color, tip, Offset(c - way * wing, c - radius - wing), line.width, StrokeCap.Round)
-            drawLine(color, tip, Offset(c - way * wing, c - radius + wing), line.width, StrokeCap.Round)
-        }
-        ZuneIcon.Install -> {
-            // An arrow down onto a line: put it on the phone.
-            drawLine(color, Offset(c, c - r), Offset(c, c + r * 0.5f), line.width, StrokeCap.Round)
-            drawLine(color, Offset(c, c + r * 0.5f), Offset(c - r * 0.5f, c), line.width, StrokeCap.Round)
-            drawLine(color, Offset(c, c + r * 0.5f), Offset(c + r * 0.5f, c), line.width, StrokeCap.Round)
-            drawLine(color, Offset(c - r, c + r), Offset(c + r, c + r), line.width, StrokeCap.Round)
-        }
-        ZuneIcon.Open -> {
-            // An arrow leaving the corner of a box, up and to the right: go into the app.
-            drawLine(color, Offset(c + r * 0.2f, c - r), Offset(c - r, c - r), line.width, StrokeCap.Round)
-            drawLine(color, Offset(c - r, c - r), Offset(c - r, c + r), line.width, StrokeCap.Round)
-            drawLine(color, Offset(c - r, c + r), Offset(c + r, c + r), line.width, StrokeCap.Round)
-            drawLine(color, Offset(c + r, c + r), Offset(c + r, c - r * 0.2f), line.width, StrokeCap.Round)
-            drawLine(color, Offset(c - r * 0.1f, c + r * 0.1f), Offset(c + r, c - r), line.width, StrokeCap.Round)
-            drawLine(color, Offset(c + r, c - r), Offset(c + r * 0.45f, c - r), line.width, StrokeCap.Round)
-            drawLine(color, Offset(c + r, c - r), Offset(c + r, c - r * 0.45f), line.width, StrokeCap.Round)
-        }
-        ZuneIcon.More -> {
-            // A chevron pointing down: there is more below.
-            drawLine(color, Offset(c - r, c - r * 0.35f), Offset(c, c + r * 0.45f), line.width, StrokeCap.Round)
-            drawLine(color, Offset(c, c + r * 0.45f), Offset(c + r, c - r * 0.35f), line.width, StrokeCap.Round)
-        }
-        ZuneIcon.Send -> drawPath(
-            // A paper dart pointing right, its tail notched.
-            Path().apply {
-                moveTo(c - r, c - r)
-                lineTo(c + r, c)
-                lineTo(c - r, c + r)
-                lineTo(c - r * 0.5f, c)
-                close()
-            },
-            color,
-        )
-        // The rating's three looks: an outline for no rating, filled for liked, cracked down the
-        // middle for disliked.
-        ZuneIcon.Heart -> drawPath(heart(c, r), color, style = line)
-        ZuneIcon.HeartFull -> drawPath(heart(c, r), color)
-        ZuneIcon.HeartBroken -> {
-            drawPath(heart(c, r), color, style = line)
-            val crack = Path().apply {
-                moveTo(c, c - r * 0.45f)
-                lineTo(c - r * 0.25f, c)
-                lineTo(c + r * 0.2f, c + r * 0.3f)
-                lineTo(c, c + r * 0.9f)
-            }
-            drawPath(crack, color, style = line)
-        }
-        ZuneIcon.Repeat -> {
-            val top = c - r * 0.6f
-            val bottom = c + r * 0.6f
-            val path = Path().apply {
-                moveTo(c + r * 0.5f, top)
-                lineTo(c - r * 0.6f, top)
-                quadraticTo(c - r, top, c - r, c)
-                quadraticTo(c - r, bottom, c - r * 0.6f, bottom)
-                lineTo(c + r * 0.6f, bottom)
-                quadraticTo(c + r, bottom, c + r, c)
-                quadraticTo(c + r, top, c + r * 0.6f, top)
-            }
-            drawPath(path, color, style = line)
-            drawLine(color, Offset(c + r * 0.5f, top), Offset(c + r * 0.15f, top - r * 0.35f), line.width, StrokeCap.Round)
-            drawLine(color, Offset(c + r * 0.5f, top), Offset(c + r * 0.15f, top + r * 0.35f), line.width, StrokeCap.Round)
+            close()
         }
     }
-}
-
-/** A heart about [r] across each way from [c], its point at the bottom. */
-private fun heart(c: Float, r: Float) = Path().apply {
-    moveTo(c, c + r * 0.9f)
-    cubicTo(c - r * 1.6f, c - r * 0.1f, c - r * 0.8f, c - r * 1.3f, c, c - r * 0.45f)
-    cubicTo(c + r * 0.8f, c - r * 1.3f, c + r * 1.6f, c - r * 0.1f, c, c + r * 0.9f)
-    close()
+    drawPath(path, color)
 }
