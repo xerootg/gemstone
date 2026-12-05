@@ -3,6 +3,8 @@ package io.github.xerootg.zunelauncher.podcasts
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -12,6 +14,7 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import io.github.xerootg.zunelauncher.Screen
 import io.github.xerootg.zunelauncher.ZuneApp
 import io.github.xerootg.zunelauncher.media.Book
+import io.github.xerootg.zunelauncher.media.SourceProblem
 import io.github.xerootg.zunelauncher.media.Podcast
 import io.github.xerootg.zunelauncher.media.Shelf
 import io.github.xerootg.zunelauncher.motion.HeroOrigin
@@ -26,6 +29,7 @@ import io.github.xerootg.zunelauncher.music.letteredPages
 import io.github.xerootg.zunelauncher.music.rememberPages
 import io.github.xerootg.zunelauncher.music.rememberPlace
 import io.github.xerootg.zunelauncher.sources.Account
+import io.github.xerootg.zunelauncher.sources.feeds.FeedSource
 import io.github.xerootg.zunelauncher.sources.troubleLine
 import io.github.xerootg.zunelauncher.ui.LetteredList
 import io.github.xerootg.zunelauncher.ui.LocalPalette
@@ -68,7 +72,7 @@ fun PodcastsScreen(app: ZuneApp, open: (Screen, HeroOrigin?) -> Unit) {
                     // Tapping a server's line asks it again at once.
                     for (problem in listed) {
                         EmptyLine(
-                            "${problem.label}: ${troubleLine(problem.trouble)}",
+                            "${problem.label}: ${lineOf(problem)}",
                             Modifier.zunePress(highlight = palette.text, onClick = app.sources::retry),
                             maxLines = 2,
                         )
@@ -111,7 +115,7 @@ private fun PodcastList(app: ZuneApp, open: (Screen, HeroOrigin?) -> Unit, troub
     val pages = rememberPages(app.library) { from, count -> podcastPage(from, count) }
     val list = letteredPages(pages, Podcast::sortName) { it.id.encoded } ?: return LoadingLine()
     if (list.ordered.isEmpty()) {
-        if (!pages.done) LoadingLine() else if (!troubled) EmptyLine("no podcasts yet: add one by its feed address")
+        Unlisted { if (!pages.done) LoadingLine() else if (!troubled) EmptyLine("no podcasts yet: add one by its feed address") }
         return
     }
     LetteredList(list, onNearEnd = pages::more, onSeek = { letter -> pages.seek(letter) { groupLetter(it.sortName) } }) { podcast, slot ->
@@ -130,7 +134,7 @@ private fun Books(app: ZuneApp, actions: SpokenActions, open: (Screen, HeroOrigi
     val pages = rememberPages(app.library) { from, count -> bookPage(from, count) }
     val list = letteredPages(pages, Book::sortName) { it.id.encoded } ?: return LoadingLine()
     if (list.ordered.isEmpty()) {
-        if (!pages.done) LoadingLine() else if (!troubled) EmptyLine("no audiobooks on your servers yet")
+        Unlisted { if (!pages.done) LoadingLine() else if (!troubled) EmptyLine("no audiobooks on your servers yet") }
         return
     }
     LetteredList(list, onNearEnd = pages::more, onSeek = { letter -> pages.seek(letter) { groupLetter(it.sortName) } }) { book, slot ->
@@ -141,4 +145,17 @@ private fun Books(app: ZuneApp, actions: SpokenActions, open: (Screen, HeroOrigi
             open(Screen.Audiobook(book), HeroOrigin(book.id.encoded, name.rect, cover.rect))
         }
     }
+}
+
+// Feeds failing together are not a server, and their line says so.
+private fun lineOf(problem: SourceProblem) =
+    if (problem.source == FeedSource.NAME) FeedSource.everyFeedLine(problem.trouble) else troubleLine(problem.trouble)
+
+/**
+ * Holds what stands in for an empty list. It scrolls nowhere, but taking drags as a list would
+ * passes a pull down on to the page, so an empty list can still be pulled to read everything again.
+ */
+@Composable
+private fun Unlisted(content: @Composable () -> Unit) {
+    Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) { content() }
 }

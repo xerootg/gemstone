@@ -16,7 +16,6 @@ import io.github.xerootg.zunelauncher.media.SourceTrouble
 import io.github.xerootg.zunelauncher.media.Stream
 import io.github.xerootg.zunelauncher.media.Track
 import io.github.xerootg.zunelauncher.sources.ServerAddress
-import io.github.xerootg.zunelauncher.sources.feeds.FeedStore.Companion.keyOf
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -92,6 +91,11 @@ class FeedSource internal constructor(
     // When each episode's place was last written, by its id's key; guarded by [started].
     private val savedAt = HashMap<String, Long>()
 
+    // Episodes just heard to their end, by their id's key; guarded by [started]. The player's
+    // report of where it stopped comes after it says an item was heard through, and a feed's
+    // stated length often runs past the real file's end, so that place would read as unfinished.
+    private val heardOut = HashSet<String>()
+
     /** Starts telling [sync] about changes; what was recorded for another account is let go. */
     fun attach(sync: FeedSync) {
         store.beginSync(sync.key)
@@ -128,7 +132,7 @@ class FeedSource internal constructor(
             warn(e.message.orEmpty())
             return when {
                 e.notAFeed -> NOT_A_FEED
-                e.trouble == SourceTrouble.Unreachable && ServerAddress.guessedHttps(typed) -> ServerAddress.NO_HTTPS
+                e.trouble == SourceTrouble.Unreachable && ServerAddress.guessedHttps(text) -> ServerAddress.NO_HTTPS
                 else -> lineFor(e.trouble)
             }
         }
@@ -228,7 +232,7 @@ class FeedSource internal constructor(
     override suspend fun podcastPage(from: Int, count: Int): List<Podcast> {
         val shows = store.subscriptions().sortedBy { LocalLibrary.sortKey(titleOf(it)) }
         return LocalLibrary.pageOf(shows, from, count).map { subscription ->
-            val key = keyOf(subscription.url)
+            val key = subscription.key
             Podcast(
                 id = MediaId(name, MediaId.Kind.Podcast, key),
                 title = titleOf(subscription),
@@ -255,8 +259,8 @@ class FeedSource internal constructor(
     }
 
     private fun episodeOf(show: Subscription, episode: FeedEpisode): Episode {
-        val showKey = keyOf(show.url)
-        val id = MediaId(name, MediaId.Kind.Episode, "$showKey/${keyOf(episode.url)}")
+        val showKey = show.key
+        val id = MediaId(name, MediaId.Kind.Episode, "$showKey/${episode.key}")
         val play = store.play(episode.url)
         return Episode(
             id = id,
@@ -308,7 +312,14 @@ class FeedSource internal constructor(
         val now = clock()
         val durationMs = episode.durationMs.takeIf { it > 0 } ?: store.play(episode.url)?.durationMs ?: 0
         val (from, save) = synchronized(started) {
-            if (report.stage == PlayReport.Stage.Started) started[id.key] = report.positionMs
+            if (report.stage == PlayReport.Stage.Started) {
+                heardOut.remove(id.key)
+                started[id.key] = report.positionMs
+            } else if (id.key in heardOut) {
+                // Heard through already: the place at the end stands until the episode starts again.
+                if (report.stage == PlayReport.Stage.Stopped) heardOut.remove(id.key)
+                return
+            }
             val from = (if (report.stage == PlayReport.Stage.Stopped) started.remove(id.key) else started[id.key]) ?: report.positionMs
             val save = report.stage != PlayReport.Stage.Progress || report.paused || now - (savedAt[id.key] ?: 0) >= SAVE_EVERY_MS
             if (save) savedAt[id.key] = now
@@ -329,7 +340,11 @@ class FeedSource internal constructor(
         val last = store.play(episode.url)
         val durationMs = episode.durationMs.takeIf { it > 0 } ?: last?.durationMs?.takeIf { it > 0 } ?: last?.positionMs ?: 0
         // Heard through: nothing more is kept about this play.
-        val from = synchronized(started) { savedAt.remove(id.key); started.remove(id.key) } ?: 0
+        val from = synchronized(started) {
+            heardOut += id.key
+            savedAt.remove(id.key)
+            started.remove(id.key)
+        } ?: 0
         store.setPlay(show.url, episode, PlayState(durationMs, durationMs, finished = true, at = clock()), from, save = true)
         sync?.changed()
     }
@@ -360,6 +375,13 @@ class FeedSource internal constructor(
             SourceTrouble.Unreachable -> "cannot reach that address: check it and that the phone is online"
             SourceTrouble.Untrusted -> "the feed's certificate is not trusted by this phone"
             else -> "the feed's address answered with an error, or the feed is too large"
+        }
+
+        /** The one line for when every feed failed the same way, which says more about the phone than the feeds. */
+        fun everyFeedLine(trouble: SourceTrouble): String = when (trouble) {
+            SourceTrouble.Unreachable -> "cannot reach any feed: check that the phone is online"
+            SourceTrouble.Untrusted -> "no feed's certificate is trusted by this phone"
+            else -> "every feed answered with an error"
         }
 
         private fun titleOf(subscription: Subscription) =

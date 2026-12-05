@@ -5,6 +5,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.serialization.json.Json
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import java.io.File
 import java.io.FileNotFoundException
 import java.security.MessageDigest
@@ -67,7 +68,7 @@ internal class FeedStore(private val state: Blobs, private val lists: Blobs, pri
 
     /** One feed's episode list, with its episodes by their keys, worked out once when first asked. */
     private class Kept(val feed: Feed) {
-        val byKey by lazy { feed.episodes.associateBy { keyOf(it.url) } }
+        val byKey by lazy { feed.episodes.associateBy { it.key } }
     }
 
     private val _revision = MutableStateFlow(0)
@@ -81,11 +82,16 @@ internal class FeedStore(private val state: Blobs, private val lists: Blobs, pri
 
     private fun now(): FeedState = loaded ?: read().also { loaded = it }
 
-    private fun read(): FeedState = try {
-        state.read(STATE)?.let { json.decodeFromString(FeedState.serializer(), it) } ?: FeedState()
-    } catch (e: Exception) {
-        // Unreadable means nothing kept; the owner subscribes again rather than the page failing.
-        FeedState()
+    private fun read(): FeedState {
+        val text = state.read(STATE) ?: return FeedState()
+        return try {
+            json.decodeFromString(FeedState.serializer(), text)
+        } catch (e: Exception) {
+            // Undecodable means nothing kept, so the page still works; the file is set aside first,
+            // as the next change would write over it and every subscription would be gone for good.
+            runCatching { state.write(SET_ASIDE, text) }
+            FeedState()
+        }
     }
 
     private fun change(announce: Boolean = true, update: (FeedState) -> FeedState) = synchronized(lock) {
@@ -108,7 +114,7 @@ internal class FeedStore(private val state: Blobs, private val lists: Blobs, pri
     fun subscriptions(): List<Subscription> = synchronized(lock) { now().subscriptions }
 
     /** The subscription whose [keyOf] is [key], now or under an address it had before. */
-    fun subscription(key: String): Subscription? = synchronized(lock) { now().subscriptions.firstOrNull { keyOf(it.url) == key || key in it.formerKeys } }
+    fun subscription(key: String): Subscription? = synchronized(lock) { now().subscriptions.firstOrNull { it.key == key || key in it.formerKeys } }
 
     /** The feed's episodes as last read, or null when it has not been read yet. */
     fun feed(url: String): Feed? = kept(url)?.feed
@@ -158,13 +164,19 @@ internal class FeedStore(private val state: Blobs, private val lists: Blobs, pri
         keep(url, feed)
         held.set(true)
         // A picture not given before was never asked for, so nothing remembered is wrong.
-        if (now.subscriptions.any { it.url == url && it.image != null && it.image != feed.image }) _pictures.update { it + 1 }
+        if (now.subscriptions.any { it.url == url && it.image != null && it.image != feed.image } || episodePicturesChanged(url, feed)) _pictures.update { it + 1 }
         val read = clock()
         now.copy(
             subscriptions = now.subscriptions.map {
                 if (it.url != url) it else it.copy(title = feed.title, author = feed.author, image = feed.image, etag = etag, modified = modified, refreshedAt = read, episodeCount = feed.episodes.size)
             },
         )
+    }
+
+    // Whether an episode kept from the last read of [url] now has another picture; read before it is replaced.
+    private fun episodePicturesChanged(url: String, feed: Feed): Boolean {
+        val before = kept(url)?.feed?.episodes?.associate { it.url to it.image } ?: return false
+        return feed.episodes.any { episode -> before[episode.url]?.let { it != episode.image } == true }
     }
 
     /** The feed at [url] was asked for and had not changed. */
@@ -224,7 +236,8 @@ internal class FeedStore(private val state: Blobs, private val lists: Blobs, pri
             val drop = removed.filter { it !in pending.added && it in have }.toSet()
             drop.forEach(::forget)
             dropped = drop.isNotEmpty()
-            val add = added.filter { it.isNotBlank() && it !in have && it !in pending.removed && it !in drop }.distinct()
+            // Only web addresses: anything else could never be read, and would sit in the list failing.
+            val add = added.filter { it.toHttpUrlOrNull() != null && it !in have && it !in pending.removed && it !in drop }.distinct()
             fresh += add
             now.copy(
                 subscriptions = now.subscriptions.filter { it.url !in drop } + add.map { Subscription(it) },
@@ -253,7 +266,7 @@ internal class FeedStore(private val state: Blobs, private val lists: Blobs, pri
             feeds.remove(keyOf(old))
         }
         now.copy(
-            subscriptions = now.subscriptions.map { sub -> renamed[sub.url]?.let { sub.copy(url = it, formerKeys = sub.formerKeys + keyOf(sub.url)) } ?: sub }.distinctBy { it.url },
+            subscriptions = now.subscriptions.map { sub -> renamed[sub.url]?.let { sub.copy(url = it, formerKeys = sub.formerKeys + sub.key) } ?: sub }.distinctBy { it.url },
             sync = now.sync.copy(added = now.sync.added - added, removed = now.sync.removed - removed),
         )
     }
@@ -311,6 +324,9 @@ internal class FeedStore(private val state: Blobs, private val lists: Blobs, pri
 
     companion object {
         private const val STATE = "feeds.json"
+
+        /** Where a state file that could not be decoded is kept, rather than lost. */
+        const val SET_ASIDE = "feeds.json.bad"
 
         /** How many episode lists are held in memory. */
         private const val HELD = 4

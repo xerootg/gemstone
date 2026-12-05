@@ -184,6 +184,13 @@ class GpodderSyncTest {
     }
 
     @Test
+    fun onlyWebAddressesFromTheServerAreSubscribedTo() {
+        val fresh = store.remoteSubscriptions(listOf("ftp://c.example/feed", "not an address", " ", "https://c.example/feed"), emptyList(), 5)
+        assertEquals(listOf("https://c.example/feed"), fresh)
+        assertEquals(setOf(showA, "https://c.example/feed"), store.subscriptions().map { it.url }.toSet())
+    }
+
+    @Test
     fun aDeadServerLosesNothingWaiting() {
         store.setPlay(showA, episode, PlayState(60_000, 200_000, false, now), startedMs = 0, save = true)
         server.shutdown()

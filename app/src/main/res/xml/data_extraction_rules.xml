@@ -7,6 +7,7 @@
         <exclude domain="sharedpref" path="sources.xml" />
         <exclude domain="sharedpref" path="ratings.xml" />
         <exclude domain="file" path="feeds.json" />
+        <exclude domain="file" path="feeds.json.bad" />
     </cloud-backup>
     <device-transfer>
         <exclude domain="sharedpref" path="sources.xml" />

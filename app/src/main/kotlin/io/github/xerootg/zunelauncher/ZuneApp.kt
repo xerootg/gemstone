@@ -71,8 +71,9 @@ class ZuneApp : Application() {
         val accounts = AccountStore(PreferenceValues(getSharedPreferences("sources", MODE_PRIVATE)), KeystoreSecretBox())
         // Servers are told honestly which app and phone are asking.
         val version = packageManager.getPackageInfo(packageName, 0).versionName ?: "unknown"
-        // Subscriptions and places are backed up with the other settings; the episode lists are
-        // not, since they can always be read from the feeds again.
+        // Subscriptions and places go along when moving to a new phone but never to a cloud
+        // backup, as a private feed's address works as a password; the episode lists go in
+        // neither, since they can always be read from the feeds again.
         val feedStore = FeedStore(FileBlobs(filesDir), FileBlobs(File(noBackupFilesDir, "feeds")), System::currentTimeMillis)
         val feeds = FeedSource(feedStore, FeedFetcher(http, FeedParser(Xml::newPullParser)), warn = { Log.w("FeedSource", it) })
         sources = Sources(localMedia, feeds, accounts, http, JellyfinClientInfo(version, Build.MODEL))

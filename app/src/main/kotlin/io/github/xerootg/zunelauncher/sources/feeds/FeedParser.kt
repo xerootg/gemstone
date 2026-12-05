@@ -16,7 +16,8 @@ internal class NotAFeed(message: String) : Exception(message)
  * start to end and never held as a tree. Safe against hostile documents: a document type
  * declaration is refused outright, so no entity it could declare is ever expanded and nothing
  * outside the document is fetched; the parser itself never loads external entities. How much is
- * read at all is bounded by whoever fetched the bytes.
+ * read at all is bounded by whoever fetched the bytes, and how deep elements may nest is bounded
+ * here ([MAX_DEPTH]), so a document of endless unclosed tags cannot fill the memory.
  *
  * Tolerant of what real feeds do: elements are known by their local names whatever prefix their
  * namespace was given, the parser runs relaxed (unknown HTML entities and stray markup do not
@@ -70,6 +71,9 @@ internal class FeedParser(private val newParser: () -> XmlPullParser) {
 
     private class Reader(private val parser: XmlPullParser) {
         private val path = ArrayList<Node>()
+
+        // How many of the elements open now are notes, so an end tag need not search the path.
+        private var insideNotes = 0
         private var root: String? = null
         private var title = ""
         private var author = ""
@@ -102,20 +106,28 @@ internal class FeedParser(private val newParser: () -> XmlPullParser) {
                 if (name !in ROOTS) throw NotAFeed("not an rss or atom feed")
                 root = name
             }
-            val attributes = HashMap<String, String>()
-            for (i in 0 until parser.attributeCount) attributes[parser.getAttributeName(i).lowercase()] = parser.getAttributeValue(i)
+            // Real feeds nest a handful deep; far beyond that is a document built to exhaust memory.
+            if (path.size >= MAX_DEPTH) throw NotAFeed("feed is nested too deeply")
+            val count = parser.attributeCount
+            val attributes = if (count == 0) {
+                emptyMap()
+            } else {
+                HashMap<String, String>(count).apply { for (i in 0 until count) put(parser.getAttributeName(i).lowercase(), parser.getAttributeValue(i)) }
+            }
             path += Node(name, attributes)
+            if (name in NOTES) insideNotes++
             if (name in ITEMS && item == null) item = Item()
         }
 
         private fun end() {
             val node = path.removeLastOrNull() ?: return
+            if (node.name in NOTES) insideNotes--
             val parent = path.lastOrNull()?.name
             val text = node.text.toString().trim()
             // Notes written as markup (Atom's xhtml content) are text in child elements; inside
             // notes it carries up, kept apart by a new line so words of two paragraphs do not run
             // together. Nowhere else, or every enclosing element would hold the whole feed's text.
-            if (text.isNotEmpty() && path.any { it.name in NOTES }) path.last().text.append('\n').append(text)
+            if (text.isNotEmpty() && insideNotes > 0) path.last().text.append('\n').append(text)
             val current = item
             if (current != null) {
                 if (node.name in ITEMS && parent?.let { it in ITEMS } != true) {
@@ -195,6 +207,9 @@ internal class FeedParser(private val newParser: () -> XmlPullParser) {
         private val ROOTS = setOf("rss", "feed", "rdf")
         private val ITEMS = setOf("item", "entry")
         private val SHOWS = setOf("channel", "feed")
+
+        /** How deep elements may nest before a document is refused. */
+        const val MAX_DEPTH = 64
 
         // Which notes to show when a feed gives several: the full ones first.
         private val NOTES = listOf("encoded", "description", "content", "summary")

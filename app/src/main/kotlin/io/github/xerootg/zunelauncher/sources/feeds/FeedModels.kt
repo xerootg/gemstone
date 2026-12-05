@@ -24,7 +24,10 @@ internal data class FeedEpisode(
     val durationMs: Long = 0,
     val description: String = "",
     val image: String? = null,
-)
+) {
+    /** [FeedStore.keyOf] its file's address, worked out once: every listing names each episode by it. */
+    val key by lazy { FeedStore.keyOf(url) }
+}
 
 /**
  * A feed subscribed to. [url] is its address exactly as subscribed to, which is how sync
@@ -45,7 +48,10 @@ internal data class Subscription(
     val refreshedAt: Long = 0,
     val episodeCount: Int = 0,
     val formerKeys: Set<String> = emptySet(),
-)
+) {
+    /** [FeedStore.keyOf] its address, worked out once: every lookup by id compares it. */
+    val key by lazy { FeedStore.keyOf(url) }
+}
 
 /**
  * Where the owner is in one episode: [positionMs] into it, of [durationMs] when known, and

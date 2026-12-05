@@ -181,6 +181,28 @@ class FeedSourceTest {
     }
 
     @Test
+    fun aStopReportAfterHearingThroughDoesNotUndoIt() = runBlocking {
+        val show = subscribed()
+        val newer = source.episodes(show)[0]
+        source.attach(object : FeedSync {
+            override val key = "gpodder-1/phone"
+            override fun changed() {}
+        })
+        source.report(newer.id, PlayReport(PlayReport.Stage.Started, 0, paused = false))
+        // The feed says 125 s; the real file ended at 110 s, and the player says so after the fact.
+        source.played(newer.id)
+        source.report(newer.id, PlayReport(PlayReport.Stage.Stopped, 110_000, paused = false))
+        assertTrue(source.episodes(show)[0].finished)
+        assertEquals(0L, source.resumeMs(newer.id))
+        assertEquals(125L, store.pendingPlays().single().positionS)
+
+        // Played again, it keeps places as before.
+        source.report(newer.id, PlayReport(PlayReport.Stage.Started, 0, paused = false))
+        source.report(newer.id, PlayReport(PlayReport.Stage.Stopped, 40_000, paused = true))
+        assertEquals(40_000L, source.resumeMs(newer.id))
+    }
+
+    @Test
     fun changesAreRecordedForSyncOnlyWhileAnAccountSyncs() = runBlocking {
         val show = subscribed()
         val newer = source.episodes(show)[0]
@@ -210,9 +232,28 @@ class FeedSourceTest {
     }
 
     @Test
-    fun aMangledStateFileReadsAsNothingKept() = runBlocking {
+    fun aMangledStateFileReadsAsNothingKeptAndIsSetAside() = runBlocking {
         state.texts["feeds.json"] = "{not json"
         assertTrue(source.podcastPage(0, 10).isEmpty())
+        // The next change writes over the state file, but what was in it is not lost.
+        answer(FeedCanned.rss)
+        assertNull(source.subscribe(url()))
+        assertEquals("{not json", state.texts[FeedStore.SET_ASIDE])
+    }
+
+    @Test
+    fun aQueuedEpisodeStillPlaysAfterTheSyncServerRenamesItsShow() = runBlocking {
+        val show = subscribed()
+        val queued = source.episodes(show)[0].id
+        val renamed = url("/feed.xml/")
+        store.subscriptionsSent(emptySet(), emptySet(), mapOf(url() to renamed))
+        assertEquals(listOf(renamed), source.subscribed().map { it.url })
+        // The kept episode list moved with the show: nothing is read again to play it.
+        assertTrue(store.hasList(renamed))
+        assertFalse(store.hasList(url()))
+        assertEquals("https://cdn.example.com/2.mp3?token=secret", source.stream(queued)?.uri)
+        assertEquals(2, source.episodes(show).size)
+        assertEquals(0, server.requestCount - 1)
     }
 
     private suspend fun waitFor(check: () -> Boolean) {

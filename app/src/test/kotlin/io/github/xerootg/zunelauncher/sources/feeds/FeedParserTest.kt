@@ -86,6 +86,11 @@ class FeedParserTest {
     }
 
     @Test
+    fun endlesslyNestedTagsAreRefusedBeforeTheyFillTheMemory() {
+        assertThrows(NotAFeed::class.java) { parse("<rss>" + "<a>".repeat(5_000)) }
+    }
+
+    @Test
     fun onlyTheNewestEpisodesAreKept() {
         val items = (1..600).joinToString("") { "<item><title>e$it</title><pubDate>${it % 28 + 1} Jan 2020</pubDate><enclosure url=\"https://x.org/$it.mp3\"/></item>" }
         assertEquals(500, parse("<rss><channel><title>long</title>$items</channel></rss>").episodes.size)
