@@ -88,7 +88,13 @@ object ZuneType {
     /** The artist's name over their biography: very large and light, lines set tight. */
     val Huge = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.Light, fontSize = 76.sp, lineHeight = 76.sp)
 
-    /** A long description, such as an artist's biography. */
+    /** An artist's biography: the size of an item page's second line, in the regular face, so a long text reads light. */
+    val Biography = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.Medium, fontSize = 22.sp, lineHeight = 28.sp)
+
+    /** The large number in the corner of each tile of an artist's pictures. */
+    val PictureCount = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.Normal, fontSize = 92.sp).tight()
+
+    /** A long description, such as an app's. */
     val Description = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.SemiBold, fontSize = 26.sp, lineHeight = 32.sp)
 
     /** An artist's name on the picture of a related artist. */

@@ -15,12 +15,16 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -37,8 +41,15 @@ import io.github.xerootg.zunelauncher.Screen
 import io.github.xerootg.zunelauncher.ZuneApp
 import io.github.xerootg.zunelauncher.media.Artist
 import io.github.xerootg.zunelauncher.media.ArtistInfo
+import io.github.xerootg.zunelauncher.media.CatalogueAnswer
+import io.github.xerootg.zunelauncher.media.MarketAlbum
+import io.github.xerootg.zunelauncher.media.MarketProvider
+import io.github.xerootg.zunelauncher.media.MarketSong
 import io.github.xerootg.zunelauncher.media.RelatedArtist
-import io.github.xerootg.zunelauncher.media.SourceTrouble
+import io.github.xerootg.zunelauncher.market.MarketActions
+import io.github.xerootg.zunelauncher.market.PartHeading
+import io.github.xerootg.zunelauncher.market.TroubleLine
+import io.github.xerootg.zunelauncher.market.rememberMarketActions
 import io.github.xerootg.zunelauncher.motion.Accel
 import io.github.xerootg.zunelauncher.motion.HeroOrigin
 import io.github.xerootg.zunelauncher.motion.HoldTiming
@@ -51,27 +62,42 @@ import io.github.xerootg.zunelauncher.motion.zuneHold
 import io.github.xerootg.zunelauncher.motion.zunePress
 import io.github.xerootg.zunelauncher.sources.troubleLine
 import io.github.xerootg.zunelauncher.ui.LocalPalette
+import io.github.xerootg.zunelauncher.ui.RoundButton
+import io.github.xerootg.zunelauncher.ui.RoundSpec
+import io.github.xerootg.zunelauncher.ui.ZuneIcon
 import io.github.xerootg.zunelauncher.ui.ZunePivot
 import io.github.xerootg.zunelauncher.ui.ZuneScreen
 import io.github.xerootg.zunelauncher.ui.ZuneToolbar
 import io.github.xerootg.zunelauncher.ui.ZuneType
 import io.github.xerootg.zunelauncher.ui.tight
 import io.github.xerootg.zunelauncher.ui.zuneUnits
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 private val Sections = listOf("albums", "songs", "about", "pictures", "related")
 
-private const val KeepsNone = "needs a music server; add one in settings"
 private const val CannotRead = "cannot read this from the server right now; tap to try again"
+
+// How many of a catalogue's albums and songs show before the expand button shows the rest.
+private const val FirstStoreAlbums = 4
+private const val FirstStoreSongs = 5
 
 /** An answer that may be null, told apart from no answer yet. */
 private class Answer(val info: ArtistInfo?)
 
 /**
- * One artist as a twist page: their albums and songs, and what their source knows of them:
- * the biography, pictures, and artists like them. Their picture, where there is one, lies dim
- * behind the whole page. A source that keeps no such thing (the phone's own music) still shows
- * those sections, each with one greyed line saying how to get them. A read that failed says so
- * in one line, and tapping it asks again.
+ * One artist as a twist page: their albums and songs, and what is known of them: the biography,
+ * pictures, and artists like them. Their picture, where there is one, lies dim behind the whole
+ * page.
+ *
+ * What the artist's own source knows always comes first. Where it has nothing (the phone's own
+ * music keeps no such thing, and a server may know little of an artist), the catalogues switched
+ * on in settings that can look artists up are asked, once, as the page opens, and the first that
+ * knows the artist fills the gap, with one small line naming it. The albums and songs sections
+ * list the owner's own, then under the catalogue's name what it has of the artist that the owner
+ * does not. Nobody knowing leaves each section in place, greyed, saying what would fill it; a
+ * source or catalogue that could not answer says so in one line, and tapping it asks again. The
+ * owner's own albums and songs never wait for a catalogue.
  *
  * The picture fades in late as the page arrives, under a scrim that comes early, so it never
  * shows undimmed; leaving, the two fade the other way about.
@@ -79,6 +105,7 @@ private class Answer(val info: ArtistInfo?)
 @Composable
 fun ArtistPage(app: ZuneApp, artist: Artist, open: (Screen, HeroOrigin?) -> Unit) {
     val actions = rememberMusicActions(app, open)
+    val market = rememberMarketActions(app, open)
     val source = actions.source
     val albums = rememberMedia(source, artist.id) { albums(artist.id) }
     val tracks = rememberMedia(source, artist.id) { tracks(artist.id) }
@@ -89,14 +116,19 @@ fun ArtistPage(app: ZuneApp, artist: Artist, open: (Screen, HeroOrigin?) -> Unit
     val info = rememberMedia(source, artist.id, knows, attempt) { Answer(if (knows) artistInfo(artist.id) else null) }
     val troubles by app.library.troubles.collectAsState()
     val trouble = troubles.firstOrNull { it.source == artist.id.source }?.trouble
-    val about = InfoState(knows, info, trouble) {
+    val own = SourceSide(knows, info != null, info?.info, trouble)
+    val catalogue = rememberCatalogue(app, artist.name)
+    // The owner's own artists, to link a catalogue's related artists to; read only once there are some to link.
+    val linking = catalogue.side.known.any { (_, details) -> details.related.isNotEmpty() }
+    val library = rememberMedia(source, linking) { if (linking) artists() else emptyList() }
+    val retrySource: () -> Unit = {
         app.sources.retry()
         attempt++
     }
     val transition = LocalTransition.current
     Box(Modifier.fillMaxSize()) {
         ArtistBackdrop(
-            info?.info?.pictures?.firstOrNull(),
+            ArtistFill.backdrop(own, catalogue.side),
             pictureAlpha = { arrived(transition, Accel.Firm::transform) },
             scrimAlpha = { arrived(transition, Settle.Firm::transform) },
         )
@@ -107,19 +139,57 @@ fun ArtistPage(app: ZuneApp, artist: Artist, open: (Screen, HeroOrigin?) -> Unit
                         0 -> Listing {
                             toolbar(actions, artist)
                             albums?.let { albumRows(actions, it) }
+                            storeAlbums(market, ArtistFill.albums(catalogue.side, albums), catalogue.retry)
                         }
                         1 -> Listing {
                             toolbar(actions, artist)
                             tracks?.let { songRows(actions, it) }
+                            storeSongs(market, ArtistFill.songs(catalogue.side, tracks), catalogue.retry)
                         }
-                        2 -> about.Show({ it.biography.isBlank() }, "the server has no biography for this artist") { Biography(artist.name, it.biography) }
-                        3 -> about.Show({ it.pictures.isEmpty() }, "the server has no pictures of this artist") { Pictures(artist.name, it.pictures) }
-                        else -> about.Show({ it.related.isEmpty() }, "the server knows no related artists") { Related(actions, it.related) }
+                        2 -> Section(
+                            ArtistFill.section(own, catalogue.side, "no biography", { it.biography.ifBlank { null } }, { it.description.ifBlank { null } }),
+                            retrySource,
+                            catalogue.retry,
+                        ) { biography, from -> Biography(artist.name, biography, from) }
+                        3 -> Section(ArtistFill.pictures(own, catalogue.side), retrySource, catalogue.retry) { pictures, from ->
+                            Pictures(artist.name, pictures, from)
+                        }
+                        else -> Section(
+                            ArtistFill.section(
+                                own,
+                                catalogue.side,
+                                "no related artists",
+                                { it.related.ifEmpty { null } },
+                                { ArtistFill.related(it, library.orEmpty()).ifEmpty { null } },
+                            ),
+                            retrySource,
+                            catalogue.retry,
+                        ) { related, from -> Related(actions, related, from) }
                     }
                 }
             }
         }
     }
+}
+
+/** What the catalogues said of an artist, and how to ask them again after one could not answer. */
+private class Catalogue(val side: CatalogueSide, val retry: () -> Unit)
+
+/**
+ * The catalogues switched on that can look artists up, asked about [name] off the main thread as
+ * the page opens, and asked again only when that set changes or a failed answer is tapped.
+ * Answers are kept for the session, so coming back to the page asks nothing.
+ */
+@Composable
+private fun rememberCatalogue(app: ZuneApp, name: String): Catalogue {
+    val market by app.market.collectAsState()
+    val providers = remember(market) { market.filter { it.artistLookup != null } }
+    var attempt by remember { mutableIntStateOf(0) }
+    val answers by produceState<List<CatalogueAnswer>?>(null, providers, name, attempt) {
+        value = null
+        value = withContext(Dispatchers.Default) { app.artistLookups.find(providers, name) }
+    }
+    return Catalogue(CatalogueSide(providers.isNotEmpty(), answers)) { attempt++ }
 }
 
 /** How far the page has arrived, 0..1, through [curve]: running up as it arrives and down as it leaves. */
@@ -142,28 +212,90 @@ private fun Listing(content: LazyListScope.() -> Unit) {
 }
 
 /**
- * Whether the sections about the artist have anything to show: the source keeps nothing of the
- * kind, it is still being asked, or it could not answer; each of those is one line instead.
+ * One section about the artist: its [content], with the name of the catalogue it came from when
+ * it did not come from the artist's own source, or the one line that stands in for it. A line
+ * saying the source could not be read asks it again when tapped ([retrySource]), and one saying a
+ * catalogue could not answer asks the catalogues again ([retryCatalogue]).
  */
-private class InfoState(val knows: Boolean, val answer: Answer?, val trouble: SourceTrouble?, val retry: () -> Unit) {
-    /** The section's [content], or the one line that stands in for it, [emptyLine] when [isEmpty]. */
-    @Composable
-    fun Show(isEmpty: (ArtistInfo) -> Boolean, emptyLine: String, content: @Composable (ArtistInfo) -> Unit) {
-        val info = answer?.info
-        val palette = LocalPalette.current
-        when {
-            !knows -> EmptyLine(KeepsNone, color = palette.text.copy(alpha = 0.4f))
-            answer == null -> LoadingLine()
-            info == null -> EmptyLine(trouble?.let(::troubleLine) ?: CannotRead, Modifier.zunePress(highlight = palette.text, onClick = retry))
-            isEmpty(info) -> EmptyLine(emptyLine)
-            else -> content(info)
+@Composable
+private fun <T> Section(fill: Fill<T>, retrySource: () -> Unit, retryCatalogue: () -> Unit, content: @Composable (T, String?) -> Unit) {
+    val palette = LocalPalette.current
+    when (fill) {
+        is Fill.Shown -> content(fill.value, fill.from)
+        Fill.Loading -> LoadingLine()
+        is Fill.SourceFailed -> EmptyLine(fill.trouble?.let(::troubleLine) ?: CannotRead, Modifier.zunePress(highlight = palette.text, onClick = retrySource))
+        is Fill.CatalogueFailed -> TroubleLine(fill.trouble, retryCatalogue, label = fill.name)
+        is Fill.Missing -> EmptyLine(fill.line, color = palette.text.copy(alpha = 0.4f))
+    }
+}
+
+/** The small line naming the catalogue a section came from. */
+@Composable
+private fun FromLine(from: String, modifier: Modifier = Modifier) {
+    RowText("from $from", ZuneType.Note, LocalPalette.current.text.copy(alpha = 0.6f), modifier.padding(start = zuneUnits(8f)))
+}
+
+/**
+ * A catalogue's albums of the artist under its name, as album rows, opening their marketplace
+ * pages; a few show first, and the expand button shows the rest.
+ */
+private fun LazyListScope.storeAlbums(market: MarketActions, store: Store<MarketAlbum>, retry: () -> Unit) =
+    storeRows(store, FirstStoreAlbums, retry) { provider, _, _, album ->
+        val name = rememberPlace()
+        val cover = rememberPlace()
+        PictureRow(album.title, album.artist, album.artwork, Modifier, name, cover, onLongClick = { market.albumMenu(provider, album) }) {
+            market.openAlbum(provider, album, HeroOrigin("market-album-${provider.id}-${album.key}", name.rect, cover.rect))
+        }
+    }
+
+/** A catalogue's best-known songs of the artist under its name, as song rows, each playing the list from itself. */
+private fun LazyListScope.storeSongs(market: MarketActions, store: Store<MarketSong>, retry: () -> Unit) =
+    storeRows(store, FirstStoreSongs, retry) { _, songs, index, song ->
+        SongRow(
+            title = song.title,
+            detail = song.album.ifBlank { song.artist },
+            onLongClick = { market.songMenu(song) },
+            onClick = { market.play(songs, index) },
+        )
+    }
+
+/**
+ * The catalogue's part of a section: nothing when no catalogue knows the artist, the loading line
+ * while one is asked, its name and why it could not answer, or its name and its [row]s, the first
+ * [first] of them until the expand button is tapped.
+ */
+private fun <T> LazyListScope.storeRows(
+    store: Store<T>,
+    first: Int,
+    retry: () -> Unit,
+    row: @Composable (MarketProvider, List<T>, Int, T) -> Unit,
+) {
+    when (store) {
+        Store.None -> Unit
+        Store.Loading -> item(key = "store-loading") { LoadingLine() }
+        is Store.Failed -> {
+            item(key = "store-heading") { PartHeading(store.provider.name) }
+            item(key = "store-trouble") { TroubleLine(store.trouble, retry) }
+        }
+        is Store.Shown -> {
+            item(key = "store-heading") { PartHeading(store.provider.name) }
+            item(key = "store-rows") {
+                var expanded by rememberSaveable { mutableStateOf(false) }
+                val shown = if (expanded) store.items else store.items.take(first)
+                Column {
+                    shown.forEachIndexed { index, item -> row(store.provider, store.items, index, item) }
+                    if (!expanded && store.items.size > first) {
+                        RoundButton(ZuneIcon.More, RoundSpec.Expand, description = "more from ${store.provider.name}") { expanded = true }
+                    }
+                }
+            }
         }
     }
 }
 
-/** The artist's name, very large over two lines at most, and the biography under it. */
+/** The artist's name, very large over two lines at most, the catalogue it came [from] if any, and the biography. */
 @Composable
-private fun Biography(name: String, biography: String) {
+private fun Biography(name: String, biography: String, from: String?) {
     val palette = LocalPalette.current
     Listing {
         item {
@@ -174,37 +306,47 @@ private fun Biography(name: String, biography: String) {
                 maxLines = 2,
             )
         }
+        if (from != null) item { FromLine(from, Modifier.padding(top = zuneUnits(8f))) }
         item {
             BasicText(
                 biography,
                 Modifier.padding(start = zuneUnits(8f), end = zuneUnits(8f), top = zuneUnits(16f), bottom = zuneUnits(16f)),
-                style = ZuneType.Description.copy(color = palette.text),
+                style = ZuneType.Biography.copy(color = palette.text),
             )
         }
     }
 }
 
 /**
- * The artist's pictures two across, each under a light wash with the artist's name on it. The
- * tiles carry their own gap around the picture, so rows sit together as one grid.
+ * The artist's pictures two across, each under a light wash with its number large in the top
+ * corner and the artist's name along the bottom; one picture alone is one tile of the same grid.
+ * The tiles carry their own gap around the picture, so rows sit together as one grid.
  */
 @Composable
-private fun Pictures(name: String, pictures: List<String>) {
+private fun Pictures(name: String, pictures: List<String>, from: String?) {
     val palette = LocalPalette.current
     Listing {
         item { Box(Modifier.height(zuneUnits(16f))) }
-        items(pictures.chunked(2)) { pair ->
+        if (from != null) item { FromLine(from, Modifier.padding(bottom = zuneUnits(8f))) }
+        itemsIndexed(pictures.chunked(2)) { row, pair ->
             Row {
-                for (picture in pair) {
+                pair.forEachIndexed { column, picture ->
                     Box(Modifier.size(zuneUnits(136f), zuneUnits(100f)), contentAlignment = Alignment.Center) {
                         CroppedArt(picture, zuneUnits(132f), zuneUnits(96f))
-                        Box(Modifier.size(zuneUnits(132f), zuneUnits(96f)).labelWash(palette.background, 0.3f, deepFrom = 0.7f))
-                        RowText(
-                            name,
-                            ZuneType.Second,
-                            palette.text.copy(alpha = 0.7f),
-                            Modifier.align(Alignment.BottomStart).padding(start = zuneUnits(8f), bottom = zuneUnits(6f)),
-                        )
+                        Box(Modifier.size(zuneUnits(132f), zuneUnits(96f)).labelWash(palette.background, 0.3f, deepFrom = 0.7f)) {
+                            RowText(
+                                "${row * 2 + column + 1}",
+                                ZuneType.PictureCount,
+                                palette.text,
+                                Modifier.align(Alignment.TopStart).padding(start = zuneUnits(6f), top = zuneUnits(2f)),
+                            )
+                            RowText(
+                                name,
+                                ZuneType.Second,
+                                palette.text.copy(alpha = 0.7f),
+                                Modifier.align(Alignment.BottomStart).padding(start = zuneUnits(6f), bottom = zuneUnits(4f)),
+                            )
+                        }
                     }
                 }
             }
@@ -213,13 +355,15 @@ private fun Pictures(name: String, pictures: List<String>) {
 }
 
 /**
- * Artists like this one, each a full-width picture with their name over its lower half. One in
- * the owner's library opens their own page; one that is not stays in its place, greyed, saying so.
+ * Artists like this one, each a full-width picture with their name over its lower half, after
+ * the name of the catalogue they came [from] if any. One in the owner's library opens their own
+ * page; one that is not stays in its place, greyed, saying so.
  */
 @Composable
-private fun Related(actions: MusicActions, related: List<RelatedArtist>) {
+private fun Related(actions: MusicActions, related: List<RelatedArtist>, from: String?) {
     Listing {
         item { Box(Modifier.height(zuneUnits(12f))) }
+        if (from != null) item { FromLine(from, Modifier.padding(top = zuneUnits(4f), bottom = zuneUnits(4f))) }
         items(related) { RelatedTile(actions, it) }
     }
 }

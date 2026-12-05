@@ -36,6 +36,19 @@ internal data class YtCollection(
 
 internal sealed interface YtItem
 
+/**
+ * An artist's page: their name, what is said of them, their picture in each size it comes in
+ * (smallest first), their own albums and singles, their best-known songs, and artists like them.
+ */
+internal data class YtArtistPage(
+    val name: String,
+    val description: String,
+    val pictures: List<String>,
+    val albums: List<YtCollection>,
+    val songs: List<YtSong>,
+    val related: List<YtCollection>,
+)
+
 /** A mood or genre, browsed by [browseId] with [params]. */
 internal data class YtGenre(val browseId: String, val params: String?, val name: String)
 
@@ -136,6 +149,35 @@ internal object YtMusicParser {
         }
         val (rows, token) = appended(answer) ?: changed("more songs")
         return YtList(items(rows) { song(it, credit, album, null) }, token)
+    }
+
+    /**
+     * An artist's page. Its header is required; any of its shelves may be missing, as an artist
+     * the service knows little of has few. Albums come from the shelves of the artist's own
+     * records, the songs from its list of songs, and related artists from a shelf of nothing but
+     * artists.
+     */
+    fun artist(answer: JsonObject): YtArtistPage {
+        val header = answer.at("header", "musicImmersiveHeaderRenderer") ?: answer.at("header", "musicVisualHeaderRenderer") ?: changed("artist header")
+        val name = text(header.at("title")).ifBlank { changed("artist name") }
+        val sections = sections(answer)
+        val description = sections.firstNotNullOfOrNull { it.at("musicDescriptionShelfRenderer", "description") }?.let(::text)
+            ?: text(header.at("description"))
+        val pictures = thumbnails(header).ifEmpty { sizes(header.at("foregroundThumbnail")) }
+        val songs = sections.firstNotNullOfOrNull { it.at("musicShelfRenderer", "contents").arr() }
+            ?.let { rows -> items(rows) { song(it, name, "", null) } }.orEmpty()
+        val carousels = sections.mapNotNull { section ->
+            val shelf = section.at("musicCarouselShelfRenderer") ?: return@mapNotNull null
+            val heading = text(shelf.at("header", "musicCarouselShelfBasicHeaderRenderer", "title"))
+            heading to shelf.at("contents").arr().orEmpty().filter { continuationToken(it) == null }.mapNotNull(::item)
+        }
+        val albums = carousels.filter { (heading, _) -> heading in YtMusicInterface.ARTIST_RECORD_SHELVES }
+            .flatMap { (_, items) -> items.filterIsInstance<YtCollection>().filter { it.kind == YtCollection.Kind.Album } }
+            .distinctBy { it.browseId }
+        val related = carousels.map { (_, items) -> items }
+            .firstOrNull { items -> items.isNotEmpty() && items.all { it is YtCollection && it.kind == YtCollection.Kind.Artist } }
+            .orEmpty().filterIsInstance<YtCollection>()
+        return YtArtistPage(name, description, pictures, albums, songs, related)
     }
 
     /** One song, from what plays next after it, whose first entry is the song itself. */
@@ -279,13 +321,17 @@ internal object YtMusicParser {
         return items.filter { continuationToken(it) == null } to token
     }
 
-    private fun thumbnail(item: JsonElement?): String? {
-        val holder = item.at("thumbnail") ?: item.at("thumbnailRenderer")
+    // The last is the largest.
+    private fun thumbnail(item: JsonElement?): String? = thumbnails(item).lastOrNull()
+
+    // Every size of an item's picture, smallest first, as the interface lists them.
+    private fun thumbnails(item: JsonElement?): List<String> = sizes(item.at("thumbnail") ?: item.at("thumbnailRenderer"))
+
+    private fun sizes(holder: JsonElement?): List<String> {
         val list = holder.at("musicThumbnailRenderer", "thumbnail", "thumbnails").arr()
             ?: holder.at("croppedSquareThumbnailRenderer", "thumbnail", "thumbnails").arr()
             ?: holder.at("thumbnails").arr()
-        // The last is the largest.
-        return list?.lastOrNull()?.at("url").str()?.takeIf { it.startsWith("https://") }
+        return list.orEmpty().mapNotNull { it.at("url").str()?.takeIf { url -> url.startsWith("https://") } }
     }
 
     /** One run of text, and where it leads. */

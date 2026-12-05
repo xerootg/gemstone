@@ -1,6 +1,7 @@
 package io.github.xerootg.zunelauncher.sources.ytmusic
 
 import io.github.xerootg.zunelauncher.media.Album
+import io.github.xerootg.zunelauncher.media.ArtistLookups
 import io.github.xerootg.zunelauncher.media.Artist
 import io.github.xerootg.zunelauncher.media.CombinedSource
 import io.github.xerootg.zunelauncher.media.Genre
@@ -26,6 +27,10 @@ import io.github.xerootg.zunelauncher.sources.feeds.FeedSource
 import io.github.xerootg.zunelauncher.sources.feeds.FeedStore
 import io.github.xerootg.zunelauncher.sources.feeds.MemoryBlobs
 import io.github.xerootg.zunelauncher.sources.jellyfin.JellyfinClientInfo
+import io.github.xerootg.zunelauncher.music.ArtistFill
+import io.github.xerootg.zunelauncher.music.CatalogueSide
+import io.github.xerootg.zunelauncher.music.SourceSide
+import io.github.xerootg.zunelauncher.music.Store
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -175,5 +180,50 @@ class YtMusicOffTest {
         assertNull(old.source.stream(MediaId(YtMusicSource.NAME, MediaId.Kind.Track, "v-2")))
         assertEquals(1, made)
         assertEquals(1, server.requestCount)
+    }
+
+    // What the artist page builds from the catalogues for an artist of the phone's own music,
+    // which knows nothing of artists: the catalogues' answers, and from them every section.
+    private suspend fun artistPage(sources: Sources, lookups: ArtistLookups): CatalogueSide {
+        val providers = sources.market.value.filter { it.artistLookup != null }
+        val catalogue = CatalogueSide(providers.isNotEmpty(), lookups.find(sources.market.value, "Air"))
+        val phone = SourceSide(knows = false, answered = true, info = null, trouble = null)
+        ArtistFill.section(phone, catalogue, "no biography", { it.biography.ifBlank { null } }, { it.description.ifBlank { null } })
+        ArtistFill.pictures(phone, catalogue)
+        ArtistFill.backdrop(phone, catalogue)
+        ArtistFill.albums(catalogue, emptyList())
+        ArtistFill.songs(catalogue, emptyList())
+        return catalogue
+    }
+
+    @Test
+    fun switchedOffAnArtistPageAsksTheServiceNothing() = runBlocking {
+        val on = MutableStateFlow(false)
+        val sources = sources(on)
+        withTimeout(2_000) { while (!sources.ready.value) delay(10) }
+        val catalogue = artistPage(sources, ArtistLookups())
+        assertEquals(false, catalogue.offered)
+        assertEquals(Store.None, ArtistFill.albums(catalogue, emptyList()))
+        delay(100)
+        assertEquals(0, made)
+        assertEquals(0, server.requestCount)
+    }
+
+    @Test
+    fun switchedOnAnArtistIsAskedAboutOncePerSession() = runBlocking {
+        server.shutdown()
+        server = MockWebServer().apply { start() }
+        server.enqueue(MockResponse().setBody(YtCanned.artistsFound("Air" to "UC-air")))
+        server.enqueue(MockResponse().setBody(YtCanned.artistPage("Air")))
+        val on = MutableStateFlow(true)
+        val sources = sources(on)
+        withTimeout(2_000) { while (sources.market.value.isEmpty()) delay(10) }
+        val lookups = ArtistLookups()
+        val catalogue = artistPage(sources, lookups)
+        assertEquals(YtMusicMarket.NAME, catalogue.known.single().first.name)
+        assertEquals(2, server.requestCount)
+        // The page opened again, or now playing showing the artist, finds the answer kept.
+        artistPage(sources, lookups)
+        assertEquals(2, server.requestCount)
     }
 }

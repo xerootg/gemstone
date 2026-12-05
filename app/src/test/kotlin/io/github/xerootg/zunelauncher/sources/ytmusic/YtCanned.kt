@@ -151,6 +151,44 @@ internal object YtCanned {
         """{"musicPlaylistShelfRendererV2":{"contents":[${songRow("t-1", "La Femme d'Argent", null, null, "7:09")}]}}""",
     )
 
+    /** Artists found by a search, each a name and the id of their page. */
+    fun artistsFound(vararg artists: Pair<String, String>) = searchShelf(
+        artists.joinToString(",") { (name, id) ->
+            """{"musicResponsiveListItemRenderer":{"thumbnail":${thumbs("https://lh3.googleusercontent.com/$id")},"navigationEndpoint":${browse(id, "MUSIC_PAGE_TYPE_ARTIST")},
+                "flexColumns":[${column("""{"text":"$name"}""")},${column("""{"text":"Artist"},$DOT,{"text":"2M subscribers"}""")}]}}"""
+        },
+        token = null,
+    )
+
+    private fun carouselTitled(title: String, items: String) =
+        """{"musicCarouselShelfRenderer":{"header":{"musicCarouselShelfBasicHeaderRenderer":{"title":{"runs":[{"text":"$title"}]}}},"contents":[$items]}}"""
+
+    // An album on an artist's own shelf names no artist, only what it is and its year.
+    private fun ownAlbumTile(id: String, title: String, year: String) =
+        tile(title, browse(id, "MUSIC_PAGE_TYPE_ALBUM"), """{"text":"Album"},$DOT,{"text":"$year"}""", "https://lh3.googleusercontent.com/$id")
+
+    /** An artist's page: header with picture and description, top songs, own albums and singles, an album they only appear on, and related artists. */
+    fun artistPage(name: String) =
+        """{"responseContext":{},
+            "header":{"musicImmersiveHeaderRenderer":{"title":{"runs":[{"text":"$name"}]},"description":{"runs":[{"text":"A short line."}]},
+                "thumbnail":{"musicThumbnailRenderer":{"thumbnail":{"thumbnails":[
+                    {"url":"https://lh3.googleusercontent.com/air-face=w540-h225","width":540},
+                    {"url":"https://lh3.googleusercontent.com/air-face=w1080-h450","width":1080}]}}}}},
+            "contents":{"singleColumnBrowseResultsRenderer":{"tabs":[{"tabRenderer":{"content":{"sectionListRenderer":{"contents":[
+                {"musicShelfRenderer":{"title":{"runs":[{"text":"Top songs"}]},"contents":[
+                    ${songRow("a-1", "Sexy Boy", "Air", "MPREb_a1" to "Moon Safari", null)},
+                    ${songRow("a-2", "Playground Love", null, null, null)}]}},
+                ${carouselTitled("Albums", listOf(ownAlbumTile("MPREb_a1", "Moon Safari", "1998"), ownAlbumTile("MPREb_a2", "Talkie Walkie", "2004")).joinToString(","))},
+                ${carouselTitled("Singles & EPs", ownAlbumTile("MPREb_s1", "Kelly Watch the Stars", "1998"))},
+                ${carouselTitled("Appears on", albumTile("MPREb_x1", "Someone Else's Album", "Other", "2010"))},
+                ${carouselTitled("Fans might also like", listOf(artistTile("UC-daft", "Daft Punk"), artistTile("UC-phoenix", "Phoenix")).joinToString(","))},
+                {"musicDescriptionShelfRenderer":{"header":{"runs":[{"text":"About"}]},"description":{"runs":[{"text":"Air are a French duo."}]}}}
+            ]}}}}]}}}"""
+
+    /** An artist's page whose header is of a kind this does not know, as after it is renamed. */
+    val artistRenamedHeader = """{"responseContext":{},"header":{"musicImmersiveHeaderRendererV2":{}},
+        "contents":{"singleColumnBrowseResultsRenderer":{"tabs":[{"tabRenderer":{"content":{"sectionListRenderer":{"contents":[]}}}}]}}}"""
+
     /** An answer that no longer looks like any page this reads. */
     val unexpected = """{"responseContext":{},"contents":{"somethingNewRenderer":{"items":[]}}}"""
 }

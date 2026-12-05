@@ -8,6 +8,7 @@ import android.util.Xml
 import io.github.xerootg.zunelauncher.data.AppsRepo
 import io.github.xerootg.zunelauncher.data.ContactsRepo
 import io.github.xerootg.zunelauncher.data.Prefs
+import io.github.xerootg.zunelauncher.media.ArtistLookups
 import io.github.xerootg.zunelauncher.media.Artwork
 import io.github.xerootg.zunelauncher.media.CombinedSource
 import io.github.xerootg.zunelauncher.media.LocalMediaSource
@@ -79,6 +80,9 @@ class ZuneApp : Application() {
      */
     lateinit var market: StateFlow<List<MarketProvider>>
         private set
+
+    /** What the catalogues said of the artists whose pages were opened, kept in memory while the app runs. */
+    val artistLookups = ArtistLookups()
 
     /** Listens only while the activity is in front and asks for it. */
     lateinit var tilt: TiltSensor
