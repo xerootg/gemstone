@@ -61,4 +61,35 @@ object Canned {
 
     // An older server: numbers where newer ones send text.
     val numericIds = ok(""","artists":{"index":[{"name":"A","artist":[{"id":12,"name":"Air","albumCount":1}]}]}""")
+
+    // The artist's picture in three sizes, a marked-up biography, and artists like them: one in
+    // the library with a cover, one in it with only a picture elsewhere, one known only to the
+    // server (no id), and one with no name at all.
+    val artistInfo = ok(
+        ""","artistInfo2":{
+            "biography":"<b>Air</b> are a French duo &amp; more. <a target='_blank' href=\"https://example.org/Air\">Read more on the web</a>",
+            "musicBrainzId":"cb67438a",
+            "smallImageUrl":"https://images.example.org/air/34.jpg?t=secret",
+            "mediumImageUrl":"https://images.example.org/air/64.jpg?t=secret",
+            "largeImageUrl":"https://images.example.org/air/300.jpg?t=secret",
+            "similarArtist":[
+                {"id":"ar-2","name":"Björk","albumCount":3,"coverArt":"ar-2"},
+                {"id":"ar-3","name":"Daft Punk","albumCount":2,"artistImageUrl":"https://images.example.org/daft.jpg"},
+                {"id":"","name":"Phoenix","artistImageUrl":"https://images.example.org/phoenix.jpg"},
+                {"id":"ar-9","name":""}
+            ]
+        }""",
+    )
+
+    val emptyArtistInfo = ok(""","artistInfo2":{}""")
+
+    val artistsWithSimilar = ok(
+        ""","artists":{"index":[
+            {"name":"A","artist":[{"id":"ar-1","name":"Air","albumCount":1}]},
+            {"name":"B","artist":[{"id":"ar-2","name":"Björk","albumCount":3}]},
+            {"name":"D","artist":[{"id":"ar-3","name":"Daft Punk","albumCount":2}]}
+        ]}""",
+    )
+
+    val song = ok(""","song":{"id":"s-2","title":"Venus","album":"Talkie Walkie","albumId":"al-2","artist":"Air","artistId":"ar-1","duration":239}""")
 }

@@ -15,6 +15,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
@@ -76,9 +77,23 @@ fun AlbumArt(
     modifier: Modifier = Modifier,
     placeholder: Boolean = true,
     missing: @Composable BoxScope.() -> Unit = {},
+) = CroppedArt(artwork, size, size, modifier, placeholder, missing)
+
+/**
+ * Any artwork cropped to fill [width] by [height], loaded at the larger of the two, with the
+ * same faint stand-in as [AlbumArt] until it arrives and when there is none.
+ */
+@Composable
+fun CroppedArt(
+    artwork: String?,
+    width: Dp,
+    height: Dp,
+    modifier: Modifier = Modifier,
+    placeholder: Boolean = true,
+    missing: @Composable BoxScope.() -> Unit = {},
 ) {
     val loader = LocalArtwork.current
-    val px = with(LocalDensity.current) { size.roundToPx() }
+    val px = with(LocalDensity.current) { maxOf(width, height).roundToPx() }
     // A rescan can replace a cover behind the same address, so load again after one, keeping
     // the old picture until the new one is ready.
     val generation by loader.generation.collectAsState()
@@ -90,11 +105,11 @@ fun AlbumArt(
         }.value
     }
     val palette = LocalPalette.current
-    Box(modifier.size(size)) {
+    Box(modifier.size(width, height)) {
         val image = art.image
         when {
-            image != null -> Image(image, contentDescription = null, modifier = Modifier.size(size), contentScale = ContentScale.Crop)
-            placeholder -> Box(Modifier.size(size).background(palette.text.copy(alpha = 0.2f))) {
+            image != null -> Image(image, contentDescription = null, modifier = Modifier.size(width, height), contentScale = ContentScale.Crop)
+            placeholder -> Box(Modifier.size(width, height).background(palette.text.copy(alpha = 0.2f))) {
                 if (art.done) missing()
             }
         }
@@ -103,8 +118,8 @@ fun AlbumArt(
 
 /** The line a library page shows where its list would be when there is nothing to list. */
 @Composable
-fun EmptyLine(text: String, modifier: Modifier = Modifier, maxLines: Int = 3) {
-    ZuneText(text, ZuneType.Note, modifier.padding(start = zuneUnits(8f), top = zuneUnits(16f)), maxLines = maxLines)
+fun EmptyLine(text: String, modifier: Modifier = Modifier, maxLines: Int = 3, color: Color = LocalPalette.current.text) {
+    ZuneText(text, ZuneType.Note, modifier.padding(start = zuneUnits(8f), top = zuneUnits(16f)), color = color, maxLines = maxLines)
 }
 
 /**

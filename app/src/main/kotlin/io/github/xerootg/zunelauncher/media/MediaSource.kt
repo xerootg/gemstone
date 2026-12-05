@@ -93,6 +93,22 @@ interface MediaSource {
     suspend fun cover(artwork: String, sizePx: Int): Stream? = null
 
     /**
+     * Whether this source can tell anything about the artist of [id] beyond their music: a
+     * biography, pictures and related artists. A source that keeps no such thing says false and
+     * need not answer [artistInfo].
+     */
+    fun knowsArtists(id: MediaId): Boolean = false
+
+    /**
+     * What this source can tell about an artist: [id] is the artist, or a track, for its
+     * artist. Null when it cannot be read now (signed out, server down or slow); [access] says
+     * why where the whole source is in trouble. An artist the source knows nothing of is an
+     * answer with nothing in it. Pictures are artwork as
+     * anywhere else, so a picture whose address carries a sign-in is a [LateAddress].
+     */
+    suspend fun artistInfo(id: MediaId): ArtistInfo? = null
+
+    /**
      * Where the owner left the book or episode [id], asked by the player as the queue reaches an
      * item nobody chose a place in, so it carries on from there rather than from its start. Zero
      * for the start (never begun, or finished), which is an answer too: a list's older copy of
@@ -253,6 +269,18 @@ interface Playable {
 }
 
 data class Artist(val id: MediaId, val name: String, val albumCount: Int, val trackCount: Int)
+
+/**
+ * An artist as a source describes them: [biography] in plain text, empty when it has none;
+ * [pictures] as artwork strings, the best first; and artists like them.
+ */
+data class ArtistInfo(val biography: String, val pictures: List<String>, val related: List<RelatedArtist>)
+
+/**
+ * An artist like another. [artist] is set when they are in the owner's library, so their own
+ * page can open; null when the source only knows of them.
+ */
+data class RelatedArtist(val name: String, val picture: String?, val artist: Artist?)
 
 data class Album(
     val id: MediaId,

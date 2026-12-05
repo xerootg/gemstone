@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -275,7 +276,8 @@ val SocialStripMoves = Moves(
 
 /**
  * Twist navigation: a strip of section names above swipeable pages. The current name sits at
- * the left edge in full colour and the rest trail off to the right, dimmed. Changing section
+ * the left edge in full colour and the rest trail off to the right, dimmed; [caption] is one
+ * small line tucked under them that moves with them. Changing section
  * does not slide whole pages: the old content moves a short way toward the side it leaves by
  * and fades while the new content comes in the same short way from the other side.
  */
@@ -284,12 +286,20 @@ fun ZunePivot(
     tabs: List<String>,
     modifier: Modifier = Modifier,
     stripMoves: Moves = StripMoves,
+    caption: String? = null,
     page: @Composable (Int) -> Unit,
 ) {
     val pager = rememberPagerState { tabs.size }
     val slideUnits = ZuneMotion.SectionSlide
     Column(modifier.fillMaxSize()) {
-        PivotStrip(tabs, pager, Modifier.height(zuneUnits(45f)).padding(start = zuneUnits(13f)).zuneMotion(stripMoves))
+        // One motion layer for the strip and its caption, so they move as one piece. The caption
+        // is offset rather than padded down, so it keeps a full line's height below the strip.
+        Box(Modifier.height(zuneUnits(45f)).padding(start = zuneUnits(13f)).zuneMotion(stripMoves)) {
+            PivotStrip(tabs, pager, Modifier.fillMaxHeight())
+            if (caption != null) {
+                ZuneText(caption, ZuneType.Note.tight(), Modifier.offset(x = zuneUnits(1f), y = zuneUnits(35f)))
+            }
+        }
         HorizontalPager(pager, Modifier.weight(1f).padding(top = zuneUnits(6f))) { index ->
             Box(
                 Modifier.fillMaxSize().graphicsLayer {

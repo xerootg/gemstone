@@ -184,7 +184,7 @@ class Sources(
         _servers.value.values.forEach(ServerSource::refresh)
     }
 
-    /** Asks every server in trouble again at once; the owner tapped a line saying one is. */
+    /** Asks every server in trouble again at once; the owner tapped a line saying something could not be read. */
     fun retry() {
         _servers.value.values.forEach(ServerSource::retry)
     }

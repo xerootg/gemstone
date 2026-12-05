@@ -44,10 +44,15 @@ class ServerCalls(
 
     private class Recent(val at: Long, val answer: Any)
 
-    // Recent answers by call, least used dropped first.
-    private val recent = object : LinkedHashMap<String, Recent>(RECENT, 0.75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Recent>?) = size > RECENT
-    }
+    // Recent answers by call, least used dropped first; side answers are kept apart, so that a
+    // long listening session asking about each song's artist does not push the lists' answers
+    // out. Both guarded by [recent].
+    private val recent = recentStore(RECENT)
+    private val sideRecent = recentStore(SIDE_RECENT)
+
+    // Side calls that failed lately, by call, so that the callers queued behind one fail with
+    // it instead of each waiting out its own timeout. Guarded by [recent].
+    private val sideFailed = HashMap<String, Pair<Long, ServerException>>()
 
     // The calls whose failure put the source in trouble, and when and how the server last
     // failed; all guarded by [failing].
@@ -76,8 +81,12 @@ class ServerCalls(
         askAgain()
     }
 
-    /** Asks the server again at once when it is in trouble: the owner tapped the line saying so. */
+    /**
+     * Asks the server again at once when it is in trouble, and lets side calls that failed lately
+     * go out again: the owner tapped a line saying something could not be read.
+     */
     fun retry() {
+        synchronized(recent) { sideFailed.clear() }
         if (signedIn && _access.value.trouble != null) askAgain()
     }
 
@@ -90,7 +99,11 @@ class ServerCalls(
     /** How the server last failed, while calls still fail at once for it; null otherwise. */
     fun recentFailure(): ServerException? = synchronized(failing) { failure?.takeIf { clock() - failedAt < FAIL_FAST_MS } }
 
-    private fun forgetAnswers() = synchronized(recent) { recent.clear() }
+    private fun forgetAnswers() = synchronized(recent) {
+        recent.clear()
+        sideRecent.clear()
+        sideFailed.clear()
+    }
 
     // Asked afresh, the server shows whether it is still in trouble.
     private fun askAgain() {
@@ -107,16 +120,27 @@ class ServerCalls(
     /**
      * The answer to the call named [key], kept for a few minutes, or asked of the server with
      * [ask] and kept. Fails at once while the server is known to be out of use.
+     *
+     * A [side] call is for a feature the lists do not need: its failing never puts the source
+     * in trouble or starts the wait, since a call the server is slow at or does not offer says
+     * nothing about whether the lists can load. Its answering ends a trouble only when its call
+     * is one of those whose failure began it. A side call that failed fails again at once for
+     * [SIDE_FAIL_MS], so a slow server is not asked the same thing by each caller in turn.
      */
     @Suppress("UNCHECKED_CAST")
-    suspend fun <R : Any> call(key: String, ask: suspend () -> R): R {
+    suspend fun <R : Any> call(key: String, side: Boolean = false, ask: suspend () -> R): R {
         val now = clock()
-        synchronized(recent) { recent[key]?.takeIf { now - it.at < RECENT_MS } }?.let { return it.answer as R }
+        synchronized(recent) {
+            val kept = recent[key] ?: sideRecent[key]
+            kept?.takeIf { now - it.at < RECENT_MS }?.let { return it.answer as R }
+            if (side) sideFailed[key]?.takeIf { now - it.first < SIDE_FAIL_MS }?.let { throw it.second }
+        }
         recentFailure()?.let { throw it }
         val answer = try {
             ask()
         } catch (e: ServerException) {
-            if (e.aboutServer) {
+            if (side) synchronized(recent) { sideFailed[key] = clock() to e }
+            if (e.aboutServer && !side) {
                 synchronized(failing) {
                     failing += key
                     failure = e
@@ -126,7 +150,10 @@ class ServerCalls(
             }
             throw e
         }
-        synchronized(recent) { recent[key] = Recent(now, answer) }
+        synchronized(recent) {
+            (if (side) sideRecent else recent)[key] = Recent(now, answer)
+            sideFailed.remove(key)
+        }
         // One of the calls that failed answering is the end of the trouble; lists shown empty
         // meanwhile are asked again, once.
         val over = synchronized(failing) {
@@ -155,8 +182,14 @@ class ServerCalls(
 
     companion object {
         const val RECENT = 64
+        const val SIDE_RECENT = 16
+        const val SIDE_FAIL_MS = 30 * 1000L
         const val RECENT_MS = 5 * 60 * 1000L
         const val STALE_MS = 15 * 60 * 1000L
         const val FAIL_FAST_MS = 60 * 1000L
+
+        private fun recentStore(limit: Int) = object : LinkedHashMap<String, Recent>(limit, 0.75f, true) {
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Recent>?) = size > limit
+        }
     }
 }
