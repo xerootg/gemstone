@@ -20,11 +20,12 @@ import io.github.xerootg.zunelauncher.ui.ZuneScreen
 import io.github.xerootg.zunelauncher.ui.zuneUnits
 
 /** One entry of the settings list: its name, and the page it opens. */
-private class Entry(val name: String, val screen: Screen)
+internal class SettingsEntry(val name: String, val screen: Screen)
 
-private val Entries = SettingPage.entries.filter { it != SettingPage.About }.map { Entry(it.title, Screen.Setting(it)) } +
-    Entry("media sources", Screen.Sources) +
-    Entry(SettingPage.About.title, Screen.Setting(SettingPage.About))
+/** The settings list from top to bottom: the pages with a setting, media sources, then about. */
+internal val SettingsEntries = SettingPage.entries.filter { it != SettingPage.About }.map { SettingsEntry(it.title, Screen.Setting(it)) } +
+    SettingsEntry("media sources", Screen.Sources) +
+    SettingsEntry(SettingPage.About.title, Screen.Setting(SettingPage.About))
 
 /**
  * The settings list: the names of the settings only, one to a row. Each opens its own page,
@@ -36,7 +37,7 @@ fun SettingsScreen(open: (Screen, HeroOrigin?) -> Unit) {
     ZuneScreen("settings", contentTop = SettingsTop, contentMotion = { settingsListMotion() }) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).navigationBarsPadding()) {
             Spacer(Modifier.height(zuneUnits(SettingsLead)))
-            for (entry in Entries) {
+            for (entry in SettingsEntries) {
                 val place = rememberPlace()
                 SettingRow(
                     entry.name,

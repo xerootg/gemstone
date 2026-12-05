@@ -245,7 +245,8 @@ private fun ZuneRoot(
     // Read again when the configuration changes, as it does when the wallpaper's colours do.
     val context = LocalContext.current
     val system = remember(LocalConfiguration.current) { systemAccent(context) }
-    val palette = zunePalette(dark, resolveAccent(prefs.accent, ZuneAccents.map { it.second }, system, dark))
+    val fixedAccents = remember { ZuneAccents.map { it.second } }
+    val palette = zunePalette(dark, resolveAccent(prefs.accent, fixedAccents, system, dark))
     SideEffect { applyBars(dark, palette.background.toArgb()) }
     LaunchedEffect(prefs.tilt) { app.tilt.wanted = prefs.tilt }
 

@@ -89,16 +89,21 @@ fun SettingRow(
             .fillMaxWidth()
             .heightIn(min = zuneUnits(48f))
             .then(if (blocked == null) Modifier.zuneHold(hold, null, onClick) else Modifier)
-            .semantics {
+            // One control to a screen reader: its name, the reason it is blocked, and its state,
+            // even when a blocked row has no click to merge them.
+            .semantics(mergeDescendants = true) {
                 if (selected != null) {
                     this.selected = selected
                     role = Role.RadioButton
+                } else {
+                    role = Role.Button
                 }
                 if (blocked != null) disabled()
             }
             .padding(start = zuneUnits(8f), top = zuneUnits(12f), end = zuneUnits(8f)),
     ) {
-        Row(Modifier.height(zuneUnits(28f)), verticalAlignment = Alignment.CenterVertically) {
+        // At least as tall as the name at the usual type size, taller when the system's is larger.
+        Row(Modifier.heightIn(min = zuneUnits(28f)), verticalAlignment = Alignment.CenterVertically) {
             if (leading != null) {
                 leading()
                 Spacer(Modifier.width(zuneUnits(8f)))

@@ -3,6 +3,7 @@ package io.github.xerootg.zunelauncher.settings
 import android.app.role.RoleManager
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.os.Build
 import android.provider.Settings
 import androidx.compose.foundation.background
@@ -19,10 +20,17 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.selectableGroup
+import androidx.compose.ui.semantics.semantics
 import androidx.core.app.NotificationManagerCompat
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import io.github.xerootg.zunelauncher.ZuneApp
 import io.github.xerootg.zunelauncher.data.AccentPick
 import io.github.xerootg.zunelauncher.data.Prefs
@@ -34,8 +42,28 @@ import io.github.xerootg.zunelauncher.ui.hasSystemAccent
 import io.github.xerootg.zunelauncher.ui.systemAccent
 import io.github.xerootg.zunelauncher.ui.zuneUnits
 
+/** Whether this launcher is the home app: the home role from Android 10, before it whichever app answers home. */
 private fun isDefaultHome(context: Context): Boolean =
-    Build.VERSION.SDK_INT >= 29 && context.getSystemService(RoleManager::class.java).isRoleHeld(RoleManager.ROLE_HOME)
+    if (Build.VERSION.SDK_INT >= 29) {
+        context.getSystemService(RoleManager::class.java).isRoleHeld(RoleManager.ROLE_HOME)
+    } else {
+        val home = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+        context.packageManager.resolveActivity(home, PackageManager.MATCH_DEFAULT_ONLY)?.activityInfo?.packageName == context.packageName
+    }
+
+/**
+ * [read] now and again each time the launcher comes back to the front, for facts that a
+ * system screen this page opened can change while the launcher is away.
+ */
+@Composable
+private fun <T> readOnResume(read: () -> T): T {
+    var value by remember { mutableStateOf(read()) }
+    LifecycleResumeEffect(Unit) {
+        value = read()
+        onPauseOrDispose {}
+    }
+    return value
+}
 
 private fun Context.openSystem(action: String) = startActivity(Intent(action).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
 
@@ -52,7 +80,8 @@ fun SettingPageScreen(app: ZuneApp, page: SettingPage, requestContacts: () -> Un
     SettingPageFrame(page.title) {
         when (page) {
             SettingPage.HomeScreen -> {
-                SettingHint(if (isDefaultHome(context)) "this launcher is your home screen." else "another app is your home screen.")
+                val isHome = readOnResume { isDefaultHome(context) }
+                SettingHint(if (isHome) "this launcher is your home screen." else "another app is your home screen.")
                 SettingRow("choose the home app") { context.openSystem(Settings.ACTION_HOME_SETTINGS) }
             }
             SettingPage.Theme -> Choices(ThemeChoices, prefs.theme, prefs::chooseTheme)
@@ -78,8 +107,7 @@ fun SettingPageScreen(app: ZuneApp, page: SettingPage, requestContacts: () -> Un
                 SettingRow("allow access", blocked = if (granted) "already allowed." else null, onClick = requestContacts)
             }
             SettingPage.Notifications -> {
-                // Read on every recomposition; returning from the system screen recomposes.
-                val allowed = NotificationManagerCompat.getEnabledListenerPackages(context).contains(context.packageName)
+                val allowed = readOnResume { NotificationManagerCompat.getEnabledListenerPackages(context).contains(context.packageName) }
                 SettingHint(
                     if (allowed) "each app's row shows its newest notification." else "with access, each app's row shows its newest notification.",
                 )
@@ -104,26 +132,38 @@ private fun SettingPageFrame(title: String, content: @Composable ColumnScope.() 
 
 @Composable
 private fun <T> Choices(choices: List<Choice<T>>, current: T, choose: (T) -> Unit) {
-    for (choice in choices) SettingRow(choice.label, selected = choice.value == current) { choose(choice.value) }
+    ChoiceGroup {
+        for (choice in choices) SettingRow(choice.label, selected = choice.value == current) { choose(choice.value) }
+    }
+}
+
+/** Holds one setting's choices, so a screen reader hears them as one group of which one is picked. */
+@Composable
+private fun ChoiceGroup(content: @Composable ColumnScope.() -> Unit) {
+    Column(Modifier.semantics { selectableGroup() }, content = content)
 }
 
 /** The accent's choices, each with a swatch of its colour before its name. */
 @Composable
 private fun AccentChoices(prefs: Prefs) {
     val palette = LocalPalette.current
-    val system = systemAccent(LocalContext.current)
+    val context = LocalContext.current
+    val system = remember(LocalConfiguration.current) { systemAccent(context) }
     val current = prefs.accent.pick(ZuneAccents.size, hasSystemAccent)
-    for (choice in accentChoices(ZuneAccents.map { it.first })) {
-        val colour = when (val pick = choice.value) {
-            is AccentPick.Fixed -> ZuneAccents[pick.index].second
-            AccentPick.System -> system?.let { if (palette.isDark) it.onDark else it.onLight }
+    val choices = remember { accentChoices(ZuneAccents.map { it.first }) }
+    ChoiceGroup {
+        for (choice in choices) {
+            val colour = when (val pick = choice.value) {
+                is AccentPick.Fixed -> ZuneAccents[pick.index].second
+                AccentPick.System -> system?.let { if (palette.isDark) it.onDark else it.onLight }
+            }
+            SettingRow(
+                choice.label,
+                selected = choice.value == current,
+                blocked = if (colour == null) "needs android 12 or later." else null,
+                leading = { Swatch(colour ?: palette.faint) },
+            ) { prefs.chooseAccent(choice.value) }
         }
-        SettingRow(
-            choice.label,
-            selected = choice.value == current,
-            blocked = if (colour == null) "needs android 12 or later." else null,
-            leading = { Swatch(colour ?: palette.faint) },
-        ) { prefs.chooseAccent(choice.value) }
     }
 }
 

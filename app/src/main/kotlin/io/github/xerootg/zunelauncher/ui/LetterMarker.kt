@@ -1,18 +1,14 @@
 package io.github.xerootg.zunelauncher.ui
 
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
@@ -22,11 +18,12 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.sp
 import io.github.xerootg.zunelauncher.motion.ZuneMotion
-import kotlinx.coroutines.delay
+import io.github.xerootg.zunelauncher.motion.rememberHold
 
 /**
  * One kind of letter marker, in units: the slot it takes in its list, the outlined square
@@ -70,6 +67,9 @@ private val LetterScale = ZuneMotion.depthScale(20f)
  * shape's units; a grid passes its tile over 91. A marker with nothing filed under it
  * ([active] false) is fainter and does not answer touches.
  *
+ * [backed] fills the square faintly with the background, for a marker that floats over a list
+ * so the rows under it do not show through its letter.
+ *
  * Held, a marker that can be tapped lights up after a moment: the outline goes to full, the
  * letter glows and a soft highlight shows around the square. Released, all of it goes at once.
  */
@@ -80,21 +80,14 @@ fun LetterMarker(
     modifier: Modifier = Modifier,
     unit: Dp = zuneUnits(1f),
     active: Boolean = true,
+    backed: Boolean = false,
     onClick: (() -> Unit)? = null,
 ) {
     val palette = LocalPalette.current
-    val source = remember { MutableInteractionSource() }
-    val pressed by source.collectIsPressedAsState()
-    var lit by remember { mutableStateOf(false) }
-    LaunchedEffect(pressed) {
-        if (pressed) {
-            delay(ZuneMotion.MarkerHold.toLong())
-            lit = true
-        } else {
-            lit = false
-        }
-    }
-    val tap = if (onClick != null) Modifier.clickable(source, indication = null, enabled = active, onClick = onClick) else Modifier
+    val hold = rememberHold(select = ZuneMotion.MarkerHold, settle = 0)
+    val lit by remember(hold) { derivedStateOf { hold.level > 0f } }
+    // A plain click rather than zuneHold: a marker with nothing under it must not answer at all.
+    val tap = if (onClick != null) Modifier.clickable(hold.source, indication = null, enabled = active, onClick = onClick) else Modifier
     Box(
         modifier
             .size(unit * shape.slotWidth, unit * shape.slotHeight)
@@ -113,6 +106,7 @@ fun LetterMarker(
                 .offset(unit * shape.squareX, unit * shape.squareY)
                 .size(unit * shape.square)
                 .drawBehind {
+                    if (backed) drawRect(palette.background.copy(alpha = 0.85f))
                     val stroke = FrameWidth * unit.toPx()
                     val alpha = when {
                         !active -> 0.2f
@@ -127,7 +121,11 @@ fun LetterMarker(
                     )
                 },
         ) {
-            val style = ZuneType.Marker.copy(fontSize = shape.letterSize, color = palette.text.copy(alpha = if (active) 1f else 0.25f))
+            // The letter is drawn to its frame, not read like a row: it does not grow past its
+            // box with the system's type size, or the frame would cut it off.
+            val fontScale = LocalDensity.current.fontScale
+            val letterSize = (shape.letterSize.value / fontScale.coerceAtLeast(1f)).sp
+            val style = ZuneType.Marker.copy(fontSize = letterSize, color = palette.text.copy(alpha = if (active) 1f else 0.25f))
             Box(
                 Modifier
                     .offset(unit * shape.letterX, unit * shape.letterY)

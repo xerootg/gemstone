@@ -29,19 +29,22 @@ class HoldState {
 /**
  * The response of library rows to a finger. Nothing changes at the first touch, so scrolling
  * past a row does not flash it; held for a moment the row lights up as selected, and held
- * longer it opens its menu. On release it settles back over eight frames. [select] is how
- * long the first stage waits; rows of people and messages answer sooner than library rows.
+ * longer it opens its menu. On release it settles back over [settle] frames, eight for rows;
+ * at zero it goes out at once, as letter markers do. [select] is how long the first stage
+ * waits; rows of people and messages answer sooner than library rows.
  */
 @Composable
-fun rememberHold(select: Int = ZuneMotion.HoldSelect): HoldState {
+fun rememberHold(select: Int = ZuneMotion.HoldSelect, settle: Int = 8): HoldState {
     val state = remember { HoldState() }
     val pressed by state.source.collectIsPressedAsState()
     LaunchedEffect(pressed) {
         if (pressed) {
             delay(select.toLong())
             state.glow.snapTo(1f)
+        } else if (settle == 0) {
+            state.glow.snapTo(0f)
         } else {
-            state.glow.animateTo(0f, tween(ZuneMotion.frames(8), easing = LinearEasing))
+            state.glow.animateTo(0f, tween(ZuneMotion.frames(settle), easing = LinearEasing))
         }
     }
     return state

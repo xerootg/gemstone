@@ -116,7 +116,8 @@ fun AlphabetScrubber(present: Set<String>, modifier: Modifier = Modifier, onLett
             LetterMarker(
                 letter,
                 MarkerShape.Row,
-                Modifier
+                backed = true,
+                modifier = Modifier
                     .align(Alignment.TopEnd)
                     .offset { IntOffset(-52.dp.roundToPx(), (fingerY - slot.toPx() / 2).toInt().coerceAtLeast(0)) },
             )

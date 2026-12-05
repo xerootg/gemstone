@@ -1,5 +1,6 @@
 package io.github.xerootg.zunelauncher.settings
 
+import io.github.xerootg.zunelauncher.Screen
 import io.github.xerootg.zunelauncher.data.AccentPick
 import io.github.xerootg.zunelauncher.data.SettingValues
 import org.junit.Assert.assertEquals
@@ -44,7 +45,17 @@ class SettingChoicesTest {
     }
 
     @Test
-    fun theTopListNamesEveryPage() {
-        assertEquals(SettingPage.entries.size, SettingPage.entries.map { it.title }.toSet().size)
+    fun theTopListNamesEverySettingInOrder() {
+        assertEquals(
+            listOf(
+                "home screen", "theme", "accent", "app icons", "now playing controls", "tilt",
+                "contacts access", "notifications", "media sources", "about",
+            ),
+            SettingsEntries.map { it.name },
+        )
+        assertEquals(Screen.Sources, SettingsEntries.single { it.name == "media sources" }.screen)
+        for (page in SettingPage.entries) {
+            assertEquals(Screen.Setting(page), SettingsEntries.single { it.name == page.title }.screen)
+        }
     }
 }
