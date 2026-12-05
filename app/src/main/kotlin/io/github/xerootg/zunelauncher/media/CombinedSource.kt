@@ -158,6 +158,8 @@ class CombinedSource(private val entries: StateFlow<List<LabelledSource>>, priva
         val onPhone = phone?.ratings?.value
         return Ratings { id ->
             val (own, held) = bySource[id.source] ?: return@Ratings Rating.Neutral
+            // Asked on every lookup, so a source's unratable must stay a cheap check of the id
+            // and its own state: a song row reads this for every row it draws.
             when (ratingKeeper(id, own.unratable(id))) {
                 RatingKeeper.Source -> held[id]
                 RatingKeeper.Phone -> onPhone?.get(id) ?: Rating.Neutral
