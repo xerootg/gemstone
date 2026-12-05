@@ -4,9 +4,11 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import io.github.xerootg.zunelauncher.Screen
 import io.github.xerootg.zunelauncher.ZuneApp
 import io.github.xerootg.zunelauncher.media.Book
@@ -31,32 +33,30 @@ import io.github.xerootg.zunelauncher.ui.ZunePivot
 import io.github.xerootg.zunelauncher.ui.ZuneRow
 import io.github.xerootg.zunelauncher.ui.ZuneScreen
 import io.github.xerootg.zunelauncher.ui.groupLetter
+import io.github.xerootg.zunelauncher.ui.rememberPullDown
 
 /**
- * The podcasts page: a twist of podcasts and audiobooks from every server that has them, each
- * list read a page at a time as it nears its end, with a line over both for each such server
- * that cannot be read now. Until a server with them is signed in, the page is one row that
- * leads to signing in to one.
+ * The podcasts page: a twist of podcasts and audiobooks, the podcasts subscribed to by feed
+ * address on this phone together with those of every server that has them, each list read a
+ * page at a time as it nears its end, with a line over both for each source that cannot be read
+ * now. The podcasts start with a row to add one by its feed address; the audiobooks, until a
+ * server with them is signed in, are one row that leads to signing in to one.
+ *
+ * Opening the page has every source read again what it has not read for a while (feeds, a sync
+ * server); pulling a list down past its top has them read everything again.
  */
 @Composable
 fun PodcastsScreen(app: ZuneApp, open: (Screen, HeroOrigin?) -> Unit) {
     // The servers are built off the main thread after a cold start; the page waits for them
-    // rather than showing the sign-in row and then the twist in its place.
+    // rather than showing the sign-in row and then the list in its place.
     val ready by app.sources.ready.collectAsState()
     // Followed so that adding or removing a server lays the page out again.
     app.library.offered.collectAsState().value
+    LaunchedEffect(Unit) { app.library.freshen(Shelf.Podcasts, force = false) }
+    // A server keeping both reads both again, so asking for podcasts is enough.
+    val pull = rememberPullDown { app.library.freshen(Shelf.Podcasts, force = true) }
     if (!ready) return
-    val shelves = app.library.shelves
-    if (Shelf.Podcasts !in shelves && Shelf.Audiobooks !in shelves) {
-        ZuneScreen("podcasts") {
-            ZuneRow(
-                title = "add an audiobookshelf server",
-                detail = "podcasts and audiobooks come from an audiobookshelf server; tap to sign in to one",
-                modifier = Modifier.zuneItem(0),
-            ) { open(Screen.Account(null, Account.AUDIOBOOKSHELF), null) }
-        }
-        return
-    }
+    val books = Shelf.Audiobooks in app.library.shelves
     val actions = rememberSpokenActions(app, open)
     val troubles by app.library.troubles.collectAsState()
     val listed = troubles.filter { Shelf.Podcasts in it.shelves || Shelf.Audiobooks in it.shelves }
@@ -64,7 +64,7 @@ fun PodcastsScreen(app: ZuneApp, open: (Screen, HeroOrigin?) -> Unit) {
     ZuneScreen("podcasts", contentTop = 65f) {
         HoldTiming {
             ZunePivot(listOf("podcasts", "audiobooks")) { page ->
-                Column(Modifier.fillMaxSize()) {
+                Column(Modifier.fillMaxSize().nestedScroll(pull)) {
                     // Tapping a server's line asks it again at once.
                     for (problem in listed) {
                         EmptyLine(
@@ -74,7 +74,15 @@ fun PodcastsScreen(app: ZuneApp, open: (Screen, HeroOrigin?) -> Unit) {
                         )
                     }
                     Box(Modifier.weight(1f)) {
-                        if (page == 0) Podcasts(app, open, troubled = listed.isNotEmpty()) else Books(app, actions, open, troubled = listed.isNotEmpty())
+                        when {
+                            page == 0 -> Podcasts(app, open, troubled = listed.isNotEmpty())
+                            books -> Books(app, actions, open, troubled = listed.isNotEmpty())
+                            else -> ZuneRow(
+                                title = "add an audiobookshelf server",
+                                detail = "audiobooks come from an audiobookshelf server; tap to sign in to one",
+                                modifier = Modifier.zuneItem(0),
+                            ) { open(Screen.Account(null, Account.AUDIOBOOKSHELF), null) }
+                        }
                     }
                 }
             }
@@ -82,13 +90,28 @@ fun PodcastsScreen(app: ZuneApp, open: (Screen, HeroOrigin?) -> Unit) {
     }
 }
 
-/** Podcasts by name; tapping one opens its episodes. While a server is [troubled] its line above says why the list may be short. */
+/**
+ * A row to add a podcast by its feed address, then podcasts by name; tapping one opens its
+ * episodes. While a source is [troubled] its line above says why the list may be short.
+ */
 @Composable
 private fun Podcasts(app: ZuneApp, open: (Screen, HeroOrigin?) -> Unit, troubled: Boolean) {
+    Column(Modifier.fillMaxSize()) {
+        ZuneRow(
+            title = "add a podcast",
+            detail = "subscribe by its feed address, or see your subscriptions",
+            modifier = Modifier.zuneItem(0),
+        ) { open(Screen.Feeds, null) }
+        Box(Modifier.weight(1f)) { PodcastList(app, open, troubled) }
+    }
+}
+
+@Composable
+private fun PodcastList(app: ZuneApp, open: (Screen, HeroOrigin?) -> Unit, troubled: Boolean) {
     val pages = rememberPages(app.library) { from, count -> podcastPage(from, count) }
     val list = letteredPages(pages, Podcast::sortName) { it.id.encoded } ?: return LoadingLine()
     if (list.ordered.isEmpty()) {
-        if (!pages.done) LoadingLine() else if (!troubled) EmptyLine("no podcasts on your servers yet")
+        if (!pages.done) LoadingLine() else if (!troubled) EmptyLine("no podcasts yet: add one by its feed address")
         return
     }
     LetteredList(list, onNearEnd = pages::more, onSeek = { letter -> pages.seek(letter) { groupLetter(it.sortName) } }) { podcast, slot ->

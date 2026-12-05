@@ -198,6 +198,10 @@ class CombinedSource(private val entries: StateFlow<List<LabelledSource>>) : Med
 
     override suspend fun resumeMs(id: MediaId) = sourceOf(id.source)?.resumeMs(id)
 
+    override fun freshen(shelf: Shelf, force: Boolean) {
+        entries.value.forEach { it.source.freshen(shelf, force) }
+    }
+
     override suspend fun played(id: MediaId) {
         sourceOf(id.source)?.played(id)
     }

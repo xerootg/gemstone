@@ -64,6 +64,7 @@ import io.github.xerootg.zunelauncher.motion.ZuneNavHost
 import io.github.xerootg.zunelauncher.motion.ZuneNavigator
 import io.github.xerootg.zunelauncher.podcasts.BookPage
 import io.github.xerootg.zunelauncher.podcasts.EpisodePage
+import io.github.xerootg.zunelauncher.podcasts.FeedsScreen
 import io.github.xerootg.zunelauncher.podcasts.PodcastPage
 import io.github.xerootg.zunelauncher.podcasts.PodcastsScreen
 import io.github.xerootg.zunelauncher.settings.AccountScreen
@@ -120,6 +121,9 @@ sealed interface Screen {
     data class PodcastShow(val podcast: Podcast) : Screen
     data class PodcastEpisode(val episode: Episode, val podcast: Podcast) : Screen
     data class Audiobook(val book: Book) : Screen
+
+    /** The podcasts subscribed to by feed address, and subscribing to more. */
+    data object Feeds : Screen
 }
 
 class MainActivity : ComponentActivity() {
@@ -344,6 +348,7 @@ private fun ZuneRoot(
                         is Screen.PodcastShow -> PodcastPage(app, screen.podcast, open)
                         is Screen.PodcastEpisode -> EpisodePage(app, screen.episode, screen.podcast, open)
                         is Screen.Audiobook -> BookPage(app, screen.book, open)
+                        Screen.Feeds -> FeedsScreen(app) { navigator.push(it) }
                     }
                 }
                 ZuneMenuOverlay(overlay)

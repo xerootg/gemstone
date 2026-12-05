@@ -73,4 +73,6 @@ dependencies {
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("com.squareup.okhttp3:mockwebserver:4.12.0")
+    // A pull parser for reading feeds in JVM tests, as the phone has its own. MIT-style licence.
+    testImplementation("net.sf.kxml:kxml2:2.3.0")
 }

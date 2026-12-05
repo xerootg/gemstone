@@ -101,6 +101,14 @@ interface MediaSource {
      */
     suspend fun resumeMs(id: MediaId): Long? = null
 
+    /**
+     * Asks the source to read again what it keeps of the kind on [shelf], for a page about it
+     * opening (only what has not been read for a while) or being pulled down ([force], all of
+     * it), so what changed elsewhere shows. Returns at once; [revision] goes up when something
+     * changed. Sources that ask afresh every time need not answer.
+     */
+    fun freshen(shelf: Shelf, force: Boolean) {}
+
     /** Tells the source a track was played to its end, for servers that keep play counts. */
     suspend fun played(id: MediaId) {}
 

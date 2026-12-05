@@ -1,5 +1,6 @@
 package io.github.xerootg.zunelauncher.settings
 
+import android.os.Build
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
@@ -37,8 +38,10 @@ import kotlinx.coroutines.launch
 /**
  * Signing in to a server of [kind]: its address, the user name, and a password, or for a
  * Subsonic server such as Navidrome or an Audiobookshelf server an API key instead. A Jellyfin
- * server takes a password only, exchanged for a token. A new account when [id] is null, otherwise the saved one, whose address
- * and user name are filled in; the password is always typed afresh, since it was never kept.
+ * server takes a password only, exchanged for a token. A gpodder sync server takes a password
+ * only, which is kept sealed since its API has no lasting token, and the name this phone goes by
+ * there. A new account when [id] is null, otherwise the saved one, whose address, user name and
+ * device name are filled in; the password is always typed afresh, since it is never shown.
  * Signing in proves the sign-in with the server before anything is saved, and the page says in
  * one line why when it does not work. What is typed lives only in this page's memory.
  */
@@ -53,6 +56,9 @@ fun AccountScreen(app: ZuneApp, id: String?, kind: String) {
     var secret by remember { mutableStateOf("") }
     val jellyfin = kind == Account.JELLYFIN
     val audiobookshelf = kind == Account.AUDIOBOOKSHELF
+    val gpodder = kind == Account.GPODDER
+    // Named after the phone until the owner names it otherwise.
+    var device by remember { mutableStateOf(existing?.device?.takeIf { it.isNotEmpty() } ?: Build.MODEL.lowercase()) }
     var useKey by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var problem by remember { mutableStateOf<String?>(null) }
@@ -62,9 +68,12 @@ fun AccountScreen(app: ZuneApp, id: String?, kind: String) {
         address.isBlank() -> "type the server address to sign in"
         !useKey && user.isBlank() -> "type the user name to sign in"
         secret.isEmpty() -> "type the $secretName to sign in"
+        gpodder && device.isBlank() -> "type a device name to sign in"
         else -> null
     }
     val ready = !busy && missing == null
+    // The rows after the device name's box arrive one step later where it is shown.
+    val extra = if (gpodder) 1 else 0
 
     ZuneScreen(existing?.label ?: "add a server") {
         LazyColumn(
@@ -72,10 +81,11 @@ fun AccountScreen(app: ZuneApp, id: String?, kind: String) {
             contentPadding = WindowInsets.navigationBars.asPaddingValues(),
         ) {
             item(key = "about") {
-                Note(
+                FormNote(
                     when {
                         jellyfin -> "a jellyfin server, for films and television"
                         audiobookshelf -> "an audiobookshelf server, for audiobooks and podcasts"
+                        gpodder -> "a gpodder sync server, such as gpodder.net or one of your own, to keep podcast subscriptions and places in step with other apps"
                         else -> "a server with the subsonic api, such as navidrome"
                     },
                     Modifier.zuneItem(0),
@@ -86,7 +96,7 @@ fun AccountScreen(app: ZuneApp, id: String?, kind: String) {
             }
             item(key = "plain") {
                 // Always present, so the boxes below do not jump as the address is typed.
-                Note(if (ServerAddress.isPlain(address)) "not https: the sign-in and what you play cross the network unencrypted" else "", Modifier.zuneItem(2))
+                FormNote(if (ServerAddress.isPlain(address)) "not https: the sign-in and what you play cross the network unencrypted" else "", Modifier.zuneItem(2))
             }
             item(key = "user") {
                 ZuneTextBox(
@@ -98,14 +108,15 @@ fun AccountScreen(app: ZuneApp, id: String?, kind: String) {
                 )
             }
             item(key = "way") {
-                // A Jellyfin server has no key a user can make for themselves: the choice stays
-                // in its place, greyed, saying so.
+                // Jellyfin and gpodder servers have no key a user can make for themselves: the
+                // choice stays in its place, greyed, saying so.
                 ZuneRow(
                     "sign in with",
                     Modifier.zuneItem(4),
-                    enabled = !jellyfin,
+                    enabled = !jellyfin && !gpodder,
                     detail = when {
                         jellyfin -> "a password, exchanged for a token and then forgotten; jellyfin signs in no other way here"
+                        gpodder -> "a password, kept sealed on this phone: the gpodder api signs every call with it and has no lasting token"
                         audiobookshelf && useKey -> "an api key made on the server under settings, api keys; tap for a password"
                         audiobookshelf -> "a password, exchanged for a token and then forgotten; tap for an api key"
                         useKey -> "an api key made on the server, for servers that offer them; tap for a password"
@@ -116,20 +127,26 @@ fun AccountScreen(app: ZuneApp, id: String?, kind: String) {
             item(key = "secret") {
                 ZuneTextBox(secret, { secret = it; problem = null }, secretName, Modifier.zuneItem(5), kind = EntryKind.Secret)
             }
+            if (gpodder) {
+                item(key = "device") {
+                    ZuneTextBox(device, { device = it; problem = null }, "device name, as this phone shows on the server", Modifier.zuneItem(6), kind = EntryKind.Name)
+                }
+            }
             item(key = "status") {
                 // Above the button, where it stays in sight with the keyboard up: why signing in
                 // failed, or what it still needs. Always present, so the button does not jump.
-                Note(problem ?: missing.takeUnless { busy }.orEmpty(), Modifier.zuneItem(6))
+                FormNote(problem ?: missing.takeUnless { busy }.orEmpty(), Modifier.zuneItem(6 + extra))
             }
             item(key = "go") {
                 Spacer(Modifier.height(zuneUnits(8f)))
-                ZuneWideButton(ZuneIcon.Add, if (busy) "signing in…" else "sign in", Modifier.zuneItem(7), enabled = ready) {
+                ZuneWideButton(ZuneIcon.Add, if (busy) "signing in…" else "sign in", Modifier.zuneItem(7 + extra), enabled = ready) {
                     busy = true
                     problem = null
                     scope.launch {
                         problem = when {
                             jellyfin -> app.sources.signInJellyfin(existing?.id, address, user.trim(), secret)
                             audiobookshelf -> app.sources.signInAudiobookshelf(existing?.id, address, user.trim(), secret, useKey)
+                            gpodder -> app.sources.signInGpodder(existing?.id, address, user.trim(), secret, device)
                             else -> app.sources.signInSubsonic(existing?.id, address, user.trim(), secret, useKey)
                         }
                         busy = false
@@ -142,7 +159,7 @@ fun AccountScreen(app: ZuneApp, id: String?, kind: String) {
             }
             if (existing != null) {
                 item(key = "out") {
-                    ZuneRow("sign out", Modifier.zuneItem(8), detail = "forgets this server and its sign-in on this phone") {
+                    ZuneRow("sign out", Modifier.zuneItem(8 + extra), detail = "forgets this server and its sign-in on this phone") {
                         app.sources.remove(existing.id)
                         back()
                     }
@@ -152,8 +169,9 @@ fun AccountScreen(app: ZuneApp, id: String?, kind: String) {
     }
 }
 
+/** A faint line of explanation in a form, up to three lines. */
 @Composable
-private fun Note(text: String, modifier: Modifier = Modifier) {
+fun FormNote(text: String, modifier: Modifier = Modifier) {
     ZuneText(
         text,
         ZuneType.Detail,

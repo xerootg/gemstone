@@ -2,6 +2,8 @@ package io.github.xerootg.zunelauncher
 
 import android.app.Application
 import android.os.Build
+import android.util.Log
+import android.util.Xml
 import io.github.xerootg.zunelauncher.data.AppsRepo
 import io.github.xerootg.zunelauncher.data.ContactsRepo
 import io.github.xerootg.zunelauncher.data.Prefs
@@ -15,11 +17,17 @@ import io.github.xerootg.zunelauncher.sources.AccountStore
 import io.github.xerootg.zunelauncher.sources.KeystoreSecretBox
 import io.github.xerootg.zunelauncher.sources.PreferenceValues
 import io.github.xerootg.zunelauncher.sources.Sources
+import io.github.xerootg.zunelauncher.sources.feeds.FeedFetcher
+import io.github.xerootg.zunelauncher.sources.feeds.FeedParser
+import io.github.xerootg.zunelauncher.sources.feeds.FeedSource
+import io.github.xerootg.zunelauncher.sources.feeds.FeedStore
+import io.github.xerootg.zunelauncher.sources.feeds.FileBlobs
 import io.github.xerootg.zunelauncher.sources.jellyfin.JellyfinClientInfo
 import io.github.xerootg.zunelauncher.sources.sourceHttpClient
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import java.io.File
 
 class ZuneApp : Application() {
     lateinit var prefs: Prefs
@@ -63,7 +71,11 @@ class ZuneApp : Application() {
         val accounts = AccountStore(PreferenceValues(getSharedPreferences("sources", MODE_PRIVATE)), KeystoreSecretBox())
         // Servers are told honestly which app and phone are asking.
         val version = packageManager.getPackageInfo(packageName, 0).versionName ?: "unknown"
-        sources = Sources(localMedia, accounts, http, JellyfinClientInfo(version, Build.MODEL))
+        // Subscriptions and places are backed up with the other settings; the episode lists are
+        // not, since they can always be read from the feeds again.
+        val feedStore = FeedStore(FileBlobs(filesDir), FileBlobs(File(noBackupFilesDir, "feeds")), System::currentTimeMillis)
+        val feeds = FeedSource(feedStore, FeedFetcher(http, FeedParser(Xml::newPullParser)), warn = { Log.w("FeedSource", it) })
+        sources = Sources(localMedia, feeds, accounts, http, JellyfinClientInfo(version, Build.MODEL))
         ratingSaver = RatingSaver(library, CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate), retry = sources::retry)
         artwork = Artwork(this, sources.coversChanged, library::cover, http)
         playback = Playback(this)

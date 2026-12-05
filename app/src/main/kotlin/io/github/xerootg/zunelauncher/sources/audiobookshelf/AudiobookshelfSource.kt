@@ -100,6 +100,11 @@ class AudiobookshelfSource internal constructor(
 
     override fun retry() = calls.retry()
 
+    // Answers are kept a few minutes; pulled down, the page wants the server's word now.
+    override fun freshen(shelf: Shelf, force: Boolean) {
+        if (force && shelf in shelves) calls.changed()
+    }
+
     override suspend fun signOut() {
         val auth = client.auth ?: return
         try {

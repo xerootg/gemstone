@@ -15,15 +15,18 @@ import io.github.xerootg.zunelauncher.ZuneApp
 import io.github.xerootg.zunelauncher.motion.zuneItem
 import io.github.xerootg.zunelauncher.sources.Account
 import io.github.xerootg.zunelauncher.sources.Sources
+import io.github.xerootg.zunelauncher.sources.feeds.FeedSource
 import io.github.xerootg.zunelauncher.ui.LocalOverlay
 import io.github.xerootg.zunelauncher.ui.MenuAction
 import io.github.xerootg.zunelauncher.ui.ZuneRow
 import io.github.xerootg.zunelauncher.ui.ZuneScreen
 
 /**
- * Where music and video come from: the phone itself, each signed-in server with how it is doing,
- * and a row to add each kind of server. Tapping a server opens its sign-in to change it; holding
- * it offers sign out. Later kinds of server join this list as further accounts.
+ * Where music and video come from: the phone itself, the podcasts subscribed to by feed address,
+ * each signed-in server with how it is doing, and a row to add each kind of server. Tapping a
+ * server opens its sign-in to change it; holding it offers sign out. Later kinds of server join
+ * this list as further accounts. There is one podcast sync account at most, so its row is greyed
+ * while there is one, saying why.
  */
 @Composable
 fun SourcesScreen(app: ZuneApp, requestMusic: () -> Unit, onOpen: (Screen) -> Unit) {
@@ -33,6 +36,7 @@ fun SourcesScreen(app: ZuneApp, requestMusic: () -> Unit, onOpen: (Screen) -> Un
     // unchanged account, and the row must follow the new one.
     val servers by app.sources.servers.collectAsState()
     val overlay = LocalOverlay.current
+    val sync = accounts.firstOrNull { it.kind == Account.GPODDER }
     ZuneScreen("media sources") {
         LazyColumn(Modifier.fillMaxSize(), contentPadding = WindowInsets.navigationBars.asPaddingValues()) {
             item {
@@ -43,11 +47,18 @@ fun SourcesScreen(app: ZuneApp, requestMusic: () -> Unit, onOpen: (Screen) -> Un
                     onClick = if (local.audio) ({}) else requestMusic,
                 )
             }
+            item {
+                ZuneRow(
+                    FeedSource.LABEL,
+                    Modifier.zuneItem(1),
+                    detail = "podcasts subscribed to by feed address on this phone; tap to add or remove them",
+                ) { onOpen(Screen.Feeds) }
+            }
             itemsIndexed(accounts, key = { _, it -> it.id }) { index, account ->
                 val access = servers[account.id]?.access?.collectAsState()?.value
                 ZuneRow(
                     account.label,
-                    Modifier.zuneItem(index + 1),
+                    Modifier.zuneItem(index + 2),
                     detail = account.summary(access?.trouble),
                     onLongClick = {
                         overlay.show(account.label, listOf(MenuAction("sign out") { app.sources.remove(account.id) }))
@@ -57,23 +68,35 @@ fun SourcesScreen(app: ZuneApp, requestMusic: () -> Unit, onOpen: (Screen) -> Un
             item {
                 ZuneRow(
                     "add a music server",
-                    Modifier.zuneItem(accounts.size + 1),
+                    Modifier.zuneItem(accounts.size + 2),
                     detail = "navidrome, or another server with the subsonic api",
                 ) { onOpen(Screen.Account(null, Account.SUBSONIC)) }
             }
             item {
                 ZuneRow(
                     "add a film and television server",
-                    Modifier.zuneItem(accounts.size + 2),
+                    Modifier.zuneItem(accounts.size + 3),
                     detail = "jellyfin",
                 ) { onOpen(Screen.Account(null, Account.JELLYFIN)) }
             }
             item {
                 ZuneRow(
                     "add an audiobook and podcast server",
-                    Modifier.zuneItem(accounts.size + 3),
+                    Modifier.zuneItem(accounts.size + 4),
                     detail = "audiobookshelf",
                 ) { onOpen(Screen.Account(null, Account.AUDIOBOOKSHELF)) }
+            }
+            item {
+                ZuneRow(
+                    "add a podcast sync server",
+                    Modifier.zuneItem(accounts.size + 5),
+                    enabled = sync == null,
+                    detail = if (sync == null) {
+                        "gpodder.net, or another server with the gpodder api"
+                    } else {
+                        "one sync account at a time: sign out of ${sync.label} first"
+                    },
+                ) { onOpen(Screen.Account(null, Account.GPODDER)) }
             }
         }
     }
