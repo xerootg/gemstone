@@ -19,34 +19,6 @@ private const val WEB_PAGE = "https://www.example.com/"
 
 private fun webIntent() = Intent(Intent.ACTION_VIEW, Uri.parse(WEB_PAGE)).addCategory(Intent.CATEGORY_BROWSABLE)
 
-/** What [pickBrowser] decides "internet" opens. */
-sealed interface BrowserPick {
-    /** This browser, by package. */
-    data class Use(val pkg: String) : BrowserPick
-
-    /** Several browsers and no default: the system's chooser, so the owner picks. */
-    data object Chooser : BrowserPick
-
-    /** No browser with a screen to launch. */
-    data object None : BrowserPick
-}
-
-/**
- * The browser "internet" opens, among the [handlers] that view a web address and have a screen
- * to launch. [resolved] is what the system resolves a web address to: the owner's default when
- * one is set, else the system's own chooser, which is no browser. The default is used when it is
- * one of them; with no default, a sole browser is used, and with several the owner is asked.
- */
-fun pickBrowser(resolved: String?, handlers: List<String>, launchable: Set<String>): BrowserPick {
-    val usable = handlers.filter { it in launchable }
-    return when {
-        resolved != null && resolved in usable -> BrowserPick.Use(resolved)
-        usable.size == 1 -> BrowserPick.Use(usable.single())
-        usable.isEmpty() -> BrowserPick.None
-        else -> BrowserPick.Chooser
-    }
-}
-
 /** What "internet" opens: a browser's launch screen, or the system's chooser for a web page. */
 sealed interface Internet {
     data class Browser(val entry: AppEntry) : Internet
@@ -66,15 +38,15 @@ fun defaultBrowser(context: Context, apps: List<AppEntry>): Internet? {
     val pick = try {
         val resolved = pm.resolveActivity(web, PackageManager.MATCH_DEFAULT_ONLY)?.activityInfo?.packageName
         val handlers = pm.queryIntentActivities(web, PackageManager.MATCH_DEFAULT_ONLY).map { it.activityInfo.packageName }.distinct()
-        pickBrowser(resolved, handlers, mine.mapTo(HashSet()) { it.component.packageName })
+        pickDefaultApp(resolved, handlers, mine.mapTo(HashSet()) { it.component.packageName })
     } catch (e: Exception) {
         Log.w("DefaultBrowser", "cannot resolve the browser (${e.javaClass.simpleName})")
-        BrowserPick.None
+        AppPick.None
     }
     return when (pick) {
-        is BrowserPick.Use -> mine.firstOrNull { it.component.packageName == pick.pkg }?.let { Internet.Browser(it) }
-        BrowserPick.Chooser -> Internet.Chooser
-        BrowserPick.None -> null
+        is AppPick.Use -> mine.firstOrNull { it.component.packageName == pick.pkg }?.let { Internet.Browser(it) }
+        AppPick.Chooser -> Internet.Chooser
+        AppPick.None -> null
     }
 }
 

@@ -67,6 +67,10 @@ import io.github.xerootg.zunelauncher.messaging.rememberInbox
 import io.github.xerootg.zunelauncher.motion.HeroOrigin
 import io.github.xerootg.zunelauncher.music.AlbumArt
 import io.github.xerootg.zunelauncher.music.nowPlayingLine
+import io.github.xerootg.zunelauncher.navigation.NO_MAPS
+import io.github.xerootg.zunelauncher.navigation.mapsKnown
+import io.github.xerootg.zunelauncher.navigation.rememberMaps
+import io.github.xerootg.zunelauncher.navigation.startDirections
 import io.github.xerootg.zunelauncher.motion.LocalTilt
 import io.github.xerootg.zunelauncher.motion.LocalTransition
 import io.github.xerootg.zunelauncher.motion.turnInDepth
@@ -182,6 +186,7 @@ fun HomeScreen(
                 },
                 hold = (browser as? Internet.Browser)?.entry?.let { b -> { overlay.show(b.label, listOf(MenuAction("app info") { app.apps.openInfo(b) })) } },
             ),
+            MenuEntry("navigation", "navigation", target = Screen.Navigation),
             MenuEntry("contacts", "contacts", target = Screen.Contacts),
             MenuEntry("messaging", "messaging", target = Screen.Messaging, detail = messagingLine),
             MenuEntry("phone", "phone", action = { app.contacts.dial(null) }),
@@ -352,6 +357,10 @@ private fun QuickList(app: ZuneApp, onOpenContact: (Contact) -> Unit, onOpenNowP
     val queued by app.playback.queue.collectAsState()
     val apps by app.apps.apps.collectAsState()
     val notes by NotificationService.notes.collectAsState()
+    val places by app.places.places.collectAsState()
+    val maps = rememberMaps(app)
+    val noMaps = maps == null && mapsKnown(app)
+    val context = LocalContext.current
     val byKey = remember(apps) { apps.associateBy { it.key } }
     // A package can have several launcher activities; the first stands for it.
     val byOwner = remember(apps) { apps.asReversed().associateBy { it.owner } }
@@ -385,7 +394,7 @@ private fun QuickList(app: ZuneApp, onOpenContact: (Contact) -> Unit, onOpenNowP
         SectionLabel("pins", Modifier.padding(start = zuneUnits(8f), bottom = 6.dp))
         if (app.prefs.pins.isEmpty()) {
             ZuneText(
-                "long-press an app or a contact to pin it here",
+                "long-press an app, a contact or a place to pin it here",
                 ZuneType.Detail,
                 Modifier.padding(horizontal = zuneUnits(8f)),
                 color = palette.dim,
@@ -407,6 +416,19 @@ private fun QuickList(app: ZuneApp, onOpenContact: (Contact) -> Unit, onOpenNowP
                             overlay.show(pin.name, listOf(MenuAction("unpin from home") { app.prefs.togglePin(pin) }))
                         },
                         onClick = { onOpenContact(contact) },
+                    )
+                }
+                is Pin.Place -> {
+                    val place = places.firstOrNull { it.id == pin.id } ?: continue
+                    val unpin = { overlay.show(place.name, listOf(MenuAction("unpin from home") { app.prefs.togglePin(pin) })) }
+                    // A tap starts directions; with no maps app the pin stays, greyed, saying why.
+                    ZuneRow(
+                        title = place.name,
+                        detail = if (noMaps) NO_MAPS else place.address,
+                        titleColor = if (noMaps) palette.faint else Color.Unspecified,
+                        leading = { InitialTile(place.name) },
+                        onLongClick = unpin,
+                        onClick = { maps?.let { startDirections(context, it, place) } },
                     )
                 }
             }

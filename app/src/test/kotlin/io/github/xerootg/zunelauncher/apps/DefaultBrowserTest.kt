@@ -9,33 +9,33 @@ class DefaultBrowserTest {
 
     @Test
     fun theDefaultIsChosen() {
-        assertEquals(BrowserPick.Use("com.android.chrome"), pickBrowser("com.android.chrome", both, launchable))
-        assertEquals(BrowserPick.Use("org.example.browser"), pickBrowser("org.example.browser", both, launchable))
+        assertEquals(AppPick.Use("com.android.chrome"), pickDefaultApp("com.android.chrome", both, launchable))
+        assertEquals(AppPick.Use("org.example.browser"), pickDefaultApp("org.example.browser", both, launchable))
     }
 
     @Test
     fun withNoDefaultASoleBrowserIsChosen() {
         // With no default, the system resolves to its own chooser, which is not a browser.
-        assertEquals(BrowserPick.Use("org.example.browser"), pickBrowser("android", listOf("org.example.browser"), launchable))
-        assertEquals(BrowserPick.Use("org.example.browser"), pickBrowser(null, listOf("org.example.browser"), launchable))
+        assertEquals(AppPick.Use("org.example.browser"), pickDefaultApp("android", listOf("org.example.browser"), launchable))
+        assertEquals(AppPick.Use("org.example.browser"), pickDefaultApp(null, listOf("org.example.browser"), launchable))
     }
 
     @Test
     fun withNoDefaultAndSeveralBrowsersTheOwnerIsAsked() {
-        assertEquals(BrowserPick.Chooser, pickBrowser("android", both, launchable))
-        assertEquals(BrowserPick.Chooser, pickBrowser(null, both, launchable))
+        assertEquals(AppPick.Chooser, pickDefaultApp("android", both, launchable))
+        assertEquals(AppPick.Chooser, pickDefaultApp(null, both, launchable))
     }
 
     @Test
     fun aBrowserWithoutALaunchScreenIsPassedOver() {
-        assertEquals(BrowserPick.Use("com.android.chrome"), pickBrowser("hidden.browser", listOf("hidden.browser", "com.android.chrome"), launchable))
-        assertEquals(BrowserPick.Use("com.android.chrome"), pickBrowser("android", listOf("hidden.browser", "com.android.chrome"), launchable))
+        assertEquals(AppPick.Use("com.android.chrome"), pickDefaultApp("hidden.browser", listOf("hidden.browser", "com.android.chrome"), launchable))
+        assertEquals(AppPick.Use("com.android.chrome"), pickDefaultApp("android", listOf("hidden.browser", "com.android.chrome"), launchable))
     }
 
     @Test
     fun noBrowserMeansNone() {
-        assertEquals(BrowserPick.None, pickBrowser(null, emptyList(), launchable))
-        assertEquals(BrowserPick.None, pickBrowser("android", emptyList(), launchable))
-        assertEquals(BrowserPick.None, pickBrowser("hidden.browser", listOf("hidden.browser"), launchable))
+        assertEquals(AppPick.None, pickDefaultApp(null, emptyList(), launchable))
+        assertEquals(AppPick.None, pickDefaultApp("android", emptyList(), launchable))
+        assertEquals(AppPick.None, pickDefaultApp("hidden.browser", listOf("hidden.browser"), launchable))
     }
 }
