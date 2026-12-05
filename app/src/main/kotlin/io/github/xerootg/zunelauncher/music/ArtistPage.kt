@@ -36,6 +36,8 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.util.lerp
 import io.github.xerootg.zunelauncher.Screen
 import io.github.xerootg.zunelauncher.ZuneApp
@@ -151,8 +153,11 @@ fun ArtistPage(app: ZuneApp, artist: Artist, open: (Screen, HeroOrigin?) -> Unit
                             retrySource,
                             catalogue.retry,
                         ) { biography, from -> Biography(artist.name, biography, from) }
-                        3 -> Section(ArtistFill.pictures(own, catalogue.side), retrySource, catalogue.retry) { pictures, from ->
-                            Pictures(artist.name, pictures, from)
+                        3 -> {
+                            val fill = ArtistFill.pictures(own, catalogue.side)
+                            Section(fill, retrySource, catalogue.retry) { pictures, from ->
+                                Pictures(artist.name, pictures, from, partly = (fill as? Fill.Shown)?.partly == true)
+                            }
                         }
                         else -> Section(
                             ArtistFill.section(
@@ -160,7 +165,7 @@ fun ArtistPage(app: ZuneApp, artist: Artist, open: (Screen, HeroOrigin?) -> Unit
                                 catalogue.side,
                                 "no related artists",
                                 { it.related.ifEmpty { null } },
-                                { ArtistFill.related(it, library.orEmpty()).ifEmpty { null } },
+                                { ArtistFill.related(it, library.orEmpty(), artist.id.source).ifEmpty { null } },
                             ),
                             retrySource,
                             catalogue.retry,
@@ -224,15 +229,19 @@ private fun <T> Section(fill: Fill<T>, retrySource: () -> Unit, retryCatalogue: 
         is Fill.Shown -> content(fill.value, fill.from)
         Fill.Loading -> LoadingLine()
         is Fill.SourceFailed -> EmptyLine(fill.trouble?.let(::troubleLine) ?: CannotRead, Modifier.zunePress(highlight = palette.text, onClick = retrySource))
-        is Fill.CatalogueFailed -> TroubleLine(fill.trouble, retryCatalogue, label = fill.name)
-        is Fill.Missing -> EmptyLine(fill.line, color = palette.text.copy(alpha = 0.4f))
+        // These lines end with what to do, so they get room to finish even at a large font size.
+        is Fill.CatalogueFailed -> TroubleLine(fill.trouble, retryCatalogue, label = fill.name, maxLines = ReasonLines)
+        is Fill.Missing -> EmptyLine(fill.line, maxLines = ReasonLines, color = palette.text.copy(alpha = 0.4f))
     }
 }
 
-/** The small line naming the catalogue a section came from. */
+// Room for a section's reason line, which says what would fill it in, at large font sizes.
+private const val ReasonLines = 6
+
+/** The small line naming the catalogue a section came from, or some of it when [partly]. */
 @Composable
-private fun FromLine(from: String, modifier: Modifier = Modifier) {
-    RowText("from $from", ZuneType.Note, LocalPalette.current.text.copy(alpha = 0.6f), modifier.padding(start = zuneUnits(8f)))
+private fun FromLine(from: String, modifier: Modifier = Modifier, partly: Boolean = false) {
+    RowText(if (partly) "some from $from" else "from $from", ZuneType.Note, LocalPalette.current.text.copy(alpha = 0.6f), modifier.padding(start = zuneUnits(8f)))
 }
 
 /**
@@ -243,7 +252,8 @@ private fun LazyListScope.storeAlbums(market: MarketActions, store: Store<Market
     storeRows(store, FirstStoreAlbums, retry) { provider, _, _, album ->
         val name = rememberPlace()
         val cover = rememberPlace()
-        PictureRow(album.title, album.artist, album.artwork, Modifier, name, cover, onLongClick = { market.albumMenu(provider, album) }) {
+        // On the artist's own page their name says nothing, so the year does when known.
+        PictureRow(album.title, album.year?.toString() ?: album.artist, album.artwork, Modifier, name, cover, onLongClick = { market.albumMenu(provider, album) }) {
             market.openAlbum(provider, album, HeroOrigin("market-album-${provider.id}-${album.key}", name.rect, cover.rect))
         }
     }
@@ -319,33 +329,34 @@ private fun Biography(name: String, biography: String, from: String?) {
 
 /**
  * The artist's pictures two across, each under a light wash with its number large in the top
- * corner and the artist's name along the bottom; one picture alone is one tile of the same grid.
- * The tiles carry their own gap around the picture, so rows sit together as one grid.
+ * corner and the artist's name low down, the two together at 0.7; one picture alone is one tile
+ * of the same grid. The tiles carry their own gap around the picture, so rows sit together as one
+ * grid. The text is clipped to the picture, so a large system font cannot spill it into the next
+ * tile, and each tile reads out as one picture of so many.
  */
 @Composable
-private fun Pictures(name: String, pictures: List<String>, from: String?) {
+private fun Pictures(name: String, pictures: List<String>, from: String?, partly: Boolean) {
     val palette = LocalPalette.current
+    val ink = palette.text.copy(alpha = 0.7f)
     Listing {
         item { Box(Modifier.height(zuneUnits(16f))) }
-        if (from != null) item { FromLine(from, Modifier.padding(bottom = zuneUnits(8f))) }
+        if (from != null) item { FromLine(from, Modifier.padding(bottom = zuneUnits(8f)), partly) }
         itemsIndexed(pictures.chunked(2)) { row, pair ->
             Row {
                 pair.forEachIndexed { column, picture ->
-                    Box(Modifier.size(zuneUnits(136f), zuneUnits(100f)), contentAlignment = Alignment.Center) {
+                    val number = row * 2 + column + 1
+                    Box(
+                        Modifier.size(zuneUnits(136f), zuneUnits(100f)).clearAndSetSemantics {
+                            contentDescription = "picture $number of ${pictures.size}, $name"
+                        },
+                        contentAlignment = Alignment.Center,
+                    ) {
                         CroppedArt(picture, zuneUnits(132f), zuneUnits(96f))
-                        Box(Modifier.size(zuneUnits(132f), zuneUnits(96f)).labelWash(palette.background, 0.3f, deepFrom = 0.7f)) {
-                            RowText(
-                                "${row * 2 + column + 1}",
-                                ZuneType.PictureCount,
-                                palette.text,
-                                Modifier.align(Alignment.TopStart).padding(start = zuneUnits(6f), top = zuneUnits(2f)),
-                            )
-                            RowText(
-                                name,
-                                ZuneType.Second,
-                                palette.text.copy(alpha = 0.7f),
-                                Modifier.align(Alignment.BottomStart).padding(start = zuneUnits(6f), bottom = zuneUnits(4f)),
-                            )
+                        // Placed from the picture's corner: the number 5 in and 10 down from the
+                        // tile's, the name 6 in and 76 down.
+                        Box(Modifier.size(zuneUnits(132f), zuneUnits(96f)).clipToBounds().labelWash(palette.background, 0.3f, deepFrom = 0.7f)) {
+                            RowText("$number", ZuneType.PictureCount, ink, Modifier.padding(start = zuneUnits(3f), top = zuneUnits(8f)))
+                            RowText(name, ZuneType.Second, ink, Modifier.padding(start = zuneUnits(4f), top = zuneUnits(74f), end = zuneUnits(4f)))
                         }
                     }
                 }

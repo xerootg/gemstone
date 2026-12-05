@@ -41,8 +41,11 @@ class CatalogueSide(val offered: Boolean, val answers: List<CatalogueAnswer>?) {
 
 /** What one section about the artist shows. */
 sealed interface Fill<out T> {
-    /** Something to show, and the name of the catalogue it came from; null when from the artist's own source. */
-    data class Shown<T>(val value: T, val from: String?) : Fill<T>
+    /**
+     * Something to show, and the name of the catalogue it came from; null when from the artist's
+     * own source. [partly] when only some of it came from there, the rest from the source.
+     */
+    data class Shown<T>(val value: T, val from: String?, val partly: Boolean = false) : Fill<T>
     data object Loading : Fill<Nothing>
 
     /** The artist's source could not be read; asking again may help. */
@@ -84,7 +87,9 @@ object ArtistFill {
         if (source.knows && !source.answered) return Fill.Loading
         val own = source.info?.takeIf { source.knows }?.pictures.orEmpty()
         val more = catalogue.known.firstOrNull { (_, details) -> details.pictures.isNotEmpty() }
-        if (own.isNotEmpty() || more != null) return Fill.Shown(own + more?.second?.pictures.orEmpty().map { it.largest }, more?.first?.name)
+        if (own.isNotEmpty() || more != null) {
+            return Fill.Shown(own + more?.second?.pictures.orEmpty().map { it.largest }, more?.first?.name, partly = more != null && own.isNotEmpty())
+        }
         return nobody(source, catalogue, "no pictures")
     }
 
@@ -95,9 +100,19 @@ object ArtistFill {
             ?: catalogue.known.firstNotNullOfOrNull { (_, details) -> details.pictures.firstOrNull()?.largest }
     }
 
-    /** A catalogue's related artists, each linked to the owner's own artist of that name where there is exactly one. */
-    fun related(details: MarketArtistDetails, library: List<Artist>): List<RelatedArtist> =
-        details.related.map { RelatedArtist(it.name, it.picture, ArtistNames.pick(it.name, library) { artist -> artist.name }) }
+    /**
+     * A catalogue's related artists, each linked to the owner's own artist of that name. The
+     * library lists an artist once per source that has them, so more than one of a name is the
+     * owner's own copies of one artist, not strangers: the one in the source named [prefer] (the
+     * page's own) is taken, else the first.
+     */
+    fun related(details: MarketArtistDetails, library: List<Artist>, prefer: String? = null): List<RelatedArtist> =
+        details.related.map { RelatedArtist(it.name, it.picture, owned(it.name, library, prefer)) }
+
+    private fun owned(name: String, library: List<Artist>, prefer: String?): Artist? {
+        val named = library.filter { ArtistNames.same(name, it.name) }
+        return named.firstOrNull { it.id.source == prefer } ?: named.firstOrNull()
+    }
 
     /** The catalogue's albums of the artist that the owner does not have, under the first catalogue with any. */
     fun albums(catalogue: CatalogueSide, owned: List<Album>?): Store<MarketAlbum> =
@@ -143,9 +158,9 @@ object ArtistFill {
     /** What a section nobody can fill says: what it lacks, and what would fill it. */
     fun missingLine(what: String, catalogueOn: Boolean): String =
         if (catalogueOn) {
-            "$what: a music server that knows this artist would fill this in"
+            "$what. a music server that knows this artist fills this in"
         } else {
-            "$what: a music server that knows this artist, or a catalogue switched on in settings, would fill this in"
+            "$what. a music server that knows this artist, or a catalogue switched on in settings, fills this in"
         }
 }
 

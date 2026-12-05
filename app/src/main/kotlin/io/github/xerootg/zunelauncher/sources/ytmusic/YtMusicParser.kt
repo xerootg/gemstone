@@ -169,7 +169,10 @@ internal object YtMusicParser {
         val carousels = sections.mapNotNull { section ->
             val shelf = section.at("musicCarouselShelfRenderer") ?: return@mapNotNull null
             val heading = text(shelf.at("header", "musicCarouselShelfBasicHeaderRenderer", "title"))
-            heading to shelf.at("contents").arr().orEmpty().filter { continuationToken(it) == null }.mapNotNull(::item)
+            val rows = shelf.at("contents").arr().orEmpty()
+            // A record shelf none of whose tiles are known has changed, and must not read as the
+            // artist having no records; other shelves are only looked through.
+            heading to if (heading in YtMusicInterface.ARTIST_RECORD_SHELVES) items(rows, ::item) else rows.filter { continuationToken(it) == null }.mapNotNull(::item)
         }
         val albums = carousels.filter { (heading, _) -> heading in YtMusicInterface.ARTIST_RECORD_SHELVES }
             .flatMap { (_, items) -> items.filterIsInstance<YtCollection>().filter { it.kind == YtCollection.Kind.Album } }
@@ -276,7 +279,10 @@ internal object YtMusicParser {
             ?: return null
         val title = text(first).ifBlank { return null }
         val line = runs(column(row, 1))
-        val albumRun = (line + runs(column(row, 2))).firstOrNull { it.pageType == YtMusicInterface.PAGE_ALBUM }
+        // The album is in whichever column links to it: the second or third in most lists, the
+        // fourth on an artist's own top songs.
+        val albumRun = row.at("flexColumns").arr().orEmpty().indices.drop(1).asSequence()
+            .flatMap { runs(column(row, it)) }.firstOrNull { it.pageType == YtMusicInterface.PAGE_ALBUM }
         val duration = text(row.at("fixedColumns", 0, "musicResponsiveListItemFixedColumnRenderer", "text"))
             .ifBlank { text(row.at("fixedColumns", 0, "musicResponsiveListItemFlexColumnRenderer", "text")) }
             .ifBlank { groups(line).lastOrNull()?.joinToString("") { it.text }.orEmpty() }

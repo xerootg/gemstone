@@ -31,6 +31,14 @@ class ArtistNamesTest {
     }
 
     @Test
+    fun accentsDoNotCountHoweverTheyAreWritten() {
+        assertTrue(ArtistNames.same("Sigur Rós", "Sigur Ros"))
+        // A composed ó against o followed by a combining accent.
+        assertTrue(ArtistNames.same("Sigur R\u00f3s", "Sigur Ro\u0301s"))
+        assertTrue(ArtistNames.same("Björk", "bjork"))
+    }
+
+    @Test
     fun aNearMissIsRefused() {
         assertNull(pick("10 Years", "Ten Years", "10 Years After"))
         assertNull(pick("Air", "Airs"))
@@ -46,5 +54,15 @@ class ArtistNamesTest {
         assertNull(pick("Air"))
         // A name of nothing but punctuation agrees with nothing, not with every other such name.
         assertFalse(ArtistNames.same("!!!", "???"))
+    }
+
+    @Test
+    fun placeholdersAreNoOneInParticular() {
+        assertTrue(ArtistNames.placeholder(LocalLibrary.UNKNOWN))
+        assertTrue(ArtistNames.placeholder("[Unknown Artist]"))
+        assertTrue(ArtistNames.placeholder("Various Artists"))
+        assertTrue(ArtistNames.placeholder("  "))
+        assertFalse(ArtistNames.placeholder("The Unknowns"))
+        assertFalse(ArtistNames.placeholder("Air"))
     }
 }

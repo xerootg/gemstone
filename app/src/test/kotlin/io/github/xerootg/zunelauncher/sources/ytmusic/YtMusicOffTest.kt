@@ -7,6 +7,7 @@ import io.github.xerootg.zunelauncher.media.CombinedSource
 import io.github.xerootg.zunelauncher.media.Genre
 import io.github.xerootg.zunelauncher.media.LabelledSource
 import io.github.xerootg.zunelauncher.media.LateAddress
+import io.github.xerootg.zunelauncher.media.LocalLibrary
 import io.github.xerootg.zunelauncher.media.MarketResult
 import io.github.xerootg.zunelauncher.media.MarketTrouble
 import io.github.xerootg.zunelauncher.media.MediaId
@@ -225,5 +226,18 @@ class YtMusicOffTest {
         // The page opened again, or now playing showing the artist, finds the answer kept.
         artistPage(sources, lookups)
         assertEquals(2, server.requestCount)
+    }
+
+    @Test
+    fun switchedOnAnUntaggedArtistIsNeverAskedAbout() = runBlocking {
+        val on = MutableStateFlow(true)
+        val sources = sources(on)
+        withTimeout(2_000) { while (sources.market.value.isEmpty()) delay(10) }
+        val lookups = ArtistLookups()
+        // The catalogue is on and could answer, yet a name standing for no one is not sent.
+        assertTrue(lookups.find(sources.market.value, LocalLibrary.UNKNOWN).isEmpty())
+        assertTrue(lookups.find(sources.market.value, "[Unknown Artist]").isEmpty())
+        delay(100)
+        assertEquals(0, server.requestCount)
     }
 }

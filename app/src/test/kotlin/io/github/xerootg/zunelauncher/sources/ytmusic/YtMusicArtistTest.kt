@@ -102,6 +102,49 @@ class YtMusicArtistTest {
     }
 
     @Test
+    fun askingAgainAfterAChangedPageAsksTheServiceAgain() = runBlocking {
+        answer(YtCanned.artistsFound("Air" to "UC-air"))
+        answer(YtCanned.artistRenamedHeader)
+        val market = market()
+        assertEquals(MarketResult.Refused(MarketTrouble.NeedsUpdate), market.artist("Air"))
+        // The turned-down page is not kept: the search is, and the page is asked for afresh.
+        answer(YtCanned.artistPage("Air"))
+        assertEquals("Air", (market.artist("Air") as MarketResult.Found).value!!.name)
+        assertEquals(3, server.requestCount)
+    }
+
+    @Test
+    fun anAlbumsShelfOfUnknownTilesSaysTheProviderNeedsAnUpdate() = runBlocking {
+        answer(YtCanned.artistsFound("Air" to "UC-air"))
+        answer(YtCanned.artistRenamedRecords)
+        assertEquals(MarketResult.Refused(MarketTrouble.NeedsUpdate), market().artist("Air"))
+    }
+
+    @Test
+    fun aTopSongsAlbumInTheFourthColumnIsFound() = runBlocking {
+        answer(YtCanned.artistsFound("Air" to "UC-air"))
+        answer(YtCanned.artistFourColumnSongs)
+        val song = (market().artist("Air") as MarketResult.Found).value!!.songs.single()
+        assertEquals("Moon Safari", song.album)
+        assertEquals("MPREb_a1", song.albumKey)
+    }
+
+    @Test
+    fun aSecondArtistOfTheNameOnTheNextPageMakesItNotFound() = runBlocking {
+        answer(YtCanned.artistsFoundWithMore("Air" to "UC-air"))
+        answer(YtCanned.artistsFoundMore("AIR" to "UC-air-2"))
+        assertEquals(MarketResult.Found(null), market().artist("Air"))
+        assertEquals(2, server.requestCount)
+    }
+
+    @Test
+    fun theNextPageIsReadOnlyWhenThisOneHasTheName() = runBlocking {
+        answer(YtCanned.artistsFoundWithMore("Air Supply" to "UC-supply"))
+        assertEquals(MarketResult.Found(null), market().artist("Air"))
+        assertEquals(1, server.requestCount)
+    }
+
+    @Test
     fun aServiceThatCannotBeReachedSaysSo() = runBlocking {
         server.shutdown()
         assertEquals(MarketResult.Refused(MarketTrouble.Unreachable), market().artist("Air"))

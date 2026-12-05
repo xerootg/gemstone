@@ -151,14 +151,29 @@ internal object YtCanned {
         """{"musicPlaylistShelfRendererV2":{"contents":[${songRow("t-1", "La Femme d'Argent", null, null, "7:09")}]}}""",
     )
 
+    private fun artistRows(artists: Array<out Pair<String, String>>) = artists.joinToString(",") { (name, id) ->
+        """{"musicResponsiveListItemRenderer":{"thumbnail":${thumbs("https://lh3.googleusercontent.com/$id")},"navigationEndpoint":${browse(id, "MUSIC_PAGE_TYPE_ARTIST")},
+            "flexColumns":[${column("""{"text":"$name"}""")},${column("""{"text":"Artist"},$DOT,{"text":"2M subscribers"}""")}]}}"""
+    }
+
     /** Artists found by a search, each a name and the id of their page. */
-    fun artistsFound(vararg artists: Pair<String, String>) = searchShelf(
-        artists.joinToString(",") { (name, id) ->
-            """{"musicResponsiveListItemRenderer":{"thumbnail":${thumbs("https://lh3.googleusercontent.com/$id")},"navigationEndpoint":${browse(id, "MUSIC_PAGE_TYPE_ARTIST")},
-                "flexColumns":[${column("""{"text":"$name"}""")},${column("""{"text":"Artist"},$DOT,{"text":"2M subscribers"}""")}]}}"""
-        },
-        token = null,
-    )
+    fun artistsFound(vararg artists: Pair<String, String>) = searchShelf(artistRows(artists), token = null)
+
+    /** The first page of artists found by a search, with a token for more. */
+    fun artistsFoundWithMore(vararg artists: Pair<String, String>) = searchShelf(artistRows(artists), token = "more-artists")
+
+    /** The next page of artists found by a search. */
+    fun artistsFoundMore(vararg artists: Pair<String, String>) =
+        """{"responseContext":{},"continuationContents":{"musicShelfContinuation":{"contents":[${artistRows(artists)}]}}}"""
+
+    /** A top song on an artist's own page, its album in the fourth column after the play count. */
+    private fun fourColumnSong(videoId: String, title: String, artist: String, album: Pair<String, String>) =
+        """{"musicResponsiveListItemRenderer":{
+            "thumbnail":${thumbs("https://i.ytimg.com/vi/$videoId")},
+            "playlistItemData":{"videoId":"$videoId"},
+            "flexColumns":[${column("""{"text":"$title"}""")},${column(artistRun(artist, "UC-$artist"))},${column("""{"text":"12M plays"}""")},
+                ${column("""{"text":"${album.second}","navigationEndpoint":${browse(album.first, "MUSIC_PAGE_TYPE_ALBUM")}}""")}]
+        }}"""
 
     private fun carouselTitled(title: String, items: String) =
         """{"musicCarouselShelfRenderer":{"header":{"musicCarouselShelfBasicHeaderRenderer":{"title":{"runs":[{"text":"$title"}]}}},"contents":[$items]}}"""
@@ -168,17 +183,35 @@ internal object YtCanned {
         tile(title, browse(id, "MUSIC_PAGE_TYPE_ALBUM"), """{"text":"Album"},$DOT,{"text":"$year"}""", "https://lh3.googleusercontent.com/$id")
 
     /** An artist's page: header with picture and description, top songs, own albums and singles, an album they only appear on, and related artists. */
-    fun artistPage(name: String) =
+    fun artistPage(name: String) = artistPageOf(
+        name,
+        songs = listOf(songRow("a-1", "Sexy Boy", "Air", "MPREb_a1" to "Moon Safari", null), songRow("a-2", "Playground Love", null, null, null)).joinToString(","),
+        albums = listOf(ownAlbumTile("MPREb_a1", "Moon Safari", "1998"), ownAlbumTile("MPREb_a2", "Talkie Walkie", "2004")).joinToString(","),
+    )
+
+    /** An artist's page whose top song lists its album in the fourth column. */
+    val artistFourColumnSongs = artistPageOf(
+        "Air",
+        songs = fourColumnSong("a-1", "Sexy Boy", "Air", "MPREb_a1" to "Moon Safari"),
+        albums = ownAlbumTile("MPREb_a1", "Moon Safari", "1998"),
+    )
+
+    /** An artist's page whose albums shelf holds only tiles of a kind this does not know. */
+    val artistRenamedRecords = artistPageOf(
+        "Air",
+        songs = songRow("a-1", "Sexy Boy", "Air", "MPREb_a1" to "Moon Safari", null),
+        albums = """{"musicTwoRowItemRendererV2":{"title":{"runs":[{"text":"Moon Safari"}]}}}""",
+    )
+
+    private fun artistPageOf(name: String, songs: String, albums: String) =
         """{"responseContext":{},
             "header":{"musicImmersiveHeaderRenderer":{"title":{"runs":[{"text":"$name"}]},"description":{"runs":[{"text":"A short line."}]},
                 "thumbnail":{"musicThumbnailRenderer":{"thumbnail":{"thumbnails":[
                     {"url":"https://lh3.googleusercontent.com/air-face=w540-h225","width":540},
                     {"url":"https://lh3.googleusercontent.com/air-face=w1080-h450","width":1080}]}}}}},
             "contents":{"singleColumnBrowseResultsRenderer":{"tabs":[{"tabRenderer":{"content":{"sectionListRenderer":{"contents":[
-                {"musicShelfRenderer":{"title":{"runs":[{"text":"Top songs"}]},"contents":[
-                    ${songRow("a-1", "Sexy Boy", "Air", "MPREb_a1" to "Moon Safari", null)},
-                    ${songRow("a-2", "Playground Love", null, null, null)}]}},
-                ${carouselTitled("Albums", listOf(ownAlbumTile("MPREb_a1", "Moon Safari", "1998"), ownAlbumTile("MPREb_a2", "Talkie Walkie", "2004")).joinToString(","))},
+                {"musicShelfRenderer":{"title":{"runs":[{"text":"Top songs"}]},"contents":[$songs]}},
+                ${carouselTitled("Albums", albums)},
                 ${carouselTitled("Singles & EPs", ownAlbumTile("MPREb_s1", "Kelly Watch the Stars", "1998"))},
                 ${carouselTitled("Appears on", albumTile("MPREb_x1", "Someone Else's Album", "Other", "2010"))},
                 ${carouselTitled("Fans might also like", listOf(artistTile("UC-daft", "Daft Punk"), artistTile("UC-phoenix", "Phoenix")).joinToString(","))},

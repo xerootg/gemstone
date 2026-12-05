@@ -117,10 +117,15 @@ internal class YtMusicMarket(
         searched(query, YtMusicInterface.SEARCH_PLAYLISTS, page) { (it as? YtCollection)?.takeIf { c -> c.kind == YtCollection.Kind.Playlist }?.let(::albumOf) }
 
     override suspend fun artist(name: String) = asked {
-        val found = YtMusicParser.search(client.search(name, YtMusicInterface.SEARCH_ARTISTS), more = false).items
-            .filterIsInstance<YtCollection>().filter { it.kind == YtCollection.Kind.Artist }
+        val first = client.search(name, YtMusicInterface.SEARCH_ARTISTS) { YtMusicParser.search(it, more = false) }
+        var found = artistsIn(first.items)
+        // Results come best match first, so a second artist of the same name sits near the top:
+        // when this page has one and more follow, the next page is read too before choosing.
+        if (first.more != null && found.any { ArtistNames.same(name, it.title) }) {
+            found = found + artistsIn(client.searchMore(first.more) { YtMusicParser.search(it, more = true) }.items)
+        }
         val match = ArtistNames.pick(name, found) { it.title } ?: return@asked null
-        val page = YtMusicParser.artist(client.browse(match.browseId))
+        val page = client.browse(match.browseId, YtMusicParser::artist)
         // The page must be the artist searched for, not one the search row merely led to.
         if (!ArtistNames.same(name, page.name)) return@asked null
         MarketArtistDetails(
@@ -133,6 +138,8 @@ internal class YtMusicMarket(
             songs = page.songs.map(::songOf),
         )
     }
+
+    private fun artistsIn(items: List<YtItem>) = items.filterIsInstance<YtCollection>().filter { it.kind == YtCollection.Kind.Artist }
 
     private suspend fun home(): List<List<YtItem>> = YtMusicParser.shelves(client.browse(YtMusicInterface.HOME))
 

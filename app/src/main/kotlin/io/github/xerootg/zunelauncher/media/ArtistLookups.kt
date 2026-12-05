@@ -25,9 +25,11 @@ class ArtistLookups(private val keep: Int = KEEP) {
     /**
      * Every catalogue of [providers] that can look artists up, asked about [name] side by side,
      * each answer in the providers' order. Those without the capability are never asked, so with
-     * none switched on this asks no one and answers with nothing.
+     * none switched on this asks no one and answers with nothing. A name that stands for no one
+     * in particular (an untagged artist) is never asked about, and answers as nobody knowing them.
      */
     suspend fun find(providers: List<MarketProvider>, name: String, timeoutMs: Long = MARKET_TIMEOUT_MS): List<CatalogueAnswer> = coroutineScope {
+        if (ArtistNames.placeholder(name)) return@coroutineScope emptyList()
         providers.filter { it.artistLookup != null }.map { provider -> async { answerOf(provider, name, timeoutMs) } }.awaitAll()
     }
 

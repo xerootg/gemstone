@@ -123,8 +123,9 @@ with Jetpack Compose. Licensed under the GNU GPL v3.
   stops the player, and its songs leave the queue, so none that was loading ahead goes on to
   play. While it is on it is also asked about each artist whose library page you open (and the
   artist on now playing, while that page is on screen): searched for by name, and only when
-  exactly one of its artists has that name, once case, spacing, punctuation and a leading "the"
-  are set aside, is that artist's page read. Never for a list of artists or in the background;
+  exactly one of its artists has that name, once case, spacing, punctuation, accents and a leading "the"
+  are set aside, is that artist's page read. An untagged artist ("unknown", "various artists"
+  and the like) is never asked about. Never for a list of artists or in the background;
   each answer is kept in memory until the app is closed. Nothing about what is browsed or played
   is logged or stored; the last few answers are kept in memory for a few minutes. Signing in, and saving its playlists to your own servers,
   are not built.

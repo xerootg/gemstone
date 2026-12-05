@@ -101,7 +101,7 @@ class ArtistFillTest {
     @Test
     fun picturesComeFromTheSourceAndTheCatalogueTogether() {
         val own = server(ArtistInfo("", listOf("server-1"), emptyList()))
-        assertEquals(Fill.Shown(listOf("server-1", "store-1", "store-2"), "Store"), ArtistFill.pictures(own, knows(store to details(pictures = listOf("store-1", "store-2")))))
+        assertEquals(Fill.Shown(listOf("server-1", "store-1", "store-2"), "Store", partly = true), ArtistFill.pictures(own, knows(store to details(pictures = listOf("store-1", "store-2")))))
         // The source's show while the catalogue is still asked.
         assertEquals(Fill.Shown(listOf("server-1"), null), ArtistFill.pictures(own, asking))
         assertEquals(Fill.Shown(listOf("store-1"), "Store"), ArtistFill.pictures(phone, knows(store to details())))
@@ -113,6 +113,16 @@ class ArtistFillTest {
         val daft = Artist(MediaId("phone", MediaId.Kind.Artist, "1"), "Daft Punk", 1, 1)
         val related = ArtistFill.related(details(related = listOf("daft punk", "Phoenix")), listOf(daft))
         assertEquals(listOf(RelatedArtist("daft punk", null, daft), RelatedArtist("Phoenix", null, null)), related)
+    }
+
+    @Test
+    fun aRelatedArtistTheOwnerHasInTwoSourcesStillLinks() {
+        val onPhone = Artist(MediaId("phone", MediaId.Kind.Artist, "1"), "Daft Punk", 1, 1)
+        val onServer = Artist(MediaId("server", MediaId.Kind.Artist, "9"), "Daft Punk", 3, 30)
+        val library = listOf(onPhone, onServer)
+        assertEquals(onPhone, ArtistFill.related(details(related = listOf("Daft Punk")), library).single().artist)
+        // The page's own source is preferred.
+        assertEquals(onServer, ArtistFill.related(details(related = listOf("Daft Punk")), library, prefer = "server").single().artist)
     }
 
     private fun album(title: String) = Album(MediaId("phone", MediaId.Kind.Album, title), title, "Air", null, 1, null)
