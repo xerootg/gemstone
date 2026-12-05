@@ -1,6 +1,7 @@
 package io.github.xerootg.zunelauncher.media
 
 import androidx.media3.common.C
+import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -111,5 +112,78 @@ class PlaybackRulesTest {
         assertEquals(Player.REPEAT_MODE_OFF, PlaybackRules.lookAheadRepeatMode(Player.REPEAT_MODE_ONE))
         assertEquals(Player.REPEAT_MODE_ALL, PlaybackRules.lookAheadRepeatMode(Player.REPEAT_MODE_ALL))
         assertEquals(Player.REPEAT_MODE_OFF, PlaybackRules.lookAheadRepeatMode(Player.REPEAT_MODE_OFF))
+    }
+
+    @Test
+    fun videoItemsDeclareFilmSound() {
+        assertEquals(C.AUDIO_CONTENT_TYPE_MOVIE, PlaybackRules.contentType(MediaMetadata.MEDIA_TYPE_VIDEO))
+        assertEquals(C.AUDIO_CONTENT_TYPE_MUSIC, PlaybackRules.contentType(MediaMetadata.MEDIA_TYPE_MUSIC))
+        // Nothing playing, or an item queued without a type, is treated as music.
+        assertEquals(C.AUDIO_CONTENT_TYPE_MUSIC, PlaybackRules.contentType(null))
+    }
+
+    @Test
+    fun onlyAMusicQueueIsPutBackAfterVideos() {
+        val music = MediaMetadata.MEDIA_TYPE_MUSIC
+        val video = MediaMetadata.MEDIA_TYPE_VIDEO
+        assertTrue(PlaybackRules.isMusicQueue(listOf(music, music)))
+        assertTrue(PlaybackRules.isMusicQueue(listOf(null)))
+        assertFalse(PlaybackRules.isMusicQueue(emptyList()))
+        // Videos still queued from an earlier visit to the player are not music to keep.
+        assertFalse(PlaybackRules.isMusicQueue(listOf(video)))
+        assertFalse(PlaybackRules.isMusicQueue(listOf(music, video)))
+    }
+
+    @Test
+    fun aVideoPlaysOnlyWhileItsScreenIsInFront() {
+        // A play from the lock screen or a headset with the player out of sight is undone.
+        assertTrue(PlaybackRules.holdsVideoBack(currentIsVideo = true, playWhenReady = true, videoInFront = false))
+        assertFalse(PlaybackRules.holdsVideoBack(currentIsVideo = true, playWhenReady = true, videoInFront = true))
+        // Already paused: nothing to undo.
+        assertFalse(PlaybackRules.holdsVideoBack(currentIsVideo = true, playWhenReady = false, videoInFront = false))
+        // Music plays on in the background as it always has.
+        assertFalse(PlaybackRules.holdsVideoBack(currentIsVideo = false, playWhenReady = true, videoInFront = false))
+    }
+
+    @Test
+    fun closingThePlayerPutsBackOnlyWhatVideosReplaced() {
+        assertEquals(AfterVideo.Restore, PlaybackRules.afterVideo(currentIsVideo = true, queueSize = 3, setAsideSize = 10))
+        assertEquals(AfterVideo.Clear, PlaybackRules.afterVideo(currentIsVideo = true, queueSize = 3, setAsideSize = 0))
+        // The session turned the videos down and kept the music: leave it.
+        assertEquals(AfterVideo.Leave, PlaybackRules.afterVideo(currentIsVideo = false, queueSize = 10, setAsideSize = 10))
+        // The service was lost and came back empty: the music still comes back.
+        assertEquals(AfterVideo.Restore, PlaybackRules.afterVideo(currentIsVideo = false, queueSize = 0, setAsideSize = 10))
+        assertEquals(AfterVideo.Leave, PlaybackRules.afterVideo(currentIsVideo = false, queueSize = 0, setAsideSize = 0))
+    }
+
+    @Test
+    fun anOldPlayerScreenCannotUndoNewerVideos() {
+        assertTrue(PlaybackRules.isLatestVideoSession(screenSession = 4, latestSession = 4))
+        // Videos were started again before the old screen went: its pause and its putting back
+        // of the music would land on the new ones, so they do nothing.
+        assertFalse(PlaybackRules.isLatestVideoSession(screenSession = 4, latestSession = 5))
+    }
+
+    @Test
+    fun aSecondStartWhileTheScreenIsUpIsStillThatScreensToClose() {
+        // Started again before the screen began to leave (it was still flipping in, say, and no
+        // second screen opened): the one screen up takes the new videos on, so its clean-up holds.
+        val held = PlaybackRules.screenVideoSession(held = 4, latest = 5, departing = false)
+        assertEquals(5, held)
+        assertTrue(PlaybackRules.isLatestVideoSession(held, latestSession = 5))
+        // Started while it was leaving: those belong to the screen they open, and this one's
+        // clean-up must not touch them.
+        val leaving = PlaybackRules.screenVideoSession(held = 4, latest = 5, departing = true)
+        assertEquals(4, leaving)
+        assertFalse(PlaybackRules.isLatestVideoSession(leaving, latestSession = 5))
+    }
+
+    @Test
+    fun aspectAllowsForNonSquarePixels() {
+        assertEquals(16f / 9f, PlaybackRules.aspectOf(1920, 1080, 1f), 0.001f)
+        // Anamorphic: 720 stored columns shown 1.5 times as wide.
+        assertEquals(720f * 1.5f / 480f, PlaybackRules.aspectOf(720, 480, 1.5f), 0.001f)
+        assertEquals(0f, PlaybackRules.aspectOf(0, 0, 1f), 0f)
+        assertEquals(0f, PlaybackRules.aspectOf(1920, 1080, 0f), 0f)
     }
 }

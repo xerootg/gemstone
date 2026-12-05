@@ -111,6 +111,11 @@ class TransitionScope(
     val screenHeightPx: Float = 1920f,
     /** How long this screen's own part of the transition lasts, so parts can time themselves in frames. */
     val phaseMillis: Int = ZuneMotion.Forward,
+    /**
+     * This screen is on its way out. Usually the phase says so too, but during a page flip
+     * the parts are told to hold still, and a screen may still need to know it is going.
+     */
+    val departing: Boolean = false,
 )
 
 val LocalTransition = compositionLocalOf { TransitionScope(Phase.Idle, { 1f }) }

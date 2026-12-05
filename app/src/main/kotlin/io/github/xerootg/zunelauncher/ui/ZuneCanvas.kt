@@ -16,23 +16,34 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 
 /**
- * A fixed layout [height] units tall on the 272-unit canvas, fitted inside the system bars.
- * Most screens scroll and only need the width, but a fixed one (now playing) would run off a
- * short or turned screen. Here the unit shrinks until the whole canvas fits, the canvas stands
- * centred, and type shrinks by the same share so text still fits the boxes drawn for it.
+ * A fixed layout [width] by [height] units, fitted inside the system bars. Most screens scroll
+ * and only need the 272-unit width, but a fixed one (now playing) would run off a short or
+ * turned screen, and the video controls are laid out on a turned canvas 480 units wide. Here
+ * the unit shrinks until the whole canvas fits, the canvas stands at [alignment], and type
+ * shrinks by the same share so text still fits the boxes drawn for it.
+ *
+ * Type is sized for a unit of the phone's narrow side over 272, which is what a unit is on an
+ * upright phone, so a turned phone does not count its long side and shrink type too far.
  */
 @Composable
-fun ZuneCanvas(height: Float, modifier: Modifier = Modifier, content: @Composable BoxScope.() -> Unit) {
-    val widthUnit = LocalConfiguration.current.screenWidthDp.dp / 272f
-    BoxWithConstraints(modifier.fillMaxSize().safeDrawingPadding(), contentAlignment = Alignment.TopCenter) {
-        val unit = minOf(maxWidth / 272f, maxHeight / height, widthUnit)
+fun ZuneCanvas(
+    height: Float,
+    modifier: Modifier = Modifier,
+    width: Float = 272f,
+    alignment: Alignment = Alignment.TopCenter,
+    content: @Composable BoxScope.() -> Unit,
+) {
+    val configuration = LocalConfiguration.current
+    val typeUnit = minOf(configuration.screenWidthDp, configuration.screenHeightDp).dp / 272f
+    BoxWithConstraints(modifier.fillMaxSize().safeDrawingPadding(), contentAlignment = alignment) {
+        val unit = minOf(maxWidth / width, maxHeight / height, typeUnit)
         val density = LocalDensity.current
-        val shrink = unit / widthUnit
+        val shrink = unit / typeUnit
         CompositionLocalProvider(
             LocalZuneUnit provides unit,
             LocalDensity provides Density(density.density, density.fontScale * shrink),
         ) {
-            Box(Modifier.size(unit * 272f, unit * height), content = content)
+            Box(Modifier.size(unit * width, unit * height), content = content)
         }
     }
 }

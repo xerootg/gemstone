@@ -48,6 +48,13 @@ class LocalMediaSource(private val context: Context) : MediaSource {
     /** What the music screens ask for when [access] has no audio; video is asked for on its own. */
     val audioPermission: String = AUDIO_PERMISSION
 
+    /**
+     * What the video screens ask for. From Android 14 this includes the "only the videos I
+     * pick" grant, so the system offers that choice and this app keeps what was picked instead
+     * of losing it each time it goes to the background.
+     */
+    val videoPermissions: List<String> = VIDEO_PERMISSIONS
+
     init {
         // Watching needs no permission, and registering once means a later grant just works.
         val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
@@ -63,12 +70,20 @@ class LocalMediaSource(private val context: Context) : MediaSource {
         refresh()
     }
 
-    /** Re-checks permission; call after a permission answer and when the app comes back. */
-    fun refresh() {
-        val now = SourceAccess(audio = granted(AUDIO_PERMISSION), video = granted(VIDEO_PERMISSION))
-        if (now == _access.value) return
+    /**
+     * Re-checks permission; call after a permission answer and when the app comes back. With
+     * [force] the content is read again even when access looks the same: picking a different
+     * few videos leaves the permissions as they were but changes what can be read.
+     */
+    fun refresh(force: Boolean = false) {
+        val video = granted(VIDEO_PERMISSION)
+        val picked = SELECTED_PERMISSION?.let(::granted) == true
+        val now = SourceAccess(audio = granted(AUDIO_PERMISSION), video = video || picked, videoLimited = !video && picked)
+        if (now == _access.value && !force) return
+        // Only the music is parsed into a library; a video answer leaves it as it was.
+        val keepMusic = now.audio == _access.value.audio
         _access.value = now
-        invalidate()
+        invalidate(keepMusic)
     }
 
     // A scan or a copy arrives as a burst of change calls; wait for it to finish.
@@ -80,11 +95,14 @@ class LocalMediaSource(private val context: Context) : MediaSource {
         }
     }
 
-    // Called from the main thread and from IO.
-    private fun invalidate() {
+    /**
+     * Tells readers to ask again. Called from the main thread and from IO. [keepMusic] keeps
+     * the parsed music library when only video changed, so that asking again is cheap.
+     */
+    private fun invalidate(keepMusic: Boolean = false) {
         synchronized(cacheLock) {
             // Clear first: a reader woken by the new revision must not find the old copy.
-            library = null
+            if (!keepMusic) library = null
             _revision.value += 1
         }
     }
@@ -225,5 +243,9 @@ class LocalMediaSource(private val context: Context) : MediaSource {
         val VIDEO_PERMISSION =
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) Manifest.permission.READ_MEDIA_VIDEO
             else Manifest.permission.READ_EXTERNAL_STORAGE
+        val SELECTED_PERMISSION =
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED
+            else null
+        val VIDEO_PERMISSIONS = listOfNotNull(VIDEO_PERMISSION, SELECTED_PERMISSION)
     }
 }

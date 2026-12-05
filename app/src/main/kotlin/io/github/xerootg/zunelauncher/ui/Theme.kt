@@ -89,6 +89,11 @@ object ZuneType {
     val Tiny = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.Medium, fontSize = 8.sp, lineHeight = 9.sp)
     val Badge = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.Bold, fontSize = 18.sp, lineHeight = 18.sp)
     val UpNext = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.Medium, fontSize = 14.sp, lineHeight = 17.sp)
+
+    // The video player's controls.
+    val PlayerTitle = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.Bold, fontSize = 24.sp, lineHeight = 28.sp)
+    val PlayerLine = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.Medium, fontSize = 24.sp, lineHeight = 28.sp)
+    val PlayerTime = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.Medium, fontSize = 22.sp, lineHeight = 26.sp)
 }
 
 /** The size of one canvas unit where a screen has fitted its canvas into the room it has; see ZuneCanvas. */

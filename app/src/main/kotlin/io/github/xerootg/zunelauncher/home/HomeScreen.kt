@@ -121,7 +121,7 @@ fun HomeScreen(
     val entries = remember(musicLine) {
         listOf(
             MenuEntry("music", "music", target = Screen.Music, detail = musicLine),
-            MenuEntry("videos", "videos", blocked = NextBuild),
+            MenuEntry("videos", "videos", target = Screen.Videos),
             MenuEntry("podcasts", "podcasts", blocked = NextBuild),
             MenuEntry("contacts", "contacts", target = Screen.Contacts),
             MenuEntry("phone", "phone", action = { app.contacts.dial(null) }),

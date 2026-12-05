@@ -1,11 +1,24 @@
 package io.github.xerootg.zunelauncher.media
 
 import androidx.media3.common.C
+import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
 
 enum class PlayState { Idle, Buffering, Playing, Paused, Ended }
 
 enum class RepeatMode { Off, One, All }
+
+/** What closing the video player does to the queue. */
+internal enum class AfterVideo {
+    /** Put back the music that videos replaced. */
+    Restore,
+
+    /** Empty the queue: there was no music to put back. */
+    Clear,
+
+    /** Leave the queue alone: it is not videos, so whatever is there is not the player's to change. */
+    Leave,
+}
 
 /** What a play/pause press should do. */
 internal enum class PlayPauseAction { Pause, Play, Nothing }
@@ -90,6 +103,57 @@ internal object PlaybackRules {
      */
     fun lookAheadRepeatMode(playerMode: Int): Int =
         if (playerMode == Player.REPEAT_MODE_ONE) Player.REPEAT_MODE_OFF else playerMode
+
+    /** Whether an item is a video, by the media type it was queued with. */
+    fun isVideo(mediaType: Int?): Boolean = mediaType == MediaMetadata.MEDIA_TYPE_VIDEO
+
+    /** What the player tells the system it is playing: a film's sound for video, music otherwise. */
+    fun contentType(mediaType: Int?): Int = if (isVideo(mediaType)) C.AUDIO_CONTENT_TYPE_MOVIE else C.AUDIO_CONTENT_TYPE_MUSIC
+
+    /**
+     * Whether a video that is about to play, or playing, must be paused. A video is only seen
+     * on its own screen, so it plays only while that screen is in front: a play from the lock
+     * screen, the notification, a headset or a car with the screen off or another app on top
+     * would bring back its sound with nothing to watch.
+     */
+    fun holdsVideoBack(currentIsVideo: Boolean, playWhenReady: Boolean, videoInFront: Boolean): Boolean =
+        currentIsVideo && playWhenReady && !videoInFront
+
+    /**
+     * What closing the player does. A queue still on a video is put back to the music set
+     * aside, or emptied when there was none. A queue that is not on a video is music the
+     * session kept because it turned the videos down, and stays as it is; unless it is empty,
+     * as it is after the service was lost and started again, and then the music comes back.
+     */
+    fun afterVideo(currentIsVideo: Boolean, queueSize: Int, setAsideSize: Int): AfterVideo = when {
+        !currentIsVideo && queueSize > 0 -> AfterVideo.Leave
+        setAsideSize > 0 -> AfterVideo.Restore
+        currentIsVideo -> AfterVideo.Clear
+        else -> AfterVideo.Leave
+    }
+
+    /**
+     * Whether a player screen's clean-up still applies: only while no videos were started
+     * after the ones it holds. Otherwise it would pause, or replace with music, videos that a
+     * newer player screen is showing.
+     */
+    fun isLatestVideoSession(screenSession: Int, latestSession: Int): Boolean = screenSession == latestSession
+
+    /**
+     * Which videos a player screen answers for. While it is up it takes on any started since
+     * it opened: a second start can land while it is still arriving, and the navigator then
+     * keeps this screen instead of opening another, so nobody else would ever close them. From
+     * the moment it starts to leave it keeps what it has, so videos started meanwhile belong to
+     * the screen they open.
+     */
+    fun screenVideoSession(held: Int, latest: Int, departing: Boolean): Int = if (departing) held else latest
+
+    /** Whether a queue is music worth putting back after videos: something queued, none of it video. */
+    fun isMusicQueue(mediaTypes: List<Int?>): Boolean = mediaTypes.isNotEmpty() && mediaTypes.none(::isVideo)
+
+    /** Width over height as the picture is shown, or zero while its size is not known. */
+    fun aspectOf(width: Int, height: Int, pixelRatio: Float): Float =
+        if (width <= 0 || height <= 0 || pixelRatio <= 0f) 0f else width * pixelRatio / height
 
     /** The player says "unknown" with a sentinel; screens get zero instead. */
     fun knownTime(ms: Long): Long = if (ms == C.TIME_UNSET || ms < 0) 0 else ms

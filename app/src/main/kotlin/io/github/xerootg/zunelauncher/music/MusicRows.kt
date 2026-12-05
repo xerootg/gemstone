@@ -89,7 +89,7 @@ private fun LineOfText(text: String, style: TextStyle, modifier: Modifier, maxLi
 }
 
 /** A row's second lines: faint at rest, full while the row is held. Applied while drawing. */
-private fun Modifier.brightenWith(hold: HoldState): Modifier = graphicsLayer { alpha = lerp(0.6f, 1f, hold.level) }
+fun Modifier.brightenWith(hold: HoldState): Modifier = graphicsLayer { alpha = lerp(0.6f, 1f, hold.level) }
 
 /**
  * A song: its name and a detail line, 64 units tall. In the song list of now playing the
