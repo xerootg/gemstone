@@ -45,6 +45,8 @@
 
     <!-- Music servers the owner signs in to, and the marketplace's app catalogue. -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Listens waiting for ListenBrainz go out when a connection comes back. -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 
     <!-- A launcher has to see every launchable app, including before it is the default home. -->
     <queries>

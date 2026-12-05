@@ -16,11 +16,15 @@ enum class SettingPage(val title: String) {
     Notifications("notifications"),
     Earbuds("earbuds"),
     YtMusic("youtube music"),
+    Scrobbling("scrobbling"),
     About("about"),
 }
 
-/** One row on a setting's page: what it is called, and what is stored when it is picked. */
-data class Choice<T>(val label: String, val value: T)
+/**
+ * One row on a setting's page: what it is called, and what is stored when it is picked. A
+ * screen reader says [heard] for it where a short label alone could be misheard.
+ */
+data class Choice<T>(val label: String, val value: T, val heard: String = label)
 
 val ThemeChoices = listOf(
     Choice("follows the system", SettingValues.THEME_SYSTEM),
@@ -35,6 +39,12 @@ val TransportChoices = listOf(Choice("always shown", true), Choice("on touch", f
 val TiltChoices = listOf(Choice("on", true), Choice("off", false))
 
 val EarPauseChoices = listOf(Choice("on", true), Choice("off", false))
+
+/** Scrobbling as a whole. */
+val ScrobbleChoices = listOf(Choice("on", true), Choice("off", false))
+
+/** Each place audio comes from: spoken as what the choice does, as "off" is easily misheard among the rows. */
+val ScrobbleSourceChoices = listOf(Choice("on", true, heard = "reported"), Choice("off", false, heard = "not reported"))
 
 /** Following the system's accent first, then the fixed colours by [names], in palette order. */
 fun accentChoices(names: List<String>): List<Choice<AccentPick>> =

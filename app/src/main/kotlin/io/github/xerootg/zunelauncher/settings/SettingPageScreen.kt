@@ -126,6 +126,7 @@ fun SettingPageScreen(
             }
             SettingPage.Earbuds -> EarbudsPage(app, requestEarbuds)
             SettingPage.YtMusic -> YtMusicSettings(app, open)
+            SettingPage.Scrobbling -> ScrobblingSettings(app, open)
             SettingPage.About -> Unit
         }
     }
@@ -144,10 +145,13 @@ internal fun SettingPageFrame(title: String, content: @Composable ColumnScope.()
     }
 }
 
+/** One setting's choices; [spoken] names the setting to a screen reader when a page holds several. */
 @Composable
-internal fun <T> Choices(choices: List<Choice<T>>, current: T, choose: (T) -> Unit) {
+internal fun <T> Choices(choices: List<Choice<T>>, current: T, choose: (T) -> Unit, spoken: String? = null) {
     ChoiceGroup {
-        for (choice in choices) SettingRow(choice.label, selected = choice.value == current) { choose(choice.value) }
+        for (choice in choices) {
+            SettingRow(choice.label, selected = choice.value == current, spoken = spoken?.let { "$it, ${choice.heard}" }) { choose(choice.value) }
+        }
     }
 }
 

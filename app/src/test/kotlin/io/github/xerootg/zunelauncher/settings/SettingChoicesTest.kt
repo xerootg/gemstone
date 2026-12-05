@@ -23,7 +23,7 @@ class SettingChoicesTest {
 
     @Test
     fun onAndOffSettingsAreTwoRows() {
-        for (choices in listOf(IconChoices, TransportChoices, TiltChoices, EarPauseChoices)) {
+        for (choices in listOf(IconChoices, TransportChoices, TiltChoices, EarPauseChoices, ScrobbleChoices)) {
             assertEquals(setOf(true, false), choices.map { it.value }.toSet())
         }
     }
@@ -49,7 +49,8 @@ class SettingChoicesTest {
         assertEquals(
             listOf(
                 "home screen", "theme", "accent", "app icons", "hidden apps", "now playing controls", "tilt",
-                "contacts access", "notifications", "earbuds", "youtube music", "media sources", "about",
+                "contacts access", "notifications", "earbuds", "youtube music", "scrobbling", "media sources",
+                "about",
             ),
             SettingsEntries.map { it.name },
         )

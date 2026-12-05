@@ -15,6 +15,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
@@ -69,7 +70,9 @@ val SettingPageMoves = Moves(
  * [leading] stands before the name, as the accent page's swatches do; [nameModifier] lets the
  * top list follow where a name is, for the header word to grow from. A name wraps to
  * [nameLines]; the top list keeps one, since its header word grows from a single line.
- * [clickLabel] tells a screen reader what a tap does where the name alone does not.
+ * [clickLabel] tells a screen reader what a tap does where the name alone does not. Where the
+ * name alone does not say what the row is for (an "on" among several), [spoken] is what a
+ * screen reader says for it instead.
  */
 @Composable
 fun SettingRow(
@@ -81,6 +84,7 @@ fun SettingRow(
     nameLines: Int = 2,
     leading: (@Composable () -> Unit)? = null,
     clickLabel: String? = null,
+    spoken: String? = null,
     onClick: () -> Unit,
 ) {
     val palette = LocalPalette.current
@@ -105,6 +109,7 @@ fun SettingRow(
                     role = Role.Button
                 }
                 if (blocked != null) disabled()
+                if (spoken != null) contentDescription = spoken
             }
             .padding(horizontal = zuneUnits(8f)),
     ) {

@@ -21,6 +21,7 @@ import androidx.media3.datasource.ResolvingDataSource
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import io.github.xerootg.zunelauncher.MainActivity
 import io.github.xerootg.zunelauncher.ZuneApp
+import io.github.xerootg.zunelauncher.scrobbling.PlayerScrobbling
 import android.os.Bundle
 import android.os.SystemClock
 import android.util.Log
@@ -58,6 +59,7 @@ class PlaybackService : MediaSessionService() {
     // client's timeouts.
     private val outbox = Channel<Pair<MediaId, PlayReport>>(Channel.UNLIMITED)
     private var watching: Job? = null
+    private var scrobbling: PlayerScrobbling? = null
 
     @OptIn(UnstableApi::class)
     override fun onCreate() {
@@ -140,6 +142,7 @@ class PlaybackService : MediaSessionService() {
         })
         player.addListener(PassingOver(player, app.library))
         stopWhenSourceLeaves(player, app.library)
+        scrobbling = PlayerScrobbling(this, player, app.scrobbling, scope)
         watchProgress(player, app.library)
         val pictures = LateArtworkLoader(DataSourceBitmapLoader.Builder(this).build(), app.artwork)
         artworkLoader = pictures
@@ -189,7 +192,10 @@ class PlaybackService : MediaSessionService() {
         watching = CoroutineScope(Dispatchers.Main).launch {
             while (isActive) {
                 delay(PROGRESS_LOOK_MS)
-                if (player.isPlaying) look()
+                if (player.isPlaying) {
+                    look()
+                    scrobbling?.look()
+                }
             }
         }
     }
@@ -308,6 +314,7 @@ class PlaybackService : MediaSessionService() {
     override fun onDestroy() {
         watching?.cancel()
         reports?.stop()
+        scrobbling?.close()
         outbox.close()
         session?.run {
             player.release()
