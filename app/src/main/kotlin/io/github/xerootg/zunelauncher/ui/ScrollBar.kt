@@ -33,12 +33,14 @@ private const val BarFeather = 0.15f
 /**
  * Where a lazy list's bar stands along its track, 0 at the top and 1 at the foot, from the
  * first item in view ([first], and [firstShown], how much of it has scrolled out of view), how
- * many items are in view and how many there are. Items are taken as equally tall, which a
- * lazy list cannot do better than without laying out every item.
+ * many items the view holds, as a fraction, and how many there are. Items are taken as equally
+ * tall, which a lazy list cannot do better than without laying out every item. [visible] is the
+ * view's height in items rather than a count of the rows touching it, which changes by one as
+ * a row slips out and would make the bar step back while the list moves on.
  */
-fun listScrollFraction(first: Int, firstShown: Float, visible: Int, total: Int, atEnd: Boolean): Float {
+fun listScrollFraction(first: Int, firstShown: Float, visible: Float, total: Int, atEnd: Boolean): Float {
     if (atEnd) return 1f
-    val travel = (total - visible).coerceAtLeast(1)
+    val travel = (total - visible).coerceAtLeast(1f)
     return ((first + firstShown) / travel).coerceIn(0f, 1f)
 }
 
@@ -47,8 +49,10 @@ fun Modifier.scrollBar(state: LazyListState): Modifier = scrollBar({ state.isScr
     if (!state.canScrollForward && !state.canScrollBackward) return@scrollBar null
     val info = state.layoutInfo
     val firstItem = info.visibleItemsInfo.firstOrNull() ?: return@scrollBar null
-    val shown = if (firstItem.size > 0) state.firstVisibleItemScrollOffset.toFloat() / firstItem.size else 0f
-    listScrollFraction(state.firstVisibleItemIndex, shown, info.visibleItemsInfo.size, info.totalItemsCount, !state.canScrollForward)
+    if (firstItem.size <= 0) return@scrollBar null
+    val shown = state.firstVisibleItemScrollOffset.toFloat() / firstItem.size
+    val holds = (info.viewportEndOffset - info.viewportStartOffset).toFloat() / firstItem.size
+    listScrollFraction(state.firstVisibleItemIndex, shown, holds, info.totalItemsCount, !state.canScrollForward)
 }
 
 /** The bar down the right edge of a scrolling column while it scrolls; see [scrollBar]. */

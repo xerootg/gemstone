@@ -10,6 +10,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.util.lerp
 import io.github.xerootg.zunelauncher.motion.HoldState
@@ -44,7 +45,8 @@ fun RowText(
             TypeText(
                 text,
                 plain.copy(shadow = Shadow(color.copy(alpha = 0.8f), blurRadius = blur)),
-                Modifier.graphicsLayer { alpha = glow() },
+                // The glow is only light: the plain copy is the one a screen reader hears.
+                Modifier.graphicsLayer { alpha = glow() }.clearAndSetSemantics {},
                 maxLines,
             )
         }

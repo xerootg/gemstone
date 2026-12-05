@@ -13,6 +13,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.isSpecified
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
@@ -249,7 +250,8 @@ fun TypeText(text: String, style: TextStyle, modifier: Modifier = Modifier, maxL
         BasicText(text, Modifier, opaque, maxLines = maxLines, softWrap = softWrap, overflow = TextOverflow.Clip)
         BasicText(
             text,
-            Modifier,
+            // Only drawn weight: the filled copy is the one a screen reader hears.
+            Modifier.clearAndSetSemantics {},
             opaque.copy(shadow = null, drawStyle = Stroke(width = stroke, join = StrokeJoin.Round)),
             maxLines = maxLines,
             softWrap = softWrap,
