@@ -11,7 +11,8 @@ import java.net.URLEncoder
  * loading, and never stored.
  *
  * A track's is `zunemedia:` and its [MediaId]; artwork is `zuneart:`, the source and the
- * source's own key. Both are percent-encoded so any key survives being a URI.
+ * source's own key. Both are percent-encoded so any key survives being a URI. One file of an
+ * item kept in several ([StreamPart]) adds `/` and its place, which the encoding never yields.
  */
 object LateAddress {
     const val MEDIA = "zunemedia"
@@ -21,9 +22,16 @@ object LateAddress {
 
     fun art(source: String, key: String): String = "$ART:${encode("$source:$key")}"
 
-    /** The item a [media] address names, or null for any other address. */
+    /** The address of file [index] of the item [id], which its source keeps in several. */
+    fun part(id: MediaId, index: Int): String = "${media(id)}/$index"
+
+    /** The item a [media] or [part] address names, or null for any other address. */
     fun mediaOf(address: String): MediaId? =
-        address.removePrefixOrNull("$MEDIA:")?.let { decode(it) }?.let(MediaId::decode)
+        address.removePrefixOrNull("$MEDIA:")?.substringBefore('/')?.let { decode(it) }?.let(MediaId::decode)
+
+    /** Which file of its item a [part] address names; zero for a plain [media] address. */
+    fun partOf(address: String): Int =
+        address.removePrefixOrNull("$MEDIA:")?.substringAfter('/', "")?.toIntOrNull()?.takeIf { it >= 0 } ?: 0
 
     /** The source name of an [art] address, or null for any other address. */
     fun artSourceOf(address: String): String? = artParts(address)?.first

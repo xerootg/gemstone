@@ -136,11 +136,23 @@ class Playback(private val context: Context) {
         future.addListener({ connected(future) }, main)
     }
 
-    /** Plays [items] from [startIndex], [startMs] into that item. */
-    fun play(items: List<Playable>, startIndex: Int = 0, startMs: Long = 0) {
+    /**
+     * Plays [items] from [startIndex], [startMs] into that item. Spoken word plays in order and
+     * once, so shuffle and repeat are turned off for it; see [PlaybackRules.isSpokenQueue].
+     * [resume] says [startMs] is where a list last saw the owner leave it, which the player
+     * corrects from the source, whose place may be newer.
+     */
+    fun play(items: List<Playable>, startIndex: Int = 0, startMs: Long = 0, resume: Boolean = false) {
         if (items.isEmpty()) return
         _starting.value = true
+        val spoken = PlaybackRules.isSpokenQueue(items)
+        val start = startIndex.coerceIn(items.indices)
+        val queued = items.mapIndexed { at, item -> item.toMediaItem(resume = resume && at == start) }
         command {
+            if (spoken) {
+                it.shuffleModeEnabled = false
+                it.repeatMode = Player.REPEAT_MODE_OFF
+            }
             // The session may turn the items down, and then no item ever appears: stop
             // waiting after a while so the screen says nothing is playing.
             startWait?.cancel()
@@ -148,7 +160,7 @@ class Playback(private val context: Context) {
                 delay(START_WAIT_MS)
                 _starting.value = false
             }
-            it.setMediaItems(items.map(Playable::toMediaItem), startIndex.coerceIn(items.indices), startMs.coerceAtLeast(0))
+            it.setMediaItems(queued, start, startMs.coerceAtLeast(0))
             it.prepare()
             it.play()
         }
@@ -251,10 +263,17 @@ class Playback(private val context: Context) {
         }
     }
 
-    fun next() = command { it.seekToNext() }
+    /**
+     * On to the next item; within spoken word, on a few seconds instead. The jump is asked for as
+     * itself rather than as next, which the player does not offer on a last or only item.
+     */
+    fun next() = command { if (isSpoken(it)) it.seekForward() else it.seekToNext() }
 
-    /** Back to the previous item, or to the start of this one when it is a few seconds in. */
-    fun previous() = command { it.seekToPrevious() }
+    /**
+     * Back to the previous item, or to the start of this one when it is a few seconds in; within
+     * spoken word, back a few seconds instead.
+     */
+    fun previous() = command { if (isSpoken(it)) it.seekBack() else it.seekToPrevious() }
 
     fun seek(positionMs: Long) = command { it.seekTo(positionMs.coerceAtLeast(0)) }
 
@@ -268,7 +287,7 @@ class Playback(private val context: Context) {
     }
 
     fun addToQueue(items: List<Playable>) {
-        if (items.isNotEmpty()) command { it.addMediaItems(items.map(Playable::toMediaItem)) }
+        if (items.isNotEmpty()) command { it.addMediaItems(items.map { item -> item.toMediaItem() }) }
     }
 
     /** Inserts after the current item in queue order; see [PlaybackRules.playNextIndex] for shuffle. */
@@ -276,7 +295,7 @@ class Playback(private val context: Context) {
         if (items.isEmpty()) return
         command {
             val at = PlaybackRules.playNextIndex(it.mediaItemCount, it.currentMediaItemIndex)
-            it.addMediaItems(at, items.map(Playable::toMediaItem))
+            it.addMediaItems(at, items.map { item -> item.toMediaItem() })
         }
     }
 
@@ -291,6 +310,15 @@ class Playback(private val context: Context) {
     }
 
     fun setShuffle(enabled: Boolean) = command { it.shuffleModeEnabled = enabled }
+
+    /**
+     * Plays spoken word at [speed] from now on, the current item included when it is spoken
+     * word. The owner's choice is kept in the preferences by the caller; the service applies it
+     * to each spoken item as it starts.
+     */
+    fun setSpokenSpeed(speed: Float) = command {
+        if (PlaybackRules.isSpoken(it.currentMediaItem?.mediaMetadata?.mediaType)) it.setPlaybackSpeed(speed)
+    }
 
     fun setRepeat(mode: RepeatMode) = command { it.repeatMode = PlaybackRules.playerRepeatMode(mode) }
 
@@ -362,6 +390,8 @@ class Playback(private val context: Context) {
     }
 
     private fun isVideo(player: Player) = PlaybackRules.isVideo(player.currentMediaItem?.mediaMetadata?.mediaType)
+
+    private fun isSpoken(player: Player) = PlaybackRules.isSpoken(player.currentMediaItem?.mediaMetadata?.mediaType)
 
     private fun setAsideFrom(player: Player): SetAside {
         val items = (0 until player.mediaItemCount).map(player::getMediaItemAt)

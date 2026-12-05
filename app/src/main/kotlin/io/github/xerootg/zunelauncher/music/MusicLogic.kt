@@ -5,6 +5,7 @@ import io.github.xerootg.zunelauncher.media.RepeatMode
 import io.github.xerootg.zunelauncher.media.SourceTrouble
 import io.github.xerootg.zunelauncher.media.Unratable
 import java.util.Locale
+import kotlin.math.abs
 import kotlin.math.sign
 
 // The small decisions behind the music screens, kept free of Android so they can be tested.
@@ -162,10 +163,27 @@ data class Skips(val previous: Boolean, val next: Boolean)
 /**
  * Previous goes back a song when there is one before this, and otherwise to the start of this
  * one, so it leads nowhere only at the very start of the first song. Next leads somewhere when
- * a song is up next, which already counts shuffle and repeat.
+ * a song is up next, which already counts shuffle and repeat. In [spoken] word they jump back
+ * and on within the item, so next always leads somewhere and previous does once it has begun.
  */
-fun skipsAvailable(hasPrevious: Boolean, positionMs: Long, upNextCount: Int) =
-    Skips(previous = hasPrevious || positionMs > 0, next = upNextCount > 0)
+fun skipsAvailable(hasPrevious: Boolean, positionMs: Long, upNextCount: Int, spoken: Boolean = false) =
+    Skips(previous = positionMs > 0 || (hasPrevious && !spoken), next = spoken || upNextCount > 0)
+
+/**
+ * The listening speeds spoken word steps through, a tap at a time: normal, then faster in
+ * quarter steps up to double, then a little slower than normal for hard listening, then back.
+ */
+val SpokenSpeeds = listOf(1f, 1.25f, 1.5f, 1.75f, 2f, 0.75f)
+
+/** The speed after [speed] in [SpokenSpeeds]; one that is not among them goes back to normal. */
+fun nextSpeed(speed: Float): Float {
+    val at = SpokenSpeeds.indexOfFirst { abs(it - speed) < 0.01f }
+    return if (at < 0) 1f else SpokenSpeeds[(at + 1) % SpokenSpeeds.size]
+}
+
+/** A speed as the button shows it: "1×", "1.25×", "0.75×". */
+fun speedLabel(speed: Float): String =
+    String.format(Locale.ROOT, "%.2f", speed).trimEnd('0').trimEnd('.') + "×"
 
 /** How long the transport over now playing stays up after the last touch on it. */
 const val TransportHideMs = 3_000L

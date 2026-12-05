@@ -18,8 +18,8 @@ import kotlinx.coroutines.flow.StateFlow
  * season) come whole, but a server may cap them at [WITHIN_LIMIT]; the phone's own library
  * never does.
  *
- * The video calls have empty answers by default, so a source of music alone need not mention
- * them; [shelves] says which kinds of thing a source lists at all.
+ * The video and spoken-word calls have empty answers by default, so a source of music alone
+ * need not mention them; [shelves] says which kinds of thing a source lists at all.
  */
 interface MediaSource {
     /** The source part of every [MediaId] this source hands out. */
@@ -63,6 +63,24 @@ interface MediaSource {
     /** The videos inside [within], a season: its episodes in their own order. */
     suspend fun videos(within: MediaId): List<Video> = emptyList()
 
+    /** [count] audiobooks of all of them, from place [from] in name order; fewer means the end. */
+    suspend fun bookPage(from: Int, count: Int): List<Book> = emptyList()
+
+    /** [count] podcasts of all of them, from place [from] in name order; fewer means the end. */
+    suspend fun podcastPage(from: Int, count: Int): List<Podcast> = emptyList()
+
+    /**
+     * One book as it is now, above all where the owner left it, which changes as they listen:
+     * a page about a book asks again rather than trust the copy it was opened with.
+     */
+    suspend fun book(id: MediaId): Book? = null
+
+    /** The episodes of [podcast], newest first; a server may cap them at [WITHIN_LIMIT]. */
+    suspend fun episodes(podcast: MediaId): List<Episode> = emptyList()
+
+    /** The chapters of a book, in order; empty for anything without chapters. */
+    suspend fun chapters(item: MediaId): List<Chapter> = emptyList()
+
     /**
      * The real address of a track or video this source handed out with a [LateAddress], with
      * any credentials it needs. Asked by the player at the moment of loading and never kept;
@@ -73,6 +91,13 @@ interface MediaSource {
 
     /** Like [stream], for artwork this source handed out as a [LateAddress], about [sizePx] across. */
     suspend fun cover(artwork: String, sizePx: Int): Stream? = null
+
+    /**
+     * Where the owner left the book or episode [id], asked by the player as the queue reaches an
+     * item nobody chose a place in, so it carries on from there rather than from its start. Zero
+     * for the start: nothing remembered, finished, or a source that keeps no places.
+     */
+    suspend fun resumeMs(id: MediaId): Long = 0
 
     /** Tells the source a track was played to its end, for servers that keep play counts. */
     suspend fun played(id: MediaId) {}
@@ -122,10 +147,24 @@ interface MediaSource {
  * A real address to load, with the request headers it needs. Lives only inside a load. [type]
  * is the MIME type when the address alone does not tell the player how to read it, as for a
  * server's adaptive stream; null to let the player find out from what it loads.
+ *
+ * An item kept as several files heard one after another (an audiobook in one file per chapter,
+ * say) lists them in [parts], in order and each with its length, and plays as one item whose
+ * position runs across them all; [uri] is then the first part's. The headers go with every part.
  */
-class Stream(val uri: String, val headers: Map<String, String> = emptyMap(), val type: String? = null) {
+class Stream(
+    val uri: String,
+    val headers: Map<String, String> = emptyMap(),
+    val type: String? = null,
+    val parts: List<StreamPart> = emptyList(),
+) {
     // A stream address may carry a token; keep it out of anything that prints this object.
     override fun toString() = "Stream"
+}
+
+/** One file of a [Stream] in several parts, and how long it runs. */
+class StreamPart(val uri: String, val durationMs: Long) {
+    override fun toString() = "StreamPart"
 }
 
 /**
@@ -153,6 +192,12 @@ enum class Shelf {
 
     /** Videos with no catalogue behind them: what the phone recorded or was given. */
     Clips,
+
+    /** Books read aloud, each one long item with chapters. */
+    Audiobooks,
+
+    /** Podcasts and their episodes. */
+    Podcasts,
 }
 
 /**
@@ -196,6 +241,13 @@ interface Playable {
 
     /** Zero when the source does not know. */
     val durationMs: Long
+
+    /**
+     * Spoken word (an audiobook or an episode) rather than music: it plays at the owner's
+     * listening speed, and previous and next step back and on by a few seconds instead of
+     * leaving it, so a stray press never loses the place in a long book.
+     */
+    val spoken: Boolean get() = false
 }
 
 data class Artist(val id: MediaId, val name: String, val albumCount: Int, val trackCount: Int)
@@ -255,3 +307,59 @@ data class Video(
  * [sortName] is as for [Video].
  */
 data class Series(val id: MediaId, val title: String, val line: String, val artwork: String?, val sortName: String = title)
+
+/**
+ * A book read aloud: one item from start to end, with [chapters][MediaSource.chapters] inside
+ * it. [resumeMs] is where the owner left off on a server that remembers it, zero when it starts
+ * from the beginning or was heard to the end; [finished] says the latter. [sortName] is as for
+ * [Video].
+ */
+data class Book(
+    override val id: MediaId,
+    override val title: String,
+    val author: String,
+    val narrator: String,
+    override val durationMs: Long,
+    override val artwork: String?,
+    override val uri: String,
+    val resumeMs: Long = 0,
+    val finished: Boolean = false,
+    val sortName: String = title,
+) : Playable {
+    override val subtitle get() = author
+    override val spoken get() = true
+}
+
+/** A podcast, which holds episodes. [sortName] is as for [Video]. */
+data class Podcast(
+    val id: MediaId,
+    val title: String,
+    val author: String,
+    val episodeCount: Int,
+    val artwork: String?,
+    val sortName: String = title,
+)
+
+/**
+ * One episode of a podcast. [show] is the podcast's name, [publishedMs] when it came out (zero
+ * when not known), [description] its notes as plain text; [resumeMs] and [finished] as for [Book].
+ */
+data class Episode(
+    override val id: MediaId,
+    override val title: String,
+    val show: String,
+    val publishedMs: Long,
+    override val durationMs: Long,
+    override val artwork: String?,
+    override val uri: String,
+    val description: String = "",
+    val resumeMs: Long = 0,
+    val finished: Boolean = false,
+) : Playable {
+    override val subtitle get() = show
+    override val album get() = show
+    override val spoken get() = true
+}
+
+/** A chapter of a book: its name and where in the book it starts and ends. */
+data class Chapter(val title: String, val startMs: Long, val endMs: Long)

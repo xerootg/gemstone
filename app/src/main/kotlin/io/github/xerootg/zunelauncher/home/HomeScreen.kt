@@ -101,8 +101,6 @@ private class MenuEntry(
     val action: (() -> Unit)? = null,
 )
 
-private const val NextBuild = "arrives in the next build"
-
 // How far behind the glass the layer at the back sits, in units, so it separates a little from
 // the one in front as the screen turns. The layers are shrunk to fit beside each other, not by
 // distance, so their size says nothing about depth. The menu at the back slides about 6 units at
@@ -136,7 +134,7 @@ fun HomeScreen(
         listOf(
             MenuEntry("music", "music", target = Screen.Music, detail = musicLine),
             MenuEntry("videos", "videos", target = Screen.Videos),
-            MenuEntry("podcasts", "podcasts", blocked = NextBuild),
+            MenuEntry("podcasts", "podcasts", target = Screen.Podcasts),
             MenuEntry("contacts", "contacts", target = Screen.Contacts),
             MenuEntry("messaging", "messaging", target = Screen.Messaging, detail = messagingLine),
             MenuEntry("phone", "phone", action = { app.contacts.dial(null) }),

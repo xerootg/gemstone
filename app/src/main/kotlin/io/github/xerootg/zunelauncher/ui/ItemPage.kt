@@ -55,9 +55,22 @@ private val BodyMoves = Moves(
 )
 
 /**
+ * How an item page sets its title: [Standard] in bold with room for a second line, or [Show], a
+ * podcast's, larger and lighter on its own with the list starting lower to give it room.
+ */
+enum class ItemTitle(val top: Float) {
+    Standard(70f),
+    Show(68f),
+}
+
+/** Where a [ItemTitle.Show] page's list area starts (units), below its larger title; an ordinary page's follows its title lines. */
+private const val ShowListTop = 132f
+
+/**
  * A page about one thing (an album, a genre): the giant header, a bold title line and an
  * optional second line, then a list that may start with a toolbar. [picture] becomes a large
- * faint picture behind the top of the page.
+ * faint picture behind the top of the page. [look] sets how the title stands; a
+ * [ItemTitle.Show] title has no second line.
  */
 @Composable
 fun ZuneItemPage(
@@ -65,6 +78,7 @@ fun ZuneItemPage(
     title: String,
     subtitle: String?,
     picture: (@Composable () -> Unit)? = null,
+    look: ItemTitle = ItemTitle.Standard,
     content: LazyListScope.() -> Unit,
 ) {
     val palette = LocalPalette.current
@@ -72,7 +86,16 @@ fun ZuneItemPage(
     Box(Modifier.fillMaxSize()) {
         if (picture != null) HeaderPicture(picture)
         PageHeader(header)
-        Column(Modifier.fillMaxSize().padding(top = zuneUnits(70f))) {
+        if (look == ItemTitle.Show) {
+            ZuneText(title, ZuneType.Big.tight(), Modifier.padding(start = zuneUnits(8f), top = zuneUnits(look.top), end = zuneUnits(8f)).zuneMotion(TitleMoves))
+            LazyColumn(
+                Modifier.fillMaxSize().padding(top = zuneUnits(ShowListTop)).zuneMotion(BodyMoves),
+                contentPadding = PaddingValues(top = zuneUnits(16f), bottom = bottom),
+                content = content,
+            )
+            return@Box
+        }
+        Column(Modifier.fillMaxSize().padding(top = zuneUnits(look.top))) {
             ZuneText(title, ZuneType.Title, Modifier.padding(horizontal = zuneUnits(8f)).zuneMotion(TitleMoves))
             if (subtitle != null) {
                 ZuneText(

@@ -2,6 +2,7 @@ package io.github.xerootg.zunelauncher.data
 
 import android.content.Context
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -51,6 +52,10 @@ class Prefs(context: Context) {
     var transportAlways by mutableStateOf(stored.transportAlways)
         private set
 
+    /** How fast audiobooks and podcasts play; music and video always play at normal speed. */
+    var spokenSpeed by mutableFloatStateOf(store.getFloat("spokenSpeed", 1f))
+        private set
+
     /**
      * Whether the screen swings as one card as the device is moved, its parts at different
      * depths separating a little. On by default; the system's "remove animations" also stops
@@ -95,6 +100,11 @@ class Prefs(context: Context) {
     fun chooseTilt(value: Boolean) {
         tilt = value
         store.edit { putBoolean(SettingValues.KEY_TILT, value) }
+    }
+
+    fun chooseSpokenSpeed(speed: Float) {
+        spokenSpeed = speed
+        store.edit { putFloat("spokenSpeed", speed) }
     }
 
     fun chooseMessagingApps(owners: Set<String>) {

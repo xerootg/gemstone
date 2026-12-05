@@ -40,7 +40,10 @@ import io.github.xerootg.zunelauncher.home.HomeScreen
 import io.github.xerootg.zunelauncher.home.HomeState
 import io.github.xerootg.zunelauncher.media.Album
 import io.github.xerootg.zunelauncher.media.Artist
+import io.github.xerootg.zunelauncher.media.Book
+import io.github.xerootg.zunelauncher.media.Episode
 import io.github.xerootg.zunelauncher.media.Genre
+import io.github.xerootg.zunelauncher.media.Podcast
 import io.github.xerootg.zunelauncher.media.Series
 import io.github.xerootg.zunelauncher.messaging.AppPickerScreen
 import io.github.xerootg.zunelauncher.messaging.ConversationScreen
@@ -59,6 +62,10 @@ import io.github.xerootg.zunelauncher.music.NowPlayingListScreen
 import io.github.xerootg.zunelauncher.music.NowPlayingScreen
 import io.github.xerootg.zunelauncher.motion.ZuneNavHost
 import io.github.xerootg.zunelauncher.motion.ZuneNavigator
+import io.github.xerootg.zunelauncher.podcasts.BookPage
+import io.github.xerootg.zunelauncher.podcasts.EpisodePage
+import io.github.xerootg.zunelauncher.podcasts.PodcastPage
+import io.github.xerootg.zunelauncher.podcasts.PodcastsScreen
 import io.github.xerootg.zunelauncher.settings.AccountScreen
 import io.github.xerootg.zunelauncher.settings.SettingPage
 import io.github.xerootg.zunelauncher.settings.SettingPageScreen
@@ -109,6 +116,10 @@ sealed interface Screen {
     data class VideoShow(val show: Series) : Screen
     data class VideoSeason(val season: Series, val show: Series) : Screen
     data object VideoPlayer : Screen
+    data object Podcasts : Screen
+    data class PodcastShow(val podcast: Podcast) : Screen
+    data class PodcastEpisode(val episode: Episode, val podcast: Podcast) : Screen
+    data class Audiobook(val book: Book) : Screen
 }
 
 class MainActivity : ComponentActivity() {
@@ -329,6 +340,10 @@ private fun ZuneRoot(
                         is Screen.VideoShow -> ShowPage(app, screen.show, open)
                         is Screen.VideoSeason -> SeasonPage(app, screen.season, screen.show, open)
                         Screen.VideoPlayer -> VideoPlayerScreen(app)
+                        Screen.Podcasts -> PodcastsScreen(app, open)
+                        is Screen.PodcastShow -> PodcastPage(app, screen.podcast, open)
+                        is Screen.PodcastEpisode -> EpisodePage(app, screen.episode, screen.podcast, open)
+                        is Screen.Audiobook -> BookPage(app, screen.book, open)
                     }
                 }
                 ZuneMenuOverlay(overlay)

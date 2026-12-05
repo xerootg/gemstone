@@ -17,6 +17,9 @@ data class MediaId(val source: String, val kind: Kind, val key: String) {
         Video("video"),
         Show("show"),
         Season("season"),
+        Book("book"),
+        Podcast("podcast"),
+        Episode("episode"),
     }
 
     init {

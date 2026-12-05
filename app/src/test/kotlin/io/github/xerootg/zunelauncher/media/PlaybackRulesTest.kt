@@ -194,4 +194,60 @@ class PlaybackRulesTest {
         assertFalse(PlaybackRules.finishedBy(Player.MEDIA_ITEM_TRANSITION_REASON_SEEK))
         assertFalse(PlaybackRules.finishedBy(Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED))
     }
+
+    @Test
+    fun spokenWordIsSpeechAndPlaysAtTheListeningSpeed() {
+        assertTrue(PlaybackRules.isSpoken(MediaMetadata.MEDIA_TYPE_AUDIO_BOOK))
+        assertTrue(PlaybackRules.isSpoken(MediaMetadata.MEDIA_TYPE_PODCAST_EPISODE))
+        assertFalse(PlaybackRules.isSpoken(MediaMetadata.MEDIA_TYPE_MUSIC))
+        assertFalse(PlaybackRules.isSpoken(null))
+        assertEquals(C.AUDIO_CONTENT_TYPE_SPEECH, PlaybackRules.contentType(MediaMetadata.MEDIA_TYPE_AUDIO_BOOK))
+        assertEquals(1.5f, PlaybackRules.speedFor(MediaMetadata.MEDIA_TYPE_PODCAST_EPISODE, 1.5f))
+        // Music and video never take the listening speed.
+        assertEquals(1f, PlaybackRules.speedFor(MediaMetadata.MEDIA_TYPE_MUSIC, 1.5f))
+        assertEquals(1f, PlaybackRules.speedFor(MediaMetadata.MEDIA_TYPE_VIDEO, 1.5f))
+    }
+
+    @Test
+    fun nextStaysOfferedOnABookQueuedAlone() {
+        // What the player offers for one seekable item that is not live: no next, as there is no next item.
+        val alone = setOf(Player.COMMAND_PLAY_PAUSE, Player.COMMAND_SEEK_FORWARD, Player.COMMAND_SEEK_BACK, Player.COMMAND_SEEK_TO_PREVIOUS)
+        // The set the session is told, built from the player's own as the spoken player builds it.
+        fun offered(spoken: Boolean, raw: Set<Int>) =
+            if (PlaybackRules.offersSpokenNext(spoken, Player.COMMAND_SEEK_FORWARD in raw)) raw + Player.COMMAND_SEEK_TO_NEXT else raw
+        assertTrue(Player.COMMAND_SEEK_TO_NEXT in offered(spoken = true, alone))
+        // Music keeps the player's own set, and so does spoken word that cannot be moved through.
+        assertEquals(alone, offered(spoken = false, alone))
+        assertEquals(setOf(Player.COMMAND_PLAY_PAUSE), offered(spoken = true, setOf(Player.COMMAND_PLAY_PAUSE)))
+    }
+
+    @Test
+    fun onlyAnArrivalNobodyPlacedGoesToTheLeftPlace() {
+        val auto = Player.MEDIA_ITEM_TRANSITION_REASON_AUTO
+        val seek = Player.MEDIA_ITEM_TRANSITION_REASON_SEEK
+        val queue = Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED
+        // The queue moving on to an older episode, and a tap on one in the song list.
+        assertTrue(PlaybackRules.resumesOnArrival(spoken = true, auto, 0, resumes = false))
+        assertTrue(PlaybackRules.resumesOnArrival(spoken = true, seek, 0, resumes = false))
+        // A play from where it was left starts at a list's copy, which the source may correct.
+        assertTrue(PlaybackRules.resumesOnArrival(spoken = true, queue, 600_000, resumes = true))
+        // A play that named its start, music, and a seek to a place inside the item are left alone.
+        assertFalse(PlaybackRules.resumesOnArrival(spoken = true, queue, 0, resumes = false))
+        assertFalse(PlaybackRules.resumesOnArrival(spoken = false, auto, 0, resumes = false))
+        assertFalse(PlaybackRules.resumesOnArrival(spoken = true, seek, 60_000, resumes = false))
+        // Repeating an item is not arriving at it.
+        assertFalse(PlaybackRules.resumesOnArrival(spoken = true, Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT, 0, resumes = true))
+    }
+
+    @Test
+    fun theAnsweredPlaceMovesTheItemOnlyWhileTheOwnerHasNotMoved() {
+        assertTrue(PlaybackRules.movesToResume(arrivedMs = 0, positionMs = 400, resumeMs = 600_000))
+        // Another device went back since the list was read.
+        assertTrue(PlaybackRules.movesToResume(arrivedMs = 600_000, positionMs = 600_500, resumeMs = 300_000))
+        assertFalse(PlaybackRules.movesToResume(arrivedMs = 0, positionMs = 400, resumeMs = 0))
+        assertFalse(PlaybackRules.movesToResume(arrivedMs = 600_000, positionMs = 600_500, resumeMs = 601_000))
+        // Heard on a while, or seeked away (back or on) before the answer came.
+        assertFalse(PlaybackRules.movesToResume(arrivedMs = 0, positionMs = 20_000, resumeMs = 600_000))
+        assertFalse(PlaybackRules.movesToResume(arrivedMs = 600_000, positionMs = 10_000, resumeMs = 300_000))
+    }
 }

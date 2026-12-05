@@ -55,9 +55,23 @@ with Jetpack Compose. Licensed under the GNU GPL v3.
   a reply action on its notification, a box to reply in. Send hands the typed words to that
   action once, on your tap and never otherwise; what you see after that is whatever the app's
   own notification shows. Nothing about messages is written to storage or to the log.
+- **Podcasts**: podcasts and audiobooks from an Audiobookshelf server, as a twist of the two.
+  Until one is signed in, the page is a single row that leads to signing in. A podcast opens to
+  its episodes, newest first, with a play button that plays the ones not yet heard to the end,
+  newest first, passing over those already heard; an episode opens to play it from where it was
+  left or from the start, when it came out, how far you had got when the server was last asked
+  (up to a few minutes ago) and its notes. A book opens to its narrator, the same reading of how
+  far you got, and its chapters, each of which plays the book from there. Books and episodes
+  start where they were left off, on this phone or any other, as the server has it at that
+  moment, including each one the queue moves on to, and the server is told how far you have got
+  every ten seconds while playing and whenever you pause, so its other apps carry on from the
+  same place. On now playing a book or episode shows its listening speed where a song shows its
+  rating, and over a queue of them shuffle and repeat are greyed, since they play in order.
+  Downloading for listening offline is not built.
 - **Phone**: opens the dialer.
 - **Media sources**: under settings, the phone itself, any server that speaks the Subsonic
-  API, such as Navidrome, and Jellyfin servers for films and television. Add one with its address, user name and a password (exchanged for a
+  API, such as Navidrome, Jellyfin servers for films and television, and Audiobookshelf servers
+  for audiobooks and podcasts. Add one with its address, user name and a password (exchanged for a
   token where the server allows it, and not kept) or an API key where the server offers them.
   The music page then lists the phone and every signed-in server together; once more than one
   has music, each row names where it comes from after its detail line. A server that cannot be
@@ -67,6 +81,8 @@ with Jetpack Compose. Licensed under the GNU GPL v3.
   kept and the password not. Its videos play the file itself when the phone can decode it and
   the server's transcoded stream when it cannot, and the server is told when a video starts, how
   far it has got and where it stopped, so "continue watching" on its other apps is right.
+  An Audiobookshelf server takes a password, exchanged for tokens that the phone renews by itself
+  and keeps sealed, or an API key made on the server.
 - **Ratings**: the phone's own songs are rated on the phone alone. A server's songs are rated
   in two of your playlists on it, "Liked" and "Disliked", made the first time they are needed
   (or your own ones of those names used); liking also stars the song there. They are read
@@ -80,8 +96,8 @@ with Jetpack Compose. Licensed under the GNU GPL v3.
   others dimmed; picking one applies it at once. Contacts access, notifications and home
   screen say in a line what they do, with one row that asks or opens the system screen.
 
-Podcasts are on the menu but greyed out until they are built. The plan is
-built-in players for local files, plus Audiobookshelf and gpodder sync as further sources.
+Podcasts and audiobooks on the phone itself, and gpodder sync, are not built yet; the plan is
+to add them as further sources.
 
 ## Media engine
 
@@ -89,11 +105,13 @@ Playback, queue and library live in `media/`; the music screens in `music/` only
 it, and so do the video screens in `videos/`. Every place media comes from implements one small interface,
 `MediaSource`: artists, the albums and tracks within an artist, album or genre, every album and
 every track a page at a time, genres, films and clips and shows a page at a time, a show's
-seasons and a season's episodes, which kinds of thing it lists at all (its shelves), plus whether access is granted (and if not,
-why: signed out, wrong sign-in, unreachable, untrusted certificate, or a server error), a
-revision number that goes up when the content changes, and ratings: whether a track can be
-rated and if not why, every track's rating as a flow screens watch, setting one, and reading
-them again. Each source keeps them its own way. Every item carries a `MediaId` of
+seasons and a season's episodes, audiobooks and podcasts a page at a time, one book as it is
+now, a podcast's episodes and a book's chapters, where a book or episode was left, which kinds
+of thing it lists at all (its shelves), plus whether access is granted (and if not, why: signed
+out, wrong sign-in, unreachable, untrusted certificate, or a server error), a revision number
+that goes up when the content changes, and ratings: whether a track can be rated and if not
+why, every track's rating as a flow screens watch, setting one, and reading them again. Each
+source keeps them its own way. Every item carries a `MediaId` of
 source, kind and key, so the same album number from two sources never collides, and tracks and
 videos carry a playable URI and an artwork reference as plain strings.
 
@@ -103,7 +121,11 @@ playback service asks the source for the real address only at the moment it load
 artwork loader does the same for covers: queued items, the media session and the notification
 never hold a token. Where a server decides only at that moment whether to send a file or an
 adaptive stream, the player first asks the source which kind it will be, then reads it as that
-kind, the queued item still naming nothing but itself. The service tells each item's source when
+kind, the queued item still naming nothing but itself. An item kept in several files, as an
+audiobook often is, is played as those files joined into one item, so its position and seeking
+run across the whole book; each file is again asked of the source only as it loads. Spoken word
+is queued as such, so the service plays it at the owner's listening speed, tells the system it
+is speech, and turns previous and next into short jumps. The service tells each item's source when
 it starts, how it goes and where it stops, for servers that remember where things were left.
 `CombinedSource` puts every source together as one `MediaSource`, merging
 the paged lists in name order and sending anything about one item to the source named in its

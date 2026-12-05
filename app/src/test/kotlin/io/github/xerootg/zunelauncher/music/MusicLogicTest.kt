@@ -122,4 +122,24 @@ class MusicLogicTest {
         assertEquals("artist", withLabel("artist", null))
         assertEquals("artist · navidrome", withLabel("artist", "navidrome"))
     }
+
+    @Test
+    fun speedsStepRoundAndRead() {
+        assertEquals(1.25f, nextSpeed(1f))
+        assertEquals(0.75f, nextSpeed(2f))
+        assertEquals(1f, nextSpeed(0.75f))
+        // A speed from elsewhere goes back to normal.
+        assertEquals(1f, nextSpeed(3.3f))
+        assertEquals("1×", speedLabel(1f))
+        assertEquals("1.25×", speedLabel(1.25f))
+        assertEquals("1.5×", speedLabel(1.5f))
+        assertEquals("0.75×", speedLabel(0.75f))
+    }
+
+    @Test
+    fun inSpokenWordNextAlwaysJumpsAndPreviousOnceBegun() {
+        assertEquals(Skips(previous = false, next = true), skipsAvailable(hasPrevious = true, positionMs = 0, upNextCount = 0, spoken = true))
+        assertEquals(Skips(previous = true, next = true), skipsAvailable(hasPrevious = false, positionMs = 5, upNextCount = 0, spoken = true))
+        assertEquals(Skips(previous = true, next = false), skipsAvailable(hasPrevious = true, positionMs = 0, upNextCount = 0))
+    }
 }

@@ -32,6 +32,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * Owns the player so music keeps going with the launcher in the background. Media3 shows the
@@ -63,6 +64,9 @@ class PlaybackService : MediaSessionService() {
         // as each starts to load.
         // Redirects between http and https are followed, as the API calls follow them: a
         // server typed as http behind a proxy that moves it to https must play as it lists.
+        // A stream's headers (a server's bearer token, say) go with the redirected request too;
+        // sources give headers only for files on their own server, and the servers used here do
+        // not send their own files elsewhere.
         val http = DefaultHttpDataSource.Factory()
             .setAllowCrossProtocolRedirects(true)
             .setConnectTimeoutMs(NETWORK_TIMEOUT_MS)
@@ -75,6 +79,8 @@ class PlaybackService : MediaSessionService() {
             // Pause when headphones are pulled out instead of playing out of the speaker.
             .setHandleAudioBecomingNoisy(true)
             .setWakeMode(C.WAKE_MODE_LOCAL)
+            .setSeekBackIncrementMs(SpokenPlayer.BACK_MS)
+            .setSeekForwardIncrementMs(SpokenPlayer.FORWARD_MS)
             .build()
         val openApp = PendingIntent.getActivity(
             this,
@@ -91,10 +97,32 @@ class PlaybackService : MediaSessionService() {
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
                 val wanted = attributesFor(mediaItem)
                 if (wanted != player.audioAttributes) player.setAudioAttributes(wanted, true)
+                // Spoken word plays at the owner's listening speed; music and video never do.
+                player.setPlaybackSpeed(PlaybackRules.speedFor(mediaItem?.mediaMetadata?.mediaType, app.prefs.spokenSpeed))
                 // Moving on by itself, or starting the same song again on repeat, means the
                 // last one played to its end; a skip or a new queue does not.
                 if (PlaybackRules.finishedBy(reason)) heard?.let(::reportPlayed)
                 heard = mediaItem
+                val spoken = PlaybackRules.isSpoken(mediaItem?.mediaMetadata?.mediaType)
+                if (mediaItem != null && PlaybackRules.resumesOnArrival(spoken, reason, player.currentPosition, mediaItem.resumes)) {
+                    resume(mediaItem, player.currentPosition)
+                }
+            }
+
+            // Takes a book or episode to where the owner left it, as its source remembers it now
+            // (see PlaybackRules.resumesOnArrival). The source answers from the listening session
+            // opened as the item loaded, so this is quick, and the place is set before the first
+            // progress report could tell the server the item is back where it arrived.
+            private fun resume(item: MediaItem, arrivedMs: Long) {
+                val id = MediaId.decode(item.mediaId) ?: return
+                scope.launch {
+                    val at = app.library.resumeMs(id)
+                    withContext(Dispatchers.Main) {
+                        if (player.currentMediaItem?.mediaId == item.mediaId && PlaybackRules.movesToResume(arrivedMs, player.currentPosition, at)) {
+                            player.seekTo(at)
+                        }
+                    }
+                }
             }
 
             override fun onPlaybackStateChanged(playbackState: Int) {
@@ -109,7 +137,7 @@ class PlaybackService : MediaSessionService() {
         watchProgress(player, app.library)
         val pictures = LateArtworkLoader(DataSourceBitmapLoader.Builder(this).build(), app.artwork)
         artworkLoader = pictures
-        session = MediaSession.Builder(this, player)
+        session = MediaSession.Builder(this, SpokenPlayer(player))
             .setBitmapLoader(pictures)
             .setSessionActivity(openApp)
             .setCallback(SessionCallback())

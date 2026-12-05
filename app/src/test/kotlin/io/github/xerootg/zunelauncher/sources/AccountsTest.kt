@@ -85,4 +85,28 @@ class AccountsTest {
         assertEquals(SourceTrouble.Unreachable, troubleOf(IOException("timeout")))
         assertEquals(SourceTrouble.Failed, troubleOf(IllegalStateException()))
     }
+
+    @Test
+    fun resealingChangesOnlyTheSecretOfAnAccountStillThere() {
+        val values = MapValues()
+        val store = AccountStore(values, FakeBox())
+        store.save(account, "first")
+        val list = store.accounts.value
+        store.reseal(account.id, "first", "second")
+        assertEquals("second", store.secret(account.id))
+        // The list is the very same, so nothing that follows it is told of a change.
+        assertTrue(list === store.accounts.value)
+        store.remove(account.id)
+        store.reseal(account.id, "second", "third")
+        assertEquals(null, store.secret(account.id))
+    }
+
+    @Test
+    fun aRenewalFromAReplacedSignInLeavesTheNewOneAlone() {
+        val store = AccountStore(MapValues(), FakeBox())
+        store.save(account, "old pair")
+        store.save(account, "fresh sign-in")
+        store.reseal(account.id, "old pair", "old pair renewed")
+        assertEquals("fresh sign-in", store.secret(account.id))
+    }
 }

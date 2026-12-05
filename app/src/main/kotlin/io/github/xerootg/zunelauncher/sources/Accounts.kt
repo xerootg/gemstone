@@ -27,6 +27,7 @@ data class Account(val id: String, val kind: String, val address: String, val us
     companion object {
         const val SUBSONIC = "subsonic"
         const val JELLYFIN = "jellyfin"
+        const val AUDIOBOOKSHELF = "audiobookshelf"
     }
 }
 
@@ -64,12 +65,26 @@ class AccountStore(private val values: KeyValues, private val box: SecretBox) {
     fun secret(id: String): String? = values.get(SECRET + id)?.let(box::open)
 
     /** Adds [account], or replaces the one with its id, with [secret] sealed beside it. */
+    @Synchronized
     fun save(account: Account, secret: String) {
         values.put(SECRET + account.id, box.seal(secret))
         write(_accounts.value.filter { it.id != account.id } + account)
     }
 
+    /**
+     * Seals [secret] again for the saved account [id] in place of [replacing], leaving the
+     * account itself alone: a server that renews its tokens hands out a new one now and then,
+     * and nothing the screens show has changed. Does nothing once the account is gone, or once
+     * its sign-in is no longer [replacing]: a fresh sign-in saved meanwhile must not be written
+     * over by the source it replaced, renewing the old pair a moment too late.
+     */
+    @Synchronized
+    fun reseal(id: String, replacing: String, secret: String) {
+        if (_accounts.value.any { it.id == id } && secret(id) == replacing) values.put(SECRET + id, box.seal(secret))
+    }
+
     /** Forgets the account and its sign-in. */
+    @Synchronized
     fun remove(id: String) {
         values.put(SECRET + id, null)
         write(_accounts.value.filter { it.id != id })
