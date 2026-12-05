@@ -84,7 +84,7 @@ fun ZuneItemPage(
     val palette = LocalPalette.current
     val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     Box(Modifier.fillMaxSize()) {
-        if (picture != null) HeaderPicture(picture)
+        if (picture != null) HeaderPicture(content = picture)
         PageHeader(header)
         if (look == ItemTitle.Show) {
             ZuneText(title, ZuneType.Big.tight(), Modifier.padding(start = zuneUnits(8f), top = zuneUnits(look.top), end = zuneUnits(8f)).zuneMotion(TitleMoves))
@@ -117,16 +117,16 @@ fun ZuneItemPage(
 /** One toolbar button. [description] is read out by screen readers. */
 class ToolbarAction(val icon: ZuneIcon, val description: String, val enabled: Boolean = true, val run: () -> Unit)
 
-/** The row of round buttons at the top of a list, and the gap that follows it. */
+/** The row of round buttons at the top of a list, and the gap of [gap] units that follows it. */
 @Composable
-fun ZuneToolbar(actions: List<ToolbarAction>, modifier: Modifier = Modifier) {
+fun ZuneToolbar(actions: List<ToolbarAction>, modifier: Modifier = Modifier, gap: Float = 29f) {
     Column(modifier) {
         Row(Modifier.offset(x = zuneUnits(-14f))) {
             for (action in actions) {
                 RoundButton(action.icon, RoundSpec.Toolbar, enabled = action.enabled, description = action.description, onClick = action.run)
             }
         }
-        Spacer(Modifier.height(zuneUnits(29f)))
+        Spacer(Modifier.height(zuneUnits(gap)))
     }
 }
 
@@ -139,11 +139,11 @@ private const val PictureDeepRise = 148f
 /**
  * The large faint picture behind an item page's header: a square wider than the screen whose
  * bottom edge shows under the top of the screen. It grows out of the tapped picture (or, when
- * none was tapped, a small square at the middle left), and when the user goes deeper it keeps
+ * none was tapped, a small square at the middle left, [startLeft] units in), and when the user goes deeper it keeps
  * growing, rises out of the top and fades.
  */
 @Composable
-fun HeaderPicture(content: @Composable () -> Unit) {
+fun HeaderPicture(startLeft: Float = 40f, content: @Composable () -> Unit) {
     val transition = LocalTransition.current
     val rest = remember { RestHolder() }
     Box(
@@ -164,7 +164,7 @@ fun HeaderPicture(content: @Composable () -> Unit) {
                             return@graphicsLayer
                         }
                         val from = transition.hero?.picture
-                            ?: Rect(Offset(units(40f, width), units(200f, width)), Size(units(80f, width), units(80f, width)))
+                            ?: Rect(Offset(units(startLeft, width), units(200f, width)), Size(units(80f, width), units(80f, width)))
                         // 0 at the tapped picture, 1 at rest.
                         val e = if (transition.phase == Phase.EnterForward) {
                             Settle.Soft.transform(transition.heroProgress())

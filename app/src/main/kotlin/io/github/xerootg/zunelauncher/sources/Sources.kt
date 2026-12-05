@@ -3,6 +3,7 @@ package io.github.xerootg.zunelauncher.sources
 import android.util.Log
 import io.github.xerootg.zunelauncher.media.CombinedSource
 import io.github.xerootg.zunelauncher.media.LabelledSource
+import io.github.xerootg.zunelauncher.media.MarketProvider
 import io.github.xerootg.zunelauncher.media.MediaSource
 import io.github.xerootg.zunelauncher.media.Shelf
 import io.github.xerootg.zunelauncher.sources.audiobookshelf.AbsAuth
@@ -84,6 +85,11 @@ class Sources(
 
     /** Each saved account's source by account id, for showing how it is doing. */
     val servers: StateFlow<Map<String, ServerSource>> = _servers
+
+    private val _market = MutableStateFlow<List<MarketProvider>>(emptyList())
+
+    /** What each saved account offers the marketplace, in the accounts' order, under its label. */
+    val market: StateFlow<List<MarketProvider>> = _market
 
     private val _ready = MutableStateFlow(false)
 
@@ -231,6 +237,7 @@ class Sources(
             (kept ?: create(account))?.also { built[account.id] = account to it }?.let { LabelledSource(it, account.label) }
         }
         _servers.value = built.mapValues { it.value.second }
+        _market.value = accounts.mapNotNull { account -> built[account.id]?.second?.market(account.label) }
         entries.value = phone() + servers
         _ready.value = true
     }

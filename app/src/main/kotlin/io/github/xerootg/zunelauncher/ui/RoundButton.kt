@@ -34,7 +34,7 @@ import androidx.compose.ui.unit.DpSize
 import io.github.xerootg.zunelauncher.motion.ZuneMotion
 import kotlinx.coroutines.delay
 
-enum class ZuneIcon { Play, Pause, Add, Back, Shuffle, Repeat, Previous, Next, Send, VolumeUp, VolumeDown, Heart, HeartFull, HeartBroken, FromStart, JumpBack, JumpAhead }
+enum class ZuneIcon { Play, Pause, Add, Back, Shuffle, Repeat, Previous, Next, Send, VolumeUp, VolumeDown, Heart, HeartFull, HeartBroken, FromStart, JumpBack, JumpAhead, Install, More }
 
 /**
  * Sizes of one kind of round button, in units: the touch cell, the icon's box, the hairline
@@ -77,6 +77,9 @@ class RoundSpec(val cellWidth: Float, val cellHeight: Float, val icon: Float, va
 
         /** The icon at the left of a full-width action row, such as send. */
         val Wide = RoundSpec(64f, 64f, 64f, 56f, 80f)
+
+        /** The button under a list that reads more of it. */
+        val Expand = RoundSpec(70f, 70f, 64f, 56f, 80f)
 
         /** Play and pause in the middle of now playing's transport. */
         val TransportPlay = RoundSpec(112f, 112f, 88f, 88f, 112f)
@@ -276,6 +279,18 @@ fun DrawScope.drawIcon(icon: ZuneIcon, color: Color, box: Float) {
             val wing = r * 0.4f
             drawLine(color, tip, Offset(c - way * wing, c - radius - wing), line.width, StrokeCap.Round)
             drawLine(color, tip, Offset(c - way * wing, c - radius + wing), line.width, StrokeCap.Round)
+        }
+        ZuneIcon.Install -> {
+            // An arrow down onto a line: put it on the phone.
+            drawLine(color, Offset(c, c - r), Offset(c, c + r * 0.5f), line.width, StrokeCap.Round)
+            drawLine(color, Offset(c, c + r * 0.5f), Offset(c - r * 0.5f, c), line.width, StrokeCap.Round)
+            drawLine(color, Offset(c, c + r * 0.5f), Offset(c + r * 0.5f, c), line.width, StrokeCap.Round)
+            drawLine(color, Offset(c - r, c + r), Offset(c + r, c + r), line.width, StrokeCap.Round)
+        }
+        ZuneIcon.More -> {
+            // A chevron pointing down: there is more below.
+            drawLine(color, Offset(c - r, c - r * 0.35f), Offset(c, c + r * 0.45f), line.width, StrokeCap.Round)
+            drawLine(color, Offset(c, c + r * 0.45f), Offset(c + r, c - r * 0.35f), line.width, StrokeCap.Round)
         }
         ZuneIcon.Send -> drawPath(
             // A paper dart pointing right, its tail notched.

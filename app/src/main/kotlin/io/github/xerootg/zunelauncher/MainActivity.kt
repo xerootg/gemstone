@@ -43,8 +43,20 @@ import io.github.xerootg.zunelauncher.media.Artist
 import io.github.xerootg.zunelauncher.media.Book
 import io.github.xerootg.zunelauncher.media.Episode
 import io.github.xerootg.zunelauncher.media.Genre
+import io.github.xerootg.zunelauncher.media.MarketAlbum
+import io.github.xerootg.zunelauncher.media.MarketApp
+import io.github.xerootg.zunelauncher.media.MarketSong
 import io.github.xerootg.zunelauncher.media.Podcast
 import io.github.xerootg.zunelauncher.media.Series
+import io.github.xerootg.zunelauncher.market.MarketAlbumPage
+import io.github.xerootg.zunelauncher.market.MarketAppPage
+import io.github.xerootg.zunelauncher.market.MarketAppsScreen
+import io.github.xerootg.zunelauncher.market.MarketMusicScreen
+import io.github.xerootg.zunelauncher.market.MarketScreen
+import io.github.xerootg.zunelauncher.market.MarketSearchScreen
+import io.github.xerootg.zunelauncher.market.MarketSongPage
+import io.github.xerootg.zunelauncher.market.TopAlbumsScreen
+import io.github.xerootg.zunelauncher.market.TopSongsScreen
 import io.github.xerootg.zunelauncher.messaging.AppPickerScreen
 import io.github.xerootg.zunelauncher.messaging.ConversationScreen
 import io.github.xerootg.zunelauncher.messaging.MessagingScreen
@@ -124,6 +136,23 @@ sealed interface Screen {
 
     /** The podcasts subscribed to by feed address, and subscribing to more. */
     data object Feeds : Screen
+
+    /** The marketplace's front page, its music section and its two charts. */
+    data object Marketplace : Screen
+    data object MarketMusic : Screen
+    data object MarketTopAlbums : Screen
+    data object MarketTopSongs : Screen
+
+    /** An album or a song from the catalogue with id [provider]. */
+    data class MarketAlbumPage(val provider: String, val album: MarketAlbum) : Screen
+    data class MarketSongPage(val provider: String, val song: MarketSong) : Screen
+
+    /** What the catalogues found for [query]. */
+    data class MarketSearch(val query: String) : Screen
+
+    /** The apps section, and one app from the catalogue with id [provider]. */
+    data object MarketApps : Screen
+    data class MarketAppPage(val provider: String, val app: MarketApp) : Screen
 }
 
 class MainActivity : ComponentActivity() {
@@ -349,6 +378,15 @@ private fun ZuneRoot(
                         is Screen.PodcastEpisode -> EpisodePage(app, screen.episode, screen.podcast, open)
                         is Screen.Audiobook -> BookPage(app, screen.book, open)
                         Screen.Feeds -> FeedsScreen(app) { navigator.push(it) }
+                        Screen.Marketplace -> MarketScreen(app, open)
+                        Screen.MarketMusic -> MarketMusicScreen(app, open)
+                        Screen.MarketTopAlbums -> TopAlbumsScreen(app, open)
+                        Screen.MarketTopSongs -> TopSongsScreen(app, open)
+                        is Screen.MarketAlbumPage -> MarketAlbumPage(app, screen.provider, screen.album, open)
+                        is Screen.MarketSongPage -> MarketSongPage(app, screen.provider, screen.song, open)
+                        is Screen.MarketSearch -> MarketSearchScreen(app, screen.query, open)
+                        Screen.MarketApps -> MarketAppsScreen(app, open)
+                        is Screen.MarketAppPage -> MarketAppPage(app, screen.provider, screen.app, open)
                     }
                 }
                 ZuneMenuOverlay(overlay)

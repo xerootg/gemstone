@@ -279,7 +279,8 @@ val SocialStripMoves = Moves(
  * the left edge in full colour and the rest trail off to the right, dimmed; [caption] is one
  * small line tucked under them that moves with them. Changing section
  * does not slide whole pages: the old content moves a short way toward the side it leaves by
- * and fades while the new content comes in the same short way from the other side.
+ * and fades while the new content comes in the same short way from the other side. A page that
+ * moves to a section by itself (after a choice in another) passes its own [pager].
  */
 @Composable
 fun ZunePivot(
@@ -287,9 +288,9 @@ fun ZunePivot(
     modifier: Modifier = Modifier,
     stripMoves: Moves = StripMoves,
     caption: String? = null,
+    pager: PagerState = rememberPagerState { tabs.size },
     page: @Composable (Int) -> Unit,
 ) {
-    val pager = rememberPagerState { tabs.size }
     val slideUnits = ZuneMotion.SectionSlide
     Column(modifier.fillMaxSize()) {
         // One motion layer for the strip and its caption, so they move as one piece. The caption

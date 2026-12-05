@@ -20,6 +20,7 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.util.lerp
 import kotlin.math.pow
 
@@ -154,8 +155,10 @@ val LocalTransition = compositionLocalOf { TransitionScope(Phase.Idle, { 1f }) }
  * The block of content under a header. It arrives from behind and below, leaves toward the
  * viewer, and on the way back does the reverse: every move is in depth, never sideways.
  * [rise] is how far below its place it starts, in units; the messaging page rises further.
+ * While [stillLeavingForward] says so (read as the block is drawn, so it may follow the section
+ * in view), the block holds still as the user goes deeper.
  */
-fun Modifier.zuneContent(rise: Float = 65f): Modifier = composed {
+fun Modifier.zuneContent(rise: Float = 65f, stillLeavingForward: () -> Boolean = { false }): Modifier = composed {
     val transition = LocalTransition.current
     val tilt = LocalTilt.current
     graphicsLayer {
@@ -173,7 +176,7 @@ fun Modifier.zuneContent(rise: Float = 65f): Modifier = composed {
                 alpha = e
                 scale
             }
-            Phase.ExitForward -> {
+            Phase.ExitForward -> if (stillLeavingForward()) 1f else {
                 val e = Settle.Soft.transform(p)
                 val scale = lerp(1f, ZuneMotion.depthScale(-300f), e)
                 scaleX = scale
@@ -233,12 +236,14 @@ fun Modifier.zuneItem(slot: Int): Modifier = zuneItem { slot }
 
 /**
  * Tap and long-press with the Zune press response: a highlight lights up behind the element
- * while it is held and fades when released. No ripple, no movement.
+ * while it is held and fades when released. No ripple, no movement. [role] tells a screen reader
+ * what kind of control it is, where that is not plain from the element itself.
  */
 @OptIn(ExperimentalFoundationApi::class)
 fun Modifier.zunePress(
     enabled: Boolean = true,
     highlight: Color = Color.Unspecified,
+    role: Role? = null,
     onLongClick: (() -> Unit)? = null,
     onClick: () -> Unit,
 ): Modifier = composed {
@@ -256,6 +261,7 @@ fun Modifier.zunePress(
             interactionSource = source,
             indication = null,
             enabled = enabled,
+            role = role,
             onLongClick = onLongClick,
             onClick = onClick,
         )

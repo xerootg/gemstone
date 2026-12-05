@@ -77,9 +77,9 @@ internal class SubsonicMapping(private val source: String) {
         )
     }
 
-    private fun id(kind: MediaId.Kind, key: String) = MediaId(source, kind, key)
+    fun id(kind: MediaId.Kind, key: String) = MediaId(source, kind, key)
 
-    private fun art(coverArt: String?) = coverArt?.takeIf { it.isNotBlank() }?.let { LateAddress.art(source, it) }
+    fun art(coverArt: String?) = coverArt?.takeIf { it.isNotBlank() }?.let { LateAddress.art(source, it) }
 
     companion object {
         // Rough sizes for the small and medium pictures: the API does not say, and servers

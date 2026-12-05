@@ -135,6 +135,7 @@ fun HomeScreen(
             MenuEntry("music", "music", target = Screen.Music, detail = musicLine),
             MenuEntry("videos", "videos", target = Screen.Videos),
             MenuEntry("podcasts", "podcasts", target = Screen.Podcasts),
+            MenuEntry("marketplace", "marketplace", target = Screen.Marketplace),
             MenuEntry("contacts", "contacts", target = Screen.Contacts),
             MenuEntry("messaging", "messaging", target = Screen.Messaging, detail = messagingLine),
             MenuEntry("phone", "phone", action = { app.contacts.dial(null) }),
