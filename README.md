@@ -41,6 +41,9 @@ with Jetpack Compose. Licensed under the GNU GPL v3.
   long-press moves a song or takes it out of the queue. By default previous, play or pause
   and next also stand in a row above shuffle and repeat; settings can leave them to the cover
   tap alone. On a tall phone the controls sit at the foot of the screen.
+- **Internet**: opens the phone's default web browser where it was left. Change the default in
+  the phone's settings and the launcher follows it the next time it comes to the front. With no
+  browser installed the entry stays, greyed, and says so.
 - **Videos**: the phone's own videos by name, each with its picture and length. Tapping one
   plays the list from it in the player. On Android 14 and later you can share only the videos
   you pick; the page then says so and lets you pick again. Once a Jellyfin server is signed in,
@@ -57,7 +60,9 @@ with Jetpack Compose. Licensed under the GNU GPL v3.
   a home screen: the list of apps and, with notification access, the notifications they post.
   It is not a merged messaging client and keeps no history. The page has two sections. "new"
   lists the conversations your chosen apps have notifications up for, newest first: who, the
-  newest message and which app. "apps" lists the chosen apps themselves, each with its
+  newest message and which app. A chosen app's ordinary notifications count too, one entry
+  each, named by the notification's title, so an app that never marks its notifications as
+  messages, such as an assistant, still shows up. "apps" lists the chosen apps themselves, each with its
   notifications folded in, and works without notification access. A "choose apps" row
   switches any installed app on or off; until you choose, the phone's default text-message app
   and any app seen posting a message are suggested. Home says under "messaging", in words, how
