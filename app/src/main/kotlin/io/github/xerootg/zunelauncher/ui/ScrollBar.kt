@@ -47,24 +47,63 @@ fun listScrollFraction(above: Float, below: Float): Float {
     return if (hidden <= 0f) 0f else (above.coerceAtLeast(0f) / hidden)
 }
 
+/** One laid-out item of a lazy list, as the bar reads it: its place in the list, top and height. */
+class ListSpan(val index: Int, val offset: Int, val size: Int)
+
+/**
+ * How many items of a list of [total] are hidden above and below a view from [viewStart] to
+ * [viewEnd], from the items laid out in it ([shown], in order). Items with no height (an empty
+ * slot kept for its key) say nothing about how far along the view is, so they are left out of
+ * both counts: [flat] holds the places of every such item seen so far, and the ends are measured
+ * on the first and last shown items that have a height. Leaving them out rather than counting
+ * them whole is what keeps the bar from stepping when one passes the edge of the view.
+ *
+ * An item is hidden only past the view's edges; one still inside the content padding is in view.
+ * Item offsets count from where the content starts, so the view starts the padding before it
+ * above zero.
+ */
+fun hiddenItems(shown: List<ListSpan>, total: Int, viewStart: Int, viewEnd: Int, flat: Set<Int>): Pair<Float, Float>? {
+    val first = shown.firstOrNull { it.size > 0 } ?: return null
+    val last = shown.lastOrNull { it.size > 0 } ?: return null
+    val cutAbove = (viewStart - first.offset).coerceIn(0, first.size).toFloat() / first.size
+    val above = first.index - flat.count { it < first.index } + cutAbove
+    val cutBelow = (last.offset + last.size - viewEnd).coerceIn(0, last.size).toFloat() / last.size
+    val below = (total - 1 - last.index) - flat.count { it > last.index && it < total } + cutBelow
+    return above to below
+}
+
 /** The bar down the right edge of a lazy list while it scrolls; see [scrollBar]. */
-fun Modifier.scrollBar(state: LazyListState): Modifier = scrollBar({ state.isScrollInProgress }) {
-    if (!state.canScrollForward && !state.canScrollBackward) return@scrollBar null
-    if (!state.canScrollBackward) return@scrollBar 0f
-    if (!state.canScrollForward) return@scrollBar 1f
-    val info = state.layoutInfo
-    // Items with no height (an empty slot kept for its key) say nothing about how far along
-    // the view is, so the ends are measured on the first and last items that have one.
-    val first = info.visibleItemsInfo.firstOrNull { it.size > 0 } ?: return@scrollBar null
-    val last = info.visibleItemsInfo.lastOrNull { it.size > 0 } ?: return@scrollBar null
-    // An item is hidden only past the viewport's edges; one still inside the content padding is
-    // in view. Item offsets count from where the content starts, so the viewport starts the
-    // padding before it above zero.
-    val cutAbove = (info.viewportStartOffset - first.offset).coerceIn(0, first.size).toFloat() / first.size
-    val above = first.index + cutAbove
-    val cutBelow = (last.offset + last.size - info.viewportEndOffset).coerceIn(0, last.size).toFloat() / last.size
-    val below = (info.totalItemsCount - 1 - last.index) + cutBelow
-    listScrollFraction(above, below)
+fun Modifier.scrollBar(state: LazyListState): Modifier = composed {
+    // The places of items seen with no height, forgotten when the list's length changes.
+    val flat = remember(state) { FlatItems() }
+    scrollBar({ state.isScrollInProgress }) {
+        val info = state.layoutInfo
+        val shown = info.visibleItemsInfo.map { ListSpan(it.index, it.offset, it.size) }
+        // Noted before the ends are told apart, so empty slots at the very top are known by the
+        // time the list moves off it.
+        val flatSeen = flat.update(shown, info.totalItemsCount)
+        if (!state.canScrollForward && !state.canScrollBackward) return@scrollBar null
+        if (!state.canScrollBackward) return@scrollBar 0f
+        if (!state.canScrollForward) return@scrollBar 1f
+        val (above, below) = hiddenItems(shown, info.totalItemsCount, info.viewportStartOffset, info.viewportEndOffset, flatSeen)
+            ?: return@scrollBar null
+        listScrollFraction(above, below)
+    }
+}
+
+/** The places of a list's items seen with no height, kept while its length stays the same. */
+private class FlatItems {
+    private var total = -1
+    private val seen = HashSet<Int>()
+
+    fun update(shown: List<ListSpan>, count: Int): Set<Int> {
+        if (count != total) {
+            total = count
+            seen.clear()
+        }
+        for (item in shown) if (item.size > 0) seen.remove(item.index) else seen.add(item.index)
+        return seen
+    }
 }
 
 /** The bar down the right edge of a scrolling column while it scrolls; see [scrollBar]. */
@@ -104,8 +143,11 @@ private fun Modifier.scrollBar(moving: () -> Boolean, position: () -> Float?): M
         val at = position()
         if (alpha <= 0f || at == null) return@drawWithContent
         val u = unit.toPx()
-        val length = BarLength * u
-        val top = (size.height - underBar - length).coerceAtLeast(0f) * at
+        // A view shorter than the bar gets a bar as long as its track, never one that runs past it.
+        val track = size.height - underBar
+        if (track <= 0f) return@drawWithContent
+        val length = minOf(BarLength * u, track)
+        val top = (track - length) * at
         drawRect(
             Brush.verticalGradient(
                 0f to palette.text.copy(alpha = 0f),

@@ -52,7 +52,6 @@ import io.github.xerootg.zunelauncher.ui.ZuneScreen
 import io.github.xerootg.zunelauncher.ui.ZuneText
 import io.github.xerootg.zunelauncher.ui.ZuneType
 import io.github.xerootg.zunelauncher.ui.zuneUnits
-import io.github.xerootg.zunelauncher.ui.onCanvas
 import io.github.xerootg.zunelauncher.motion.Settle
 import androidx.compose.ui.graphics.graphicsLayer
 
@@ -106,7 +105,9 @@ fun AppsScreen(app: ZuneApp) {
                 value = query,
                 onValueChange = { query = it },
                 singleLine = true,
-                textStyle = ZuneType.Item.copy(color = palette.text).onCanvas(),
+                // The plain ramp style: a field lays its text out at the density the app provides,
+                // whose sp already follow the canvas, so the correction drawn text needs is not applied.
+                textStyle = ZuneType.Item.copy(color = palette.text),
                 cursorBrush = SolidColor(palette.accent),
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, imeAction = ImeAction.Go),
                 keyboardActions = KeyboardActions(onGo = {

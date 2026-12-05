@@ -1,5 +1,6 @@
 package io.github.xerootg.zunelauncher.ui
 
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -334,7 +335,7 @@ fun ZunePivot(
         // content plane would put them; the numbers here are where they show. The caption is
         // placed by its baseline below the strip's foot, so it adds nothing to the strip's height.
         Box(Modifier.height(zuneUnits(45f)).padding(start = zuneUnits(StripLeft)).zuneMotion(stripMoves)) {
-            PivotStrip(tabs, pager, Modifier.baselineAt(StripBaseline))
+            PivotStrip(tabs, pager, Modifier.fillMaxHeight())
             if (caption != null) {
                 ZuneText(caption, ZuneType.Heading, Modifier.padding(start = zuneUnits(1f)).baselineAt(CaptionBaseline))
             }
@@ -371,31 +372,37 @@ private fun PivotStrip(tabs: List<String>, pager: PagerState, modifier: Modifier
         },
         content = {
             tabs.forEachIndexed { index, tab ->
-                BasicText(
-                    text = tab,
-                    style = ZuneType.Pivot.onCanvas(),
-                    maxLines = 1,
-                    softWrap = false,
-                    color = ColorProducer {
-                        val distance = abs(pager.currentPage + pager.currentPageOffsetFraction - index).coerceIn(0f, 1f)
-                        palette.text.copy(alpha = lerp(1f, 0.4f, distance))
-                    },
-                    modifier = Modifier.clickable(remember { MutableInteractionSource() }, indication = null) {
+                // Each name takes a touch the strip's full height, though its letters sit by
+                // their baseline inside it.
+                Box(
+                    Modifier.fillMaxHeight().clickable(remember { MutableInteractionSource() }, indication = null) {
                         scope.launch { pager.animateScrollToPage(index, animationSpec = tween(ZuneMotion.SectionChange, easing = Settle.Soft)) }
                     },
-                )
+                ) {
+                    BasicText(
+                        text = tab,
+                        modifier = Modifier.baselineAt(StripBaseline),
+                        style = ZuneType.Pivot.onCanvas(),
+                        maxLines = 1,
+                        softWrap = false,
+                        color = ColorProducer {
+                            val distance = abs(pager.currentPage + pager.currentPageOffsetFraction - index).coerceIn(0f, 1f)
+                            palette.text.copy(alpha = lerp(1f, 0.4f, distance))
+                        },
+                    )
+                }
             }
         },
     ) { measurables, constraints ->
         // Names sit 6 units apart (a little more as they show); the strip is the screen less its inset.
         val gap = (constraints.maxWidth * 6.25f / (272f - StripLeft)).toInt()
-        val placeables = measurables.map { it.measure(constraints.copy(minWidth = 0, maxWidth = Constraints.Infinity)) }
+        val placeables = measurables.map { it.measure(constraints.copy(minWidth = 0, maxWidth = Constraints.Infinity, minHeight = constraints.maxHeight)) }
         var x = 0
         placeables.forEachIndexed { index, placeable ->
             starts[index] = x.toFloat()
             x += placeable.width + gap
         }
-        layout(constraints.maxWidth, placeables.maxOfOrNull { it.height } ?: 0) {
+        layout(constraints.maxWidth, constraints.maxHeight) {
             placeables.forEachIndexed { index, placeable -> placeable.place(starts[index].toInt(), 0) }
         }
     }

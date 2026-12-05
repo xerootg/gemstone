@@ -72,4 +72,53 @@ class ScrollBarTest {
             before = now
         }
     }
+
+    /** The laid-out items of a list with these heights scrolled [scroll] down a [view]-tall view. */
+    private fun shown(heights: List<Int>, view: Int, scroll: Int): List<ListSpan> {
+        var top = 0
+        val out = ArrayList<ListSpan>()
+        heights.forEachIndexed { i, h ->
+            // As a lazy list does, an item is laid out while any of it, or its place, is in view.
+            if (top + h > scroll && top < scroll + view || (h == 0 && top >= scroll && top < scroll + view)) out += ListSpan(i, top - scroll, h)
+            top += h
+        }
+        return out
+    }
+
+    @Test
+    fun anItemWithNoHeightDoesNotMakeTheBarStep() {
+        // Rows with empty slots among them, and one leading the list.
+        val heights = listOf(0, 64, 64, 0, 64, 64, 64, 0, 64, 64, 64, 64, 64, 64)
+        val view = 200
+        val end = heights.sum() - view
+        val flat = HashSet<Int>()
+        fun barAt(scroll: Int): Float? {
+            val items = shown(heights, view, scroll)
+            for (it in items) if (it.size == 0) flat += it.index
+            if (scroll == 0) return 0f
+            if (scroll == end) return 1f
+            val (above, below) = hiddenItems(items, heights.size, 0, view, flat)!!
+            return listScrollFraction(above, below)
+        }
+        // Going down the first time, a slot not yet seen counts as an item until it comes into
+        // view, so the bar may move on early then, but it never steps back.
+        var before = 0f
+        for (scroll in 0..end) {
+            val now = barAt(scroll)!!
+            assertTrue("stepped back at $scroll: $before to $now", now >= before)
+            before = now
+        }
+        // Coming back up, every slot is known: the bar moves smoothly all the way to the top.
+        for (scroll in end downTo 0) {
+            val now = barAt(scroll)!!
+            assertTrue("stepped back at $scroll: $before to $now", now <= before)
+            assertTrue("jumped at $scroll: $before to $now", before - now < 0.03f)
+            before = now
+        }
+    }
+
+    @Test
+    fun nothingButEmptySlotsInViewGivesNoPlace() {
+        assertEquals(null, hiddenItems(listOf(ListSpan(3, 10, 0)), 8, 0, 100, setOf(3)))
+    }
 }

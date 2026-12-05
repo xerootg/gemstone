@@ -1,5 +1,6 @@
 package io.github.xerootg.zunelauncher.messaging
 
+import io.github.xerootg.zunelauncher.ui.hangFrom
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -33,7 +34,7 @@ fun AppPickerScreen(app: ZuneApp) {
                 "apps switched on show their new conversations under messaging. these are suggestions and are not saved until you change one"
             },
             ZuneType.Detail,
-            Modifier.padding(horizontal = zuneUnits(8f), vertical = zuneUnits(8f)),
+            Modifier.padding(horizontal = zuneUnits(8f)).hangFrom(8f, ZuneType.Detail).padding(bottom = zuneUnits(8f)),
             color = palette.dim,
             maxLines = 4,
         )

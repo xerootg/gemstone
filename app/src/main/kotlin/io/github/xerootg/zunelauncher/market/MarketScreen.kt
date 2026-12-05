@@ -1,5 +1,6 @@
 package io.github.xerootg.zunelauncher.market
 
+import io.github.xerootg.zunelauncher.ui.hangFrom
 import io.github.xerootg.zunelauncher.ui.AllLines
 import io.github.xerootg.zunelauncher.ui.scrollBar
 import androidx.compose.foundation.layout.Box
@@ -123,7 +124,9 @@ private fun Entry(word: String, key: String, blocked: String? = null, onOpen: (H
             word,
             ZuneType.StoreWord,
             if (blocked == null) palette.text else palette.faint,
+            // Its line box at the entry's top, placed by its baseline.
             Modifier
+                .hangFrom(0f, ZuneType.StoreWord)
                 .onGloballyPositioned { bounds = it.rootRect() }
                 // The flying header stands in for this word while it grows into the next page.
                 .graphicsLayer { alpha = if (transition.phase != Phase.Idle && transition.hiddenHeroKey == key) 0f else 1f },

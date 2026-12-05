@@ -14,12 +14,10 @@ import androidx.compose.ui.graphics.isSpecified
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.unit.Dp
@@ -105,7 +103,7 @@ object ZuneType {
     val MenuTitle = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.Medium, fontSize = 28.sp, lineHeight = 37.sp)
     val MenuEntry = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.Black, fontSize = 22.sp, lineHeight = 29.sp)
 
-    // The music screens. Selawik's "regular" face is FontWeight.Medium here, and FontWeight.Black
+    // The music screens. Selawik's "regular" face is FontWeight.Light here, and FontWeight.Black
     // is its bold face drawn heavier. Every other weight used maps to a bundled face above.
     // Styles that may sit over a picture carry the [Shaded] drop shadow.
 
@@ -136,7 +134,7 @@ object ZuneType {
     val Biography = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.Medium, fontSize = 22.sp, lineHeight = 28.sp)
 
     /** The large number in the corner of each tile of an artist's pictures. */
-    val PictureCount = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.Normal, fontSize = 92.sp).tight()
+    val PictureCount = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.Normal, fontSize = 92.sp, lineHeight = 92.sp)
 
     /** A long description, such as an app's. */
     val Description = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.SemiBold, fontSize = 26.sp, lineHeight = 32.sp)
@@ -161,45 +159,32 @@ object ZuneType {
 
     // The marketplace: its landing words, a status line under a toolbar, and the artist on a
     // song's page.
-    val StoreWord = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.Medium, fontSize = 72.sp).tight()
+    val StoreWord = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.Medium, fontSize = 72.sp, lineHeight = 72.sp)
     val Status = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.SemiBold, fontSize = 24.sp, lineHeight = 28.sp)
-    val StoreArtist = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.Bold, fontSize = 36.sp).tight()
+    val StoreArtist = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.Bold, fontSize = 36.sp, lineHeight = 36.sp)
 
     // The settings pages. Row names and the dimmed lines take one size; information pages put
     // their main facts larger and bold, and paragraphs smaller.
-    val Setting = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.Medium, fontSize = 32.sp).tight()
-    val SettingLine = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.SemiBold, fontSize = 32.sp).tight()
-    val InfoMain = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.Bold, fontSize = 36.sp).tight()
+    val Setting = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.Medium, fontSize = 32.sp, lineHeight = 32.sp)
+    val SettingLine = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.SemiBold, fontSize = 32.sp, lineHeight = 32.sp)
+    val InfoMain = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.Bold, fontSize = 36.sp, lineHeight = 36.sp)
     val InfoBody = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.SemiBold, fontSize = 26.sp, lineHeight = 32.sp)
 
     /** A letter marker's letter; each kind of marker sets its own size. */
-    val Marker = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.Medium, fontSize = 44.sp).tight()
+    val Marker = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.Medium, fontSize = 44.sp, lineHeight = 44.sp)
 
-    // The video player's controls, placed by position on a fitted canvas, so set tight.
-    val PlayerTitle = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.Bold, fontSize = 24.sp).tight()
-    val PlayerLine = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.Medium, fontSize = 24.sp).tight()
-    val PlayerTime = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.Medium, fontSize = 22.sp).tight()
+    // The video player's controls, placed by position on a fitted canvas, lines set tight.
+    val PlayerTitle = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.Bold, fontSize = 24.sp, lineHeight = 24.sp)
+    val PlayerLine = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.Medium, fontSize = 24.sp, lineHeight = 24.sp)
+    val PlayerTime = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.Medium, fontSize = 22.sp, lineHeight = 22.sp)
 
     // Now playing's transport overlay: the song, its artist, the times and the volume.
-    val TransportSong = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.Medium, fontSize = 36.sp).tight()
-    val TransportArtist = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.Bold, fontSize = 24.sp).tight()
-    val TransportTime = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.Medium, fontSize = 32.sp).tight()
-    val TransportVolume = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.Light, fontSize = 128.sp).tight()
-    val TransportCaption = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.Bold, fontSize = 16.sp).tight()
+    val TransportSong = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.Medium, fontSize = 36.sp, lineHeight = 36.sp)
+    val TransportArtist = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.Bold, fontSize = 24.sp, lineHeight = 24.sp)
+    val TransportTime = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.Medium, fontSize = 32.sp, lineHeight = 32.sp)
+    val TransportVolume = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.Light, fontSize = 128.sp, lineHeight = 128.sp)
+    val TransportCaption = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.Bold, fontSize = 16.sp, lineHeight = 16.sp)
 }
-
-/**
- * The style with each line exactly as tall as the type, for text set in tight lines or centred
- * in a box drawn for it. Each line keeps the face's full height above its baseline and gives up
- * the room below, so its box ends near the baseline and descenders hang out of it. Where such a
- * line is placed by position, place it by its baseline ([hangFrom], [baselineAt]); the box says
- * little about where the letters are.
- */
-fun TextStyle.tight(): TextStyle = copy(
-    lineHeight = fontSize,
-    lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Top, LineHeightStyle.Trim.None),
-    platformStyle = PlatformTextStyle(includeFontPadding = false),
-)
 
 /** The size of one canvas unit where a screen has fitted its canvas into the room it has; see ZuneCanvas. */
 val LocalZuneUnit = staticCompositionLocalOf<Dp?> { null }

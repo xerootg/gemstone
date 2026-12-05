@@ -1,5 +1,6 @@
 package io.github.xerootg.zunelauncher.market
 
+import io.github.xerootg.zunelauncher.ui.hangFrom
 import android.os.Process
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -261,14 +262,18 @@ private fun Heading(text: String) = Box(Modifier.semantics { heading() }) { List
 @Composable
 private fun Gap(units: Float) = Box(Modifier.height(zuneUnits(units)))
 
-/** Wrapping text in the description's type, [top] and [bottom] units clear of its neighbours. */
+/**
+ * Wrapping text in the description's type, its first line's box [top] units below what comes
+ * before it (placed by its baseline) and [bottom] units clear of what follows.
+ */
 @Composable
 private fun Paragraph(text: String, top: Float, bottom: Float = 0f, weight: FontWeight? = null) {
     val palette = LocalPalette.current
+    val style = ZuneType.Description.let { if (weight != null) it.copy(fontWeight = weight) else it }
     BasicText(
         text,
-        Modifier.padding(start = zuneUnits(8f), end = zuneUnits(8f), top = zuneUnits(top), bottom = zuneUnits(bottom)),
-        style = ZuneType.Description.copy(color = palette.text).let { if (weight != null) it.copy(fontWeight = weight) else it }.onCanvas(),
+        Modifier.padding(horizontal = zuneUnits(8f)).hangFrom(top, style).padding(bottom = zuneUnits(bottom)),
+        style = style.copy(color = palette.text).onCanvas(),
     )
 }
 

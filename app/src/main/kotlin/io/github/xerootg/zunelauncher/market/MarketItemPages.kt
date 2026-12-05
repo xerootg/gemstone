@@ -52,7 +52,6 @@ import io.github.xerootg.zunelauncher.ui.ZuneIcon
 import io.github.xerootg.zunelauncher.ui.ZuneText
 import io.github.xerootg.zunelauncher.ui.ZuneToolbar
 import io.github.xerootg.zunelauncher.ui.ZuneType
-import io.github.xerootg.zunelauncher.ui.tight
 import io.github.xerootg.zunelauncher.ui.zuneUnits
 
 /**
@@ -163,7 +162,8 @@ fun MarketSongPage(app: ZuneApp, providerId: String, opened: MarketSong, open: (
     val song = (answer as? MarketResult.Found)?.value ?: opened
     val palette = LocalPalette.current
     val artist = rememberPlace()
-    val titleStyle = ZuneType.Big.tight()
+    // Two lines set tight, a line's height apart.
+    val titleStyle = ZuneType.Big.copy(lineHeight = ZuneType.Big.fontSize)
     val titleUnits = with(LocalDensity.current) { (titleStyle.lineHeight * 2).toDp() } / zuneUnits(1f)
     Box(Modifier.fillMaxSize()) {
         PageHeader(opened.title.lowercase())

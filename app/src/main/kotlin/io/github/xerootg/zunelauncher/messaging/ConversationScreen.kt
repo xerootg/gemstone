@@ -227,7 +227,7 @@ private fun Note(text: String) {
     ZuneText(
         text,
         ZuneType.Detail,
-        Modifier.padding(horizontal = zuneUnits(8f), vertical = zuneUnits(8f)),
+        Modifier.padding(horizontal = zuneUnits(8f)).hangFrom(8f, ZuneType.Detail).padding(bottom = zuneUnits(8f)),
         color = LocalPalette.current.dim,
         maxLines = 4,
     )

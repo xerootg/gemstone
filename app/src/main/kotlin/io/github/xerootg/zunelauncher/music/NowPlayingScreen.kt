@@ -88,7 +88,6 @@ import io.github.xerootg.zunelauncher.ui.ZuneCanvas
 import io.github.xerootg.zunelauncher.ui.ZuneIcon
 import io.github.xerootg.zunelauncher.ui.ZuneType
 import io.github.xerootg.zunelauncher.ui.drawIcon
-import io.github.xerootg.zunelauncher.ui.tight
 import io.github.xerootg.zunelauncher.ui.zuneUnits
 import io.github.xerootg.zunelauncher.ui.onCanvas
 import kotlinx.coroutines.delay
@@ -266,13 +265,13 @@ private fun NowPlayingPage(
         Box(Modifier.offset(y = zuneUnits(88f + top)).zuneMotion(TextMoves)) {
             RowText(
                 item.subtitle,
-                ZuneType.BigHeavy.tight(),
+                ZuneType.BigHeavy,
                 palette.text,
                 Modifier.offset(x = zuneUnits(16f)).size(zuneUnits(256f), zuneUnits(45f)).clipToBounds().hangFrom(0f, ZuneType.BigHeavy),
             )
             RowText(
                 item.album.orEmpty(),
-                ZuneType.Big.tight(),
+                ZuneType.Big,
                 palette.text,
                 Modifier.offset(x = zuneUnits(16f)).width(zuneUnits(256f)).hangFrom(42f, ZuneType.Big),
             )
@@ -319,7 +318,7 @@ private fun NowPlayingPage(
                     .baselineAt(strip - 1f)
                     .semantics { liveRegion = LiveRegionMode.Polite },
                 // Drawn by BasicText for its step-down sizing, which draws no shade, so it asks for none.
-                style = ZuneType.Line.tight().copy(color = palette.text, textAlign = TextAlign.End, lineHeight = 1.em, shadow = null).onCanvas(),
+                style = ZuneType.Line.copy(color = palette.text, textAlign = TextAlign.End, lineHeight = 1.em, shadow = null).onCanvas(),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 autoSize = TextAutoSize.StepBased(minFontSize = ZuneType.Tiny.fontSize.onCanvas(), maxFontSize = ZuneType.Line.fontSize.onCanvas()),
@@ -607,10 +606,11 @@ private fun Progress(playback: Playback, playing: Boolean, modifier: Modifier) {
             drawLine(palette.text.copy(alpha = 0.24f), Offset(0f, y), Offset(size.width, y), thickness, StrokeCap.Butt)
             drawLine(palette.text.copy(alpha = fill), Offset(0f, y), Offset(size.width * fraction, y), thickness, StrokeCap.Butt)
         }
-        Row(Modifier.fillMaxWidth().padding(top = zuneUnits(4f))) {
+        // The times' line boxes start 4 below the top, just under the line, placed by baseline.
+        Row(Modifier.fillMaxWidth()) {
             // Both through TypeText, so the pair draw the same shadow.
-            TypeText(formatTime(shownPosition), ZuneType.Line.tight().copy(color = palette.text), Modifier.weight(1f))
-            TypeText(formatRemaining(shownPosition, duration), ZuneType.Line.tight().copy(color = palette.text, textAlign = TextAlign.End))
+            TypeText(formatTime(shownPosition), ZuneType.Line.copy(color = palette.text), Modifier.weight(1f).hangFrom(4f, ZuneType.Line))
+            TypeText(formatRemaining(shownPosition, duration), ZuneType.Line.copy(color = palette.text, textAlign = TextAlign.End), Modifier.hangFrom(4f, ZuneType.Line))
         }
     }
 }
@@ -630,12 +630,12 @@ private fun TitleBlock(item: Playable, next: List<Playable>, place: Place, modif
         label = "title glow",
     )
     Box(modifier.width(zuneUnits(256f)).clickable(source, indication = null, onClick = onOpen)) {
-        RowText(item.title, ZuneType.Song.tight(), palette.text, Modifier.hangFrom(0f, ZuneType.Song).trackPlace(place)) { glow }
+        RowText(item.title, ZuneType.Song, palette.text, Modifier.hangFrom(0f, ZuneType.Song).trackPlace(place)) { glow }
         // Each line has a fixed place under the title, 14 units apart, whatever the type's own spacing.
         next.forEachIndexed { i, song ->
             RowText(
                 song.title,
-                ZuneType.UpNext.tight(),
+                ZuneType.UpNext,
                 palette.text,
                 Modifier
                     .padding(start = zuneUnits(40f))

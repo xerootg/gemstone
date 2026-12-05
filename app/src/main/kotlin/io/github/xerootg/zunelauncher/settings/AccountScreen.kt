@@ -1,5 +1,6 @@
 package io.github.xerootg.zunelauncher.settings
 
+import io.github.xerootg.zunelauncher.ui.hangFrom
 import androidx.compose.foundation.lazy.rememberLazyListState
 import io.github.xerootg.zunelauncher.ui.AllLines
 import io.github.xerootg.zunelauncher.ui.scrollBar
@@ -181,7 +182,7 @@ fun FormNote(text: String, modifier: Modifier = Modifier) {
     ZuneText(
         text,
         ZuneType.Detail,
-        modifier.padding(horizontal = zuneUnits(8f), vertical = zuneUnits(8f)),
+        modifier.padding(horizontal = zuneUnits(8f)).hangFrom(8f, ZuneType.Detail).padding(bottom = zuneUnits(8f)),
         color = LocalPalette.current.dim,
         maxLines = AllLines,
     )

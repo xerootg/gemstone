@@ -102,7 +102,9 @@ internal class UnitDensity(override val density: Float, override val fontScale: 
  * the stock sp conversion whatever density the app provides (the layout keeps only its numbers),
  * and that conversion follows the system's non-linear curves above a font scale of about 1.03.
  * So each sp size is turned into the dp the linear rule wants and back into the sp that the
- * stock conversion turns into those dp. Every text that draws a ramp style goes through this.
+ * stock conversion turns into those dp. Every text that draws a ramp style goes through this,
+ * except a text field: a field lays its text out at the density the app provides, whose sp are
+ * already linear, so it takes the plain ramp style and correcting it again would draw it larger.
  */
 @Composable
 fun TextStyle.onCanvas(): TextStyle {

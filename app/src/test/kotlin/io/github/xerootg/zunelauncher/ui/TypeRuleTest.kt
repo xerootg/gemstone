@@ -102,4 +102,17 @@ class TypeRuleTest {
         // A baseline already below the target moves the text up, past the top of its room.
         assertEquals(-5, TypeRule.shift(25f, 30))
     }
+
+    @Test
+    fun aTextFieldAndDrawnTextComeOutTheSameSize() {
+        // A field lays its text out at the provided density, drawn text at the stock one after
+        // onCanvas: the field's plain style must match, or typed text grows past its prompt.
+        for (widthDp in listOf(360f, 411.4f, 448f, 600f, 816f)) {
+            val density = 2.625f
+            val scale = TypeRule.fontScale(widthDp / 272f)
+            val field = with(UnitDensity(density, scale)) { ZuneType.Entry.fontSize.toDp() }
+            val drawn = with(Density(density, scale)) { ZuneType.Entry.linearFor(density, scale).fontSize.toDp() }
+            assertEquals("at $widthDp dp", drawn.value, field.value, 0.01f)
+        }
+    }
 }

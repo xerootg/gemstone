@@ -116,21 +116,22 @@ fun SettingRow(
             }
             RowText(name, ZuneType.Setting, color, Modifier.hangFrom(12f, ZuneType.Setting).then(nameModifier), maxLines = nameLines, glow = { hold.level })
         }
-        if (blocked != null) SettingHint(blocked, Modifier.padding(top = zuneUnits(4f)), inset = false)
+        if (blocked != null) SettingHint(blocked, inset = false, top = 4f)
         Spacer(Modifier.height(zuneUnits(8f)))
     }
 }
 
 /**
  * A line that says what a page does, or why a row cannot be used: the paragraph type, dimmed.
- * Lines under a page's header are [inset] 8 like its rows; under a row it already is.
+ * Lines under a page's header are [inset] 8 like its rows; under a row it already is. Its first
+ * line's box starts [top] units below what comes before it, and it is placed by its baseline.
  */
 @Composable
-fun SettingHint(text: String, modifier: Modifier = Modifier, inset: Boolean = true) {
+fun SettingHint(text: String, modifier: Modifier = Modifier, inset: Boolean = true, top: Float = 0f) {
     ZuneText(
         text,
         ZuneType.InfoBody,
-        modifier.padding(start = zuneUnits(if (inset) 8f else 0f), end = zuneUnits(8f)),
+        modifier.padding(start = zuneUnits(if (inset) 8f else 0f), end = zuneUnits(8f)).hangFrom(top, ZuneType.InfoBody),
         color = LocalPalette.current.text.copy(alpha = 0.6f),
         // Never cut short: the page scrolls, and a clipped reason says nothing.
         maxLines = Int.MAX_VALUE,
