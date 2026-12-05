@@ -34,7 +34,7 @@ import androidx.compose.ui.unit.DpSize
 import io.github.xerootg.zunelauncher.motion.ZuneMotion
 import kotlinx.coroutines.delay
 
-enum class ZuneIcon { Play, Pause, Add, Back, Shuffle, Repeat, Previous, Next, Send, VolumeUp, VolumeDown }
+enum class ZuneIcon { Play, Pause, Add, Back, Shuffle, Repeat, Previous, Next, Send, VolumeUp, VolumeDown, Heart, HeartFull, HeartBroken }
 
 /**
  * Sizes of one kind of round button, in units: the touch cell, the icon's box, the hairline
@@ -57,7 +57,7 @@ class RoundSpec(val cellWidth: Float, val cellHeight: Float, val icon: Float, va
         /** Now playing's back button. */
         val Back = RoundSpec(80f, 80f, 72f, 72f, 104f)
 
-        /** Shuffle and repeat under now playing. */
+        /** Shuffle, repeat and rating under now playing. */
         val Control = RoundSpec(64f, 64f, 44f, 36f, 68f)
 
         /** Previous and next on now playing's always-shown row: a step up from shuffle and repeat. */
@@ -250,6 +250,20 @@ fun DrawScope.drawIcon(icon: ZuneIcon, color: Color, box: Float) {
             },
             color,
         )
+        // The rating's three looks: an outline for no rating, filled for liked, cracked down the
+        // middle for disliked.
+        ZuneIcon.Heart -> drawPath(heart(c, r), color, style = line)
+        ZuneIcon.HeartFull -> drawPath(heart(c, r), color)
+        ZuneIcon.HeartBroken -> {
+            drawPath(heart(c, r), color, style = line)
+            val crack = Path().apply {
+                moveTo(c, c - r * 0.45f)
+                lineTo(c - r * 0.25f, c)
+                lineTo(c + r * 0.2f, c + r * 0.3f)
+                lineTo(c, c + r * 0.9f)
+            }
+            drawPath(crack, color, style = line)
+        }
         ZuneIcon.Repeat -> {
             val top = c - r * 0.6f
             val bottom = c + r * 0.6f
@@ -267,4 +281,12 @@ fun DrawScope.drawIcon(icon: ZuneIcon, color: Color, box: Float) {
             drawLine(color, Offset(c + r * 0.5f, top), Offset(c + r * 0.15f, top + r * 0.35f), line.width, StrokeCap.Round)
         }
     }
+}
+
+/** A heart about [r] across each way from [c], its point at the bottom. */
+private fun heart(c: Float, r: Float) = Path().apply {
+    moveTo(c, c + r * 0.9f)
+    cubicTo(c - r * 1.6f, c - r * 0.1f, c - r * 0.8f, c - r * 1.3f, c, c - r * 0.45f)
+    cubicTo(c + r * 0.8f, c - r * 1.3f, c + r * 1.6f, c - r * 0.1f, c, c + r * 0.9f)
+    close()
 }

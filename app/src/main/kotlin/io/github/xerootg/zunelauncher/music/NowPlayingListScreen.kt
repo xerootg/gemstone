@@ -15,6 +15,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import io.github.xerootg.zunelauncher.ZuneApp
+import io.github.xerootg.zunelauncher.media.MediaSource
 import io.github.xerootg.zunelauncher.media.Playable
 import io.github.xerootg.zunelauncher.media.Playback
 import io.github.xerootg.zunelauncher.motion.Away
@@ -42,7 +43,7 @@ private val ListMoves = Moves(
 /**
  * The song list of now playing: the queue in order, with the current song marked. Its header
  * is the song title grown large. Tapping a song plays it; holding one offers to move it up or
- * down, or take it out of the queue.
+ * down, take it out of the queue, or like or dislike it.
  */
 @Composable
 fun NowPlayingListScreen(app: ZuneApp) {
@@ -72,7 +73,7 @@ fun NowPlayingListScreen(app: ZuneApp) {
                         detail = item.subtitle,
                         number = (at + 1).toString(),
                         highlight = at == index,
-                        onLongClick = { queueMenu(overlay, playback, item, at, queue.size) },
+                        onLongClick = { queueMenu(overlay, playback, app.library, app.ratingSaver, item, at, queue.size) },
                         onClick = { playback.skipTo(at) },
                     )
                 }
@@ -81,7 +82,15 @@ fun NowPlayingListScreen(app: ZuneApp) {
     }
 }
 
-private fun queueMenu(overlay: OverlayState, playback: Playback, item: Playable, at: Int, size: Int) {
+private fun queueMenu(
+    overlay: OverlayState,
+    playback: Playback,
+    library: MediaSource,
+    saver: RatingSaver,
+    item: Playable,
+    at: Int,
+    size: Int,
+) {
     overlay.show(
         item.title,
         listOf(
@@ -92,6 +101,6 @@ private fun queueMenu(overlay: OverlayState, playback: Playback, item: Playable,
                 playback.move(at, at + 1)
             },
             MenuAction("remove from queue") { playback.removeFromQueue(at) },
-        ),
+        ) + ratingActions(library, saver, overlay, item),
     )
 }

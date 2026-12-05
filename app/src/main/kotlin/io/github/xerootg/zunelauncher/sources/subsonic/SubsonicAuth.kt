@@ -14,13 +14,16 @@ internal sealed interface SubsonicAuth {
     /** The query parameters that sign a request. */
     fun params(): List<Pair<String, String>>
 
+    /** The user this signs in as, when the sign-in names one; an API key does not. */
+    val user: String? get() = null
+
     /**
      * The password exchanged for a salted token at sign-in, and then forgotten. The server
      * checks the token against the password it holds, so one salt and token serve for good.
      */
     @Serializable
     @SerialName("token")
-    class Token(val user: String, val salt: String, val token: String) : SubsonicAuth {
+    class Token(override val user: String, val salt: String, val token: String) : SubsonicAuth {
         override fun params() = listOf("u" to user, "t" to token, "s" to salt)
         override fun toString() = "Token"
     }
@@ -31,7 +34,7 @@ internal sealed interface SubsonicAuth {
      */
     @Serializable
     @SerialName("password")
-    class Password(val user: String, val password: String) : SubsonicAuth {
+    class Password(override val user: String, val password: String) : SubsonicAuth {
         override fun params() = listOf("u" to user, "p" to "enc:" + hex(password.toByteArray()))
         override fun toString() = "Password"
     }

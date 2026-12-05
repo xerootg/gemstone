@@ -10,12 +10,16 @@ import io.github.xerootg.zunelauncher.media.CombinedSource
 import io.github.xerootg.zunelauncher.media.LocalMediaSource
 import io.github.xerootg.zunelauncher.media.Playback
 import io.github.xerootg.zunelauncher.motion.TiltSensor
+import io.github.xerootg.zunelauncher.music.RatingSaver
 import io.github.xerootg.zunelauncher.sources.AccountStore
 import io.github.xerootg.zunelauncher.sources.KeystoreSecretBox
 import io.github.xerootg.zunelauncher.sources.PreferenceValues
 import io.github.xerootg.zunelauncher.sources.Sources
 import io.github.xerootg.zunelauncher.sources.jellyfin.JellyfinClientInfo
 import io.github.xerootg.zunelauncher.sources.sourceHttpClient
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 
 class ZuneApp : Application() {
     lateinit var prefs: Prefs
@@ -40,6 +44,10 @@ class ZuneApp : Application() {
     lateinit var tilt: TiltSensor
         private set
 
+    /** Saves the ratings the owner sets, outliving the screen each was set on. */
+    lateinit var ratingSaver: RatingSaver
+        private set
+
     /** Connects to the playback service on first use, not at startup. */
     lateinit var playback: Playback
         private set
@@ -56,6 +64,7 @@ class ZuneApp : Application() {
         // Servers are told honestly which app and phone are asking.
         val version = packageManager.getPackageInfo(packageName, 0).versionName ?: "unknown"
         sources = Sources(localMedia, accounts, http, JellyfinClientInfo(version, Build.MODEL))
+        ratingSaver = RatingSaver(library, CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate), retry = sources::retry)
         artwork = Artwork(this, sources.coversChanged, library::cover, http)
         playback = Playback(this)
         tilt = TiltSensor(this)

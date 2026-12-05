@@ -2,6 +2,8 @@ package io.github.xerootg.zunelauncher.music
 
 import io.github.xerootg.zunelauncher.media.Playable
 import io.github.xerootg.zunelauncher.media.RepeatMode
+import io.github.xerootg.zunelauncher.media.SourceTrouble
+import io.github.xerootg.zunelauncher.media.Unratable
 import java.util.Locale
 import kotlin.math.sign
 
@@ -39,6 +41,25 @@ fun nextRepeat(mode: RepeatMode): RepeatMode = when (mode) {
     RepeatMode.Off -> RepeatMode.All
     RepeatMode.All -> RepeatMode.One
     RepeatMode.One -> RepeatMode.Off
+}
+
+// The rating lines stand in the narrow room above the heart, so each is kept short enough
+// for one line there.
+
+/** The one short line a rating that was not saved leaves on screen. */
+fun notSavedLine(trouble: SourceTrouble): String = "not saved: " + when (trouble) {
+    SourceTrouble.SignedOut -> "signed out"
+    SourceTrouble.WrongSignIn -> "sign-in turned down"
+    SourceTrouble.Unreachable -> "server out of reach"
+    SourceTrouble.Untrusted -> "certificate not trusted"
+    SourceTrouble.Failed -> "server error"
+}
+
+/** Why a song's rating stays greyed, and what would let it be rated where anything can. */
+fun unratableLine(why: Unratable): String = when (why) {
+    Unratable.NotASong -> "only songs take a rating"
+    Unratable.KeepsNone -> "its source keeps no ratings"
+    Unratable.SignedOut -> "signed out: sign in again in settings"
 }
 
 /** [text] with the name of its source after it, when there is one to show. */
