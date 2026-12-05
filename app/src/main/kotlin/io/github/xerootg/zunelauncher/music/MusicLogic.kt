@@ -91,3 +91,28 @@ fun skipTarget(direction: Int, index: Int, size: Int, repeat: RepeatMode): Int? 
     }
     return wrapped.takeIf { it != index }
 }
+
+/**
+ * How now playing shares out the height a tall screen has beyond its canvas. [top] opens above
+ * the artist's name and moves the text, cover and title down together; [bottom] opens between
+ * the up-next lines and the controls, which so end up at the foot of the screen. Two fifths
+ * above and three below leaves the block a little above the middle of the room, where the eye
+ * expects the middle to be, without a gap under the back button that reads as a hole.
+ */
+data class SpareShare(val top: Float, val bottom: Float)
+
+fun shareSpareHeight(spare: Float): SpareShare {
+    val room = spare.coerceAtLeast(0f)
+    val top = room * 2f / 5f
+    return SpareShare(top, room - top)
+}
+
+/** How long the transport over now playing stays up after the last touch on it. */
+const val TransportHideMs = 3_000L
+
+/**
+ * Whether the transport goes away by itself once [TransportHideMs] pass without a touch. Never
+ * while a finger is on the screen, so a held button does not vanish from under it; playing or
+ * paused makes no difference, since it only stands in the way of the page under it.
+ */
+fun transportHidesItself(open: Boolean, held: Boolean): Boolean = open && !held
