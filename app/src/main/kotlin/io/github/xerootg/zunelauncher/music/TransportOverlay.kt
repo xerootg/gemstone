@@ -34,6 +34,7 @@ import io.github.xerootg.zunelauncher.ui.ZuneCanvas
 import io.github.xerootg.zunelauncher.ui.ZuneIcon
 import io.github.xerootg.zunelauncher.ui.ZuneType
 import io.github.xerootg.zunelauncher.ui.zuneUnits
+import io.github.xerootg.zunelauncher.ui.onCanvas
 
 /** The big transport buttons light a moment into the press, so a passing touch does not flash them. */
 private const val TransportGlowDelay = 18
@@ -165,7 +166,7 @@ fun TransportOverlay(
                 BasicText(
                     formatRemaining(position, duration),
                     Modifier.hangFrom(304f, ZuneType.TransportTime),
-                    style = ZuneType.TransportTime.copy(color = text, textAlign = TextAlign.End),
+                    style = ZuneType.TransportTime.copy(color = text, textAlign = TextAlign.End).onCanvas(),
                     maxLines = 1,
                 )
             }

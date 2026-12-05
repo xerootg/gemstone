@@ -234,13 +234,14 @@ const val AllLines = Int.MAX_VALUE
  */
 @Composable
 fun TypeText(text: String, style: TextStyle, modifier: Modifier = Modifier, maxLines: Int = 1) {
-    val shown = if (style.shadow == Shaded) style.copy(shadow = shade(LocalPalette.current)) else style
+    // The stroke is sized from the ramp's own size, the one the text draws at through onCanvas.
+    val stroke = with(LocalDensity.current) { style.fontSize.toPx() * BlackStroke }
+    val shown = (if (style.shadow == Shaded) style.copy(shadow = shade(LocalPalette.current)) else style).onCanvas()
     val softWrap = maxLines > 1
     if (shown.fontWeight != FontWeight.Black) {
         BasicText(text, modifier, shown, maxLines = maxLines, softWrap = softWrap, overflow = TextOverflow.Clip)
         return
     }
-    val stroke = with(LocalDensity.current) { shown.fontSize.toPx() * BlackStroke }
     // The two copies overlap, so they are drawn opaque and faded together; faded one by one, the
     // overlap would show as a brighter outline.
     val colour = shown.color

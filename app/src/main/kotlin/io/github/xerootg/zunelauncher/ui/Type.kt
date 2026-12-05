@@ -2,6 +2,7 @@ package io.github.xerootg.zunelauncher.ui
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.layout.AlignmentLine
@@ -78,6 +79,8 @@ fun zuneTypeDensity(unit: Dp): Density = UnitDensity(LocalDensity.current.densit
  * A density whose sp are always [fontScale] dp. The stock one switches to the system's
  * non-linear font curves once the scale passes about 1.03, scaling large type less than small,
  * which on a wide phone would shrink the header and names against the rows laid out for them.
+ * This keeps the app's own sums with type linear (an em in pixels, a size turned into units);
+ * text layout itself does not use it, which is why drawn text goes through [onCanvas].
  * Equal by value, so providing a fresh one each composition does not invalidate its readers.
  */
 internal class UnitDensity(override val density: Float, override val fontScale: Float) : Density {
@@ -93,6 +96,40 @@ internal class UnitDensity(override val density: Float, override val fontScale: 
 
     override fun hashCode(): Int = 31 * density.hashCode() + fontScale.hashCode()
 }
+
+/**
+ * The [style] to hand a text so it draws at the linear sizes of [ZuneType]. Text is laid out with
+ * the stock sp conversion whatever density the app provides (the layout keeps only its numbers),
+ * and that conversion follows the system's non-linear curves above a font scale of about 1.03.
+ * So each sp size is turned into the dp the linear rule wants and back into the sp that the
+ * stock conversion turns into those dp. Every text that draws a ramp style goes through this.
+ */
+@Composable
+fun TextStyle.onCanvas(): TextStyle {
+    val density = LocalDensity.current
+    return remember(this, density.density, density.fontScale) { linearFor(density.density, density.fontScale) }
+}
+
+/** [onCanvas] for a lone size, such as the bounds of step-down sizing. */
+@Composable
+fun TextUnit.onCanvas(): TextUnit {
+    val density = LocalDensity.current
+    return linearFor(Density(density.density, density.fontScale))
+}
+
+/** [onCanvas] without a composition, for a layout at [density] and [fontScale]. */
+internal fun TextStyle.linearFor(density: Float, fontScale: Float): TextStyle {
+    val stock = Density(density, fontScale)
+    return copy(
+        fontSize = fontSize.linearFor(stock),
+        lineHeight = lineHeight.linearFor(stock),
+        letterSpacing = letterSpacing.linearFor(stock),
+    )
+}
+
+/** An sp size as the sp that [stock] turns into the linear rule's dp; other units pass unchanged. */
+internal fun TextUnit.linearFor(stock: Density): TextUnit =
+    if (isSp) with(stock) { Dp(value * stock.fontScale).toSp() } else this
 
 /**
  * Places a text so its first baseline is [baseline] pixels below the top of the room it is
@@ -118,5 +155,7 @@ fun Modifier.baselineAt(units: Float): Modifier = composed {
 /** Places a line of [style] type as if its box began [top] units down: its baseline goes [TypeRule.Ascent] ems below that. */
 fun Modifier.hangFrom(top: Float, style: TextStyle): Modifier = composed {
     val unit = zuneUnits(1f)
-    baselineAtPx { unit.toPx() * top + TypeRule.Ascent * style.fontSize.toPx() }
+    // The em is taken by the linear rule, the size the text draws at once it goes through onCanvas.
+    val em = with(LocalDensity.current) { style.fontSize.toPx() }
+    baselineAtPx { unit.toPx() * top + TypeRule.Ascent * em }
 }

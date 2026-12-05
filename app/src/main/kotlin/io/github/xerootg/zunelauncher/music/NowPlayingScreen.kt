@@ -90,6 +90,7 @@ import io.github.xerootg.zunelauncher.ui.ZuneType
 import io.github.xerootg.zunelauncher.ui.drawIcon
 import io.github.xerootg.zunelauncher.ui.tight
 import io.github.xerootg.zunelauncher.ui.zuneUnits
+import io.github.xerootg.zunelauncher.ui.onCanvas
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -318,10 +319,10 @@ private fun NowPlayingPage(
                     .baselineAt(strip - 1f)
                     .semantics { liveRegion = LiveRegionMode.Polite },
                 // Drawn by BasicText for its step-down sizing, which draws no shade, so it asks for none.
-                style = ZuneType.Line.tight().copy(color = palette.text, textAlign = TextAlign.End, lineHeight = 1.em, shadow = null),
+                style = ZuneType.Line.tight().copy(color = palette.text, textAlign = TextAlign.End, lineHeight = 1.em, shadow = null).onCanvas(),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                autoSize = TextAutoSize.StepBased(minFontSize = ZuneType.Tiny.fontSize, maxFontSize = ZuneType.Line.fontSize),
+                autoSize = TextAutoSize.StepBased(minFontSize = ZuneType.Tiny.fontSize.onCanvas(), maxFontSize = ZuneType.Line.fontSize.onCanvas()),
             )
         }
         // Shuffle at x 0, repeat at x 104 and the rating at x 208, the cells the controls row

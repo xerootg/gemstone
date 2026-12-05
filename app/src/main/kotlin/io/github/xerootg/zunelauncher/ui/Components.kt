@@ -103,7 +103,7 @@ fun GiantHeader(text: String, modifier: Modifier = Modifier) {
 
     BasicText(
         text = text,
-        style = ZuneType.Giant,
+        style = ZuneType.Giant.onCanvas(),
         maxLines = 1,
         softWrap = false,
         overflow = TextOverflow.Visible,
@@ -373,7 +373,7 @@ private fun PivotStrip(tabs: List<String>, pager: PagerState, modifier: Modifier
             tabs.forEachIndexed { index, tab ->
                 BasicText(
                     text = tab,
-                    style = ZuneType.Pivot,
+                    style = ZuneType.Pivot.onCanvas(),
                     maxLines = 1,
                     softWrap = false,
                     color = ColorProducer {

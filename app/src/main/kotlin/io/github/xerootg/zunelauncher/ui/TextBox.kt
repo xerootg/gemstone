@@ -82,7 +82,7 @@ fun ZuneTextBox(
         if (pressed) glow.snapTo(1f) else glow.animateTo(0f, tween(ZuneMotion.frames(8), easing = LinearEasing))
     }
     val lit by remember { derivedStateOf { glow.value > 0f } }
-    val style = ZuneType.Entry.copy(color = palette.text)
+    val style = ZuneType.Entry.copy(color = palette.text).onCanvas()
     val corner = zuneUnits(6f)
     val inset = zuneUnits(8f)
     BasicTextField(

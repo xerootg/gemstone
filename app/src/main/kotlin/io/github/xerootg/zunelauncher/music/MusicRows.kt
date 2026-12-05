@@ -178,12 +178,16 @@ fun AlbumRow(
     val palette = LocalPalette.current
     val hold = rememberHold()
     Box(modifier.fillMaxWidth().height(zuneUnits(132f)).zuneHold(hold, onLongClick, onClick)) {
-        Box(Modifier.trackPlace(cover)) {
-            AlbumArt(album.artwork, zuneUnits(128f)) { MissingCoverName(album.title) }
+        // Two units wider than the cover, so the button standing out past its edge is still inside
+        // its parent, where a touch on it reaches it.
+        Box(Modifier.width(zuneUnits(130f))) {
+            Box(Modifier.trackPlace(cover)) {
+                AlbumArt(album.artwork, zuneUnits(128f)) { MissingCoverName(album.title) }
+            }
             RoundButton(
                 ZuneIcon.Play,
                 RoundSpec.Corner,
-                Modifier.align(Alignment.TopEnd).offset(x = zuneUnits(2f), y = zuneUnits(2f)),
+                Modifier.align(Alignment.TopEnd).offset(y = zuneUnits(2f)),
                 description = "play ${album.title}",
                 onClick = onPlay,
             )

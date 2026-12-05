@@ -136,7 +136,7 @@ fun LetterMarker(
             // shrinks it with its square, and it stands at its own box's place in the frame
             // rather than by a baseline.
             val letterSize = with(LocalDensity.current) { (unit * (shape.letterSize.value * TypeRule.UnitsPerSp)).toSp() }
-            val style = ZuneType.Marker.copy(fontSize = letterSize, color = palette.text.copy(alpha = if (active) 1f else 0.25f))
+            val style = ZuneType.Marker.copy(fontSize = letterSize, color = palette.text.copy(alpha = if (active) 1f else 0.25f)).onCanvas()
             Box(
                 Modifier
                     .offset(unit * shape.letterX, unit * shape.letterY)

@@ -55,14 +55,14 @@ fun Modifier.scrollBar(state: LazyListState): Modifier = scrollBar({ state.isScr
     val info = state.layoutInfo
     // Items with no height (an empty slot kept for its key) say nothing about how far along
     // the view is, so the ends are measured on the first and last items that have one.
-    val shown = info.visibleItemsInfo.filter { it.size > 0 }
-    val first = shown.firstOrNull() ?: return@scrollBar null
-    val last = shown.last()
-    // Item offsets count from where the content starts, after any padding before it, and the
-    // content ends the padding after it short of the viewport's end.
-    val end = info.viewportEndOffset - info.afterContentPadding
-    val above = first.index + (-first.offset).coerceIn(0, first.size).toFloat() / first.size
-    val cutBelow = (last.offset + last.size - end).coerceIn(0, last.size).toFloat() / last.size
+    val first = info.visibleItemsInfo.firstOrNull { it.size > 0 } ?: return@scrollBar null
+    val last = info.visibleItemsInfo.lastOrNull { it.size > 0 } ?: return@scrollBar null
+    // An item is hidden only past the viewport's edges; one still inside the content padding is
+    // in view. Item offsets count from where the content starts, so the viewport starts the
+    // padding before it above zero.
+    val cutAbove = (info.viewportStartOffset - first.offset).coerceIn(0, first.size).toFloat() / first.size
+    val above = first.index + cutAbove
+    val cutBelow = (last.offset + last.size - info.viewportEndOffset).coerceIn(0, last.size).toFloat() / last.size
     val below = (info.totalItemsCount - 1 - last.index) + cutBelow
     listScrollFraction(above, below)
 }

@@ -1,5 +1,8 @@
 package io.github.xerootg.zunelauncher.ui
 
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -7,7 +10,7 @@ import org.junit.Test
 class TypeRuleTest {
     private val near = 0.05f
 
-    /** [sp] of the ramp in canvas units, converted the way the app converts it on a screen [widthDp] wide. */
+    /** [sp] of the ramp in canvas units, converted by the app's own sums on a screen [widthDp] wide. */
     private fun unitsOf(sp: Float, widthDp: Float, density: Float = 2.625f): Float {
         val unitDp = widthDp / 272f
         val converted = with(UnitDensity(density, TypeRule.fontScale(unitDp))) { sp.sp.toDp() }
@@ -15,7 +18,7 @@ class TypeRuleTest {
     }
 
     @Test
-    fun everySizeKeepsItsShareOfTheWidthOnAnyScreen() {
+    fun theAppsOwnSumsWithTypeAreLinearOnAnyScreen() {
         // From a narrow phone, past the scale where the system's own font curves would take over,
         // to a phone on its side.
         for (widthDp in listOf(320f, 360f, 411.4f, 448f, 600f, 800f, 900f)) {
@@ -23,6 +26,36 @@ class TypeRuleTest {
             assertEquals("a row name at $widthDp dp", 21.33f, unitsOf(32f, widthDp), near)
             assertEquals("the giant header at $widthDp dp", 170.67f, unitsOf(256f, widthDp), 0.1f)
         }
+    }
+
+    /**
+     * [sp] of the ramp in canvas units as text really lays it out on a screen [widthDp] wide:
+     * through [onCanvas] and then the stock conversion, which is what a text's layout uses.
+     */
+    private fun drawnUnitsOf(sp: Float, widthDp: Float, density: Float = 2.625f): Float {
+        val unitDp = widthDp / 272f
+        val scale = TypeRule.fontScale(unitDp)
+        val style = TextStyle(fontSize = sp.sp, lineHeight = sp.sp).linearFor(density, scale)
+        val drawn = with(Density(density, scale)) { style.fontSize.toDp() }
+        val line = with(Density(density, scale)) { style.lineHeight.toDp() }
+        assertEquals("line height follows the size at $widthDp dp", drawn.value, line.value, 1e-3f)
+        return drawn.value / unitDp
+    }
+
+    @Test
+    fun drawnTypeKeepsItsShareOfTheWidthOnAnyScreen() {
+        // The stock conversion alone would draw large type smaller between about 420 and 816 dp.
+        for (widthDp in listOf(320f, 360f, 411.4f, 448f, 600f, 800f, 900f)) {
+            assertEquals("a 4 pt line at $widthDp dp", 5.33f, drawnUnitsOf(8f, widthDp), near)
+            assertEquals("a row name at $widthDp dp", 21.33f, drawnUnitsOf(32f, widthDp), near)
+            assertEquals("the giant header at $widthDp dp", 170.67f, drawnUnitsOf(256f, widthDp), 0.2f)
+        }
+    }
+
+    @Test
+    fun sizesInEmsAreLeftAlone() {
+        val style = TextStyle(fontSize = 32.sp, lineHeight = 1.em).linearFor(2.625f, 1.6f)
+        assertEquals(1.em, style.lineHeight)
     }
 
     @Test

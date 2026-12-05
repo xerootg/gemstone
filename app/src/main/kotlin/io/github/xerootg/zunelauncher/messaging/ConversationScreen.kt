@@ -51,6 +51,7 @@ import io.github.xerootg.zunelauncher.ui.ZuneTextBox
 import io.github.xerootg.zunelauncher.ui.ZuneType
 import io.github.xerootg.zunelauncher.ui.ZuneWideButton
 import io.github.xerootg.zunelauncher.ui.zuneUnits
+import io.github.xerootg.zunelauncher.ui.onCanvas
 
 /**
  * One conversation: who it is with and in which app, then the messages its notification
@@ -195,7 +196,7 @@ private fun MessageBlock(message: Message, group: Boolean, faded: Boolean, gapBe
             }
             ZuneText(time, ZuneType.Line, color = palette.text.copy(alpha = 0.4f))
         }
-        BasicText(message.text, style = ZuneType.Message.copy(color = palette.text))
+        BasicText(message.text, style = ZuneType.Message.copy(color = palette.text).onCanvas())
     }
 }
 
@@ -216,7 +217,7 @@ private fun UnsentDraft(draft: String, appName: String) {
     Column {
         Note("not sent. your words, to copy into $appName:")
         SelectionContainer(Modifier.padding(horizontal = zuneUnits(8f))) {
-            BasicText(draft, style = ZuneType.Message.copy(color = LocalPalette.current.text))
+            BasicText(draft, style = ZuneType.Message.copy(color = LocalPalette.current.text).onCanvas())
         }
     }
 }

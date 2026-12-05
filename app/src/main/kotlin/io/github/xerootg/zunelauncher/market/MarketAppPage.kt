@@ -59,6 +59,7 @@ import io.github.xerootg.zunelauncher.ui.ZuneScreen
 import io.github.xerootg.zunelauncher.ui.ZuneToolbar
 import io.github.xerootg.zunelauncher.ui.ZuneType
 import io.github.xerootg.zunelauncher.ui.zuneUnits
+import io.github.xerootg.zunelauncher.ui.onCanvas
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.collectLatest
@@ -267,7 +268,7 @@ private fun Paragraph(text: String, top: Float, bottom: Float = 0f, weight: Font
     BasicText(
         text,
         Modifier.padding(start = zuneUnits(8f), end = zuneUnits(8f), top = zuneUnits(top), bottom = zuneUnits(bottom)),
-        style = ZuneType.Description.copy(color = palette.text).let { if (weight != null) it.copy(fontWeight = weight) else it },
+        style = ZuneType.Description.copy(color = palette.text).let { if (weight != null) it.copy(fontWeight = weight) else it }.onCanvas(),
     )
 }
 
@@ -286,7 +287,7 @@ private fun Fact(label: String, value: String) {
             withStyle(SpanStyle(color = palette.text.copy(alpha = 0.6f))) { append(value) }
         },
         Modifier.padding(start = zuneUnits(8f), bottom = zuneUnits(4f)),
-        style = ZuneType.Action.copy(color = palette.text, fontWeight = FontWeight.Medium),
+        style = ZuneType.Action.copy(color = palette.text, fontWeight = FontWeight.Medium).onCanvas(),
         maxLines = 2,
         overflow = TextOverflow.Ellipsis,
     )

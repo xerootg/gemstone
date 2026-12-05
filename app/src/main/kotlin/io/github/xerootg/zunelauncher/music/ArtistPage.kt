@@ -62,6 +62,7 @@ import io.github.xerootg.zunelauncher.ui.ZuneToolbar
 import io.github.xerootg.zunelauncher.ui.ZuneType
 import io.github.xerootg.zunelauncher.ui.tight
 import io.github.xerootg.zunelauncher.ui.zuneUnits
+import io.github.xerootg.zunelauncher.ui.onCanvas
 
 private val Sections = listOf("albums", "songs", "about", "pictures", "related")
 
@@ -185,7 +186,7 @@ private fun Biography(name: String, biography: String) {
             BasicText(
                 biography,
                 Modifier.padding(start = zuneUnits(8f), end = zuneUnits(8f), top = zuneUnits(16f), bottom = zuneUnits(16f)),
-                style = ZuneType.Description.copy(color = palette.text),
+                style = ZuneType.Description.copy(color = palette.text).onCanvas(),
             )
         }
     }

@@ -77,6 +77,7 @@ import io.github.xerootg.zunelauncher.ui.ZuneRow
 import io.github.xerootg.zunelauncher.ui.ZuneText
 import io.github.xerootg.zunelauncher.ui.ZuneType
 import io.github.xerootg.zunelauncher.ui.rootRect
+import io.github.xerootg.zunelauncher.ui.onCanvas
 import kotlinx.coroutines.launch
 
 /** 0 = main menu in front, 1 = quick list in front. */
@@ -274,7 +275,7 @@ private fun MainMenu(
                         style = ZuneType.Menu.copy(
                             color = if (entry.blocked == null) palette.text else palette.faint,
                             shadow = if (glow > 0f) Shadow(palette.text.copy(alpha = 0.9f * glow), blurRadius = 28f) else null,
-                        ),
+                        ).onCanvas(),
                         maxLines = 1,
                     )
                     if (line != null) {

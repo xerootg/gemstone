@@ -52,6 +52,7 @@ import io.github.xerootg.zunelauncher.ui.ZuneScreen
 import io.github.xerootg.zunelauncher.ui.ZuneText
 import io.github.xerootg.zunelauncher.ui.ZuneType
 import io.github.xerootg.zunelauncher.ui.zuneUnits
+import io.github.xerootg.zunelauncher.ui.onCanvas
 import io.github.xerootg.zunelauncher.motion.Settle
 import androidx.compose.ui.graphics.graphicsLayer
 
@@ -105,7 +106,7 @@ fun AppsScreen(app: ZuneApp) {
                 value = query,
                 onValueChange = { query = it },
                 singleLine = true,
-                textStyle = ZuneType.Item.copy(color = palette.text),
+                textStyle = ZuneType.Item.copy(color = palette.text).onCanvas(),
                 cursorBrush = SolidColor(palette.accent),
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, imeAction = ImeAction.Go),
                 keyboardActions = KeyboardActions(onGo = {

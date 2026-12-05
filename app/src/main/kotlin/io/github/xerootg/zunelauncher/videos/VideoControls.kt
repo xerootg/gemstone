@@ -56,6 +56,7 @@ import io.github.xerootg.zunelauncher.ui.ZuneCanvas
 import io.github.xerootg.zunelauncher.ui.ZuneIcon
 import io.github.xerootg.zunelauncher.ui.ZuneType
 import io.github.xerootg.zunelauncher.ui.zuneUnits
+import io.github.xerootg.zunelauncher.ui.onCanvas
 import kotlinx.coroutines.delay
 
 /** The big transport buttons light a moment into the press, so a passing touch does not flash them. */
@@ -243,7 +244,7 @@ private fun ScrubLine(playback: Playback, onTouch: () -> Unit, modifier: Modifie
             RowText(formatTime(shownPosition), ZuneType.PlayerTime, faint, Modifier.weight(1f))
             BasicText(
                 formatRemaining(shownPosition, duration),
-                style = ZuneType.PlayerTime.copy(color = faint, textAlign = TextAlign.End),
+                style = ZuneType.PlayerTime.copy(color = faint, textAlign = TextAlign.End).onCanvas(),
                 maxLines = 1,
             )
         }
