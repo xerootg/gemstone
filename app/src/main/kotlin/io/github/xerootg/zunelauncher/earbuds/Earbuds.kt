@@ -124,8 +124,13 @@ class Earbuds(private val context: Context, private val playback: Playback, priv
             // putting the bud back must not take over from it. A notification or touch sound is
             // not, so it leaves a pending resume be.
             val now = mediaPlayers(configs)
-            if (now > players && !ownPlaying()) earPause.letGo()
+            val takenOver = now > players && !ownPlaying()
             players = now
+            if (takenOver) {
+                earPause.letGo()
+                // Nothing waits for the bud any more, so listening may stop.
+                evaluate()
+            }
         }
     }
 
