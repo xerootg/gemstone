@@ -44,6 +44,7 @@ import io.github.xerootg.zunelauncher.sources.sourceHttpClient
 import io.github.xerootg.zunelauncher.sources.ytmusic.YtMusicAccount
 import io.github.xerootg.zunelauncher.sources.ytmusic.YtMusicSource
 import io.github.xerootg.zunelauncher.sources.ytmusic.clearBrowserData
+import io.github.xerootg.zunelauncher.sources.ytmusic.clearBrowserDataLeftBehind
 import io.github.xerootg.zunelauncher.sources.ytmusic.ytMusicAccount
 import io.github.xerootg.zunelauncher.sources.ytmusic.ytMusicCatalogue
 import kotlinx.coroutines.CoroutineScope
@@ -158,6 +159,9 @@ class ZuneApp : Application() {
         // the half-written copies a safe write leaves behind hold the same addresses.
         val feedStore = FeedStore(FileBlobs(File(filesDir, "feeds")), FileBlobs(File(noBackupFilesDir, "feeds")), System::currentTimeMillis)
         val feeds = FeedSource(feedStore, FeedFetcher(http, FeedParser(Xml::newPullParser)), warn = { Log.w("FeedSource", it) })
+        // A sign-in the app stopped in the middle of may have left Google's cookies in the browser
+        // view: they go before anything else runs.
+        clearBrowserDataLeftBehind(this)
         // Its session is sealed beside the servers' sign-ins, so the backup rules leave it out too.
         // The browser view is only ever touched on the main thread.
         ytMusicAccount = ytMusicAccount(

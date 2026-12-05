@@ -3,7 +3,7 @@
  * (https://github.com/z-huang/InnerTune), Copyright (C) Zion Huang and contributors, itself
  * modified from ViMusic (https://github.com/vfsfitvnm/ViMusic), both under the GNU GPL v3.
  * See third_party/innertune/NOTICE. Telling an answer made for nobody signed in, and finding
- * the owner's ratings in an answer, follow Metrolist (https://github.com/mostafaalagamy/Metrolist),
+ * the owner's ratings in an answer, follow Metrolist (https://github.com/MetrolistGroup/Metrolist),
  * Copyright (C) its contributors, also under the GNU GPL v3. See third_party/metrolist/NOTICE.
  */
 package io.github.xerootg.zunelauncher.sources.ytmusic

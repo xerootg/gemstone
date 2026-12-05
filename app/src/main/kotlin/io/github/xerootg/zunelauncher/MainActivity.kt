@@ -467,7 +467,8 @@ private fun ZuneRoot(
                         is Screen.Setting -> SettingPageScreen(app, screen.page, requestContacts, requestEarbuds) { navigator.push(it) }
                         Screen.YtMusicWarning -> YtMusicWarningScreen(app) { navigator.push(it) }
                         // Done, it returns past the warning to the settings page it began on.
-                        Screen.YtMusicSignIn -> YtMusicSignInScreen(app) { navigator.pop(2) }
+                        // Only from the top: a sign-in finishing as the owner backs out must not pop twice more.
+                        Screen.YtMusicSignIn -> YtMusicSignInScreen(app) { if (navigator.top.screen == Screen.YtMusicSignIn) navigator.pop(2) }
                         is Screen.MarketLibrary -> MarketLibraryScreen(app, screen.shelf, open)
                         Screen.Sources -> SourcesScreen(app, requestMusic) { navigator.push(it) }
                         is Screen.Account -> AccountScreen(app, screen.id, screen.kind)

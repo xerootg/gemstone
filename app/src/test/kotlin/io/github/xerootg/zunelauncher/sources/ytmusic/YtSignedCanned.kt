@@ -26,8 +26,15 @@ internal object YtSignedCanned {
     private fun likedRow(videoId: String, title: String) = YtCanned.songRow(videoId, title, "Air", null, "3:00")
         .replaceFirst("\"playlistItemData\"", """"menu":{"menuRenderer":{"topLevelButtons":[{"likeButtonRenderer":{"likeStatus":"LIKE"}}]}},"playlistItemData"""")
 
-    val likedSongs = singleColumn(
-        """{"musicShelfRenderer":{"contents":[${likedRow("liked-1", "First liked")},${likedRow("liked-2", "Second liked")}]}}""",
+    /** The account's liked music playlist holding [videoIds], as its own playlist page shows it. */
+    fun likedMusic(videoIds: Collection<String>) = YtCanned.twoColumn(
+        YtCanned.header("Liked music", """{"text":"Test Listener"}""", """{"text":"Auto playlist"}""", "https://lh3.googleusercontent.com/liked"),
+        """{"musicPlaylistShelfRenderer":{"contents":[${videoIds.joinToString(",") { likedRow(it, "Liked $it") }}]}}""",
+    )
+
+    /** The library's songs list, which also holds songs only saved with an album: never read as likes. */
+    val librarySongs = singleColumn(
+        """{"musicShelfRenderer":{"contents":[${YtCanned.songRow("saved-only", "Saved with an album", "Air", null, "3:00")}]}}""",
     )
 
     private fun tile(id: String, title: String, type: String) =

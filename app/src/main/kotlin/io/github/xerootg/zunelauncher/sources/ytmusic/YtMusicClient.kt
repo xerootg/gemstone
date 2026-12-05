@@ -77,7 +77,7 @@ internal class YtMusicClient(
     private val signs: (HttpUrl) -> Boolean = YtMusicInterface::signable,
     private val clock: () -> Long = System::currentTimeMillis,
 ) {
-    private class Kept(val at: Long, val answer: JsonObject)
+    private class Kept(val at: Long, val answer: JsonObject, val signed: Boolean)
 
     // Least used dropped first. Guarded by itself.
     private val kept = object : LinkedHashMap<String, Kept>(16, 0.75f, true) {
@@ -92,7 +92,9 @@ internal class YtMusicClient(
     // Signed calls never follow a redirect: one to another host would take the session with it.
     private val signedHttp: OkHttpClient by lazy { http.newBuilder().followRedirects(false).followSslRedirects(false).build() }
 
-    suspend fun browse(browseId: String, params: String? = null, signed: Boolean = false): JsonObject = call(YtMusicInterface.BROWSE, signed = signed) {
+    /** A page; [fresh] asks the service even when an answer is kept, for what must be up to date. */
+    suspend fun browse(browseId: String, params: String? = null, signed: Boolean = false, fresh: Boolean = false): JsonObject =
+        call(YtMusicInterface.BROWSE, signed = signed, fresh = fresh) {
         put("browseId", browseId)
         if (params != null) put("params", params)
     }
@@ -123,8 +125,8 @@ internal class YtMusicClient(
         }
     }
 
-    /** The next page of a list the interface handed a [token] for, [signed] as the first page was. */
-    suspend fun browseMore(token: String, signed: Boolean = false): JsonObject = call(YtMusicInterface.BROWSE, token, signed) {}
+    /** The next page of a list the interface handed a [token] for, [signed] and [fresh] as the first page was. */
+    suspend fun browseMore(token: String, signed: Boolean = false, fresh: Boolean = false): JsonObject = call(YtMusicInterface.BROWSE, token, signed, fresh) {}
 
     suspend fun search(query: String, params: String): JsonObject = call(YtMusicInterface.SEARCH) {
         put("query", query)
@@ -154,23 +156,30 @@ internal class YtMusicClient(
         return YtMusicParser.accountName(answer)
     }
 
-    /** Sets the owner's rating of [videoId] on their account; never kept, never made anonymously. */
-    suspend fun rate(videoId: String, rating: Rating) {
+    /**
+     * Sets the owner's rating of [videoId] on their account; never kept, never made anonymously.
+     * Given [generation], it goes only with that session: one signed in since is never used.
+     */
+    suspend fun rate(videoId: String, rating: Rating, generation: Int? = null) {
         val endpoint = when (rating) {
             Rating.Liked -> YtMusicInterface.LIKE
             Rating.Disliked -> YtMusicInterface.DISLIKE
             Rating.Neutral -> YtMusicInterface.REMOVE_LIKE
         }
         val (url, body) = request(endpoint, null) { putJsonObject("target") { put("videoId", videoId) } }
-        ask(url, body, signed = true, anonymously = false)
+        ask(url, body, signed = true, anonymously = false, onlyFor = generation)
     }
 
     /** Lets every kept answer go, signed or not: the session came or went. */
     fun forget() = synchronized(kept) { kept.clear() }
 
-    private suspend fun call(endpoint: String, token: String? = null, signed: Boolean = false, fields: JsonObjectBuilder.() -> Unit): JsonObject {
+    /** Lets every kept answer of a signed call go: a rating changed, so they may show the old one. */
+    fun forgetSigned() = synchronized(kept) { kept.values.removeAll { it.signed } }
+
+    private suspend fun call(endpoint: String, token: String? = null, signed: Boolean = false, fresh: Boolean = false, fields: JsonObjectBuilder.() -> Unit): JsonObject {
         val (url, body) = request(endpoint, token, fields)
-        return call(url, body, signed)
+        // Fresh: neither read from nor kept, so it can never stand in for a later ask either.
+        return if (fresh) ask(url, body, signed) else call(url, body, signed)
     }
 
     // Where an ask goes and what it says.
@@ -207,16 +216,19 @@ internal class YtMusicClient(
         val key = keyOf(url, body, generation)
         return asking[Math.floorMod(key.hashCode(), LOCKS)].withLock {
             synchronized(kept) { kept[key]?.takeIf { clock() - it.at < KEEP_MS }?.answer } ?: ask(url, body, signed).also { answer ->
-                // Not kept when the session changed while asking: it would outlive the session.
-                if (generation == holder?.generation || !signed) synchronized(kept) { kept[key] = Kept(clock(), answer) }
+                // Not kept when the session changed while asking: it would outlive the session. Checked
+                // under the same lock [forget] clears under, so a sign-out between the two cannot slip by.
+                synchronized(kept) { if (!signed || generation == holder?.generation) kept[key] = Kept(clock(), answer, generation != null) }
             }
         }
     }
 
-    private suspend fun ask(url: HttpUrl, body: String, signed: Boolean, anonymously: Boolean = true): JsonObject {
+    private suspend fun ask(url: HttpUrl, body: String, signed: Boolean, anonymously: Boolean = true, onlyFor: Int? = null): JsonObject {
         val holder = holder?.takeIf { signed && signs(url) }
         val generation = holder?.generation
         val session = holder?.session()
+        // Read after the session, so a generation still the same means the session is of it.
+        if (onlyFor != null && holder?.generation != onlyFor) throw YtMusicException(YtMusicException.Kind.SignedOut, "another session")
         if (session == null) {
             if (!anonymously) throw YtMusicException(YtMusicException.Kind.SignedOut, "not signed in")
             return send(url, body, null)
@@ -252,8 +264,9 @@ internal class YtMusicClient(
             (if (session != null) signedHttp else http).fetch(request) { reply ->
                 when {
                     reply.isSuccessful -> reply.body?.string() ?: throw YtMusicException(YtMusicException.Kind.Changed, "an empty answer")
-                    // The session itself turned down.
-                    session != null && (reply.code == 401 || reply.code == 403) -> throw Rejected()
+                    // The session itself turned down. A 403 is not taken as that: rate limits and
+                    // checks for automated use answer with it too, and must not sign the owner out.
+                    session != null && reply.code == 401 -> throw Rejected()
                     // The interface turns down a request it no longer understands with a 400.
                     reply.code == 400 -> throw YtMusicException(YtMusicException.Kind.Changed, "the request was not understood")
                     else -> throw YtMusicException(YtMusicException.Kind.Refused, "the service answered ${reply.code}")

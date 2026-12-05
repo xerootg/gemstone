@@ -9,6 +9,8 @@ import io.github.xerootg.zunelauncher.sources.SecretBox
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
@@ -30,7 +32,8 @@ import java.util.concurrent.atomic.AtomicBoolean
  * the browser view keeps ([clearBrowser]), and drops every answer and rating that came from it.
  *
  * While signed in, the account keeps ratings itself: songs' likes and dislikes go to it and are
- * read back from its liked songs and from every signed answer that shows a song's rating.
+ * read back from its liked music playlist, always asked afresh, and from every signed answer that
+ * shows a song's rating.
  */
 class YtMusicAccount internal constructor(
     private val values: KeyValues,
@@ -97,10 +100,16 @@ class YtMusicAccount internal constructor(
     private var offered: Map<String, Rating> = emptyMap()
     private val votesRead = AtomicBoolean(false)
 
-    // The session generation whose liked songs are being read, and the ratings set meanwhile; under [this].
+    // The session generation whose liked songs are being read; under [this].
     private var readingFor = -1
-    private var setSince: Map<String, Rating> = emptyMap()
+
+    // Ratings set on the account, each with the count of ratings set when it was, kept until a read
+    // of the liked songs that began after it has landed; under [this].
+    private var ratingsSet = 0L
+    private var setSince: Map<String, Pair<Long, Rating>> = emptyMap()
+
     private val forgetters = CopyOnWriteArrayList<() -> Unit>()
+    private val raters = CopyOnWriteArrayList<() -> Unit>()
 
     init {
         scope.launch { session() }
@@ -108,7 +117,8 @@ class YtMusicAccount internal constructor(
 
     internal suspend fun session(): YtSession? {
         if (opened) return session
-        return opening.withLock {
+        var first = false
+        val now = opening.withLock {
             if (!opened) {
                 val sealed = values.get(KEY)
                 val found = sealed?.let { box.open(it) }?.let(YtSession::decode)
@@ -118,12 +128,21 @@ class YtMusicAccount internal constructor(
                     if (!opened) {
                         session = found
                         opened = true
+                        first = found != null
                         publish(if (found == null) State.SignedOut() else State.SignedIn(found.name))
                     }
                 }
             }
             session
         }
+        // Opened from storage for the first time this run: the account's likes are read now,
+        // whoever asked for them before the session was open, and an offer left unanswered when the
+        // app last stopped is asked again.
+        if (first) {
+            loadVotes(again = false)
+            if (values.get(OFFER_ANSWERED) == OFFER_PENDING) askOffer()
+        }
+        return now
     }
 
     /**
@@ -148,20 +167,25 @@ class YtMusicAccount internal constructor(
             }
         }
         val signed = YtSession(cookies, name)
-        try {
-            values.put(KEY, box.seal(YtSession.encode(signed)))
-        } catch (e: Exception) {
-            // The key store can refuse (locked, reset, or broken on some phones).
-            return CANNOT_SAVE
+        // The owner may have backed out while the name was asked: then nothing is kept. From here
+        // on it finishes, so a sign-in is never half kept.
+        currentCoroutineContext().ensureActive()
+        return withContext(NonCancellable) {
+            try {
+                values.put(KEY, box.seal(YtSession.encode(signed)))
+            } catch (e: Exception) {
+                // The key store can refuse (locked, reset, or broken on some phones).
+                return@withContext CANNOT_SAVE
+            }
+            synchronized(this@YtMusicAccount) {
+                session = signed
+                opened = true
+                changed(State.SignedIn(name))
+            }
+            askOffer()
+            loadVotes(again = true)
+            null
         }
-        synchronized(this) {
-            session = signed
-            opened = true
-            changed(State.SignedIn(name))
-        }
-        askOffer()
-        loadVotes(again = true)
-        return null
     }
 
     /** Signs out: deletes the session from the phone and the browser view, and goes back to anonymous use. */
@@ -201,15 +225,15 @@ class YtMusicAccount internal constructor(
     }
 
     /**
-     * Reads the account's liked songs, for the ratings: the first time always, after that only
-     * [again]. A read that fails leaves the ratings as they were and is not tried again by itself.
+     * Reads the account's liked songs afresh from the service, for the ratings: the first time
+     * always, after that only [again]. A read that fails leaves the ratings as they were and is not
+     * tried again by itself.
      */
     fun loadVotes(again: Boolean) {
-        val generation = synchronized(this) {
+        val (generation, from) = synchronized(this) {
             if (session == null || (!again && votesRead.get()) || readingFor == _generation) return
-            setSince = emptyMap()
             readingFor = _generation
-            _generation
+            _generation to ratingsSet
         }
         scope.launch {
             try {
@@ -217,8 +241,10 @@ class YtMusicAccount internal constructor(
                 synchronized(this@YtMusicAccount) {
                     if (generation != _generation) return@launch
                     // The list is the truth about likes; dislikes are known only as they are seen
-                    // or set, and a rating set while the list was read stands over it.
-                    votes = votes.filterValues { it == Rating.Disliked } + liked.associateWith { Rating.Liked } + setSince
+                    // or set. A rating set after the read began may be missing from the list, so it
+                    // stands over it until a later read; the earlier ones the list already shows.
+                    setSince = setSince.filterValues { (at, _) -> at > from }
+                    votes = votes.filterValues { it == Rating.Disliked } + liked.associateWith { Rating.Liked } + setSince.mapValues { it.value.second }
                     publishRatings()
                 }
                 votesRead.set(true)
@@ -230,35 +256,33 @@ class YtMusicAccount internal constructor(
         }
     }
 
-    // Every liked song's id, as far as one list inside a thing goes anywhere.
-    private suspend fun likedSongs(): List<String> {
-        val ids = ArrayList<String>()
-        var page = YtMusicParser.library(calls.browse(YtMusicInterface.LIKED_SONGS, signed = true))
-        var reads = 0
-        while (true) {
-            page.items.filterIsInstance<YtSong>().mapTo(ids) { it.videoId }
-            val token = page.more?.takeIf { page.items.isNotEmpty() && ids.size < LIKED_LIMIT && reads++ < LIKED_READS } ?: break
-            page = YtMusicParser.libraryMore(calls.browseMore(token, signed = true))
-        }
-        return ids.distinct()
-    }
+    // Every liked song's id, from the liked music playlist, never from a kept answer: one read
+    // before a rating was set would show the old rating.
+    private suspend fun likedSongs(): List<String> =
+        calls.wholeCollection(YtMusicInterface.LIKED_MUSIC, signed = true, fresh = true, limit = LIKED_LIMIT).songs.items.map { it.videoId }
 
     /**
      * Sets the account's rating of [videoId]. Null when it was saved; otherwise why not, and
      * [ratings] still shows what the account last said. Once begun it finishes even if the caller
      * goes away; it is never tried again by itself.
      */
-    suspend fun rate(videoId: String, rating: Rating): SourceTrouble? = withContext(NonCancellable) {
-        val generation = _generation
+    suspend fun rate(videoId: String, rating: Rating): SourceTrouble? = rate(videoId, rating, null)
+
+    // [onlyFor] binds the rating to one session, for what the owner agreed to send to that account.
+    private suspend fun rate(videoId: String, rating: Rating, onlyFor: Int?): SourceTrouble? = withContext(NonCancellable) {
+        val generation = onlyFor ?: _generation
         try {
-            calls.rate(videoId, rating)
+            calls.rate(videoId, rating, onlyFor)
             synchronized(this@YtMusicAccount) {
                 if (generation == _generation) {
                     votes = if (rating == Rating.Neutral) votes - videoId else votes + (videoId to rating)
-                    setSince = setSince + (videoId to rating)
+                    setSince = setSince + (videoId to (++ratingsSet to rating))
                     publishRatings()
                 }
             }
+            // Every kept signed answer may show the old rating, the liked songs shelf above all.
+            calls.forgetSigned()
+            raters.forEach { it() }
             null
         } catch (e: YtMusicException) {
             when (e.kind) {
@@ -286,38 +310,56 @@ class YtMusicAccount internal constructor(
 
     /**
      * Answers [offer]. Only [OfferAnswer.Yes] sends anything, each rating once, and how that went
-     * is [offerLine]; yes and no are remembered, so the question is never asked again, while
-     * "not now" asks again at the next sign-in.
+     * is [offerLine]. No, and a yes whose ratings all went, are remembered, so the question is
+     * never asked again; "not now", or a yes that could not send them all, asks again at the next
+     * sign-in. An offer the app stopped before it was answered is asked again when it starts.
      */
     fun answer(answer: OfferAnswer) {
         val waiting = _offer.value ?: return
         if (waiting.sending) return
         when (answer) {
-            OfferAnswer.NotNow -> _offer.value = null
+            OfferAnswer.NotNow -> {
+                values.put(OFFER_ANSWERED, null)
+                _offer.value = null
+            }
             OfferAnswer.No -> {
-                values.put(OFFER_ANSWERED, "no")
+                values.put(OFFER_ANSWERED, OFFER_NO)
                 _offer.value = null
             }
             OfferAnswer.Yes -> {
-                values.put(OFFER_ANSWERED, "yes")
                 _offer.value = waiting.copy(sending = true)
                 val sending = offered
+                val generation = _generation
                 scope.launch {
-                    val sent = sending.count { (videoId, rating) -> rate(videoId, rating) == null }
-                    _offer.value = null
-                    _offerLine.value = if (sent == sending.size) "sent ${countOf(sent)} to your account" else "sent $sent of ${countOf(sending.size)}; the rest could not be sent"
+                    // Each to the account the owner said yes for, and none once it is signed out of.
+                    var sent = 0
+                    for ((videoId, rating) in sending) {
+                        if (generation != _generation) break
+                        if (rate(videoId, rating, generation) == null) sent++
+                    }
+                    synchronized(this@YtMusicAccount) {
+                        // Signed out meanwhile: the line and the answer belong to a session that is gone.
+                        if (generation != _generation) return@launch
+                        values.put(OFFER_ANSWERED, if (sent == sending.size) OFFER_YES else null)
+                        _offer.value = null
+                        _offerLine.value = if (sent == sending.size) "sent ${countOf(sent)} to your account" else "sent $sent of ${countOf(sending.size)}; the rest could not be sent"
+                    }
                 }
             }
         }
     }
 
-    // After a sign-in: the phone's ratings of this catalogue's songs, offered unless asked before.
+    // While signed in: the phone's ratings of this catalogue's songs, offered unless answered before.
+    // It is marked as waiting until answered, so an app stopped meanwhile asks again when it starts.
     private suspend fun askOffer() {
-        if (values.get(OFFER_ANSWERED) != null) return
+        if (values.get(OFFER_ANSWERED).let { it == OFFER_YES || it == OFFER_NO }) return
         val held = phoneRatings().filterValues { it != Rating.Neutral }
-        if (held.isEmpty() || session == null) return
-        offered = held
-        _offer.value = RatingOffer(held.size)
+        synchronized(this) {
+            if (held.isEmpty() || session == null) return
+            values.put(OFFER_ANSWERED, OFFER_PENDING)
+            offered = held
+            _offer.value = RatingOffer(held.size)
+        }
     }
 
     /** Calls [forget] whenever the session comes or goes, until the returned call stops it. */
@@ -326,10 +368,17 @@ class YtMusicAccount internal constructor(
         return { forgetters -= forget }
     }
 
+    /** Calls [rated] whenever a rating was set on the account, until the returned call stops it. */
+    internal fun onRated(rated: () -> Unit): () -> Unit {
+        raters += rated
+        return { raters -= rated }
+    }
+
     // Called under [this]: a new session or none. Nothing answered for the old one is used again.
     private fun changed(next: State) {
         _generation++
         votes = emptyMap()
+        setSince = emptyMap()
         votesRead.set(false)
         offered = emptyMap()
         _offer.value = null
@@ -358,8 +407,10 @@ class YtMusicAccount internal constructor(
     companion object {
         private const val KEY = "ytmusic:session"
         private const val OFFER_ANSWERED = "ytmusic:offer"
+        private const val OFFER_PENDING = "pending"
+        private const val OFFER_YES = "yes"
+        private const val OFFER_NO = "no"
         private const val LIKED_LIMIT = 5_000
-        private const val LIKED_READS = 50
 
         const val DROPPED = "signed out by the service: sign in again"
         const val NEEDS_UPDATE = "this provider needs an update"

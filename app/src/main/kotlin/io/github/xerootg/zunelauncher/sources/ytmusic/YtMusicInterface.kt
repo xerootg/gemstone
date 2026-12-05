@@ -137,8 +137,13 @@ internal object YtMusicInterface {
     const val DISLIKE = "like/dislike"
     const val REMOVE_LIKE = "like/removelike"
 
-    // The owner's library, by the ids the interface browses it under.
-    const val LIKED_SONGS = "FEmusic_liked_videos"
+    /**
+     * The owner's liked songs: the account's own "liked music" playlist, read as any playlist is.
+     * The library's songs list is not it, since it also holds songs that are only saved with an album.
+     */
+    const val LIKED_MUSIC = "VLLM"
+
+    // The rest of the owner's library, by the ids the interface browses it under.
     const val LIBRARY_PLAYLISTS = "FEmusic_liked_playlists"
     const val LIBRARY_ALBUMS = "FEmusic_liked_albums"
     const val LIBRARY_ARTISTS = "FEmusic_library_corpus_artists"

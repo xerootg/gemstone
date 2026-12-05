@@ -43,14 +43,15 @@ internal class YtSession(val cookies: Map<String, String>, val name: String) {
 
         /**
          * The cookies of a browser's Cookie header ("a=1; b=2") that a signed call needs, and only
-         * those. A cookie without a value, or written twice, is left as the first one.
+         * those. A cookie without a value, or written twice, is left as the first one. A value with
+         * anything but visible ASCII cannot go in a request header, so it is not taken either.
          */
         fun cookiesOf(header: String?): Map<String, String> {
             val found = LinkedHashMap<String, String>()
             for (part in header.orEmpty().split(';')) {
                 val name = part.substringBefore('=').trim()
                 val value = part.substringAfter('=', "").trim()
-                if (name in YtMusicInterface.SESSION_COOKIES && value.isNotEmpty() && name !in found) found[name] = value
+                if (name in YtMusicInterface.SESSION_COOKIES && value.isNotEmpty() && value.all { it in '!'..'~' } && name !in found) found[name] = value
             }
             return found
         }

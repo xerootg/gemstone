@@ -39,7 +39,7 @@ fun ytMusicAccount(
  * The catalogue around its parts, all sharing [off]: closing it sets that, so the client and the
  * extractor refuse every request from then on, even one an ask already under way was about to
  * make, and stops the source's lookups. While it lives, every answer it keeps is dropped whenever
- * [account]'s session comes or goes.
+ * [account]'s session comes or goes, and every signed one whenever a rating is set on the account.
  */
 internal fun switchedCatalogue(off: AtomicBoolean, source: YtMusicSource, client: YtMusicClient, account: YtMusicAccount? = null): SwitchedCatalogue {
     val market = YtMusicMarket(client, account)
@@ -47,9 +47,11 @@ internal fun switchedCatalogue(off: AtomicBoolean, source: YtMusicSource, client
         client.forget()
         market.forget()
     }
+    val unrate = account?.onRated(client::forgetSigned)
     return SwitchedCatalogue(source, YtMusicMarket.NAME, market) {
         off.set(true)
         stop?.invoke()
+        unrate?.invoke()
         source.close()
     }
 }

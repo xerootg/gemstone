@@ -10,6 +10,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import io.github.xerootg.zunelauncher.Screen
 import io.github.xerootg.zunelauncher.ZuneApp
+import io.github.xerootg.zunelauncher.media.ArtistNames
 import io.github.xerootg.zunelauncher.media.MarketProvider
 import io.github.xerootg.zunelauncher.media.MarketSong
 import io.github.xerootg.zunelauncher.media.ShelfPart
@@ -17,6 +18,7 @@ import io.github.xerootg.zunelauncher.motion.HeroOrigin
 import io.github.xerootg.zunelauncher.motion.HoldTiming
 import io.github.xerootg.zunelauncher.motion.ZuneMotion
 import io.github.xerootg.zunelauncher.music.PictureRow
+import io.github.xerootg.zunelauncher.music.rememberMedia
 import io.github.xerootg.zunelauncher.music.rememberPlace
 import io.github.xerootg.zunelauncher.ui.ToolbarAction
 import io.github.xerootg.zunelauncher.ui.ZuneIcon
@@ -76,8 +78,8 @@ internal fun LibraryRows(open: (Screen, HeroOrigin?) -> Unit) {
 /**
  * One shelf of the owner's library, each signed-in catalogue's part under its name: liked songs
  * with a play button for all listed, as the top songs are; playlists and saved albums as album
- * rows that open their pages; followed artists by name, greyed where the artist is not in the
- * owner's own library, as in search.
+ * rows that open their pages; followed artists by name, each opening the owner's own artist of
+ * that name, greyed where the owner's library has none, as in search.
  */
 @Composable
 fun MarketLibraryScreen(app: ZuneApp, shelf: LibraryShelf, open: (Screen, HeroOrigin?) -> Unit) {
@@ -132,11 +134,13 @@ fun MarketLibraryScreen(app: ZuneApp, shelf: LibraryShelf, open: (Screen, HeroOr
                     }
                     LibraryShelf.Artists -> {
                         val artists = rememberShelf("library-artists", mine, copy = libraries.revision) { provider, page -> provider.library?.followedArtists(page) }
+                        // A catalogue that names no artist of the owner's is matched by name, as related artists are.
+                        val owned = rememberMedia(app.library) { artists() }.orEmpty()
                         Listing {
                             shelfParts(artists, empty = "no followed artists", none = NoLibrary, recovery = recovery) { part ->
                                 items(part.items) { found ->
                                     val place = rememberPlace()
-                                    val artist = found.artist
+                                    val artist = found.artist ?: owned.firstOrNull { ArtistNames.same(found.name, it.name) }
                                     NameRow(found.name, place, blocked = if (artist == null) "not in your library" else null) {
                                         artist?.let { open(Screen.MusicArtist(it), HeroOrigin(it.id.encoded, place.rect)) }
                                     }

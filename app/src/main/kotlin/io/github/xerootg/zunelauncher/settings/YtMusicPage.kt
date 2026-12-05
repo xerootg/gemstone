@@ -8,10 +8,12 @@ import android.webkit.WebViewClient
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -19,18 +21,27 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import io.github.xerootg.zunelauncher.Screen
 import io.github.xerootg.zunelauncher.ZuneApp
+import io.github.xerootg.zunelauncher.motion.LocalTransition
+import io.github.xerootg.zunelauncher.motion.Phase
 import io.github.xerootg.zunelauncher.motion.zuneMotion
 import io.github.xerootg.zunelauncher.sources.ytmusic.YtMusicAccount
 import io.github.xerootg.zunelauncher.sources.ytmusic.YtSignInPages
+import io.github.xerootg.zunelauncher.sources.ytmusic.browserMayHoldData
 import io.github.xerootg.zunelauncher.sources.ytmusic.clearBrowserData
 import io.github.xerootg.zunelauncher.ui.ZuneScreen
 import io.github.xerootg.zunelauncher.ui.zuneUnits
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 /** What turning on the YouTube Music catalogue means, in three plain sentences. */
@@ -45,6 +56,8 @@ private const val SignInWarning = "this is not an official sign-in. it keeps a s
 
 private const val SwitchOnFirst = "switch youtube music on first."
 
+private const val NoWebView = "this phone's web view cannot be used right now: update or enable android system webview, then try again."
+
 /**
  * The YouTube Music page: what it is, on or off, and the optional sign-in under them. Switching
  * it off while signed in asks once, in one line, since it also signs out. Signed in, the page
@@ -57,18 +70,19 @@ internal fun YtMusicSettings(app: ZuneApp, open: (Screen) -> Unit) {
     val account = app.ytMusicAccount
     val on by prefs.ytMusic.collectAsState()
     val state by account.state.collectAsState()
-    val signedIn = state as? YtMusicAccount.State.SignedIn
-    var confirmOff by remember { mutableStateOf(false) }
+    // While the sealed session is still being opened it may be there, so switching off asks first then too.
+    val mayBeSignedIn = state !is YtMusicAccount.State.SignedOut
+    var confirmOff by rememberSaveable { mutableStateOf(false) }
     SettingHint(YtMusicHint)
     ChoiceGroup {
         SettingRow("on", selected = on) {
             confirmOff = false
             prefs.chooseYtMusic(true)
         }
-        SettingRow("off", selected = !on) { if (signedIn != null) confirmOff = true else prefs.chooseYtMusic(false) }
+        SettingRow("off", selected = !on) { if (mayBeSignedIn) confirmOff = true else prefs.chooseYtMusic(false) }
     }
-    if (confirmOff && on && signedIn != null) {
-        SettingHint("switching it off also signs you out, deleting the session from this phone.")
+    if (confirmOff && on && mayBeSignedIn) {
+        SettingHint("switching it off also signs you out, deleting the session from this phone.", Modifier.announced())
         SettingRow("switch off and sign out") {
             confirmOff = false
             account.signOut()
@@ -84,7 +98,7 @@ internal fun YtMusicSettings(app: ZuneApp, open: (Screen) -> Unit) {
             RatingOffer(account)
         }
         is YtMusicAccount.State.SignedOut -> {
-            now.line?.let { SettingHint(it) }
+            now.line?.let { SettingHint(it, Modifier.announced()) }
             SettingRow("sign in", blocked = if (on) null else SwitchOnFirst) { open(Screen.YtMusicWarning) }
         }
     }
@@ -96,15 +110,18 @@ private fun RatingOffer(account: YtMusicAccount) {
     val offer by account.offer.collectAsState()
     val sent by account.offerLine.collectAsState()
     offer?.let { waiting ->
-        if (waiting.sending) return@let SettingHint("sending your ratings…")
+        if (waiting.sending) return@let SettingHint("sending your ratings…", Modifier.announced())
         val count = if (waiting.count == 1) "1 rating" else "${waiting.count} ratings"
         SettingHint("this phone holds $count of youtube music songs. send them to your account?")
         SettingRow("yes, send them") { account.answer(YtMusicAccount.OfferAnswer.Yes) }
         SettingRow("no, keep them on this phone") { account.answer(YtMusicAccount.OfferAnswer.No) }
         SettingRow("not now") { account.answer(YtMusicAccount.OfferAnswer.NotNow) }
     }
-    sent?.let { SettingHint(it) }
+    sent?.let { SettingHint(it, Modifier.announced()) }
 }
+
+// A line that appears on its own, read out by a screen reader when it does.
+private fun Modifier.announced() = semantics { liveRegion = LiveRegionMode.Polite }
 
 /** What signing in means, in a few sentences; only "continue" goes on to the browser view. */
 @Composable
@@ -122,7 +139,9 @@ fun YtMusicWarningScreen(app: ZuneApp, open: (Screen) -> Unit) {
  * not inject anything into the pages, read their fields or change them. Once the sign-in lands on
  * the service's page, the session's cookies are taken, the view's data is wiped at once, and the
  * account proves and seals them; [done] then returns to settings. Leaving the page any way at all
- * wipes the view's data too, so backing out keeps nothing.
+ * wipes the view's data too, so backing out keeps nothing, and a mark set before the view is made
+ * has the next start wipe it if the app stops before then. The view is paused while the launcher
+ * is not in front.
  */
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
@@ -135,30 +154,46 @@ fun YtMusicSignInScreen(app: ZuneApp, done: () -> Unit) {
     var taken by remember { mutableStateOf(false) }
     var checking by remember { mutableStateOf(false) }
     var attempt by remember { mutableIntStateOf(0) }
+    var web by remember { mutableStateOf<WebView?>(null) }
+    var signing by remember { mutableStateOf<Job?>(null) }
+    // The page stays drawn while it leaves; backing out stops a sign-in being checked at once, so
+    // nothing is kept and it never returns as if it had finished.
+    val phase = LocalTransition.current.phase
+    val leaving = phase == Phase.ExitBack || phase == Phase.ExitForward
+    LaunchedEffect(leaving) { if (leaving) signing?.cancel() }
     DisposableEffect(Unit) { onDispose { clearBrowserData(context) } }
+    LifecycleResumeEffect(web) {
+        web?.onResume()
+        onPauseOrDispose { web?.onPause() }
+    }
 
     fun landed(view: WebView, url: String?) {
-        if (taken || url == null || !YtSignInPages.isSessionPage(url)) return
-        val cookies = YtSignInPages.cookies()
-        when {
-            YtSignInPages.hasSession(cookies) -> {
+        if (taken) return
+        var cookies: String? = null
+        when (YtSignInPages.landing(url) { YtSignInPages.cookies().also { cookies = it } }) {
+            YtSignInPages.Landing.NotYet -> Unit
+            YtSignInPages.Landing.Session -> {
                 taken = true
                 view.stopLoading()
                 clearBrowserData(context)
                 checking = true
-                scope.launch {
+                signing = scope.launch {
                     val problem = account.signIn(cookies)
                     checking = false
                     if (problem == null) done() else line = problem
                 }
             }
-            // Signed in, but nothing to sign calls with: the service works differently now.
-            YtSignInPages.signedInWithoutSession(cookies) -> line = YtMusicAccount.NEEDS_UPDATE
+            YtSignInPages.Landing.NeedsUpdate -> line = YtMusicAccount.NEEDS_UPDATE
         }
     }
 
     ZuneScreen("sign in", contentTop = SettingsTop, contentMotion = { zuneMotion(SettingPageMoves) }) {
-        SettingHint(if (checking) "signing in…" else line ?: "sign in to your google account on its own pages below.", Modifier.padding(bottom = zuneUnits(8f)))
+        // The same lead as every other settings page, so the line sits where the warning's did.
+        Spacer(Modifier.height(zuneUnits(SettingsLead)))
+        SettingHint(
+            if (checking) "signing in…" else line ?: "sign in to your google account on its own pages below.",
+            Modifier.padding(bottom = zuneUnits(8f)).announced(),
+        )
         if (taken) {
             if (!checking) {
                 SettingRow("try again") {
@@ -173,7 +208,7 @@ fun YtMusicSignInScreen(app: ZuneApp, done: () -> Unit) {
             AndroidView(
                 factory = { context ->
                     try {
-                        clearBrowserData(context.applicationContext)
+                        browserMayHoldData(context.applicationContext)
                         WebView(context).apply {
                             settings.javaScriptEnabled = true
                             settings.domStorageEnabled = true
@@ -188,15 +223,21 @@ fun YtMusicSignInScreen(app: ZuneApp, done: () -> Unit) {
 
                                 override fun onPageFinished(view: WebView, url: String?) = landed(view, url)
                             }
-                            loadUrl(YtSignInPages.START)
-                        }
+                            // Only once the last attempt's cookies are gone.
+                            val view = this
+                            if (!clearBrowserData(context.applicationContext) { view.loadUrl(YtSignInPages.START) }) line = NoWebView
+                        }.also { web = it }
                     } catch (e: RuntimeException) {
-                        line = "this phone's web view cannot be used right now: update or enable android system webview, then try again."
+                        line = NoWebView
                         View(context)
                     }
                 },
-                onRelease = { (it as? WebView)?.destroy() },
-                modifier = Modifier.fillMaxSize().navigationBarsPadding(),
+                onRelease = { view ->
+                    if (web === view) web = null
+                    (view as? WebView)?.destroy()
+                },
+                // The keyboard must not cover the page's fields and buttons: the window is edge to edge.
+                modifier = Modifier.fillMaxSize().imePadding().navigationBarsPadding(),
             )
         }
     }

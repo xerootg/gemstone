@@ -96,17 +96,9 @@ internal class YtMusicMarket(
     }
 
     override suspend fun album(key: String) = asked {
-        val page = YtMusicParser.collection(client.browse(key, signed = true), key)
-        val songs = page.songs.items.toMutableList()
-        var token = page.songs.more
-        val album = if (page.collection.kind == YtCollection.Kind.Album) page.collection.title else ""
-        // A long playlist comes in pieces; it is read on as far as one list inside a thing goes anywhere.
-        while (token != null && songs.size < MediaSource.WITHIN_LIMIT) {
-            val more = YtMusicParser.collectionMore(client.browseMore(token, signed = true), page.collection.credit, album)
-            songs += more.items
-            token = more.more.takeIf { more.items.isNotEmpty() }
-        }
-        val listed = songs.distinctBy { it.videoId }.take(MediaSource.WITHIN_LIMIT)
+        // Read on as far as one list inside a thing goes anywhere.
+        val page = client.wholeCollection(key, signed = true)
+        val listed = page.songs.items
         // An album's own rows carry no picture, so each of its songs takes the album's cover and
         // shows it wherever it is played. A playlist's songs have pictures of their own.
         val cover = page.collection.thumbnail.takeIf { page.collection.kind == YtCollection.Kind.Album }
@@ -159,7 +151,8 @@ internal class YtMusicMarket(
     override val offered: StateFlow<Boolean> get() = account?.signedIn ?: NotSignedIn
     override val revision: StateFlow<Int> get() = account?.revision ?: NoRevision
 
-    override suspend fun likedSongs(page: PageAsk) = mine { cut(libraryOf(YtMusicInterface.LIKED_SONGS).filterIsInstance<YtSong>().distinctBy { it.videoId }.map(::songOf), page) }
+    // The account's liked music playlist; the account drops the kept copy whenever a rating is set.
+    override suspend fun likedSongs(page: PageAsk) = mine { cut(client.wholeCollection(YtMusicInterface.LIKED_MUSIC, signed = true).songs.items.map(::songOf), page) }
 
     override suspend fun savedPlaylists(page: PageAsk) = mine {
         cut(openable(libraryOf(YtMusicInterface.LIBRARY_PLAYLISTS)).filter { it.kind == YtCollection.Kind.Playlist }.map(::albumOf), page)

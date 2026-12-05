@@ -33,6 +33,7 @@ import java.security.SecureRandom
 import java.util.Base64
 import java.util.Collections
 import java.util.Locale
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import javax.crypto.Cipher
@@ -82,7 +83,10 @@ class YtSignInTest {
     private val now = 1_700_000_000_000L
 
     // What the server answers, by endpoint and the page browsed; a key with no answer is a 404.
-    private val answers = Collections.synchronizedMap(HashMap<String, () -> MockResponse>())
+    private val answers = Collections.synchronizedMap(HashMap<String, (RecordedRequest) -> MockResponse>())
+
+    // The songs the made-up account likes, as the server keeps them: rating calls change it.
+    private val likedOnServer = Collections.synchronizedSet(LinkedHashSet(listOf("liked-1", "liked-2")))
     private val heard = Collections.synchronizedList(ArrayList<RecordedRequest>())
 
     @Before
@@ -91,16 +95,23 @@ class YtSignInTest {
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse {
                 heard += request
-                return answers[keyOf(request)]?.invoke() ?: MockResponse().setResponseCode(404)
+                return answers[keyOf(request)]?.invoke(request) ?: MockResponse().setResponseCode(404)
             }
         }
         server.start()
         answers["account/account_menu"] = { ok(YtSignedCanned.accountMenu) }
         answers["browse:FEmusic_home"] = { ok(YtCanned.home) }
-        answers["browse:FEmusic_liked_videos"] = { ok(YtSignedCanned.likedSongs) }
+        answers["browse:VLLM"] = { ok(YtSignedCanned.likedMusic(synchronized(likedOnServer) { likedOnServer.toList() })) }
+        answers["browse:FEmusic_liked_videos"] = { ok(YtSignedCanned.librarySongs) }
         answers["browse:FEmusic_liked_playlists"] = { ok(YtSignedCanned.libraryPlaylists) }
         answers["next"] = { ok(YtSignedCanned.nextDisliked) }
-        for (endpoint in listOf("like/like", "like/dislike", "like/removelike")) answers[endpoint] = { ok(YtSignedCanned.liked) }
+        for (endpoint in listOf("like/like", "like/dislike", "like/removelike")) {
+            answers[endpoint] = { request ->
+                val videoId = Regex("\"videoId\":\"([^\"]+)\"").find(request.body.clone().readUtf8())!!.groupValues[1]
+                if (endpoint == "like/like") likedOnServer += videoId else likedOnServer -= videoId
+                ok(YtSignedCanned.liked)
+            }
+        }
     }
 
     @After
@@ -131,7 +142,7 @@ class YtSignInTest {
     private suspend fun signedIn(account: YtMusicAccount = account()): YtMusicAccount {
         assertNull(account.signIn(YtSignedCanned.BROWSER_COOKIES))
         // Signing in goes on to read the liked songs; that read is let land before counting.
-        eventually("liked songs asked") { synchronized(heard) { heard.any { keyOf(it) == "browse:FEmusic_liked_videos" } } }
+        eventually("liked songs read") { account.ratings.value[track("liked-1")] == Rating.Liked }
         taken()
         return account
     }
@@ -358,7 +369,7 @@ class YtSignInTest {
     fun aRejectedSessionFallsBackToAnonymousOnce() = runBlocking {
         val account = signedIn()
         val market = market(account)
-        answers["browse:FEmusic_home"] = { if (taken0().carriesSession()) MockResponse().setResponseCode(401) else ok(YtCanned.home) }
+        answers["browse:FEmusic_home"] = { if (it.carriesSession()) MockResponse().setResponseCode(401) else ok(YtCanned.home) }
         assertTrue(market.picks(PageAsk()) is MarketResult.Found)
         val requests = taken()
         assertEquals(listOf(true, false), requests.map { it.carriesSession() })
@@ -374,7 +385,7 @@ class YtSignInTest {
     fun anAnswerMadeForNobodyDropsTheSessionToo() = runBlocking {
         val account = signedIn()
         val market = market(account)
-        answers["browse:FEmusic_home"] = { if (taken0().carriesSession()) ok(YtSignedCanned.loggedOutHome) else ok(YtCanned.home) }
+        answers["browse:FEmusic_home"] = { if (it.carriesSession()) ok(YtSignedCanned.loggedOutHome) else ok(YtCanned.home) }
         assertTrue(market.picks(PageAsk()) is MarketResult.Found)
         assertEquals(listOf(true, false), taken().map { it.carriesSession() })
         assertEquals(YtMusicAccount.State.SignedOut(YtMusicAccount.DROPPED), account.state.value)
@@ -414,6 +425,151 @@ class YtSignInTest {
         assertTrue(values.map.isEmpty())
     }
 
-    // The latest request the server has heard, while it is answering it.
-    private fun taken0(): RecordedRequest = synchronized(heard) { heard.last() }
+    @Test
+    fun likesComeFromTheLikedMusicPlaylistNotTheLibrarySongs() = runBlocking {
+        val account = account()
+        assertNull(account.signIn(YtSignedCanned.BROWSER_COOKIES))
+        eventually("liked songs read") { account.ratings.value[track("liked-2")] == Rating.Liked }
+        assertEquals(Rating.Neutral, account.ratings.value[track("saved-only")])
+        val asked = taken().map { keyOf(it) }
+        assertTrue(asked.contains("browse:VLLM"))
+        assertFalse(asked.contains("browse:FEmusic_liked_videos"))
+    }
+
+    @Test
+    fun aRatingStandsWhenTheLikesAreReadAgainSoonAfter() = runBlocking {
+        val account = signedIn()
+        assertNull(account.rate("new-1", Rating.Liked))
+        assertNull(account.rate("liked-1", Rating.Neutral))
+        taken()
+        // Well inside the time answers are kept for: the list is still asked of the service.
+        account.loadVotes(again = true)
+        eventually("liked songs asked again") { synchronized(heard) { heard.any { keyOf(it) == "browse:VLLM" } } }
+        delay(200)
+        assertEquals(Rating.Liked, account.ratings.value[track("new-1")])
+        assertEquals(Rating.Neutral, account.ratings.value[track("liked-1")])
+        assertEquals(Rating.Liked, account.ratings.value[track("liked-2")])
+    }
+
+    @Test
+    fun aRatingSetWhileTheLikesAreReadStandsOverTheList() = runBlocking {
+        val account = signedIn()
+        val gate = CountDownLatch(1)
+        // The list is made as the read arrives, then held back until the rating has gone.
+        answers["browse:VLLM"] = {
+            val listed = YtSignedCanned.likedMusic(synchronized(likedOnServer) { likedOnServer.toList() })
+            gate.await(3, TimeUnit.SECONDS)
+            ok(listed)
+        }
+        account.loadVotes(again = true)
+        eventually("liked songs asked") { synchronized(heard) { heard.any { keyOf(it) == "browse:VLLM" } } }
+        assertNull(account.rate("late-1", Rating.Liked))
+        gate.countDown()
+        delay(300)
+        assertEquals(Rating.Liked, account.ratings.value[track("late-1")])
+        // A read begun after it shows it from the account itself.
+        answers["browse:VLLM"] = { ok(YtSignedCanned.likedMusic(synchronized(likedOnServer) { likedOnServer.toList() })) }
+        account.loadVotes(again = true)
+        delay(300)
+        assertEquals(Rating.Liked, account.ratings.value[track("late-1")])
+    }
+
+    @Test
+    fun theLikedSongsShelfShowsARatingAtOnce() = runBlocking {
+        val account = signedIn()
+        val catalogue = switchedCatalogue(AtomicBoolean(false), YtMusicSource({ emptyList() }, account), client(account.holder), account)
+        val market = catalogue.provider as YtMusicMarket
+        assertEquals(listOf("liked-1", "liked-2"), (market.likedSongs(PageAsk()) as MarketResult.Found).value.items.map { it.key })
+        assertNull(account.rate("new-1", Rating.Liked))
+        assertEquals(listOf("liked-1", "liked-2", "new-1"), (market.likedSongs(PageAsk()) as MarketResult.Found).value.items.map { it.key })
+        catalogue.close()
+    }
+
+    @Test
+    fun aForbiddenAnswerDoesNotSignOut() = runBlocking {
+        val account = signedIn()
+        val market = market(account)
+        answers["browse:FEmusic_home"] = { MockResponse().setResponseCode(403) }
+        assertEquals(MarketResult.Refused(MarketTrouble.Failed), market.picks(PageAsk()))
+        assertEquals(YtMusicAccount.State.SignedIn(YtSignedCanned.ACCOUNT_NAME), account.state.value)
+        assertFalse(values.map.isEmpty())
+    }
+
+    @Test
+    fun aSessionOpenedAtStartReadsTheLikesByItself() = runBlocking {
+        signedIn()
+        val again = account()
+        eventually("liked songs read after a start") { again.ratings.value[track("liked-1")] == Rating.Liked }
+    }
+
+    @Test
+    fun anUnansweredOfferIsAskedAgainAfterARestart() = runBlocking {
+        phone = mapOf("p-1" to Rating.Liked, "p-2" to Rating.Disliked)
+        assertEquals(2, signedIn().offer.value?.count)
+        // The app stopped before the owner answered.
+        val again = account()
+        eventually("asked again") { again.offer.value?.count == 2 }
+        assertTrue(taken().none { it.requestUrl!!.encodedPath.contains("like/") })
+    }
+
+    @Test
+    fun aYesThatCouldNotSendThemAllIsOfferedAgain() = runBlocking {
+        phone = mapOf("p-1" to Rating.Liked, "p-2" to Rating.Disliked)
+        val account = signedIn()
+        answers["like/dislike"] = { MockResponse().setResponseCode(500) }
+        account.answer(YtMusicAccount.OfferAnswer.Yes)
+        eventually("sent") { account.offerLine.value != null }
+        assertEquals("sent 1 of 2 ratings; the rest could not be sent", account.offerLine.value)
+        signedIn(account)
+        assertEquals(2, account.offer.value?.count)
+    }
+
+    @Test
+    fun aCookieThatCannotGoInAHeaderIsNotTaken() {
+        assertEquals(mapOf("SID" to "s"), YtSession.cookiesOf("SAPISID=caf\u00e9; SID=s"))
+    }
+
+    @Test
+    fun theSignInIsTakenOnlyOnTheServicesPageWithASession() {
+        var read = 0
+        val cookies = { header: String -> { read++; header } }
+        assertEquals(YtSignInPages.Landing.NotYet, YtSignInPages.landing("https://accounts.google.com/ServiceLogin", cookies(YtSignedCanned.BROWSER_COOKIES)))
+        assertEquals(YtSignInPages.Landing.NotYet, YtSignInPages.landing("http://music.youtube.com/", cookies(YtSignedCanned.BROWSER_COOKIES)))
+        assertEquals(YtSignInPages.Landing.NotYet, YtSignInPages.landing(null, cookies(YtSignedCanned.BROWSER_COOKIES)))
+        // Cookies are read only once the view is on the service's own page.
+        assertEquals(0, read)
+        assertEquals(YtSignInPages.Landing.Session, YtSignInPages.landing("https://music.youtube.com/", cookies(YtSignedCanned.BROWSER_COOKIES)))
+        assertEquals(YtSignInPages.Landing.NeedsUpdate, YtSignInPages.landing("https://music.youtube.com/", cookies("PREF=x; SID=y")))
+        assertEquals(YtSignInPages.Landing.NotYet, YtSignInPages.landing("https://music.youtube.com/", cookies("PREF=x")))
+    }
+
+    @Test
+    fun aRatingSavedThroughTheSourceSaysSaved() = runBlocking {
+        val source = YtMusicSource({ emptyList() }, signedIn()) { now }
+        assertNull(source.rate(track("song-1"), Rating.Liked))
+        assertEquals(SourceTrouble.SignedOut, YtMusicSource({ emptyList() }, null) { now }.rate(track("song-1"), Rating.Liked))
+    }
+
+    @Test
+    fun ratingsAgreedToForOneAccountNeverGoToTheNext() = runBlocking {
+        phone = linkedMapOf("p-1" to Rating.Liked, "p-2" to Rating.Disliked, "p-3" to Rating.Liked)
+        val account = signedIn()
+        val gate = CountDownLatch(1)
+        answers["like/like"] = {
+            gate.await(3, TimeUnit.SECONDS)
+            ok(YtSignedCanned.liked)
+        }
+        account.answer(YtMusicAccount.OfferAnswer.Yes)
+        eventually("first rating on its way") { synchronized(heard) { heard.any { keyOf(it) == "like/like" } } }
+        // Signed out and in again while the first is still on its way.
+        account.signOut()
+        signedIn(account)
+        gate.countDown()
+        delay(300)
+        assertTrue(taken().none { it.requestUrl!!.encodedPath.contains("like/") })
+        // Nor does the old send say anything under the new session.
+        assertNull(account.offerLine.value)
+    }
+
+    private fun track(videoId: String) = MediaId(YtMusicSource.NAME, MediaId.Kind.Track, videoId)
 }

@@ -150,7 +150,8 @@ internal class YtMusicSource(
 
     override val ratings: StateFlow<Ratings> get() = account?.ratings ?: NoRatings
 
-    override suspend fun rate(id: MediaId, rating: Rating): SourceTrouble? = account?.rate(id.key, rating) ?: SourceTrouble.SignedOut
+    // Null from the account is a rating saved, so it must not fall through to "signed out".
+    override suspend fun rate(id: MediaId, rating: Rating): SourceTrouble? = if (account == null) SourceTrouble.SignedOut else account.rate(id.key, rating)
 
     override fun loadRatings(again: Boolean) {
         account?.loadVotes(again)

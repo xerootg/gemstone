@@ -205,22 +205,26 @@ with Jetpack Compose. Licensed under the GNU GPL v3.
   own pages: the launcher never sees the password and injects nothing into those pages. Once the sign-in
   lands on the service's page, only the cookies a call is signed with are taken, proved by asking the
   account's name, sealed with the Keystore key the server sign-ins use, and the browser view's cookies,
-  storage and cache are wiped, so no second copy stays; backing out keeps nothing. The page then names the
-  account. Signed in, the home page (and so picks, mixes and playlists), album and playlist pages and songs
+  storage and cache are wiped, so no second copy stays; backing out keeps nothing, and if the app stops in
+  the middle of a sign-in the browser view is wiped at the next start. The page then names the account. Signed in, the home page (and so picks, mixes and playlists), album and playlist pages and songs
   are asked for with the session, sent only to the service's own host over https, never along a redirect;
   charts, new releases, genres, search and artist lookups stay anonymous. The marketplace's music twist gains
-  "library": your liked songs (with play), playlists and saved albums (which open and play like any album)
-  and followed artists (greyed unless the artist is in your own library), each under the catalogue's name.
-  Likes and dislikes of its songs go to your account and are read back from your liked songs, from any page
+  "library": your liked songs (your "liked music" playlist, with play), playlists and saved albums (which
+  open and play like any album) and followed artists (each opening your own artist of that name, greyed
+  where your library has none), each under the catalogue's name. Likes and dislikes of its songs go to your
+  account and are read back from your liked music playlist, always asked afresh, from any page
   that shows a song's rating and from each of its songs as it starts to play; a rating that cannot be sent
   says so in one line and the heart goes back to what the account last said, with no retry. On first sign-in,
   if the phone holds ratings of its songs, the settings page asks once whether to send them (yes, no, not
-  now); nothing is sent without that yes. Sign out deletes the session from the phone, wipes the browser
+  now); nothing is sent without that yes, and only to the account it was given for. An offer left unanswered
+  when the app stops is asked again when it starts; one whose ratings could not all be sent is asked again at
+  the next sign-in. Sign out deletes the session from the phone, wipes the browser
   view again and drops every answer and rating from the account; switching YouTube Music off signs out too,
-  after one line asking. A session the service stops accepting is dropped at once, the call made again
+  after one line asking. A session the service stops accepting (a 401, or an answer made for nobody signed in) is dropped at once, the call made again
   anonymously, and settings says "signed out by the service: sign in again"; a sign-in the service no longer
   answers as expected says "this provider needs an update". The session is left out of backups and never
-  reaches the log, a notification, the media session or a queued item. Editing playlists is not built.
+  reaches the log, a notification, the media session or a queued item. Google's and YouTube's hosts trust only
+  the system's certificates, so an authority installed on the phone cannot read it. Editing playlists is not built.
 - **Apps in the marketplace**: F-Droid's official repository is the app catalogue. The apps
   section is a twist of recently updated, newly added and categories (each category opens a
   page of its apps), and search lists the apps it finds beside music. An app's page has install
@@ -475,7 +479,7 @@ Needs the Android SDK with platform 36; put its path in `local.properties` as `s
   (d4rken), GPL v3, kept in their own package (`earbuds/capod/`, `third_party/capod/NOTICE`); its
   tests use broadcasts from CAPod's test suite.
 - Signing in to YouTube Music follows InnerTune's browser-view sign-in and request signing, and
-  [Metrolist](https://github.com/mostafaalagamy/Metrolist) (GPL v3, derived from InnerTune) for telling
+  [Metrolist](https://github.com/MetrolistGroup/Metrolist) (GPL v3, derived from InnerTune) for telling
   signed-out answers, reading ratings from answers and the library's pages (`third_party/metrolist/NOTICE`).
 - Songs from YouTube Music are played with streams found by
   [NewPipe Extractor](https://github.com/TeamNewPipe/NewPipeExtractor), GPL v3 or later, used as a
