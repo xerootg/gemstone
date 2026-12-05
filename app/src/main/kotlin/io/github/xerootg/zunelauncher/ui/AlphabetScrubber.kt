@@ -5,7 +5,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -64,8 +63,8 @@ private fun scrubberTouchWidth(): Dp = maxOf(zuneUnits(ScrubberTouch), 32.dp)
 /** How wide the index takes touches, in units, before the narrow-phone floor. */
 private const val ScrubberTouch = 24f
 
-/** The index's letters: the ramp's small size, semibold so they hold up at it. */
-private val IndexLetter = ZuneType.Sub.copy(fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
+/** The index's letters: the ramp's small size, semibold so they hold up at it, set solid so all 27 fit a short list. */
+private val IndexLetter = ZuneType.Sub.copy(fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center, lineHeight = ZuneType.Sub.fontSize)
 
 /**
  * The index down the right edge of a list. Touch it and drag: the list follows the letter
@@ -81,15 +80,20 @@ fun AlphabetScrubber(present: Set<String>, modifier: Modifier = Modifier, onLett
     var active by remember { mutableStateOf<String?>(null) }
     var fingerY by remember { mutableFloatStateOf(0f) }
 
+    // The letters' column stands this far in from the index's top and foot.
+    val inset = zuneUnits(3f)
     Box(modifier.fillMaxHeight()) {
         Column(
             Modifier
                 .align(Alignment.CenterEnd)
                 .fillMaxHeight()
                 .width(scrubberTouchWidth())
+                // Inside the padding, so a touch's share of the height is exactly its letter's cell.
+                .padding(vertical = inset)
                 .pointerInput(Unit) {
                     fun pick(y: Float) {
-                        fingerY = y
+                        // The marker is placed in the whole index, past the inset.
+                        fingerY = y + inset.toPx()
                         val index = (y / size.height * IndexLetters.length).toInt().coerceIn(0, IndexLetters.lastIndex)
                         val letter = nearestLetter(IndexLetters[index].toString(), currentPresent) ?: return
                         if (letter != active) {
@@ -111,23 +115,24 @@ fun AlphabetScrubber(present: Set<String>, modifier: Modifier = Modifier, onLett
                         }
                         active = null
                     }
-                }
-                .padding(vertical = zuneUnits(3f)),
-            verticalArrangement = Arrangement.SpaceBetween,
+                },
             horizontalAlignment = Alignment.End,
         ) {
+            // Each letter in the middle of an equal share of the height, the same share a touch
+            // resolves to, so the letters never run out of room or drift from their touches.
             for (char in IndexLetters) {
                 val letter = char.toString()
-                ZuneText(
-                    letter,
-                    IndexLetter,
-                    Modifier.width(scrubberWidth()),
-                    color = when {
-                        letter == active -> palette.accent
-                        letter in present -> palette.text
-                        else -> palette.faint
-                    },
-                )
+                Box(Modifier.weight(1f).width(scrubberWidth()), contentAlignment = Alignment.Center) {
+                    ZuneText(
+                        letter,
+                        IndexLetter,
+                        color = when {
+                            letter == active -> palette.accent
+                            letter in present -> palette.text
+                            else -> palette.faint
+                        },
+                    )
+                }
             }
         }
         active?.let { letter ->
