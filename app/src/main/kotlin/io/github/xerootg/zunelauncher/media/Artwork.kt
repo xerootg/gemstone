@@ -12,6 +12,7 @@ import android.util.Size
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.core.net.toUri
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Deferred
@@ -44,7 +45,9 @@ class Artwork(context: Context, changes: StateFlow<Int>) {
     // Keyed by artwork alone: a cover missing at one size is missing at all of them.
     private val missing = LruCache<String, Boolean>(MISSING_ENTRIES)
 
-    // A list asks for the same cover from many rows at once; decode it once and share it.
+    // A list asks for the same cover from many rows at once; decode it once and share it. Keyed
+    // with the generation too, so a load after a rescan never joins a decode from before it.
+    // This lock also guards the caches against a rescan clearing them mid-write.
     private val inFlight = HashMap<String, Deferred<ImageBitmap?>>()
 
     private val _generation = MutableStateFlow(0)
@@ -53,12 +56,7 @@ class Artwork(context: Context, changes: StateFlow<Int>) {
     val generation: StateFlow<Int> = _generation
 
     init {
-        scope.launch {
-            changes.drop(1).collect {
-                clear()
-                _generation.value += 1
-            }
-        }
+        scope.launch { changes.drop(1).collect { clear() } }
     }
 
     fun cached(artwork: String, sizePx: Int): ImageBitmap? {
@@ -73,17 +71,35 @@ class Artwork(context: Context, changes: StateFlow<Int>) {
     suspend fun load(artwork: String, sizePx: Int): ImageBitmap? {
         cached(artwork, sizePx)?.let { return it }
         if (missing.get(artwork) != null) return null
-        val key = key(artwork, step(sizePx))
+        val step = step(sizePx)
+        val key = key(artwork, step)
         val job = synchronized(inFlight) {
-            inFlight.getOrPut(key) {
+            val generation = _generation.value
+            val decodeKey = "$generation|$key"
+            inFlight.getOrPut(decodeKey) {
                 // Started only once it is in the map, so it cannot finish and remove itself first.
                 scope.async(start = CoroutineStart.LAZY) {
                     try {
-                        val bitmap = decode(artwork.toUri(), step(sizePx))?.asImageBitmap()
-                        if (bitmap != null) cache.put(key, bitmap) else missing.put(artwork, true)
+                        val bitmap = try {
+                            decode(artwork.toUri(), step)?.asImageBitmap()
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (t: Throwable) {
+                            // Rethrown, this would reach the screen awaiting the cover and crash the
+                            // app (running out of memory on a huge picture, say). Show nothing, and
+                            // do not remember it as missing: the next try may succeed.
+                            Log.w(TAG, "cannot load $artwork", t)
+                            return@async null
+                        }
+                        synchronized(inFlight) {
+                            // A rescan while decoding may have replaced this cover: keep it out of the cache.
+                            if (_generation.value == generation) {
+                                if (bitmap != null) cache.put(key, bitmap) else missing.put(artwork, true)
+                            }
+                        }
                         bitmap
                     } finally {
-                        synchronized(inFlight) { inFlight.remove(key) }
+                        synchronized(inFlight) { inFlight.remove(decodeKey) }
                     }
                 }
             }
@@ -93,8 +109,12 @@ class Artwork(context: Context, changes: StateFlow<Int>) {
     }
 
     private fun clear() {
-        cache.evictAll()
-        missing.evictAll()
+        synchronized(inFlight) {
+            cache.evictAll()
+            missing.evictAll()
+            inFlight.clear()
+            _generation.value += 1
+        }
     }
 
     private fun decode(uri: Uri, size: Int): Bitmap? {

@@ -43,8 +43,11 @@ class RoundSpec(val cellWidth: Float, val cellHeight: Float, val icon: Float, va
         /** Play, add and the like in a page's toolbar. */
         val Toolbar = RoundSpec(100f, 56f, 64f, 56f, 80f)
 
-        /** The play button at the left of artist and genre rows. */
-        val Row = RoundSpec(80f, 64f, 64f, 56f, 80f)
+        /**
+         * The play button at the left of artist and genre rows. Its touch cell stops where the
+         * name starts, so a tap on the name's first letters opens the row instead of playing it.
+         */
+        val Row = RoundSpec(52f, 64f, 64f, 56f, 80f)
 
         /** The small play button in an album's corner. */
         val Corner = RoundSpec(48f, 48f, 48f, 40f, 60f)

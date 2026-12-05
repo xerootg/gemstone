@@ -16,7 +16,6 @@ import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -33,6 +32,7 @@ import io.github.xerootg.zunelauncher.ui.LetterRow
 import io.github.xerootg.zunelauncher.ui.LetterTile
 import io.github.xerootg.zunelauncher.ui.Lettered
 import io.github.xerootg.zunelauncher.ui.LetteredList
+import io.github.xerootg.zunelauncher.ui.ScrubberWidth
 import io.github.xerootg.zunelauncher.ui.ZunePivot
 import io.github.xerootg.zunelauncher.ui.ZuneRow
 import io.github.xerootg.zunelauncher.ui.ZuneScreen
@@ -71,9 +71,8 @@ fun MusicScreen(app: ZuneApp, requestAccess: () -> Unit, open: (Screen, HeroOrig
 
 @Composable
 private fun Artists(actions: MusicActions) {
-    val artists = rememberMedia(actions.source) { artists() } ?: return
-    if (artists.isEmpty()) return EmptyLine(NoMusic)
-    val list = remember(artists) { lettered(artists, Artist::name) { it.id.encoded } }
+    val list = rememberMedia(actions.source) { lettered(artists(), Artist::name) { it.id.encoded } } ?: return
+    if (list.ordered.isEmpty()) return EmptyLine(NoMusic)
     LetteredList(list) { artist, slot ->
         val covers = rememberMedia(actions.source, artist.id) { albums(artist.id).map(Album::artwork) }.orEmpty()
         val name = rememberPlace()
@@ -91,9 +90,8 @@ private fun Artists(actions: MusicActions) {
 
 @Composable
 private fun Songs(actions: MusicActions) {
-    val tracks = rememberMedia(actions.source) { tracks() } ?: return
-    if (tracks.isEmpty()) return EmptyLine(NoMusic)
-    val list = remember(tracks) { lettered(tracks, { it.title }) { it.id.encoded } }
+    val list = rememberMedia(actions.source) { lettered(tracks(), { it.title }) { it.id.encoded } } ?: return
+    if (list.ordered.isEmpty()) return EmptyLine(NoMusic)
     LetteredList(list) { track, slot ->
         SongRow(
             title = track.title,
@@ -107,9 +105,8 @@ private fun Songs(actions: MusicActions) {
 
 @Composable
 private fun Genres(actions: MusicActions) {
-    val genres = rememberMedia(actions.source) { genres() } ?: return
-    if (genres.isEmpty()) return EmptyLine("none of your music is tagged with a genre")
-    val list = remember(genres) { lettered(genres, Genre::name) { it.id.encoded } }
+    val list = rememberMedia(actions.source) { lettered(genres(), Genre::name) { it.id.encoded } } ?: return
+    if (list.ordered.isEmpty()) return EmptyLine("none of your music is tagged with a genre")
     LetteredList(list) { genre, slot ->
         val covers = rememberMedia(actions.source, genre.id) { coversOf(tracks(genre.id)) }.orEmpty()
         val name = rememberPlace()
@@ -127,9 +124,8 @@ private fun Genres(actions: MusicActions) {
 
 @Composable
 private fun Albums(actions: MusicActions) {
-    val albums = rememberMedia(actions.source) { albums() } ?: return
-    if (albums.isEmpty()) return EmptyLine(NoMusic)
-    val list = remember(albums) { lettered(albums, Album::title) { it.id.encoded } }
+    val list = rememberMedia(actions.source) { lettered(albums(), Album::title) { it.id.encoded } } ?: return
+    if (list.ordered.isEmpty()) return EmptyLine(NoMusic)
     AlbumGrid(list, actions)
 }
 
@@ -140,13 +136,12 @@ private fun Albums(actions: MusicActions) {
 @Composable
 private fun AlbumGrid(list: Lettered<Album>, actions: MusicActions) {
     val state = rememberLazyGridState()
-    val indexWidth = 36.dp
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        val tile = (maxWidth - indexWidth) / 3
+        val tile = (maxWidth - ScrubberWidth) / 3
         LazyVerticalGrid(
             columns = GridCells.Fixed(3),
             state = state,
-            modifier = Modifier.fillMaxSize().padding(end = indexWidth),
+            modifier = Modifier.fillMaxSize().padding(end = ScrubberWidth),
             contentPadding = WindowInsets.navigationBars.asPaddingValues(),
         ) {
             itemsIndexed(

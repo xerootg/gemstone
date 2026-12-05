@@ -64,11 +64,10 @@ fun <T> LetteredList(
     row: @Composable (item: T, slot: Modifier) -> Unit,
 ) {
     val state = rememberLazyListState()
-    val indexWidth = 36.dp
     Box(modifier.fillMaxSize()) {
         LazyColumn(
             state = state,
-            modifier = Modifier.fillMaxSize().padding(end = indexWidth),
+            modifier = Modifier.fillMaxSize().padding(end = ScrubberWidth),
             contentPadding = WindowInsets.navigationBars.asPaddingValues(),
         ) {
             itemsIndexed(list.rows, key = { _, it -> it.key }) { index, entry ->

@@ -49,7 +49,6 @@ import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.util.lerp
 import io.github.xerootg.zunelauncher.Screen
@@ -145,11 +144,13 @@ fun NowPlayingScreen(app: ZuneApp, open: (Screen, HeroOrigin?) -> Unit) {
             return@ZuneCanvas
         }
         Column(Modifier.offset(x = zuneUnits(16f), y = zuneUnits(88f)).width(zuneUnits(256f)).zuneMotion(TextMoves)) {
-            RowText(item.subtitle, ZuneType.Big.copy(fontWeight = FontWeight.Bold), palette.text, Modifier.height(zuneUnits(44f)))
+            RowText(item.subtitle, ZuneType.BigHeavy, palette.text, Modifier.height(zuneUnits(44f)))
             RowText(item.album.orEmpty(), ZuneType.Big, palette.text)
         }
         ArtStrip(playback, queue, index, repeat, Modifier.offset(y = zuneUnits(160f)).zuneMotion(ArtMoves))
-        Progress(playback, state == PlayState.Playing, Modifier.offset(x = zuneUnits(16f), y = zuneUnits(318f)).zuneMotion(ArtMoves))
+        // Starts where the cover ends, so its touch area reaches only downward and never takes
+        // a tap or a swipe meant for the cover.
+        Progress(playback, state == PlayState.Playing, Modifier.offset(x = zuneUnits(16f), y = zuneUnits(328f)).zuneMotion(ArtMoves))
         val title = rememberPlace()
         TitleBlock(
             item,
@@ -213,27 +214,41 @@ private fun ArtStrip(playback: Playback, queue: List<Playable>, index: Int, repe
     var shownItem by remember { mutableStateOf(current) }
     // The song sliding out, and which side it leaves by, while a change of song slides.
     var leaving by remember { mutableStateOf<Pair<Playable, Int>?>(null) }
-    // A swipe's direction, kept so a swipe past the end and round to the start still slides onward.
+    // A skip asked of the player and not yet seen: its direction, kept so a swipe past the end
+    // and round to the start still slides onward, and the queue place it goes to, so a skip
+    // between two copies of the same song is noticed although the song does not change.
     var swiped by remember { mutableIntStateOf(0) }
+    var swipeTarget by remember { mutableStateOf<Int?>(null) }
+    // Where a finger holds the strip; while set it is drawn here rather than from [slide].
+    var held by remember { mutableStateOf<Float?>(null) }
     val scope = rememberCoroutineScope()
     val latest by rememberUpdatedState(Triple(index, queue.size, repeat))
 
-    fun skip(direction: Int, animate: Boolean) {
+    // [from] is where a released drag left the strip, handed over to [slide] before it moves.
+    fun skip(direction: Int, animate: Boolean, from: Float? = null) {
         val (now, size, mode) = latest
         val target = skipTarget(direction, now, size, mode)
-        val from = shownItem?.id
+        val leavingId = shownItem?.id
         scope.launch {
+            if (from != null) {
+                slide.snapTo(from)
+                held = null
+            }
             if (target == null) {
                 slide.animateTo(0f, tween(ZuneMotion.frames(19), easing = Settle.Soft))
                 return@launch
             }
-            swiped = direction
             if (animate) slide.animateTo(-direction.toFloat(), tween(ZuneMotion.frames(10), easing = LinearEasing))
+            // Recorded only now: a touch that interrupts the slide above ends this skip before
+            // anything is asked of the player, and must not leave a direction behind.
+            swiped = direction
+            swipeTarget = target
             playback.skipTo(target, start = false)
             // If the player never moves, do not leave the strip stranded.
             delay(ZuneMotion.frames(30).toLong())
-            if (shownItem?.id == from) {
+            if (swipeTarget == target && shownItem?.id == leavingId) {
                 swiped = 0
+                swipeTarget = null
                 slide.animateTo(0f, tween(ZuneMotion.frames(19), easing = Settle.Soft))
             }
         }
@@ -245,6 +260,7 @@ private fun ArtStrip(playback: Playback, queue: List<Playable>, index: Int, repe
         val draggedThere = slide.value == -direction.toFloat()
         val departing = shownItem
         swiped = 0
+        swipeTarget = null
         shown = index
         shownItem = current
         leaving = null
@@ -261,8 +277,16 @@ private fun ArtStrip(playback: Playback, queue: List<Playable>, index: Int, repe
             }
         }
     }
-    // The same song at a new place in the queue: follow it at once.
-    val centre = if (current?.id == shownItem?.id) index else shown
+    // A skip landed on another copy of the same song: the strip already shows it, so settle there.
+    LaunchedEffect(index) {
+        if (swipeTarget != index || current?.id != shownItem?.id) return@LaunchedEffect
+        swiped = 0
+        swipeTarget = null
+        shown = index
+        slide.snapTo(0f)
+    }
+    // The same song at a new place in the queue: follow it at once, unless a skip brought it there.
+    val centre = if (current?.id == shownItem?.id && swipeTarget != index) index else shown
 
     BoxWithConstraints(modifier.fillMaxWidth().height(zuneUnits(168f)).clipToBounds()) {
         val widthPx = constraints.maxWidth.toFloat()
@@ -271,18 +295,30 @@ private fun ArtStrip(playback: Playback, queue: List<Playable>, index: Int, repe
                 .fillMaxSize()
                 .pointerInput(Unit) {
                     detectHorizontalDragGestures(
+                        onDragStart = {
+                            held = slide.value
+                            scope.launch { slide.stop() }
+                        },
                         onDragEnd = {
+                            val at = held ?: slide.value
                             val direction = when {
-                                slide.value < -SkipDrag -> 1
-                                slide.value > SkipDrag -> -1
+                                at < -SkipDrag -> 1
+                                at > SkipDrag -> -1
                                 else -> 0
                             }
-                            skip(direction, animate = true)
+                            skip(direction, animate = true, from = at)
                         },
-                        onDragCancel = { scope.launch { slide.animateTo(0f) } },
+                        onDragCancel = {
+                            val at = held ?: slide.value
+                            scope.launch {
+                                slide.snapTo(at)
+                                held = null
+                                slide.animateTo(0f)
+                            }
+                        },
                     ) { change, delta ->
                         change.consume()
-                        scope.launch { slide.snapTo((slide.value + delta / size.width).coerceIn(-1f, 1f)) }
+                        held = ((held ?: slide.value) + delta / size.width).coerceIn(-1f, 1f)
                     }
                 }
                 .clickable(remember { MutableInteractionSource() }, indication = null, onClickLabel = "play or pause") {
@@ -308,7 +344,7 @@ private fun ArtStrip(playback: Playback, queue: List<Playable>, index: Int, repe
                             zuneUnits(168f),
                             Modifier
                                 .offset(x = zuneUnits(16f))
-                                .graphicsLayer { translationX = (k - centre + slide.value) * widthPx },
+                                .graphicsLayer { translationX = (k - centre + (held ?: slide.value)) * widthPx },
                         )
                     }
                 }
@@ -336,11 +372,12 @@ private fun Progress(playback: Playback, playing: Boolean, modifier: Modifier) {
     )
     val shownPosition = dragging?.let { seekTarget(it, duration) } ?: position
     val fraction = dragging ?: progressOf(position, duration)
-    Box(modifier.width(zuneUnits(168f)).height(zuneUnits(30f))) {
+    Box(modifier.width(zuneUnits(168f))) {
+        // The touch area ends before the song title's box begins.
         Canvas(
             Modifier
                 .fillMaxWidth()
-                .height(zuneUnits(24f))
+                .height(zuneUnits(20f))
                 .pointerInput(Unit) {
                     detectHorizontalDragGestures(
                         // With no known length there is nowhere to seek to; a tap would restart the song.
@@ -372,12 +409,14 @@ private fun Progress(playback: Playback, playing: Boolean, modifier: Modifier) {
                     }
                 },
         ) {
-            val y = size.height / 2f
-            val thickness = size.width * 2f / 168f
+            // The line is 2 units thick with its middle 2 units below the top, just under the cover.
+            val unit = size.width / 168f
+            val y = 2f * unit
+            val thickness = 2f * unit
             drawLine(palette.text.copy(alpha = 0.24f), Offset(0f, y), Offset(size.width, y), thickness, StrokeCap.Butt)
             drawLine(palette.text.copy(alpha = fill), Offset(0f, y), Offset(size.width * fraction, y), thickness, StrokeCap.Butt)
         }
-        Row(Modifier.fillMaxWidth().padding(top = zuneUnits(14f))) {
+        Row(Modifier.fillMaxWidth().padding(top = zuneUnits(4f))) {
             RowText(formatTime(shownPosition), ZuneType.Line, palette.text, Modifier.weight(1f))
             BasicText(
                 formatRemaining(shownPosition, duration),
@@ -402,14 +441,17 @@ private fun TitleBlock(item: Playable, next: List<Playable>, place: Place, modif
         if (pressed) snap() else tween(ZuneMotion.frames(7), easing = LinearEasing),
         label = "title glow",
     )
-    Column(modifier.width(zuneUnits(256f)).clickable(source, indication = null, onClick = onOpen)) {
+    Box(modifier.width(zuneUnits(256f)).clickable(source, indication = null, onClick = onOpen)) {
         RowText(item.title, ZuneType.Song, palette.text, Modifier.trackPlace(place)) { glow }
-        for (song in next) {
+        // Each line has a fixed place under the title, 14 units apart, whatever the type's own spacing.
+        next.forEachIndexed { i, song ->
             RowText(
                 song.title,
                 ZuneType.UpNext,
                 palette.text,
-                Modifier.padding(start = zuneUnits(40f)).graphicsLayer { alpha = lerp(0.5f, 1f, glow) },
+                Modifier
+                    .padding(start = zuneUnits(40f), top = zuneUnits(30f + 14f * i))
+                    .graphicsLayer { alpha = lerp(0.5f, 1f, glow) },
             )
         }
     }

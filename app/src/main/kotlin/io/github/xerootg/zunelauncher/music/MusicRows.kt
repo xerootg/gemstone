@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -27,7 +26,6 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
@@ -160,7 +158,8 @@ fun ArtistRow(
         RoundButton(
             ZuneIcon.Play,
             RoundSpec.Row,
-            Modifier.offset(x = zuneUnits(-14f)).align(Alignment.CenterStart),
+            Modifier.align(Alignment.CenterStart),
+            glowDelay = 8,
             description = "play $title",
             onClick = onPlay,
         )
@@ -202,7 +201,7 @@ fun AlbumRow(
             AlbumArt(album.artwork, zuneUnits(128f)) {
                 RowText(
                     album.title,
-                    ZuneType.Big.copy(fontWeight = FontWeight.Light),
+                    ZuneType.BigLight,
                     palette.text,
                     Modifier.align(Alignment.BottomStart).padding(zuneUnits(6f)),
                     maxLines = 2,
@@ -213,7 +212,7 @@ fun AlbumRow(
         Column(Modifier.padding(start = zuneUnits(8f), top = zuneUnits(2f))) {
             RowText(
                 album.title,
-                ZuneType.Name.copy(lineHeight = ZuneType.Name.fontSize),
+                ZuneType.NameTight,
                 palette.text,
                 Modifier.heightIn(max = zuneUnits(35f)).clipToBounds().trackPlace(name),
                 maxLines = 2,

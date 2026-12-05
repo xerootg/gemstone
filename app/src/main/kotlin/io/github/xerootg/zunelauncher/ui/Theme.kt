@@ -66,7 +66,8 @@ object ZuneType {
     val Label = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.SemiBold, fontSize = 20.sp, lineHeight = 24.sp, letterSpacing = 0.5.sp)
 
     // The music screens. Selawik's "regular" face is FontWeight.Medium here, and its heaviest
-    // face, bold, stands in for the device's black.
+    // face, bold, stands in for the device's black. Every weight used maps to a bundled face
+    // above, so none is synthesised.
     val Pivot = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.Medium, fontSize = 40.sp, lineHeight = 46.sp)
     val Title = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.Bold, fontSize = 34.sp, lineHeight = 38.sp)
     val Second = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.Bold, fontSize = 22.sp, lineHeight = 26.sp)
@@ -76,6 +77,15 @@ object ZuneType {
     val Line = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.Medium, fontSize = 20.sp, lineHeight = 24.sp)
     val Note = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.Bold, fontSize = 20.sp, lineHeight = 24.sp)
     val Big = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.Medium, fontSize = 40.sp, lineHeight = 44.sp)
+
+    /** Now playing's artist line: the big size in the heaviest face, lines set tight. */
+    val BigHeavy = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.Bold, fontSize = 40.sp, lineHeight = 40.sp)
+
+    /** An album's name standing in for its missing cover. */
+    val BigLight = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.Light, fontSize = 40.sp, lineHeight = 44.sp)
+
+    /** An album row's name, which wraps to two tight lines. */
+    val NameTight = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.Bold, fontSize = 26.sp, lineHeight = 26.sp)
     val Tiny = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.Medium, fontSize = 8.sp, lineHeight = 9.sp)
     val Badge = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.Bold, fontSize = 18.sp, lineHeight = 18.sp)
     val UpNext = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.Medium, fontSize = 14.sp, lineHeight = 17.sp)
