@@ -18,4 +18,6 @@ interface ServerSource : MediaSource {
      * revoke. Best effort: the account is forgotten on the phone whether or not this reaches it.
      */
     suspend fun signOut() {}
+    /** Lets go of whatever the source runs in the background; called once it is no longer listed. */
+    fun close() {}
 }

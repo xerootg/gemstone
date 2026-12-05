@@ -39,18 +39,13 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
-import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
 import io.github.xerootg.zunelauncher.Screen
@@ -74,6 +69,7 @@ import io.github.xerootg.zunelauncher.motion.zuneHomeContent
 import io.github.xerootg.zunelauncher.ui.LocalOverlay
 import io.github.xerootg.zunelauncher.ui.LocalPalette
 import io.github.xerootg.zunelauncher.ui.MenuAction
+import io.github.xerootg.zunelauncher.ui.rememberPullDown
 import io.github.xerootg.zunelauncher.ui.SectionLabel
 import io.github.xerootg.zunelauncher.ui.ZuneRow
 import io.github.xerootg.zunelauncher.ui.ZuneText
@@ -233,31 +229,8 @@ private fun MainMenu(
 ) {
     val palette = LocalPalette.current
     val transition = LocalTransition.current
-    val pullThreshold = with(LocalDensity.current) { 90.dp.toPx() }
     // Pulling down past the top of the menu opens the notification shade.
-    val pull = remember {
-        object : NestedScrollConnection {
-            var pulled = 0f
-            var fired = false
-
-            override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
-                if (source == NestedScrollSource.UserInput && available.y > 0f) {
-                    pulled += available.y
-                    if (!fired && pulled > pullThreshold) {
-                        fired = true
-                        expandNotifications()
-                    }
-                }
-                return Offset.Zero
-            }
-
-            override suspend fun onPreFling(available: Velocity): Velocity {
-                pulled = 0f
-                fired = false
-                return Velocity.Zero
-            }
-        }
-    }
+    val pull = rememberPullDown(expandNotifications)
     Column(
         modifier
             .fillMaxSize()

@@ -132,7 +132,7 @@ class Sources(
                 Log.w(TAG, "cannot seal the sign-in: ${e.javaClass.simpleName}")
                 return@withContext CANNOT_SAVE
             }
-            synchronized(built) { built.remove(account.id) }
+            forget(account.id)
             rebuild()
             null
         }
@@ -142,7 +142,7 @@ class Sources(
         val source = _servers.value[id]
         store.remove(id)
         scope.launch {
-            synchronized(built) { built.remove(id) }
+            forget(id)
             rebuild()
             // After it is gone from the phone, so a slow server does not hold the list up.
             source?.signOut()
@@ -162,15 +162,20 @@ class Sources(
     // Publishes inside the lock, so two rebuilds racing cannot leave the older list in place.
     private fun rebuild() = synchronized(built) {
         val accounts = store.accounts.value
-        built.keys.retainAll(accounts.mapTo(HashSet()) { it.id })
+        val ids = accounts.mapTo(HashSet()) { it.id }
+        built.keys.filter { it !in ids }.forEach(::forget)
         val servers = accounts.mapNotNull { account ->
             val kept = built[account.id]?.takeIf { it.first == account }?.second
+            if (kept == null) forget(account.id)
             (kept ?: create(account))?.also { built[account.id] = account to it }?.let { LabelledSource(it, account.label) }
         }
         _servers.value = built.mapValues { it.value.second }
         entries.value = listOf(LabelledSource(local, LOCAL_LABEL)) + servers
         _ready.value = true
     }
+
+    // Drops the source made for account [id], if any, so the next rebuild makes it afresh.
+    private fun forget(id: String) = synchronized(built) { built.remove(id)?.second?.close() }
 
     // A sign-in that cannot be opened leaves the source signed out, not missing.
     private fun create(account: Account): ServerSource? = makers[account.kind]?.invoke(account, store.secret(account.id))

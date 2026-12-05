@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 /** One source as the combined library knows it, with the name the owner sees for it. */
@@ -66,6 +67,11 @@ class CombinedSource(private val entries: StateFlow<List<LabelledSource>>) : Med
     /** The names of the sources that have any music; see [labelOf]. */
     val withMusic: StateFlow<Set<String>> = _withMusic
 
+    private val _ratings = MutableStateFlow(Ratings.None)
+
+    /** Every source's ratings at once, each track looked up in the source named in its id. */
+    override val ratings: StateFlow<Ratings> = _ratings
+
     @Volatile
     private var albumPages = MergedPages<Album>(emptyList(), Album::title)
 
@@ -115,6 +121,23 @@ class CombinedSource(private val entries: StateFlow<List<LabelledSource>>) : Med
                 }
             }
         }
+        scope.launch {
+            // A new list of sources is also a new answer to [unratable], so it always gives a
+            // new value. Each source reads its ratings as it joins, so a server signed in to
+            // later has them without waiting for a screen to ask; one already read is not asked.
+            entries.flatMapLatest { list ->
+                list.forEach { it.source.loadRatings(again = false) }
+                if (list.isEmpty()) flowOf(Unit) else combine(list.map { it.source.ratings }) { }
+            }.collect { _ratings.update { ratingsNow() } }
+        }
+    }
+
+    // Built from each source's latest ratings, so it can be brought up to date at once after a
+    // rating as well as whenever a source's ratings change. Set through update, which builds again
+    // when another thread set it meanwhile, so an older build never lands last.
+    private fun ratingsNow(): Ratings {
+        val bySource = entries.value.associate { it.source.name to it.source.ratings.value }
+        return Ratings { id -> bySource[id.source]?.get(id) ?: Rating.Neutral }
     }
 
     /**
@@ -161,6 +184,23 @@ class CombinedSource(private val entries: StateFlow<List<LabelledSource>>) : Med
 
     override suspend fun report(id: MediaId, report: PlayReport) {
         sourceOf(id.source)?.report(id, report)
+    }
+
+    /** A song whose account has been removed since it was listed counts as signed out. */
+    override fun unratable(id: MediaId): Unratable? {
+        if (id.kind != MediaId.Kind.Track) return Unratable.NotASong
+        val source = sourceOf(id.source) ?: return Unratable.SignedOut
+        return source.unratable(id)
+    }
+
+    /** A track whose source has since been signed out of goes nowhere, and says so. */
+    override suspend fun rate(id: MediaId, rating: Rating): SourceTrouble? {
+        val source = sourceOf(id.source) ?: return SourceTrouble.SignedOut
+        return source.rate(id, rating).also { _ratings.update { ratingsNow() } }
+    }
+
+    override fun loadRatings(again: Boolean) {
+        entries.value.forEach { it.source.loadRatings(again) }
     }
 
     private companion object {

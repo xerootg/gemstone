@@ -51,6 +51,9 @@ class LocalMediaSource(private val context: Context) : MediaSource {
     private val _revision = MutableStateFlow(0)
     override val revision: StateFlow<Int> = _revision
 
+    // Kept apart from the other settings so the backup rules can leave them on the phone.
+    private val localRatings = LocalRatings(PreferenceRatingFile(context.getSharedPreferences("ratings", Context.MODE_PRIVATE)))
+
     /** What the music screens ask for when [access] has no audio; video is asked for on its own. */
     val audioPermission: String = AUDIO_PERMISSION
 
@@ -160,6 +163,24 @@ class LocalMediaSource(private val context: Context) : MediaSource {
             found += Video(MediaId(name, MediaId.Kind.Video, id.toString()), title, cursor.getLong(3).coerceAtLeast(0), uri, uri)
         }
         found.sortedBy { LocalLibrary.sortKey(it.title) }
+    }
+
+    override fun unratable(id: MediaId) = when {
+        id.kind != MediaId.Kind.Track -> Unratable.NotASong
+        id.source != name -> Unratable.KeepsNone
+        else -> null
+    }
+
+    override val ratings: StateFlow<Ratings> = localRatings.ratings
+
+    override suspend fun rate(id: MediaId, rating: Rating): SourceTrouble? {
+        // The phone's own storage failing is the nearest thing here to a server error.
+        return if (localRatings.rate(id, rating)) null else SourceTrouble.Failed
+    }
+
+    // The file only changes through this app, so once read it never needs reading again.
+    override fun loadRatings(again: Boolean) {
+        scope.launch { localRatings.load() }
     }
 
     private suspend fun library(): LocalLibrary {

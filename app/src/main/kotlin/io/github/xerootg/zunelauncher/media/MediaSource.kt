@@ -84,6 +84,34 @@ interface MediaSource {
      */
     suspend fun report(id: MediaId, report: PlayReport) {}
 
+    /**
+     * Null when the rating of [id] can be changed here; otherwise why not. A source that keeps
+     * no ratings needs none of the rating calls. The answer only changes when [ratings] takes a
+     * new value, so a screen that reads it after reading [ratings] stays up to date.
+     */
+    fun unratable(id: MediaId): Unratable? = if (id.kind == MediaId.Kind.Track) Unratable.KeepsNone else Unratable.NotASong
+
+    /**
+     * Each track's rating as this source last knew it. It takes a new value whenever one
+     * changes, here or (once read again) wherever else the ratings are kept, so screens watch it.
+     */
+    val ratings: StateFlow<Ratings> get() = NoRatings
+
+    /**
+     * Sets the rating of [id] where this source keeps ratings. Null when it was saved; otherwise
+     * why not, and [ratings] then shows what the source last knew. Never throws, and once begun
+     * it finishes even if the caller goes away, so nothing is left half changed. Only asked
+     * when [unratable] is null.
+     */
+    suspend fun rate(id: MediaId, rating: Rating): SourceTrouble? = SourceTrouble.Failed
+
+    /**
+     * Reads the ratings from where they are kept: the first time always, and after that only
+     * with [again], which is asked when the owner may have changed them elsewhere and is let
+     * through even just after a failure. Returns at once; [ratings] takes the answer.
+     */
+    fun loadRatings(again: Boolean = true) {}
+
     companion object {
         /** The most a server source returns for one artist, album or genre. */
         const val WITHIN_LIMIT = 500
