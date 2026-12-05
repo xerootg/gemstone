@@ -1,12 +1,16 @@
 package io.github.xerootg.zunelauncher.sources.ytmusic
 
+import io.github.xerootg.zunelauncher.media.ArtistLookup
+import io.github.xerootg.zunelauncher.media.ArtistNames
 import io.github.xerootg.zunelauncher.media.LateAddress
 import io.github.xerootg.zunelauncher.media.LocalLibrary
 import io.github.xerootg.zunelauncher.media.MarketAlbum
 import io.github.xerootg.zunelauncher.media.MarketAlbumDetails
 import io.github.xerootg.zunelauncher.media.MarketArtist
+import io.github.xerootg.zunelauncher.media.MarketArtistDetails
 import io.github.xerootg.zunelauncher.media.MarketGenre
 import io.github.xerootg.zunelauncher.media.MarketPage
+import io.github.xerootg.zunelauncher.media.MarketPicture
 import io.github.xerootg.zunelauncher.media.MarketProvider
 import io.github.xerootg.zunelauncher.media.MarketResult
 import io.github.xerootg.zunelauncher.media.MarketSong
@@ -30,6 +34,10 @@ import kotlinx.coroutines.sync.withLock
  * are not offered, and a genre lists no songs of its own. Search finds songs, albums, artists and
  * playlists; an artist is never in the owner's library, so their row stays greyed.
  *
+ * An artist is looked up by name for the library's artist page: searched for among its artists,
+ * and only when exactly one has that name is their page read, for what is said of them, their
+ * picture, their albums and singles, their best-known songs and artists like them.
+ *
  * Every shelf is one answer from the service, cut into pages here; search reads on with the
  * tokens the service hands out. An answer that does not look as expected says the provider needs
  * an update, rather than that something went wrong.
@@ -37,12 +45,13 @@ import kotlinx.coroutines.sync.withLock
 internal class YtMusicMarket(
     private val client: YtMusicClient,
     private val clock: () -> Long = System::currentTimeMillis,
-) : MarketProvider, MusicShelves, MusicDetails, MusicSearch {
+) : MarketProvider, MusicShelves, MusicDetails, MusicSearch, ArtistLookup {
     override val id = YtMusicSource.NAME
     override val name = NAME
     override val music: MusicShelves get() = this
     override val details: MusicDetails get() = this
     override val search: MusicSearch get() = this
+    override val artistLookup: ArtistLookup get() = this
     override val offersPlaylists = true
     override val searchesPlaylists = true
 
@@ -106,6 +115,31 @@ internal class YtMusicMarket(
 
     override suspend fun playlists(query: String, page: PageAsk) =
         searched(query, YtMusicInterface.SEARCH_PLAYLISTS, page) { (it as? YtCollection)?.takeIf { c -> c.kind == YtCollection.Kind.Playlist }?.let(::albumOf) }
+
+    override suspend fun artist(name: String) = asked {
+        val first = client.search(name, YtMusicInterface.SEARCH_ARTISTS) { YtMusicParser.search(it, more = false) }
+        var found = artistsIn(first.items)
+        // Results come best match first, so a second artist of the same name sits near the top:
+        // when this page has one and more follow, the next page is read too before choosing.
+        if (first.more != null && found.any { ArtistNames.same(name, it.title) }) {
+            found = found + artistsIn(client.searchMore(first.more) { YtMusicParser.search(it, more = true) }.items)
+        }
+        val match = ArtistNames.pick(name, found) { it.title } ?: return@asked null
+        val page = client.browse(match.browseId, YtMusicParser::artist)
+        // The page must be the artist searched for, not one the search row merely led to.
+        if (!ArtistNames.same(name, page.name)) return@asked null
+        MarketArtistDetails(
+            name = page.name,
+            description = page.description,
+            pictures = page.pictures.mapNotNull(::art).takeIf { it.isNotEmpty() }?.let { listOf(MarketPicture(it)) }.orEmpty(),
+            related = page.related.map { MarketArtist(it.browseId, it.title, art(it.thumbnail)) },
+            // The artist's own shelves name no artist on their tiles.
+            albums = page.albums.map { albumOf(it).let { album -> if (album.artist.isBlank()) album.copy(artist = page.name) else album } },
+            songs = page.songs.map(::songOf),
+        )
+    }
+
+    private fun artistsIn(items: List<YtItem>) = items.filterIsInstance<YtCollection>().filter { it.kind == YtCollection.Kind.Artist }
 
     private suspend fun home(): List<List<YtItem>> = YtMusicParser.shelves(client.browse(YtMusicInterface.HOME))
 

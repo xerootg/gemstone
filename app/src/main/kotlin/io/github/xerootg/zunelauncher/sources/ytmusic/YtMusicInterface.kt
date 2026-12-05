@@ -72,6 +72,12 @@ internal object YtMusicInterface {
     const val SEARCH_ARTISTS = "EgWKAQIgAWoKEAkQChAFEAMQBA%3D%3D"
     const val SEARCH_PLAYLISTS = "EgeKAQQoADgBagwQDhAKEAMQBRAJEAQ%3D"
 
+    /**
+     * The shelves of an artist's page that hold the artist's own records, by their headings. The
+     * others hold records they only appear on, playlists, videos and artists like them.
+     */
+    val ARTIST_RECORD_SHELVES = setOf("Albums", "Singles", "Singles & EPs", "EPs")
+
     // How an item says what it is.
     const val PAGE_ALBUM = "MUSIC_PAGE_TYPE_ALBUM"
     const val PAGE_AUDIOBOOK = "MUSIC_PAGE_TYPE_AUDIOBOOK"

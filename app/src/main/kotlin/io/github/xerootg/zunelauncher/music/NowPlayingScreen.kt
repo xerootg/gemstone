@@ -180,7 +180,7 @@ fun NowPlayingScreen(app: ZuneApp, open: (Screen, HeroOrigin?) -> Unit) {
     val present by remember { derivedStateOf { transport || shade.value > 0f } }
 
     Box(Modifier.fillMaxSize().pointerInput(Unit) { watchHeld { held = it } }) {
-        ArtistBackdrop(rememberArtistPicture(app.library, current?.id), Modifier.zuneMotion(BackdropMoves))
+        ArtistBackdrop(rememberArtistPicture(app, current), Modifier.zuneMotion(BackdropMoves))
         NowPlayingPage(playback, app.library, app.ratingSaver, app.prefs.transportAlways, app.prefs.spokenSpeed, { speed ->
             app.prefs.chooseSpokenSpeed(speed)
             playback.setSpokenSpeed(speed)

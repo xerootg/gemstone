@@ -216,7 +216,13 @@ private fun retryAll(app: ZuneApp) {
  * again can help, or opens the media sources for a sign-in that has lapsed, when [signIn] is given.
  */
 @Composable
-internal fun TroubleLine(trouble: MarketTrouble, retry: () -> Unit, signIn: (() -> Unit)? = null, label: String? = null) {
+internal fun TroubleLine(
+    trouble: MarketTrouble,
+    retry: () -> Unit,
+    signIn: (() -> Unit)? = null,
+    label: String? = null,
+    maxLines: Int = if (label != null) 2 else 3,
+) {
     val palette = LocalPalette.current
     val tap = when {
         trouble.retryable -> retry
@@ -226,7 +232,7 @@ internal fun TroubleLine(trouble: MarketTrouble, retry: () -> Unit, signIn: (() 
     EmptyLine(
         listOfNotNull(label, trouble.line).joinToString(": "),
         if (tap != null) Modifier.zunePress(highlight = palette.text, role = Role.Button, onClick = tap) else Modifier,
-        maxLines = if (label != null) 2 else 3,
+        maxLines = maxLines,
     )
 }
 

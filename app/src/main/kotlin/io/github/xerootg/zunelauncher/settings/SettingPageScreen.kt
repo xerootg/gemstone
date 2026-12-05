@@ -123,9 +123,10 @@ fun SettingPageScreen(app: ZuneApp, page: SettingPage, requestContacts: () -> Un
     }
 }
 
-/** What turning on the YouTube Music catalogue means, in two plain sentences. */
+/** What turning on the YouTube Music catalogue means, in three plain sentences. */
 private const val YtMusicHint = "youtube music in the marketplace uses the service's unofficial interface, so it can stop working " +
-    "whenever the service changes. using it this way is outside the service's terms of service."
+    "whenever the service changes. using it this way is outside the service's terms of service. " +
+    "while it is on, it is also asked about each artist whose page you open, and the artist of the song on now playing."
 
 /** The page under the header: a line saying what it does if it needs one, then its rows, scrolling if they run long. */
 @Composable
