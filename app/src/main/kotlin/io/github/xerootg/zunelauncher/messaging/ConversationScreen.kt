@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -96,7 +97,12 @@ fun ConversationScreen(app: ZuneApp, screen: Screen.Conversation) {
                 MessageBlock(message, conversation.group, faded = live == null, gapBelow = index < conversation.messages.lastIndex)
             }
             item(key = "line") { Hairline(Modifier.padding(vertical = zuneUnits(10f))) }
-            if (live == null) return@LazyColumn
+            if (live == null) {
+                // The box went with the notification; what was typed stays readable and can be
+                // copied into the app, but there is nothing to send it with here.
+                if (draft.isNotBlank()) item(key = "draft") { UnsentDraft(draft, name) }
+                return@LazyColumn
+            }
             item(key = "reply") {
                 val key = live.replyKey
                 if (key == null) {
@@ -181,6 +187,17 @@ private fun Reply(draft: String, onDraft: (String) -> Unit, appName: String, pro
         if (problem != null) Note(problem)
         Spacer(Modifier.height(zuneUnits(8f)))
         ZuneWideButton(ZuneIcon.Send, "send", enabled = draft.isNotBlank(), onClick = onSend)
+    }
+}
+
+/** Words typed but not sent, read-only and selectable so they can be copied into the app. */
+@Composable
+private fun UnsentDraft(draft: String, appName: String) {
+    Column {
+        Note("not sent. your words, to copy into $appName:")
+        SelectionContainer(Modifier.padding(horizontal = zuneUnits(8f))) {
+            BasicText(draft, style = ZuneType.Message.copy(color = LocalPalette.current.text))
+        }
     }
 }
 

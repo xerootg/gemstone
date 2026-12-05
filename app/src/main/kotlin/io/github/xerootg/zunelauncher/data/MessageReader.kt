@@ -3,7 +3,6 @@ package io.github.xerootg.zunelauncher.data
 import android.app.Notification
 import android.app.PendingIntent
 import android.app.RemoteInput
-import android.os.Build
 import android.service.notification.StatusBarNotification
 import androidx.core.app.NotificationCompat
 import androidx.core.app.Person
@@ -24,14 +23,20 @@ private const val Someone = "someone"
 
 private fun Notification.Action.freeFormInput(): RemoteInput? = remoteInputs?.firstOrNull { it.allowFreeFormInput }
 
+/** The conversation layout the app gave [notification], or null when it gave none. */
+internal fun conversationLayout(notification: Notification): NotificationCompat.MessagingStyle? =
+    NotificationCompat.MessagingStyle.extractMessagingStyleFromNotification(notification)
+
+/** Whether the app marked [notification] as a message or gave it a conversation's [style]. */
+internal fun isMessage(notification: Notification, style: NotificationCompat.MessagingStyle?): Boolean =
+    style != null || notification.category == Notification.CATEGORY_MESSAGE
+
 /**
- * Reads a notification as a message, or returns null when the app did not mark it as one and
- * did not give it a conversation's layout. Only what the notification itself carries is read.
+ * Reads a message notification, one that [isMessage] accepts, with its conversation [style]. It
+ * returns null when there is no text to show. Only what the notification itself carries is read.
  */
-internal fun readMessage(sbn: StatusBarNotification, owner: String): Pair<MessageNote, NoteHandles>? {
+internal fun readMessage(sbn: StatusBarNotification, owner: String, style: NotificationCompat.MessagingStyle?): Pair<MessageNote, NoteHandles>? {
     val notification = sbn.notification
-    val style = NotificationCompat.MessagingStyle.extractMessagingStyleFromNotification(notification)
-    if (style == null && notification.category != Notification.CATEGORY_MESSAGE) return null
     val extras = notification.extras
     val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty().trim()
 
@@ -53,8 +58,9 @@ internal fun readMessage(sbn: StatusBarNotification, owner: String): Pair<Messag
         ?: messages.lastOrNull { it.sender != null && it.sender != Someone }?.sender
         ?: title
 
-    // Actions the system itself suggests are not the app's; only the app's own may be used.
-    val actions = notification.actions.orEmpty().filterNot { Build.VERSION.SDK_INT >= 29 && it.isContextual }
+    // Only the app's own actions are here: what the system suggests arrives separately, with
+    // the notification's ranking, and is never read.
+    val actions = notification.actions.orEmpty()
     val reply = actions.firstOrNull { it.semanticAction == Notification.Action.SEMANTIC_ACTION_REPLY && it.freeFormInput() != null }
         ?: actions.firstOrNull { it.freeFormInput() != null }
     val markRead = actions.firstOrNull { it.semanticAction == Notification.Action.SEMANTIC_ACTION_MARK_AS_READ }
@@ -73,11 +79,16 @@ internal fun readMessage(sbn: StatusBarNotification, owner: String): Pair<Messag
     return note to NoteHandles(notification.contentIntent, reply, reply?.freeFormInput(), markRead)
 }
 
-/** A message with no person was written by the owner; so was one whose person is the style's own user. */
+/**
+ * A message with no person was written by the owner; so was one whose person is the style's own
+ * user. That is decided by key, else by address, and by name only when the app gave neither:
+ * many apps hand back the owner's own unkeyed person on the replies they echo, and reading those
+ * as someone else would rename a one-to-one conversation after the owner.
+ */
 private fun isOwner(person: Person?, user: Person?): Boolean {
     if (person == null) return true
     if (user == null) return false
-    val key = person.key
-    if (key != null && user.key != null) return key == user.key
+    if (person.key != null && user.key != null) return person.key == user.key
+    if (person.uri != null && user.uri != null) return person.uri == user.uri
     return !user.name.isNullOrBlank() && person.name?.toString() == user.name?.toString()
 }
