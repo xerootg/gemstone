@@ -32,8 +32,10 @@ import java.util.TreeMap
  * how trouble comes and goes is [ServerCalls].
  *
  * Ratings are two playlists on the server; see [SubsonicRatings]. They keep their own record of
- * the server failing: for [ServerCalls.FAIL_FAST_MS] after a read or save of them fails, a
- * rating fails at once and no read goes out unasked, but the lists are left alone. Ratings are a side feature,
+ * the server failing: for [ServerCalls.FAIL_FAST_MS] after a read or save of them finds the
+ * server out of use (no answer, a refused sign-in), a rating fails at once and no read goes out
+ * unasked, but the lists are left alone. An error about the one request asked starts no such
+ * wait: it came back at once, so asking again costs no waiting, and any answer ends a wait. Ratings are a side feature,
  * and a slow read of a long playlist timing out says little about whether the lists can load.
  * A server the lists found in trouble fails a rating at once as well; a read the owner asked
  * for goes out regardless, since it never holds up a list.
