@@ -1,0 +1,143 @@
+package io.github.xerootg.zunelauncher.scrobbling
+
+import io.github.xerootg.zunelauncher.sources.feeds.MemoryBlobs
+import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.long
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.RecordedRequest
+import okhttp3.mockwebserver.SocketPolicy
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class ListenSenderTest {
+    private val server = MockWebServer().apply { start() }
+    private val blobs = MemoryBlobs()
+    private val queue = ListenQueue(blobs)
+    private val settings = signedInSettings(server)
+
+    @After
+    fun stop() = server.shutdown()
+
+    private fun ok() = MockResponse().setBody("""{"status":"ok"}""")
+
+    private fun RecordedRequest.listenedAt(): List<Long> =
+        Json.parseToJsonElement(body.readUtf8()).jsonObject["payload"]!!.jsonArray.map { it.jsonObject["listened_at"]!!.jsonPrimitive.long }
+
+    @Test
+    fun sendsOldestFirstInBatchesWithTheToken() = runBlocking {
+        (1..120).forEach { queue.add(listen(it)) }
+        repeat(3) { server.enqueue(ok()) }
+        sender(settings, queue).flush()
+        val first = server.takeRequest()
+        assertEquals("/1/submit-listens", first.path)
+        assertEquals("Token tok", first.getHeader("Authorization"))
+        assertEquals((1..50).map { 1_700_000_000L + it }, first.listenedAt())
+        assertEquals((51..100).map { 1_700_000_000L + it }, server.takeRequest().listenedAt())
+        assertEquals((101..120).map { 1_700_000_000L + it }, server.takeRequest().listenedAt())
+        assertEquals(0, queue.count.value)
+    }
+
+    @Test
+    fun oneListenGoesAsSingle() = runBlocking {
+        server.enqueue(ok())
+        sender(settings, queue).keep(listen(1))
+        val body = Json.parseToJsonElement(server.takeRequest().body.readUtf8()).jsonObject
+        assertEquals("single", body["listen_type"]!!.jsonPrimitive.content)
+        assertEquals(0, queue.count.value)
+    }
+
+    @Test
+    fun aSentListenIsNeverSentAgain() = runBlocking {
+        server.enqueue(ok())
+        val sending = sender(settings, queue)
+        sending.keep(listen(1))
+        sending.flush()
+        sending.flush()
+        assertEquals(1, server.requestCount)
+    }
+
+    @Test
+    fun noAnswerAfterSendingDropsRatherThanRisksATwin() = runBlocking {
+        (1..3).forEach { queue.add(listen(it)) }
+        // The listens arrive whole but no answer ever comes back.
+        server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.NO_RESPONSE))
+        sender(settings, queue).flush()
+        assertEquals(1, server.requestCount)
+        assertEquals(0, queue.count.value)
+    }
+
+    @Test
+    fun whatNeverArrivedOrFailedStaysForLater() = runBlocking {
+        (1..3).forEach { queue.add(listen(it)) }
+        server.enqueue(MockResponse().setResponseCode(503))
+        sender(settings, queue).flush()
+        assertEquals(3, queue.count.value)
+        // The server gone altogether: nothing can arrive.
+        server.shutdown()
+        sender(settings, queue).flush()
+        assertEquals(3, queue.count.value)
+        assertEquals((1..3).map(::listen), ListenQueue(blobs).oldest(10))
+    }
+
+    @Test
+    fun aRefusedTokenStopsSendingAndKeepsTheQueue() = runBlocking {
+        (1..3).forEach { queue.add(listen(it)) }
+        server.enqueue(MockResponse().setResponseCode(401).setBody("""{"code":401,"error":"Invalid authorization token."}"""))
+        val sending = sender(settings, queue)
+        sending.flush()
+        assertTrue(settings.refused.value)
+        assertEquals(3, queue.count.value)
+        sending.flush()
+        sending.playingNow(listen(9))
+        assertEquals(1, server.requestCount)
+        // Saving a token again lets sending start again.
+        settings.save(server.url("/").toString(), "owner", "tok2")
+        assertFalse(settings.refused.value)
+    }
+
+    @Test
+    fun aMalformedListenIsFoundAndDroppedAlone() = runBlocking {
+        (1..4).forEach { queue.add(listen(it)) }
+        val rejected = MockResponse().setResponseCode(400).setBody("""{"code":400,"error":"bad"}""")
+        // 4 turned down, then the first 2 (with the bad one), then the bad one alone, which is
+        // dropped; the other 3 then go together.
+        repeat(3) { server.enqueue(rejected) }
+        server.enqueue(ok())
+        sender(settings, queue).flush()
+        val sizes = List(server.requestCount) {
+            Json.parseToJsonElement(server.takeRequest().body.readUtf8()).jsonObject["payload"]!!.jsonArray.size
+        }
+        assertEquals(listOf(4, 2, 1, 3), sizes)
+        assertEquals(0, queue.count.value)
+    }
+
+    @Test
+    fun playingNowIsSentOnceAndNeverQueued() = runBlocking {
+        server.enqueue(MockResponse().setResponseCode(503))
+        sender(settings, queue).playingNow(listen(1))
+        val body = Json.parseToJsonElement(server.takeRequest().body.readUtf8()).jsonObject
+        assertEquals("playing_now", body["listen_type"]!!.jsonPrimitive.content)
+        assertEquals(1, body["payload"]!!.jsonArray.size)
+        assertEquals(null, body["payload"]!!.jsonArray[0].jsonObject["listened_at"])
+        assertEquals(0, queue.count.value)
+        assertTrue(blobs.texts.isEmpty())
+    }
+
+    @Test
+    fun nothingGoesOutWhileScrobblingIsOff() = runBlocking {
+        queue.add(listen(1))
+        settings.chooseOn(false)
+        sender(settings, queue).flush()
+        sender(settings, queue).playingNow(listen(2))
+        assertEquals(0, server.requestCount)
+        assertEquals(1, queue.count.value)
+    }
+}

@@ -33,6 +33,7 @@ import androidx.compose.ui.semantics.selectableGroup
 import androidx.compose.ui.semantics.semantics
 import androidx.core.app.NotificationManagerCompat
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import io.github.xerootg.zunelauncher.Screen
 import io.github.xerootg.zunelauncher.ZuneApp
 import io.github.xerootg.zunelauncher.apps.AppIcon
 import io.github.xerootg.zunelauncher.data.AccentPick
@@ -76,7 +77,7 @@ private fun Context.openSystem(action: String) = startActivity(Intent(action).ad
  * says in a line what it does, with one row that opens that screen or asks.
  */
 @Composable
-fun SettingPageScreen(app: ZuneApp, page: SettingPage, requestContacts: () -> Unit) {
+fun SettingPageScreen(app: ZuneApp, page: SettingPage, requestContacts: () -> Unit, onOpen: (Screen) -> Unit) {
     if (page == SettingPage.About) return AboutPage()
     val context = LocalContext.current
     val prefs = app.prefs
@@ -122,6 +123,7 @@ fun SettingPageScreen(app: ZuneApp, page: SettingPage, requestContacts: () -> Un
                 val on by prefs.ytMusic.collectAsState()
                 Choices(YtMusicChoices, on, prefs::chooseYtMusic)
             }
+            SettingPage.Scrobbling -> ScrobblingSettings(app, onOpen)
             SettingPage.About -> Unit
         }
     }
@@ -146,7 +148,7 @@ private fun SettingPageFrame(title: String, content: @Composable ColumnScope.() 
 }
 
 @Composable
-private fun <T> Choices(choices: List<Choice<T>>, current: T, choose: (T) -> Unit) {
+internal fun <T> Choices(choices: List<Choice<T>>, current: T, choose: (T) -> Unit) {
     ChoiceGroup {
         for (choice in choices) SettingRow(choice.label, selected = choice.value == current) { choose(choice.value) }
     }
@@ -154,7 +156,7 @@ private fun <T> Choices(choices: List<Choice<T>>, current: T, choose: (T) -> Uni
 
 /** Holds one setting's choices, so a screen reader hears them as one group of which one is picked. */
 @Composable
-private fun ChoiceGroup(content: @Composable ColumnScope.() -> Unit) {
+internal fun ChoiceGroup(content: @Composable ColumnScope.() -> Unit) {
     Column(Modifier.semantics { selectableGroup() }, content = content)
 }
 

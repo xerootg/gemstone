@@ -18,6 +18,10 @@ import io.github.xerootg.zunelauncher.media.Playback
 import io.github.xerootg.zunelauncher.motion.TiltSensor
 import io.github.xerootg.zunelauncher.music.RatingSaver
 import io.github.xerootg.zunelauncher.navigation.PlaceStore
+import io.github.xerootg.zunelauncher.scrobbling.ClientInfo
+import io.github.xerootg.zunelauncher.scrobbling.ListenQueue
+import io.github.xerootg.zunelauncher.scrobbling.ScrobbleSettings
+import io.github.xerootg.zunelauncher.scrobbling.Scrobbling
 import io.github.xerootg.zunelauncher.sources.AccountStore
 import io.github.xerootg.zunelauncher.sources.CatalogueSwitch
 import io.github.xerootg.zunelauncher.sources.KeystoreSecretBox
@@ -102,6 +106,10 @@ class ZuneApp : Application() {
     lateinit var ratingSaver: RatingSaver
         private set
 
+    /** The ListenBrainz account, the choices of what is reported, and the listens waiting to be sent. */
+    lateinit var scrobbling: Scrobbling
+        private set
+
     /** Connects to the playback service on first use, not at startup. */
     lateinit var playback: Playback
         private set
@@ -117,7 +125,8 @@ class ZuneApp : Application() {
         localMedia = LocalMediaSource(this)
         val http = sourceHttpClient()
         // Sign-ins are kept apart from the other settings, so the backup rules can leave them out.
-        val accounts = AccountStore(PreferenceValues(getSharedPreferences("sources", MODE_PRIVATE)), KeystoreSecretBox())
+        val signIns = PreferenceValues(getSharedPreferences("sources", MODE_PRIVATE))
+        val accounts = AccountStore(signIns, KeystoreSecretBox())
         // Servers are told honestly which app and phone are asking.
         val version = packageManager.getPackageInfo(packageName, 0).versionName ?: "unknown"
         // Subscriptions and places go along when moving to a new phone but never to a cloud
@@ -130,6 +139,14 @@ class ZuneApp : Application() {
         // Made only while switched on in settings, so while off nothing is ever asked of the service.
         val ytMusic = CatalogueSwitch(prefs.ytMusic, CoroutineScope(SupervisorJob() + Dispatchers.Default)) { ytMusicCatalogue(http) }
         sources = Sources(localMedia, feeds, accounts, http, JellyfinClientInfo(version, Build.MODEL), ytMusic.catalogues)
+        // The ListenBrainz token sits with the servers' sign-ins, outside backups; the listens
+        // waiting hold what was played, so they stay out of backups too.
+        scrobbling = Scrobbling(
+            ScrobbleSettings(PreferenceValues(getSharedPreferences("scrobbling", MODE_PRIVATE)), signIns, KeystoreSecretBox()),
+            ListenQueue(FileBlobs(File(noBackupFilesDir, "scrobbling"))),
+            http,
+            ClientInfo(PLAYER_NAME, version),
+        )
         ratingSaver = RatingSaver(library, CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate), retry = sources::retry)
         artwork = Artwork(this, sources.coversChanged, sources.coversReplaced, library::cover, http)
         fdroid = fdroidMarket(http)
@@ -138,6 +155,11 @@ class ZuneApp : Application() {
         tilt = TiltSensor(this)
         apps.refresh()
         contacts.refresh()
+    }
+
+    private companion object {
+        /** The name every listen sent to ListenBrainz carries as its player. */
+        const val PLAYER_NAME = "Zune Launcher"
     }
 
     // Its catalogue is kept outside backups, as it can always be read again, and downloads go to

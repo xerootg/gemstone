@@ -200,11 +200,24 @@ with Jetpack Compose. Licensed under the GNU GPL v3.
   (or your own ones of those names used); liking also stars the song there. They are read
   when the server is added and at each start, and again when the music page opens or is
   pulled down, so ratings made in other apps show up.
+- **Scrobbling**: settings, scrobbling, reports the songs the launcher itself plays to a
+  ListenBrainz account (or a server of your own with the same API): "playing now" as a song
+  starts or plays again after a pause, and a listen once it has really been heard for half its
+  length or four minutes, whichever is less (seeking ahead and pauses do not count, a song under
+  thirty seconds never does, and each play of a song counts at most once, a repeat being a new
+  play). The token, copied from your ListenBrainz profile, is checked with the server as it is
+  saved and then kept sealed like the servers' sign-ins. Each place audio comes from has its own
+  on and off: the phone's music, each music server, each catalogue switched on, and podcasts and
+  audiobooks (those two off until you turn them on); one master choice turns it all off and keeps
+  the token. Videos are never reported. Listens that cannot be sent wait on the phone, the latest
+  thousand at most, and go out in order, in batches, when there is a connection while the player
+  runs; a batch that went out with no answer back is not sent again, so a listen may be lost but
+  is never counted twice. Nothing about what was played is logged.
 - **Settings**: a plain list of setting names, each opening its own page: home screen, theme
   (follows the system, dark, light), accent colour (follows the system's wallpaper accent on
   Android 12 and later, or one of six fixed colours), app icons, hidden apps, now playing
   controls (always shown, or on touch), tilt (on or off), contacts access, notifications,
-  youtube music (on or off), media sources and about. A page of choices marks the current one
+  youtube music (on or off), scrobbling, media sources and about. A page of choices marks the current one
   by showing it at full brightness and the others dimmed; picking one applies it at once. Contacts access,
   notifications and home screen say in a line what they do, with one row that asks or opens the
   system screen.

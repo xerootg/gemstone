@@ -63,7 +63,8 @@ class Sources(
     private val store: AccountStore,
     private val http: OkHttpClient,
     private val clientInfo: JellyfinClientInfo,
-    private val switched: StateFlow<List<SwitchedCatalogue>> = MutableStateFlow(emptyList()),
+    /** The catalogues switched on now, for pages that list where music can come from. */
+    val switched: StateFlow<List<SwitchedCatalogue>> = MutableStateFlow(emptyList()),
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 

@@ -1,0 +1,125 @@
+package io.github.xerootg.zunelauncher.scrobbling
+
+import io.github.xerootg.zunelauncher.sources.KeyValues
+import io.github.xerootg.zunelauncher.sources.SecretBox
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+
+/** The ListenBrainz account plays go to: the API's root address and the user the token belongs to. */
+data class ScrobbleAccount(val address: String, val user: String)
+
+/**
+ * The scrobbling settings. The choices (the master one and one per source) are plain settings in
+ * [choices]; the account sits in [account] beside the media servers' sign-ins, its token only
+ * sealed by [box], so it shares their place outside backups.
+ *
+ * Choices are kept by key: [MASTER], [PODCASTS], [AUDIOBOOKS], and [musicKey] of a source's name
+ * for each place music comes from. A choice never made reads as its default: on for music, off
+ * for podcasts and audiobooks, and on for the master choice (which does nothing until a token is
+ * saved).
+ */
+class ScrobbleSettings(private val choices: KeyValues, private val account: KeyValues, private val box: SecretBox) {
+    private val _on = MutableStateFlow(choices.get(MASTER) != OFF)
+
+    /** The master choice: off reports nothing at all, and keeps the token. */
+    val on: StateFlow<Boolean> = _on
+
+    private val _picked = MutableStateFlow(readPicked())
+
+    /** The per-source choices the owner made, by key; what is missing is its default. */
+    val picked: StateFlow<Map<String, Boolean>> = _picked
+
+    private val _account = MutableStateFlow(readAccount())
+
+    /** The account plays go to, or null while no token is saved. */
+    val signedIn: StateFlow<ScrobbleAccount?> = _account
+
+    private val _refused = MutableStateFlow(account.get(REFUSED) == ON)
+
+    /** Whether the service turned the saved token down: nothing is sent until a token is saved again. */
+    val refused: StateFlow<Boolean> = _refused
+
+    /** Whether a play from [source] of [kind] is reported at all: the master choice, a saved token, and the source's own choice. */
+    fun reports(source: String, kind: Reported): Boolean = _on.value && _account.value != null && isOn(keyOf(source, kind))
+
+    /** Whether the choice under [key] is on, its default when never made. */
+    fun isOn(key: String): Boolean = _picked.value[key] ?: (key != PODCASTS && key != AUDIOBOOKS)
+
+    // The keys made so far are listed under KEYS, as the stored values cannot be walked.
+    @Synchronized
+    fun choose(key: String, value: Boolean) {
+        choices.put(key, if (value) ON else OFF)
+        val next = _picked.value + (key to value)
+        choices.put(KEYS, next.keys.sorted().joinToString("\n"))
+        _picked.value = next
+    }
+
+    fun chooseOn(value: Boolean) {
+        choices.put(MASTER, if (value) ON else OFF)
+        _on.value = value
+    }
+
+    /** The saved token, opened; held only as long as a call needs it. Null when none, or it cannot be opened. */
+    fun token(): String? = account.get(TOKEN)?.let(box::open)
+
+    /** Saves a token the service accepted for [user], sealed, and lets sending start again. */
+    @Synchronized
+    fun save(address: String, user: String, token: String) {
+        account.put(TOKEN, box.seal(token))
+        account.put(ADDRESS, address)
+        account.put(USER, user)
+        account.put(REFUSED, null)
+        _refused.value = false
+        _account.value = ScrobbleAccount(address, user)
+    }
+
+    /** The service turned [token] down: stop sending until a token is saved again. A token saved meanwhile is left alone. */
+    @Synchronized
+    fun refuse(token: String) {
+        if (token() != token) return
+        account.put(REFUSED, ON)
+        _refused.value = true
+    }
+
+    /** Forgets the account and its token. */
+    @Synchronized
+    fun forget() {
+        listOf(TOKEN, ADDRESS, USER, REFUSED).forEach { account.put(it, null) }
+        _refused.value = false
+        _account.value = null
+    }
+
+    private fun readAccount(): ScrobbleAccount? {
+        if (account.get(TOKEN) == null) return null
+        return ScrobbleAccount(account.get(ADDRESS) ?: DEFAULT_ADDRESS, account.get(USER).orEmpty())
+    }
+
+    private fun readPicked(): Map<String, Boolean> = choices.get(KEYS).orEmpty().split('\n').filter { it.isNotEmpty() }
+        .mapNotNull { key -> choices.get(key)?.let { key to (it == ON) } }.toMap()
+
+    companion object {
+        const val MASTER = "scrobble.on"
+        const val PODCASTS = "scrobble.podcasts"
+        const val AUDIOBOOKS = "scrobble.audiobooks"
+        private const val KEYS = "scrobble.keys"
+        private const val TOKEN = "scrobble.token"
+        private const val ADDRESS = "scrobble.address"
+        private const val USER = "scrobble.user"
+        private const val REFUSED = "scrobble.refused"
+        private const val ON = "on"
+        private const val OFF = "off"
+
+        /** The public service's API. */
+        const val DEFAULT_ADDRESS = "https://api.listenbrainz.org/"
+
+        /** The choice for music from the source named [source]. */
+        fun musicKey(source: String) = "scrobble.source.$source"
+
+        /** The choice that decides whether a play of [kind] from [source] is reported. */
+        fun keyOf(source: String, kind: Reported) = when (kind) {
+            Reported.Music -> musicKey(source)
+            Reported.Podcast -> PODCASTS
+            Reported.Audiobook -> AUDIOBOOKS
+        }
+    }
+}
