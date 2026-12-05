@@ -278,7 +278,7 @@ private fun Paragraph(text: String, top: Float, bottom: Float = 0f, weight: Font
 }
 
 /**
- * A label in the heaviest face followed on the same line by its value, in the regular face and
+ * A label in the heaviest face followed on the same line by its value, in the light face and
  * dimmed. A long value (a licence, the version on the phone) wraps to a second line before it is
  * cut short with an ellipsis.
  */
@@ -292,7 +292,7 @@ private fun Fact(label: String, value: String) {
             withStyle(SpanStyle(color = palette.text.copy(alpha = 0.6f))) { append(value) }
         },
         Modifier.padding(start = zuneUnits(8f), bottom = zuneUnits(4f)),
-        style = ZuneType.Action.copy(color = palette.text, fontWeight = FontWeight.Medium).onCanvas(),
+        style = ZuneType.Action.copy(color = palette.text).onCanvas(),
         maxLines = 2,
         overflow = TextOverflow.Ellipsis,
     )

@@ -1,10 +1,12 @@
 package io.github.xerootg.zunelauncher.ui
 
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class TypeRuleTest {
@@ -113,6 +115,18 @@ class TypeRuleTest {
             val field = with(UnitDensity(density, scale)) { ZuneType.Entry.fontSize.toDp() }
             val drawn = with(Density(density, scale)) { ZuneType.Entry.linearFor(density, scale).fontSize.toDp() }
             assertEquals("at $widthDp dp", drawn.value, field.value, 0.01f)
+        }
+    }
+
+    @Test
+    fun theRampPairsHeavyWithLight() {
+        val ramp = ZuneType::class.java.declaredFields
+            .filter { it.type == TextStyle::class.java }
+            .map { field -> field.isAccessible = true; field.name to field.get(ZuneType) as TextStyle }
+        assertTrue(ramp.size > 40)
+        val allowed = setOf(FontWeight.Light, FontWeight.SemiBold, FontWeight.Bold, FontWeight.Black)
+        for ((name, style) in ramp) {
+            assertTrue("$name is set in ${style.fontWeight}", style.fontWeight in allowed)
         }
     }
 }
