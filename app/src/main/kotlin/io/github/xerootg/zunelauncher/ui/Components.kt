@@ -13,9 +13,14 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.pager.HorizontalPager
@@ -24,6 +29,7 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -410,8 +416,18 @@ private fun PivotStrip(tabs: List<String>, pager: PagerState, modifier: Modifier
     }
 }
 
-/** One entry of a context menu. [blocked] says why it cannot be used, and how to make it usable. */
-class MenuAction(val label: String, val blocked: String? = null, val run: () -> Unit)
+/**
+ * One entry of a context menu. [blocked] says why it cannot be used, and how to make it usable.
+ * [hold], where given, is what holding the entry does: it opens a further menu about that entry,
+ * which [holdLabel] names for screen readers.
+ */
+class MenuAction(
+    val label: String,
+    val blocked: String? = null,
+    val hold: (() -> Unit)? = null,
+    val holdLabel: String? = null,
+    val run: () -> Unit,
+)
 
 /** One full-screen overlay at a time: a context menu of actions for the long-pressed thing. */
 class OverlayState {
@@ -448,6 +464,12 @@ const val ScrimOvershoot = 1.1f
 @Composable
 fun ZuneMenuOverlay(state: OverlayState) {
     val actions = state.actions ?: return
+    // A menu opened from another one's entry arrives afresh in its place.
+    key(actions) { MenuPanel(state, actions) }
+}
+
+@Composable
+private fun MenuPanel(state: OverlayState, actions: List<MenuAction>) {
     val palette = LocalPalette.current
     val arrival = rememberArrival()
     val slide = zuneUnits(40f)
@@ -464,6 +486,9 @@ fun ZuneMenuOverlay(state: OverlayState) {
     )
     Column(
         Modifier
+            // Ends above the navigation bar, so a long menu's last entries are never under it. Only
+            // the bottom: on its side the panel still reaches both edges, as the scrim does.
+            .windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Bottom))
             .padding(top = zuneUnits(80f))
             .fillMaxWidth()
             .graphicsLayer {
@@ -494,7 +519,7 @@ fun ZuneMenuOverlay(state: OverlayState) {
                 Modifier
                     .fillMaxWidth()
                     .heightIn(min = zuneUnits(48f))
-                    .zunePress(enabled = usable, highlight = palette.background) {
+                    .zunePress(enabled = usable, highlight = palette.background, onLongClick = action.hold, onLongClickLabel = action.holdLabel) {
                         state.dismiss()
                         action.run()
                     }

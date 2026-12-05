@@ -5,6 +5,7 @@ import android.os.Build
 import android.os.LocaleList
 import android.util.Log
 import android.util.Xml
+import io.github.xerootg.zunelauncher.data.AppShortcuts
 import io.github.xerootg.zunelauncher.data.AppsRepo
 import io.github.xerootg.zunelauncher.data.ContactsRepo
 import io.github.xerootg.zunelauncher.data.Prefs
@@ -52,6 +53,10 @@ class ZuneApp : Application() {
     lateinit var prefs: Prefs
         private set
     lateinit var apps: AppsRepo
+        private set
+
+    /** Other apps' shortcuts, which only the home app can read. */
+    lateinit var shortcuts: AppShortcuts
         private set
     lateinit var contacts: ContactsRepo
         private set
@@ -104,7 +109,8 @@ class ZuneApp : Application() {
     override fun onCreate() {
         super.onCreate()
         prefs = Prefs(this)
-        apps = AppsRepo(this)
+        apps = AppsRepo(this, prefs.appNames, prefs::forgetApp)
+        shortcuts = AppShortcuts(this)
         contacts = ContactsRepo(this)
         // Beside the other settings, so the places go wherever the phone's backup takes those.
         places = PlaceStore(PreferenceValues(getSharedPreferences("zune", MODE_PRIVATE)))

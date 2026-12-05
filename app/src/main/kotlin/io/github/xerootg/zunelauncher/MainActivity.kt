@@ -25,6 +25,7 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalConfiguration
@@ -33,6 +34,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
 import io.github.xerootg.zunelauncher.apps.AppsScreen
+import io.github.xerootg.zunelauncher.apps.RenameAppScreen
 import io.github.xerootg.zunelauncher.contacts.ContactDetailScreen
 import io.github.xerootg.zunelauncher.contacts.ContactsScreen
 import io.github.xerootg.zunelauncher.data.Contact
@@ -111,6 +113,9 @@ import kotlinx.coroutines.launch
 sealed interface Screen {
     data object Home : Screen
     data object Apps : Screen
+
+    /** The launcher's own name for the app with key [key]. */
+    data class RenameApp(val key: String) : Screen
     data object Contacts : Screen
     data class ContactDetail(val contact: Contact) : Screen
     data object Messaging : Screen
@@ -171,6 +176,12 @@ sealed interface Screen {
     data class MarketAppCategory(val provider: String, val list: MarketAppList) : Screen
     data class MarketAppPage(val provider: String, val app: MarketApp) : Screen
 }
+
+/**
+ * Opens a screen from parts shown on many screens, such as an app row's menu, which have no
+ * navigation of their own handed to them.
+ */
+val LocalOpen = staticCompositionLocalOf<(Screen) -> Unit> { {} }
 
 /** One press of the phone's home button, and whether the launcher was in front when it came. */
 private class HomeKeyPress(val wasInFront: Boolean)
@@ -341,6 +352,8 @@ private fun ZuneRoot(
         }
     }
     val open: (Screen, HeroOrigin?) -> Unit = { target, hero -> navigator.push(target, hero) }
+    // Kept the same from frame to frame, so providing it never redraws the screens.
+    val openPlain = remember<(Screen) -> Unit> { { navigator.push(it) } }
     val overlay = remember { OverlayState() }
     val home = remember { HomeState() }
 
@@ -367,6 +380,7 @@ private fun ZuneRoot(
         LocalPalette provides palette,
         LocalOverlay provides overlay,
         LocalBack provides { navigator.pop() },
+        LocalOpen provides openPlain,
         LocalArtwork provides app.artwork,
         LocalTilt provides app.tilt.state,
         // Type follows the canvas unit, not the system's font-size setting.
@@ -387,6 +401,7 @@ private fun ZuneRoot(
                             expandNotifications = expandNotifications,
                         )
                         Screen.Apps -> AppsScreen(app)
+                        is Screen.RenameApp -> RenameAppScreen(app, screen.key)
                         Screen.Contacts -> ContactsScreen(
                             app = app,
                             requestAccess = requestContacts,

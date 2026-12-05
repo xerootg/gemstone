@@ -1,17 +1,18 @@
 package io.github.xerootg.zunelauncher.apps
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import io.github.xerootg.zunelauncher.LocalOpen
 import io.github.xerootg.zunelauncher.ZuneApp
 import io.github.xerootg.zunelauncher.data.AppEntry
 import io.github.xerootg.zunelauncher.data.NotificationService
 import io.github.xerootg.zunelauncher.data.Note
-import io.github.xerootg.zunelauncher.data.Pin
 import io.github.xerootg.zunelauncher.ui.LocalOverlay
 import io.github.xerootg.zunelauncher.ui.LocalPalette
-import io.github.xerootg.zunelauncher.ui.MenuAction
 import io.github.xerootg.zunelauncher.ui.ZuneRow
+import kotlinx.coroutines.launch
 
 fun launchApp(app: ZuneApp, entry: AppEntry) {
     if (app.apps.launch(entry)) app.prefs.noteLaunch(entry.key)
@@ -27,31 +28,38 @@ fun summarize(notes: List<Note>): String {
 /**
  * An app as a list row. Its notifications fold into the row: the name takes the accent colour
  * and the newest notification shows underneath. Tapping then opens that notification, unless
- * [opensNotification] is false, where a tap always opens the app itself.
+ * [opensNotification] is false, where a tap always opens the app itself. A [hidden] app, found
+ * by its whole name, is greyed with a line saying so, and still opens.
  */
 @Composable
-fun AppListRow(app: ZuneApp, entry: AppEntry, notes: List<Note>?, modifier: Modifier = Modifier, opensNotification: Boolean = true) {
+fun AppListRow(
+    app: ZuneApp,
+    entry: AppEntry,
+    notes: List<Note>?,
+    modifier: Modifier = Modifier,
+    opensNotification: Boolean = true,
+    hidden: Boolean = false,
+) {
     val overlay = LocalOverlay.current
+    val open = LocalOpen.current
+    val scope = rememberCoroutineScope()
     val palette = LocalPalette.current
     val current = notes.orEmpty()
     ZuneRow(
         title = entry.label,
         modifier = modifier,
-        detail = if (current.isEmpty()) null else summarize(current),
-        titleColor = if (current.isEmpty()) Color.Unspecified else palette.accent,
-        leading = if (app.prefs.showIcons) ({ AppIcon(app.apps, entry) }) else null,
-        onLongClick = {
-            val pin = Pin.App(entry.key)
-            val actions = ArrayList<MenuAction>()
-            if (current.isNotEmpty()) {
-                actions += MenuAction("open app") { launchApp(app, entry) }
-                actions += MenuAction("clear notifications") { NotificationService.clear(current) }
-            }
-            actions += MenuAction(if (app.prefs.isPinned(pin)) "unpin from home" else "pin to home") { app.prefs.togglePin(pin) }
-            actions += MenuAction("app info") { app.apps.openInfo(entry) }
-            actions += MenuAction("uninstall") { app.apps.uninstall(entry) }
-            overlay.show(entry.label, actions)
+        detail = when {
+            hidden -> "hidden; hold to show it again"
+            current.isEmpty() -> null
+            else -> summarize(current)
         },
+        titleColor = when {
+            hidden -> palette.faint
+            current.isEmpty() -> Color.Unspecified
+            else -> palette.accent
+        },
+        leading = if (app.prefs.showIcons) ({ AppIcon(app.apps, entry) }) else null,
+        onLongClick = { scope.launch { showAppMenu(app, overlay, open, entry, current) } },
         onClick = {
             // Through the service, which lets the app's screen open from the background; the app
             // itself opens when the notification leads nowhere or has gone.

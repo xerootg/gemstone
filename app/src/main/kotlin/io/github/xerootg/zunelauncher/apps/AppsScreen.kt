@@ -41,7 +41,7 @@ import io.github.xerootg.zunelauncher.data.AppEntry
 import io.github.xerootg.zunelauncher.data.NotificationService
 import io.github.xerootg.zunelauncher.ui.AlphabetScrubber
 import io.github.xerootg.zunelauncher.ui.IndexLetters
-import io.github.xerootg.zunelauncher.ui.groupLetter
+import io.github.xerootg.zunelauncher.ui.LetterRow
 import io.github.xerootg.zunelauncher.motion.rememberArrival
 import io.github.xerootg.zunelauncher.motion.zuneItem
 import io.github.xerootg.zunelauncher.ui.LetterMarker
@@ -55,21 +55,10 @@ import io.github.xerootg.zunelauncher.ui.zuneUnits
 import io.github.xerootg.zunelauncher.motion.Settle
 import androidx.compose.ui.graphics.graphicsLayer
 
-private sealed interface AppRow {
-    val key: String
-
-    class Header(val letter: String) : AppRow {
-        override val key get() = "header:$letter"
-    }
-
-    class App(val entry: AppEntry) : AppRow {
-        override val key get() = entry.key
-    }
-}
-
 @Composable
 fun AppsScreen(app: ZuneApp) {
     val apps by app.apps.apps.collectAsState()
+    val hidden by app.prefs.hiddenApps.collectAsState()
     val notes by NotificationService.notes.collectAsState()
     val palette = LocalPalette.current
     val focus = LocalFocusManager.current
@@ -77,26 +66,8 @@ fun AppsScreen(app: ZuneApp) {
     var query by rememberSaveable { mutableStateOf("") }
     var jumping by remember { mutableStateOf(false) }
 
-    val matches = remember(apps, query) {
-        if (query.isBlank()) apps else apps.filter { it.label.contains(query.trim(), ignoreCase = true) }
-    }
-    val rows = remember(matches, query) {
-        if (query.isNotBlank()) {
-            matches.map { AppRow.App(it) }
-        } else {
-            buildList<AppRow> {
-                var letter = ""
-                for (entry in matches) {
-                    val next = groupLetter(entry.label)
-                    if (next != letter) {
-                        letter = next
-                        add(AppRow.Header(next))
-                    }
-                    add(AppRow.App(entry))
-                }
-            }
-        }
-    }
+    val matches = remember(apps, query, hidden) { appsFor(apps, query, hidden, AppEntry::key, AppEntry::label) }
+    val list = remember(matches, query) { appRows(matches, query.isNotBlank(), AppEntry::label, AppEntry::key) }
 
     Box(Modifier.fillMaxSize()) {
         // The search box sits in the title slot over the header; the list starts below it.
@@ -111,7 +82,7 @@ fun AppsScreen(app: ZuneApp) {
                 cursorBrush = SolidColor(palette.accent),
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, imeAction = ImeAction.Go),
                 keyboardActions = KeyboardActions(onGo = {
-                    matches.firstOrNull()?.let { launchApp(app, it) }
+                    matches.firstOrNull()?.let { launchApp(app, it.item) }
                     focus.clearFocus()
                     query = ""
                 }),
@@ -125,9 +96,8 @@ fun AppsScreen(app: ZuneApp) {
                 },
             )
         }) {
-            val present = remember(rows) { rows.filterIsInstance<AppRow.Header>().map { it.letter }.toSet() }
             fun jumpTo(letter: String) {
-                val target = rows.indexOfFirst { it is AppRow.Header && it.letter == letter }
+                val target = list.rowOf(letter)
                 if (target >= 0) listState.requestScrollToItem(target)
             }
             Box(Modifier.fillMaxSize().imePadding()) {
@@ -136,17 +106,21 @@ fun AppsScreen(app: ZuneApp) {
                     modifier = Modifier.fillMaxSize().padding(end = scrubberWidth()),
                     contentPadding = WindowInsets.navigationBars.asPaddingValues(),
                 ) {
-                    itemsIndexed(rows, key = { _, row -> row.key }) { index, row ->
+                    itemsIndexed(list.rows, key = { _, row -> row.key }) { index, row ->
                         val slot = Modifier.zuneItem { index - listState.firstVisibleItemIndex + 1 }
                         when (row) {
-                            is AppRow.Header -> LetterMarker(row.letter, MarkerShape.Row, slot, onClickLabel = "choose a letter") { jumping = true }
-                            is AppRow.App -> AppListRow(app, row.entry, notes[row.entry.owner], slot)
+                            is LetterRow.Header -> LetterMarker(row.letter, MarkerShape.Row, slot, onClickLabel = "choose a letter") { jumping = true }
+                            is LetterRow.Item -> {
+                                // A hidden app's row says so in place of its notification, so a tap opens the app.
+                                val shown = row.item
+                                AppListRow(app, shown.item, notes[shown.item.owner], slot, opensNotification = !shown.hidden, hidden = shown.hidden)
+                            }
                         }
                     }
                 }
-                if (present.isNotEmpty()) {
+                if (list.letters.isNotEmpty()) {
                     AlphabetScrubber(
-                        present,
+                        list.letters,
                         Modifier.align(Alignment.CenterEnd).navigationBarsPadding(),
                         onLetter = ::jumpTo,
                     )
@@ -155,13 +129,12 @@ fun AppsScreen(app: ZuneApp) {
         }
         if (jumping) {
             BackHandler { jumping = false }
-            val present = remember(rows) { rows.filterIsInstance<AppRow.Header>().map { it.letter }.toSet() }
             JumpList(
-                present = present,
+                present = list.letters,
                 onDismiss = { jumping = false },
                 onPick = { letter ->
                     jumping = false
-                    val target = rows.indexOfFirst { it is AppRow.Header && it.letter == letter }
+                    val target = list.rowOf(letter)
                     if (target >= 0) listState.requestScrollToItem(target)
                 },
             )
