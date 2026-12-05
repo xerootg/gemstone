@@ -164,7 +164,7 @@ internal fun <T> LazyListScope.shelfParts(
         item(key = "heading-${part.provider.id}") { PartHeading(part.provider.name, freshen) }
         body(part)
         item(key = "end-${part.provider.id}") {
-            PartEnd(part, empty, recovery.signIn, retry = { recovery.retry(); shelf.more(part.provider.id) }, more = { shelf.more(part.provider.id) })
+            PartEnd(part, empty, recovery, retry = { recovery.retry(); shelf.more(part.provider.id) }, more = { shelf.more(part.provider.id) })
         }
     }
 }
@@ -183,11 +183,11 @@ internal fun PartHeading(name: String, freshen: (() -> Unit)? = null) {
 }
 
 @Composable
-private fun PartEnd(part: ShelfPart<*>, empty: String, signIn: (() -> Unit)?, retry: () -> Unit, more: () -> Unit) {
+private fun PartEnd(part: ShelfPart<*>, empty: String, recovery: Recovery, retry: () -> Unit, more: () -> Unit) {
     val trouble = part.trouble
     when {
         part.loading -> LoadingLine()
-        trouble != null -> TroubleLine(trouble, retry, signIn)
+        trouble != null -> TroubleLine(trouble, retry, recovery.signIn, signedOut = recovery.signedOut)
         part.items.isEmpty() && !part.more -> EmptyLine(empty)
         part.more -> RoundButton(ZuneIcon.More, RoundSpec.Expand, description = "more from ${part.provider.name}", onClick = more)
     }
@@ -195,9 +195,10 @@ private fun PartEnd(part: ShelfPart<*>, empty: String, signIn: (() -> Unit)?, re
 
 /**
  * What a failed read's line can do when tapped: [retry] asks again, and [signIn], where the page
- * can open other pages, leads to where a lapsed sign-in is renewed.
+ * can open other pages, leads to where a lapsed sign-in is renewed; [signedOut], when given, is
+ * the line that says where that is, for a page whose sign-ins are not under the media sources.
  */
-internal class Recovery(val retry: () -> Unit, val signIn: (() -> Unit)?)
+internal class Recovery(val retry: () -> Unit, val signIn: (() -> Unit)?, val signedOut: String? = null)
 
 @Composable
 internal fun rememberRecovery(app: ZuneApp, open: ((Screen, HeroOrigin?) -> Unit)?): Recovery =
@@ -212,6 +213,7 @@ private fun retryAll(app: ZuneApp) {
 /**
  * The one line for [trouble], after [label] when one is given: tapping it asks again where asking
  * again can help, or opens the media sources for a sign-in that has lapsed, when [signIn] is given.
+ * [signedOut] replaces the lapsed sign-in's line where [signIn] leads somewhere else.
  */
 @Composable
 internal fun TroubleLine(
@@ -219,6 +221,7 @@ internal fun TroubleLine(
     retry: () -> Unit,
     signIn: (() -> Unit)? = null,
     label: String? = null,
+    signedOut: String? = null,
 ) {
     val palette = LocalPalette.current
     val tap = when {
@@ -227,7 +230,7 @@ internal fun TroubleLine(
         else -> null
     }
     EmptyLine(
-        listOfNotNull(label, trouble.line).joinToString(": "),
+        listOfNotNull(label, signedOut?.takeIf { trouble == MarketTrouble.SignedOut } ?: trouble.line).joinToString(": "),
         if (tap != null) Modifier.zunePress(highlight = palette.text, role = Role.Button, onClick = tap) else Modifier,
     )
 }

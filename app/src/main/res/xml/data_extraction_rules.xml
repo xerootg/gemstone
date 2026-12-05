@@ -1,15 +1,19 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Server sign-ins and web hooks are sealed with a key that never leaves this phone, so a copy restored elsewhere could not be opened: leave them out.
      The phone's own ratings stay on the phone, and are keyed by ids that mean nothing on another one.
+     The YouTube Music session is sealed in sources.xml too; what the sign-in's browser view keeps (app_webview) is wiped
+     once the session is taken, and left out in case a backup runs before that.
      Podcast feed addresses can be private ones that work as passwords: they go phone to phone, never to a cloud backup. -->
 <data-extraction-rules>
     <cloud-backup>
         <exclude domain="sharedpref" path="sources.xml" />
         <exclude domain="sharedpref" path="ratings.xml" />
+        <exclude domain="root" path="app_webview" />
         <exclude domain="file" path="feeds" />
     </cloud-backup>
     <device-transfer>
         <exclude domain="sharedpref" path="sources.xml" />
         <exclude domain="sharedpref" path="ratings.xml" />
+        <exclude domain="root" path="app_webview" />
     </device-transfer>
 </data-extraction-rules>

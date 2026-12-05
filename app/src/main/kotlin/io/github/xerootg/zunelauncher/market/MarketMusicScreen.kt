@@ -35,8 +35,9 @@ internal const val NoMusicCatalogue = "music here comes from your music servers:
 
 /**
  * The music section: a twist of new releases as a grid of covers, picks as wide tiles, playlists
- * as a grid of covers where some catalogue has them, and the two charts, each a row that opens its
- * own page. Every catalogue with music has its part of each shelf, one after another under its
+ * as a grid of covers where some catalogue has them, the two charts, each a row that opens its
+ * own page, and while signed in to a catalogue that has one, the owner's library, a row for each
+ * of its shelves. Every catalogue with music has its part of each shelf, one after another under its
  * name. With none, one line says what to add, over a row that leads to the page where servers are
  * added.
  */
@@ -45,7 +46,9 @@ fun MarketMusicScreen(app: ZuneApp, open: (Screen, HeroOrigin?) -> Unit) {
     val providers = rememberProviders(app)
     val withMusic = providers.filter { it.music != null }
     val withPlaylists = withMusic.filter { it.music?.offersPlaylists == true }
-    val sections = listOf("new releases", "picks") + (if (withPlaylists.isEmpty()) emptyList() else listOf("playlists")) + "charts"
+    val libraries = rememberLibraries(providers)
+    val sections = listOf("new releases", "picks") + (if (withPlaylists.isEmpty()) emptyList() else listOf("playlists")) + "charts" +
+        (if (libraries.providers.isEmpty()) emptyList() else listOf("library"))
     val actions = rememberMarketActions(app, open)
     val ready = rememberSourcesReady(app)
     val pager = rememberSectionPager(sections)
@@ -66,8 +69,10 @@ fun MarketMusicScreen(app: ZuneApp, open: (Screen, HeroOrigin?) -> Unit) {
                 ZunePivot(sections, stripMoves = StoreStripMoves, pager = pager) { page ->
                     when (sections[page]) {
                         "new releases" -> CoverGrid(app, "new releases", "nothing new here", withMusic, actions) { provider, ask -> provider.music?.newReleases(ask) }
-                        "picks" -> Picks(app, withMusic, actions)
-                        "playlists" -> CoverGrid(app, "playlists", "no playlists here", withPlaylists, actions) { provider, ask -> provider.music?.playlists(ask) }
+                        // Picks and playlists come from a home page made for whoever is signed in.
+                        "picks" -> Picks(app, withMusic, actions, libraries.revision)
+                        "playlists" -> CoverGrid(app, "playlists", "no playlists here", withPlaylists, actions, libraries.revision) { provider, ask -> provider.music?.playlists(ask) }
+                        "library" -> LibraryRows(open)
                         else -> Charts(open)
                     }
                 }
@@ -96,8 +101,8 @@ private fun rememberSectionPager(sections: List<String>): PagerState {
 
 /** A shelf of albums as a grid of covers, two across: the new releases, and the playlists. */
 @Composable
-private fun CoverGrid(app: ZuneApp, name: String, empty: String, providers: List<MarketProvider>, actions: MarketActions, ask: ShelfAsk<MarketAlbum>) {
-    val shelf = rememberShelf(name, providers, ask = ask)
+private fun CoverGrid(app: ZuneApp, name: String, empty: String, providers: List<MarketProvider>, actions: MarketActions, copy: Any? = null, ask: ShelfAsk<MarketAlbum>) {
+    val shelf = rememberShelf(name, providers, copy = copy, ask = ask)
     val recovery = rememberRecovery(app, actions.open)
     Listing {
         shelfParts(shelf, empty = empty, none = NoMusicCatalogue, recovery = recovery) { part ->
@@ -116,8 +121,8 @@ private fun CoverGrid(app: ZuneApp, name: String, empty: String, providers: List
 }
 
 @Composable
-private fun Picks(app: ZuneApp, providers: List<MarketProvider>, actions: MarketActions) {
-    val shelf = rememberShelf("picks", providers) { provider, page -> provider.music?.picks(page) }
+private fun Picks(app: ZuneApp, providers: List<MarketProvider>, actions: MarketActions, copy: Any?) {
+    val shelf = rememberShelf("picks", providers, copy = copy) { provider, page -> provider.music?.picks(page) }
     val recovery = rememberRecovery(app, actions.open)
     Listing {
         shelfParts(shelf, empty = "no picks here", none = NoMusicCatalogue, recovery = recovery) { part ->

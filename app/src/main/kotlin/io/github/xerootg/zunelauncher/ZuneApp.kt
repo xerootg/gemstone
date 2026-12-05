@@ -41,6 +41,11 @@ import io.github.xerootg.zunelauncher.sources.fdroid.IndexParser
 import io.github.xerootg.zunelauncher.sources.fdroid.PhoneApps
 import io.github.xerootg.zunelauncher.sources.jellyfin.JellyfinClientInfo
 import io.github.xerootg.zunelauncher.sources.sourceHttpClient
+import io.github.xerootg.zunelauncher.sources.ytmusic.YtMusicAccount
+import io.github.xerootg.zunelauncher.sources.ytmusic.YtMusicSource
+import io.github.xerootg.zunelauncher.sources.ytmusic.clearBrowserData
+import io.github.xerootg.zunelauncher.sources.ytmusic.clearBrowserDataLeftBehind
+import io.github.xerootg.zunelauncher.sources.ytmusic.ytMusicAccount
 import io.github.xerootg.zunelauncher.sources.ytmusic.ytMusicCatalogue
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -49,6 +54,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import java.io.File
@@ -103,6 +109,10 @@ class ZuneApp : Application() {
     /** What the catalogues said of the artists whose pages were opened, kept in memory while the app runs. */
     val artistLookups = ArtistLookups()
 
+    /** The owner's optional sign-in to the YouTube Music catalogue, kept while the app runs whether it is on or off. */
+    lateinit var ytMusicAccount: YtMusicAccount
+        private set
+
     /** Listens only while the activity is in front and asks for it. */
     lateinit var tilt: TiltSensor
         private set
@@ -149,8 +159,23 @@ class ZuneApp : Application() {
         // the half-written copies a safe write leaves behind hold the same addresses.
         val feedStore = FeedStore(FileBlobs(File(filesDir, "feeds")), FileBlobs(File(noBackupFilesDir, "feeds")), System::currentTimeMillis)
         val feeds = FeedSource(feedStore, FeedFetcher(http, FeedParser(Xml::newPullParser)), warn = { Log.w("FeedSource", it) })
+        // A sign-in the app stopped in the middle of may have left Google's cookies in the browser
+        // view: they go before anything else runs.
+        clearBrowserDataLeftBehind(this)
+        // Its session is sealed beside the servers' sign-ins, so the backup rules leave it out too.
+        // The browser view is only ever touched on the main thread.
+        ytMusicAccount = ytMusicAccount(
+            http,
+            PreferenceValues(getSharedPreferences("sources", MODE_PRIVATE)),
+            KeystoreSecretBox(),
+            phoneRatings = { localMedia.phoneRatings(YtMusicSource.NAME) },
+            clearBrowser = { CoroutineScope(Dispatchers.Main).launch { clearBrowserData(this@ZuneApp) } },
+        )
         // Made only while switched on in settings, so while off nothing is ever asked of the service.
-        val ytMusic = CatalogueSwitch(prefs.ytMusic, CoroutineScope(SupervisorJob() + Dispatchers.Default)) { ytMusicCatalogue(http) }
+        val switches = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val ytMusic = CatalogueSwitch(prefs.ytMusic, switches) { ytMusicCatalogue(http, ytMusicAccount) }
+        // Switched off is signed out, however it came about; the settings page asks first.
+        switches.launch { prefs.ytMusic.collect { on -> if (!on) withContext(Dispatchers.IO) { ytMusicAccount.signOutIfSignedIn() } } }
         sources = Sources(localMedia, feeds, accounts, http, JellyfinClientInfo(version, Build.MODEL), ytMusic.catalogues)
         ratingSaver = RatingSaver(library, CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate), retry = sources::retry)
         artwork = Artwork(this, sources.coversChanged, sources.coversReplaced, library::cover, http)

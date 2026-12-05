@@ -53,6 +53,13 @@ class LocalRatings(private val file: RatingFile) {
         lock.withLock { loaded() }
     }
 
+    /** Every rating kept here of tracks from [source], by the track's key; read only, nothing sent anywhere. */
+    suspend fun rated(source: String): Map<String, Rating> = lock.withLock {
+        loaded().mapNotNull { (encoded, rating) ->
+            MediaId.decode(encoded)?.takeIf { it.source == source && it.kind == MediaId.Kind.Track }?.let { it.key to rating }
+        }.toMap()
+    }
+
     /** Whether it was written; one that was not leaves the ratings as they were. */
     suspend fun rate(id: MediaId, rating: Rating): Boolean = withContext(Dispatchers.IO + NonCancellable) {
         lock.withLock {

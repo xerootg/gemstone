@@ -23,7 +23,7 @@ class SettingChoicesTest {
 
     @Test
     fun onAndOffSettingsAreTwoRows() {
-        for (choices in listOf(IconChoices, TransportChoices, TiltChoices, YtMusicChoices)) {
+        for (choices in listOf(IconChoices, TransportChoices, TiltChoices, EarPauseChoices)) {
             assertEquals(setOf(true, false), choices.map { it.value }.toSet())
         }
     }
