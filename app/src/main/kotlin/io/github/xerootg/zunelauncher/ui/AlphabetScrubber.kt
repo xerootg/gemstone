@@ -47,9 +47,12 @@ fun nearestLetter(letter: String, present: Set<String>): String? {
         ?: (index downTo 0).map { IndexLetters[it].toString() }.firstOrNull { it in present }
 }
 
-/** How wide the index is; lists leave this much room at their right edge for it. */
+/**
+ * How wide the index is; lists leave this much room at their right edge for it. Just the width
+ * its letters need, so names in the rows beside it keep as much of the screen as they can.
+ */
 @Composable
-fun scrubberWidth(): Dp = zuneUnits(24f)
+fun scrubberWidth(): Dp = zuneUnits(14f)
 
 /**
  * How wide the index takes touches: its own width, but never narrower than a finger on a

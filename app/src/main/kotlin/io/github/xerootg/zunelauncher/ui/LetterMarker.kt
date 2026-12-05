@@ -50,6 +50,12 @@ class MarkerShape(
         /** In a list of rows: as tall as a row, so a marker does not break the list's rhythm. */
         val Row = MarkerShape(72f, 64f, 56f, 8f, 4f, 44.sp, 10f, 18f, 44f, 36f, 86f)
 
+        /**
+         * In a list of 128-unit picture rows: a slot as tall as a row, the square at the lower
+         * right of the picture column, its right edge on the pictures' and 5 units above the next.
+         */
+        val Picture = MarkerShape(132f, 132f, 64f, 63f, 63f, 48.sp, 18f, 22f, 44f, 40f, 94f)
+
         /** One tile of a grid of covers, with the square where a cover would sit; units of a 91-unit tile. */
         val Grid = MarkerShape(91f, 91f, 74f, 8f, 0f, 48.sp, 17f, 30f, 55f, 42f, 104f)
 

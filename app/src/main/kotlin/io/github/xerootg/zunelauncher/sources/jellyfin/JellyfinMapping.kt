@@ -6,6 +6,7 @@ import io.github.xerootg.zunelauncher.media.MediaId
 import io.github.xerootg.zunelauncher.media.Series
 import io.github.xerootg.zunelauncher.media.Shelf
 import io.github.xerootg.zunelauncher.media.Video
+import io.github.xerootg.zunelauncher.sources.plainText
 
 /**
  * Turns Jellyfin's items into this app's. Videos get a [LateAddress] in place of a stream
@@ -33,6 +34,7 @@ internal class JellyfinMapping(private val source: String) {
             line = year,
             resumeMs = resumeOf(item),
             sortName = LocalLibrary.clean(item.sortName) ?: title,
+            overview = plainText(item.overview.orEmpty()),
         )
     }
 
@@ -49,6 +51,7 @@ internal class JellyfinMapping(private val source: String) {
             subtitle = LocalLibrary.clean(item.seriesName).orEmpty(),
             line = item.indexNumber?.let { "episode $it" }.orEmpty(),
             resumeMs = resumeOf(item),
+            overview = plainText(item.overview.orEmpty()),
         )
     }
 

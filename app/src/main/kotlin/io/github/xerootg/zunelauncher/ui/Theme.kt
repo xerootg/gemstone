@@ -127,8 +127,8 @@ object ZuneType {
     val Heading = Note.copy(fontWeight = FontWeight.Black, shadow = Shaded)
     val Big = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.Light, fontSize = 40.sp, lineHeight = 44.sp)
 
-    /** Now playing's artist line: the big size in the heaviest face, lines set tight. */
-    val BigHeavy = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.Bold, fontSize = 40.sp, lineHeight = 40.sp)
+    /** Now playing's artist line: the big size in the heaviest weight, lines set tight. */
+    val BigHeavy = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.Black, fontSize = 40.sp, lineHeight = 40.sp, shadow = Shaded)
 
     /** The artist's name over their biography: very large and light, lines set tight. */
     val Huge = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.Light, fontSize = 76.sp, lineHeight = 76.sp)
@@ -156,6 +156,9 @@ object ZuneType {
     val Badge = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.Bold, fontSize = 18.sp, lineHeight = 18.sp)
     val UpNext = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.Light, fontSize = 14.sp, lineHeight = 17.sp)
 
+    /** A song's place in the queue, beside its name in the song list: the size that lines it up with the name. */
+    val TrackNumber = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.Light, fontSize = 28.sp, lineHeight = 33.sp)
+
     // The messaging pages: a message's text, and what the owner types.
     val Message = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.SemiBold, fontSize = 26.sp, lineHeight = 32.sp)
     val Entry = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.Light, fontSize = 26.sp, lineHeight = 32.sp)
@@ -176,14 +179,15 @@ object ZuneType {
     /** A letter marker's letter; each kind of marker sets its own size. */
     val Marker = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.Light, fontSize = 44.sp, lineHeight = 44.sp)
 
-    // The video player's controls, placed by position on a fitted canvas, lines set tight.
-    val PlayerTitle = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.Bold, fontSize = 24.sp, lineHeight = 24.sp)
-    val PlayerLine = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.Light, fontSize = 24.sp, lineHeight = 24.sp)
-    val PlayerTime = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.Light, fontSize = 22.sp, lineHeight = 22.sp)
+    // The video player's controls, placed by position on a fitted canvas, lines set tight, over
+    // the picture.
+    val PlayerTitle = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.Black, fontSize = 24.sp, lineHeight = 24.sp, shadow = Shaded)
+    val PlayerLine = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.Light, fontSize = 24.sp, lineHeight = 24.sp, shadow = Shaded)
+    val PlayerTime = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.Light, fontSize = 22.sp, lineHeight = 22.sp, shadow = Shaded)
 
     // Now playing's transport overlay: the song, its artist, the times and the volume.
     val TransportSong = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.Light, fontSize = 36.sp, lineHeight = 36.sp)
-    val TransportArtist = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.Bold, fontSize = 24.sp, lineHeight = 24.sp)
+    val TransportArtist = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.Black, fontSize = 24.sp, lineHeight = 24.sp)
     val TransportTime = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.Light, fontSize = 32.sp, lineHeight = 32.sp)
     val TransportVolume = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.Light, fontSize = 128.sp, lineHeight = 128.sp)
     val TransportCaption = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.Bold, fontSize = 16.sp, lineHeight = 16.sp)

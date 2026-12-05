@@ -1,6 +1,8 @@
 package io.github.xerootg.zunelauncher.music
 
 import io.github.xerootg.zunelauncher.ui.RoundSpec
+import io.github.xerootg.zunelauncher.ui.TypeRule
+import io.github.xerootg.zunelauncher.ui.ZuneType
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -84,9 +86,12 @@ class NowPlayingFitTest {
     }
 
     @Test
-    fun theRowFitsItsButtons() {
-        // Previous, play and next side by side span the 16-unit margins of a 272-unit canvas.
-        assertEquals(240f, 2 * RoundSpec.NowPlayingSkip.cellWidth + RoundSpec.NowPlayingPlay.cellWidth, 0.001f)
+    fun theRowStandsOnTheControlsColumns() {
+        // Previous, play and next side by side from the row's left edge, middle by middle.
+        val skip = RoundSpec.NowPlayingSkip.cellWidth
+        val play = RoundSpec.NowPlayingPlay.cellWidth
+        val middles = listOf(TransportRowLeft + skip / 2, TransportRowLeft + skip + play / 2, TransportRowLeft + skip + play + skip / 2)
+        middles.zip(ControlColumns).forEach { (row, column) -> assertEquals(column, row, 0.001f) }
         assertTrue(RoundSpec.NowPlayingPlay.cellHeight <= TransportRowHeight)
         assertTrue(RoundSpec.NowPlayingSkip.cellHeight <= TransportRowHeight)
         assertTrue("play is the largest", RoundSpec.NowPlayingPlay.ring > RoundSpec.NowPlayingSkip.ring)
@@ -103,5 +108,35 @@ class NowPlayingFitTest {
     fun nextLeadsSomewhereWhileASongIsUpNext() {
         assertTrue(skipsAvailable(hasPrevious = true, positionMs = 0, upNextCount = 1).next)
         assertFalse(skipsAvailable(hasPrevious = true, positionMs = 0, upNextCount = 0).next)
+    }
+
+    @Test
+    fun theAlbumLineKeepsItsPlaceAndTheArtistStandsAboveIt() {
+        val one = topLines(1)
+        val two = topLines(2)
+        assertEquals(one.albumBaseline, two.albumBaseline, 0.001f)
+        assertEquals(one.artistBaselines.last(), two.artistBaselines.last(), 0.001f)
+        assertEquals(ArtistLinePitch, two.artistBaselines[1] - two.artistBaselines[0], 0.001f)
+    }
+
+    @Test
+    fun theAlbumLineSitsClearOfTheCover() {
+        // The cover starts 72 units below the block's top; the album line's descenders, about a
+        // fifth of its 26.7-unit size below the baseline, end well before it.
+        val descent = 0.21f * TypeRule.emUnits(ZuneType.Big.fontSize.value)
+        assertTrue(72f - (topLines(1).albumBaseline + descent) >= 4f)
+    }
+
+    @Test
+    fun aTwoLineArtistStaysBelowTheBackButton() {
+        // The back button's ring ends about 58 units down the canvas, 30 above the block's top.
+        val capTop = topLines(2).artistBaselines.first() - 0.7f * TypeRule.emUnits(ZuneType.BigHeavy.fontSize.value)
+        assertTrue(88f + capTop > 58f + 20f)
+    }
+
+    @Test
+    fun theControlsStandOnThreeEvenColumns() {
+        assertEquals(ControlColumns[1] - ControlColumns[0], ControlColumns[2] - ControlColumns[1], 0.001f)
+        assertEquals(136f, ControlColumns[1], 0.001f)
     }
 }

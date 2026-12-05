@@ -45,7 +45,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.pointerInput
@@ -88,8 +90,10 @@ import io.github.xerootg.zunelauncher.ui.RoundButton
 import io.github.xerootg.zunelauncher.ui.RoundSpec
 import io.github.xerootg.zunelauncher.ui.ZuneCanvas
 import io.github.xerootg.zunelauncher.ui.ZuneIcon
+import io.github.xerootg.zunelauncher.ui.Shaded
+import io.github.xerootg.zunelauncher.ui.WrapScrollText
 import io.github.xerootg.zunelauncher.ui.ZuneType
-import io.github.xerootg.zunelauncher.ui.drawIcon
+import io.github.xerootg.zunelauncher.ui.rememberWrapLines
 import io.github.xerootg.zunelauncher.ui.zuneUnits
 import io.github.xerootg.zunelauncher.ui.onCanvas
 import kotlinx.coroutines.delay
@@ -249,37 +253,36 @@ private fun NowPlayingPage(
         // spare height; the controls move down by both shares, to the foot of the screen.
         val places = nowPlayingPlaces(spareHeight, transportAlways)
         val top = places.blockShift
-        RoundButton(
-            ZuneIcon.Back,
-            RoundSpec.Back,
-            Modifier.offset(zuneUnits(4f), zuneUnits(4f)).zuneMotion(BackMoves),
-            description = "back",
-            onClick = back,
-        )
-        PlayStateMark(state, Modifier.offset(x = zuneUnits(219f), y = zuneUnits(2f)).size(zuneUnits(16f)))
+        // The back button rests in front of the page, drawn larger and pushed up and out toward
+        // the corner, so the top of its ring is cut by the top of the canvas; it never draws up
+        // into the status bar. Its touch cell stays whole at 4, 4.
+        Box(Modifier.size(zuneUnits(272f), zuneUnits(BackRoom)).clipToBounds()) {
+            RoundButton(
+                ZuneIcon.Back,
+                RoundSpec.Back,
+                Modifier.offset(zuneUnits(4f), zuneUnits(4f)).zuneMotion(BackMoves),
+                description = "back",
+                iconOffset = DpOffset(zuneUnits(BackShiftX), zuneUnits(BackShiftY)),
+                onClick = back,
+            )
+        }
+        PlayStateMark(state, Modifier.offset(x = zuneUnits(MarkLeft), y = zuneUnits(MarkTop)).size(zuneUnits(MarkWidth), zuneUnits(MarkHeight)))
         // The strip's last place, after the play mark, holds the earbuds' lower battery while they are connected.
         EarbudsMark(earbuds, Modifier.offset(x = zuneUnits(237f), y = zuneUnits(2f)).size(zuneUnits(22f), zuneUnits(16f)))
         val item = current
         if (item == null) {
             // Just after a play command the player has not reported its item yet: say nothing.
-            if (!starting) EmptyLine("nothing is playing", Modifier.offset(y = zuneUnits(88f + top)).zuneMotion(TextMoves))
+            // The line's own box starts 16 below where it is put, and 9 in.
+            if (!starting) EmptyLine("nothing is playing", Modifier.offset(x = zuneUnits(7f), y = zuneUnits(72f + top)).zuneMotion(TextMoves))
             return@ZuneCanvas
         }
-        // Each line hangs at its own place. The album's name hangs two units above its slot so
-        // its baseline stays clear of the cover's top edge.
-        Box(Modifier.offset(y = zuneUnits(88f + top)).zuneMotion(TextMoves)) {
-            RowText(
-                item.subtitle,
-                ZuneType.BigHeavy,
-                palette.text,
-                Modifier.offset(x = zuneUnits(16f)).size(zuneUnits(256f), zuneUnits(45f)).clipToBounds().hangFrom(0f, ZuneType.BigHeavy),
-            )
-            RowText(
-                item.album.orEmpty(),
-                ZuneType.Big,
-                palette.text,
-                Modifier.offset(x = zuneUnits(16f)).width(zuneUnits(256f)).hangFrom(42f, ZuneType.Big),
-            )
+        // The artist's name wraps to a second line and then scrolls; the album's line keeps its
+        // place clear of the cover and the name stands directly above it (see [topLines]).
+        val artist = rememberWrapLines(item.subtitle, ZuneType.BigHeavy, zuneUnits(256f), maxLines = 2)
+        val lines = topLines(artist.lines.size)
+        Box(Modifier.offset(x = zuneUnits(16f), y = zuneUnits(88f + top)).width(zuneUnits(256f)).zuneMotion(TextMoves)) {
+            WrapScrollText(artist, ZuneType.BigHeavy, palette.text, lines.artistBaselines.first(), ArtistLinePitch)
+            RowText(item.album.orEmpty(), ZuneType.Big.copy(shadow = Shaded), palette.text, Modifier.baselineAt(lines.albumBaseline))
         }
         ArtStrip(playback, queue, index, repeat, showTransport, Modifier.offset(y = zuneUnits(160f + top)).zuneMotion(ArtMoves))
         // Starts where the cover ends, so its touch area reaches only downward and never takes
@@ -293,7 +296,7 @@ private fun NowPlayingPage(
             Modifier.offset(x = zuneUnits(16f), y = zuneUnits(350f + top)).zuneMotion(TitleMoves),
         ) { open(Screen.NowPlayingList, HeroOrigin("now-playing-title", title.rect)) }
         // It moves with shuffle and repeat, as one group with them.
-        places.transportTop?.let { TransportRow(playback, Modifier.offset(x = zuneUnits(16f), y = zuneUnits(it)).zuneMotion(TextMoves)) }
+        places.transportTop?.let { TransportRow(playback, Modifier.offset(x = zuneUnits(TransportRowLeft), y = zuneUnits(it)).zuneMotion(TextMoves)) }
         // Read after the ratings, which take a new value whenever this answer may change, so a
         // sign-in or sign-out while the page is up shows at once.
         val unratable = remember(ratings, item.id) { library.unratable(item.id) }
@@ -330,10 +333,11 @@ private fun NowPlayingPage(
                 autoSize = TextAutoSize.StepBased(minFontSize = ZuneType.Tiny.fontSize.onCanvas(), maxFontSize = ZuneType.Line.fontSize.onCanvas()),
             )
         }
-        // Shuffle at x 0, repeat at x 104 and the rating at x 208, the cells the controls row
-        // gives them. A book or episode keeps no rating here, so its third cell holds the
-        // listening speed instead.
-        Row(Modifier.offset(y = zuneUnits(places.controlsTop)).zuneMotion(TextMoves)) {
+        // Shuffle, repeat and the rating stand on the three columns ([ControlColumns]). A book
+        // or episode keeps no rating here, so its third cell holds the listening speed instead.
+        val cell = RoundSpec.Control.cellWidth
+        val between = Modifier.width(zuneUnits(ControlColumns[1] - ControlColumns[0] - cell))
+        Row(Modifier.offset(x = zuneUnits(ControlColumns[0] - cell / 2f), y = zuneUnits(places.controlsTop)).zuneMotion(TextMoves)) {
             RoundButton(
                 ZuneIcon.Shuffle,
                 RoundSpec.Control,
@@ -342,7 +346,7 @@ private fun NowPlayingPage(
                 ringAlpha = 0.6f,
                 description = if (shuffle) "shuffle is on" else "shuffle is off",
             ) { playback.setShuffle(!shuffle) }
-            Spacer(Modifier.width(zuneUnits(40f)))
+            Spacer(between)
             RoundButton(
                 ZuneIcon.Repeat,
                 RoundSpec.Control,
@@ -356,7 +360,7 @@ private fun NowPlayingPage(
                     RepeatMode.One -> "repeating this song"
                 },
             ) { playback.setRepeat(nextRepeat(repeat)) }
-            Spacer(Modifier.width(zuneUnits(40f)))
+            Spacer(between)
             if (item.spoken) {
                 RoundButton(
                     null,
@@ -372,22 +376,50 @@ private fun NowPlayingPage(
     }
 }
 
-/** Where the line over the controls ends, in units from the left: at the right side of the heart's ring. */
-private const val ReasonLineEnd = 258f
+/**
+ * Where the line over the controls ends, in units from the left: at the right side of the
+ * heart's ring, which stands on the last control column.
+ */
+private val ReasonLineEnd = ControlColumns[2] + RoundSpec.Control.ring * RoundSpec.Control.look.ringAt / 2f
 
-/** The small play or pause mark in the top right corner. */
+// The back button's room at the top of the canvas, and how far its drawn button moves off the
+// middle of its cell to rest in front of the page.
+private const val BackRoom = 120f
+private const val BackShiftX = -10.2f
+private const val BackShiftY = -21.8f
+
+// The play state mark's box in the top right corner, in units.
+private const val MarkLeft = 218f
+private const val MarkTop = 4f
+private const val MarkWidth = 10f
+private const val MarkHeight = 14f
+
+/**
+ * The small play or pause mark in the top right corner, drawn at its own small size rather than
+ * as a scaled button icon: a triangle 5 wide and 10 tall, or two bars 2 wide and 8 tall.
+ */
 @Composable
 private fun PlayStateMark(state: PlayState, modifier: Modifier) {
     val palette = LocalPalette.current
-    val icon = when (state) {
-        PlayState.Playing, PlayState.Buffering -> ZuneIcon.Play
-        PlayState.Paused -> ZuneIcon.Pause
+    val playing = when (state) {
+        PlayState.Playing, PlayState.Buffering -> true
+        PlayState.Paused -> false
         PlayState.Idle, PlayState.Ended -> return
     }
     Canvas(modifier) {
-        // The icon glyphs are drawn small inside a ring's box; give them a box that fills this mark.
-        val box = size.width * 2.9f
-        translate((size.width - box) / 2f, (size.height - box) / 2f) { drawIcon(icon, palette.text, box) }
+        val u = size.width / MarkWidth
+        val mark = Path().apply {
+            if (playing) {
+                moveTo(3f * u, 2.55f * u)
+                lineTo(8.2f * u, 7.7f * u)
+                lineTo(3f * u, 12.85f * u)
+                close()
+            } else {
+                addRect(Rect(2f * u, 4f * u, 4f * u, 12f * u))
+                addRect(Rect(6f * u, 4f * u, 8f * u, 12f * u))
+            }
+        }
+        drawPath(mark, palette.text)
     }
 }
 
@@ -608,11 +640,12 @@ private fun Progress(playback: Playback, playing: Boolean, modifier: Modifier) {
                     }
                 },
         ) {
-            // The line is 2 units thick with its middle 2 units below the top, just under the cover.
+            // The line is 2 units thick with its middle 3 units below the top, 2 clear of the
+            // cover. The track is solid, so the picture behind does not show through it.
             val unit = size.width / 168f
-            val y = 2f * unit
+            val y = 3f * unit
             val thickness = 2f * unit
-            drawLine(palette.text.copy(alpha = 0.24f), Offset(0f, y), Offset(size.width, y), thickness, StrokeCap.Butt)
+            drawLine(palette.faint, Offset(0f, y), Offset(size.width, y), thickness, StrokeCap.Butt)
             drawLine(palette.text.copy(alpha = fill), Offset(0f, y), Offset(size.width * fraction, y), thickness, StrokeCap.Butt)
         }
         // The times' line boxes start 4 below the top, just under the line, placed by baseline.
@@ -639,7 +672,13 @@ private fun TitleBlock(item: Playable, next: List<Playable>, place: Place, modif
         label = "title glow",
     )
     Box(modifier.width(zuneUnits(256f)).clickable(source, indication = null, onClick = onOpen)) {
-        RowText(item.title, ZuneType.Song, palette.text, Modifier.hangFrom(0f, ZuneType.Song).trackPlace(place)) { glow }
+        // The title keeps to 180 units, clear of the screen's edge; the small lines run on.
+        RowText(
+            item.title,
+            ZuneType.Song.copy(shadow = Shaded),
+            palette.text,
+            Modifier.width(zuneUnits(180f)).hangFrom(0f, ZuneType.Song).trackPlace(place),
+        ) { glow }
         // Each line has a fixed place under the title, 14 units apart, whatever the type's own spacing.
         next.forEachIndexed { i, song ->
             RowText(

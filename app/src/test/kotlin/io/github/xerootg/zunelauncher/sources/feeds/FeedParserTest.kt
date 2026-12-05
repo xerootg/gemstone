@@ -25,7 +25,7 @@ class FeedParserTest {
         assertEquals(125_000L, newer.durationMs)
         assertEquals("https://example.com/ep2.jpg", newer.image)
         // The full notes are chosen over the short description, and read as plain text.
-        assertEquals("Full notes\nsecond", newer.description)
+        assertEquals("Full notes\n\nsecond", newer.description)
         val older = feed.episodes[1]
         assertEquals(3_723_000L, older.durationMs)
         assertEquals("Plain & simple", older.description)
@@ -42,7 +42,7 @@ class FeedParserTest {
         assertEquals("https://example.com/1.ogg", first.url)
         assertEquals("urn:1", first.guid)
         assertTrue(first.publishedMs > 0)
-        assertEquals("One\nTwo cooperate\nThree", first.description)
+        assertEquals("One\n\nTwo cooperate\nThree", first.description)
     }
 
     @Test

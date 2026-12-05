@@ -124,6 +124,38 @@ fun shareSpareHeight(spare: Float): SpareShare {
     return SpareShare(top, room - top)
 }
 
+/**
+ * The middles of now playing's three columns, in units: shuffle, repeat and rating stand on them,
+ * and so do previous, play and next on the always-shown row above, as a toolbar's buttons do.
+ */
+val ControlColumns = listOf(36f, 136f, 236f)
+
+/** Where the always-shown row's first 100-unit cell starts, hanging off the left edge. */
+const val TransportRowLeft = -14f
+
+/**
+ * Where the top of now playing hangs its lines, in units below the top of the block (the
+ * artist's place, 88 down on the canvas): [artistBaselines] for each line the artist's name
+ * takes, top first, and [albumBaseline] for the album's line.
+ */
+data class TopLines(val artistBaselines: List<Float>, val albumBaseline: Float)
+
+// The album's line stays put, clear of the cover 72 units below the block's top; the artist's
+// lines stand straight above it, one tight step apart, so a name that takes two lines grows up
+// toward the back button rather than down onto the cover.
+private const val AlbumBaseline = 62f
+private const val ArtistToAlbum = 24f
+
+/** The step between two lines of the artist's name, in units. */
+const val ArtistLinePitch = 22.5f
+
+/** The baselines for an artist's name of [artistLines] lines (one or more); see [TopLines]. */
+fun topLines(artistLines: Int): TopLines {
+    val last = AlbumBaseline - ArtistToAlbum
+    val count = artistLines.coerceAtLeast(1)
+    return TopLines(List(count) { i -> last - ArtistLinePitch * (count - 1 - i) }, AlbumBaseline)
+}
+
 /** Units the always-shown row of previous, play and next adds above shuffle and repeat. */
 const val TransportRowHeight = 80f
 

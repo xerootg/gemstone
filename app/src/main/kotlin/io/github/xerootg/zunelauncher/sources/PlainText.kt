@@ -1,8 +1,8 @@
 package io.github.xerootg.zunelauncher.sources
 
 /**
- * Servers send descriptions such as an artist's biography as HTML, often ending in a link to
- * read more elsewhere. Screens show plain text and open no links, so this keeps the words:
+ * Servers send descriptions such as an artist's biography or an episode's notes as HTML, often
+ * ending in a link to read more elsewhere. Screens show plain text, so this keeps the words:
  * line and paragraph breaks become newlines, a "read more" link goes with its words (they
  * would only point at a link that is not there), every other tag goes, entities are decoded
  * once, and runs of spaces and blank lines are closed up, leaving one blank line between
@@ -12,15 +12,6 @@ fun plainText(markup: String): String = cleanLines(markup)
     .joinToString("\n")
     .replace(BLANK_LINES, "\n\n")
     .trim()
-
-/**
- * An episode's show notes as plain text, cleaned as [plainText] cleans a description but packed
- * tighter for the small space they are shown in: every paragraph, line break, list item and
- * block on a line of its own, with no blank lines between them.
- */
-fun plainNotes(markup: String): String = cleanLines(markup)
-    .filter { it.isNotEmpty() }
-    .joinToString("\n")
 
 /** [text] with its entities decoded once, for names that carry them; one this app does not know stays as written. */
 fun withEntities(text: String): String = ENTITY.replace(text) { match ->

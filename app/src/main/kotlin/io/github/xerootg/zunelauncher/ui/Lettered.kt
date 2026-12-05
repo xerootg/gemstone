@@ -1,6 +1,7 @@
 package io.github.xerootg.zunelauncher.ui
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
@@ -70,12 +71,16 @@ fun <T> lettered(items: List<T>, name: (T) -> String, complete: Boolean = true, 
  * An alphabetical list with letter markers between the groups and the index down the right
  * edge. A list read a page at a time passes [onNearEnd], which is called whenever the last
  * rows come into view, to read the next page, and [onSeek], which is asked to read on to a
- * letter the index was touched at but the list has not reached; see [LetterIndex].
+ * letter the index was touched at but the list has not reached; see [LetterIndex]. [marker] is
+ * the markers' shape, as tall as the list's rows; [topGap] is blank units above the first row.
+ * After the last row the list runs on [RunOut] units, so it can scroll up clear of the edge.
  */
 @Composable
 fun <T> LetteredList(
     list: Lettered<T>,
     modifier: Modifier = Modifier,
+    marker: MarkerShape = MarkerShape.Row,
+    topGap: Float = 0f,
     onNearEnd: (() -> Unit)? = null,
     onSeek: ((String) -> Unit)? = null,
     row: @Composable (item: T, slot: Modifier) -> Unit,
@@ -86,12 +91,15 @@ fun <T> LetteredList(
         LazyColumn(
             state = state,
             modifier = Modifier.fillMaxSize().padding(end = scrubberWidth()),
-            contentPadding = WindowInsets.navigationBars.asPaddingValues(),
+            contentPadding = PaddingValues(
+                top = zuneUnits(topGap),
+                bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + zuneUnits(RunOut),
+            ),
         ) {
             itemsIndexed(list.rows, key = { _, it -> it.key }) { index, entry ->
                 val slot = Modifier.zuneItem { index - state.firstVisibleItemIndex + 1 }
                 when (entry) {
-                    is LetterRow.Header -> LetterMarker(entry.letter, MarkerShape.Row, slot)
+                    is LetterRow.Header -> LetterMarker(entry.letter, marker, slot)
                     is LetterRow.Item -> row(entry.item, slot)
                 }
             }

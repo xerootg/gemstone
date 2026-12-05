@@ -21,17 +21,25 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import android.graphics.BlurMaskFilter
+import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.asAndroidPath
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.PathFillType
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.DpSize
 import io.github.xerootg.zunelauncher.motion.ZuneMotion
 import kotlinx.coroutines.delay
 
-enum class ZuneIcon { Play, Pause, Add, Back, Shuffle, Repeat, Previous, Next, Send, VolumeUp, VolumeDown, Heart, HeartFull, HeartBroken, FromStart, JumpBack, JumpAhead, Install, Open, More }
+enum class ZuneIcon { Play, Pause, Add, Back, Shuffle, Repeat, Previous, Next, Send, VolumeUp, VolumeDown, Heart, HeartFull, HeartBroken, FromStart, JumpBack, JumpAhead, Install, Open, More, ZoomIn, ZoomOut }
 
 /**
  * Sizes of one kind of round button, in units: the touch cell, the icon's box, the hairline
@@ -62,23 +70,40 @@ class RoundSpec(
         /** The small play button in an album's corner. */
         val Corner = RoundSpec(48f, 48f, 48f, 40f, 64f, RingLook.Inset, shadow = 0.2f)
 
-        /** Now playing's back button. */
-        val Back = RoundSpec(80f, 80f, 72f, 72f, 104f)
+        /**
+         * Now playing's back button. It rests a little in front of the page, so its icon, ring
+         * and halo draw a ninth larger than the 72-unit button they stand for, and further out
+         * from the middle of the screen; its touch cell stays where the button would be.
+         */
+        val Back = RoundSpec(80f, 80f, 80f, 80f, 116f)
 
-        /** Shuffle, repeat and rating under now playing. */
-        val Control = RoundSpec(64f, 64f, 44f, 36f, 68f)
+        /**
+         * Shuffle, repeat and rating under now playing. They rest a little behind the page, so
+         * their icon and ring draw smaller than a 44-unit icon in a 36 ring.
+         */
+        val Control = RoundSpec(64f, 64f, 42f, 35f, 65f)
 
-        /** Previous and next on now playing's always-shown row: a step up from shuffle and repeat. */
-        val NowPlayingSkip = RoundSpec(72f, 80f, 56f, 48f, 80f)
+        /**
+         * Previous and next on now playing's always-shown row: a step up from shuffle and
+         * repeat. The cells are 100 wide, as a toolbar's are, so the three icons stand on the
+         * same columns as the controls under them.
+         */
+        val NowPlayingSkip = RoundSpec(100f, 80f, 56f, 48f, 80f)
 
         /** Play and pause between them, the largest of the three. */
-        val NowPlayingPlay = RoundSpec(96f, 80f, 72f, 64f, 96f)
+        val NowPlayingPlay = RoundSpec(100f, 80f, 72f, 64f, 96f)
 
         /** The video player's play and pause, between previous and next. */
         val VideoPlay = RoundSpec(152f, 64f, 64f, 56f, 80f)
 
         /** The video player's previous and next: tall cells, the icon without a ring. */
         val VideoSkip = RoundSpec(80f, 120f, 64f, 0f, 80f)
+
+        /** The same on an upright phone, narrower so the three fit across 272 units. */
+        val VideoSkipUpright = RoundSpec(60f, 120f, 64f, 0f, 80f)
+
+        /** The video player's zoom between fitting the picture and filling the screen. */
+        val VideoZoom = RoundSpec(48f, 48f, 56f, 40f, 72f)
 
         /** The video player's back button. */
         val VideoBack = RoundSpec(88f, 88f, 80f, 80f, 112f)
@@ -107,7 +132,8 @@ class RoundSpec(
  * stands in the middle of its cell unless [iconAlignment] and [iconPadding] place it elsewhere,
  * as in a tall cell whose icon keeps to the side nearer the middle of the screen. [caption] is a
  * few characters in the middle of the ring, over the icon or, with no [icon], alone: the seconds
- * a jump covers, or the speed spoken word plays at.
+ * a jump covers, or the speed spoken word plays at. [iconOffset] moves the drawn button off the
+ * middle of its cell, for a button that rests partly off the screen while its cell stays whole.
  */
 @Composable
 fun RoundButton(
@@ -123,6 +149,7 @@ fun RoundButton(
     iconAlignment: Alignment = Alignment.Center,
     iconPadding: PaddingValues = PaddingValues(),
     caption: String? = null,
+    iconOffset: DpOffset = DpOffset.Zero,
     onClick: () -> Unit,
 ) {
     val palette = LocalPalette.current
@@ -145,14 +172,14 @@ fun RoundButton(
             .semantics { if (description != null) contentDescription = description },
     ) {
         val iconSize = zuneUnits(spec.icon)
-        Box(Modifier.align(iconAlignment).padding(iconPadding).size(iconSize), contentAlignment = Alignment.Center) {
+        Box(Modifier.align(iconAlignment).padding(iconPadding).offset(iconOffset.x, iconOffset.y).size(iconSize), contentAlignment = Alignment.Center) {
             RoundGlyph(icon, spec, palette.text, { glow.value }, iconAlpha * dim, ringAlpha * dim)
             if (badge != null) {
-                // Repeat-one's small "1", tucked in at the icon's upper left.
+                // Repeat-one's small "1", on the ring line at the icon's upper left.
                 ZuneText(
                     badge,
-                    ZuneType.Badge,
-                    Modifier.offset(x = -iconSize * 0.2f, y = -iconSize * 0.2f),
+                    ZuneType.Badge.copy(fontWeight = FontWeight.Black),
+                    Modifier.offset(x = -iconSize * 0.285f, y = -iconSize * 0.3f),
                     color = palette.text.copy(alpha = 0.6f),
                 )
             }
@@ -164,6 +191,8 @@ fun RoundButton(
 /**
  * The drawn part of a round button: the halo lit by [glow], the ring and the icon, centred
  * where it is placed. Shared by every button that wears the round recipe, whatever its cell.
+ * A button without a ring has no round halo either: pressed, only a soft glowing copy of its
+ * icon lights behind it.
  */
 @Composable
 fun RoundGlyph(icon: ZuneIcon?, spec: RoundSpec, color: Color, glow: () -> Float, iconAlpha: Float = 1f, ringAlpha: Float = 1f) {
@@ -175,7 +204,10 @@ fun RoundGlyph(icon: ZuneIcon?, spec: RoundSpec, color: Color, glow: () -> Float
     Canvas(Modifier.requiredSize(zuneUnits(spec.halo))) {
         val g = glow()
         val unit = oneUnit.toPx()
-        if (g > 0f) {
+        if (g > 0f && spec.ring == 0f && icon != null) {
+            val box = iconSize.toPx()
+            translate(center.x - box / 2f, center.y - box / 2f) { drawIconGlow(icon, color.copy(alpha = GlowAlpha * g), box, GlowBlur * unit) }
+        } else if (g > 0f) {
             val stops = spec.look.halo.map { (at, alpha) -> at to color.copy(alpha = alpha * g) }.toTypedArray()
             drawCircle(Brush.radialGradient(*stops, center = center, radius = size.minDimension / 2f), radius = size.minDimension / 2f)
         }
@@ -192,6 +224,10 @@ fun RoundGlyph(icon: ZuneIcon?, spec: RoundSpec, color: Color, glow: () -> Float
         }
     }
 }
+
+/** How bright and how wide, in units, a ring-less button's glowing icon is. */
+private const val GlowAlpha = 0.8f
+private const val GlowBlur = 6f
 
 /** The ring's thickness as a share of its box, and how far its edges soften, in units. */
 private const val RingThickness = 0.043f
@@ -220,9 +256,23 @@ private fun DrawScope.drawRing(colour: Color, radius: Float, half: Float, feathe
  * icon as a single layer and no part of it shows brighter than another.
  */
 fun DrawScope.drawIcon(icon: ZuneIcon, color: Color, box: Float) {
+    drawPath(iconPath(icon, box), color)
+}
+
+/** [icon] blurred by [blur] pixels, as the glow behind a pressed button that has no ring. */
+private fun DrawScope.drawIconGlow(icon: ZuneIcon, color: Color, box: Float, blur: Float) {
+    val paint = Paint().asFrameworkPaint().apply {
+        isAntiAlias = true
+        this.color = color.toArgb()
+        maskFilter = BlurMaskFilter(blur, BlurMaskFilter.Blur.NORMAL)
+    }
+    drawIntoCanvas { it.nativeCanvas.drawPath(iconPath(icon, box).asAndroidPath(), paint) }
+}
+
+private fun iconPath(icon: ZuneIcon, box: Float): Path {
     val c = box / 2f
     val r = box * 0.17f
-    val path = Path().apply {
+    return Path().apply {
         fillType = PathFillType.EvenOdd
         for (outline in Glyphs.of(icon).outlines) {
             outline.forEachIndexed { i, p ->
@@ -231,5 +281,4 @@ fun DrawScope.drawIcon(icon: ZuneIcon, color: Color, box: Float) {
             close()
         }
     }
-    drawPath(path, color)
 }

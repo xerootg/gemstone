@@ -1,6 +1,9 @@
 package io.github.xerootg.zunelauncher.videos
 
-import io.github.xerootg.zunelauncher.ui.TypeRule
+import android.content.res.Configuration
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.unit.DpOffset
+import io.github.xerootg.zunelauncher.ui.ZuneCanvasScope
 import io.github.xerootg.zunelauncher.ui.hangFrom
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloatAsState
@@ -16,7 +19,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
@@ -56,22 +58,28 @@ import io.github.xerootg.zunelauncher.ui.ZuneCanvas
 import io.github.xerootg.zunelauncher.ui.ZuneIcon
 import io.github.xerootg.zunelauncher.ui.ZuneType
 import io.github.xerootg.zunelauncher.ui.zuneUnits
-import io.github.xerootg.zunelauncher.ui.onCanvas
 import kotlinx.coroutines.delay
 
 /** The big transport buttons light a moment into the press, so a passing touch does not flash them. */
 private const val TransportGlowDelay = 18
 
+/** Where the line runs in its touch band, as a share of the band's height from its top. */
+private const val LineAt = 26f / 40f
+
 /**
- * The controls over the picture, laid out on a turned canvas 480 units wide that is fitted and
- * centred on the screen: back and the title at the top, previous, play or pause and next
- * across the middle, and the line with its times along the bottom. A scrim darkens the whole
- * screen behind them, heavier toward the bottom where the times sit. It is the theme's own
- * background, so in light mode the scrim is a light wash that keeps the theme's dark text
- * readable. [onTouch] is told of every button press and seek, including those made through
- * accessibility services, so the auto-hide can start its wait again. The big button shows
- * pause while [ongoing], since that is what a press will do; [failed] adds a line saying the
- * video could not be played.
+ * The controls over the picture. Turned, they are laid out on a canvas 480 units wide that takes
+ * the phone's whole width, the extra going between the parts at the sides ([turnedControls]);
+ * upright, on a canvas 272 wide at full size ([uprightControls]). Back sits in the top left
+ * corner of the room the system leaves, drawn up and out so its ring is cut by the corner, with
+ * the title beside or under it and the zoom between fitting and filling at the other side;
+ * previous, play or pause and next stand across the middle, and the line with its times along the
+ * bottom. A scrim darkens the whole screen behind them, heavier toward the bottom where the times
+ * sit. It is the theme's own background, so in light mode the scrim is a light wash that keeps
+ * the theme's dark text readable. [onTouch] is told of every button press and seek, including
+ * those made through accessibility services, so the auto-hide can start its wait again. The big
+ * button shows pause while [ongoing], since that is what a press will do; [failed] adds a line
+ * saying the video could not be played. [filled] is whether the picture fills the screen, which
+ * [onZoom] turns over.
  */
 @Composable
 fun VideoControls(
@@ -81,37 +89,57 @@ fun VideoControls(
     ongoing: Boolean,
     failed: Boolean,
     hasNext: Boolean,
+    filled: Boolean,
+    onZoom: () -> Unit,
     onTouch: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val palette = LocalPalette.current
     val back = LocalBack.current
+    val upright = LocalConfiguration.current.orientation == Configuration.ORIENTATION_PORTRAIT
     Box(
         modifier.fillMaxSize().drawBehind {
             val shade = palette.background
             drawRect(Brush.verticalGradient(listOf(shade.copy(alpha = 0.55f * 0.8f), shade.copy(alpha = 0.96f * 0.8f))))
         },
     ) {
-        ZuneCanvas(272f, width = 480f, alignment = Alignment.Center) {
-            RoundButton(ZuneIcon.Back, RoundSpec.VideoBack, Modifier.offset(zuneUnits(4f), zuneUnits(4f)), description = "back", onClick = back)
-            val title = Modifier.offset(x = zuneUnits(96f), y = zuneUnits(22f)).width(zuneUnits(376f))
+        val canvas: @Composable ZuneCanvasScope.() -> Unit = {
+            val at = if (upright) uprightControls(spareHeight) else turnedControls(spareWidth)
+            RoundButton(
+                ZuneIcon.Back,
+                RoundSpec.VideoBack,
+                description = "back",
+                iconOffset = DpOffset(zuneUnits(BackShiftX), zuneUnits(BackShiftY)),
+                onClick = back,
+            )
+            RoundButton(
+                if (filled) ZuneIcon.ZoomOut else ZuneIcon.ZoomIn,
+                RoundSpec.VideoZoom,
+                Modifier.offset(zuneUnits(at.zoomLeft), zuneUnits(at.zoomTop)),
+                description = if (filled) "fit the whole picture on the screen" else "fill the screen with the picture",
+            ) {
+                onTouch()
+                onZoom()
+            }
+            val title = Modifier.offset(x = zuneUnits(at.titleLeft), y = zuneUnits(at.titleTop)).width(zuneUnits(at.titleWidth))
             when {
-                // The title hangs at the top of its slot and the line under it one tight line lower.
+                // The title hangs at the top of its slot and the line under it 14 units lower.
                 item != null -> Box(title) {
                     RowText(item.title, ZuneType.PlayerTitle, palette.text, Modifier.hangFrom(0f, ZuneType.PlayerTitle))
-                    val under = Modifier.hangFrom(TypeRule.emUnits(ZuneType.PlayerTitle.fontSize.value), ZuneType.PlayerLine)
+                    val under = Modifier.hangFrom(SubtitleStep, ZuneType.PlayerLine)
                     when {
                         failed -> RowText("this video could not be played", ZuneType.PlayerLine, palette.text, under)
                         item.subtitle.isNotBlank() -> RowText(item.subtitle, ZuneType.PlayerLine, palette.text, under)
                     }
                 }
                 // Just after a play command the player has not reported its item yet: say nothing.
-                !starting -> EmptyLine("nothing is playing", Modifier.offset(x = zuneUnits(88f), y = zuneUnits(6f)))
+                !starting -> EmptyLine("nothing is playing", title.offset(y = zuneUnits(-16f)))
             }
+            val skip = if (upright) RoundSpec.VideoSkipUpright else RoundSpec.VideoSkip
             RoundButton(
                 ZuneIcon.Previous,
-                RoundSpec.VideoSkip,
-                Modifier.offset(zuneUnits(84f), zuneUnits(76f)),
+                skip,
+                Modifier.offset(zuneUnits(at.previousLeft), zuneUnits(at.skipTop)),
                 glowDelay = TransportGlowDelay,
                 description = "previous video, or the start of this one",
             ) {
@@ -121,7 +149,7 @@ fun VideoControls(
             RoundButton(
                 if (ongoing) ZuneIcon.Pause else ZuneIcon.Play,
                 RoundSpec.VideoPlay,
-                Modifier.offset(zuneUnits(164f), zuneUnits(104f)),
+                Modifier.offset(zuneUnits(at.playLeft), zuneUnits(at.playTop)),
                 glowDelay = TransportGlowDelay,
                 description = if (ongoing) "pause" else "play",
             ) {
@@ -130,8 +158,8 @@ fun VideoControls(
             }
             RoundButton(
                 ZuneIcon.Next,
-                RoundSpec.VideoSkip,
-                Modifier.offset(zuneUnits(316f), zuneUnits(76f)),
+                skip,
+                Modifier.offset(zuneUnits(at.nextLeft), zuneUnits(at.skipTop)),
                 enabled = hasNext,
                 glowDelay = TransportGlowDelay,
                 description = if (hasNext) "next video" else "next video; this is the last one",
@@ -139,19 +167,32 @@ fun VideoControls(
                 onTouch()
                 playback.next()
             }
-            ScrubLine(playback, onTouch, Modifier.offset(x = zuneUnits(58f), y = zuneUnits(204f)))
+            ScrubLine(playback, onTouch, at.scrubWidth, Modifier.offset(x = zuneUnits(at.scrubLeft), y = zuneUnits(at.scrubTop)))
+        }
+        if (upright) {
+            ZuneCanvas(480f, alignment = Alignment.TopCenter, fillHeight = true, content = canvas)
+        } else {
+            ZuneCanvas(272f, width = 480f, alignment = Alignment.Center, fillWidth = true, content = canvas)
         }
     }
 }
 
+// The back button's drawn ring and icon move up and left in its 88-unit cell, so the corner of
+// the room cuts them; the cell itself stays whole for the finger.
+private const val BackShiftX = -10f
+private const val BackShiftY = -12f
+
+/** How far under the title its second line hangs, in units. */
+private const val SubtitleStep = 14f
+
 /**
- * The line along the bottom, 4 units thick, with a round mark at the playing position and the
- * elapsed and remaining time under its ends. Its touch area is 40 units tall: dragging along it
- * moves through the video when let go, and tapping it jumps there. While held, a soft glow
- * gathers round the mark.
+ * The line along the bottom, [length] units long and 4 thick, with a round mark at the playing
+ * position and the elapsed and remaining time under its ends. Its touch area is 40 units tall,
+ * the line low in it: dragging along it moves through the video when let go, and tapping it
+ * jumps there. While held, a soft glow gathers round the mark.
  */
 @Composable
-private fun ScrubLine(playback: Playback, onTouch: () -> Unit, modifier: Modifier) {
+private fun ScrubLine(playback: Playback, onTouch: () -> Unit, length: Float, modifier: Modifier) {
     val palette = LocalPalette.current
     val position by playback.positionMs.collectAsState()
     val duration by playback.durationMs.collectAsState()
@@ -179,7 +220,7 @@ private fun ScrubLine(playback: Playback, onTouch: () -> Unit, modifier: Modifie
     val held = dragging ?: landing
     val fraction = held ?: progressOf(position, duration)
     val shownPosition = held?.let { seekTarget(it, duration) } ?: position
-    Column(modifier.width(zuneUnits(364f))) {
+    Column(modifier.width(zuneUnits(length))) {
         Canvas(
             Modifier
                 .fillMaxWidth()
@@ -224,10 +265,10 @@ private fun ScrubLine(playback: Playback, onTouch: () -> Unit, modifier: Modifie
                     }
                 },
         ) {
-            val unit = size.width / 364f
-            val y = size.height / 2f
+            val unit = size.width / length
+            val y = size.height * LineAt
             val mark = Offset(size.width * fraction, y)
-            drawLine(palette.text.copy(alpha = 0.24f), Offset(0f, y), Offset(size.width, y), 4f * unit, StrokeCap.Butt)
+            drawLine(palette.faint, Offset(0f, y), Offset(size.width, y), 4f * unit, StrokeCap.Butt)
             drawLine(palette.text, Offset(0f, y), mark, 4f * unit, StrokeCap.Butt)
             if (glow > 0f) {
                 val radius = 12f * unit
@@ -242,11 +283,7 @@ private fun ScrubLine(playback: Playback, onTouch: () -> Unit, modifier: Modifie
         val faint = palette.text.copy(alpha = 0.6f)
         Row(Modifier.fillMaxWidth()) {
             RowText(formatTime(shownPosition), ZuneType.PlayerTime, faint, Modifier.weight(1f))
-            BasicText(
-                formatRemaining(shownPosition, duration),
-                style = ZuneType.PlayerTime.copy(color = faint, textAlign = TextAlign.End).onCanvas(),
-                maxLines = 1,
-            )
+            RowText(formatRemaining(shownPosition, duration), ZuneType.PlayerTime.copy(textAlign = TextAlign.End), faint)
         }
     }
 }

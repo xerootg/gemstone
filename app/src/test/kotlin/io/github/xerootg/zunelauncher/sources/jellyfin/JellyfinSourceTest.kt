@@ -91,7 +91,7 @@ class JellyfinSourceTest {
         val films = source.videoPage(Shelf.Films, 0, 2)
         assertEquals("The Abyss", films[0].title)
         assertEquals("abyss", films[0].sortName)
-        assertEquals("SortName,ChildCount", server.takeRequest().requestUrl!!.queryParameter("Fields"))
+        assertEquals("SortName,ChildCount,Overview", server.takeRequest().requestUrl!!.queryParameter("Fields"))
         val show = source.showPage(0, 1).single()
         assertEquals("The Wire", show.title)
         assertEquals("wire", show.sortName)

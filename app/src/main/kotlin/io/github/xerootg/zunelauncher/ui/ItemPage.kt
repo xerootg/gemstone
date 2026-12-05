@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
@@ -57,24 +58,35 @@ private val BodyMoves = Moves(
 )
 
 /**
- * How an item page sets its title: [Standard] in bold with room for a second line under it, or
- * [Show], a podcast's, larger and lighter on its own, with the list starting lower to give it
- * room. [top] is where the title's line hangs from and [listTop] where the scrolling part
- * starts, in units; neither moves with what the title holds.
+ * How an item page sets its title: [Standard] in bold on one line with room for a second line
+ * under it, or larger and lighter on its own, wrapping to a second line and then scrolling
+ * sideways (see [WrapLines]): [Episode], over a list that starts lower to give it room, and
+ * [Book], four units higher over a list that starts where a standard page's does. [top] is where
+ * the title's first line hangs from and [listTop] where the scrolling part starts, in units;
+ * neither moves with what the title holds.
  */
 enum class ItemTitle(val top: Float, val listTop: Float) {
     Standard(70f, ListTop),
-    Show(68f, 132f),
+    Episode(68f, 132f),
+    Book(64f, ListTop),
 }
 
 /** Where a [ItemTitle.Standard] page's second line hangs from, in units. */
 private const val SecondTop = 92f
 
+/** The larger title's look, and the step between its two lines, in units. */
+private val LongTitle = ZuneType.Big.copy(shadow = Shaded)
+private const val LongTitlePitch = 30f
+
+/** Blank units after a page's last line, so it can scroll up clear of the bottom edge. */
+const val RunOut = 64f
+
 /**
  * A page about one thing (an album, a genre): the giant header, a bold title line and an
  * optional second line, then a list that may start with a toolbar. [picture] becomes a large
- * faint picture behind the top of the page. [look] sets how the title stands; a
- * [ItemTitle.Show] title has no second line. A title too long for the line is cut at the edge.
+ * faint picture behind the top of the page. [look] sets how the title stands; only a
+ * [ItemTitle.Standard] title has a second line, and only it is cut at the screen's edge when too
+ * long. The title and second line start 8 units in and run to the edge.
  */
 @Composable
 fun ZuneItemPage(
@@ -87,12 +99,17 @@ fun ZuneItemPage(
 ) {
     val palette = LocalPalette.current
     val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    val titleStyle = if (look == ItemTitle.Show) ZuneType.Big else ZuneType.Title
-    val inset = Modifier.padding(horizontal = zuneUnits(8f))
+    val inset = Modifier.padding(start = zuneUnits(8f))
     Box(Modifier.fillMaxSize()) {
         if (picture != null) HeaderPicture(content = picture)
         PageHeader(header)
-        ZuneText(title, titleStyle, inset.hangFrom(look.top, titleStyle).zuneMotion(TitleMoves))
+        if (look == ItemTitle.Standard) {
+            ZuneText(title, ZuneType.Title, inset.hangFrom(look.top, ZuneType.Title).zuneMotion(TitleMoves))
+        } else {
+            val lines = rememberWrapLines(title, LongTitle, zuneUnits(264f), maxLines = 2)
+            val first = TypeRule.baselineBelow(look.top, LongTitle.fontSize.value)
+            WrapScrollText(lines, LongTitle, palette.text, first, LongTitlePitch, inset.zuneMotion(TitleMoves))
+        }
         if (subtitle != null && look == ItemTitle.Standard) {
             ZuneText(
                 subtitle,
@@ -105,10 +122,30 @@ fun ZuneItemPage(
         LazyColumn(
             Modifier.fillMaxSize().padding(top = zuneUnits(look.listTop)).zuneMotion(BodyMoves).scrollBar(list),
             list,
-            contentPadding = PaddingValues(top = zuneUnits(16f), bottom = bottom),
+            contentPadding = PaddingValues(top = zuneUnits(16f), bottom = bottom + zuneUnits(RunOut)),
             content = content,
         )
     }
+}
+
+/**
+ * The look of the lines under an item page's toolbar (when or who, how long, notes): semibold,
+ * with a shadow, since the page's picture may stand behind them.
+ */
+val ItemInfo = ZuneType.Message.copy(shadow = Shaded)
+
+/** The lines under an item page's toolbar, 8 units in and running to the screen's edge, each placed by [ItemInfoLine]. */
+@Composable
+fun ItemInfoBlock(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    Box(modifier.fillMaxWidth().padding(start = zuneUnits(8f))) { content() }
+}
+
+/** One line of [ItemInfo] hung from [top] units, [faint] for the dimmed one; an empty one leaves its place empty. */
+@Composable
+fun ItemInfoLine(text: String, top: Float, faint: Boolean = false) {
+    if (text.isEmpty()) return
+    val colour = LocalPalette.current.text.let { if (faint) it.copy(alpha = 0.6f) else it }
+    ZuneText(text, ItemInfo, Modifier.hangFrom(top, ItemInfo), color = colour)
 }
 
 /** One toolbar button. [description] is read out by screen readers. */

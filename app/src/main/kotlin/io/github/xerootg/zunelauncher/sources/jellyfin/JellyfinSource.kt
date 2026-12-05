@@ -242,7 +242,7 @@ class JellyfinSource internal constructor(
         const val HLS = "application/x-mpegURL"
         const val DIRECT = "DirectPlay"
         const val TRANSCODE = "Transcode"
-        const val FIELDS = "SortName,ChildCount"
+        const val FIELDS = "SortName,ChildCount,Overview"
         private val IMAGE_PARAMS = listOf("EnableImageTypes" to "Primary", "ImageTypeLimit" to "1")
 
         /**

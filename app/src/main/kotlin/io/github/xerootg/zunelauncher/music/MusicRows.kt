@@ -2,7 +2,6 @@ package io.github.xerootg.zunelauncher.music
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -17,7 +16,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.layout
@@ -73,10 +79,11 @@ fun SongRow(
     val left = if (number != null) 52f else 8f
     Box(modifier.fillMaxWidth().height(zuneUnits(64f)).zuneHold(hold, onLongClick, onClick).clipToBounds()) {
         if (number != null) {
+            // Its baseline meets the name's; faint at rest and brightening with the detail line.
             TypeText(
                 number,
-                ZuneType.Detail.copy(color = palette.text.copy(alpha = 0.6f), textAlign = TextAlign.End),
-                Modifier.width(zuneUnits(42f)).hangFrom(12f, ZuneType.Detail),
+                ZuneType.TrackNumber.copy(color = palette.text, textAlign = TextAlign.End),
+                Modifier.width(zuneUnits(42f)).hangFrom(12f, ZuneType.TrackNumber).brightenWith(hold),
             )
         }
         RowText(
@@ -181,7 +188,7 @@ fun AlbumRow(
         // Two units wider than the cover, so the button standing out past its edge is still inside
         // its parent, where a touch on it reaches it.
         Box(Modifier.width(zuneUnits(130f))) {
-            Box(Modifier.trackPlace(cover)) {
+            Box(Modifier.trackPlace(cover).coverHighlight(hold)) {
                 AlbumArt(album.artwork, zuneUnits(128f)) { MissingCoverName(album.title) }
             }
             RoundButton(
@@ -199,14 +206,20 @@ fun AlbumRow(
             palette.text,
             Modifier.padding(start = zuneUnits(AlbumTextLeft)).hangFrom(AlbumLineTop, ZuneType.Line).brightenWith(hold, held = 0.8f),
         )
-        Box(Modifier.padding(start = zuneUnits(144f), top = zuneUnits(50f)).size(zuneUnits(120f), zuneUnits(64f)).clipToBounds()) {
-            TypeText(
-                songs.joinToString("  "),
-                ZuneType.Tiny.copy(color = palette.text.copy(alpha = 0.5f)),
-                Modifier.hangFrom(0f, ZuneType.Tiny),
-                maxLines = Int.MAX_VALUE,
-            )
-        }
+        TinyBlock(songs.joinToString("  "))
+    }
+}
+
+/** Tiny faint type under a picture row's text, a texture more than something to read. */
+@Composable
+private fun TinyBlock(text: String) {
+    Box(Modifier.padding(start = zuneUnits(144f), top = zuneUnits(50f)).size(zuneUnits(120f), zuneUnits(64f)).clipToBounds()) {
+        TypeText(
+            text,
+            ZuneType.Tiny.copy(color = LocalPalette.current.text.copy(alpha = 0.5f)),
+            Modifier.hangFrom(0f, ZuneType.Tiny),
+            maxLines = Int.MAX_VALUE,
+        )
     }
 }
 
@@ -227,10 +240,41 @@ private fun AlbumName(title: String, name: Place?, hold: HoldState) {
     )
 }
 
-/** The name standing in for a missing cover, low in its faint square. */
+/**
+ * The name standing in for a missing cover: up to three tight lines from 47 units down and 8 in,
+ * cut off at the foot of a 116 by 74 area.
+ */
 @Composable
-private fun BoxScope.MissingCoverName(title: String) {
-    RowText(title, ZuneType.BigLight, LocalPalette.current.text, Modifier.align(Alignment.BottomStart).padding(zuneUnits(6f)), maxLines = 2)
+private fun MissingCoverName(title: String) {
+    Box(Modifier.offset(zuneUnits(8f), zuneUnits(47f)).size(zuneUnits(116f), zuneUnits(74f)).clipToBounds()) {
+        RowText(title, ZuneType.BigLight, LocalPalette.current.text, Modifier.hangFrom(0f, ZuneType.BigLight), maxLines = 3)
+    }
+}
+
+// The held look of a cover: a thin frame on it and a soft light reaching past it on every side.
+private const val CoverFrame = 1f
+private const val CoverLight = 158f
+
+/**
+ * Lights a 128-unit cover while its row is held: a thin frame on its edge and a soft highlight
+ * 158 units across behind it, both following the hold's first stage.
+ */
+private fun Modifier.coverHighlight(hold: HoldState): Modifier = composed {
+    val colour = LocalPalette.current.text
+    val unit = zuneUnits(1f)
+    drawBehind {
+        val level = hold.level
+        if (level <= 0f) return@drawBehind
+        val u = unit.toPx()
+        val radius = CoverLight * u / 2f
+        drawCircle(Brush.radialGradient(listOf(colour.copy(alpha = 0.3f * level), colour.copy(alpha = 0f)), center, radius), radius, center)
+    }.drawWithContent {
+        drawContent()
+        val level = hold.level
+        if (level <= 0f) return@drawWithContent
+        val stroke = CoverFrame * unit.toPx()
+        drawRect(colour.copy(alpha = level), Offset(stroke / 2f, stroke / 2f), Size(size.width - stroke, size.height - stroke), style = Stroke(stroke))
+    }
 }
 
 /**
@@ -280,8 +324,10 @@ private fun Modifier.upright(): Modifier = layout { measurable, constraints ->
 /**
  * The album-row look for anything with a picture and no songs to show under it (a film, a show,
  * a podcast, a book): the picture at the left, cropped square, the name in bold and its [detail]
- * line. Held, the name glows and the detail brightens. Without a picture the name
- * stands in a faint square, as an album's does.
+ * line. Held, the name glows, the detail brightens and the picture lights. Without a picture the
+ * name stands in a faint square, as an album's does. [onPlay] puts the small play button in the
+ * picture's corner, and [texture] fills the space under the text with tiny type, as an album's
+ * song names do.
  */
 @Composable
 fun PictureRow(
@@ -291,15 +337,30 @@ fun PictureRow(
     modifier: Modifier,
     name: Place? = null,
     cover: Place? = null,
+    texture: String? = null,
+    onPlay: (() -> Unit)? = null,
     onLongClick: (() -> Unit)? = null,
     onClick: () -> Unit,
 ) {
     val palette = LocalPalette.current
     val hold = rememberHold()
     Box(modifier.fillMaxWidth().height(zuneUnits(132f)).zuneHold(hold, onLongClick, onClick)) {
-        Box(if (cover != null) Modifier.trackPlace(cover) else Modifier) {
-            AlbumArt(artwork, zuneUnits(128f)) { MissingCoverName(title) }
+        // As an album row's, two units wider than the picture so the corner button stays inside.
+        Box(Modifier.width(zuneUnits(130f))) {
+            Box((if (cover != null) Modifier.trackPlace(cover) else Modifier).coverHighlight(hold)) {
+                AlbumArt(artwork, zuneUnits(128f)) { MissingCoverName(title) }
+            }
+            if (onPlay != null) {
+                RoundButton(
+                    ZuneIcon.Play,
+                    RoundSpec.Corner,
+                    Modifier.align(Alignment.TopEnd).offset(y = zuneUnits(2f)),
+                    description = "play $title",
+                    onClick = onPlay,
+                )
+            }
         }
+        if (!texture.isNullOrBlank()) TinyBlock(texture)
         AlbumName(title, name, hold)
         RowText(
             detail,
@@ -311,12 +372,14 @@ fun PictureRow(
 }
 
 /**
- * A small heading over a list, such as how many albums follow: a block 38 units tall with the
- * heading hanging 16 down in it. Right under a toolbar, the toolbar leaves no gap of its own.
+ * A small heading over a list, such as how many albums follow: a block [room] units tall with the
+ * heading hanging 16 down in it. Right under a toolbar, the toolbar leaves no gap of its own; an
+ * item page passes [ToolbarGapRoom] so the heading fills the toolbar's own gap and the list
+ * starts where it would without it.
  */
 @Composable
-fun ListHeading(text: String) {
-    Box(Modifier.fillMaxWidth().height(zuneUnits(38f))) {
+fun ListHeading(text: String, room: Float = 38f) {
+    Box(Modifier.fillMaxWidth().height(zuneUnits(room))) {
         RowText(
             text,
             ZuneType.Heading,
@@ -325,6 +388,9 @@ fun ListHeading(text: String) {
         )
     }
 }
+
+/** The gap a toolbar leaves under itself on an item page, for a heading to stand in. */
+const val ToolbarGapRoom = 29f
 
 /** A place to remember per row, kept across recomposition. */
 @Composable

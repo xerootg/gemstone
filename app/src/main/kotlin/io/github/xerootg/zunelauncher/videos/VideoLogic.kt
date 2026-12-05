@@ -54,3 +54,96 @@ fun controlsShowThemselves(state: PlayState, departing: Boolean): Boolean =
 
 /** Whether the screen stays on: while a video plays, and while it waits for data to go on playing. */
 fun keepsScreenOn(state: PlayState): Boolean = state == PlayState.Playing || state == PlayState.Buffering
+
+/**
+ * How much a picture fitted to the screen must grow to fill it instead, cropping the overhang:
+ * the ratio of the two shapes, whichever way round is larger. [screen] and [video] are width over
+ * height; one not known yet leaves the picture as it is.
+ */
+fun fillScale(screen: Float, video: Float): Float =
+    if (screen <= 0f || video <= 0f) 1f else maxOf(screen / video, video / screen)
+
+/**
+ * Where the video controls stand on their canvas, in units: its size, the title's slot, the top
+ * left of previous, play and next and of the line along the bottom with its length, and the zoom
+ * button. The back button always takes the canvas's top left corner.
+ */
+data class ControlsPlaces(
+    val width: Float,
+    val height: Float,
+    val titleLeft: Float,
+    val titleTop: Float,
+    val titleWidth: Float,
+    val previousLeft: Float,
+    val playLeft: Float,
+    val nextLeft: Float,
+    val skipTop: Float,
+    val playTop: Float,
+    val scrubLeft: Float,
+    val scrubTop: Float,
+    val scrubWidth: Float,
+    val zoomLeft: Float,
+    val zoomTop: Float,
+)
+
+// The turned canvas is 480 by 272; a wider phone's extra width goes between the parts at the
+// sides, and the line along the bottom stretches to keep 58 units from each side.
+private const val TurnedWidth = 480f
+private const val TurnedHeight = 272f
+private const val ScrubInset = 58f
+private const val ZoomCell = 48f
+private const val ZoomInset = 8f
+
+/** The controls on a turned phone, with [spareWidth] units of width beyond 480. */
+fun turnedControls(spareWidth: Float): ControlsPlaces {
+    val width = TurnedWidth + spareWidth.coerceAtLeast(0f)
+    val middle = width / 2f
+    return ControlsPlaces(
+        width = width,
+        height = TurnedHeight,
+        titleLeft = 96f,
+        titleTop = 22f,
+        titleWidth = width - 96f - ZoomCell - 2 * ZoomInset,
+        previousLeft = middle - 156f,
+        playLeft = middle - 76f,
+        nextLeft = middle + 76f,
+        skipTop = 76f,
+        playTop = 104f,
+        scrubLeft = ScrubInset,
+        scrubTop = 204f,
+        scrubWidth = width - 2 * ScrubInset,
+        zoomLeft = width - ZoomCell - ZoomInset,
+        zoomTop = ZoomInset,
+    )
+}
+
+// On an upright phone the controls keep their full size on a canvas 272 wide: the title under the
+// back button, the three buttons across the middle in narrower cells, and the line along the foot.
+private const val UprightWidth = 272f
+private const val UprightHeight = 480f
+private const val UprightInset = 8f
+private const val UprightSkip = 60f
+private const val ScrubRoom = 68f
+
+/** The controls on an upright phone, with [spareHeight] units of height beyond 480. */
+fun uprightControls(spareHeight: Float): ControlsPlaces {
+    val height = UprightHeight + spareHeight.coerceAtLeast(0f)
+    val middle = height / 2f
+    return ControlsPlaces(
+        width = UprightWidth,
+        height = height,
+        titleLeft = 16f,
+        titleTop = 96f,
+        titleWidth = UprightWidth - 16f - UprightInset,
+        previousLeft = 0f,
+        playLeft = UprightSkip,
+        nextLeft = UprightWidth - UprightSkip,
+        skipTop = middle - 60f,
+        playTop = middle - 32f,
+        scrubLeft = UprightInset,
+        scrubTop = height - ScrubRoom - UprightInset,
+        scrubWidth = UprightWidth - 2 * UprightInset,
+        zoomLeft = UprightWidth - ZoomCell - ZoomInset,
+        zoomTop = ZoomInset,
+    )
+}

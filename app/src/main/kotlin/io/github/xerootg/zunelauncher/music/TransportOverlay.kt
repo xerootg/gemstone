@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
@@ -38,6 +39,9 @@ import io.github.xerootg.zunelauncher.ui.onCanvas
 
 /** The big transport buttons light a moment into the press, so a passing touch does not flash them. */
 private const val TransportGlowDelay = 18
+
+/** How wide the volume level may be, in units, so it never runs under the volume down mark. */
+private const val VolumeRoom = 84f
 
 /**
  * The transport over now playing, brought up by tapping the cover: volume up across the top,
@@ -77,10 +81,13 @@ fun TransportOverlay(
                 val shade = palette.background
                 // Drawn larger than the screen, as the other scrims are, so the far edge of the
                 // turned card never shows an undimmed strip; the gradient keeps its drawn size.
+                // Even through the middle half, where the buttons are, then darkening to the edge.
                 scale(ScrimOvershoot) {
                     drawRect(
                         Brush.radialGradient(
-                            listOf(shade.copy(alpha = 0.7f), shade.copy(alpha = 0.97f)),
+                            0f to shade.copy(alpha = 0.706f),
+                            0.51f to shade.copy(alpha = 0.706f),
+                            1f to shade.copy(alpha = 0.98f),
                             radius = size.maxDimension / 2f / ScrimOvershoot,
                         ),
                     )
@@ -170,14 +177,25 @@ fun TransportOverlay(
                     maxLines = 1,
                 )
             }
+            // The caption stands on the middle line, with the volume marks it names.
             RowText(
                 if (volume.fixed) fixedLine else "volume",
-                ZuneType.TransportCaption,
+                ZuneType.TransportCaption.copy(textAlign = TextAlign.Center),
                 text.copy(alpha = 0.6f),
-                left.hangFrom(336f, ZuneType.TransportCaption),
+                Modifier.width(zuneUnits(272f)).hangFrom(336f, ZuneType.TransportCaption),
             )
             if (!volume.fixed) {
-                RowText(level.toString(), ZuneType.TransportVolume, text, left.hangFrom(352f, ZuneType.TransportVolume))
+                // Held to the room left of the down mark: a level too wide for it steps down in size.
+                BasicText(
+                    level.toString(),
+                    left.width(zuneUnits(VolumeRoom)).hangFrom(352f, ZuneType.TransportVolume),
+                    style = ZuneType.TransportVolume.copy(color = text).onCanvas(),
+                    maxLines = 1,
+                    autoSize = TextAutoSize.StepBased(
+                        minFontSize = ZuneType.TransportTime.fontSize.onCanvas(),
+                        maxFontSize = ZuneType.TransportVolume.fontSize.onCanvas(),
+                    ),
+                )
             }
         }
     }

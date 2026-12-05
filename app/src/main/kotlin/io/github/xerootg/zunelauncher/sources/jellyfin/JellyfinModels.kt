@@ -41,6 +41,7 @@ internal class Item(
     @SerialName("RunTimeTicks") val runTimeTicks: Long? = null,
     @SerialName("IndexNumber") val indexNumber: Int? = null,
     @SerialName("ChildCount") val childCount: Int? = null,
+    @SerialName("Overview") val overview: String? = null,
     @SerialName("SeriesName") val seriesName: String? = null,
     @SerialName("SeriesId") val seriesId: String? = null,
     @SerialName("SeriesPrimaryImageTag") val seriesPrimaryImageTag: String? = null,

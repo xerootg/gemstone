@@ -338,7 +338,8 @@ data class Track(
  * owner left off on a server that remembers it, zero when it starts from the beginning.
  * [sortName] is the name its source put it in order by, which lists file it under so that a
  * page read later never lands above one read earlier: a server that files "The Abyss" as
- * "abyss" lists it among the A's, and so must the screen.
+ * "abyss" lists it among the A's, and so must the screen. [overview] is what it is about, as
+ * plain text, empty where the source says nothing.
  */
 data class Video(
     override val id: MediaId,
@@ -351,6 +352,7 @@ data class Video(
     val line: String = "",
     val resumeMs: Long = 0,
     val sortName: String = title,
+    val overview: String = "",
 ) : Playable
 
 /**

@@ -12,6 +12,7 @@ import io.github.xerootg.zunelauncher.motion.HoldTiming
 import io.github.xerootg.zunelauncher.music.AlbumArt
 import io.github.xerootg.zunelauncher.music.EmptyLine
 import io.github.xerootg.zunelauncher.music.ListHeading
+import io.github.xerootg.zunelauncher.music.ToolbarGapRoom
 import io.github.xerootg.zunelauncher.music.countOf
 import io.github.xerootg.zunelauncher.music.emptyOrTrouble
 import io.github.xerootg.zunelauncher.music.rememberMedia
@@ -47,8 +48,9 @@ fun ShowPage(app: ZuneApp, show: Series, open: (Screen, HeroOrigin?) -> Unit) {
 
 /**
  * One season, as an item page: its picture behind the header, the show's name under its own,
- * a play button for the whole season, and its episodes. Tapping an episode plays the season on
- * from it: that episode from where it was left, the ones after it from their starts.
+ * a play button for the whole season, and its episodes. Tapping an episode opens its page; its
+ * corner button plays the season on from it: that episode from where it was left, the ones after
+ * it from their starts.
  */
 @Composable
 fun SeasonPage(app: ZuneApp, season: Series, show: Series, open: (Screen, HeroOrigin?) -> Unit) {
@@ -63,16 +65,20 @@ fun SeasonPage(app: ZuneApp, season: Series, show: Series, open: (Screen, HeroOr
         ) {
             val list = episodes ?: return@ZuneItemPage
             item {
-                // The heading over the episodes follows the toolbar directly.
+                // The heading over the episodes, or the empty line, stands in the toolbar's own gap.
                 ZuneToolbar(listOf(ToolbarAction(ZuneIcon.Play, "play the season", enabled = list.isNotEmpty()) { actions.play(list, 0) }), gap = 0f)
             }
             if (list.isEmpty()) {
                 item { EmptyLine(emptyOrTrouble(app, season.id.source, "no episodes of this season on the server")) }
                 return@ZuneItemPage
             }
-            item { ListHeading(countOf(list.size, "episode", "episodes")) }
+            item { ListHeading(countOf(list.size, "episode", "episodes"), room = ToolbarGapRoom) }
             itemsIndexed(list, key = { _, it -> it.id.encoded }) { index, episode ->
-                VideoRow(episode, Modifier, onLongClick = { actions.menu(list, index) }) { actions.play(list, index) }
+                val name = rememberPlace()
+                val cover = rememberPlace()
+                VideoRow(episode, Modifier, name, cover, onPlay = { actions.play(list, index) }, onLongClick = { actions.menu(list, index) }) {
+                    open(Screen.VideoDetail(episode, season), HeroOrigin(episode.id.encoded, name.rect, cover.rect))
+                }
             }
         }
     }
