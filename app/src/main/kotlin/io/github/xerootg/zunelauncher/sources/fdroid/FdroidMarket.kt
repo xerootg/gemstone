@@ -177,14 +177,14 @@ class FdroidMarket(
         }
         try {
             val changed = withContext(Dispatchers.IO) {
-                fetcher.fetch(kept?.head?.timestamp) { step -> _status.value = CatalogueStatus(lineFor(step)) }.also {
-                    store.markChecked(clock())
-                }
+                fetcher.fetch(kept?.head) { step -> _status.value = CatalogueStatus(lineFor(step)) }
             }
+            // The new file is in place, so the copy that reads it goes in before anything else can fail.
             if (changed) {
                 val fresh = withContext(Dispatchers.IO) { store.load() }
                 lock.withLock { catalogue = fresh ?: catalogue }
             }
+            withContext(Dispatchers.IO) { store.markChecked(clock()) }
             lastTrouble = null
             _status.value = null
             if (changed || kept == null) _revision.value++

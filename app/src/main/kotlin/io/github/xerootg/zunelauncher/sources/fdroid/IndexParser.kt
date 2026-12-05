@@ -16,7 +16,7 @@ import java.io.Reader
  * Gives back the head, made of the repository's own part, which the index may put before or after
  * the apps. Anything malformed throws, and the copy being made is then thrown away whole.
  */
-class IndexParser(private val device: Device) {
+class IndexParser(val device: Device) {
     fun parse(input: Reader, found: (CatalogueApp) -> Unit): CatalogueHead {
         var head = CatalogueHead(0)
         JsonReader(input).use { json ->
@@ -107,6 +107,7 @@ class IndexParser(private val device: Device) {
         var code = -1L
         var minSdk = 1
         var maxSdk = Int.MAX_VALUE
+        var targetSdk: Int? = null
         var native = emptyList<String>()
         val permissions = ArrayList<String>()
         val warnings = ArrayList<Warning>()
@@ -119,7 +120,13 @@ class IndexParser(private val device: Device) {
                     when (field) {
                         "versionName" -> versionName = json.stringOrNull().orEmpty()
                         "versionCode" -> code = json.nextLong()
-                        "usesSdk" -> json.obj { sdk -> if (sdk == "minSdkVersion") minSdk = json.nextInt() else json.skipValue() }
+                        "usesSdk" -> json.obj { sdk ->
+                            when (sdk) {
+                                "minSdkVersion" -> minSdk = json.nextInt()
+                                "targetSdkVersion" -> targetSdk = json.nextInt()
+                                else -> json.skipValue()
+                            }
+                        }
                         "maxSdkVersion" -> maxSdk = json.nextInt()
                         "nativecode" -> native = strings(json)
                         "usesPermission", "usesPermissionSdk23" -> permissions += permissions(json)
@@ -133,13 +140,18 @@ class IndexParser(private val device: Device) {
             }
         }
         val (path, sha256, size) = file ?: return null
-        val suits = device.sdk in minSdk..maxSdk && (native.isEmpty() || native.any { it in device.abis })
+        val suits = device.sdk in minSdk..maxSdk && (native.isEmpty() || native.any { it in device.abis }) &&
+            targetSdk?.let(::refusedAsTooOld) != true
         if (!suits || beta || code < 0) return null
         return Signed(CatalogueVersion(versionName, code, path, sha256, size, permissions.distinct(), warnings), signers)
     }
 
     // A version with the fingerprints of the keys its APK is signed with.
     private class Signed(val version: CatalogueVersion, val signers: List<String>)
+
+    // Android 14 and later refuse to install an app made for a version older than Android 6. A
+    // version whose target the index leaves out is offered, and the installer has the last word.
+    private fun refusedAsTooOld(targetSdk: Int) = device.sdk >= ANDROID_14 && targetSdk < ANDROID_6
 
     private fun fileOf(json: JsonReader): Triple<String, String, Long>? {
         var path: String? = null
@@ -212,6 +224,9 @@ class IndexParser(private val device: Device) {
     companion object {
         /** The index allows descriptions up to four thousand characters; more is cut, so one cannot swell the copy. */
         const val DESCRIPTION_LIMIT = 8000
+
+        private const val ANDROID_14 = 34
+        private const val ANDROID_6 = 23
     }
 }
 

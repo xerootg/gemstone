@@ -60,12 +60,17 @@ data class Warning(val id: String, val reason: String? = null)
 @Serializable
 data class WarningName(val name: String, val description: String = "")
 
-/** What the whole catalogue says once: when it was made, and the names of its categories and warnings by id. */
+/**
+ * What the whole catalogue says once: when it was made, and the names of its categories and
+ * warnings by id. [madeFor] is the [Device.key] the copy was sorted for, as the versions and
+ * languages kept depend on it.
+ */
 @Serializable
 data class CatalogueHead(
     val timestamp: Long,
     val categories: Map<String, String> = emptyMap(),
     val warnings: Map<String, WarningName> = emptyMap(),
+    val madeFor: String = "",
 )
 
 /** One line of the kept copy: an app, or the head. */
@@ -73,4 +78,7 @@ data class CatalogueHead(
 data class CatalogueLine(val app: CatalogueApp? = null, val head: CatalogueHead? = null)
 
 /** The phone an app has to suit: its Android version, the processor kinds it runs, and the owner's languages, best first. */
-data class Device(val sdk: Int, val abis: List<String>, val locales: List<String>)
+data class Device(val sdk: Int, val abis: List<String>, val locales: List<String>) {
+    /** Everything that decides what a copy keeps, in one string a kept copy can be compared by. */
+    val key: String get() = "$sdk;${abis.joinToString(",")};${locales.joinToString(",")}"
+}

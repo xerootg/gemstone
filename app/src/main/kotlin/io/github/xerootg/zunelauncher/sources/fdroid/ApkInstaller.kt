@@ -24,8 +24,10 @@ import java.util.concurrent.ConcurrentHashMap
  * The installer answers later, through [InstallReceiver], which passes the answer to [answer].
  */
 class ApkInstaller(private val context: Context, private val http: OkHttpClient) : Installs {
-    // Who is waiting on each handed-over session, and whether it updates a copy already there.
-    private val waiting = ConcurrentHashMap<Int, Pair<Boolean, (InstallStep) -> Unit>>()
+    // Who is waiting on each handed-over session: for which app, and whether it updates a copy already there.
+    private class Waiting(val packageName: String, val updating: Boolean, val step: (InstallStep) -> Unit)
+
+    private val waiting = ConcurrentHashMap<Int, Waiting>()
 
     // Files left from a download the process died in the middle of are cleared before the first one.
     private var swept = false
@@ -38,6 +40,7 @@ class ApkInstaller(private val context: Context, private val http: OkHttpClient)
             dir.mkdirs()
         }
         val apk = File(dir, "${version.sha256.take(16)}.apk")
+        forgetEarlier(packageName)
         try {
             step(InstallStep.Downloading(0))
             val matched = try {
@@ -66,24 +69,39 @@ class ApkInstaller(private val context: Context, private val http: OkHttpClient)
         }
     }
 
-    /** The installer's answer for [session]: a request to confirm is shown to the owner, anything else ends the wait. */
+    // A new try supersedes a session the owner never answered: it is abandoned, so its late answer
+    // cannot overwrite how the new one goes.
+    private fun forgetEarlier(packageName: String) {
+        for ((id, earlier) in waiting) {
+            if (earlier.packageName != packageName || !waiting.remove(id, earlier)) continue
+            runCatching { context.packageManager.packageInstaller.abandonSession(id) }
+        }
+    }
+
+    /**
+     * The installer's answer for [session]: a request to confirm is shown to the owner, anything
+     * else ends the wait. A request for a session no one here waits on, because the launcher was
+     * restarted since it was handed over, is still shown while the session is open, so an install
+     * the owner started is not lost; there is just no page line to update.
+     */
     fun answer(session: Int, status: Int, confirm: Intent?) {
         if (status == PackageInstaller.STATUS_PENDING_USER_ACTION) {
-            val (_, step) = waiting[session] ?: return
-            if (confirm == null) {
+            val step = waiting[session]?.step
+            if (step == null && runCatching { context.packageManager.packageInstaller.getSessionInfo(session) }.getOrNull() == null) return
+            val failed: (String) -> Unit = { line ->
                 waiting.remove(session)
-                return step(InstallStep.Failed("the phone's installer did not ask; tap to try again"))
+                step?.invoke(InstallStep.Failed(line))
             }
+            if (confirm == null) return failed("the phone's installer did not ask; tap to try again")
             try {
                 context.startActivity(confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             } catch (e: Exception) {
-                waiting.remove(session)
-                step(InstallStep.Failed("the phone's installer could not be shown; tap to try again"))
+                failed("the phone's installer could not be shown; tap to try again")
             }
             return
         }
-        val (updating, step) = waiting.remove(session) ?: return
-        step(installOutcome(status, updating))
+        val done = waiting.remove(session) ?: return
+        done.step(installOutcome(status, done.updating))
     }
 
     private fun handOver(packageName: String, apk: File, updating: Boolean, step: (InstallStep) -> Unit) {
@@ -100,7 +118,7 @@ class ApkInstaller(private val context: Context, private val http: OkHttpClient)
                     apk.inputStream().use { it.copyTo(out) }
                     session.fsync(out)
                 }
-                waiting[id] = updating to step
+                waiting[id] = Waiting(packageName, updating, step)
                 // Said before committing, so an answer that comes straight back is not overwritten.
                 step(InstallStep.Confirming)
                 val reply = Intent(context, InstallReceiver::class.java).setPackage(context.packageName)

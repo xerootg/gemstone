@@ -61,14 +61,21 @@ class CatalogueFetcherTest {
     @Test
     fun theSameCatalogueAgainIsNotDownloaded() = runBlocking {
         server.enqueue(MockResponse().setBody(Buffer().write(FdroidCanned.bytes("entry-signed.jar"))))
-        assertFalse(fetcher().fetch(FdroidCanned.ENTRY_TIME) {})
+        assertFalse(fetcher().fetch(CatalogueHead(FdroidCanned.ENTRY_TIME, madeFor = FdroidCanned.phone.key)) {})
         assertEquals(1, server.requestCount)
+    }
+
+    @Test
+    fun theSameCatalogueIsSortedAgainForAPhoneThatChanged() = runBlocking {
+        serve("entry-signed.jar")
+        assertTrue(fetcher().fetch(CatalogueHead(FdroidCanned.ENTRY_TIME, madeFor = FdroidCanned.phone.copy(sdk = 34).key)) {})
+        assertEquals(FdroidCanned.phone.key, store.load()!!.head.madeFor)
     }
 
     @Test
     fun anOlderCatalogueIsRefused() {
         server.enqueue(MockResponse().setBody(Buffer().write(FdroidCanned.bytes("entry-signed.jar"))))
-        assertThrows(CatalogueRefused::class.java) { runBlocking { fetcher().fetch(FdroidCanned.ENTRY_TIME + 1) {} } }
+        assertThrows(CatalogueRefused::class.java) { runBlocking { fetcher().fetch(CatalogueHead(FdroidCanned.ENTRY_TIME + 1, madeFor = FdroidCanned.phone.key)) {} } }
     }
 
     @Test
@@ -76,7 +83,7 @@ class CatalogueFetcherTest {
         serve("entry-signed.jar")
         fetcher().fetch(null) {}
         serve("entry-other.jar")
-        assertThrows(CatalogueRefused::class.java) { runBlocking { fetcher().fetch(0) {} } }
+        assertThrows(CatalogueRefused::class.java) { runBlocking { fetcher().fetch(CatalogueHead(0)) {} } }
         assertEquals(3, store.load()!!.entries.size)
     }
 

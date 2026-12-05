@@ -110,4 +110,17 @@ class IndexParserTest {
         assertEquals("/a_3_bb.apk", parse("", versions)!!.file)
         assertEquals("/a_3_bb.apk", parse(""""preferredSigner": "cc"""", versions)!!.file)
     }
+
+    @Test
+    fun anAppMadeForAndroidOlderThanSixIsNotOfferedFromAndroidFourteen() {
+        val index = """{"packages": {"old": {"versions": {"1": {"file": {"name": "/old_1.apk", "sha256": "11", "size": 1},
+            "manifest": {"versionCode": 1, "usesSdk": {"minSdkVersion": 9, "targetSdkVersion": 22}}}}}}}"""
+        fun versionOn(sdk: Int): CatalogueVersion? {
+            var found: CatalogueApp? = null
+            IndexParser(FdroidCanned.phone.copy(sdk = sdk)).parse(index.reader()) { found = it }
+            return found!!.version
+        }
+        assertNull(versionOn(34))
+        assertEquals(1L, versionOn(33)!!.code)
+    }
 }

@@ -37,8 +37,12 @@ class CatalogueFetcher(
     private val entryAddress: String = FdroidRepo.ENTRY,
     private val address: (String) -> String = FdroidRepo::address,
 ) {
-    /** Reads the catalogue if it has changed since [kept] (the kept copy's timestamp); true when a new copy was put in place. */
-    suspend fun fetch(kept: Long?, step: (FetchStep) -> Unit): Boolean {
+    /**
+     * Reads the catalogue if it has changed since [kept] (the kept copy's head), or if the copy was
+     * sorted for a phone other than this one is now (after a system update, say); true when a new
+     * copy was put in place.
+     */
+    suspend fun fetch(kept: CatalogueHead?, step: (FetchStep) -> Unit): Boolean {
         cache.mkdirs()
         val jar = File(cache, "entry.jar")
         val index = File(cache, "index.json")
@@ -52,8 +56,8 @@ class CatalogueFetcher(
             } catch (e: IllegalArgumentException) {
                 throw CatalogueRefused("the signed entry cannot be read")
             }
-            if (kept != null && entry.timestamp < kept) throw CatalogueRefused("the catalogue offered is older than the one kept")
-            if (kept != null && entry.timestamp == kept) return false
+            if (kept != null && entry.timestamp < kept.timestamp) throw CatalogueRefused("the catalogue offered is older than the one kept")
+            if (kept != null && entry.timestamp == kept.timestamp && kept.madeFor == parser.device.key) return false
             val file = entry.index
             if (!file.name.startsWith("/") || ".." in file.name || file.size !in 1..INDEX_LIMIT) throw CatalogueRefused("the signed entry names no usable index")
             val sha256 = download(address(file.name), index, file.size) { got -> step(FetchStep.Index((got * 100 / file.size).toInt())) }
@@ -67,7 +71,7 @@ class CatalogueFetcher(
                 }
                 coroutineContext.ensureActive()
                 // The signed entry's time is what the next check compares with.
-                copy.commit(head.copy(timestamp = entry.timestamp))
+                copy.commit(head.copy(timestamp = entry.timestamp, madeFor = parser.device.key))
             } catch (e: Exception) {
                 copy.abandon()
                 throw e
