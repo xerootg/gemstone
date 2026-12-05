@@ -52,8 +52,9 @@ object Canned {
         ""","albumList2":{"album":[${names.joinToString(",") { """{"id":"al-$it","name":"$it","artist":"Someone","songCount":10,"coverArt":"al-$it"}""" }}]}""",
     )
 
-    fun songs(key: String, vararg titles: String) = ok(
-        ""","$key":{"song":[${titles.joinToString(",") { """{"id":"s-$it","title":"$it","album":"A","albumId":"al-1","artist":"B","artistId":"ar-1","duration":100}""" }}]}""",
+    // Titles in [videos] come back marked as videos, as some servers list them among songs.
+    fun songs(key: String, vararg titles: String, videos: Set<String> = emptySet()) = ok(
+        ""","$key":{"song":[${titles.joinToString(",") { """{"id":"s-$it","title":"$it","album":"A","albumId":"al-1","artist":"B","artistId":"ar-1","duration":100,"isVideo":${it in videos}}""" }}]}""",
     )
 
     val genres = ok(""","genres":{"genre":[{"value":"Rock","songCount":10,"albumCount":2},{"value":"","songCount":1,"albumCount":1},{"value":"Electronic","songCount":4,"albumCount":1}]}""")

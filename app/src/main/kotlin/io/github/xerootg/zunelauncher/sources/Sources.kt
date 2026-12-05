@@ -107,6 +107,11 @@ class Sources(private val local: MediaSource, private val store: AccountStore, p
         _servers.value.values.forEach(ServerSource::refresh)
     }
 
+    /** Asks every server in trouble again at once; the owner tapped a line saying one is. */
+    fun retry() {
+        _servers.value.values.forEach(ServerSource::retry)
+    }
+
     // Publishes inside the lock, so two rebuilds racing cannot leave the older list in place.
     private fun rebuild() = synchronized(built) {
         val accounts = store.accounts.value
@@ -131,7 +136,7 @@ class Sources(private val local: MediaSource, private val store: AccountStore, p
                 null
             }
         }
-        return SubsonicSource(account.id, SubsonicClient(http, base, auth)) { Log.w("SubsonicSource", it) }
+        return SubsonicSource(account.id, SubsonicClient(http, base, auth), warn = { Log.w("SubsonicSource", it) })
     }
 
     companion object {

@@ -51,6 +51,20 @@ class PagesTest {
     }
 
     @Test
+    fun moreDuringARestartIsReadAfterIt() = runBlocking {
+        val pages = Pages(this, ::fetch)
+        pages.restart()
+        pages.upTo(0)
+        pages.restart()
+        // Asked twice while the restart reads: one page more, once it has landed.
+        pages.more()
+        pages.more()
+        pages.upTo(0)
+        assertEquals(2 * Pages.PAGE, pages.items!!.size)
+        assertEquals(names.take(2 * Pages.PAGE), pages.items)
+    }
+
+    @Test
     fun upToReadsTheWholeListWhenShorter() = runBlocking {
         val pages = Pages(this, ::fetch)
         pages.restart()

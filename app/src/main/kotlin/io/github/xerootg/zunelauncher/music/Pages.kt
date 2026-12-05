@@ -41,10 +41,25 @@ class Pages<T> internal constructor(private val scope: CoroutineScope, private v
     private var job: Job? = null
     private val reads = ArrayList<Job>()
 
+    // Whether a page asked for by [more] is waiting behind other reads; one is enough.
+    private var moreQueued = false
+
+    /**
+     * Reads the next page after whatever read is under way. Asked again while one is waiting,
+     * it does nothing; asked while a restart is reading, it is kept for after it, since the list
+     * may still be near its end once the restart lands and nothing would ask again.
+     */
     fun more() {
-        if (done || job?.isActive == true) return
-        if (items == null) return restart()
-        then { items?.let { grow(it, PAGE) } }
+        if (done || moreQueued) return
+        if (items == null) {
+            if (job?.isActive != true) restart()
+            return
+        }
+        moreQueued = true
+        then {
+            moreQueued = false
+            items?.takeUnless { done }?.let { grow(it, PAGE) }
+        }
     }
 
     /**
@@ -79,6 +94,7 @@ class Pages<T> internal constructor(private val scope: CoroutineScope, private v
         reads.forEach { it.cancel() }
         reads.clear()
         job = null
+        moreQueued = false
         val keep = maxOf(PAGE, items?.size ?: 0)
         then {
             // A cancelled read throws on its way back from here, so it never lands.

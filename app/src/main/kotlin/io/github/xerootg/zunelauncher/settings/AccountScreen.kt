@@ -52,7 +52,15 @@ fun AccountScreen(app: ZuneApp, id: String?) {
     var useKey by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var problem by remember { mutableStateOf<String?>(null) }
-    val ready = !busy && address.isNotBlank() && secret.isNotEmpty() && (useKey || user.isNotBlank())
+    val secretName = if (useKey) "api key" else "password"
+    // What still has to be typed before signing in can work, said where the button is greyed.
+    val missing = when {
+        address.isBlank() -> "type the server address to sign in"
+        !useKey && user.isBlank() -> "type the user name to sign in"
+        secret.isEmpty() -> "type the $secretName to sign in"
+        else -> null
+    }
+    val ready = !busy && missing == null
 
     ZuneScreen(existing?.label ?: "add a server") {
         LazyColumn(
@@ -85,11 +93,16 @@ fun AccountScreen(app: ZuneApp, id: String?) {
                 ) { useKey = !useKey; problem = null }
             }
             item(key = "secret") {
-                ZuneTextBox(secret, { secret = it; problem = null }, if (useKey) "api key" else "password", Modifier.zuneItem(5), kind = EntryKind.Secret)
+                ZuneTextBox(secret, { secret = it; problem = null }, secretName, Modifier.zuneItem(5), kind = EntryKind.Secret)
+            }
+            item(key = "status") {
+                // Above the button, where it stays in sight with the keyboard up: why signing in
+                // failed, or what it still needs. Always present, so the button does not jump.
+                Note(problem ?: missing.takeUnless { busy }.orEmpty(), Modifier.zuneItem(6))
             }
             item(key = "go") {
                 Spacer(Modifier.height(zuneUnits(8f)))
-                ZuneWideButton(ZuneIcon.Add, if (busy) "signing in…" else "sign in", Modifier.zuneItem(6), enabled = ready) {
+                ZuneWideButton(ZuneIcon.Add, if (busy) "signing in…" else "sign in", Modifier.zuneItem(7), enabled = ready) {
                     busy = true
                     problem = null
                     scope.launch {
@@ -102,10 +115,9 @@ fun AccountScreen(app: ZuneApp, id: String?) {
                     }
                 }
             }
-            problem?.let { line -> item(key = "problem") { Note(line) } }
             if (existing != null) {
                 item(key = "out") {
-                    ZuneRow("sign out", Modifier.zuneItem(7), detail = "forgets this server and its sign-in on this phone") {
+                    ZuneRow("sign out", Modifier.zuneItem(8), detail = "forgets this server and its sign-in on this phone") {
                         app.sources.remove(existing.id)
                         back()
                     }

@@ -23,6 +23,13 @@ class SubsonicSourceTest {
     private val auth = SubsonicAuth.Token("owner", "abcdef", SubsonicAuth.tokenFor("hunter2", "abcdef"))
     private val warnings = ArrayList<String>()
 
+    // The source's clock, moved on by hand past the time a failed server is left alone.
+    private var now = 1_000_000L
+
+    private fun later() {
+        now += SubsonicSource.FAIL_FAST_MS + 1
+    }
+
     @Before
     fun start() {
         server = MockWebServer().apply { start() }
@@ -32,7 +39,7 @@ class SubsonicSourceTest {
     fun stop() = server.shutdown()
 
     private fun source(signedIn: Boolean = true) =
-        SubsonicSource("subsonic-1", SubsonicClient(http, server.url("/"), auth.takeIf { signedIn }), warnings::add)
+        SubsonicSource("subsonic-1", SubsonicClient(http, server.url("/"), auth.takeIf { signedIn }), warnings::add) { now }
 
     private fun answer(body: String) = server.enqueue(MockResponse().setBody(body).setHeader("Content-Type", "application/json"))
 
@@ -127,6 +134,24 @@ class SubsonicSourceTest {
     }
 
     @Test
+    fun videosAmongSongsNeitherEndTheListNorShiftIt() = runBlocking {
+        val source = source()
+        // A full first page with a video in it: it is not the end, and the song still missing
+        // is read from the server's next place.
+        answer(Canned.songs("searchResult3", "a", "film", "b", videos = setOf("film")))
+        answer(Canned.songs("searchResult3", "c"))
+        assertEquals(listOf("a", "b", "c"), source.trackPage(0, 3).map { it.title })
+        assertEquals("3", server.takeRequest().requestUrl!!.queryParameter("songCount"))
+        val second = server.takeRequest().requestUrl!!
+        assertEquals("3", second.queryParameter("songOffset"))
+        assertEquals("1", second.queryParameter("songCount"))
+        // The next page carries on from the server's place after "c", not from three.
+        answer(Canned.songs("searchResult3", "d", "e"))
+        assertEquals(listOf("d", "e"), source.trackPage(3, 2).map { it.title })
+        assertEquals("4", server.takeRequest().requestUrl!!.queryParameter("songOffset"))
+    }
+
+    @Test
     fun genresSkipBlanksAndListTheirSongsAndAlbums() = runBlocking {
         val source = source()
         answer(Canned.genres)
@@ -191,6 +216,7 @@ class SubsonicSourceTest {
         server.enqueue(MockResponse().setResponseCode(500))
         source.genres()
         val before = source.revision.value
+        later()
         answer(Canned.genres)
         source.genres()
         assertNull(source.access.value.trouble)
@@ -209,6 +235,7 @@ class SubsonicSourceTest {
         repeat(3) {
             server.enqueue(MockResponse().setResponseCode(500))
             assertTrue(source.genres().isEmpty())
+            later()
             // A different question each time, so none is answered from memory.
             answer(Canned.artist)
             assertEquals(2, source.albums(id(MediaId.Kind.Artist, "ar-$it")).size)
@@ -219,13 +246,53 @@ class SubsonicSourceTest {
     }
 
     @Test
-    fun refreshClearsTroubleAndAsksAgain() = runBlocking {
+    fun refreshClearsTroubleAndAsksAgainOnceTheServerHasRested() = runBlocking {
         val source = source()
         server.enqueue(MockResponse().setResponseCode(500))
         source.genres()
         val before = source.revision.value
+        // Coming back moments after the failure leaves the server alone.
+        source.refresh()
+        assertEquals(SourceTrouble.Failed, source.access.value.trouble)
+        assertEquals(before, source.revision.value)
+        later()
         source.refresh()
         assertNull(source.access.value.trouble)
+        assertEquals(before + 1, source.revision.value)
+    }
+
+    @Test
+    fun aFailedServerIsNotAskedAgainForAWhile() = runBlocking {
+        val source = source()
+        answer(Canned.artists)
+        source.artists()
+        server.enqueue(MockResponse().setResponseCode(500))
+        assertTrue(source.genres().isEmpty())
+        // Every new question fails at once with the same trouble; kept answers still serve.
+        assertTrue(source.albumPage(0, 10).isEmpty())
+        assertEquals(SourceTrouble.Failed, source.access.value.trouble)
+        assertEquals(2, source.artists().size)
+        assertEquals(2, server.requestCount)
+        // Afterwards the server is asked again.
+        later()
+        answer(Canned.albumList("A"))
+        assertEquals(1, source.albumPage(0, 10).size)
+        assertEquals(3, server.requestCount)
+    }
+
+    @Test
+    fun retryAsksAFailedServerAtOnce() = runBlocking {
+        val source = source()
+        server.enqueue(MockResponse().setResponseCode(500))
+        source.genres()
+        val before = source.revision.value
+        source.retry()
+        assertNull(source.access.value.trouble)
+        assertEquals(before + 1, source.revision.value)
+        answer(Canned.genres)
+        assertEquals(2, source.genres().size)
+        // With nothing wrong, retrying asks nothing.
+        source.retry()
         assertEquals(before + 1, source.revision.value)
     }
 

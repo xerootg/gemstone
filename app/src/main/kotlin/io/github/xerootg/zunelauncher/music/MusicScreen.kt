@@ -17,6 +17,9 @@ import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
@@ -30,10 +33,12 @@ import io.github.xerootg.zunelauncher.media.Genre
 import io.github.xerootg.zunelauncher.motion.HeroOrigin
 import io.github.xerootg.zunelauncher.motion.HoldTiming
 import io.github.xerootg.zunelauncher.motion.zuneItem
+import io.github.xerootg.zunelauncher.motion.zunePress
 import io.github.xerootg.zunelauncher.sources.troubleLine
 import io.github.xerootg.zunelauncher.ui.LetterIndex
 import io.github.xerootg.zunelauncher.ui.LetterRow
 import io.github.xerootg.zunelauncher.ui.LetterTile
+import io.github.xerootg.zunelauncher.ui.LocalPalette
 import io.github.xerootg.zunelauncher.ui.Lettered
 import io.github.xerootg.zunelauncher.ui.LetteredList
 import io.github.xerootg.zunelauncher.ui.NearEnd
@@ -63,6 +68,7 @@ fun MusicScreen(app: ZuneApp, requestAccess: () -> Unit, open: (Screen, HeroOrig
     val accounts by app.sources.accounts.collectAsState()
     val troubles by app.library.troubles.collectAsState()
     val actions = rememberMusicActions(app, open)
+    val palette = LocalPalette.current
     ZuneScreen("music", contentTop = 65f) {
         // With no server the page is the phone's library alone, and asks for it first.
         if (!local.audio && accounts.isEmpty()) {
@@ -81,7 +87,15 @@ fun MusicScreen(app: ZuneApp, requestAccess: () -> Unit, open: (Screen, HeroOrig
                     if (!local.audio) {
                         ZuneRow(title = "allow music access", detail = "to list the music on this phone too", onClick = requestAccess)
                     }
-                    for ((label, trouble) in troubles) EmptyLine("$label: ${troubleLine(trouble)}", maxLines = 2)
+                    // Tapping a server's line asks it again at once, rather than waiting for the
+                    // app to come back.
+                    for ((label, trouble) in troubles) {
+                        EmptyLine(
+                            "$label: ${troubleLine(trouble)}",
+                            Modifier.zunePress(highlight = palette.text, onClick = app.sources::retry),
+                            maxLines = 2,
+                        )
+                    }
                     Box(Modifier.weight(1f)) {
                         when (page) {
                             0 -> Artists(actions, empty)
@@ -108,7 +122,7 @@ private fun <T> letteredPages(pages: Pages<T>, name: (T) -> String, key: (T) -> 
 
 @Composable
 private fun Artists(actions: MusicActions, empty: String) {
-    val list = rememberMedia(actions.source) { lettered(artists(), Artist::name) { it.id.encoded } } ?: return
+    val list = rememberMedia(actions.source) { lettered(artists(), Artist::name) { it.id.encoded } } ?: return LoadingLine()
     if (list.ordered.isEmpty()) return EmptyLine(empty)
     LetteredList(list) { artist, slot ->
         val covers = rememberMedia(actions.source, artist.id) { albums(artist.id, COVERS).map(Album::artwork) }.orEmpty()
@@ -129,9 +143,12 @@ private fun Artists(actions: MusicActions, empty: String) {
 @Composable
 private fun Songs(actions: MusicActions, empty: String) {
     val pages = rememberPages(actions.source) { from, count -> trackPage(from, count) }
-    val list = letteredPages(pages, { it.title }) { it.id.encoded } ?: return
-    if (list.ordered.isEmpty() && pages.done) return EmptyLine(empty)
+    val list = letteredPages(pages, { it.title }) { it.id.encoded } ?: return LoadingLine()
+    if (list.ordered.isEmpty()) return if (pages.done) EmptyLine(empty) else LoadingLine()
     val scope = rememberCoroutineScope()
+    // Gathering the queue can take a while on a big server library; taps meanwhile are dropped
+    // so a second one does not start a second play.
+    var starting by remember { mutableStateOf(false) }
     LetteredList(list, onNearEnd = pages::more, onSeek = { letter -> pages.seek(letter) { groupLetter(it.title) } }) { track, slot ->
         SongRow(
             title = track.title,
@@ -141,10 +158,17 @@ private fun Songs(actions: MusicActions, empty: String) {
             onClick = {
                 // The queue is the whole list, as far as a generous limit, not just the pages
                 // scrolled through so far.
-                scope.launch {
-                    val all = pages.upTo(QUEUE_LIMIT)
-                    val ordered = withContext(Dispatchers.Default) { lettered(all, { it.title }) { it.id.encoded }.ordered }
-                    actions.play(ordered, ordered.indexOf(track).coerceAtLeast(0))
+                if (!starting) {
+                    starting = true
+                    scope.launch {
+                        try {
+                            val all = pages.upTo(QUEUE_LIMIT)
+                            val ordered = withContext(Dispatchers.Default) { lettered(all, { it.title }) { it.id.encoded }.ordered }
+                            actions.play(ordered, ordered.indexOf(track).coerceAtLeast(0))
+                        } finally {
+                            starting = false
+                        }
+                    }
                 }
             },
         )
@@ -158,7 +182,7 @@ private fun Genres(actions: MusicActions, empty: String) {
     val (list, anyMusic) = rememberMedia(actions.source) {
         val genres = genres()
         lettered(genres, Genre::name) { it.id.encoded } to (genres.isNotEmpty() || trackPage(0, 1).isNotEmpty())
-    } ?: return
+    } ?: return LoadingLine()
     if (list.ordered.isEmpty()) return EmptyLine(if (anyMusic) "none of your music is tagged with a genre" else empty)
     LetteredList(list) { genre, slot ->
         val covers = rememberMedia(actions.source, genre.id) { albums(genre.id, COVERS).map(Album::artwork) }.orEmpty()
@@ -179,8 +203,8 @@ private fun Genres(actions: MusicActions, empty: String) {
 @Composable
 private fun Albums(actions: MusicActions, empty: String) {
     val pages = rememberPages(actions.source) { from, count -> albumPage(from, count) }
-    val list = letteredPages(pages, Album::title) { it.id.encoded } ?: return
-    if (list.ordered.isEmpty() && pages.done) return EmptyLine(empty)
+    val list = letteredPages(pages, Album::title) { it.id.encoded } ?: return LoadingLine()
+    if (list.ordered.isEmpty()) return if (pages.done) EmptyLine(empty) else LoadingLine()
     AlbumGrid(list, actions, pages::more) { letter -> pages.seek(letter) { groupLetter(it.title) } }
 }
 

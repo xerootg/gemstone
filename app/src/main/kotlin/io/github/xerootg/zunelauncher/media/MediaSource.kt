@@ -15,7 +15,7 @@ import kotlinx.coroutines.flow.StateFlow
  *
  * Lists that can be very long on a server (every album, every song) are only asked for a page
  * at a time, in name order. Lists inside one thing (an artist, an album, a genre) come whole,
- * but a server may cap them at [WITHIN_LIMIT].
+ * but a server may cap them at [WITHIN_LIMIT]; the phone's own library never does.
  */
 interface MediaSource {
     /** The source part of every [MediaId] this source hands out. */
@@ -30,8 +30,8 @@ interface MediaSource {
     /** Every artist. Servers keep their own index of artists, small enough to send whole. */
     suspend fun artists(): List<Artist>
 
-    /** Up to [limit] of the albums in [within]: an artist or a genre id. */
-    suspend fun albums(within: MediaId, limit: Int = WITHIN_LIMIT): List<Album>
+    /** Up to [limit] of the albums in [within]: an artist or a genre id; all of them by default. */
+    suspend fun albums(within: MediaId, limit: Int = Int.MAX_VALUE): List<Album>
 
     /** [count] albums of all of them, from place [from] in name order; fewer means the end. */
     suspend fun albumPage(from: Int, count: Int): List<Album>

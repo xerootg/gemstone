@@ -14,6 +14,8 @@ import io.github.xerootg.zunelauncher.media.Video
 import io.github.xerootg.zunelauncher.sources.ServerSource
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.update
+import java.util.TreeMap
 
 /**
  * A server that speaks the Subsonic API, such as Navidrome, through one account. Everything is
@@ -23,10 +25,14 @@ import kotlinx.coroutines.flow.StateFlow
  *
  * A call failing in a way that says the server cannot be used (no answer, a refused sign-in)
  * puts the source in trouble; an error about one item only empties that answer. The trouble
- * ends when one of the calls that failed answers again, or on [refresh], and only then are
- * screens told to ask again: other calls succeeding meanwhile say nothing about the server as
- * a whole, and treating them as recovery would reload every list each time a row loads on a
- * flaky link.
+ * ends when one of the calls that failed answers again, or on [refresh] or [retry], and only
+ * then are screens told to ask again: other calls succeeding meanwhile say nothing about the
+ * server as a whole, and treating them as recovery would reload every list each time a row
+ * loads on a flaky link. For [FAIL_FAST_MS] after a call says the server cannot be used, every
+ * call that would go to the server fails at once the same way instead, and the app coming back
+ * does not ask it again either, so a server out of reach (the phone away from home, say) does
+ * not make each list wait out a timeout before the phone's own music shows; answers kept from
+ * before still serve, and [retry] asks at once.
  *
  * Nothing here holds a password: [client] signs with the token, key or (where the server
  * insists) password stored for the account, and the signed addresses for streams and covers
@@ -36,6 +42,7 @@ class SubsonicSource internal constructor(
     override val name: String,
     private val client: SubsonicClient,
     private val warn: (String) -> Unit,
+    private val clock: () -> Long = System::currentTimeMillis,
 ) : ServerSource {
     private val map = SubsonicMapping(name)
     private val signedIn = client.auth != null
@@ -54,28 +61,52 @@ class SubsonicSource internal constructor(
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Recent>?) = size > RECENT
     }
 
-    // The calls whose failure put the source in trouble; guarded by itself.
+    // The calls whose failure put the source in trouble, and when and how the server last
+    // failed; all guarded by [failing].
     private val failing = HashSet<String>()
+    private var failedAt = 0L
+    private var failure: SubsonicException? = null
+
+    // Where each read of the song list ended, in songs listed against the server's own places,
+    // which run ahead wherever videos were left out; guarded by itself. See [songOffset].
+    private val songPlaces = TreeMap<Int, Int>()
 
     @Volatile
-    private var askedAt = System.currentTimeMillis()
+    private var askedAt = clock()
 
     /**
      * Asks everything again when the server was in trouble, or when what was asked is getting
-     * old: the app coming back is when the owner may have fixed the server or added music.
+     * old: the app coming back is when the owner may have fixed the server or added music. A
+     * server that failed only moments ago is left alone; asking it straight away would only make
+     * the lists wait for it again.
      */
     override fun refresh() {
         if (!signedIn) return
-        val stale = System.currentTimeMillis() - askedAt > STALE_MS
-        if (_access.value.trouble == null && !stale) return
+        val now = clock()
+        if (_access.value.trouble != null) {
+            if (synchronized(failing) { now - failedAt < FAIL_FAST_MS }) return
+        } else if (now - askedAt <= STALE_MS) {
+            return
+        }
         synchronized(recent) { recent.clear() }
-        // Asked afresh, the server shows whether it is still in trouble.
+        askAgain()
+    }
+
+    /** Asks the server again at once when it is in trouble: the owner tapped the line saying so. */
+    override fun retry() {
+        if (signedIn && _access.value.trouble != null) askAgain()
+    }
+
+    // Asked afresh, the server shows whether it is still in trouble.
+    private fun askAgain() {
         synchronized(failing) {
             failing.clear()
+            failure = null
             _access.value = ready
         }
-        askedAt = System.currentTimeMillis()
-        _revision.value += 1
+        synchronized(songPlaces) { songPlaces.clear() }
+        askedAt = clock()
+        _revision.update { it + 1 }
     }
 
     override suspend fun artists() = guard(emptyList()) {
@@ -88,14 +119,14 @@ class SubsonicSource internal constructor(
     override suspend fun albums(within: MediaId, limit: Int): List<Album> = guard(emptyList()) {
         if (within.source != name) return@guard emptyList()
         when (within.kind) {
-            MediaId.Kind.Artist -> artistAlbums(within.key).take(limit)
+            MediaId.Kind.Artist -> artistAlbums(within.key).take(limit.coerceAtMost(MediaSource.WITHIN_LIMIT))
             MediaId.Kind.Genre -> albumList("byGenre", 0, limit.coerceAtMost(MAX_PAGE), "genre" to within.key)
             else -> emptyList()
         }.sortedBy { LocalLibrary.sortKey(it.title) }
     }
 
     override suspend fun albumPage(from: Int, count: Int): List<Album> = guard(emptyList()) {
-        paged(from, count) { offset, size -> albumList("alphabeticalByName", offset, size) }
+        paged(from, count, { offset, size -> albumList("alphabeticalByName", offset, size) }) { it }
     }
 
     override suspend fun tracks(within: MediaId): List<Track> = guard(emptyList()) {
@@ -111,11 +142,22 @@ class SubsonicSource internal constructor(
 
     override suspend fun trackPage(from: Int, count: Int): List<Track> = guard(emptyList()) {
         // The API's search with an empty query lists every song, which is how a client pages
-        // through them all.
-        paged(from, count) { offset, size ->
+        // through them all. Videos are left out, so the server's places are kept apart from
+        // the songs listed here.
+        val tracks = paged(songOffset(from), count, { offset, size ->
             call("search3", "query" to "", "songCount" to "$size", "songOffset" to "$offset", "artistCount" to "0", "albumCount" to "0")
-                .searchResult3?.song.orEmpty().filterNot { it.isVideo }.map(map::track)
-        }
+                .searchResult3?.song.orEmpty()
+        }) { song -> song.takeUnless { it.isVideo }?.let(map::track) }
+        synchronized(songPlaces) { songPlaces[from + tracks.size] = tracks.end }
+        tracks
+    }
+
+    // The server's place for the [from]th song listed here. Lists are read on from where the
+    // last read ended, so the place is nearly always known; otherwise it is reckoned from the
+    // nearest known place before, as if no videos lay between.
+    private fun songOffset(from: Int): Int = synchronized(songPlaces) {
+        val known = songPlaces.floorEntry(from) ?: return from
+        known.value + (from - known.key)
     }
 
     override suspend fun genres(): List<Genre> = guard(emptyList()) {
@@ -165,28 +207,40 @@ class SubsonicSource internal constructor(
     private suspend fun albumList(type: String, offset: Int, size: Int, vararg extra: Pair<String, String>): List<Album> =
         call("getAlbumList2", "type" to type, "size" to "$size", "offset" to "$offset", *extra).albumList2?.album.orEmpty().map(map::album)
 
-    // The server answers at most MAX_PAGE at a time; a longer page is several calls.
-    private suspend fun <T> paged(from: Int, count: Int, fetch: suspend (offset: Int, size: Int) -> List<T>): List<T> {
-        val found = ArrayList<T>()
+    // The server answers at most MAX_PAGE at a time; a longer page is several calls. [keep]
+    // drops what is not listed here (videos among songs); the end is decided on what the
+    // server sent, so a page it thinned is never taken for the last, and reading goes on until
+    // [count] are kept or the server runs out. No page is asked for more than is still wanted,
+    // so nothing read is left over. What comes back knows the server's place after it.
+    private suspend fun <E, T> paged(from: Int, count: Int, fetch: suspend (offset: Int, size: Int) -> List<E>, keep: (E) -> T?): Paged<T> {
+        val found = Paged<T>(from)
         while (found.size < count) {
             val size = (count - found.size).coerceAtMost(MAX_PAGE)
-            val page = fetch(from + found.size, size)
-            found += page
+            val page = fetch(found.end, size)
+            found.end += page.size
+            page.mapNotNullTo(found, keep)
             if (page.size < size) break
         }
         return found
     }
 
+    private class Paged<T>(var end: Int) : ArrayList<T>()
+
     private suspend fun call(endpoint: String, vararg params: Pair<String, String>): Response {
         val key = endpoint + params.joinToString("&", "?") { "${it.first}=${it.second}" }
-        val now = System.currentTimeMillis()
+        val now = clock()
         synchronized(recent) { recent[key]?.takeIf { now - it.at < RECENT_MS } }?.let { return it.response }
+        synchronized(failing) {
+            failure?.takeIf { now - failedAt < FAIL_FAST_MS }?.let { throw SubsonicException(it.trouble, it.code) }
+        }
         val response = try {
             client.get(endpoint, params.toList())
         } catch (e: SubsonicException) {
             if (e.aboutServer) {
                 synchronized(failing) {
                     failing += key
+                    failure = e
+                    failedAt = clock()
                     _access.value = ready.copy(audio = false, trouble = e.trouble)
                 }
             }
@@ -199,11 +253,12 @@ class SubsonicSource internal constructor(
             failing.remove(key).also {
                 if (it) {
                     failing.clear()
+                    failure = null
                     _access.value = ready
                 }
             }
         }
-        if (over) _revision.value += 1
+        if (over) _revision.update { it + 1 }
         return response
     }
 
@@ -224,5 +279,6 @@ class SubsonicSource internal constructor(
         const val RECENT = 64
         const val RECENT_MS = 5 * 60 * 1000L
         const val STALE_MS = 15 * 60 * 1000L
+        const val FAIL_FAST_MS = 60 * 1000L
     }
 }

@@ -25,6 +25,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import io.github.xerootg.zunelauncher.sources.fetch
+import okhttp3.Dispatcher
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.FileNotFoundException
@@ -43,8 +44,13 @@ class Artwork(
     private val context: Context,
     changes: Flow<Unit>,
     private val resolve: suspend (artwork: String, sizePx: Int) -> Stream?,
-    private val http: OkHttpClient,
+    http: OkHttpClient,
 ) {
+    // Covers wait their turn in a queue of their own: a fling asks for hundreds, and in the
+    // shared client's queue they would hold up the next page of the list behind them. The
+    // connections and timeouts are still the shared client's.
+    private val http = http.newBuilder().dispatcher(Dispatcher()).build()
+
     private val resolver = context.contentResolver
     // A few decodes at a time: a fling through a long list asks for covers faster than they
     // decode, and the whole IO pool working on rows already gone would starve the rows in view.

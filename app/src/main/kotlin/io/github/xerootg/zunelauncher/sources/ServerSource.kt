@@ -9,4 +9,7 @@ interface ServerSource : MediaSource {
      * when the app comes back, which is when the owner may have fixed it or added music.
      */
     fun refresh()
+
+    /** Asks the server again at once if it is in trouble: the owner asked to try again. */
+    fun retry()
 }
