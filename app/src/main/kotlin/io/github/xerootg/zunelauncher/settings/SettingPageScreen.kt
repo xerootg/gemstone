@@ -77,7 +77,13 @@ private fun Context.openSystem(action: String) = startActivity(Intent(action).ad
  * says in a line what it does, with one row that opens that screen or asks.
  */
 @Composable
-fun SettingPageScreen(app: ZuneApp, page: SettingPage, requestContacts: () -> Unit, onOpen: (Screen) -> Unit) {
+fun SettingPageScreen(
+    app: ZuneApp,
+    page: SettingPage,
+    requestContacts: () -> Unit,
+    requestEarbuds: () -> Unit,
+    onOpen: (Screen) -> Unit,
+) {
     if (page == SettingPage.About) return AboutPage()
     val context = LocalContext.current
     val prefs = app.prefs
@@ -118,6 +124,7 @@ fun SettingPageScreen(app: ZuneApp, page: SettingPage, requestContacts: () -> Un
                 )
                 SettingRow("open notification access") { context.openSystem(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS) }
             }
+            SettingPage.Earbuds -> EarbudsPage(app, requestEarbuds)
             SettingPage.YtMusic -> {
                 SettingHint(YtMusicHint)
                 val on by prefs.ytMusic.collectAsState()

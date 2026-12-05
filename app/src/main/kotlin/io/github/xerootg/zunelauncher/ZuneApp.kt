@@ -9,6 +9,7 @@ import io.github.xerootg.zunelauncher.data.AppShortcuts
 import io.github.xerootg.zunelauncher.data.AppsRepo
 import io.github.xerootg.zunelauncher.data.ContactsRepo
 import io.github.xerootg.zunelauncher.data.Prefs
+import io.github.xerootg.zunelauncher.earbuds.Earbuds
 import io.github.xerootg.zunelauncher.media.ArtistLookups
 import io.github.xerootg.zunelauncher.media.Artwork
 import io.github.xerootg.zunelauncher.media.CombinedSource
@@ -114,6 +115,10 @@ class ZuneApp : Application() {
     lateinit var playback: Playback
         private set
 
+    /** AirPods and Beats while one is connected; nothing listens otherwise. */
+    lateinit var earbuds: Earbuds
+        private set
+
     override fun onCreate() {
         super.onCreate()
         prefs = Prefs(this)
@@ -154,6 +159,7 @@ class ZuneApp : Application() {
         fdroid = fdroidMarket(http)
         market = sources.market.map { it + fdroid }.stateIn(CoroutineScope(SupervisorJob() + Dispatchers.Default), SharingStarted.Eagerly, sources.market.value + fdroid)
         playback = Playback(this)
+        earbuds = Earbuds(this, playback, prefs).also { it.start() }
         tilt = TiltSensor(this)
         apps.refresh()
         contacts.refresh()

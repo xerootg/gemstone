@@ -70,6 +70,7 @@ import io.github.xerootg.zunelauncher.apps.launchApp
 import io.github.xerootg.zunelauncher.data.NotificationService
 import io.github.xerootg.zunelauncher.data.Contact
 import io.github.xerootg.zunelauncher.data.Pin
+import io.github.xerootg.zunelauncher.earbuds.EarbudsQuickRow
 import io.github.xerootg.zunelauncher.messaging.newConversationsLine
 import io.github.xerootg.zunelauncher.messaging.rememberInbox
 import io.github.xerootg.zunelauncher.motion.HeroOrigin
@@ -150,6 +151,7 @@ fun HomeScreen(
     onOpen: (Screen, HeroOrigin) -> Unit,
     onOpenContact: (Contact) -> Unit,
     onOpenNowPlaying: () -> Unit,
+    onOpenEarbuds: () -> Unit,
     expandNotifications: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
@@ -226,6 +228,7 @@ fun HomeScreen(
                 app = app,
                 onOpenContact = onOpenContact,
                 onOpenNowPlaying = onOpenNowPlaying,
+                onOpenEarbuds = onOpenEarbuds,
                 modifier = Modifier
                     .zuneHomeContent()
                     .graphicsLayer {
@@ -363,7 +366,13 @@ private fun MainMenu(
 }
 
 @Composable
-private fun QuickList(app: ZuneApp, onOpenContact: (Contact) -> Unit, onOpenNowPlaying: () -> Unit, modifier: Modifier) {
+private fun QuickList(
+    app: ZuneApp,
+    onOpenContact: (Contact) -> Unit,
+    onOpenNowPlaying: () -> Unit,
+    onOpenEarbuds: () -> Unit,
+    modifier: Modifier,
+) {
     val palette = LocalPalette.current
     val overlay = LocalOverlay.current
     val playing by app.playback.current.collectAsState()
@@ -394,6 +403,12 @@ private fun QuickList(app: ZuneApp, onOpenContact: (Contact) -> Unit, onOpenNowP
             .navigationBarsPadding()
             .padding(top = 72.dp, bottom = 48.dp),
     ) {
+        // The connected earbuds come first, and only while connected.
+        val earbudsOn by app.earbuds.connected.collectAsState()
+        if (earbudsOn) {
+            EarbudsQuickRow(app.earbuds, onOpenEarbuds)
+            Spacer(Modifier.height(zuneUnits(18f)))
+        }
         val now = playing
         if (now != null && queued.isNotEmpty()) {
             ZuneRow(
