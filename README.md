@@ -10,7 +10,9 @@ with Jetpack Compose. Licensed under the GNU GPL v3.
   the left edge. Swipe right or tap it to bring it forward. What is playing shows there as its
   cover under "playing" or "paused"; a tap opens now playing. The round play button in the strip
   beside "music" plays or pauses what is queued, or with nothing queued plays the whole library
-  in a shuffled order; with no music anywhere it is greyed and the line under "music" says so. Pull the menu down to open notifications.
+  in a shuffled order; with no music anywhere it is greyed and the line under "music" says so.
+  Without music access the line asks for it, and the button opens the music page to allow it.
+  Pull the menu down to open notifications.
   The phone's home button, pressed while the launcher is in front, goes back to the menu from
   any screen; on the menu it opens now playing while music or spoken word is queued, so
   pressing it again and again flips between the two. Coming back from another app always

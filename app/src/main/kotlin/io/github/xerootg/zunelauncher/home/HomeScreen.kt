@@ -32,6 +32,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
@@ -41,6 +42,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
@@ -106,6 +108,8 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Constraints
@@ -119,7 +123,6 @@ import io.github.xerootg.zunelauncher.motion.canvasPx
 import io.github.xerootg.zunelauncher.motion.rememberHold
 import io.github.xerootg.zunelauncher.motion.units
 import io.github.xerootg.zunelauncher.motion.zuneHold
-import io.github.xerootg.zunelauncher.music.rememberMedia
 import io.github.xerootg.zunelauncher.ui.RoundButton
 import io.github.xerootg.zunelauncher.ui.RoundSpec
 import io.github.xerootg.zunelauncher.ui.RowText
@@ -187,10 +190,13 @@ fun HomeScreen(
     val scope = rememberCoroutineScope()
     val playing by app.playback.current.collectAsState()
     val queued by app.playback.queue.collectAsState()
-    // What is playing shows under "music" for as long as anything is queued; with nothing queued
-    // and no music anywhere, why the play button beside it is greyed.
-    val anyMusic = rememberAnyMusic(app)
-    val musicLine = playing?.takeIf { queued.isNotEmpty() }?.let(::nowPlayingLine) ?: NoMusicToPlay.takeIf { anyMusic == false }
+    val playState by app.playback.state.collectAsState()
+    // What is playing shows under "music" for as long as anything is queued; with nothing queued,
+    // why the play button beside it cannot shuffle the library, if it cannot.
+    val anyMusic by app.library.anyMusic.collectAsState()
+    val readable by app.library.musicReadable.collectAsState()
+    val reach = musicReach(anyMusic, readable)
+    val musicLine = playing?.takeIf { queued.isNotEmpty() }?.let(::nowPlayingLine) ?: reach.line
     // How many conversations are new, in words, under "messaging".
     val inbox = rememberInbox(app)
     val messagingLine = if (inbox.access) newConversationsLine(inbox.conversations.size) else null
@@ -250,6 +256,29 @@ fun HomeScreen(
         val drag = rememberDraggableState { delta ->
             scope.launch { state.reveal.snapTo((state.reveal.value + delta / (widthPx * 0.7f)).coerceIn(0f, 1f)) }
         }
+        // The strip's button shuffles the library from here, so a swipe that takes the button away
+        // part way through gathering the songs does not drop the shuffle.
+        var shuffling by remember { mutableStateOf(false) }
+        val stripTap: () -> Unit = {
+            when {
+                queuedKind(playing, queued) == Queued.Audio -> app.playback.playPause()
+                // The music page asks for access, so the button leads there.
+                reach == MusicReach.NoAccess -> onOpen(Screen.Music, HeroOrigin("strip", null))
+                !shuffling -> {
+                    shuffling = true
+                    scope.launch {
+                        try {
+                            val all = withContext(Dispatchers.Default) { app.library.trackPage(0, StripShuffle).shuffled() }
+                            app.playback.play(all)
+                        } finally {
+                            shuffling = false
+                        }
+                    }
+                }
+            }
+        }
+        // Gone once it has faded out, so an unseen button never takes a tap meant for the strip.
+        val stripShown by remember { derivedStateOf { state.reveal.value < StripFadeEnd } }
         Box(
             Modifier.fillMaxSize().draggable(
                 state = drag,
@@ -260,50 +289,63 @@ fun HomeScreen(
                 },
             ),
         ) {
-            QuickList(
-                app = app,
-                reveal = { state.reveal.value },
-                onOpenScreen = { onOpen(it, HeroOrigin("pin", null)) },
-                onOpenContact = onOpenContact,
-                onOpenNowPlaying = onOpenNowPlaying,
-                onOpenEarbuds = onOpenEarbuds,
-                modifier = Modifier
+            // The quick list's window fades in at its top edge while it is at the back. The fade is
+            // drawn over the whole screen, not the list's own layer: that layer is the list's
+            // unscaled height, several screens tall at the back, far too large to draw apart.
+            Box(
+                Modifier
+                    .fillMaxSize()
                     .zuneHomeContent()
-                    // Laid out as tall as it must be for its scaled window to reach the foot of
-                    // the screen, and as wide as its rows, whatever the reveal.
-                    .layout { measurable, constraints ->
-                        val r = state.reveal.value
-                        val width = canvasPx(HomeLayers.QuickWidth, widthPx).roundToInt()
-                        val height = HomeLayers.quickHeight(r, heightPx).roundToInt()
-                        val placeable = measurable.measure(Constraints.fixed(width, height))
-                        layout(constraints.maxWidth, constraints.maxHeight) { placeable.place(0, 0) }
-                    }
                     .graphicsLayer {
+                        // Drawn apart, so the fade takes from the list alone; gone once it is in front.
+                        // The list's dimming at the back is here too, so it never needs a layer of its own.
                         val r = state.reveal.value
-                        transformOrigin = TransformOrigin(0f, 0f)
-                        val scale = HomeLayers.quickScale(r)
-                        scaleX = scale
-                        scaleY = scale
-                        translationX = units(HomeLayers.quickLeft(r), widthPx)
-                        translationY = HomeLayers.quickTop(r, heightPx)
-                        alpha = lerp(0.6f, 1f, r)
-                        // Drawn apart, so the fading top edge below takes from the list alone.
                         compositingStrategy = if (r < 1f) CompositingStrategy.Offscreen else CompositingStrategy.Auto
-                        turnInDepth(tilt, quickListDepth(r), widthPx)
+                        alpha = lerp(0.6f, 1f, r)
                     }
                     .drawWithContent {
                         drawContent()
-                        // The window's top edge fades in; gone once the list is in front.
                         val r = state.reveal.value
                         if (r >= 1f) return@drawWithContent
-                        val fade = canvasPx(HomeLayers.fadeHeight(r), widthPx)
+                        val top = HomeLayers.quickTop(r, size.height)
+                        val fade = canvasPx(HomeLayers.FadeUnits, widthPx)
                         drawRect(
-                            Brush.verticalGradient(0f to Color.Black.copy(alpha = r), 1f to Color.Black, startY = 0f, endY = fade),
+                            Brush.verticalGradient(0f to Color.Black.copy(alpha = r), 1f to Color.Black, startY = top, endY = top + fade),
+                            topLeft = Offset(0f, top),
                             size = Size(size.width, fade),
                             blendMode = BlendMode.DstIn,
                         )
                     },
-            )
+            ) {
+                QuickList(
+                    app = app,
+                    reveal = { state.reveal.value },
+                    onOpenScreen = { onOpen(it, HeroOrigin("pin", null)) },
+                    onOpenContact = onOpenContact,
+                    onOpenNowPlaying = onOpenNowPlaying,
+                    onOpenEarbuds = onOpenEarbuds,
+                    modifier = Modifier
+                        // Laid out as tall as it must be for its scaled window to reach the foot of
+                        // the screen, and as wide as its rows, whatever the reveal.
+                        .layout { measurable, constraints ->
+                            val r = state.reveal.value
+                            val width = canvasPx(HomeLayers.QuickWidth, widthPx).roundToInt()
+                            val height = HomeLayers.quickHeight(r, heightPx).roundToInt()
+                            val placeable = measurable.measure(Constraints.fixed(width, height))
+                            layout(constraints.maxWidth, constraints.maxHeight) { placeable.place(0, 0) }
+                        }
+                        .graphicsLayer {
+                            val r = state.reveal.value
+                            transformOrigin = TransformOrigin(0f, 0f)
+                            val scale = HomeLayers.quickScale(r)
+                            scaleX = scale
+                            scaleY = scale
+                            translationX = units(HomeLayers.quickLeft(r), widthPx)
+                            translationY = HomeLayers.quickTop(r, heightPx)
+                            turnInDepth(tilt, quickListDepth(r), widthPx)
+                        },
+                )
+            }
             MainMenu(
                 entries = entries,
                 scroll = menuScroll,
@@ -335,8 +377,13 @@ fun HomeScreen(
                 )
                 // Over the strip, so it takes its own taps, and level with the first menu word as
                 // the menu scrolls.
-                StripPlay(app, playing, queued, anyMusic, Modifier.zuneHomeContent().offset { IntOffset(0, menuTop() - menuScroll.value) }) {
-                    1f - (state.reveal.value * 4f).coerceAtMost(1f)
+                if (stripShown) {
+                    StripPlay(
+                        stripState(queuedKind(playing, queued) == Queued.Audio, playState, reach),
+                        Modifier.zuneHomeContent().offset { IntOffset(0, menuTop() - menuScroll.value) },
+                        alpha = { 1f - state.reveal.value / StripFadeEnd },
+                        onClick = stripTap,
+                    )
                 }
             } else {
                 Box(
@@ -363,7 +410,11 @@ private fun rememberMenuTop(): Density.() -> Int {
     return { maxOf((unit * MenuTop).roundToPx(), statusBar.getTop(this)) }
 }
 
-// Where the line under a menu word goes, in units from its row's top left, and how wide it may run.
+// How far in from the strip a menu word starts, in units.
+private const val WordLeft = 8f
+
+// Where the line under a menu word goes, in units from its row's top and its word's left, and how
+// wide it may run.
 private const val LineTop = 44f
 private const val LineLeft = 8f
 private const val LineWidth = 147f
@@ -400,7 +451,7 @@ private fun MainMenu(
             .nestedScroll(pull)
             .verticalScroll(scroll)
             .navigationBarsPadding()
-            .padding(start = zuneUnits(8f), top = top, bottom = zuneUnits(MenuFoot)),
+            .padding(top = top, bottom = zuneUnits(MenuFoot)),
     ) {
         for (entry in entries) {
             var bounds by remember { mutableStateOf(Rect.Zero) }
@@ -412,7 +463,9 @@ private fun MainMenu(
                 glow.animateTo(if (pressed) 1f else 0f, tween(ZuneMotion.frames(if (pressed) GlowIn else GlowOut), easing = LinearEasing))
             }
             val line = entry.blocked ?: entry.detail
-            val lineLeft = zuneUnits(LineLeft)
+            // The word and line stand in from the row's start, so the row's touch reaches the strip.
+            val wordLeft = zuneUnits(WordLeft)
+            val lineLeft = zuneUnits(WordLeft + LineLeft)
             val lineWidth = zuneUnits(LineWidth)
             Layout(
                 modifier = Modifier
@@ -453,7 +506,7 @@ private fun MainMenu(
                 val word = measurables[0].measure(Constraints(maxHeight = room))
                 val under = measurables.getOrNull(1)?.measure(Constraints(maxWidth = lineWidth.roundToPx(), maxHeight = room))
                 layout(constraints.maxWidth, room) {
-                    word.place(0, 0)
+                    word.place(wordLeft.roundToPx(), 0)
                     under?.place(lineLeft.roundToPx(), 0)
                 }
             }
@@ -461,53 +514,34 @@ private fun MainMenu(
     }
 }
 
-private const val NoMusicToPlay = "no music to play yet"
-
 /** How many of the library's songs the strip's play button shuffles, at most, when nothing is queued. */
 private const val StripShuffle = 5000
 
+/** The reveal by which the strip's play button has faded out as the quick list comes forward. */
+private const val StripFadeEnd = 0.25f
+
 /**
- * The round play button in the strip beside the first menu word. With music queued it plays or
- * pauses it; with nothing queued it plays the whole library in a shuffled order. With no music
+ * The round play button in the strip beside the first menu word: it plays or pauses what is
+ * queued, or with nothing queued plays the whole library in a shuffled order. With no music
  * anywhere it stays, greyed, and the line under "music" says why. [alpha] fades it out as the
  * quick list comes forward.
  */
 @Composable
-private fun StripPlay(app: ZuneApp, playing: Playable?, queued: List<Playable>, anyMusic: Boolean?, modifier: Modifier, alpha: () -> Float) {
-    val scope = rememberCoroutineScope()
-    val audio = queuedKind(playing, queued) == Queued.Audio
-    var starting by remember { mutableStateOf(false) }
+private fun StripPlay(strip: StripState, modifier: Modifier, alpha: () -> Float, onClick: () -> Unit) {
     RoundButton(
         ZuneIcon.Play,
         RoundSpec.Strip,
         modifier.graphicsLayer { this.alpha = alpha() },
-        enabled = audio || anyMusic != false,
-        description = if (audio) "play or pause" else "shuffle all music",
+        enabled = strip.enabled,
+        description = strip.description,
         // The ring's middle 30 units in, though the cell starts at the screen's edge.
         iconOffset = DpOffset(zuneUnits(StripPlayShift), zuneUnits(0f)),
-    ) {
-        if (audio) {
-            app.playback.playPause()
-        } else if (!starting) {
-            starting = true
-            scope.launch {
-                try {
-                    val all = withContext(Dispatchers.Default) { app.library.trackPage(0, StripShuffle).shuffled() }
-                    app.playback.play(all)
-                } finally {
-                    starting = false
-                }
-            }
-        }
-    }
+        onClick = onClick,
+    )
 }
 
 /** How far right of its cell's middle the strip's play button is drawn, in units. */
 private const val StripPlayShift = 4f
-
-/** Whether the library has any music at all: null until known. */
-@Composable
-private fun rememberAnyMusic(app: ZuneApp): Boolean? = rememberMedia(app.library) { trackPage(0, 1).isNotEmpty() }
 
 // A quick-list heading's band and where its text hangs in it, in units, and how far in it starts
 // from a row's own edge.
@@ -538,9 +572,17 @@ private val NowCaption = ZuneType.Strong.copy(fontSize = 26.sp, lineHeight = 30.
 @Composable
 private fun NowPlayingTile(now: Playable, onOpen: () -> Unit) {
     val hold = rememberHold()
-    Column(Modifier.fillMaxWidth().zuneHold(hold, null, onOpen).padding(horizontal = zuneUnits(8f))) {
+    val song = nowPlayingLine(now)
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .zuneHold(hold, null, onOpen)
+            // Spoken as one line saying what it is, not the caption alone.
+            .clearAndSetSemantics { contentDescription = "now playing, $song" }
+            .padding(horizontal = zuneUnits(8f)),
+    ) {
         AlbumArt(now.artwork, zuneUnits(TileCover))
-        RowText(nowPlayingLine(now), NowCaption, LocalPalette.current.text, Modifier.hangFrom(4f, NowCaption), glow = hold::level)
+        RowText(song, NowCaption, LocalPalette.current.text, Modifier.hangFrom(4f, NowCaption), glow = hold::level)
     }
 }
 

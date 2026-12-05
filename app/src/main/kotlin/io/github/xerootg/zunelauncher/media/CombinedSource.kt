@@ -76,6 +76,20 @@ class CombinedSource(private val entries: StateFlow<List<LabelledSource>>, priva
     /** The names of the sources that have any music; see [labelOf]. */
     val withMusic: StateFlow<Set<String>> = _withMusic
 
+    private val _anyMusic = MutableStateFlow<Boolean?>(null)
+
+    /** Whether any source has music, from the same question as [withMusic]; null until first answered. */
+    val anyMusic: StateFlow<Boolean?> = _anyMusic
+
+    private val _musicReadable = MutableStateFlow<Boolean?>(null)
+
+    /**
+     * Whether any source that lists music can be read right now: the phone's with access granted,
+     * or a music server in no trouble. Without one, an empty library says nothing about the music
+     * there is. Null until the sources have said.
+     */
+    val musicReadable: StateFlow<Boolean?> = _musicReadable
+
     private val _ratings = MutableStateFlow(Ratings.None)
 
     /** Every source's ratings at once, each track looked up in the source named in its id. */
@@ -118,7 +132,11 @@ class CombinedSource(private val entries: StateFlow<List<LabelledSource>>, priva
                 podcastPages = MergedPages(list.map { e -> { from: Int, count: Int -> e.source.podcastPage(from, count) } }, Podcast::sortName)
                 _revision.value += 1
                 asking?.cancel()
-                asking = launch { _withMusic.value = list.filter { it.source.trackPage(0, 1).isNotEmpty() }.mapTo(HashSet()) { it.source.name } }
+                asking = launch {
+                    val found = list.filter { it.source.trackPage(0, 1).isNotEmpty() }.mapTo(HashSet()) { it.source.name }
+                    _withMusic.value = found
+                    _anyMusic.value = found.isNotEmpty()
+                }
             }
         }
         scope.launch {
@@ -133,6 +151,7 @@ class CombinedSource(private val entries: StateFlow<List<LabelledSource>>, priva
                     video = states.any { it.second.video },
                     videoLimited = states.any { it.second.videoLimited },
                 )
+                _musicReadable.value = states.any { (entry, access) -> Shelf.Music in entry.source.shelves && access.audio && access.trouble == null }
                 _troubles.value = states.mapNotNull { (entry, access) ->
                     access.trouble?.let { SourceProblem(entry.label, it, entry.source.shelves, entry.source.name) }
                 }

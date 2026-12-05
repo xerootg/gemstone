@@ -54,14 +54,6 @@ class HomeLayersTest {
     }
 
     @Test
-    fun theFadingEdgeShowsTheSameHeightWhateverTheScale() {
-        for (step in 0..10) {
-            val r = step / 10f
-            assertEquals(HomeLayers.FadeUnits, HomeLayers.fadeHeight(r) * HomeLayers.quickScale(r), 0.01f)
-        }
-    }
-
-    @Test
     fun theFirstEntryStartsPastMostOfTheFadeAtTheBackAndNearTheTopInFront() {
         val back = HomeLayers.quickContentTop(0f, front = 34f) * HomeLayers.quickScale(0f)
         assertEquals(HomeLayers.BackContentTop, back, 0.01f)

@@ -22,6 +22,9 @@ object ArtistLayout {
     /** Where a stand-in line hangs in a section with a lead-in: the heading's place less its own 16. */
     const val LeadInStandIn = LeadInLine - 16f
 
+    /** How far under the artist's name in about a stand-in line starts: the gap a list leaves above its first row. */
+    const val NameStandIn = 16f
+
     /** The artist's name in about: where its first line's box starts, the block one line takes, and each further line. */
     const val NameTop = 48f
     const val NameBlock = 58f

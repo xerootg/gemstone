@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -246,7 +247,7 @@ private fun Listing(content: LazyListScope.() -> Unit) {
  * catalogue could not answer asks the catalogues again ([retryCatalogue]).
  *
  * The stand-in line comes [lineTop] units down, where the section's content would start, or
- * under [above], what the section shows whatever its state.
+ * a list's gap under [above], what the section shows whatever its state.
  */
 @Composable
 private fun <T> Section(
@@ -260,7 +261,10 @@ private fun <T> Section(
     val palette = LocalPalette.current
     if (fill is Fill.Shown) return content(fill.value, fill.from)
     Column(Modifier.padding(top = zuneUnits(lineTop))) {
-        above?.invoke()
+        if (above != null) {
+            above()
+            Spacer(Modifier.height(zuneUnits(ArtistLayout.NameStandIn)))
+        }
         when (fill) {
             is Fill.Shown -> Unit
             Fill.Loading -> LoadingLine()

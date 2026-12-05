@@ -48,7 +48,8 @@ enum class ZuneIcon { Play, Pause, Add, Back, Shuffle, Repeat, Previous, Next, S
  * ring inside it and the halo that lights up on press. A ring of zero draws none. [look] says
  * where the ring sits in its box and how the halo lights; [shadow] is how dark a ring of the
  * page's colour is drawn just outside the white one, to part it from a picture behind, and
- * [backRing] a wider, softer one behind the button that reads as its drop shadow.
+ * [backRing] a wider, softer one behind the button that reads as its drop shadow. [glowOut] is
+ * how many frames the halo takes to fade once let go.
  */
 class RoundSpec(
     val cellWidth: Float,
@@ -59,6 +60,7 @@ class RoundSpec(
     val look: RingLook = RingLook.Toolbar,
     val shadow: Float = 0f,
     val backRing: BackRing? = null,
+    val glowOut: Int = 7,
 ) {
     companion object {
         /** Play, add and the like in a page's toolbar. */
@@ -79,7 +81,7 @@ class RoundSpec(
         val Corner = RoundSpec(48f, 48f, 48f, 40f, 64f, RingLook.Inset, shadow = 0.2f, backRing = BackRing(48f, 0.15f, dx = 2f, dy = 3f))
 
         /** A strip's play button: a 40-unit ring in a cell as tall as the menu row beside it. */
-        val Strip = RoundSpec(52f, 64f, 48f, 40f, 64f)
+        val Strip = RoundSpec(52f, 64f, 48f, 40f, 64f, glowOut = 8)
 
         /**
          * Now playing's back button. It rests a little in front of the page, so its icon, ring
@@ -142,11 +144,11 @@ class RoundSpec(
 /**
  * The one recipe every icon button follows: an icon inside a thin ring, and on press a soft
  * halo around it. The halo lights at the touch (or [glowDelay] frames into it) and fades over
- * seven frames when released. [iconAlpha] and [ringAlpha] carry states such as "off". The icon
- * stands in the middle of its cell unless [iconAlignment] and [iconPadding] place it elsewhere,
- * as in a tall cell whose icon keeps to the side nearer the middle of the screen. [caption] is a
- * few characters in the middle of the ring, over the icon or, with no [icon], alone: the seconds
- * a jump covers, or the speed spoken word plays at. [iconOffset] moves the drawn button off the
+ * the spec's [RoundSpec.glowOut] frames when released. [iconAlpha] and [ringAlpha] carry states
+ * such as "off". The icon stands in the middle of its cell unless [iconAlignment] and
+ * [iconPadding] place it elsewhere, as in a tall cell whose icon keeps to the side nearer the
+ * middle of the screen. [caption] is a few characters in the middle of the ring, over the icon
+ * or, with no [icon], alone: the seconds a jump covers, or the speed spoken word plays at. [iconOffset] moves the drawn button off the
  * middle of its cell, for a button that rests partly off the screen while its cell stays whole.
  */
 @Composable
@@ -175,7 +177,7 @@ fun RoundButton(
             if (glowDelay > 0) delay(ZuneMotion.frames(glowDelay).toLong())
             glow.snapTo(1f)
         } else {
-            glow.animateTo(0f, tween(ZuneMotion.frames(7), easing = LinearEasing))
+            glow.animateTo(0f, tween(ZuneMotion.frames(spec.glowOut), easing = LinearEasing))
         }
     }
     val dim = if (enabled) 1f else 0.4f

@@ -29,7 +29,7 @@ object HomeLayers {
 
     /**
      * Where the quick list's window starts down the screen at the back, as a share of its height:
-     * the strip shows it from there to the foot, its top edge fading in over [FadeUnits].
+     * the strip shows it from there to the foot, its top edge fading in over [FadeUnits] of the screen.
      */
     const val WindowTop = 0.28f
     const val FadeUnits = 74f
@@ -67,7 +67,4 @@ object HomeLayers {
      * the window's top.
      */
     fun quickContentTop(reveal: Float, front: Float): Float = lerp(BackContentTop / QuickBackScale, front, reveal)
-
-    /** How tall the window's fading top edge is before the quick list's scale, so it shows [FadeUnits] tall. */
-    fun fadeHeight(reveal: Float): Float = FadeUnits / quickScale(reveal)
 }
