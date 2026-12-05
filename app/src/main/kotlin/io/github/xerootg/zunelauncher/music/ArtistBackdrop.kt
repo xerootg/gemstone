@@ -11,6 +11,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -20,6 +22,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
+import io.github.xerootg.zunelauncher.media.Artwork
 import io.github.xerootg.zunelauncher.media.MediaId
 import io.github.xerootg.zunelauncher.media.MediaSource
 import io.github.xerootg.zunelauncher.motion.ZuneMotion
@@ -31,8 +34,11 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.coroutineScope
 import kotlin.math.hypot
 
-/** One picture in the backdrop, or none, fading in over those before it. */
-private class Layer(val picture: String, val image: ImageBitmap) {
+/**
+ * One picture in the backdrop, fading in over those before it, with the size it was loaded for
+ * and the loader's [generation] then, so a resize or a rescan loads it afresh.
+ */
+private class Layer(val picture: String, val px: Int, val generation: Int, val image: ImageBitmap) {
     val alpha = Animatable(0f)
 }
 
@@ -63,26 +69,28 @@ fun ArtistBackdrop(
     val loader = LocalArtwork.current
     val palette = LocalPalette.current
     val layers = remember { mutableStateListOf<Layer>() }
+    val generation by loader.generation.collectAsState()
     BoxWithConstraints(modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         val width = maxWidth * (360f / 272f)
         val height = maxHeight + zuneUnits(4f)
         val px = with(LocalDensity.current) { maxOf(width, height).roundToPx() }
-        LaunchedEffect(picture, px) {
+        LaunchedEffect(picture, px, generation) {
             val top = layers.lastOrNull()
-            if (top != null && picture == top.picture) {
+            if (top != null && picture == top.picture && px == top.px && generation == top.generation) {
                 // Back to the picture already on top, perhaps halfway through fading out.
                 top.alpha.animateTo(1f, fade())
                 layers.removeAll { it !== top }
                 return@LaunchedEffect
             }
-            val image = picture?.let { loader.cached(it, px) ?: loader.load(it, px) }
+            var image = picture?.let { loader.cached(it, px) ?: loader.load(it, px) }
             if (picture == null || image == null) {
                 // Nothing to show: fade out whatever is there.
                 coroutineScope { layers.toList().map { async { it.alpha.animateTo(0f, fade()) } }.awaitAll() }
                 layers.clear()
-                return@LaunchedEffect
+                if (picture == null) return@LaunchedEffect
+                image = retried(loader, picture, px) ?: return@LaunchedEffect
             }
-            val layer = Layer(picture, image)
+            val layer = Layer(picture, px, generation, image)
             layers += layer
             layer.alpha.animateTo(1f, fade())
             delay(ZuneMotion.frames(DropFrames - FadeFrames).toLong())
@@ -113,6 +121,20 @@ fun ArtistBackdrop(
 }
 
 private fun fade() = tween<Float>(ZuneMotion.frames(FadeFrames), easing = LinearEasing)
+
+private const val RetryMs = 30_000L
+private const val Retries = 3
+
+// A picture that failed to load is tried again a few times, so a moment without a network does
+// not leave now playing bare for the rest of the artist's songs. One the source has none of is
+// remembered as missing by the loader, so trying it again asks nothing.
+private suspend fun retried(loader: Artwork, picture: String, px: Int): ImageBitmap? {
+    repeat(Retries) {
+        delay(RetryMs)
+        loader.load(picture, px)?.let { return it }
+    }
+    return null
+}
 
 /**
  * The first picture the source of [id] has of its artist ([id] an artist, or a track for its

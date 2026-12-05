@@ -83,8 +83,9 @@ interface MediaSource {
 
     /**
      * What this source can tell about an artist: [id] is the artist, or a track, for its
-     * artist. Null when it cannot be read now (signed out, server down, nothing known of the
-     * artist); [access] says why where the whole source is in trouble. Pictures are artwork as
+     * artist. Null when it cannot be read now (signed out, server down or slow); [access] says
+     * why where the whole source is in trouble. An artist the source knows nothing of is an
+     * answer with nothing in it. Pictures are artwork as
      * anywhere else, so a picture whose address carries a sign-in is a [LateAddress].
      */
     suspend fun artistInfo(id: MediaId): ArtistInfo? = null

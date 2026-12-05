@@ -32,11 +32,27 @@ private fun decodeEntities(text: String): String = ENTITY.replace(text) { match 
     when {
         code != null && Character.isValidCodePoint(code) && code != 0 -> String(Character.toChars(code))
         code != null -> ""
-        else -> NAMED[body.lowercase()] ?: match.value
+        else -> NAMED[body] ?: match.value
     }
 }
 
-private val NAMED = mapOf(
+// The accented letters and signs of Latin-1, by name in code point order from 160; names are
+// case-sensitive, as "Eacute" and "eacute" are two letters.
+private val LATIN1 = """
+    nbsp iexcl cent pound curren yen brvbar sect uml copy ordf laquo not shy reg macr
+    deg plusmn sup2 sup3 acute micro para middot cedil sup1 ordm raquo frac14 frac12 frac34 iquest
+    Agrave Aacute Acirc Atilde Auml Aring AElig Ccedil Egrave Eacute Ecirc Euml Igrave Iacute Icirc Iuml
+    ETH Ntilde Ograve Oacute Ocirc Otilde Ouml times Oslash Ugrave Uacute Ucirc Uuml Yacute THORN szlig
+    agrave aacute acirc atilde auml aring aelig ccedil egrave eacute ecirc euml igrave iacute icirc iuml
+    eth ntilde ograve oacute ocirc otilde ouml divide oslash ugrave uacute ucirc uuml yacute thorn yuml
+""".trim().split(Regex("\\s+")).mapIndexed { i, name -> name to (160 + i).toChar().toString() }.toMap()
+
+private val NAMED = LATIN1 + mapOf(
+    "OElig" to "Œ",
+    "oelig" to "œ",
+    "euro" to "€",
+    "trade" to "™",
+    "bull" to "•",
     "amp" to "&",
     "lt" to "<",
     "gt" to ">",
@@ -56,7 +72,8 @@ private val HIDDEN = Regex("<(script|style)\\b[^>]*>.*?</\\1\\s*>", setOf(RegexO
 private val READ_MORE = Regex("<a\\b[^>]*>\\s*read more\\b.*?</a\\s*>", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
 private val LINE_BREAK = Regex("<br\\s*/?>", RegexOption.IGNORE_CASE)
 private val PARAGRAPH_END = Regex("</p\\s*>", RegexOption.IGNORE_CASE)
-private val TAG = Regex("<[^>]*>")
-private val ENTITY = Regex("&(#[0-9]{1,7}|#[xX][0-9a-fA-F]{1,6}|[a-zA-Z]{2,8});")
+// Only what reads as a tag, so a bare "<" in the text does not eat all up to a later ">".
+private val TAG = Regex("</?[a-zA-Z!][^>]*>")
+private val ENTITY = Regex("&(#[0-9]{1,7}|#[xX][0-9a-fA-F]{1,6}|[a-zA-Z][a-zA-Z0-9]{1,7});")
 private val SPACES = Regex("[ \\t\\u00A0]+")
 private val BLANK_LINES = Regex("\n{3,}")

@@ -3,10 +3,16 @@ package io.github.xerootg.zunelauncher.sources.subsonic
 import io.github.xerootg.zunelauncher.media.LateAddress
 import io.github.xerootg.zunelauncher.media.MediaId
 import io.github.xerootg.zunelauncher.media.SourceTrouble
+import io.github.xerootg.zunelauncher.sources.ServerCalls
+import io.github.xerootg.zunelauncher.media.ArtistInfo
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.runBlocking
 import okhttp3.OkHttpClient
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.SocketPolicy
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -29,8 +35,8 @@ class SubsonicArtistInfoTest {
     @After
     fun stop() = server.shutdown()
 
-    private fun source(signedIn: Boolean = true) =
-        SubsonicSource("subsonic-1", SubsonicClient(http, server.url("/"), auth.takeIf { signedIn }), {}) { 1_000_000L }
+    private fun source(signedIn: Boolean = true, client: OkHttpClient = http, clock: () -> Long = { 1_000_000L }) =
+        SubsonicSource("subsonic-1", SubsonicClient(client, server.url("/"), auth.takeIf { signedIn }), {}, clock)
 
     private fun answer(body: String) = server.enqueue(MockResponse().setBody(body).setHeader("Content-Type", "application/json"))
 
@@ -116,19 +122,68 @@ class SubsonicArtistInfoTest {
     }
 
     @Test
-    fun anErrorAboutTheArtistIsNoInfoAndLeavesTheServerAlone() = runBlocking {
+    fun anErrorAboutTheArtistIsAnAnswerThatKnowsNothing() = runBlocking {
         answer(Canned.notFound)
         val source = source()
-        assertNull(source.artistInfo(air))
+        assertEquals(ArtistInfo("", emptyList(), emptyList()), source.artistInfo(air))
         assertNull(source.access.value.trouble)
     }
 
     @Test
-    fun aDeadServerIsNoInfoAndSaysWhy() = runBlocking {
+    fun aServerWithoutTheCallIsNoInfoAndTheListsStillLoad() = runBlocking {
+        server.enqueue(MockResponse().setResponseCode(404))
+        assertNoInfoAndListsUntouched(source())
+    }
+
+    @Test
+    fun anAnswerOfTheWrongShapeIsNoInfoAndTheListsStillLoad() = runBlocking {
+        answer("""{"subsonic-response":{"status":"ok","version":"1.16.1","artistInfo2":{"biography":{"text":"Air"},"similarArtist":{"id":"ar-2"}}}}""")
+        assertNoInfoAndListsUntouched(source())
+    }
+
+    @Test
+    fun aSlowAnswerIsNoInfoAndTheListsStillLoad() = runBlocking {
+        server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.NO_RESPONSE))
+        val quick = http.newBuilder().callTimeout(300, TimeUnit.MILLISECONDS).build()
+        assertNoInfoAndListsUntouched(source(client = quick))
+    }
+
+    // The source stays out of trouble, and the next list asks the server rather than failing at once.
+    private suspend fun assertNoInfoAndListsUntouched(source: SubsonicSource) {
+        assertNull(source.artistInfo(air))
+        assertNull(source.access.value.trouble)
+        answer(Canned.artists)
+        assertTrue(source.artists().isNotEmpty())
+        assertEquals(2, server.requestCount)
+    }
+
+    @Test
+    fun aDeadServerIsNoInfoAndLeavesSayingSoToTheLists() = runBlocking {
         val source = source()
         server.shutdown()
         assertNull(source.artistInfo(air))
+        assertNull(source.access.value.trouble)
+        // Once a list has found it out of use, the information fails at once without asking.
+        assertTrue(source.artists().isEmpty())
         assertEquals(SourceTrouble.Unreachable, source.access.value.trouble)
+        assertNull(source.artistInfo(id(MediaId.Kind.Artist, "ar-2")))
+        assertEquals(SourceTrouble.Unreachable, source.access.value.trouble)
+    }
+
+    @Test
+    fun picturesAskedAtOnceShareOneRead() = runBlocking {
+        answer(Canned.artistInfo)
+        answer(Canned.artistsWithSimilar)
+        var now = 1_000_000L
+        val source = source(clock = { now })
+        val info = source.artistInfo(air)!!
+        // The kept answer has run out; the tiles all ask again together, while the read is slow.
+        now += ServerCalls.RECENT_MS
+        server.enqueue(MockResponse().setBody(Canned.artistInfo).setHeader("Content-Type", "application/json").setHeadersDelay(200, TimeUnit.MILLISECONDS))
+        val pictures = listOf(info.pictures[0], info.related[1].picture!!, info.related[2].picture!!)
+        val found = coroutineScope { pictures.map { async { source.cover(it, 300)?.uri } }.awaitAll() }
+        assertTrue(found.all { it != null })
+        assertEquals(3, server.requestCount)
     }
 
     @Test

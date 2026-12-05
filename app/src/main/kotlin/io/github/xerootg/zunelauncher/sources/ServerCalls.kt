@@ -107,16 +107,20 @@ class ServerCalls(
     /**
      * The answer to the call named [key], kept for a few minutes, or asked of the server with
      * [ask] and kept. Fails at once while the server is known to be out of use.
+     *
+     * A [side] call is for a feature the lists do not need: its failing never puts the source
+     * in trouble or starts the wait, since a call the server is slow at or does not offer says
+     * nothing about whether the lists can load, and its answering does not end a trouble.
      */
     @Suppress("UNCHECKED_CAST")
-    suspend fun <R : Any> call(key: String, ask: suspend () -> R): R {
+    suspend fun <R : Any> call(key: String, side: Boolean = false, ask: suspend () -> R): R {
         val now = clock()
         synchronized(recent) { recent[key]?.takeIf { now - it.at < RECENT_MS } }?.let { return it.answer as R }
         recentFailure()?.let { throw it }
         val answer = try {
             ask()
         } catch (e: ServerException) {
-            if (e.aboutServer) {
+            if (e.aboutServer && !side) {
                 synchronized(failing) {
                     failing += key
                     failure = e
@@ -127,6 +131,7 @@ class ServerCalls(
             throw e
         }
         synchronized(recent) { recent[key] = Recent(now, answer) }
+        if (side) return answer
         // One of the calls that failed answering is the end of the trouble; lists shown empty
         // meanwhile are asked again, once.
         val over = synchronized(failing) {

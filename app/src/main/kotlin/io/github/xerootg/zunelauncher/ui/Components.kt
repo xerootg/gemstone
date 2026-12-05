@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -305,10 +306,12 @@ fun ZunePivot(
     val pager = rememberPagerState { tabs.size }
     val slideUnits = ZuneMotion.SectionSlide
     Column(modifier.fillMaxSize()) {
-        Box(Modifier.height(zuneUnits(45f))) {
-            PivotStrip(tabs, pager, Modifier.padding(start = zuneUnits(13f)).zuneMotion(stripMoves))
+        // One motion layer for the strip and its caption, so they move as one piece. The caption
+        // is offset rather than padded down, so it keeps a full line's height below the strip.
+        Box(Modifier.height(zuneUnits(45f)).padding(start = zuneUnits(13f)).zuneMotion(stripMoves)) {
+            PivotStrip(tabs, pager, Modifier.fillMaxHeight())
             if (caption != null) {
-                ZuneText(caption, ZuneType.Note.tight(), Modifier.padding(start = zuneUnits(14f), top = zuneUnits(35f)).zuneMotion(stripMoves))
+                ZuneText(caption, ZuneType.Note.tight(), Modifier.offset(x = zuneUnits(1f), y = zuneUnits(35f)))
             }
         }
         HorizontalPager(pager, Modifier.weight(1f).padding(top = zuneUnits(6f))) { index ->

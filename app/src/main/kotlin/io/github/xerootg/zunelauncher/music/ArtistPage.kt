@@ -49,7 +49,7 @@ import io.github.xerootg.zunelauncher.ui.zuneUnits
 
 private val Sections = listOf("albums", "songs", "about", "pictures", "related")
 
-private const val NeedsServer = "needs a server source: the phone's own music has none of this"
+private const val KeepsNone = "this artist's source keeps none of this"
 private const val CannotRead = "cannot read this from the server right now"
 
 /** An answer that may be null, told apart from no answer yet. */
@@ -70,7 +70,9 @@ fun ArtistPage(app: ZuneApp, artist: Artist, open: (Screen, HeroOrigin?) -> Unit
     val source = actions.source
     val albums = rememberMedia(source, artist.id) { albums(artist.id) }
     val tracks = rememberMedia(source, artist.id) { tracks(artist.id) }
-    val knows = remember(source, artist.id) { source.knowsArtists(artist.id) }
+    // Read again when the sources change, as the lists are: one may be removed or added while open.
+    val revision by source.revision.collectAsState()
+    val knows = remember(source, artist.id, revision) { source.knowsArtists(artist.id) }
     val info = rememberMedia(source, artist.id, knows) { Answer(if (knows) artistInfo(artist.id) else null) }
     val troubles by app.library.troubles.collectAsState()
     val trouble = troubles.firstOrNull { it.source == artist.id.source }?.trouble
@@ -133,7 +135,7 @@ private class InfoState(val knows: Boolean, val answer: Answer?, val trouble: So
     fun Show(isEmpty: (ArtistInfo) -> Boolean, emptyLine: String, content: @Composable (ArtistInfo) -> Unit) {
         val info = answer?.info
         when {
-            !knows -> EmptyLine(NeedsServer, color = LocalPalette.current.text.copy(alpha = 0.4f))
+            !knows -> EmptyLine(KeepsNone, color = LocalPalette.current.text.copy(alpha = 0.4f))
             answer == null -> LoadingLine()
             info == null -> EmptyLine(trouble?.let(::troubleLine) ?: CannotRead)
             isEmpty(info) -> EmptyLine(emptyLine)
@@ -165,13 +167,17 @@ private fun Biography(name: String, biography: String) {
     }
 }
 
-/** The artist's pictures two across, each under a light wash with the artist's name on it. */
+/**
+ * The artist's pictures two across, each under a light wash with the artist's name on it. The
+ * tiles carry their own gap around the picture, so rows sit together as one grid.
+ */
 @Composable
 private fun Pictures(name: String, pictures: List<String>) {
     val palette = LocalPalette.current
     Listing {
+        item { Box(Modifier.height(zuneUnits(16f))) }
         items(pictures.chunked(2)) { pair ->
-            Row(Modifier.padding(top = zuneUnits(16f))) {
+            Row {
                 for (picture in pair) {
                     Box(Modifier.size(zuneUnits(136f), zuneUnits(100f)), contentAlignment = Alignment.Center) {
                         CroppedArt(picture, zuneUnits(132f), zuneUnits(96f))

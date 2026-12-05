@@ -16,6 +16,17 @@ class PlainTextTest {
     }
 
     @Test
+    fun accentedLettersAndSignsAreDecoded() {
+        assertEquals("Beyoncé, Björk, Émilie © ½", plainText("Beyonc&eacute;, Bj&ouml;rk, &Eacute;milie &copy; &frac12;"))
+        assertEquals("&Bogus; stays", plainText("&Bogus; stays"))
+    }
+
+    @Test
+    fun aBareLessThanIsText() {
+        assertEquals("a < b and c > d", plainText("a < b and c > d"))
+    }
+
+    @Test
     fun otherLinksKeepTheirWords() {
         assertEquals("Formed with Nicolas Godin.", plainText("""Formed with <a href="x">Nicolas Godin</a>."""))
     }

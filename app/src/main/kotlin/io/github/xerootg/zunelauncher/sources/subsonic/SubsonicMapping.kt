@@ -82,8 +82,8 @@ internal class SubsonicMapping(private val source: String) {
     private fun art(coverArt: String?) = coverArt?.takeIf { it.isNotBlank() }?.let { LateAddress.art(source, it) }
 
     companion object {
-        // The pixel sizes the small and medium pictures usually come in; anything larger is
-        // asked of the large one.
+        // Rough sizes for the small and medium pictures: the API does not say, and servers
+        // differ, so these only keep the small ones for small uses and lean to the large one.
         private const val SMALL_PX = 34
         private const val MEDIUM_PX = 64
 
