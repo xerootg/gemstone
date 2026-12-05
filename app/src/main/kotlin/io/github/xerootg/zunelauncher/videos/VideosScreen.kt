@@ -27,6 +27,7 @@ import io.github.xerootg.zunelauncher.music.brightenWith
 import io.github.xerootg.zunelauncher.music.rememberMedia
 import io.github.xerootg.zunelauncher.ui.LetteredList
 import io.github.xerootg.zunelauncher.ui.LocalPalette
+import io.github.xerootg.zunelauncher.ui.TitleSlotTop
 import io.github.xerootg.zunelauncher.ui.ZuneRow
 import io.github.xerootg.zunelauncher.ui.ZuneScreen
 import io.github.xerootg.zunelauncher.ui.ZuneType
@@ -42,7 +43,8 @@ import io.github.xerootg.zunelauncher.ui.zuneUnits
 fun VideosScreen(app: ZuneApp, requestAccess: () -> Unit, open: (Screen, HeroOrigin?) -> Unit) {
     val source = app.localMedia
     val access by source.access.collectAsState()
-    ZuneScreen("videos") {
+    // Its own tall picture rows start at the title slot; it is not a plain list page.
+    ZuneScreen("videos", contentTop = TitleSlotTop) {
         if (!access.video) {
             ZuneRow(
                 title = "allow video access",

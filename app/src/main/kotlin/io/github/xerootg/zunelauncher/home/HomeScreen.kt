@@ -7,8 +7,6 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.collectIsPressedAsState
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.ui.graphics.Shadow
 import io.github.xerootg.zunelauncher.ui.zuneUnits
@@ -49,6 +47,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Velocity
@@ -253,30 +252,43 @@ private fun MainMenu(
                 if (pressed) snap() else tween(ZuneMotion.frames(8), easing = LinearEasing),
                 label = "glow",
             )
-            Column(
-                Modifier
-                    .heightIn(min = zuneUnits(64f))
+            val line = entry.blocked ?: entry.detail
+            Layout(
+                modifier = Modifier
+                    .height(zuneUnits(64f))
                     .clickable(source, indication = null, enabled = entry.blocked == null) {
                         entry.action?.invoke()
                         entry.target?.let { onOpen(it, HeroOrigin(entry.key, bounds)) }
                     },
-                verticalArrangement = Arrangement.Center,
-            ) {
-                BasicText(
-                    entry.label,
-                    Modifier
-                        .onGloballyPositioned { bounds = it.rootRect() }
-                        // The flying header stands in for this word during its transition.
-                        .graphicsLayer { alpha = if (transition.phase != Phase.Idle && transition.hiddenHeroKey == entry.key) 0f else 1f },
-                    style = ZuneType.Menu.copy(
-                        color = if (entry.blocked == null) palette.text else palette.faint,
-                        shadow = if (glow > 0f) Shadow(palette.text.copy(alpha = 0.9f * glow), blurRadius = 28f) else null,
-                    ),
-                    maxLines = 1,
-                )
-                val line = entry.blocked ?: entry.detail
-                if (line != null) {
-                    ZuneText(line, ZuneType.Sub, Modifier.padding(start = 4.dp), color = palette.text.copy(alpha = 0.4f))
+                content = {
+                    BasicText(
+                        entry.label,
+                        Modifier
+                            .onGloballyPositioned { bounds = it.rootRect() }
+                            // The flying header stands in for this word during its transition.
+                            .graphicsLayer { alpha = if (transition.phase != Phase.Idle && transition.hiddenHeroKey == entry.key) 0f else 1f },
+                        style = ZuneType.Menu.copy(
+                            color = if (entry.blocked == null) palette.text else palette.faint,
+                            shadow = if (glow > 0f) Shadow(palette.text.copy(alpha = 0.9f * glow), blurRadius = 28f) else null,
+                        ),
+                        maxLines = 1,
+                    )
+                    if (line != null) {
+                        ZuneText(line, ZuneType.Sub, Modifier.padding(start = 4.dp), color = palette.text.copy(alpha = 0.4f))
+                    }
+                },
+            ) { measurables, constraints ->
+                // Every row is the same height so the menu keeps one rhythm. The word sits centred
+                // as in a row without a line, rising only as far as the line under it needs to stay
+                // inside the row.
+                val loose = constraints.copy(minWidth = 0, minHeight = 0)
+                val word = measurables[0].measure(loose)
+                val under = measurables.getOrNull(1)?.measure(loose)
+                val height = constraints.maxHeight
+                val wordY = minOf((height - word.height) / 2, height - word.height - (under?.height ?: 0)).coerceAtLeast(0)
+                layout(maxOf(word.width, under?.width ?: 0), height) {
+                    word.place(0, wordY)
+                    under?.place(0, wordY + word.height)
                 }
             }
         }

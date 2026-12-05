@@ -99,7 +99,8 @@ fun AppsScreen(app: ZuneApp) {
     }
 
     Box(Modifier.fillMaxSize()) {
-        ZuneScreen("apps") {
+        // The search box sits in the title slot over the header; the list starts below it.
+        ZuneScreen("apps", titleSlot = {
             BasicTextField(
                 value = query,
                 onValueChange = { query = it },
@@ -115,11 +116,13 @@ fun AppsScreen(app: ZuneApp) {
                 modifier = Modifier.fillMaxWidth().padding(horizontal = zuneUnits(8f), vertical = 8.dp),
                 decorationBox = { field ->
                     Box {
-                        if (query.isEmpty()) ZuneText("search", ZuneType.Item, color = palette.faint)
+                        // Drawn over the header's strokes, so it takes the secondary text colour to stay readable.
+                        if (query.isEmpty()) ZuneText("search", ZuneType.Item, color = palette.dim)
                         field()
                     }
                 },
             )
+        }) {
             val present = remember(rows) { rows.filterIsInstance<AppRow.Header>().map { it.letter }.toSet() }
             fun jumpTo(letter: String) {
                 val target = rows.indexOfFirst { it is AppRow.Header && it.letter == letter }
