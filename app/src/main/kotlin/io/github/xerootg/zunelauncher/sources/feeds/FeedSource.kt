@@ -324,7 +324,10 @@ class FeedSource internal constructor(
 
     override suspend fun played(id: MediaId) {
         val (show, episode) = find(id) ?: return
-        val durationMs = episode.durationMs.takeIf { it > 0 } ?: store.play(episode.url)?.durationMs ?: 0
+        // A length the feed never gave is taken as the last place reported, the nearest to the end
+        // known, so the sync server hears a play to the end rather than one at the start.
+        val last = store.play(episode.url)
+        val durationMs = episode.durationMs.takeIf { it > 0 } ?: last?.durationMs?.takeIf { it > 0 } ?: last?.positionMs ?: 0
         // Heard through: nothing more is kept about this play.
         val from = synchronized(started) { savedAt.remove(id.key); started.remove(id.key) } ?: 0
         store.setPlay(show.url, episode, PlayState(durationMs, durationMs, finished = true, at = clock()), from, save = true)

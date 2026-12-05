@@ -71,6 +71,10 @@ internal class FeedStore(private val state: Blobs, private val lists: Blobs, pri
     }
 
     private val _revision = MutableStateFlow(0)
+    private val _pictures = MutableStateFlow(0)
+
+    /** Goes up when a show's picture changed, so a remembered one is let go. */
+    val pictures: StateFlow<Int> = _pictures
 
     /** Goes up when anything a page shows has changed: subscriptions, episodes, or where the owner is. */
     val revision: StateFlow<Int> = _revision
@@ -103,8 +107,8 @@ internal class FeedStore(private val state: Blobs, private val lists: Blobs, pri
 
     fun subscriptions(): List<Subscription> = synchronized(lock) { now().subscriptions }
 
-    /** The subscription whose [keyOf] is [key]. */
-    fun subscription(key: String): Subscription? = synchronized(lock) { now().subscriptions.firstOrNull { keyOf(it.url) == key } }
+    /** The subscription whose [keyOf] is [key], now or under an address it had before. */
+    fun subscription(key: String): Subscription? = synchronized(lock) { now().subscriptions.firstOrNull { keyOf(it.url) == key || key in it.formerKeys } }
 
     /** The feed's episodes as last read, or null when it has not been read yet. */
     fun feed(url: String): Feed? = kept(url)?.feed
@@ -153,6 +157,8 @@ internal class FeedStore(private val state: Blobs, private val lists: Blobs, pri
         if (now.subscriptions.none { it.url == url }) return@change now
         keep(url, feed)
         held.set(true)
+        // A picture not given before was never asked for, so nothing remembered is wrong.
+        if (now.subscriptions.any { it.url == url && it.image != null && it.image != feed.image }) _pictures.update { it + 1 }
         val read = clock()
         now.copy(
             subscriptions = now.subscriptions.map {
@@ -230,10 +236,15 @@ internal class FeedStore(private val state: Blobs, private val lists: Blobs, pri
     }
 
     /**
-     * The server took [added] and [removed] at its timestamp [since], and gave cleaned addresses
-     * for some ([rewrites], old to new; an empty new address means it would not take that one).
+     * The server took [added] and [removed], and gave cleaned addresses for some ([rewrites], old
+     * to new; an empty new address means it would not take that one). Its timestamp for the
+     * upload is not taken as where to ask from next: another phone's change made between asking
+     * and sending would be later than the last word heard and earlier than that, and so never
+     * heard. Asking from the last word heard brings this phone's own changes back once, which
+     * changes nothing. A renamed show keeps answering to its old key, so episodes already queued
+     * and pages already open still find it.
      */
-    fun subscriptionsSent(added: Set<String>, removed: Set<String>, since: Long, rewrites: Map<String, String>) = change { now ->
+    fun subscriptionsSent(added: Set<String>, removed: Set<String>, rewrites: Map<String, String>) = change { now ->
         val renamed = rewrites.filter { (old, new) -> new.isNotBlank() && new != old }
         // The kept list moves to the new name, so the show keeps its episodes without reading its feed again.
         for ((old, new) in renamed) {
@@ -242,8 +253,8 @@ internal class FeedStore(private val state: Blobs, private val lists: Blobs, pri
             feeds.remove(keyOf(old))
         }
         now.copy(
-            subscriptions = now.subscriptions.map { sub -> renamed[sub.url]?.let { sub.copy(url = it) } ?: sub }.distinctBy { it.url },
-            sync = now.sync.copy(added = now.sync.added - added, removed = now.sync.removed - removed, subscriptionsSince = since),
+            subscriptions = now.subscriptions.map { sub -> renamed[sub.url]?.let { sub.copy(url = it, formerKeys = sub.formerKeys + keyOf(sub.url)) } ?: sub }.distinctBy { it.url },
+            sync = now.sync.copy(added = now.sync.added - added, removed = now.sync.removed - removed),
         )
     }
 
@@ -269,7 +280,8 @@ internal class FeedStore(private val state: Blobs, private val lists: Blobs, pri
             if (word.podcast !in shows) continue
             val known = maxOf(plays[word.episode]?.at ?: Long.MIN_VALUE, now.sync.plays[word.episode]?.at ?: Long.MIN_VALUE)
             if (word.at <= known) continue
-            if (word.play == null) plays -= word.episode else plays[word.episode] = word.play
+            // New again is kept as a place at the start with its time, so an older play heard later cannot undo it.
+            plays[word.episode] = word.play ?: PlayState(durationMs = plays[word.episode]?.durationMs ?: 0, at = word.at)
             taken = true
         }
         if (taken) now.copy(plays = pruned(plays)) else now

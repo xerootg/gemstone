@@ -10,6 +10,7 @@ import io.github.xerootg.zunelauncher.media.SourceTrouble
 import io.github.xerootg.zunelauncher.media.Track
 import io.github.xerootg.zunelauncher.sources.ServerSource
 import io.github.xerootg.zunelauncher.sources.feeds.FeedSource
+import io.github.xerootg.zunelauncher.sources.feeds.FeedStore
 import io.github.xerootg.zunelauncher.sources.feeds.FeedSync
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -42,7 +43,8 @@ class GpodderSource internal constructor(
     private val clock: () -> Long = System::currentTimeMillis,
 ) : ServerSource, FeedSync {
     override val shelves = setOf(Shelf.Podcasts)
-    override val key = "$name/${client?.device}"
+    // The server and user name go in too, so an account edited to point elsewhere starts its record over.
+    override val key = "$name/${client?.device}/${client?.let { FeedStore.keyOf("${it.base}|${it.user}") }}"
 
     private val _access = MutableStateFlow(SourceAccess(audio = false, video = false, trouble = SourceTrouble.SignedOut.takeIf { client == null }))
     override val access: StateFlow<SourceAccess> = _access

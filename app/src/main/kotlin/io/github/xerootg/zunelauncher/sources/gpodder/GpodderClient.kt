@@ -34,7 +34,7 @@ internal class GpodderException(trouble: SourceTrouble, val status: Int? = null)
  * client too, for servers that prefer it, and never stored. Calls have the shared client's
  * timeouts and fail only as a [GpodderException].
  */
-internal class GpodderClient(http: OkHttpClient, val base: HttpUrl, private val user: String, private val password: String, val device: String) {
+internal class GpodderClient(http: OkHttpClient, val base: HttpUrl, val user: String, private val password: String, val device: String) {
     private val http = http.newBuilder().cookieJar(SessionCookies()).build()
 
     /** Proves the user name and password, and starts a session where the server keeps them. */

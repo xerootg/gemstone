@@ -18,11 +18,12 @@ internal data class GpodderAuth(val password: String, val device: String) {
 internal class SubscriptionChanges(val add: List<String> = emptyList(), val remove: List<String> = emptyList(), val timestamp: Long = 0)
 
 /**
- * What the server answers to an upload: its timestamp now, and addresses it cleaned up, each as
- * the old one and the new one (the new one empty when it would not take it).
+ * What the server answers to an upload: the addresses it cleaned up, each as the old one and the
+ * new one (the new one empty when it would not take it). Its timestamp is not used; see
+ * [io.github.xerootg.zunelauncher.sources.feeds.FeedStore.subscriptionsSent].
  */
 @Serializable
-internal class UploadReply(val timestamp: Long = 0, @SerialName("update_urls") val updateUrls: List<List<String>> = emptyList()) {
+internal class UploadReply(@SerialName("update_urls") val updateUrls: List<List<String>> = emptyList()) {
     fun rewrites(): Map<String, String> = updateUrls.filter { it.size == 2 }.associate { it[0] to it[1] }
 }
 

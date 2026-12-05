@@ -49,7 +49,7 @@ internal class GpodderSync(
         val pending = store.sync()
         if (pending.added.isEmpty() && pending.removed.isEmpty()) return
         val reply = client.sendSubscriptions(pending.added, pending.removed)
-        store.subscriptionsSent(pending.added, pending.removed, reply.timestamp, reply.rewrites())
+        store.subscriptionsSent(pending.added, pending.removed, reply.rewrites())
     }
 
     private suspend fun actions() {

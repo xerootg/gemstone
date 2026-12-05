@@ -86,8 +86,12 @@ class GpodderSyncTest {
         // The new feed is subscribed to and read; the cleaned address replaces the old one.
         assertEquals(listOf("https://b.example/feed"), fresh)
         assertEquals(setOf("https://a.example/feed/", "https://b.example/feed"), store.subscriptions().map { it.url }.toSet())
+        // The renamed show keeps its episodes and still answers to ids made under its old address.
+        assertEquals("https://a.example/feed/", store.subscription(FeedStore.keyOf(showA))?.url)
+        assertEquals(1, store.feed("https://a.example/feed/")?.episodes?.size)
         val after = store.sync()
-        assertEquals(11L, after.subscriptionsSince)
+        // The upload's own timestamp is not where to ask from next; the last word heard is.
+        assertEquals(10L, after.subscriptionsSince)
         assertEquals(20L, after.actionsSince)
         assertTrue(after.added.isEmpty())
         assertTrue(after.plays.isEmpty())
@@ -97,7 +101,7 @@ class GpodderSyncTest {
     fun playsFromOtherAppsAreTakenWhenNewerAndNewPutsAnEpisodeBack() = runBlocking {
         store.setPlay(showA, episode, PlayState(5_000, 200_000, false, now), startedMs = 0, save = true)
         store.playsSent(store.pendingPlays())
-        store.subscriptionsSent(store.sync().added, emptySet(), 5, emptyMap())
+        store.subscriptionsSent(store.sync().added, emptySet(), emptyMap())
         introductions()
         answer("""{"add":[],"remove":[],"timestamp":6}""")
         answer(
@@ -123,12 +127,18 @@ class GpodderSyncTest {
         answer("""{"add":[],"remove":[],"timestamp":8}""")
         answer("""{"actions":[{"podcast":"$showA","episode":"${episode.url}","action":"new","timestamp":"2026-02-01T00:00:00"}],"timestamp":32}""")
         rounds.run()
-        assertNull(store.play(episode.url))
+        assertEquals(0L, store.play(episode.url)!!.positionMs)
+        assertFalse(store.play(episode.url)!!.finished)
+        // And an older play heard after it does not undo it.
+        answer("""{"add":[],"remove":[],"timestamp":9}""")
+        answer("""{"actions":[{"podcast":"$showA","episode":"${episode.url}","action":"play","timestamp":"2026-01-15T00:00:00","position":50,"total":200}],"timestamp":33}""")
+        rounds.run()
+        assertEquals(0L, store.play(episode.url)!!.positionMs)
     }
 
     @Test
     fun aRoundsEpisodeActionsAreTakenInOneWriteAndOnlyForShowsSubscribedTo() = runBlocking {
-        store.subscriptionsSent(store.sync().added, emptySet(), 5, emptyMap())
+        store.subscriptionsSent(store.sync().added, emptySet(), emptyMap())
         introductions()
         answer("""{"add":[],"remove":[],"timestamp":6}""")
         val plays = (1..300).joinToString(",") {
@@ -164,7 +174,7 @@ class GpodderSyncTest {
 
     @Test
     fun aRemovalFromTheServerUnsubscribesHere() = runBlocking {
-        store.subscriptionsSent(store.sync().added, emptySet(), 5, emptyMap())
+        store.subscriptionsSent(store.sync().added, emptySet(), emptyMap())
         introductions()
         answer("""{"add":[],"remove":["$showA"],"timestamp":9}""")
         answer("""{"actions":[],"timestamp":1}""")

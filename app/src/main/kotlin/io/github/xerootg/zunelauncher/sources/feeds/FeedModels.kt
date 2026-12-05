@@ -31,7 +31,8 @@ internal data class FeedEpisode(
  * servers name it. The title and picture are the feed's own, read on each refresh, and empty
  * until it has been read once. [etag] and [modified] let a refresh ask only for a changed feed.
  * [episodeCount] is how many episodes its list as last read holds, so the list of shows never
- * has to read any show's episodes.
+ * has to read any show's episodes. [formerKeys] are the keys of addresses a sync server replaced
+ * with [url], so ids made under them still name this show.
  */
 @Serializable
 internal data class Subscription(
@@ -43,6 +44,7 @@ internal data class Subscription(
     val modified: String? = null,
     val refreshedAt: Long = 0,
     val episodeCount: Int = 0,
+    val formerKeys: Set<String> = emptySet(),
 )
 
 /**

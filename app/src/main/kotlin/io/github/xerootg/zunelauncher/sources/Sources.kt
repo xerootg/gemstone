@@ -95,9 +95,10 @@ class Sources(
 
     /**
      * Goes up when covers may have changed, so remembered ones are dropped: the phone's music
-     * changing, or an account signing in or out. A server recovering does not count.
+     * changing, an account signing in or out, or a podcast feed giving its show a new picture.
+     * A server recovering does not count, nor a place in an episode changing.
      */
-    val coversChanged: Flow<Unit> = merge(local.revision.drop(1), store.accounts.drop(1)).map { }
+    val coversChanged: Flow<Unit> = merge(local.revision.drop(1), store.accounts.drop(1), feeds.store.pictures.drop(1)).map { }
 
     init {
         scope.launch { rebuild() }
