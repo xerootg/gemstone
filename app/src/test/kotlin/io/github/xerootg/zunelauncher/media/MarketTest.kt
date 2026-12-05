@@ -47,11 +47,16 @@ class MarketTest {
             search.artists("q", nothing),
             search.songs("q", nothing),
             apps.lists(),
+            apps.categories(nothing),
             apps.apps(MarketAppList("new", "new"), nothing),
+            apps.search("q", nothing),
             apps.app("x"),
             apps.screenshots("x", nothing),
             apps.install("x"),
         ).forEach { assertEquals(NotOffered, it) }
+        // A catalogue without a copy of its own has nothing to say about one.
+        assertEquals(null, apps.status.value)
+        assertEquals(InstallStep.Idle, apps.installing("x").value)
     }
 
     @Test

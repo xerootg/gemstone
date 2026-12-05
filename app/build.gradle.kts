@@ -70,6 +70,8 @@ dependencies {
     // Server sources: HTTP and JSON. Both Apache 2.0.
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.9.0")
+    // A streaming JSON reader, so the app catalogue's large index is read one app at a time. Apache 2.0.
+    implementation("com.google.code.gson:gson:2.13.1")
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("com.squareup.okhttp3:mockwebserver:4.12.0")

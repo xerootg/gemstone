@@ -2,6 +2,7 @@ package io.github.xerootg.zunelauncher
 
 import android.app.Application
 import android.os.Build
+import android.os.LocaleList
 import android.util.Log
 import android.util.Xml
 import io.github.xerootg.zunelauncher.data.AppsRepo
@@ -23,13 +24,25 @@ import io.github.xerootg.zunelauncher.sources.feeds.FeedParser
 import io.github.xerootg.zunelauncher.sources.feeds.FeedSource
 import io.github.xerootg.zunelauncher.sources.feeds.FeedStore
 import io.github.xerootg.zunelauncher.sources.feeds.FileBlobs
+import io.github.xerootg.zunelauncher.sources.fdroid.ApkInstaller
+import io.github.xerootg.zunelauncher.sources.fdroid.CatalogueFetcher
+import io.github.xerootg.zunelauncher.sources.fdroid.CatalogueStore
+import io.github.xerootg.zunelauncher.sources.fdroid.Device
+import io.github.xerootg.zunelauncher.sources.fdroid.FdroidMarket
+import io.github.xerootg.zunelauncher.sources.fdroid.IndexParser
+import io.github.xerootg.zunelauncher.sources.fdroid.PhoneApps
 import io.github.xerootg.zunelauncher.sources.jellyfin.JellyfinClientInfo
 import io.github.xerootg.zunelauncher.sources.sourceHttpClient
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import okhttp3.OkHttpClient
 import java.io.File
+import java.util.concurrent.TimeUnit
 
 class ZuneApp : Application() {
     lateinit var prefs: Prefs
@@ -50,11 +63,16 @@ class ZuneApp : Application() {
     /** Every source as one: what the music and video screens and the player read. */
     val library: CombinedSource get() = sources.library
 
+    /** F-Droid's official repository, the marketplace's app catalogue. */
+    lateinit var fdroid: FdroidMarket
+        private set
+
     /**
-     * Every catalogue the marketplace shows, in order: for now what the signed-in servers offer.
-     * A catalogue of another kind joins this list, and the marketplace screens take it as it is.
+     * Every catalogue the marketplace shows, in order: what the signed-in servers offer, then
+     * F-Droid. The marketplace screens take each as it is.
      */
-    val market: StateFlow<List<MarketProvider>> get() = sources.market
+    lateinit var market: StateFlow<List<MarketProvider>>
+        private set
 
     /** Listens only while the activity is in front and asks for it. */
     lateinit var tilt: TiltSensor
@@ -89,9 +107,27 @@ class ZuneApp : Application() {
         sources = Sources(localMedia, feeds, accounts, http, JellyfinClientInfo(version, Build.MODEL))
         ratingSaver = RatingSaver(library, CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate), retry = sources::retry)
         artwork = Artwork(this, sources.coversChanged, sources.coversReplaced, library::cover, http)
+        fdroid = fdroidMarket(http)
+        market = sources.market.map { it + fdroid }.stateIn(CoroutineScope(SupervisorJob() + Dispatchers.Default), SharingStarted.Eagerly, listOf(fdroid))
         playback = Playback(this)
         tilt = TiltSensor(this)
         apps.refresh()
         contacts.refresh()
+    }
+
+    // Its catalogue is kept outside backups, as it can always be read again, and downloads go to
+    // the cache. Downloads get longer than a server call's twenty seconds: the catalogue is large.
+    private fun fdroidMarket(http: OkHttpClient): FdroidMarket {
+        val downloads = http.newBuilder().callTimeout(0, TimeUnit.SECONDS).readTimeout(30, TimeUnit.SECONDS).build()
+        val store = CatalogueStore(File(noBackupFilesDir, "fdroid"))
+        val locales = LocaleList.getDefault().let { list -> (0 until list.size()).map { list[it].toLanguageTag() } }
+        val parser = IndexParser(Device(Build.VERSION.SDK_INT, Build.SUPPORTED_ABIS.toList(), locales))
+        return FdroidMarket(
+            store,
+            CatalogueFetcher(downloads, File(cacheDir, "fdroid"), store, parser),
+            PhoneApps(packageManager),
+            ApkInstaller(this, downloads),
+            CoroutineScope(SupervisorJob() + Dispatchers.IO),
+        )
     }
 }

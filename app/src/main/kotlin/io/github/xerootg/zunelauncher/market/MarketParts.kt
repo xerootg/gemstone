@@ -169,7 +169,13 @@ internal class Recovery(val retry: () -> Unit, val signIn: (() -> Unit)?)
 
 @Composable
 internal fun rememberRecovery(app: ZuneApp, open: ((Screen, HeroOrigin?) -> Unit)?): Recovery =
-    remember(app, open) { Recovery(app.sources::retry, open?.let { { it(Screen.Sources, null) } }) }
+    remember(app, open) { Recovery({ retryAll(app) }, open?.let { { it(Screen.Sources, null) } }) }
+
+// Every server in trouble, and every app catalogue whose own copy failed to read, is asked again.
+private fun retryAll(app: ZuneApp) {
+    app.sources.retry()
+    for (provider in app.market.value) provider.apps?.takeIf { it.status.value?.failed == true }?.freshen(force = true)
+}
 
 /**
  * The one line for [trouble], after [label] when one is given: tapping it asks again where asking

@@ -1,0 +1,108 @@
+{
+  "packages": {
+    "org.example.notes": {
+      "metadata": {
+        "added": 1600000000000,
+        "lastUpdated": 1700000000000,
+        "categories": ["Writing", "System"],
+        "license": "GPL-3.0-or-later",
+        "authorName": "Example Notes Team",
+        "name": {"en-US": "Example Notes", "de": "Beispiel-Notizen"},
+        "summary": {"en-US": "Write things down", "de": "Dinge aufschreiben"},
+        "description": {"en-US": "<p>Notes that stay <b>on the phone</b>.</p><p>No account &amp; no cloud.</p>"},
+        "icon": {"en-US": {"name": "/org.example.notes/en-US/icon.png", "sha256": "00", "size": 10}},
+        "screenshots": {
+          "phone": {
+            "en-US": [
+              {"name": "/org.example.notes/en-US/phoneScreenshots/1.png", "sha256": "01", "size": 11},
+              {"name": "/org.example.notes/en-US/phoneScreenshots/2.png", "sha256": "02", "size": 12}
+            ]
+          },
+          "tenInch": {"en-US": [{"name": "/org.example.notes/en-US/tenInchScreenshots/1.png", "sha256": "03", "size": 13}]}
+        },
+        "webSite": "https://notes.example.org"
+      },
+      "versions": {
+        "aaaa": {
+          "added": 1700000000000,
+          "file": {"name": "/org.example.notes_40.apk", "sha256": "4040", "size": 4000},
+          "manifest": {"versionName": "4.0-beta", "versionCode": 40, "usesSdk": {"minSdkVersion": 24, "targetSdkVersion": 35}},
+          "releaseChannels": ["Beta"]
+        },
+        "bbbb": {
+          "added": 1690000000000,
+          "file": {"name": "/org.example.notes_31.apk", "sha256": "3131", "size": 3100},
+          "manifest": {"versionName": "3.1", "versionCode": 31, "usesSdk": {"minSdkVersion": 40}}
+        },
+        "cccc": {
+          "added": 1680000000000,
+          "file": {"name": "/org.example.notes_30.apk", "sha256": "3030", "size": 3000},
+          "manifest": {
+            "versionName": "3.0", "versionCode": 30,
+            "usesSdk": {"minSdkVersion": 24, "targetSdkVersion": 34},
+            "nativecode": ["arm64-v8a", "x86_64"],
+            "usesPermission": [
+              {"name": "android.permission.INTERNET"},
+              {"name": "android.permission.READ_EXTERNAL_STORAGE", "maxSdkVersion": 28},
+              {"name": "android.permission.WRITE_EXTERNAL_STORAGE", "maxSdkVersion": 32}
+            ],
+            "usesPermissionSdk23": [{"name": "android.permission.CAMERA"}]
+          },
+          "antiFeatures": {"Tracking": {"en-US": "Sends crash reports"}, "NonFreeNet": {}}
+        },
+        "dddd": {
+          "added": 1670000000000,
+          "file": {"name": "/org.example.notes_20.apk", "sha256": "2020", "size": 2000},
+          "manifest": {"versionName": "2.0", "versionCode": 20, "usesSdk": {"minSdkVersion": 21}}
+        }
+      }
+    },
+    "org.example.armonly": {
+      "metadata": {
+        "added": 1650000000000,
+        "lastUpdated": 1650000000000,
+        "categories": ["Games"],
+        "license": "MIT",
+        "name": {"en-US": "Arm Only Game"}
+      },
+      "versions": {
+        "eeee": {
+          "added": 1650000000000,
+          "file": {"name": "/org.example.armonly_1.apk", "sha256": "0101", "size": 100},
+          "manifest": {"versionName": "1.0", "versionCode": 1, "usesSdk": {"minSdkVersion": 21}, "nativecode": ["armeabi-v7a"]}
+        }
+      }
+    },
+    "org.example.calculator": {
+      "metadata": {
+        "added": 1710000000000,
+        "lastUpdated": 1710000000000,
+        "categories": ["System"],
+        "license": "Apache-2.0",
+        "name": {"en-US": "Calculator"},
+        "summary": {"en-US": "Adds up numbers for notes and sums"}
+      },
+      "versions": {
+        "ffff": {
+          "added": 1710000000000,
+          "file": {"name": "/org.example.calculator_5.apk", "sha256": "0505", "size": 500},
+          "manifest": {"versionName": "5", "versionCode": 5, "usesSdk": {"minSdkVersion": 21}}
+        }
+      }
+    }
+  },
+  "repo": {
+    "name": {"en-US": "Example Repo"},
+    "address": "https://repo.example.org/repo",
+    "timestamp": 1710000000001,
+    "categories": {
+      "Writing": {"name": {"en-US": "Writing", "de": "Schreiben"}},
+      "System": {"name": {"en-US": "System"}},
+      "Games": {"name": {"en-US": "Games"}}
+    },
+    "antiFeatures": {
+      "Tracking": {"name": {"en-US": "Tracking"}, "description": {"en-US": "This app tracks and reports your activity"}},
+      "NonFreeNet": {"name": {"en-US": "Non-Free Network Services"}, "description": {"en-US": "This app promotes or depends entirely on a non-free network service"}}
+    }
+  }
+}

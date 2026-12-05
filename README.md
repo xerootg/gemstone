@@ -94,8 +94,27 @@ with Jetpack Compose. Licensed under the GNU GPL v3.
   The first catalogue is your signed-in Subsonic-compatible servers: new releases are the
   albums added last, picks a random handful, top albums the most played, and their genres and
   search; their API keeps no chart of songs across the library, so top songs say they are not
-  offered. Playing from here is playing from the library. Apps stays greyed, saying why, until
-  an app catalogue is set up. Nothing is bought: there is no cart and no prices.
+  offered. Playing from here is playing from the library. Nothing is bought: there is no cart
+  and no prices.
+- **Apps in the marketplace**: F-Droid's official repository is the app catalogue. The apps
+  section is a twist of recently updated, newly added and categories (each category opens a
+  page of its apps), and search lists the apps it finds beside music. An app's page has install
+  (or open, and update when the catalogue has a newer version), its version, size, licence,
+  publisher and the version on the phone, anything the catalogue warns of it (tracking,
+  non-free network services and the like) in plain words, its summary and description as plain
+  text, what it can reach on the phone, and its screenshots. The catalogue is kept on the phone
+  as a compact copy, read again when the apps section opens and the copy was last confirmed
+  current more than a day ago, or when a list is pulled down past its top. Its signed entry is
+  believed only if its signature was made with the repository's certificate, whose fingerprint
+  is pinned in the app; the index it names is downloaded over https and must match the entry's
+  SHA-256 and size before any of it is read, as a stream, one app at a time, off the main
+  thread. While a read is out, or when one failed, one line says so, and the last good copy
+  stays. Installing downloads the app's file over https into the app's private cache, checks
+  its SHA-256 against the verified catalogue, and only then hands it to the phone's own
+  installer, which asks you every time; the file is removed afterwards. The first time, install
+  leads to the system switch that lets this launcher ask the installer. How an install goes is
+  one line on the page, including when the system refuses an update because the copy on the
+  phone came from elsewhere.
 - **Phone**: opens the dialer.
 - **Media sources**: under settings, the phone itself, the podcast feeds subscribed to on it, any
   server that speaks the Subsonic API, such as Navidrome, Jellyfin servers for films and

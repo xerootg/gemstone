@@ -36,7 +36,8 @@ import java.io.IOException
  * kept in a small memory cache. Sizes are rounded up to a few steps so the same cover shown at
  * nearly the same size is decoded once, and a larger copy already in memory serves a smaller
  * wish. `content://` artwork is read from the phone; a [LateAddress] is handed to [resolve],
- * which asks its source for the real address, and fetched with [http] into the same cache.
+ * which asks its source for the real address, and fetched with [http] into the same cache, as
+ * is a picture at a public https address.
  * Everything remembered is dropped whenever [changes] emits, since a rescan or a sign-in can
  * add, replace or remove covers; only the covers named when [replaced] emits are dropped, for a
  * source that knows exactly which pictures changed.
@@ -111,7 +112,7 @@ class Artwork(
                 scope.async(start = CoroutineStart.LAZY) {
                     try {
                         val bitmap = try {
-                            val picture = if (LateAddress.isLate(artwork)) fetch(artwork, step) else decode(artwork.toUri(), step)
+                            val picture = if (LateAddress.isLate(artwork) || isOpenPicture(artwork)) fetch(artwork, step) else decode(artwork.toUri(), step)
                             picture?.asImageBitmap()
                         } catch (e: CancellationException) {
                             throw e
@@ -174,7 +175,7 @@ class Artwork(
      * What is thrown names the failure only: the address it went to carries a sign-in.
      */
     private suspend fun fetch(artwork: String, size: Int): Bitmap? {
-        val stream = resolve(artwork, size) ?: return null
+        val stream = if (isOpenPicture(artwork)) Stream(artwork) else resolve(artwork, size) ?: return null
         val request = Request.Builder().url(stream.uri).apply { stream.headers.forEach { (k, v) -> header(k, v) } }.build()
         val bytes = try {
             http.fetch(request) { reply ->
@@ -249,6 +250,10 @@ class Artwork(
     }
 
     private fun key(artwork: String, step: Int) = "$step|$artwork"
+
+    // A picture at a public https address, such as an app's icon in a catalogue: it carries no
+    // sign-in, so it is fetched as it is rather than asked of a source.
+    private fun isOpenPicture(artwork: String) = artwork.startsWith("https://")
 
     companion object {
         private const val TAG = "Artwork"

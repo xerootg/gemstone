@@ -34,7 +34,7 @@ import androidx.compose.ui.unit.DpSize
 import io.github.xerootg.zunelauncher.motion.ZuneMotion
 import kotlinx.coroutines.delay
 
-enum class ZuneIcon { Play, Pause, Add, Back, Shuffle, Repeat, Previous, Next, Send, VolumeUp, VolumeDown, Heart, HeartFull, HeartBroken, FromStart, JumpBack, JumpAhead, Install, More }
+enum class ZuneIcon { Play, Pause, Add, Back, Shuffle, Repeat, Previous, Next, Send, VolumeUp, VolumeDown, Heart, HeartFull, HeartBroken, FromStart, JumpBack, JumpAhead, Install, Open, More }
 
 /**
  * Sizes of one kind of round button, in units: the touch cell, the icon's box, the hairline
@@ -286,6 +286,16 @@ fun DrawScope.drawIcon(icon: ZuneIcon, color: Color, box: Float) {
             drawLine(color, Offset(c, c + r * 0.5f), Offset(c - r * 0.5f, c), line.width, StrokeCap.Round)
             drawLine(color, Offset(c, c + r * 0.5f), Offset(c + r * 0.5f, c), line.width, StrokeCap.Round)
             drawLine(color, Offset(c - r, c + r), Offset(c + r, c + r), line.width, StrokeCap.Round)
+        }
+        ZuneIcon.Open -> {
+            // An arrow leaving the corner of a box, up and to the right: go into the app.
+            drawLine(color, Offset(c + r * 0.2f, c - r), Offset(c - r, c - r), line.width, StrokeCap.Round)
+            drawLine(color, Offset(c - r, c - r), Offset(c - r, c + r), line.width, StrokeCap.Round)
+            drawLine(color, Offset(c - r, c + r), Offset(c + r, c + r), line.width, StrokeCap.Round)
+            drawLine(color, Offset(c + r, c + r), Offset(c + r, c - r * 0.2f), line.width, StrokeCap.Round)
+            drawLine(color, Offset(c - r * 0.1f, c + r * 0.1f), Offset(c + r, c - r), line.width, StrokeCap.Round)
+            drawLine(color, Offset(c + r, c - r), Offset(c + r * 0.45f, c - r), line.width, StrokeCap.Round)
+            drawLine(color, Offset(c + r, c - r), Offset(c + r, c - r * 0.45f), line.width, StrokeCap.Round)
         }
         ZuneIcon.More -> {
             // A chevron pointing down: there is more below.

@@ -2,77 +2,74 @@ package io.github.xerootg.zunelauncher.market
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.semantics.Role
 import io.github.xerootg.zunelauncher.Screen
 import io.github.xerootg.zunelauncher.ZuneApp
+import io.github.xerootg.zunelauncher.media.CatalogueStatus
 import io.github.xerootg.zunelauncher.media.MarketApp
 import io.github.xerootg.zunelauncher.media.MarketAppList
 import io.github.xerootg.zunelauncher.media.MarketProvider
 import io.github.xerootg.zunelauncher.media.MarketResult
 import io.github.xerootg.zunelauncher.media.MarketTrouble
+import io.github.xerootg.zunelauncher.media.ShelfPart
 import io.github.xerootg.zunelauncher.media.marketCall
 import io.github.xerootg.zunelauncher.motion.HeroOrigin
 import io.github.xerootg.zunelauncher.motion.HoldTiming
 import io.github.xerootg.zunelauncher.motion.LocalEntryKeep
 import io.github.xerootg.zunelauncher.motion.zuneContent
-import io.github.xerootg.zunelauncher.music.CroppedArt
+import io.github.xerootg.zunelauncher.motion.zunePress
 import io.github.xerootg.zunelauncher.music.EmptyLine
 import io.github.xerootg.zunelauncher.music.LoadingLine
 import io.github.xerootg.zunelauncher.music.PictureRow
 import io.github.xerootg.zunelauncher.music.rememberPlace
 import io.github.xerootg.zunelauncher.ui.LocalPalette
-import io.github.xerootg.zunelauncher.ui.ToolbarAction
-import io.github.xerootg.zunelauncher.ui.ZuneIcon
 import io.github.xerootg.zunelauncher.ui.ZunePivot
 import io.github.xerootg.zunelauncher.ui.ZuneScreen
-import io.github.xerootg.zunelauncher.ui.ZuneToolbar
-import io.github.xerootg.zunelauncher.ui.ZuneType
-import io.github.xerootg.zunelauncher.ui.zuneUnits
-import kotlinx.coroutines.Dispatchers
+import io.github.xerootg.zunelauncher.ui.rememberPullDown
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
-private const val NoAppCatalogue = "no app catalogue is set up"
+internal const val NoAppCatalogue = "no app catalogue is set up"
+
+/** The section after the named lists, listing each catalogue's categories. */
+private const val Categories = "categories"
 
 /** Each app catalogue's named lists, or why it could not give them. */
 private class Lists(val provider: MarketProvider, val lists: List<MarketAppList>, val trouble: MarketTrouble?)
 
 /**
  * The apps section: a twist of the named lists the app catalogues keep, each list a section of
- * its own. A list that two catalogues both keep shows them one after another under their names. A
- * catalogue whose lists could not be read says why over every section.
+ * its own, and then their categories. A list that two catalogues both keep shows them one after
+ * another under their names. A catalogue whose lists could not be read says why over every
+ * section, and so does one whose own copy is being read or failed to read; tapping that line
+ * reads it again. Opening the section brings each catalogue's copy up to date when it is old,
+ * and pulling a list down past its top does so whatever its age.
  */
 @Composable
 fun MarketAppsScreen(app: ZuneApp, open: (Screen, HeroOrigin?) -> Unit) {
     val withApps = rememberProviders(app).filter { it.apps != null }
     val ready = rememberSourcesReady(app)
+    val revision = rememberAppsRevision(withApps)
+    LaunchedEffect(withApps) { withApps.forEach { it.apps?.freshen(force = false) } }
     // Kept with the page, as its shelves are, so it comes back from an app's page as it was.
     val keep = LocalEntryKeep.current
     // Asking again counts up here, kept with the page too, so a retry reads every catalogue afresh.
     val attempts = keep.keep("lists-attempts", emptyList()) { MutableStateFlow(0) }
     val attempt by attempts.collectAsState()
-    val read = keep.keep("lists", listOf(withApps, attempt)) {
+    val read = keep.keep("lists", listOf(withApps, attempt, revision)) {
         MutableStateFlow<List<Lists>?>(null).also { flow ->
             launch { flow.value = withApps.map { provider -> listsOf(provider) } }
         }
@@ -83,17 +80,27 @@ fun MarketAppsScreen(app: ZuneApp, open: (Screen, HeroOrigin?) -> Unit) {
         recovery.retry()
         attempts.value++
     }
+    val pull = rememberPullDown { withApps.forEach { it.apps?.freshen(force = true) } }
     Box(Modifier.fillMaxSize()) {
         MarketBackdrop(null)
         // The lists hold still as an app's page arrives.
         ZuneScreen("apps", contentTop = 65f, contentMotion = { zuneContent(0f, stillLeavingForward = { true }) }) {
-            val names = all?.flatMap { it.lists.map(MarketAppList::name) }?.distinct()
             when {
                 withApps.isEmpty() -> if (ready) EmptyLine(NoAppCatalogue) else LoadingLine()
                 all == null -> LoadingLine()
-                names.isNullOrEmpty() -> if (all.any { it.trouble != null }) TroubleLines(all, retry, recovery.signIn) else EmptyLine("no lists of apps to show")
                 else -> HoldTiming {
-                    ZunePivot(names, stripMoves = ChartStripMoves) { page -> AppList(app, all, names[page], retry, open) }
+                    val names = all.flatMap { it.lists.map(MarketAppList::name) }.distinct() + Categories
+                    ZunePivot(names, stripMoves = ChartStripMoves) { page ->
+                        Column(Modifier.fillMaxSize().nestedScroll(pull)) {
+                            CatalogueLines(withApps)
+                            TroubleLines(all, retry, recovery.signIn)
+                            if (names[page] == Categories) {
+                                CategoryList(app, withApps, revision, open)
+                            } else {
+                                AppList(app, all, names[page], revision, open)
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -106,33 +113,68 @@ private suspend fun listsOf(provider: MarketProvider): Lists =
         is MarketResult.Refused -> Lists(provider, emptyList(), answer.trouble)
     }
 
+/**
+ * Every app catalogue's revision together, which changes whenever any of their copies does, so a
+ * page keyed on it reads its lists again.
+ */
+@Composable
+internal fun rememberAppsRevision(providers: List<MarketProvider>): List<Int> {
+    val revisions = remember(providers) {
+        val flows = providers.mapNotNull { it.apps?.revision }
+        if (flows.isEmpty()) flowOf(emptyList()) else combine(flows) { it.toList() }
+    }
+    return revisions.collectAsState(providers.map { it.apps?.revision?.value ?: 0 }).value
+}
+
+/**
+ * One line for each app catalogue with something to say about its own copy, after its name: how
+ * far a read has got, or why the last one failed, which a tap tries again.
+ */
+@Composable
+internal fun CatalogueLines(providers: List<MarketProvider>) {
+    val palette = LocalPalette.current
+    val notes = remember(providers) {
+        val flows = providers.mapNotNull { provider -> provider.apps?.status?.map { provider to it } }
+        if (flows.isEmpty()) flowOf(emptyList()) else combine(flows) { it.toList() }
+    }.collectAsState(emptyList<Pair<MarketProvider, CatalogueStatus?>>()).value
+    for ((provider, note) in notes) {
+        if (note == null) continue
+        val tap = if (note.failed) Modifier.zunePress(highlight = palette.text, role = Role.Button) { provider.apps?.freshen(force = true) } else Modifier
+        EmptyLine("${provider.name}: ${note.line}", tap, maxLines = 2)
+    }
+}
+
 /** Each catalogue whose lists could not be read, by name, and why; tapping one asks every catalogue again. */
 @Composable
 private fun TroubleLines(all: List<Lists>, retry: () -> Unit, signIn: (() -> Unit)?) {
-    Column {
-        for (lists in all) lists.trouble?.let { TroubleLine(it, retry, signIn, label = lists.provider.name) }
-    }
+    for (lists in all) lists.trouble?.let { TroubleLine(it, retry, signIn, label = lists.provider.name) }
 }
 
 /** The apps on the list named [name], from every catalogue that keeps one of that name. */
 @Composable
-private fun AppList(app: ZuneApp, all: List<Lists>, name: String, retryLists: () -> Unit, open: (Screen, HeroOrigin?) -> Unit) {
+private fun AppList(app: ZuneApp, all: List<Lists>, name: String, revision: List<Int>, open: (Screen, HeroOrigin?) -> Unit) {
     val keeping = all.filter { lists -> lists.lists.any { it.name == name } }
-    val shelf = rememberShelf("list-$name", keeping.map(Lists::provider)) { provider, page ->
+    val shelf = rememberShelf("list-$name", keeping.map(Lists::provider), revision) { provider, page ->
         val list = keeping.firstOrNull { it.provider.id == provider.id }?.lists?.firstOrNull { it.name == name }
         list?.let { provider.apps?.apps(it, page) }
     }
     val recovery = rememberRecovery(app, open)
-    Column(Modifier.fillMaxSize()) {
-        TroubleLines(all, retryLists, recovery.signIn)
-        Listing {
-            shelfParts(shelf, empty = "no apps on this list", none = NoAppCatalogue, recovery = recovery) { part ->
-                items(part.items) { entry ->
-                    val title = rememberPlace()
-                    val icon = rememberPlace()
-                    PictureRow(entry.name, entry.publisher, entry.icon, Modifier, title, icon) {
-                        open(Screen.MarketAppPage(part.provider.id, entry), HeroOrigin("market-app-${part.provider.id}-${entry.key}", title.rect, icon.rect))
-                    }
+    Listing {
+        shelfParts(shelf, empty = "no apps on this list", none = NoAppCatalogue, recovery = recovery) { part -> appRows(part, open) }
+    }
+}
+
+/** Every catalogue's categories under its name; each opens a page of its apps. */
+@Composable
+private fun CategoryList(app: ZuneApp, providers: List<MarketProvider>, revision: List<Int>, open: (Screen, HeroOrigin?) -> Unit) {
+    val shelf = rememberShelf(Categories, providers, revision) { provider, page -> provider.apps?.categories(page) }
+    val recovery = rememberRecovery(app, open)
+    Listing {
+        shelfParts(shelf, empty = "no categories", none = NoAppCatalogue, recovery = recovery) { part ->
+            items(part.items) { list ->
+                val place = rememberPlace()
+                NameRow(list.name, place) {
+                    open(Screen.MarketAppCategory(part.provider.id, list), HeroOrigin("market-list-${part.provider.id}-${list.key}", place.rect))
                 }
             }
         }
@@ -140,116 +182,41 @@ private fun AppList(app: ZuneApp, all: List<Lists>, name: String, retryLists: ()
 }
 
 /**
- * One app: a twist of its details and its screenshots, with its name under the strip and its
- * icon dim behind the page. The details start with install, which hands it to the phone's own
- * installer; if that cannot start, one line says why.
+ * One category's apps, by name, from the catalogue that keeps it: a plain list page under the
+ * category's name, which can be pulled down to bring the catalogue up to date.
  */
 @Composable
-fun MarketAppPage(app: ZuneApp, providerId: String, entry: MarketApp, open: (Screen, HeroOrigin?) -> Unit) {
+fun MarketAppCategoryPage(app: ZuneApp, providerId: String, list: MarketAppList, open: (Screen, HeroOrigin?) -> Unit) {
     val provider = rememberProvider(app, providerId)
     val ready = rememberSourcesReady(app)
+    val providers = listOfNotNull(provider)
+    val revision = rememberAppsRevision(providers)
+    val shelf = rememberShelf("category", providers, list, revision) { it, page -> it.apps?.apps(list, page) }
+    val recovery = rememberRecovery(app, open)
+    val pull = rememberPullDown { provider?.apps?.freshen(force = true) }
     Box(Modifier.fillMaxSize()) {
-        MarketBackdrop(entry.icon)
-        ZuneScreen(entry.name.lowercase(), contentTop = 65f, contentRise = 0f) {
+        MarketBackdrop(null)
+        ZuneScreen(list.name.lowercase(), contentMotion = { zuneContent(65f, stillLeavingForward = { true }) }) {
             if (provider == null) return@ZuneScreen if (ready) EmptyLine("this catalogue is no longer set up") else LoadingLine()
-            ZunePivot(listOf("details", "screenshots"), stripMoves = StoreStripMoves, caption = entry.name) { page ->
-                if (page == 0) Details(app, provider, entry, open) else Screenshots(app, provider, entry, open)
-            }
-        }
-    }
-}
-
-@Composable
-private fun Details(app: ZuneApp, provider: MarketProvider, entry: MarketApp, open: (Screen, HeroOrigin?) -> Unit) {
-    val recovery = rememberRecovery(app, open)
-    val palette = LocalPalette.current
-    val scope = rememberCoroutineScope()
-    var attempt by remember { mutableIntStateOf(0) }
-    val answer = rememberAnswer(provider, entry.key, attempt) { provider.apps?.app(entry.key) }
-    val details = (answer as? MarketResult.Found)?.value
-    var installing by remember { mutableStateOf(false) }
-    var refused by remember { mutableStateOf<MarketTrouble?>(null) }
-    val install = {
-        installing = true
-        refused = null
-        scope.launch {
-            val result = withContext(Dispatchers.Default) { marketCall { provider.apps?.install(entry.key) ?: MarketResult.Refused(MarketTrouble.NotOffered) } }
-            refused = (result as? MarketResult.Refused)?.trouble
-            installing = false
-        }
-        Unit
-    }
-    Listing {
-        item {
-            ZuneToolbar(
-                listOf(
-                    ToolbarAction(ZuneIcon.Install, if (details?.installed == true) "update" else "install", enabled = details != null && !installing, run = install),
-                ),
-                Modifier.padding(top = zuneUnits(16f)),
-                gap = 20f,
-            )
-        }
-        // Tapping the line tries the install again.
-        refused?.let { trouble -> item { TroubleLine(trouble, install, recovery.signIn) } }
-        when {
-            answer == null -> item { LoadingLine() }
-            answer is MarketResult.Refused -> item {
-                TroubleLine(answer.trouble, { recovery.retry(); attempt++ }, recovery.signIn)
-            }
-        }
-        if (details != null) {
-            item { Box(Modifier.height(zuneUnits(20f))) }
-            item { Fact("version", details.version) }
-            item { Fact("publisher", details.app.publisher) }
-            item {
-                BasicText(
-                    details.description,
-                    Modifier.padding(start = zuneUnits(8f), end = zuneUnits(8f), top = zuneUnits(20f)),
-                    style = ZuneType.Description.copy(color = palette.text),
-                )
-            }
-            item {
-                BasicText(
-                    details.copyright,
-                    Modifier.padding(start = zuneUnits(8f), end = zuneUnits(8f), top = zuneUnits(24f), bottom = zuneUnits(16f)),
-                    style = ZuneType.Description.copy(color = palette.text),
-                )
-            }
-        }
-    }
-}
-
-/** A label in the heaviest face followed on the same line by its value, in the regular face and dimmed. */
-@Composable
-private fun Fact(label: String, value: String) {
-    val palette = LocalPalette.current
-    BasicText(
-        buildAnnotatedString {
-            withStyle(SpanStyle(fontWeight = ZuneType.Name.fontWeight)) { append("$label ") }
-            withStyle(SpanStyle(color = palette.text.copy(alpha = 0.6f))) { append(value) }
-        },
-        Modifier.padding(start = zuneUnits(8f), bottom = zuneUnits(4f)),
-        style = ZuneType.Action.copy(color = palette.text, fontWeight = FontWeight.Medium),
-        maxLines = 1,
-    )
-}
-
-/** The app's screenshots two across, read a page at a time. */
-@Composable
-private fun Screenshots(app: ZuneApp, provider: MarketProvider, entry: MarketApp, open: (Screen, HeroOrigin?) -> Unit) {
-    val shelf = rememberShelf("screenshots", listOf(provider), entry.key) { it, page -> it.apps?.screenshots(entry.key, page) }
-    val recovery = rememberRecovery(app, open)
-    Listing {
-        shelfParts(shelf, empty = "no screenshots", none = "no screenshots", recovery = recovery) { part ->
-            items(part.items.chunked(2)) { pair ->
-                Row {
-                    for (picture in pair) {
-                        Box(Modifier.size(zuneUnits(136f), zuneUnits(100f)), contentAlignment = Alignment.Center) {
-                            CroppedArt(picture, zuneUnits(132f), zuneUnits(96f))
-                        }
+            Column(Modifier.fillMaxSize().nestedScroll(pull)) {
+                CatalogueLines(providers)
+                HoldTiming {
+                    Listing {
+                        shelfParts(shelf, empty = "no apps in this category", none = NoAppCatalogue, recovery = recovery) { part -> appRows(part, open) }
                     }
                 }
             }
+        }
+    }
+}
+
+/** A part's apps as rows of icon, name and publisher, each opening the app's page. */
+internal fun LazyListScope.appRows(part: ShelfPart<MarketApp>, open: (Screen, HeroOrigin?) -> Unit) {
+    items(part.items) { entry ->
+        val title = rememberPlace()
+        val icon = rememberPlace()
+        PictureRow(entry.name, entry.publisher, entry.icon, Modifier, title, icon) {
+            open(Screen.MarketAppPage(part.provider.id, entry), HeroOrigin("market-app-${part.provider.id}-${entry.key}", title.rect, icon.rect))
         }
     }
 }
