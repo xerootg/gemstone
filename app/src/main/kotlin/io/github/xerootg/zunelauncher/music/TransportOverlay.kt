@@ -1,0 +1,169 @@
+package io.github.xerootg.zunelauncher.music
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextAlign
+import io.github.xerootg.zunelauncher.media.MediaVolume
+import io.github.xerootg.zunelauncher.media.Playable
+import io.github.xerootg.zunelauncher.media.Playback
+import io.github.xerootg.zunelauncher.ui.LocalPalette
+import io.github.xerootg.zunelauncher.ui.RoundButton
+import io.github.xerootg.zunelauncher.ui.RoundSpec
+import io.github.xerootg.zunelauncher.ui.ZuneCanvas
+import io.github.xerootg.zunelauncher.ui.ZuneIcon
+import io.github.xerootg.zunelauncher.ui.ZuneType
+import io.github.xerootg.zunelauncher.ui.zuneUnits
+
+/** The big transport buttons light a moment into the press, so a passing touch does not flash them. */
+private const val TransportGlowDelay = 18
+
+/**
+ * The transport over now playing, brought up by tapping the cover: volume up across the top,
+ * previous, play or pause and next through the middle, volume down across the bottom, with the
+ * song and artist above the middle band, the times under it and the volume level beside the
+ * down button. The pieces stack to exactly the 480 units of an upright canvas; on a taller
+ * screen the stack stays in the middle and the room above and below is left to [onDismiss].
+ *
+ * The scrim behind is the theme's background, lightest in the middle and nearly solid at the
+ * edges, so in light mode it is a light wash under dark controls. A tap on it closes the
+ * overlay. [onTouch] is told of every press, so the wait before it hides starts again.
+ */
+@Composable
+fun TransportOverlay(
+    playback: Playback,
+    item: Playable,
+    onTouch: () -> Unit,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val palette = LocalPalette.current
+    val ongoing by playback.ongoing.collectAsState()
+    val upNext by playback.upNext.collectAsState()
+    val position by playback.positionMs.collectAsState()
+    val duration by playback.durationMs.collectAsState()
+    val context = LocalContext.current
+    val volume = remember(context) { MediaVolume(context) }
+    DisposableEffect(volume) {
+        val stop = volume.watch()
+        onDispose { stop() }
+    }
+    val level by volume.level.collectAsState()
+    Box(
+        modifier
+            .fillMaxSize()
+            .drawBehind {
+                val shade = palette.background
+                drawRect(
+                    Brush.radialGradient(
+                        listOf(shade.copy(alpha = 0.7f), shade.copy(alpha = 0.97f)),
+                        radius = size.maxDimension / 2f,
+                    ),
+                )
+            }
+            .clickable(remember { MutableInteractionSource() }, indication = null, onClickLabel = "hide the controls", onClick = onDismiss),
+    ) {
+        ZuneCanvas(480f, alignment = Alignment.Center) {
+            val fixedLine = "this phone sets its own media volume"
+            RoundButton(
+                ZuneIcon.VolumeUp,
+                RoundSpec.TransportVolume,
+                enabled = !volume.fixed,
+                glowDelay = TransportGlowDelay,
+                description = if (volume.fixed) "volume up; $fixedLine" else "volume up",
+                iconAlignment = Alignment.TopCenter,
+                iconPadding = PaddingValues(top = zuneUnits(40f)),
+            ) {
+                onTouch()
+                volume.raise()
+            }
+            RoundButton(
+                ZuneIcon.VolumeDown,
+                RoundSpec.TransportVolume,
+                Modifier.offset(y = zuneUnits(296f)),
+                enabled = !volume.fixed,
+                glowDelay = TransportGlowDelay,
+                description = if (volume.fixed) "volume down; $fixedLine" else "volume down",
+                iconAlignment = Alignment.TopCenter,
+                iconPadding = PaddingValues(top = zuneUnits(56f)),
+            ) {
+                onTouch()
+                volume.lower()
+            }
+            // The skip cells reach into the volume bands at the sides, where the volume icons
+            // are not, and are laid over them so a touch there skips. Previous hangs off the
+            // left edge with its icon at its inner side; next mirrors it.
+            RoundButton(
+                ZuneIcon.Previous,
+                RoundSpec.TransportSkip,
+                Modifier.offset(x = zuneUnits(-40f), y = zuneUnits(120f)),
+                glowDelay = TransportGlowDelay,
+                description = "previous song, or the start of this one",
+                iconAlignment = Alignment.CenterEnd,
+            ) {
+                onTouch()
+                playback.previous()
+            }
+            val hasNext = upNext.isNotEmpty()
+            RoundButton(
+                ZuneIcon.Next,
+                RoundSpec.TransportSkip,
+                Modifier.offset(x = zuneUnits(192f), y = zuneUnits(120f)),
+                enabled = hasNext,
+                glowDelay = TransportGlowDelay,
+                description = if (hasNext) "next song" else "next song; this is the last one, turn on repeat to go round",
+                iconAlignment = Alignment.CenterStart,
+            ) {
+                onTouch()
+                playback.next()
+            }
+            RoundButton(
+                if (ongoing) ZuneIcon.Pause else ZuneIcon.Play,
+                RoundSpec.TransportPlay,
+                Modifier.offset(x = zuneUnits(80f), y = zuneUnits(184f)),
+                glowDelay = TransportGlowDelay,
+                description = if (ongoing) "pause" else "play",
+            ) {
+                onTouch()
+                playback.playPause()
+            }
+            val text = palette.text
+            val wide = Modifier.width(zuneUnits(256f))
+            RowText(item.title, ZuneType.TransportSong, text, Modifier.offset(x = zuneUnits(8f), y = zuneUnits(132f)).then(wide))
+            RowText(item.subtitle, ZuneType.TransportArtist, text, Modifier.offset(x = zuneUnits(8f), y = zuneUnits(158f)).then(wide))
+            Row(Modifier.offset(x = zuneUnits(8f), y = zuneUnits(304f)).then(wide)) {
+                RowText(formatTime(position), ZuneType.TransportTime, text, Modifier.weight(1f))
+                BasicText(
+                    formatRemaining(position, duration),
+                    style = ZuneType.TransportTime.copy(color = text, textAlign = TextAlign.End),
+                    maxLines = 1,
+                )
+            }
+            RowText(
+                if (volume.fixed) fixedLine else "volume",
+                ZuneType.TransportCaption,
+                text.copy(alpha = 0.6f),
+                Modifier.offset(x = zuneUnits(8f), y = zuneUnits(336f)),
+            )
+            if (!volume.fixed) {
+                RowText(level.toString(), ZuneType.TransportVolume, text, Modifier.offset(x = zuneUnits(8f), y = zuneUnits(352f)))
+            }
+        }
+    }
+}

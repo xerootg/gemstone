@@ -25,8 +25,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.pointer.PointerEventPass
-import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
@@ -39,6 +37,7 @@ import io.github.xerootg.zunelauncher.media.PlaybackRules
 import io.github.xerootg.zunelauncher.motion.LocalTransition
 import io.github.xerootg.zunelauncher.motion.Settle
 import io.github.xerootg.zunelauncher.motion.ZuneMotion
+import io.github.xerootg.zunelauncher.motion.watchHeld
 import io.github.xerootg.zunelauncher.ui.LocalPalette
 import kotlinx.coroutines.delay
 
@@ -118,16 +117,6 @@ fun VideoPlayerScreen(app: ZuneApp) {
         // Over the fading controls, so a tap while they go brings them back instead of pressing
         // a button that is no longer meant to be there.
         if (!shown) TapCatcher("show the controls") { shown = true }
-    }
-}
-
-/**
- * Tells [onHeld] whether any finger is down, from the first pass so it hears touches whichever
- * part of the screen they land on, and without taking them from it.
- */
-private suspend fun PointerInputScope.watchHeld(onHeld: (Boolean) -> Unit) {
-    awaitPointerEventScope {
-        while (true) onHeld(awaitPointerEvent(PointerEventPass.Initial).changes.any { it.pressed })
     }
 }
 

@@ -1,5 +1,6 @@
 package io.github.xerootg.zunelauncher.music
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloatAsState
@@ -13,7 +14,6 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -27,6 +27,7 @@ import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
@@ -41,6 +42,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
@@ -60,10 +62,12 @@ import io.github.xerootg.zunelauncher.media.RepeatMode
 import io.github.xerootg.zunelauncher.motion.Away
 import io.github.xerootg.zunelauncher.motion.HeroOrigin
 import io.github.xerootg.zunelauncher.motion.LocalBack
+import io.github.xerootg.zunelauncher.motion.LocalTransition
 import io.github.xerootg.zunelauncher.motion.Move
 import io.github.xerootg.zunelauncher.motion.Moves
 import io.github.xerootg.zunelauncher.motion.Settle
 import io.github.xerootg.zunelauncher.motion.ZuneMotion
+import io.github.xerootg.zunelauncher.motion.watchHeld
 import io.github.xerootg.zunelauncher.motion.zuneMotion
 import io.github.xerootg.zunelauncher.ui.LocalPalette
 import io.github.xerootg.zunelauncher.ui.RoundButton
@@ -72,6 +76,7 @@ import io.github.xerootg.zunelauncher.ui.ZuneCanvas
 import io.github.xerootg.zunelauncher.ui.ZuneIcon
 import io.github.xerootg.zunelauncher.ui.ZuneType
 import io.github.xerootg.zunelauncher.ui.drawIcon
+import io.github.xerootg.zunelauncher.ui.tight
 import io.github.xerootg.zunelauncher.ui.zuneUnits
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -111,12 +116,68 @@ private const val SkipDrag = 0.25f
 /**
  * Now playing: artist and album at the top, the cover with the progress line under it, the
  * song title with the next few songs, and shuffle and repeat at the bottom. Tapping the cover
- * plays or pauses, swiping it skips, dragging along the progress line seeks, and tapping the
- * title opens the song list.
+ * brings up the transport (play or pause, skip, volume), swiping it skips, dragging along the
+ * progress line seeks, and tapping the title opens the song list.
+ *
+ * Every part has its place on a canvas 488 units tall, from the back button down to shuffle and
+ * repeat. On a taller screen the controls go to the foot of the screen and the rest of the
+ * spare height is shared out above and below the block from the artist to the up-next lines
+ * ([shareSpareHeight]); a screen with no height to spare shows the canvas as it is.
  */
 @Composable
 fun NowPlayingScreen(app: ZuneApp, open: (Screen, HeroOrigin?) -> Unit) {
     val playback = app.playback
+    val current by playback.current.collectAsState()
+    val departing = LocalTransition.current.departing
+
+    var transport by remember { mutableStateOf(false) }
+    // Goes up with every press on the transport, so the wait before it hides starts again.
+    var touches by remember { mutableIntStateOf(0) }
+    // Whether a finger is anywhere on the screen, so the transport stays while one is held.
+    var held by remember { mutableStateOf(false) }
+    LaunchedEffect(transport, touches, held) {
+        if (transportHidesItself(transport, held)) {
+            delay(TransportHideMs)
+            transport = false
+        }
+    }
+    LaunchedEffect(departing, current == null) { if (departing || current == null) transport = false }
+    BackHandler(enabled = transport && !departing) { transport = false }
+    val shade = animateFloatAsState(
+        if (transport) 1f else 0f,
+        tween(ZuneMotion.Overlay, easing = Settle.Standard),
+        label = "transport",
+    )
+    // Read through a derived state, so each frame of the fade redraws only the overlay's layer.
+    val present by remember { derivedStateOf { transport || shade.value > 0f } }
+
+    Box(Modifier.fillMaxSize().pointerInput(Unit) { watchHeld { held = it } }) {
+        NowPlayingPage(playback, open) { transport = true }
+        val item = current
+        if (present && item != null) {
+            TransportOverlay(
+                playback,
+                item,
+                onTouch = { touches++ },
+                onDismiss = { transport = false },
+                modifier = Modifier.graphicsLayer { alpha = shade.value },
+            )
+            // While it fades out, a tap lands on nothing rather than on a button that is going.
+            if (!transport) Box(Modifier.fillMaxSize().pointerInput(Unit) { swallowTouches() })
+        }
+    }
+}
+
+/** Takes every touch that reaches it, so nothing under it hears them. */
+private suspend fun PointerInputScope.swallowTouches() {
+    awaitPointerEventScope {
+        while (true) awaitPointerEvent().changes.forEach { it.consume() }
+    }
+}
+
+/** The page itself, under the transport; [showTransport] is called when the cover is tapped. */
+@Composable
+private fun NowPlayingPage(playback: Playback, open: (Screen, HeroOrigin?) -> Unit, showTransport: () -> Unit) {
     val current by playback.current.collectAsState()
     val queue by playback.queue.collectAsState()
     val index by playback.currentIndex.collectAsState()
@@ -127,9 +188,11 @@ fun NowPlayingScreen(app: ZuneApp, open: (Screen, HeroOrigin?) -> Unit) {
     val starting by playback.starting.collectAsState()
     val back = LocalBack.current
     val palette = LocalPalette.current
-
-    // Everything has a fixed place from the back button down to shuffle and repeat, 488 units.
-    ZuneCanvas(488f) {
+    ZuneCanvas(488f, fillHeight = true) {
+        // The block from the artist to the up-next lines moves down by the top share of the
+        // spare height; the controls move down by both shares, to the foot of the screen.
+        val share = shareSpareHeight(spareHeight)
+        val top = share.top
         RoundButton(
             ZuneIcon.Back,
             RoundSpec.Back,
@@ -141,25 +204,39 @@ fun NowPlayingScreen(app: ZuneApp, open: (Screen, HeroOrigin?) -> Unit) {
         val item = current
         if (item == null) {
             // Just after a play command the player has not reported its item yet: say nothing.
-            if (!starting) EmptyLine("nothing is playing", Modifier.offset(y = zuneUnits(88f)).zuneMotion(TextMoves))
+            if (!starting) EmptyLine("nothing is playing", Modifier.offset(y = zuneUnits(88f + top)).zuneMotion(TextMoves))
             return@ZuneCanvas
         }
-        Column(Modifier.offset(x = zuneUnits(16f), y = zuneUnits(88f)).width(zuneUnits(256f)).zuneMotion(TextMoves)) {
-            RowText(item.subtitle, ZuneType.BigHeavy, palette.text, Modifier.height(zuneUnits(44f)))
-            RowText(item.album.orEmpty(), ZuneType.Big, palette.text)
+        // Each line is set tight and placed at its own top, so the album's name ends above the
+        // cover instead of running under it.
+        Box(Modifier.offset(y = zuneUnits(88f + top)).zuneMotion(TextMoves)) {
+            RowText(
+                item.subtitle,
+                ZuneType.BigHeavy.tight(),
+                palette.text,
+                Modifier.offset(x = zuneUnits(16f)).size(zuneUnits(256f), zuneUnits(45f)).clipToBounds(),
+            )
+            RowText(
+                item.album.orEmpty(),
+                ZuneType.Big.tight(),
+                palette.text,
+                Modifier.offset(x = zuneUnits(16f), y = zuneUnits(44f)).width(zuneUnits(256f)),
+            )
         }
-        ArtStrip(playback, queue, index, repeat, Modifier.offset(y = zuneUnits(160f)).zuneMotion(ArtMoves))
+        ArtStrip(playback, queue, index, repeat, showTransport, Modifier.offset(y = zuneUnits(160f + top)).zuneMotion(ArtMoves))
         // Starts where the cover ends, so its touch area reaches only downward and never takes
         // a tap or a swipe meant for the cover.
-        Progress(playback, state == PlayState.Playing, Modifier.offset(x = zuneUnits(16f), y = zuneUnits(328f)).zuneMotion(ArtMoves))
+        Progress(playback, state == PlayState.Playing, Modifier.offset(x = zuneUnits(16f), y = zuneUnits(328f + top)).zuneMotion(ArtMoves))
         val title = rememberPlace()
         TitleBlock(
             item,
             upNext,
             title,
-            Modifier.offset(x = zuneUnits(16f), y = zuneUnits(350f)).zuneMotion(TitleMoves),
+            Modifier.offset(x = zuneUnits(16f), y = zuneUnits(350f + top)).zuneMotion(TitleMoves),
         ) { open(Screen.NowPlayingList, HeroOrigin("now-playing-title", title.rect)) }
-        Row(Modifier.offset(y = zuneUnits(424f)).zuneMotion(TextMoves)) {
+        // Shuffle at x 0 and repeat at x 104, the cells the controls row gives them; the third
+        // cell, at x 208, stays empty.
+        Row(Modifier.offset(y = zuneUnits(424f + share.top + share.bottom)).zuneMotion(TextMoves)) {
             RoundButton(
                 ZuneIcon.Shuffle,
                 RoundSpec.Control,
@@ -201,14 +278,21 @@ private fun PlayStateMark(state: PlayState, modifier: Modifier) {
 }
 
 /**
- * The cover, with the previous and next covers a screen's width to either side. A change of
- * song slides the strip one width, with the song that was showing leaving to the side even
- * when the new one was not its neighbour; dragging it and letting go past a quarter of the
- * screen skips, without changing whether music plays. The strip follows the song, not its
+ * The cover, with the previous and next covers a screen's width to either side. Tapping it
+ * calls [onTap]. A change of song slides the strip one width, with the song that was showing
+ * leaving to the side even when the new one was not its neighbour; dragging it and letting go
+ * past a quarter of the screen skips, without changing whether music plays. The strip follows the song, not its
  * place in the queue, so reordering the queue around it does not slide it.
  */
 @Composable
-private fun ArtStrip(playback: Playback, queue: List<Playable>, index: Int, repeat: RepeatMode, modifier: Modifier) {
+private fun ArtStrip(
+    playback: Playback,
+    queue: List<Playable>,
+    index: Int,
+    repeat: RepeatMode,
+    onTap: () -> Unit,
+    modifier: Modifier,
+) {
     val slide = remember { Animatable(0f) }
     val current = queue.getOrNull(index)
     var shown by remember { mutableIntStateOf(index) }
@@ -322,13 +406,13 @@ private fun ArtStrip(playback: Playback, queue: List<Playable>, index: Int, repe
                         held = ((held ?: slide.value) + delta / size.width).coerceIn(-1f, 1f)
                     }
                 }
-                .clickable(remember { MutableInteractionSource() }, indication = null, onClickLabel = "play or pause") {
-                    playback.playPause()
-                }
-                // Swiping has no equivalent for screen readers and switches; offer it as actions.
+                .clickable(remember { MutableInteractionSource() }, indication = null, onClickLabel = "show the controls", onClick = onTap)
+                // Swiping has no equivalent for screen readers and switches; offer it as actions,
+                // with play or pause beside them so it is one step away without the transport.
                 .semantics {
                     contentDescription = "album art"
                     customActions = listOf(
+                        CustomAccessibilityAction("play or pause") { playback.playPause(); true },
                         CustomAccessibilityAction("next song") { skip(1, animate = false); true },
                         CustomAccessibilityAction("previous song") { skip(-1, animate = false); true },
                     )
@@ -418,10 +502,10 @@ private fun Progress(playback: Playback, playing: Boolean, modifier: Modifier) {
             drawLine(palette.text.copy(alpha = fill), Offset(0f, y), Offset(size.width * fraction, y), thickness, StrokeCap.Butt)
         }
         Row(Modifier.fillMaxWidth().padding(top = zuneUnits(4f))) {
-            RowText(formatTime(shownPosition), ZuneType.Line, palette.text, Modifier.weight(1f))
+            RowText(formatTime(shownPosition), ZuneType.Line.tight(), palette.text, Modifier.weight(1f))
             BasicText(
                 formatRemaining(shownPosition, duration),
-                style = ZuneType.Line.copy(color = palette.text, textAlign = TextAlign.End),
+                style = ZuneType.Line.tight().copy(color = palette.text, textAlign = TextAlign.End),
                 maxLines = 1,
             )
         }
@@ -443,12 +527,12 @@ private fun TitleBlock(item: Playable, next: List<Playable>, place: Place, modif
         label = "title glow",
     )
     Box(modifier.width(zuneUnits(256f)).clickable(source, indication = null, onClick = onOpen)) {
-        RowText(item.title, ZuneType.Song, palette.text, Modifier.trackPlace(place)) { glow }
+        RowText(item.title, ZuneType.Song.tight(), palette.text, Modifier.trackPlace(place)) { glow }
         // Each line has a fixed place under the title, 14 units apart, whatever the type's own spacing.
         next.forEachIndexed { i, song ->
             RowText(
                 song.title,
-                ZuneType.UpNext,
+                ZuneType.UpNext.tight(),
                 palette.text,
                 Modifier
                     .padding(start = zuneUnits(40f), top = zuneUnits(30f + 14f * i))

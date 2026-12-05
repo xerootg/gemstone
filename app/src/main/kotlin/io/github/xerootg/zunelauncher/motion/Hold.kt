@@ -13,6 +13,8 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.platform.ViewConfiguration
 import kotlinx.coroutines.delay
@@ -62,4 +64,15 @@ fun HoldTiming(menu: Int = ZuneMotion.HoldMenu, content: @Composable () -> Unit)
         }
     }
     CompositionLocalProvider(LocalViewConfiguration provides slower, content = content)
+}
+
+/**
+ * Tells [onHeld] whether any finger is down, from the first pass so it hears touches whichever
+ * part of the screen they land on, and without taking them from it. Controls that hide by
+ * themselves use it to stay while a finger is on them.
+ */
+suspend fun PointerInputScope.watchHeld(onHeld: (Boolean) -> Unit) {
+    awaitPointerEventScope {
+        while (true) onHeld(awaitPointerEvent(PointerEventPass.Initial).changes.any { it.pressed })
+    }
 }

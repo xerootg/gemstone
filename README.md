@@ -21,8 +21,11 @@ with Jetpack Compose. Licensed under the GNU GPL v3.
   for play next and add to queue. While something is queued, home shows it under "music" and
   at the top of the quick list.
 - **Now playing**: cover, progress line (drag it to seek), the next few songs, shuffle and
-  repeat. Tap the cover to play or pause, swipe it to skip, tap the title for the song list,
-  where long-press moves a song or takes it out of the queue.
+  repeat. Tap the cover for the transport: play or pause, previous and next, and the phone's
+  media volume up and down; it closes on back, on a tap beside it, or by itself after a few
+  seconds untouched. Swipe the cover to skip, tap the title for the song list, where
+  long-press moves a song or takes it out of the queue. On a tall phone the controls sit at
+  the foot of the screen.
 - **Videos**: the phone's own videos by name, each with its picture and length. Tapping one
   plays the list from it in the player. On Android 14 and later you can share only the videos
   you pick; the page then says so and lets you pick again.
@@ -97,7 +100,9 @@ toward you), not sideways.
   its delay and length in frames, for screens whose parts move separately (item pages, now
   playing). `NavTiming` lets a screen take longer transitions than an ordinary page.
 - `ZuneCanvas`: a fixed layout fitted to whatever room the screen has, upright (now playing,
-  272 units wide) or turned (the video controls, 480 wide), with type shrunk to match.
+  272 units wide) or turned (the video controls, 480 wide), with type shrunk to match. A
+  screen can ask for the height left over on a tall phone and share it out itself. Text it
+  places by position uses `TextStyle.tight()`, so each line is exactly as tall as its type.
 - `ZuneItemPage`, `HeaderPicture`, `ZuneToolbar`, `RoundButton`: the page about one thing, the
   faint picture behind its header, and the round icon buttons.
 - `rememberHold` / `zuneHold`: library rows light up when held, then open their menu. Rows

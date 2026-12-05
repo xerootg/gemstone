@@ -8,7 +8,9 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
@@ -32,7 +34,7 @@ import androidx.compose.ui.unit.DpSize
 import io.github.xerootg.zunelauncher.motion.ZuneMotion
 import kotlinx.coroutines.delay
 
-enum class ZuneIcon { Play, Pause, Add, Back, Shuffle, Repeat, Previous, Next, Send }
+enum class ZuneIcon { Play, Pause, Add, Back, Shuffle, Repeat, Previous, Next, Send, VolumeUp, VolumeDown }
 
 /**
  * Sizes of one kind of round button, in units: the touch cell, the icon's box, the hairline
@@ -69,13 +71,24 @@ class RoundSpec(val cellWidth: Float, val cellHeight: Float, val icon: Float, va
 
         /** The icon at the left of a full-width action row, such as send. */
         val Wide = RoundSpec(64f, 64f, 64f, 56f, 80f)
+
+        /** Play and pause in the middle of now playing's transport. */
+        val TransportPlay = RoundSpec(112f, 112f, 88f, 88f, 112f)
+
+        /** The transport's previous and next: tall cells either side of play, the icon without a ring. */
+        val TransportSkip = RoundSpec(120f, 240f, 88f, 0f, 112f)
+
+        /** The transport's volume up and down: bands the width of the screen, the icon without a ring. */
+        val TransportVolume = RoundSpec(272f, 184f, 88f, 0f, 112f)
     }
 }
 
 /**
  * The one recipe every icon button follows: an icon inside a thin ring, and on press a soft
  * halo around it. The halo lights at the touch (or [glowDelay] frames into it) and fades over
- * seven frames when released. [iconAlpha] and [ringAlpha] carry states such as "off".
+ * seven frames when released. [iconAlpha] and [ringAlpha] carry states such as "off". The icon
+ * stands in the middle of its cell unless [iconAlignment] and [iconPadding] place it elsewhere,
+ * as in a tall cell whose icon keeps to the side nearer the middle of the screen.
  */
 @Composable
 fun RoundButton(
@@ -88,6 +101,8 @@ fun RoundButton(
     glowDelay: Int = 0,
     badge: String? = null,
     description: String? = null,
+    iconAlignment: Alignment = Alignment.Center,
+    iconPadding: PaddingValues = PaddingValues(),
     onClick: () -> Unit,
 ) {
     val palette = LocalPalette.current
@@ -108,18 +123,19 @@ fun RoundButton(
             .size(DpSize(zuneUnits(spec.cellWidth), zuneUnits(spec.cellHeight)))
             .clickable(source, indication = null, enabled = enabled, onClick = onClick)
             .semantics { if (description != null) contentDescription = description },
-        contentAlignment = Alignment.Center,
     ) {
         val iconSize = zuneUnits(spec.icon)
-        RoundGlyph(icon, spec, palette.text, { glow.value }, iconAlpha * dim, ringAlpha * dim)
-        if (badge != null) {
-            // Repeat-one's small "1", tucked in at the icon's upper left.
-            ZuneText(
-                badge,
-                ZuneType.Badge,
-                Modifier.align(Alignment.Center).offset(x = -iconSize * 0.2f, y = -iconSize * 0.2f),
-                color = palette.text.copy(alpha = 0.6f),
-            )
+        Box(Modifier.align(iconAlignment).padding(iconPadding).size(iconSize), contentAlignment = Alignment.Center) {
+            RoundGlyph(icon, spec, palette.text, { glow.value }, iconAlpha * dim, ringAlpha * dim)
+            if (badge != null) {
+                // Repeat-one's small "1", tucked in at the icon's upper left.
+                ZuneText(
+                    badge,
+                    ZuneType.Badge,
+                    Modifier.offset(x = -iconSize * 0.2f, y = -iconSize * 0.2f),
+                    color = palette.text.copy(alpha = 0.6f),
+                )
+            }
         }
     }
 }
@@ -178,10 +194,11 @@ fun DrawScope.drawIcon(icon: ZuneIcon, color: Color, box: Float) {
             drawRect(color, Offset(c - r * 0.8f, c - r), Size(w, r * 2f))
             drawRect(color, Offset(c + r * 0.8f - w, c - r), Size(w, r * 2f))
         }
-        ZuneIcon.Add -> {
+        ZuneIcon.Add, ZuneIcon.VolumeUp -> {
             drawLine(color, Offset(c - r, c), Offset(c + r, c), line.width, StrokeCap.Round)
             drawLine(color, Offset(c, c - r), Offset(c, c + r), line.width, StrokeCap.Round)
         }
+        ZuneIcon.VolumeDown -> drawLine(color, Offset(c - r, c), Offset(c + r, c), line.width, StrokeCap.Round)
         ZuneIcon.Back -> {
             drawLine(color, Offset(c - r, c), Offset(c + r, c), line.width, StrokeCap.Round)
             drawLine(color, Offset(c - r, c), Offset(c - r * 0.3f, c - r * 0.7f), line.width, StrokeCap.Round)

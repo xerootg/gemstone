@@ -5,10 +5,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.unit.Dp
@@ -94,11 +96,32 @@ object ZuneType {
     val Message = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.SemiBold, fontSize = 26.sp, lineHeight = 32.sp)
     val Entry = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.Medium, fontSize = 26.sp, lineHeight = 32.sp)
 
-    // The video player's controls.
-    val PlayerTitle = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.Bold, fontSize = 24.sp, lineHeight = 28.sp)
-    val PlayerLine = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.Medium, fontSize = 24.sp, lineHeight = 28.sp)
-    val PlayerTime = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.Medium, fontSize = 22.sp, lineHeight = 26.sp)
+    // The video player's controls, placed by position on a fitted canvas, so set tight.
+    val PlayerTitle = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.Bold, fontSize = 24.sp).tight()
+    val PlayerLine = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.Medium, fontSize = 24.sp).tight()
+    val PlayerTime = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.Medium, fontSize = 22.sp).tight()
+
+    // Now playing's transport overlay: the song, its artist, the times and the volume.
+    val TransportSong = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.Medium, fontSize = 36.sp).tight()
+    val TransportArtist = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.Bold, fontSize = 24.sp).tight()
+    val TransportTime = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.Medium, fontSize = 32.sp).tight()
+    val TransportVolume = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.Light, fontSize = 128.sp).tight()
+    val TransportCaption = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.Bold, fontSize = 16.sp).tight()
 }
+
+/**
+ * The style with each line exactly as tall as the type, for text a fitted canvas places by
+ * position, so a line takes the room the layout gives it and no more. The face's own line is
+ * about a fifth taller than its size, most of it room above the tallest letters for accents;
+ * the cut is taken there, so the line's top is the top of the tall letters and its bottom is
+ * the bottom of the descenders. Trim is left off on purpose: with a line shorter than the
+ * face, trimming would put the face's full height back on the first and last lines.
+ */
+fun TextStyle.tight(): TextStyle = copy(
+    lineHeight = fontSize,
+    lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Top, LineHeightStyle.Trim.None),
+    platformStyle = PlatformTextStyle(includeFontPadding = false),
+)
 
 /** The size of one canvas unit where a screen has fitted its canvas into the room it has; see ZuneCanvas. */
 val LocalZuneUnit = staticCompositionLocalOf<Dp?> { null }
