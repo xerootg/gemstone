@@ -91,12 +91,24 @@ class MarketShelf<T>(
         _parts.value = gather(providers, PageAsk(0, count), timeoutMs, ask)
     }
 
+    /**
+     * Reads the shelf again from the start, as far as it had been read, for a catalogue whose
+     * copy changed. What is shown stays until the new read is in, so a list keeps its length and
+     * its place meanwhile. A page still being read for more is dropped when this lands.
+     */
+    suspend fun reload() {
+        val shown = _parts.value ?: return load()
+        val asFar = maxOf(count, shown.maxOfOrNull { it.next } ?: 0)
+        _parts.value = gather(providers, PageAsk(0, asFar), timeoutMs, ask)
+    }
+
     /** Reads the next page of [providerId]'s part, or reads it again after a failure. */
     suspend fun more(providerId: String) {
         val part = claim(providerId) ?: return
         val answer = marketCall(timeoutMs) { ask(part.provider, PageAsk(part.next, count)) ?: NotOffered }
         _parts.update { parts ->
-            parts?.map { if (it.provider.id != providerId) it else grown(it, answer) }
+            // A part no longer loading was read afresh meanwhile, and this page belongs to the old read.
+            parts?.map { if (it.provider.id != providerId || !it.loading) it else grown(it, answer) }
         }
     }
 

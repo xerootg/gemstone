@@ -1,5 +1,8 @@
 package io.github.xerootg.zunelauncher.media
 
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+
 /**
  * A catalogue the marketplace shows: a place to discover music and apps. Each provider has an
  * [id], unique among providers, and the [name] the owner knows it by, which heads its part of
@@ -50,16 +53,67 @@ interface MusicSearch {
 }
 
 /**
- * Apps: the named lists the catalogue keeps (new, updated, and so on), the apps on each, one
- * app's details and screenshots, and installing it. [install] hands the app to the phone's own
- * installer, which asks the owner; it answers once that is under way.
+ * Apps: the named lists the catalogue keeps (new, updated, and so on), its categories, the apps
+ * on each, search, one app's details and screenshots, and installing it.
+ *
+ * A catalogue that keeps a copy of itself on the phone says how that copy is doing in [status]
+ * (being read, or why the last read failed), counts [revision] up whenever the copy changes, so
+ * pages read their lists again, and brings it up to date when asked to [freshen]. Until its first
+ * copy is in, its lists answer [MarketTrouble.Preparing].
+ *
+ * [install] starts putting the app on the phone and answers once that is under way; how it goes
+ * from there is [installing], which outlives the page it was started from. It always ends in the
+ * phone's own installer, which asks the owner.
  */
 interface AppShelves {
+    val status: StateFlow<CatalogueStatus?> get() = NoStatus
+    val revision: StateFlow<Int> get() = NoRevision
+
+    /** Brings the catalogue's copy up to date: on [force] (a pull) always, otherwise only when it is old. */
+    fun freshen(force: Boolean) {}
+
     suspend fun lists(): MarketResult<List<MarketAppList>> = NotOffered
+    suspend fun categories(page: PageAsk): MarketResult<MarketPage<MarketAppList>> = NotOffered
     suspend fun apps(list: MarketAppList, page: PageAsk): MarketResult<MarketPage<MarketApp>> = NotOffered
+    suspend fun search(query: String, page: PageAsk): MarketResult<MarketPage<MarketApp>> = NotOffered
     suspend fun app(key: String): MarketResult<MarketAppDetails> = NotOffered
     suspend fun screenshots(key: String, page: PageAsk): MarketResult<MarketPage<String>> = NotOffered
     suspend fun install(key: String): MarketResult<Unit> = NotOffered
+    fun installing(key: String): StateFlow<InstallStep> = NotInstalling
+
+    /**
+     * Lets go of how the last install of [key] went, as its page is left, so the next visit does
+     * not open on an old failure or an old prompt to confirm. One under way goes on, and an answer
+     * the phone's installer gives later is still heard.
+     */
+    fun forget(key: String) {}
+}
+
+/** One line about a catalogue's own copy; [failed] when it is why the last read went wrong, which a tap can try again. */
+data class CatalogueStatus(val line: String, val failed: Boolean = false)
+
+private val NoStatus: StateFlow<CatalogueStatus?> = MutableStateFlow(null)
+private val NoRevision: StateFlow<Int> = MutableStateFlow(0)
+private val NotInstalling: StateFlow<InstallStep> = MutableStateFlow(InstallStep.Idle)
+
+/** Where installing one app has got; each but [Idle] is one line on its page. */
+sealed interface InstallStep {
+    data object Idle : InstallStep
+
+    /** Downloading, [percent] of the way. */
+    data class Downloading(val percent: Int) : InstallStep
+    data object Checking : InstallStep
+
+    /** With the phone's installer, waiting for the owner to confirm. */
+    data object Confirming : InstallStep
+    data object Done : InstallStep
+    data class Failed(val line: String) : InstallStep
+
+    /**
+     * Whether one is under way, so install is not started twice. Waiting on the owner is not:
+     * should the installer's question never show, install can be tapped again.
+     */
+    val busy: Boolean get() = this is Downloading || this == Checking
 }
 
 /** [count] items from place [from] of a long list. */
@@ -92,6 +146,7 @@ enum class MarketTrouble(val line: String) {
     SignedOut("not signed in: sign in again in settings, under media sources"),
     NotOffered("does not offer this"),
     Failed("answered with an error; tap to try again"),
+    Preparing("is still being read; its apps show here once it is in"),
 }
 
 /** How a provider can be asked again after [trouble]: anything but a call it does not offer. */
@@ -139,11 +194,27 @@ data class MarketAppList(val key: String, val name: String)
 /** An app in a list: its name, who publishes it, and its icon. */
 data class MarketApp(val key: String, val name: String, val publisher: String, val icon: String?)
 
-/** One app in full. [installed] says it is on the phone already, which install then updates. */
+/**
+ * One app in full. [summary] is a line about it; [size] the download in bytes and [licence] its
+ * licence, when known. [access] names in plain words what it can reach on the phone, and
+ * [warnings] what the catalogue warns of it, one line each. [packageName] is the app on the phone
+ * once installed, at [installedVersion]; [update] says the catalogue has a newer version than
+ * that. [blocked] says why it cannot be installed here, when it cannot.
+ */
 data class MarketAppDetails(
     val app: MarketApp,
     val version: String,
     val description: String,
     val copyright: String,
-    val installed: Boolean = false,
-)
+    val summary: String = "",
+    val size: Long? = null,
+    val licence: String? = null,
+    val access: List<String> = emptyList(),
+    val warnings: List<String> = emptyList(),
+    val packageName: String? = null,
+    val installedVersion: String? = null,
+    val update: Boolean = false,
+    val blocked: String? = null,
+) {
+    val installed: Boolean get() = installedVersion != null
+}

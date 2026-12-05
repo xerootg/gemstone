@@ -183,4 +183,44 @@ class MarketShelvesTest {
         shelf.more("refuses")
         assertEquals(1, refuses.asked.size)
     }
+
+    @Test
+    fun readingAgainKeepsWhatIsShownUntilTheNewReadIsInAndReadsAsFar() = runBlocking {
+        var edition = "a"
+        val gate = CompletableDeferred<Unit>()
+        val changes = Fake("changes") { page ->
+            if (edition == "b") gate.await()
+            MarketResult.Found(MarketPage((page.from until page.from + page.count).map { album("$edition$it") }, more = true))
+        }
+        val shelf = MarketShelf(listOf(changes), count = 2, ask = newReleases)
+        shelf.load()
+        shelf.more("changes")
+        edition = "b"
+        val again = async { shelf.reload() }
+        yield()
+        // Still the old read, whole, while the new one is out.
+        assertEquals(listOf("a0", "a1", "a2", "a3"), shelf.parts.value!!.single().items.map { it.title })
+        gate.complete(Unit)
+        again.await()
+        assertEquals(listOf("b0", "b1", "b2", "b3"), shelf.parts.value!!.single().items.map { it.title })
+        assertEquals(PageAsk(0, 4), changes.asked.last())
+    }
+
+    @Test
+    fun aPageReadForTheOldCopyIsDroppedWhenTheShelfIsReadAgain() = runBlocking {
+        val gate = CompletableDeferred<Unit>()
+        val slow = Fake("slow") { page ->
+            if (page.from > 0) gate.await()
+            pages("a${page.from}", more = true)
+        }
+        val shelf = MarketShelf(listOf(slow), count = 1, ask = newReleases)
+        shelf.load()
+        val more = async { shelf.more("slow") }
+        yield()
+        shelf.reload()
+        gate.complete(Unit)
+        more.await()
+        assertEquals(listOf("a0"), shelf.parts.value!!.single().items.map { it.title })
+        assertFalse(shelf.parts.value!!.single().loading)
+    }
 }

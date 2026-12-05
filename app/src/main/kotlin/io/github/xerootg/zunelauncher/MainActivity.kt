@@ -45,10 +45,12 @@ import io.github.xerootg.zunelauncher.media.Episode
 import io.github.xerootg.zunelauncher.media.Genre
 import io.github.xerootg.zunelauncher.media.MarketAlbum
 import io.github.xerootg.zunelauncher.media.MarketApp
+import io.github.xerootg.zunelauncher.media.MarketAppList
 import io.github.xerootg.zunelauncher.media.MarketSong
 import io.github.xerootg.zunelauncher.media.Podcast
 import io.github.xerootg.zunelauncher.media.Series
 import io.github.xerootg.zunelauncher.market.MarketAlbumPage
+import io.github.xerootg.zunelauncher.market.MarketAppCategoryPage
 import io.github.xerootg.zunelauncher.market.MarketAppPage
 import io.github.xerootg.zunelauncher.market.MarketAppsScreen
 import io.github.xerootg.zunelauncher.market.MarketMusicScreen
@@ -150,8 +152,9 @@ sealed interface Screen {
     /** What the catalogues found for [query]. */
     data class MarketSearch(val query: String) : Screen
 
-    /** The apps section, and one app from the catalogue with id [provider]. */
+    /** The apps section, one category of the catalogue with id [provider], and one app from it. */
     data object MarketApps : Screen
+    data class MarketAppCategory(val provider: String, val list: MarketAppList) : Screen
     data class MarketAppPage(val provider: String, val app: MarketApp) : Screen
 }
 
@@ -386,6 +389,7 @@ private fun ZuneRoot(
                         is Screen.MarketSongPage -> MarketSongPage(app, screen.provider, screen.song, open)
                         is Screen.MarketSearch -> MarketSearchScreen(app, screen.query, open)
                         Screen.MarketApps -> MarketAppsScreen(app, open)
+                        is Screen.MarketAppCategory -> MarketAppCategoryPage(app, screen.provider, screen.list, open)
                         is Screen.MarketAppPage -> MarketAppPage(app, screen.provider, screen.app, open)
                     }
                 }

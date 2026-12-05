@@ -4,6 +4,8 @@
     <uses-permission android:name="android.permission.READ_CONTACTS" />
     <uses-permission android:name="android.permission.EXPAND_STATUS_BAR" />
     <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES" />
+    <!-- Apps from the marketplace's catalogue go to the phone's installer, which asks the owner each time. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
     <!-- Local music and video. Android 13 split storage access by media type. -->
     <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />
@@ -19,7 +21,7 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
 
-    <!-- Music servers the owner signs in to. -->
+    <!-- Music servers the owner signs in to, and the marketplace's app catalogue. -->
     <uses-permission android:name="android.permission.INTERNET" />
 
     <!-- A launcher has to see every launchable app, including before it is the default home. -->
@@ -71,6 +73,11 @@
                 <action android:name="android.service.notification.NotificationListenerService" />
             </intent-filter>
         </service>
+
+        <!-- The phone's installer answers here; only it, through the app's own pending intent, can reach it. -->
+        <receiver
+            android:name=".sources.fdroid.InstallReceiver"
+            android:exported="false" />
 
         <service
             android:name=".media.PlaybackService"

@@ -10,14 +10,21 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import io.github.xerootg.zunelauncher.Screen
 import io.github.xerootg.zunelauncher.ZuneApp
@@ -49,7 +56,9 @@ import io.github.xerootg.zunelauncher.ui.RoundButton
 import io.github.xerootg.zunelauncher.ui.RoundSpec
 import io.github.xerootg.zunelauncher.ui.ZuneIcon
 import io.github.xerootg.zunelauncher.ui.zuneUnits
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -92,16 +101,33 @@ internal class Shelf<T>(val parts: List<ShelfPart<T>>?, val more: (String) -> Un
  * main thread when it is first shown and again whenever the providers or [keys] change. It is
  * kept with the page's place on the back stack, not with its composition, so a page coming back
  * from one opened over it, or a section swiped back into view, has what it had read at once, and
- * its list can scroll back to where it was.
+ * its list can scroll back to where it was. When [copy] changes (a catalogue's copy was read
+ * anew) the shelf is read again in place: what it shows stays until the new read is in, so the
+ * list keeps its length, its place and the pages read on with the expand button.
  */
 @Composable
-internal fun <T> rememberShelf(name: String, providers: List<MarketProvider>, vararg keys: Any?, ask: ShelfAsk<T>): Shelf<T> {
+internal fun <T> rememberShelf(name: String, providers: List<MarketProvider>, vararg keys: Any?, copy: Any? = null, ask: ShelfAsk<T>): Shelf<T> {
     val keep = LocalEntryKeep.current
-    val shelf = keep.keep("shelf-$name", listOf(providers, *keys)) {
-        MarketShelf(providers, ask = ask).also { launch { it.load() } }
+    val held = keep.keep("shelf-$name", listOf(providers, *keys)) {
+        KeptShelf(MarketShelf(providers, ask = ask), this, copy).also { kept -> launch { kept.shelf.load() } }
     }
-    val parts by shelf.parts.collectAsState()
-    return remember(shelf, parts) { Shelf(parts) { id -> keep.scope.launch { shelf.more(id) } } }
+    LaunchedEffect(held, copy) { held.readFor(copy) }
+    val parts by held.shelf.parts.collectAsState()
+    return remember(held, parts) { Shelf(parts) { id -> keep.scope.launch { held.shelf.more(id) } } }
+}
+
+// A kept shelf, the scope its reads run in (ended when the shelf is replaced), and the catalogue
+// copy it was last read for. Only the main thread touches [readAt] and [reading].
+private class KeptShelf<T>(val shelf: MarketShelf<T>, private val scope: CoroutineScope, private var readAt: Any?) {
+    private var reading: Job? = null
+
+    fun readFor(copy: Any?) {
+        if (copy == readAt) return
+        readAt = copy
+        // A newer copy makes a re-read still out for an older one moot.
+        reading?.cancel()
+        reading = scope.launch { shelf.reload() }
+    }
 }
 
 /**
@@ -121,19 +147,22 @@ internal fun <T> rememberAnswer(vararg keys: Any?, ask: suspend () -> MarketResu
  * items, and under them comes one line, whichever fits: why the last read failed (tap to ask
  * again where that can help, or to sign in again), [empty] for a provider with nothing, the loading line while a read
  * is out, or the expand button that reads the next page. [none] stands for the whole shelf when
- * no provider has it.
+ * no provider has it. On a [pullable] page, each app catalogue's heading also offers a screen
+ * reader what pulling the list down does: bringing the catalogue's copy up to date.
  */
 internal fun <T> LazyListScope.shelfParts(
     shelf: Shelf<T>,
     empty: String,
     none: String,
     recovery: Recovery,
+    pullable: Boolean = false,
     body: LazyListScope.(ShelfPart<T>) -> Unit,
 ) {
     val parts = shelf.parts ?: return item { LoadingLine() }
     if (parts.isEmpty()) return item { EmptyLine(none) }
     for (part in parts) {
-        item(key = "heading-${part.provider.id}") { PartHeading(part.provider.name) }
+        val freshen = part.provider.apps?.takeIf { pullable }?.let { shelves -> { shelves.freshen(force = true) } }
+        item(key = "heading-${part.provider.id}") { PartHeading(part.provider.name, freshen) }
         body(part)
         item(key = "end-${part.provider.id}") {
             PartEnd(part, empty, recovery.signIn, retry = { recovery.retry(); shelf.more(part.provider.id) }, more = { shelf.more(part.provider.id) })
@@ -141,10 +170,15 @@ internal fun <T> LazyListScope.shelfParts(
     }
 }
 
-/** A provider's name over its part of a shelf. */
+/** A provider's name over its part of a shelf, offering [freshen] as an action where it is given. */
 @Composable
-internal fun PartHeading(name: String) {
-    Column(Modifier.semantics { heading() }) {
+internal fun PartHeading(name: String, freshen: (() -> Unit)? = null) {
+    Column(
+        Modifier.semantics {
+            heading()
+            if (freshen != null) customActions = listOf(CustomAccessibilityAction("bring $name up to date") { freshen(); true })
+        },
+    ) {
         Box(Modifier.height(zuneUnits(16f)))
         ListHeading(name)
     }
@@ -169,7 +203,13 @@ internal class Recovery(val retry: () -> Unit, val signIn: (() -> Unit)?)
 
 @Composable
 internal fun rememberRecovery(app: ZuneApp, open: ((Screen, HeroOrigin?) -> Unit)?): Recovery =
-    remember(app, open) { Recovery(app.sources::retry, open?.let { { it(Screen.Sources, null) } }) }
+    remember(app, open) { Recovery({ retryAll(app) }, open?.let { { it(Screen.Sources, null) } }) }
+
+// Every server in trouble, and every app catalogue whose own copy failed to read, is asked again.
+private fun retryAll(app: ZuneApp) {
+    app.sources.retry()
+    for (provider in app.market.value) provider.apps?.takeIf { it.status.value?.failed == true }?.freshen(force = true)
+}
 
 /**
  * The one line for [trouble], after [label] when one is given: tapping it asks again where asking
@@ -189,6 +229,21 @@ internal fun TroubleLine(trouble: MarketTrouble, retry: () -> Unit, signIn: (() 
         maxLines = if (label != null) 2 else 3,
     )
 }
+
+/**
+ * A line that is read out when it changes, as a read's or an install's progress and failure are
+ * otherwise only seen. Only its stage is spoken: a running percentage shows but is left out of
+ * what is read, so a download is announced as it starts and ends, not at every step between.
+ */
+internal fun Modifier.spokenAsStage(line: String): Modifier {
+    val spoken = line.replace(Percent, "")
+    return clearAndSetSemantics {
+        contentDescription = spoken
+        liveRegion = LiveRegionMode.Polite
+    }
+}
+
+private val Percent = Regex(",? *\\d+%")
 
 /** A list filling its section, clear of the navigation bar. */
 @Composable

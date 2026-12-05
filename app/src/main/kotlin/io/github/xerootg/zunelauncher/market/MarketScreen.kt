@@ -45,7 +45,10 @@ import io.github.xerootg.zunelauncher.ui.zuneUnits
 /** Where the entries start, in units down the screen: they fill its lower half. */
 private const val EntriesTop = 240f
 
-/** What makes the apps entry usable, while no catalogue offers apps. */
+/**
+ * What makes the apps entry usable, while no catalogue offers apps. F-Droid always does today, so
+ * this shows only once catalogues can be switched off.
+ */
 private const val NoApps = "needs an app catalogue; none is set up yet"
 
 /**

@@ -1,0 +1,282 @@
+package io.github.xerootg.zunelauncher.sources.fdroid
+
+import io.github.xerootg.zunelauncher.media.AppShelves
+import io.github.xerootg.zunelauncher.media.CatalogueStatus
+import io.github.xerootg.zunelauncher.media.InstallStep
+import io.github.xerootg.zunelauncher.media.MarketApp
+import io.github.xerootg.zunelauncher.media.MarketAppDetails
+import io.github.xerootg.zunelauncher.media.MarketAppList
+import io.github.xerootg.zunelauncher.media.MarketPage
+import io.github.xerootg.zunelauncher.media.MarketProvider
+import io.github.xerootg.zunelauncher.media.MarketResult
+import io.github.xerootg.zunelauncher.media.MarketTrouble
+import io.github.xerootg.zunelauncher.media.PageAsk
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import java.io.IOException
+import java.util.concurrent.ConcurrentHashMap
+
+/**
+ * F-Droid's official repository as the marketplace's app catalogue, read from the compact copy
+ * kept in [store] and brought up to date by [fetcher]: when the apps section opens and the copy
+ * was last confirmed current more than a day ago, or on a pull. While a read is out, and when one
+ * fails, [status] says so in one line; a failed read leaves the copy as it was.
+ *
+ * Its lists are the recently updated and the newly added apps; its categories each list their
+ * apps by name. Installing goes through [installer]; whether an app is on the phone, and which
+ * version, comes from [installed].
+ */
+class FdroidMarket(
+    private val store: CatalogueStore,
+    private val fetcher: CatalogueFetcher,
+    private val installed: InstalledApps,
+    private val installer: Installs,
+    private val scope: CoroutineScope,
+    private val clock: () -> Long = System::currentTimeMillis,
+) : MarketProvider, AppShelves {
+    override val id = "fdroid"
+    override val name = "F-Droid"
+    override val apps: AppShelves get() = this
+
+    private val lock = Mutex()
+    private var loaded = false
+    private var catalogue: Catalogue? = null
+
+    // Whether a read is out, and whether a pull came in while it was, both guarded by this object.
+    // Kept by hand rather than read off the read's job: the job is still active while it publishes
+    // its outcome, and anything that reacts to that outcome must already see the read as over.
+    private var readOut = false
+    private var pulledMeanwhile = false
+
+    // Why the last read failed, as a shelf says it, while there is no copy to show instead.
+    @Volatile
+    private var lastTrouble: MarketTrouble? = null
+
+    private val _status = MutableStateFlow<CatalogueStatus?>(null)
+    override val status: StateFlow<CatalogueStatus?> = _status
+
+    private val _revision = MutableStateFlow(0)
+    override val revision: StateFlow<Int> = _revision
+
+    private val installs = ConcurrentHashMap<String, MutableStateFlow<InstallStep>>()
+
+    override fun freshen(force: Boolean) {
+        synchronized(this) {
+            if (readOut) {
+                // A pull that lands while a read is finishing still gets a read of its own.
+                if (force) pulledMeanwhile = true
+                return
+            }
+            readOut = true
+        }
+        scope.launch { reads(force) }
+    }
+
+    // Reads until no pull is waiting. Each outcome is published only after the bookkeeping that
+    // says whether another read follows, so a page that reacts to it asks a provider that agrees.
+    private suspend fun reads(firstForced: Boolean) {
+        var force = firstForced
+        while (true) {
+            val outcome = try {
+                read(force)
+            } catch (e: Throwable) {
+                synchronized(this) { readOut = false; pulledMeanwhile = false }
+                _status.value = null
+                throw e
+            }
+            val again = synchronized(this) {
+                pulledMeanwhile.also { pulled -> if (!pulled) readOut = false; pulledMeanwhile = false }
+            }
+            outcome.publish()
+            if (!again) return
+            force = true
+        }
+    }
+
+    override suspend fun lists() = MarketResult.Found(listOf(MarketAppList(UPDATED, "recently updated"), MarketAppList(ADDED, "newly added")))
+
+    override suspend fun categories(page: PageAsk): MarketResult<MarketPage<MarketAppList>> {
+        val copy = copy() ?: return notYet()
+        return MarketResult.Found(copy.categories.map { (id, name) -> MarketAppList(CATEGORY + id, name) }.paged(page))
+    }
+
+    override suspend fun apps(list: MarketAppList, page: PageAsk): MarketResult<MarketPage<MarketApp>> {
+        val copy = copy() ?: return notYet()
+        val entries = when {
+            list.key == UPDATED -> copy.recentlyUpdated
+            list.key == ADDED -> copy.newlyAdded
+            list.key.startsWith(CATEGORY) -> copy.inCategory(list.key.removePrefix(CATEGORY))
+            else -> return MarketResult.Refused(MarketTrouble.NotOffered)
+        }
+        return MarketResult.Found(entries.paged(page).map(::shown))
+    }
+
+    override suspend fun search(query: String, page: PageAsk): MarketResult<MarketPage<MarketApp>> {
+        val copy = copy() ?: return notYet()
+        return MarketResult.Found(copy.search(query).paged(page).map(::shown))
+    }
+
+    override suspend fun app(key: String): MarketResult<MarketAppDetails> {
+        val copy = copy() ?: return notYet()
+        val app = withContext(Dispatchers.IO) { copy.app(key) } ?: return MarketResult.Refused(MarketTrouble.Failed)
+        val version = app.version
+        val onPhone = installed.version(app.id)
+        return MarketResult.Found(
+            MarketAppDetails(
+                app = MarketApp(app.id, app.name, app.author.orEmpty(), app.icon?.let(FdroidRepo::address)),
+                version = version?.name.orEmpty(),
+                description = app.description,
+                copyright = "",
+                summary = app.summary,
+                size = version?.size,
+                licence = app.license,
+                access = accessWords(version?.permissions.orEmpty()),
+                warnings = version?.warnings.orEmpty().map { warning -> warningLine(warning, copy.head) },
+                packageName = app.id,
+                installedVersion = onPhone?.name?.ifEmpty { "unnamed" },
+                update = isNewer(version?.code, onPhone?.code),
+                blocked = if (version == null) "no version of it suits this phone" else null,
+            ),
+        )
+    }
+
+    override suspend fun screenshots(key: String, page: PageAsk): MarketResult<MarketPage<String>> {
+        val copy = copy() ?: return notYet()
+        val app = withContext(Dispatchers.IO) { copy.app(key) } ?: return MarketResult.Refused(MarketTrouble.Failed)
+        return MarketResult.Found(app.screenshots.map(FdroidRepo::address).paged(page))
+    }
+
+    override suspend fun install(key: String): MarketResult<Unit> {
+        val copy = copy() ?: return notYet()
+        val app = withContext(Dispatchers.IO) { copy.app(key) } ?: return MarketResult.Refused(MarketTrouble.Failed)
+        val version = app.version ?: return MarketResult.Refused(MarketTrouble.NotOffered)
+        val step = flowOf(key)
+        synchronized(step) {
+            if (step.value.busy) return MarketResult.Found(Unit)
+            step.value = InstallStep.Downloading(0)
+        }
+        scope.launch {
+            // Nothing that goes wrong may leave the step busy, nor reach a scope that would end the launcher over it.
+            try {
+                installer.install(app.id, version, updating = installed.version(app.id) != null) { step.value = it }
+            } catch (e: CancellationException) {
+                step.value = InstallStep.Idle
+                throw e
+            } catch (e: Exception) {
+                step.value = InstallStep.Failed("it could not be installed; tap to try again")
+            }
+        }
+        return MarketResult.Found(Unit)
+    }
+
+    override fun installing(key: String): StateFlow<InstallStep> = flowOf(key)
+
+    override fun forget(key: String) {
+        val step = installs[key] ?: return
+        synchronized(step) { if (!step.value.busy) step.value = InstallStep.Idle }
+    }
+
+    private fun flowOf(key: String) = installs.getOrPut(key) { MutableStateFlow(InstallStep.Idle) }
+
+    // The kept copy, read from disk the first time it is wanted.
+    private suspend fun copy(): Catalogue? = lock.withLock {
+        if (!loaded) {
+            catalogue = withContext(Dispatchers.IO) { store.load() }
+            loaded = true
+        }
+        catalogue
+    }
+
+    // With no copy yet: a first read is started if none has been tried, and the shelf says it is
+    // coming; after a failed one, the shelf says why, and asking again is the owner's tap.
+    private fun notYet(): MarketResult.Refused {
+        lastTrouble?.let { if (!synchronized(this) { readOut }) return MarketResult.Refused(it) }
+        freshen(force = false)
+        return MarketResult.Refused(MarketTrouble.Preparing)
+    }
+
+    // What a finished read tells the pages: the status line to show, and whether their shelves should ask again.
+    private class Outcome(val status: CatalogueStatus?, val askAgain: Boolean)
+
+    private fun Outcome.publish() {
+        _status.value = status
+        if (askAgain) _revision.value++
+    }
+
+    private suspend fun read(force: Boolean): Outcome {
+        val kept = copy()
+        val checked = withContext(Dispatchers.IO) { store.checkedAt() }
+        if (!force && kept != null && checked != null && clock() - checked in 0 until DAY_MS) {
+            // A forced read that failed leaves nothing to warn of while the copy is still current.
+            return Outcome(_status.value?.takeUnless { it.failed }, askAgain = false)
+        }
+        return try {
+            val changed = withContext(Dispatchers.IO) {
+                fetcher.fetch(kept?.head) { step -> _status.value = CatalogueStatus(lineFor(step)) }
+            }
+            // The new file is in place, so the copy that reads it goes in before anything else can fail.
+            if (changed) {
+                val fresh = withContext(Dispatchers.IO) { store.load() }
+                lock.withLock { catalogue = fresh ?: catalogue }
+            }
+            withContext(Dispatchers.IO) { store.markChecked(clock()) }
+            lastTrouble = null
+            Outcome(null, changed || kept == null)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            val (trouble, line) = when (e) {
+                is CatalogueRefused -> MarketTrouble.Failed to if (kept != null) "the new catalogue failed its check, so the last good one stays; tap to try again" else "the catalogue failed its check and was not used; tap to try again"
+                is ServerRefused -> MarketTrouble.Failed to MarketTrouble.Failed.line
+                is IOException -> MarketTrouble.Unreachable to MarketTrouble.Unreachable.line
+                else -> MarketTrouble.Failed to "the catalogue could not be read; tap to try again"
+            }
+            lastTrouble = trouble
+            // A page waiting on a first copy hears that none is coming.
+            Outcome(CatalogueStatus(line, failed = true), askAgain = kept == null)
+        }
+    }
+
+    private fun shown(entry: CatalogueEntry) = MarketApp(entry.id, entry.name, entry.author ?: entry.summary, entry.icon?.let(FdroidRepo::address))
+
+    companion object {
+        private const val UPDATED = "updated"
+        private const val ADDED = "added"
+        private const val CATEGORY = "category:"
+        private const val DAY_MS = 24L * 60 * 60 * 1000
+
+        private fun lineFor(step: FetchStep) = when (step) {
+            FetchStep.Entry -> "checking for a new catalogue"
+            is FetchStep.Index -> "downloading the catalogue, ${step.percent}%"
+            FetchStep.Sorting -> "sorting the catalogue"
+        }
+
+        /** A warning as one line: its name, then the app's own reason or else what the warning means. */
+        fun warningLine(warning: Warning, head: CatalogueHead): String {
+            val known = head.warnings[warning.id]
+            val text = warning.reason ?: known?.description?.ifEmpty { null }
+            return listOfNotNull(known?.name ?: warning.id, text).joinToString(": ")
+        }
+    }
+}
+
+/** Puts [CatalogueVersion]s on the phone, telling a step how each goes; on the phone, [ApkInstaller]. */
+fun interface Installs {
+    suspend fun install(packageName: String, version: CatalogueVersion, updating: Boolean, step: (InstallStep) -> Unit)
+}
+
+/** Page [page] of this list, with whether more follows. */
+internal fun <T> List<T>.paged(page: PageAsk): MarketPage<T> {
+    val from = page.from.coerceIn(0, size)
+    val to = (from + page.count).coerceAtMost(size)
+    return MarketPage(subList(from, to).toList(), to < size)
+}
+
+private fun <T, R> MarketPage<T>.map(transform: (T) -> R) = MarketPage(items.map(transform), more, next)
