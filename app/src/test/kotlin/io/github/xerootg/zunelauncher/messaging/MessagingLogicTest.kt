@@ -221,6 +221,15 @@ class MessagingLogicTest {
     }
 
     @Test
+    fun aSuggestedAppsOrdinaryNotificationWaitsForAChoice() {
+        // Before the owner chooses, a suggested app's messages are listed but its ordinary
+        // notifications are not.
+        val suggested = setOf("assistant.app#0")
+        val notes = listOfNotNull(ordinary("a"), note("m", owner = "assistant.app#0"))
+        assertEquals(listOf("m"), conversationsOf(notes, suggested, ordinaryFrom = emptySet()).map { it.openKey })
+    }
+
+    @Test
     fun anOrdinaryNotificationFromAnAppNotChosenIsNotListed() {
         assertEquals(emptyList<Conversation>(), conversationsOf(listOfNotNull(ordinary("a")), chat))
     }

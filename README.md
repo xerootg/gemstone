@@ -60,12 +60,13 @@ with Jetpack Compose. Licensed under the GNU GPL v3.
   a home screen: the list of apps and, with notification access, the notifications they post.
   It is not a merged messaging client and keeps no history. The page has two sections. "new"
   lists the conversations your chosen apps have notifications up for, newest first: who, the
-  newest message and which app. A chosen app's ordinary notifications count too, one entry
-  each, named by the notification's title, so an app that never marks its notifications as
-  messages, such as an assistant, still shows up. "apps" lists the chosen apps themselves, each with its
-  notifications folded in, and works without notification access. A "choose apps" row
-  switches any installed app on or off; until you choose, the phone's default text-message app
-  and any app seen posting a message are suggested. Home says under "messaging", in words, how
+  newest message and which app. Once you have chosen apps, their ordinary notifications count
+  too, one entry each, named by the notification's title, so an app that never marks its
+  notifications as messages, such as an assistant, still shows up. "apps" lists the chosen apps
+  themselves, each with its notifications folded in, and works without notification access. A
+  "choose apps" row switches any installed app on or off; until you choose, the phone's default
+  text-message app and any app seen posting a message are suggested, and only their message
+  notifications are listed. Home says under "messaging", in words, how
   many conversations are new. A conversation shows the recent messages its notification
   carries, opens in its app, offers mark as read when the app does, and, only when the app put
   a reply action on its notification, a box to reply in. Send hands the typed words to that

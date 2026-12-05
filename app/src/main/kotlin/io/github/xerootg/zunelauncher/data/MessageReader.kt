@@ -7,8 +7,8 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.Person
 
 /**
- * The parts of a notification on the messaging page that act: the app's own reply action with the input that
- * takes free text, and its mark-as-read action. Any may be missing.
+ * The parts of a notification on the messaging page that act: the app's own reply action with
+ * the input that takes free text, and its mark-as-read action. Any may be missing.
  */
 internal class NoteHandles(
     val reply: Notification.Action?,
@@ -77,8 +77,14 @@ internal fun readMessage(sbn: StatusBarNotification, owner: String, style: Notif
 internal fun readOrdinary(sbn: StatusBarNotification, owner: String): Pair<MessageNote, NoteHandles>? {
     val notification = sbn.notification
     val extras = notification.extras
-    val playback = extras.containsKey(Notification.EXTRA_MEDIA_SESSION) || notification.category == Notification.CATEGORY_TRANSPORT
+    // A player can drop its session token once paused; its media layout still gives it away.
+    val template = extras.getString(Notification.EXTRA_TEMPLATE).orEmpty()
+    val playback = extras.containsKey(Notification.EXTRA_MEDIA_SESSION) ||
+        notification.category == Notification.CATEGORY_TRANSPORT ||
+        template.endsWith("\$MediaStyle") || template.endsWith("\$DecoratedMediaCustomViewStyle")
+    // The expanded text is the long text when there is one, else an inbox layout's lines.
     val text = extras.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString()?.takeIf { it.isNotBlank() }
+        ?: extras.getCharSequenceArray(Notification.EXTRA_TEXT_LINES)?.joinToString("\n")?.takeIf { it.isNotBlank() }
         ?: extras.getCharSequence(Notification.EXTRA_TEXT)?.toString().orEmpty()
     val handles = handlesOf(notification)
     val note = ordinaryNote(

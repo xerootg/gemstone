@@ -11,7 +11,8 @@ data class Message(val sender: String?, val text: String, val time: Long)
  * layout, or an ordinary one that stands alone (see [ordinaryNote]).
  * [owner] is the app and user (`package#userSerial`); [shortcut] is the conversation the app
  * filed it under, when it says. [canReply] and [canMarkRead] say whether the app put those
- * actions on it; the actions themselves stay with the notification service.
+ * actions on it; the actions themselves stay with the notification service. [ordinary] marks
+ * one that is neither a message nor laid out as a conversation.
  */
 data class MessageNote(
     val key: String,
@@ -23,6 +24,7 @@ data class MessageNote(
     val time: Long,
     val canReply: Boolean,
     val canMarkRead: Boolean,
+    val ordinary: Boolean = false,
 )
 
 /** Who wrote a message when the notification names no one; never null, which means the owner. */
@@ -33,7 +35,7 @@ internal const val Someone = "someone"
  * entry of its own: [title] names it and [text], the expanded text where there is one, is its one
  * message. It never joins another, whatever the app files it under. Null when it is not news
  * (ongoing, a group's summary, media [playback]) or carries neither a title nor text. Whether its
- * app is one the owner chose is decided where the entries are listed, as for every entry.
+ * app is one the owner chose is decided where the entries are listed.
  */
 fun ordinaryNote(
     key: String,
@@ -61,5 +63,6 @@ fun ordinaryNote(
         time = time,
         canReply = canReply,
         canMarkRead = canMarkRead,
+        ordinary = true,
     )
 }

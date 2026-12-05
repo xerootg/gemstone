@@ -149,7 +149,8 @@ fun HomeScreen(
         onPauseOrDispose { }
     }
     val browser = remember(apps, resumes) { defaultBrowser(context, apps) }
-    val entries = remember(musicLine, messagingLine, browser) {
+    val appsLoaded = apps.isNotEmpty()
+    val entries = remember(musicLine, messagingLine, browser, appsLoaded) {
         listOf(
             MenuEntry("music", "music", target = Screen.Music, detail = musicLine),
             MenuEntry("videos", "videos", target = Screen.Videos),
@@ -158,7 +159,9 @@ fun HomeScreen(
             MenuEntry(
                 "internet",
                 "internet",
-                blocked = if (browser == null) "no web browser is installed" else null,
+                // The apps list arrives a moment after start; until then nothing is known to be
+                // missing, so the entry is not greyed and a tap simply does nothing yet.
+                blocked = if (browser == null && appsLoaded) "no web browser is installed" else null,
                 // The browser's own launch screen, so it opens where it was left.
                 action = { browser?.let { launchApp(app, it) } },
                 hold = browser?.let { b -> { overlay.show(b.label, listOf(MenuAction("app info") { app.apps.openInfo(b) })) } },
@@ -284,6 +287,7 @@ private fun MainMenu(
                         source,
                         indication = null,
                         enabled = entry.blocked == null,
+                        onLongClickLabel = entry.hold?.let { "app menu" },
                         onLongClick = entry.hold,
                     ) {
                         entry.action?.invoke()

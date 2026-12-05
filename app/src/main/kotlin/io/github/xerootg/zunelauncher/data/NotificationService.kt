@@ -25,9 +25,9 @@ enum class ReplyResult { Sent, Gone, Failed }
 
 /**
  * Keeps the current notifications grouped by app, so each app's row can carry its own, and
- * reads them for the messaging page. Only runs once the user has
- * given the launcher notification access. Everything it reads stays in memory: message text
- * is never written to disk or to the log.
+ * reads them for the messaging page. Only runs once the user has given the launcher
+ * notification access. Everything it reads stays in memory: message text is never written to
+ * disk or to the log.
  */
 class NotificationService : NotificationListenerService() {
     override fun onListenerConnected() {
@@ -112,10 +112,11 @@ class NotificationService : NotificationListenerService() {
     }
 
     /**
-     * The actions on the notification posted under [key] right now, read as the messaging page reads it, only while it is
-     * still for the conversation [id] a page was opened for with the name [who]. The identity and
-     * the actions come from one reading, so an action fired from here cannot belong to whoever
-     * an app moved onto that notification in the meantime. One that fails to read counts as gone.
+     * The actions on the notification posted under [key] right now, read as the messaging page
+     * reads it, only while it is still for the conversation [id] a page was opened for with the
+     * name [who]. The identity and the actions come from one reading, so an action fired from
+     * here cannot belong to whoever an app moved onto that notification in the meantime. One
+     * that fails to read counts as gone.
      */
     private fun handlesFor(key: String, id: String, who: String): NoteHandles? = try {
         current(key)?.takeIf(::isNews)?.let { sbn ->
