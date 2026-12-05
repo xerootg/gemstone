@@ -82,6 +82,10 @@ internal class FeedStore(private val state: Blobs, private val lists: Blobs, pri
 
     private fun now(): FeedState = loaded ?: read().also { loaded = it }
 
+    // A state file that could not be decoded nor set aside yet; guarded by [lock]. No change is
+    // written over it until it has been.
+    private var unsetAside: String? = null
+
     private fun read(): FeedState {
         val text = state.read(STATE) ?: return FeedState()
         return try {
@@ -89,7 +93,8 @@ internal class FeedStore(private val state: Blobs, private val lists: Blobs, pri
         } catch (e: Exception) {
             // Undecodable means nothing kept, so the page still works; the file is set aside first,
             // as the next change would write over it and every subscription would be gone for good.
-            runCatching { state.write(SET_ASIDE, text) }
+            unsetAside = text
+            runCatching { setAside() }
             FeedState()
         }
     }
@@ -108,9 +113,16 @@ internal class FeedStore(private val state: Blobs, private val lists: Blobs, pri
         val next = update(before)
         if (next === before) return@synchronized
         // Written before it is taken as the state, so a change that could not be saved can be tried again.
+        setAside()
         state.write(STATE, json.encodeToString(FeedState.serializer(), next))
         loaded = next
         if (announce) _revision.update { it + 1 }
+    }
+
+    private fun setAside() {
+        val text = unsetAside ?: return
+        state.write(SET_ASIDE, text)
+        unsetAside = null
     }
 
     // Lists read afresh that pages have not been told of yet.

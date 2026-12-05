@@ -242,6 +242,21 @@ class FeedSourceTest {
     }
 
     @Test
+    fun aMangledStateFileThatCannotBeSetAsideIsNotWrittenOver() = runBlocking {
+        var full = true
+        val disk = object : Blobs by state {
+            override fun write(name: String, text: String?) = if (full) throw java.io.IOException("no space") else state.write(name, text)
+        }
+        state.texts["feeds.json"] = "{not json"
+        val tight = FeedSource(FeedStore(disk, lists) { now }, FeedFetcher(http, FeedCanned.parser()), {}) { now }
+        assertTrue(tight.podcastPage(0, 10).isEmpty())
+        full = false
+        answer(FeedCanned.rss)
+        assertNull(tight.subscribe(url()))
+        assertEquals("{not json", state.texts[FeedStore.SET_ASIDE])
+    }
+
+    @Test
     fun aChangeTheStorageWouldNotTakeSaysSoAndCanBeTriedAgain() = runBlocking {
         var full = true
         val disk = object : Blobs by state {
