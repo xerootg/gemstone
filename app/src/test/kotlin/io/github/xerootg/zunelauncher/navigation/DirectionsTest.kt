@@ -16,7 +16,8 @@ class DirectionsTest {
     @Test
     fun ordinaryDecimalSpellingsAreReadAndTidied() {
         assertEquals(Destination.Point("0.5", "-0.5"), destinationOf(".5, -.5"))
-        assertEquals(Destination.Point("047.6062", "-122.3321"), destinationOf("047.6062, -122.3321"))
+        assertEquals(Destination.Point("47.6062", "-122.3321"), destinationOf("047.6062, -122.3321"))
+        assertEquals(Destination.Point("0.5", "0"), destinationOf("00.5, 000"))
         assertEquals(Destination.Point("47", "-122"), destinationOf("+47., -122."))
         assertEquals(Destination.Point("47.123456789012", "8.5"), destinationOf("47.123456789012 8.5"))
     }
@@ -26,6 +27,14 @@ class DirectionsTest {
         assertEquals(Destination.Address("+-47.6, -122.3"), destinationOf("+-47.6, -122.3"))
         assertEquals(Destination.Address("47.6, --122.3"), destinationOf("47.6, --122.3"))
         assertEquals(Destination.Address(". , 5"), destinationOf(". , 5"))
+    }
+
+    @Test
+    fun otherScriptsDigitsAreAnAddressAsTyped() {
+        // Full-width and Arabic-Indic digits, as some keyboards type them, are handed over as words.
+        assertEquals(Destination.Address("４７ １２２"), destinationOf("４７ １２２"))
+        assertEquals(Destination.Address("٤٧, ١٢٢"), destinationOf("٤٧, ١٢٢"))
+        assertEquals(Destination.Address("४७ १२२"), destinationOf("४७ १२२"))
     }
 
     @Test

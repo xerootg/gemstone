@@ -361,8 +361,10 @@ private fun QuickList(app: ZuneApp, onOpenContact: (Contact) -> Unit, onOpenNowP
     val places by app.places.places.collectAsState()
     val maps = rememberMaps(app, wanted = app.prefs.pins.any { it is Pin.Place })
     val noMaps = maps == null && mapsKnown(app)
-    // A pin for a place that is no longer saved would sit unseen with no way to unpin it.
+    // A pin for a place that is no longer saved would sit unseen with no way to unpin it. A list
+    // that could not be read is left alone, so its pins are still there if it reads again.
     LaunchedEffect(places) {
+        if (app.places.unreadable) return@LaunchedEffect
         app.prefs.pins.filter { pin -> pin is Pin.Place && places.none { it.id == pin.id } }.forEach(app.prefs::unpin)
     }
     val context = LocalContext.current

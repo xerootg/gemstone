@@ -2,6 +2,8 @@ package io.github.xerootg.zunelauncher.navigation
 
 import io.github.xerootg.zunelauncher.sources.KeyValues
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class PlacesTest {
@@ -86,6 +88,16 @@ class PlacesTest {
     fun anUnreadableListReadsAsNone() {
         val values = MapValues()
         values.put(PlaceStore.KEY, "not a list")
-        assertEquals(emptyList<Place>(), PlaceStore(values).places.value)
+        val store = PlaceStore(values)
+        assertEquals(emptyList<Place>(), store.places.value)
+        // Flagged, so pins are not tidied away to match an empty list that was never written.
+        assertTrue(store.unreadable)
+        store.add("home", "1 Main Street")
+        assertFalse(store.unreadable)
+    }
+
+    @Test
+    fun aReadableListIsNotFlagged() {
+        assertFalse(PlaceStore(MapValues()).unreadable)
     }
 }

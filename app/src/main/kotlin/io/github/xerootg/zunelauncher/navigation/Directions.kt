@@ -9,8 +9,10 @@ sealed interface Destination {
     data class Point(val lat: String, val lng: String) : Destination
 }
 
-// One sign at most, then digits with or without a decimal part, or a decimal part alone.
-private const val NUMBER = """[+-]?(?:\d+(?:\.\d*)?|\.\d+)"""
+// One sign at most, then digits with or without a decimal part, or a decimal part alone. The
+// digits are spelled [0-9] because Android's \d also matches other scripts' digits (full-width,
+// Arabic-Indic), which toDouble cannot read; those are handed over as an address, as typed.
+private const val NUMBER = """[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)"""
 private val coordinates = Regex("""^\s*($NUMBER)\s*(?:,\s*|\s+)($NUMBER)\s*$""")
 
 /**
@@ -21,19 +23,24 @@ fun destinationOf(typed: String): Destination {
     val match = coordinates.matchEntire(typed)
     if (match != null) {
         val (lat, lng) = match.destructured
-        if (lat.toDouble() in -90.0..90.0 && lng.toDouble() in -180.0..180.0) return Destination.Point(plain(lat), plain(lng))
+        val latitude = lat.toDoubleOrNull()
+        val longitude = lng.toDoubleOrNull()
+        if (latitude != null && longitude != null && latitude in -90.0..90.0 && longitude in -180.0..180.0) {
+            return Destination.Point(plain(lat), plain(lng))
+        }
     }
     return Destination.Address(typed.trim())
 }
 
 /**
- * [number] in the spelling every maps app reads: no plus, a zero before a bare decimal point and
- * no point left dangling at the end. The digits themselves are kept, so nothing is rounded.
+ * [number] in the spelling every maps app reads: no plus, no redundant leading zeros, one zero
+ * before a bare decimal point and no point left dangling at the end. The significant digits are
+ * kept, so nothing is rounded.
  */
 private fun plain(number: String): String {
     val minus = number.startsWith('-')
-    var digits = number.trimStart('+', '-').removeSuffix(".")
-    if (digits.startsWith('.')) digits = "0$digits"
+    var digits = number.trimStart('+', '-').removeSuffix(".").trimStart('0')
+    if (digits.isEmpty() || digits.startsWith('.')) digits = "0$digits"
     return if (minus) "-$digits" else digits
 }
 

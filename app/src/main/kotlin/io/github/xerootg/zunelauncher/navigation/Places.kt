@@ -21,6 +21,11 @@ data class Place(val id: String, val name: String, val address: String)
  * phone, so they go along with its other settings in the phone's backup, and nowhere else.
  */
 class PlaceStore(private val values: KeyValues, private val newId: () -> String = { UUID.randomUUID().toString() }) {
+    /** True while the stored list could not be read, so nothing should be tidied away to match it. */
+    @Volatile
+    var unreadable = false
+        private set
+
     private val _places = MutableStateFlow(read())
     val places: StateFlow<List<Place>> = _places
 
@@ -62,12 +67,14 @@ class PlaceStore(private val values: KeyValues, private val newId: () -> String 
         try {
             json.decodeFromString(ListSerializer(Place.serializer()), it)
         } catch (e: Exception) {
+            unreadable = true
             emptyList()
         }
     }.orEmpty()
 
     private fun write(places: List<Place>) {
         values.put(KEY, json.encodeToString(ListSerializer(Place.serializer()), places))
+        unreadable = false
         _places.value = places
     }
 
