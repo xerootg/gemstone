@@ -93,4 +93,6 @@ dependencies {
     testImplementation("com.squareup.okhttp3:mockwebserver:4.12.0")
     // A pull parser for reading feeds in JVM tests, as the phone has its own. MIT-style licence.
     testImplementation("net.sf.kxml:kxml2:2.3.0")
+    // Virtual time for coroutine tests, so they never wait on the clock. Apache 2.0.
+    testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.10.2")
 }

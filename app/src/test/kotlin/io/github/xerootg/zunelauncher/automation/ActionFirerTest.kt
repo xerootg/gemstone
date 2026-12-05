@@ -1,25 +1,27 @@
 package io.github.xerootg.zunelauncher.automation
 
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.withTimeout
-import org.junit.After
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runCurrent
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.util.concurrent.CyclicBarrier
 import java.util.concurrent.atomic.AtomicInteger
+import kotlin.concurrent.thread
 
+/**
+ * Firings run on a test dispatcher, so nothing here waits on the clock: [TestScope.runCurrent]
+ * runs whatever is ready now, and virtual time only moves when a test moves it.
+ */
+@OptIn(ExperimentalCoroutinesApi::class)
 class ActionFirerTest {
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-
-    @After
-    fun stop() = scope.cancel()
+    private val scope = TestScope(StandardTestDispatcher())
 
     private class Counting(val answer: suspend () -> Fired) : ActionProvider {
         override val id = "test"
@@ -38,30 +40,33 @@ class ActionFirerTest {
     private val action = AutomationAction("test:a", "a", "thing", Risk.Plain, "send")
     private fun request() = (tap(action) as Tap.Fire).request
 
-    private fun settled(firer: ActionFirer) = runBlocking {
-        withTimeout(5000) { firer.feedback.first { it[action.id]?.sending == false } }[action.id]!!
-    }
+    private fun shown(firer: ActionFirer) = firer.feedback.value[action.id]
 
     @Test
     fun aFailedActionIsSentOnceAndNeverAgain() {
         val provider = Counting { Fired.Failed("may or may not have arrived: timed out") }
         val firer = ActionFirer(scope, showMillis = 60_000) { listOf(provider) }
         assertTrue(firer.fire(request()))
-        val shown = settled(firer)
+        scope.runCurrent()
+        val shown = shown(firer)!!
+        assertFalse(shown.sending)
         assertTrue(shown.failed)
         assertEquals("may or may not have arrived: timed out", shown.line)
-        Thread.sleep(200)
+        // Everything it will ever do, the line's expiry included.
+        scope.advanceUntilIdle()
         assertEquals(1, provider.fired.get())
         assertEquals(1, provider.readBack.get())
+        assertNull(shown(firer))
     }
 
     @Test
     fun aProviderThatThrowsIsNotAskedAgain() {
         val provider = Counting { throw IllegalStateException("boom") }
         val firer = ActionFirer(scope, showMillis = 60_000) { listOf(provider) }
-        firer.fire(request())
-        assertEquals(ActionFirer.UNKNOWN, settled(firer).line)
-        Thread.sleep(200)
+        assertTrue(firer.fire(request()))
+        scope.runCurrent()
+        assertEquals(ActionFirer.UNKNOWN, shown(firer)!!.line)
+        scope.advanceUntilIdle()
         assertEquals(1, provider.fired.get())
     }
 
@@ -75,20 +80,51 @@ class ActionFirerTest {
         val firer = ActionFirer(scope, showMillis = 60_000) { listOf(provider) }
         assertTrue(firer.fire(request()))
         assertFalse(firer.fire(request()))
+        // Turned away while the request is actually out, not only before it has started.
+        scope.runCurrent()
+        assertEquals(1, provider.fired.get())
         assertFalse(firer.fire(request()))
+        assertTrue(shown(firer)!!.sending)
         release.complete(Unit)
-        assertEquals("done", settled(firer).line)
+        scope.runCurrent()
+        assertEquals("done", shown(firer)!!.line)
         assertEquals(1, provider.fired.get())
         // Once it is over, a new tap is a new action.
         assertTrue(firer.fire(request()))
-        Thread.sleep(200)
+        scope.runCurrent()
         assertEquals(2, provider.fired.get())
+    }
+
+    @Test
+    fun tapsFromManyThreadsAtOnceSendOnce() {
+        // The firing itself only runs when the test lets it, so every tap in a round lands
+        // while the first one's request is still to go.
+        val provider = Counting { Fired.Done() }
+        val firer = ActionFirer(scope, showMillis = 60_000) { listOf(provider) }
+        repeat(ROUNDS) { round ->
+            val start = CyclicBarrier(TAPPERS)
+            val sent = AtomicInteger()
+            (1..TAPPERS).map {
+                thread {
+                    start.await()
+                    if (firer.fire(request())) sent.incrementAndGet()
+                }
+            }.forEach { it.join() }
+            assertEquals(1, sent.get())
+            scope.runCurrent()
+            assertEquals(round + 1, provider.fired.get())
+        }
     }
 
     @Test
     fun anActionWithNoProviderIsNotSent() {
         val firer = ActionFirer(scope) { emptyList() }
         assertFalse(firer.fire(request()))
-        assertEquals(ActionFirer.NO_PROVIDER, firer.feedback.value[action.id]?.line)
+        assertEquals(ActionFirer.NO_PROVIDER, shown(firer)?.line)
+    }
+
+    private companion object {
+        const val TAPPERS = 8
+        const val ROUNDS = 50
     }
 }
