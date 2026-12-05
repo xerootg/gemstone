@@ -58,12 +58,13 @@ private class GenreChoice(val provider: MarketProvider, val genre: MarketGenre)
 @Composable
 fun TopAlbumsScreen(app: ZuneApp, open: (Screen, HeroOrigin?) -> Unit) {
     val actions = rememberMarketActions(app, open)
-    ChartPage(app, "top albums") { providers, choice ->
+    ChartPage(app, "top albums", open) { providers, choice ->
         val shelf = rememberShelf("chart", providers, choice?.genre) { provider, page ->
             if (choice == null) provider.music?.topAlbums(page) else provider.music?.genreAlbums(choice.genre, page)
         }
+        val recovery = rememberRecovery(app, open)
         Listing {
-            shelfParts(shelf, empty = "no albums here", none = NoMusicCatalogue, retry = app.sources::retry) { part ->
+            shelfParts(shelf, empty = "no albums here", none = NoMusicCatalogue, recovery = recovery) { part ->
                 items(part.items) { album ->
                     val name = rememberPlace()
                     val cover = rememberPlace()
@@ -84,10 +85,11 @@ fun TopAlbumsScreen(app: ZuneApp, open: (Screen, HeroOrigin?) -> Unit) {
 @Composable
 fun TopSongsScreen(app: ZuneApp, open: (Screen, HeroOrigin?) -> Unit) {
     val actions = rememberMarketActions(app, open)
-    ChartPage(app, "top songs") { providers, choice ->
+    ChartPage(app, "top songs", open) { providers, choice ->
         val shelf = rememberShelf("chart", providers, choice?.genre) { provider, page ->
             if (choice == null) provider.music?.topSongs(page) else provider.music?.genreSongs(choice.genre, page)
         }
+        val recovery = rememberRecovery(app, open)
         val listed = shelf.parts.orEmpty().flatMap(ShelfPart<MarketSong>::items)
         HoldTiming(ZuneMotion.SocialHoldMenu) {
             Listing {
@@ -95,9 +97,10 @@ fun TopSongsScreen(app: ZuneApp, open: (Screen, HeroOrigin?) -> Unit) {
                     ZuneToolbar(
                         listOf(ToolbarAction(ZuneIcon.Play, "play these songs", enabled = listed.any { it.track != null }) { actions.play(listed) }),
                         Modifier.padding(top = zuneUnits(16f)),
+                        gap = 16f,
                     )
                 }
-                shelfParts(shelf, empty = "no songs here", none = NoMusicCatalogue, retry = app.sources::retry) { part ->
+                shelfParts(shelf, empty = "no songs here", none = NoMusicCatalogue, recovery = recovery) { part ->
                     items(part.items) { song ->
                         val name = rememberPlace()
                         PictureSongRow(song, name, onLongClick = { actions.songMenu(song) }) {
@@ -116,7 +119,7 @@ fun TopSongsScreen(app: ZuneApp, open: (Screen, HeroOrigin?) -> Unit) {
  * move as content does.
  */
 @Composable
-private fun ChartPage(app: ZuneApp, title: String, chart: @Composable (List<MarketProvider>, GenreChoice?) -> Unit) {
+private fun ChartPage(app: ZuneApp, title: String, open: (Screen, HeroOrigin?) -> Unit, chart: @Composable (List<MarketProvider>, GenreChoice?) -> Unit) {
     val providers = rememberProviders(app)
     val withMusic = providers.filter { it.music != null }
     var picked by rememberSaveable(stateSaver = GenrePickSaver) { mutableStateOf<GenrePick?>(null) }
@@ -136,7 +139,7 @@ private fun ChartPage(app: ZuneApp, title: String, chart: @Composable (List<Mark
                     if (page == 0) {
                         chart(chosen?.let { listOf(it.provider) } ?: withMusic, chosen)
                     } else {
-                        Genres(app, withMusic, chosen, pick)
+                        Genres(app, withMusic, chosen, open, pick)
                     }
                 }
             }
@@ -148,18 +151,19 @@ private suspend fun PagerState.toChart() = animateScrollToPage(0, animationSpec 
 
 /** Every catalogue's genres under its name, after a row for the whole chart; the chosen one is marked. */
 @Composable
-private fun Genres(app: ZuneApp, providers: List<MarketProvider>, chosen: GenreChoice?, pick: (GenreChoice?) -> Unit) {
+private fun Genres(app: ZuneApp, providers: List<MarketProvider>, chosen: GenreChoice?, open: (Screen, HeroOrigin?) -> Unit, pick: (GenreChoice?) -> Unit) {
     val shelf = rememberShelf("genres", providers) { provider, page -> provider.music?.genres(page) }
+    val recovery = rememberRecovery(app, open)
     val all = rememberPlace()
     // One group of which one is picked, to a screen reader.
     Listing(Modifier.semantics { selectableGroup() }) {
         item { NameRow("all genres", all, selected = chosen == null) { pick(null) } }
-        genreRows(app, shelf, chosen, pick)
+        genreRows(shelf, chosen, recovery, pick)
     }
 }
 
-private fun LazyListScope.genreRows(app: ZuneApp, shelf: Shelf<MarketGenre>, chosen: GenreChoice?, pick: (GenreChoice?) -> Unit) {
-    shelfParts(shelf, empty = "no genres here", none = NoMusicCatalogue, retry = app.sources::retry) { part ->
+private fun LazyListScope.genreRows(shelf: Shelf<MarketGenre>, chosen: GenreChoice?, recovery: Recovery, pick: (GenreChoice?) -> Unit) {
+    shelfParts(shelf, empty = "no genres here", none = NoMusicCatalogue, recovery = recovery) { part ->
         items(part.items) { genre ->
             val place = rememberPlace()
             val marked = chosen != null && chosen.provider.id == part.provider.id && chosen.genre.key == genre.key

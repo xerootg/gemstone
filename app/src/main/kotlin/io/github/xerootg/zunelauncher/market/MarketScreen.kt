@@ -74,8 +74,9 @@ fun MarketScreen(app: ZuneApp, open: (Screen, HeroOrigin?) -> Unit) {
         MarketBackdrop(rememberBackdropPicture(providers))
         ZuneScreen("marketplace", contentTop = EntriesTop, contentMotion = { zuneMotion(EntryMoves) }) {
             // Scrolling, and clear of the keyboard, so the search box is brought into view above
-            // the keyboard while it is typed in, and on a short or turned screen every entry can
-            // still be reached.
+            // the keyboard while it is typed in, and on a short screen every entry can still be
+            // reached. On a turned screen the units follow its width and the entries start below
+            // its bottom edge, as on the app's other list pages.
             Column(Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).navigationBarsPadding()) {
                 Entry("music", "market-music") { open(Screen.MarketMusic, it) }
                 Entry("apps", "market-apps", blocked = NoApps.takeUnless { withApps }) { open(Screen.MarketApps, it) }

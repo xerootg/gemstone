@@ -3,6 +3,7 @@ package io.github.xerootg.zunelauncher.motion
 import androidx.compose.runtime.staticCompositionLocalOf
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 
@@ -17,14 +18,23 @@ import kotlinx.coroutines.cancel
  */
 class EntryKeep {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-    private val kept = HashMap<String, Pair<List<Any?>, Any?>>()
+    private class Kept(val inputs: List<Any?>, val value: Any?, val job: Job)
 
-    /** The value kept under [key]: made with [make] the first time, and made afresh whenever [inputs] differ from the last. */
+    private val kept = HashMap<String, Kept>()
+
+    /**
+     * The value kept under [key]: made with [make] the first time, and made afresh whenever
+     * [inputs] differ from the last. [make] runs in a scope of the value's own, so work it starts
+     * for a value that has been replaced (a section showing a different genre, say) stops then,
+     * not only when the entry leaves the stack.
+     */
     @Suppress("UNCHECKED_CAST")
-    fun <T> keep(key: String, inputs: List<Any?>, make: () -> T): T {
+    fun <T> keep(key: String, inputs: List<Any?>, make: CoroutineScope.() -> T): T {
         val held = kept[key]
-        if (held != null && held.first == inputs) return held.second as T
-        return make().also { kept[key] = inputs to it }
+        if (held != null && held.inputs == inputs) return held.value as T
+        held?.job?.cancel()
+        val job = SupervisorJob(scope.coroutineContext[Job])
+        return CoroutineScope(scope.coroutineContext + job).make().also { kept[key] = Kept(inputs, it, job) }
     }
 
     internal fun close() {

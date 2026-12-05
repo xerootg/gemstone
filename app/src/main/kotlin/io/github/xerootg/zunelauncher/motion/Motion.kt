@@ -20,6 +20,7 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.util.lerp
 import kotlin.math.pow
 
@@ -235,12 +236,14 @@ fun Modifier.zuneItem(slot: Int): Modifier = zuneItem { slot }
 
 /**
  * Tap and long-press with the Zune press response: a highlight lights up behind the element
- * while it is held and fades when released. No ripple, no movement.
+ * while it is held and fades when released. No ripple, no movement. [role] tells a screen reader
+ * what kind of control it is, where that is not plain from the element itself.
  */
 @OptIn(ExperimentalFoundationApi::class)
 fun Modifier.zunePress(
     enabled: Boolean = true,
     highlight: Color = Color.Unspecified,
+    role: Role? = null,
     onLongClick: (() -> Unit)? = null,
     onClick: () -> Unit,
 ): Modifier = composed {
@@ -258,6 +261,7 @@ fun Modifier.zunePress(
             interactionSource = source,
             indication = null,
             enabled = enabled,
+            role = role,
             onLongClick = onLongClick,
             onClick = onClick,
         )

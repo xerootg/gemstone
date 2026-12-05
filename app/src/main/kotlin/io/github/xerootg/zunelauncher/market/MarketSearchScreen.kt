@@ -15,6 +15,7 @@ import io.github.xerootg.zunelauncher.motion.HoldTiming
 import io.github.xerootg.zunelauncher.motion.zuneContent
 import io.github.xerootg.zunelauncher.motion.zuneItem
 import io.github.xerootg.zunelauncher.music.EmptyLine
+import io.github.xerootg.zunelauncher.music.LoadingLine
 import io.github.xerootg.zunelauncher.music.PictureRow
 import io.github.xerootg.zunelauncher.music.SongRow
 import io.github.xerootg.zunelauncher.music.rememberPlace
@@ -38,11 +39,12 @@ fun MarketSearchScreen(app: ZuneApp, query: String, open: (Screen, HeroOrigin?) 
     val providers = rememberProviders(app)
     val searchable = providers.filter { it.search != null }
     val actions = rememberMarketActions(app, open)
+    val ready = rememberSourcesReady(app)
     val pager = rememberPagerState { 3 }
     Box(Modifier.fillMaxSize()) {
         MarketBackdrop(rememberBackdropPicture(providers))
         ZuneScreen("search", contentTop = 65f, contentMotion = { zuneContent(0f, stillLeavingForward = { pager.currentPage == 0 }) }) {
-            if (searchable.isEmpty()) return@ZuneScreen NothingSearchable(open)
+            if (searchable.isEmpty()) return@ZuneScreen if (ready) NothingSearchable(open) else LoadingLine()
             HoldTiming {
                 ZunePivot(listOf("albums", "artists", "songs"), stripMoves = StoreStripMoves, caption = query, pager = pager) { page ->
                     when (page) {
@@ -69,8 +71,9 @@ private fun NothingSearchable(open: (Screen, HeroOrigin?) -> Unit) {
 @Composable
 private fun Albums(app: ZuneApp, providers: List<MarketProvider>, query: String, actions: MarketActions) {
     val shelf = rememberShelf("albums", providers, query) { provider, page -> provider.search?.albums(query, page) }
+    val recovery = rememberRecovery(app, actions.open)
     Listing {
-        shelfParts(shelf, empty = NothingFound, none = NoSearch, retry = app.sources::retry) { part ->
+        shelfParts(shelf, empty = NothingFound, none = NoSearch, recovery = recovery) { part ->
             items(part.items) { album ->
                 val name = rememberPlace()
                 val cover = rememberPlace()
@@ -85,8 +88,9 @@ private fun Albums(app: ZuneApp, providers: List<MarketProvider>, query: String,
 @Composable
 private fun Artists(app: ZuneApp, providers: List<MarketProvider>, query: String, open: (Screen, HeroOrigin?) -> Unit) {
     val shelf = rememberShelf("artists", providers, query) { provider, page -> provider.search?.artists(query, page) }
+    val recovery = rememberRecovery(app, open)
     Listing {
-        shelfParts(shelf, empty = NothingFound, none = NoSearch, retry = app.sources::retry) { part ->
+        shelfParts(shelf, empty = NothingFound, none = NoSearch, recovery = recovery) { part ->
             items(part.items) { found ->
                 val place = rememberPlace()
                 val artist = found.artist
@@ -101,8 +105,9 @@ private fun Artists(app: ZuneApp, providers: List<MarketProvider>, query: String
 @Composable
 private fun Songs(app: ZuneApp, providers: List<MarketProvider>, query: String, actions: MarketActions) {
     val shelf = rememberShelf("songs", providers, query) { provider, page -> provider.search?.songs(query, page) }
+    val recovery = rememberRecovery(app, actions.open)
     Listing {
-        shelfParts(shelf, empty = NothingFound, none = NoSearch, retry = app.sources::retry) { part ->
+        shelfParts(shelf, empty = NothingFound, none = NoSearch, recovery = recovery) { part ->
             items(part.items) { song ->
                 SongRow(
                     title = song.title,

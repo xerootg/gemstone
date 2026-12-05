@@ -2,6 +2,7 @@ package io.github.xerootg.zunelauncher.market
 
 import androidx.compose.animation.core.Easing
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
@@ -23,6 +24,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import io.github.xerootg.zunelauncher.Screen
 import io.github.xerootg.zunelauncher.ZuneApp
@@ -54,13 +56,13 @@ import io.github.xerootg.zunelauncher.ui.zuneUnits
 
 /**
  * An item page's title: in from behind as the page arrives, still while the page goes deeper,
- * dropping away on the way back, and simply there once a return is over. [easing] is how its
- * arrival settles.
+ * dropping away on the way back, and simply there once a return is over. [easing] is how it
+ * settles, coming and going.
  */
 private fun titleMoves(easing: Easing) = Moves(
     enterForward = Move(Away(z = 300f), easing),
     enterBack = Move.AtEnd,
-    exitBack = Move(Away(z = 200f)),
+    exitBack = Move(Away(z = 200f), easing),
 )
 
 private val AlbumTitleMoves = titleMoves(Settle.Standard)
@@ -77,6 +79,10 @@ private val SongAreaMoves = Moves(
 /** Where an item page's scrolling area starts, in units down the screen. */
 private const val AreaTop = 116f
 
+/** Where the album page's title and artist line start, at the usual type size. */
+private const val AlbumTitleTop = 70f
+private const val AlbumArtistTop = 92f
+
 /** Why a page about something from a catalogue that has since gone shows nothing. */
 private const val Gone = "this catalogue is no longer set up"
 
@@ -89,6 +95,8 @@ private const val Gone = "this catalogue is no longer set up"
 fun MarketAlbumPage(app: ZuneApp, providerId: String, opened: MarketAlbum, open: (Screen, HeroOrigin?) -> Unit) {
     val provider = rememberProvider(app, providerId)
     val actions = rememberMarketActions(app, open)
+    val recovery = rememberRecovery(app, open)
+    val ready = rememberSourcesReady(app)
     var attempt by remember { mutableIntStateOf(0) }
     val answer = rememberAnswer(provider, opened.key, attempt) { provider?.details?.album(opened.key) }
     // What the page was opened with shows at once; the catalogue's fuller answer replaces it.
@@ -99,39 +107,43 @@ fun MarketAlbumPage(app: ZuneApp, providerId: String, opened: MarketAlbum, open:
         // With no picture tapped, the cover grows in from the screen's left edge.
         HeaderPicture(startLeft = 0f) { AlbumArt(album.artwork, zuneUnits(295f), placeholder = false) }
         PageHeader(opened.title.lowercase())
-        ZuneText(
-            album.title,
-            ZuneType.Title.tight(),
-            Modifier.padding(start = zuneUnits(8f), end = zuneUnits(8f), top = zuneUnits(70f)).zuneMotion(AlbumTitleMoves),
-        )
-        ZuneText(
-            listOfNotNull(album.artist, album.year?.toString()).joinToString(" · "),
-            ZuneType.Second.tight(),
-            Modifier.padding(start = zuneUnits(8f), end = zuneUnits(8f), top = zuneUnits(92f)).zuneMotion(Moves.Content),
-            color = LocalPalette.current.text.copy(alpha = 0.6f),
-        )
-        Area(AreaTop, Moves.Content) {
-            item {
-                ZuneToolbar(
-                    listOf(
-                        ToolbarAction(ZuneIcon.Play, "play the album", enabled = playable) { actions.play(songs.orEmpty()) },
-                        ToolbarAction(ZuneIcon.Add, "add the album to the queue", enabled = playable) { actions.queue(songs.orEmpty()) },
-                    ),
-                    gap = 24f,
+        // Title, artist line and list follow one another, so larger system type pushes the list
+        // down instead of drawing over it; at the usual size they sit at 70, 92 and 116.
+        Column(Modifier.fillMaxSize().padding(top = zuneUnits(AlbumTitleTop))) {
+            Column(Modifier.heightIn(min = zuneUnits(AreaTop - AlbumTitleTop))) {
+                ZuneText(
+                    album.title,
+                    ZuneType.Title.tight(),
+                    Modifier.heightIn(min = zuneUnits(AlbumArtistTop - AlbumTitleTop))
+                        .padding(start = zuneUnits(8f), end = zuneUnits(8f)).zuneMotion(AlbumTitleMoves),
+                )
+                ZuneText(
+                    listOfNotNull(album.artist, album.year?.toString()).joinToString(" · "),
+                    ZuneType.Second.tight(),
+                    Modifier.padding(start = zuneUnits(8f), end = zuneUnits(8f)).zuneMotion(Moves.Content),
+                    color = LocalPalette.current.text.copy(alpha = 0.6f),
                 )
             }
-            item { From(provider?.name) }
-            when {
-                provider == null -> item { EmptyLine(Gone) }
-                answer == null -> item { LoadingLine() }
-                answer is MarketResult.Refused -> item { TroubleLine(answer.trouble) {
-                    app.sources.retry()
-                    attempt++
-                } }
-                songs.isNullOrEmpty() -> item { EmptyLine("no songs listed for this album") }
-                else -> {
-                    item { Box(Modifier.height(zuneUnits(20f))) }
-                    items(songs) { song -> AlbumSong(song.title) }
+            Area(0f, Moves.Content) {
+                item {
+                    ZuneToolbar(
+                        listOf(
+                            ToolbarAction(ZuneIcon.Play, "play the album", enabled = playable) { actions.play(songs.orEmpty()) },
+                            ToolbarAction(ZuneIcon.Add, "add the album to the queue", enabled = playable) { actions.queue(songs.orEmpty()) },
+                        ),
+                        gap = 24f,
+                    )
+                }
+                item { From(provider?.name) }
+                when {
+                    provider == null -> item { if (ready) EmptyLine(Gone) else LoadingLine() }
+                    answer == null -> item { LoadingLine() }
+                    answer is MarketResult.Refused -> item { TroubleLine(answer.trouble, { recovery.retry(); attempt++ }, recovery.signIn) }
+                    songs.isNullOrEmpty() -> item { EmptyLine("no songs listed for this album") }
+                    else -> {
+                        item { Box(Modifier.height(zuneUnits(20f))) }
+                        items(songs) { song -> AlbumSong(song.title) }
+                    }
                 }
             }
         }
@@ -149,6 +161,8 @@ fun MarketAlbumPage(app: ZuneApp, providerId: String, opened: MarketAlbum, open:
 fun MarketSongPage(app: ZuneApp, providerId: String, opened: MarketSong, open: (Screen, HeroOrigin?) -> Unit) {
     val provider = rememberProvider(app, providerId)
     val actions = rememberMarketActions(app, open)
+    val recovery = rememberRecovery(app, open)
+    val ready = rememberSourcesReady(app)
     var attempt by remember { mutableIntStateOf(0) }
     val answer = rememberAnswer(provider, opened.key, attempt) { provider?.details?.song(opened.key) }
     val song = (answer as? MarketResult.Found)?.value ?: opened
@@ -186,15 +200,14 @@ fun MarketSongPage(app: ZuneApp, providerId: String, opened: MarketSong, open: (
                     onClick = link?.let { { open(Screen.MusicArtist(it), HeroOrigin(it.id.encoded, artist.rect)) } },
                 )
             }
-            item { RowText(song.album, ZuneType.Status, palette.text.copy(alpha = 0.6f), Modifier.padding(start = zuneUnits(8f))) }
+            item { RowText(song.album, ZuneType.Second.copy(fontWeight = FontWeight.SemiBold), palette.text.copy(alpha = 0.6f), Modifier.padding(start = zuneUnits(8f))) }
             item { From(provider?.name, top = 16f) }
             when {
-                provider == null -> item { EmptyLine(Gone) }
+                provider == null -> item { if (ready) EmptyLine(Gone) else LoadingLine() }
                 answer == null -> item { LoadingLine() }
-                answer is MarketResult.Refused && song.track == null -> item { TroubleLine(answer.trouble) {
-                    app.sources.retry()
-                    attempt++
-                } }
+                answer is MarketResult.Refused && song.track == null -> item {
+                    TroubleLine(answer.trouble, { recovery.retry(); attempt++ }, recovery.signIn)
+                }
             }
         }
     }

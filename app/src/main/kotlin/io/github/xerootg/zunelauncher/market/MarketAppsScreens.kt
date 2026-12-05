@@ -21,6 +21,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withStyle
 import io.github.xerootg.zunelauncher.Screen
 import io.github.xerootg.zunelauncher.ZuneApp
@@ -65,25 +66,34 @@ private class Lists(val provider: MarketProvider, val lists: List<MarketAppList>
 @Composable
 fun MarketAppsScreen(app: ZuneApp, open: (Screen, HeroOrigin?) -> Unit) {
     val withApps = rememberProviders(app).filter { it.apps != null }
+    val ready = rememberSourcesReady(app)
     // Kept with the page, as its shelves are, so it comes back from an app's page as it was.
     val keep = LocalEntryKeep.current
-    val read = keep.keep("lists", listOf(withApps)) {
+    // Asking again counts up here, kept with the page too, so a retry reads every catalogue afresh.
+    val attempts = keep.keep("lists-attempts", emptyList()) { MutableStateFlow(0) }
+    val attempt by attempts.collectAsState()
+    val read = keep.keep("lists", listOf(withApps, attempt)) {
         MutableStateFlow<List<Lists>?>(null).also { flow ->
-            keep.scope.launch { flow.value = withApps.map { provider -> listsOf(provider) } }
+            launch { flow.value = withApps.map { provider -> listsOf(provider) } }
         }
     }
     val all = read.collectAsState().value
+    val recovery = rememberRecovery(app, open)
+    val retry: () -> Unit = {
+        recovery.retry()
+        attempts.value++
+    }
     Box(Modifier.fillMaxSize()) {
         MarketBackdrop(null)
         // The lists hold still as an app's page arrives.
         ZuneScreen("apps", contentTop = 65f, contentMotion = { zuneContent(0f, stillLeavingForward = { true }) }) {
             val names = all?.flatMap { it.lists.map(MarketAppList::name) }?.distinct()
             when {
-                withApps.isEmpty() -> EmptyLine(NoAppCatalogue)
+                withApps.isEmpty() -> if (ready) EmptyLine(NoAppCatalogue) else LoadingLine()
                 all == null -> LoadingLine()
-                names.isNullOrEmpty() -> if (all.any { it.trouble != null }) TroubleLines(all) else EmptyLine("no lists of apps to show")
+                names.isNullOrEmpty() -> if (all.any { it.trouble != null }) TroubleLines(all, retry, recovery.signIn) else EmptyLine("no lists of apps to show")
                 else -> HoldTiming {
-                    ZunePivot(names, stripMoves = ChartStripMoves) { page -> AppList(app, all, names[page], open) }
+                    ZunePivot(names, stripMoves = ChartStripMoves) { page -> AppList(app, all, names[page], retry, open) }
                 }
             }
         }
@@ -96,26 +106,27 @@ private suspend fun listsOf(provider: MarketProvider): Lists =
         is MarketResult.Refused -> Lists(provider, emptyList(), answer.trouble)
     }
 
-/** Each catalogue whose lists could not be read, by name, and why. */
+/** Each catalogue whose lists could not be read, by name, and why; tapping one asks every catalogue again. */
 @Composable
-private fun TroubleLines(all: List<Lists>) {
+private fun TroubleLines(all: List<Lists>, retry: () -> Unit, signIn: (() -> Unit)?) {
     Column {
-        for (lists in all) lists.trouble?.let { EmptyLine("${lists.provider.name}: ${it.line}", maxLines = 2) }
+        for (lists in all) lists.trouble?.let { TroubleLine(it, retry, signIn, label = lists.provider.name) }
     }
 }
 
 /** The apps on the list named [name], from every catalogue that keeps one of that name. */
 @Composable
-private fun AppList(app: ZuneApp, all: List<Lists>, name: String, open: (Screen, HeroOrigin?) -> Unit) {
+private fun AppList(app: ZuneApp, all: List<Lists>, name: String, retryLists: () -> Unit, open: (Screen, HeroOrigin?) -> Unit) {
     val keeping = all.filter { lists -> lists.lists.any { it.name == name } }
     val shelf = rememberShelf("list-$name", keeping.map(Lists::provider)) { provider, page ->
         val list = keeping.firstOrNull { it.provider.id == provider.id }?.lists?.firstOrNull { it.name == name }
         list?.let { provider.apps?.apps(it, page) }
     }
+    val recovery = rememberRecovery(app, open)
     Column(Modifier.fillMaxSize()) {
-        TroubleLines(all)
+        TroubleLines(all, retryLists, recovery.signIn)
         Listing {
-            shelfParts(shelf, empty = "no apps on this list", none = NoAppCatalogue, retry = app.sources::retry) { part ->
+            shelfParts(shelf, empty = "no apps on this list", none = NoAppCatalogue, recovery = recovery) { part ->
                 items(part.items) { entry ->
                     val title = rememberPlace()
                     val icon = rememberPlace()
@@ -134,21 +145,23 @@ private fun AppList(app: ZuneApp, all: List<Lists>, name: String, open: (Screen,
  * installer; if that cannot start, one line says why.
  */
 @Composable
-fun MarketAppPage(app: ZuneApp, providerId: String, entry: MarketApp) {
+fun MarketAppPage(app: ZuneApp, providerId: String, entry: MarketApp, open: (Screen, HeroOrigin?) -> Unit) {
     val provider = rememberProvider(app, providerId)
+    val ready = rememberSourcesReady(app)
     Box(Modifier.fillMaxSize()) {
         MarketBackdrop(entry.icon)
         ZuneScreen(entry.name.lowercase(), contentTop = 65f, contentRise = 0f) {
-            if (provider == null) return@ZuneScreen EmptyLine("this catalogue is no longer set up")
+            if (provider == null) return@ZuneScreen if (ready) EmptyLine("this catalogue is no longer set up") else LoadingLine()
             ZunePivot(listOf("details", "screenshots"), stripMoves = StoreStripMoves, caption = entry.name) { page ->
-                if (page == 0) Details(app, provider, entry) else Screenshots(app, provider, entry)
+                if (page == 0) Details(app, provider, entry, open) else Screenshots(app, provider, entry, open)
             }
         }
     }
 }
 
 @Composable
-private fun Details(app: ZuneApp, provider: MarketProvider, entry: MarketApp) {
+private fun Details(app: ZuneApp, provider: MarketProvider, entry: MarketApp, open: (Screen, HeroOrigin?) -> Unit) {
+    val recovery = rememberRecovery(app, open)
     val palette = LocalPalette.current
     val scope = rememberCoroutineScope()
     var attempt by remember { mutableIntStateOf(0) }
@@ -156,31 +169,32 @@ private fun Details(app: ZuneApp, provider: MarketProvider, entry: MarketApp) {
     val details = (answer as? MarketResult.Found)?.value
     var installing by remember { mutableStateOf(false) }
     var refused by remember { mutableStateOf<MarketTrouble?>(null) }
+    val install = {
+        installing = true
+        refused = null
+        scope.launch {
+            val result = withContext(Dispatchers.Default) { marketCall { provider.apps?.install(entry.key) ?: MarketResult.Refused(MarketTrouble.NotOffered) } }
+            refused = (result as? MarketResult.Refused)?.trouble
+            installing = false
+        }
+        Unit
+    }
     Listing {
         item {
             ZuneToolbar(
                 listOf(
-                    ToolbarAction(ZuneIcon.Install, if (details?.installed == true) "update" else "install", enabled = details != null && !installing) {
-                        installing = true
-                        scope.launch {
-                            val result = withContext(Dispatchers.Default) { marketCall { provider.apps?.install(entry.key) ?: MarketResult.Refused(MarketTrouble.NotOffered) } }
-                            refused = (result as? MarketResult.Refused)?.trouble
-                            installing = false
-                        }
-                    },
+                    ToolbarAction(ZuneIcon.Install, if (details?.installed == true) "update" else "install", enabled = details != null && !installing, run = install),
                 ),
                 Modifier.padding(top = zuneUnits(16f)),
+                gap = 20f,
             )
         }
-        // Tapping the line clears it; install asks again.
-        refused?.let { trouble -> item { TroubleLine(trouble) { refused = null } } }
+        // Tapping the line tries the install again.
+        refused?.let { trouble -> item { TroubleLine(trouble, install, recovery.signIn) } }
         when {
             answer == null -> item { LoadingLine() }
             answer is MarketResult.Refused -> item {
-                TroubleLine(answer.trouble) {
-                    app.sources.retry()
-                    attempt++
-                }
+                TroubleLine(answer.trouble, { recovery.retry(); attempt++ }, recovery.signIn)
             }
         }
         if (details != null) {
@@ -205,7 +219,7 @@ private fun Details(app: ZuneApp, provider: MarketProvider, entry: MarketApp) {
     }
 }
 
-/** A label in the heaviest face followed on the same line by its value, regular and dimmed. */
+/** A label in the heaviest face followed on the same line by its value, in the regular face and dimmed. */
 @Composable
 private fun Fact(label: String, value: String) {
     val palette = LocalPalette.current
@@ -215,17 +229,18 @@ private fun Fact(label: String, value: String) {
             withStyle(SpanStyle(color = palette.text.copy(alpha = 0.6f))) { append(value) }
         },
         Modifier.padding(start = zuneUnits(8f), bottom = zuneUnits(4f)),
-        style = ZuneType.Action.copy(color = palette.text),
+        style = ZuneType.Action.copy(color = palette.text, fontWeight = FontWeight.Medium),
         maxLines = 1,
     )
 }
 
 /** The app's screenshots two across, read a page at a time. */
 @Composable
-private fun Screenshots(app: ZuneApp, provider: MarketProvider, entry: MarketApp) {
+private fun Screenshots(app: ZuneApp, provider: MarketProvider, entry: MarketApp, open: (Screen, HeroOrigin?) -> Unit) {
     val shelf = rememberShelf("screenshots", listOf(provider), entry.key) { it, page -> it.apps?.screenshots(entry.key, page) }
+    val recovery = rememberRecovery(app, open)
     Listing {
-        shelfParts(shelf, empty = "no screenshots", none = "no screenshots", retry = app.sources::retry) { part ->
+        shelfParts(shelf, empty = "no screenshots", none = "no screenshots", recovery = recovery) { part ->
             items(part.items.chunked(2)) { pair ->
                 Row {
                     for (picture in pair) {

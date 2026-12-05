@@ -29,6 +29,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsPropertyReceiver
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.role
@@ -66,17 +68,17 @@ internal fun Modifier.heldFrame(hold: HoldState, color: Color): Modifier = drawW
 
 /**
  * A cover in the two-across grid of new releases: a 124-unit cover in a 132-unit cell. Without a
- * cover the album's name stands in the faint square. Held, the frame and highlight light up. A
- * screen reader hears the album and its artist, picture or not.
+ * cover the album's name stands in the faint square. Held, the frame and highlight light up, and
+ * they go out at once on release. A screen reader hears the album and its artist once, picture or
+ * not.
  */
 @Composable
 internal fun CoverCell(album: MarketAlbum, cover: Place, onLongClick: () -> Unit, onClick: () -> Unit) {
     val palette = LocalPalette.current
-    val hold = rememberHold()
-    val label = listOf(album.title, album.artist).filter { it.isNotBlank() }.joinToString(", ")
+    val hold = rememberHold(settle = 0)
     Box(
         Modifier.size(zuneUnits(132f)).zuneHold(hold, onLongClick, onClick)
-            .semantics { contentDescription = label }
+            .clearAndSetSemantics { described(album) }
             .padding(start = zuneUnits(8f)),
     ) {
         AlbumArt(album.artwork, zuneUnits(124f), Modifier.trackPlace(cover).heldFrame(hold, palette.text)) {
@@ -86,26 +88,28 @@ internal fun CoverCell(album: MarketAlbum, cover: Place, onLongClick: () -> Unit
 }
 
 /** Where a pick's name starts down its tile, in units, and so how much of the tile is left for it. */
-private const val PickNameTop = 54f
-private const val PickHeight = 120f
+private const val PickNameTop = 58f
+private const val PickHeight = 128f
 
 /**
  * A pick: a full-width tile with a band of the cover across it under a wash of the page's
  * colour, and the album's name over it in two lines where two fit below its place, else one. On
  * a dark page the wash is light, as the cover is the point; on a light page the name is dark and
  * would sink into a dark cover, so the wash is as heavy as the light backdrop's lightest. It
- * answers a hold sooner than a library row.
+ * answers a hold sooner than a library row and lets go at once. A screen reader hears the album
+ * and its artist.
  */
 @Composable
 internal fun PickTile(album: MarketAlbum, name: Place, onLongClick: () -> Unit, onClick: () -> Unit) {
     val palette = LocalPalette.current
-    val hold = rememberHold(select = ZuneMotion.SocialHoldSelect)
+    val hold = rememberHold(select = ZuneMotion.SocialHoldSelect, settle = 0)
     val (top, bottom) = if (palette.isDark) 0.25f to 0.1f else BackdropScrim.LIGHT_MIDDLE to BackdropScrim.LIGHT_MIDDLE
     val twoLines = with(LocalDensity.current) { (ZuneType.TileName.lineHeight * 2).toDp() }
     val lines = if (twoLines <= zuneUnits(PickHeight - PickNameTop)) 2 else 1
     Box(
-        Modifier.fillMaxWidth().height(zuneUnits(128f)).zuneHold(hold, onLongClick, onClick)
-            .padding(horizontal = zuneUnits(8f), vertical = zuneUnits(4f)),
+        Modifier.fillMaxWidth().height(zuneUnits(PickHeight)).zuneHold(hold, onLongClick, onClick)
+            .clearAndSetSemantics { described(album) }
+            .padding(horizontal = zuneUnits(8f)),
     ) {
         Box(Modifier.size(zuneUnits(256f), zuneUnits(PickHeight)).clipToBounds().heldFrame(hold, palette.text)) {
             // A square cover wider than the tile, its top raised above the tile's, so a band
@@ -130,6 +134,12 @@ internal fun PickTile(album: MarketAlbum, name: Place, onLongClick: () -> Unit, 
             )
         }
     }
+}
+
+/** An album as a screen reader hears a cover or tile of it: its name and artist, as one button. */
+private fun SemanticsPropertyReceiver.described(album: MarketAlbum) {
+    contentDescription = listOf(album.title, album.artist).filter { it.isNotBlank() }.joinToString(", ")
+    role = Role.Button
 }
 
 /**
@@ -211,7 +221,7 @@ internal fun PressText(
     LaunchedEffect(pressed) {
         if (pressed) glow.snapTo(1f) else glow.animateTo(0f, tween(ZuneMotion.frames(8), easing = LinearEasing))
     }
-    Box(if (onClick == null) touch else touch.clickable(source, indication = null, onClick = onClick)) {
+    Box(if (onClick == null) touch else touch.clickable(source, indication = null, role = Role.Button, onClick = onClick)) {
         RowText(text, style, color, modifier, maxLines = maxLines, glow = { glow.value })
     }
 }

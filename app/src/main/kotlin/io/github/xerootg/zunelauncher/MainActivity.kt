@@ -386,7 +386,7 @@ private fun ZuneRoot(
                         is Screen.MarketSongPage -> MarketSongPage(app, screen.provider, screen.song, open)
                         is Screen.MarketSearch -> MarketSearchScreen(app, screen.query, open)
                         Screen.MarketApps -> MarketAppsScreen(app, open)
-                        is Screen.MarketAppPage -> MarketAppPage(app, screen.provider, screen.app)
+                        is Screen.MarketAppPage -> MarketAppPage(app, screen.provider, screen.app, open)
                     }
                 }
                 ZuneMenuOverlay(overlay)

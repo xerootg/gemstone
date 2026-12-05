@@ -14,6 +14,7 @@ import io.github.xerootg.zunelauncher.motion.HeroOrigin
 import io.github.xerootg.zunelauncher.motion.HoldTiming
 import io.github.xerootg.zunelauncher.motion.zuneItem
 import io.github.xerootg.zunelauncher.music.EmptyLine
+import io.github.xerootg.zunelauncher.music.LoadingLine
 import io.github.xerootg.zunelauncher.music.rememberPlace
 import io.github.xerootg.zunelauncher.ui.ZunePivot
 import io.github.xerootg.zunelauncher.ui.ZuneRow
@@ -33,10 +34,12 @@ fun MarketMusicScreen(app: ZuneApp, open: (Screen, HeroOrigin?) -> Unit) {
     val providers = rememberProviders(app)
     val withMusic = providers.filter { it.music != null }
     val actions = rememberMarketActions(app, open)
+    val ready = rememberSourcesReady(app)
     Box(Modifier.fillMaxSize()) {
         MarketBackdrop(rememberBackdropPicture(providers))
         ZuneScreen("music", contentTop = 65f, contentRise = 0f) {
             if (withMusic.isEmpty()) {
+                if (!ready) return@ZuneScreen LoadingLine()
                 Column {
                     EmptyLine(NoMusicCatalogue, Modifier.zuneItem(0))
                     ZuneRow(title = "add a music server", detail = "settings, under media sources", modifier = Modifier.zuneItem(1)) {
@@ -61,8 +64,9 @@ fun MarketMusicScreen(app: ZuneApp, open: (Screen, HeroOrigin?) -> Unit) {
 @Composable
 private fun NewReleases(app: ZuneApp, providers: List<MarketProvider>, actions: MarketActions) {
     val shelf = rememberShelf("new releases", providers) { provider, page -> provider.music?.newReleases(page) }
+    val recovery = rememberRecovery(app, actions.open)
     Listing {
-        shelfParts(shelf, empty = "nothing new here", none = NoMusicCatalogue, retry = app.sources::retry) { part ->
+        shelfParts(shelf, empty = "nothing new here", none = NoMusicCatalogue, recovery = recovery) { part ->
             items(part.items.chunked(2)) { pair ->
                 Row {
                     for (album in pair) {
@@ -80,8 +84,9 @@ private fun NewReleases(app: ZuneApp, providers: List<MarketProvider>, actions: 
 @Composable
 private fun Picks(app: ZuneApp, providers: List<MarketProvider>, actions: MarketActions) {
     val shelf = rememberShelf("picks", providers) { provider, page -> provider.music?.picks(page) }
+    val recovery = rememberRecovery(app, actions.open)
     Listing {
-        shelfParts(shelf, empty = "no picks here", none = NoMusicCatalogue, retry = app.sources::retry) { part ->
+        shelfParts(shelf, empty = "no picks here", none = NoMusicCatalogue, recovery = recovery) { part ->
             items(part.items) { album ->
                 val name = rememberPlace()
                 PickTile(album, name, onLongClick = { actions.albumMenu(part.provider, album) }) {

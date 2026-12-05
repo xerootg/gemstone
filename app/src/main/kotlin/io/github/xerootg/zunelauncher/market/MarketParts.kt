@@ -16,6 +16,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import io.github.xerootg.zunelauncher.Screen
 import io.github.xerootg.zunelauncher.ZuneApp
 import io.github.xerootg.zunelauncher.media.MarketProvider
 import io.github.xerootg.zunelauncher.media.MarketResult
@@ -28,6 +32,7 @@ import io.github.xerootg.zunelauncher.media.marketCall
 import io.github.xerootg.zunelauncher.media.retryable
 import io.github.xerootg.zunelauncher.motion.Accel
 import io.github.xerootg.zunelauncher.motion.Away
+import io.github.xerootg.zunelauncher.motion.HeroOrigin
 import io.github.xerootg.zunelauncher.motion.LocalEntryKeep
 import io.github.xerootg.zunelauncher.motion.LocalTransition
 import io.github.xerootg.zunelauncher.motion.Move
@@ -67,6 +72,13 @@ internal val ChartStripMoves = Moves(
 @Composable
 internal fun rememberProviders(app: ZuneApp): List<MarketProvider> = app.market.collectAsState().value
 
+/**
+ * Whether the media sources have been set up since the app started. Until then no catalogue is
+ * listed yet, so a page shows its loading line rather than saying there is none.
+ */
+@Composable
+internal fun rememberSourcesReady(app: ZuneApp): Boolean = app.sources.ready.collectAsState().value
+
 /** The provider named [id], while it is still there. */
 @Composable
 internal fun rememberProvider(app: ZuneApp, id: String): MarketProvider? = rememberProviders(app).firstOrNull { it.id == id }
@@ -86,26 +98,28 @@ internal class Shelf<T>(val parts: List<ShelfPart<T>>?, val more: (String) -> Un
 internal fun <T> rememberShelf(name: String, providers: List<MarketProvider>, vararg keys: Any?, ask: ShelfAsk<T>): Shelf<T> {
     val keep = LocalEntryKeep.current
     val shelf = keep.keep("shelf-$name", listOf(providers, *keys)) {
-        MarketShelf(providers, ask = ask).also { keep.scope.launch { it.load() } }
+        MarketShelf(providers, ask = ask).also { launch { it.load() } }
     }
     val parts by shelf.parts.collectAsState()
     return remember(shelf, parts) { Shelf(parts) { id -> keep.scope.launch { shelf.more(id) } } }
 }
 
 /**
- * One answer from one provider, asked off the main thread once per [keys]: null while asking.
+ * One answer from one provider, asked off the main thread once per [keys]: null while asking,
+ * including while asking again, so a page shows its loading line rather than the old refusal.
  * A provider without the capability answers that it does not offer it.
  */
 @Composable
 internal fun <T> rememberAnswer(vararg keys: Any?, ask: suspend () -> MarketResult<T>?): MarketResult<T>? =
     produceState<MarketResult<T>?>(null, *keys) {
+        value = null
         value = withContext(Dispatchers.Default) { marketCall { ask() ?: MarketResult.Refused(MarketTrouble.NotOffered) } }
     }.value
 
 /**
  * Every part of a shelf, one after another, each under its provider's name: [body] lists its
  * items, and under them comes one line, whichever fits: why the last read failed (tap to ask
- * again where that can help), [empty] for a provider with nothing, the loading line while a read
+ * again where that can help, or to sign in again), [empty] for a provider with nothing, the loading line while a read
  * is out, or the expand button that reads the next page. [none] stands for the whole shelf when
  * no provider has it.
  */
@@ -113,7 +127,7 @@ internal fun <T> LazyListScope.shelfParts(
     shelf: Shelf<T>,
     empty: String,
     none: String,
-    retry: () -> Unit,
+    recovery: Recovery,
     body: LazyListScope.(ShelfPart<T>) -> Unit,
 ) {
     val parts = shelf.parts ?: return item { LoadingLine() }
@@ -121,35 +135,59 @@ internal fun <T> LazyListScope.shelfParts(
     for (part in parts) {
         item(key = "heading-${part.provider.id}") { PartHeading(part.provider.name) }
         body(part)
-        item(key = "end-${part.provider.id}") { PartEnd(part, empty, retry = { retry(); shelf.more(part.provider.id) }, more = { shelf.more(part.provider.id) }) }
+        item(key = "end-${part.provider.id}") {
+            PartEnd(part, empty, recovery.signIn, retry = { recovery.retry(); shelf.more(part.provider.id) }, more = { shelf.more(part.provider.id) })
+        }
     }
 }
 
 /** A provider's name over its part of a shelf. */
 @Composable
 internal fun PartHeading(name: String) {
-    Column {
+    Column(Modifier.semantics { heading() }) {
         Box(Modifier.height(zuneUnits(16f)))
         ListHeading(name)
     }
 }
 
 @Composable
-private fun PartEnd(part: ShelfPart<*>, empty: String, retry: () -> Unit, more: () -> Unit) {
+private fun PartEnd(part: ShelfPart<*>, empty: String, signIn: (() -> Unit)?, retry: () -> Unit, more: () -> Unit) {
     val trouble = part.trouble
     when {
         part.loading -> LoadingLine()
-        trouble != null -> TroubleLine(trouble, retry)
+        trouble != null -> TroubleLine(trouble, retry, signIn)
         part.items.isEmpty() && !part.more -> EmptyLine(empty)
         part.more -> RoundButton(ZuneIcon.More, RoundSpec.Expand, description = "more from ${part.provider.name}", onClick = more)
     }
 }
 
-/** The one line for [trouble]; tapping it asks again, where asking again can help. */
+/**
+ * What a failed read's line can do when tapped: [retry] asks again, and [signIn], where the page
+ * can open other pages, leads to where a lapsed sign-in is renewed.
+ */
+internal class Recovery(val retry: () -> Unit, val signIn: (() -> Unit)?)
+
 @Composable
-internal fun TroubleLine(trouble: MarketTrouble, retry: () -> Unit) {
+internal fun rememberRecovery(app: ZuneApp, open: ((Screen, HeroOrigin?) -> Unit)?): Recovery =
+    remember(app, open) { Recovery(app.sources::retry, open?.let { { it(Screen.Sources, null) } }) }
+
+/**
+ * The one line for [trouble], after [label] when one is given: tapping it asks again where asking
+ * again can help, or opens the media sources for a sign-in that has lapsed, when [signIn] is given.
+ */
+@Composable
+internal fun TroubleLine(trouble: MarketTrouble, retry: () -> Unit, signIn: (() -> Unit)? = null, label: String? = null) {
     val palette = LocalPalette.current
-    EmptyLine(trouble.line, if (trouble.retryable) Modifier.zunePress(highlight = palette.text, onClick = retry) else Modifier)
+    val tap = when {
+        trouble.retryable -> retry
+        trouble == MarketTrouble.SignedOut -> signIn
+        else -> null
+    }
+    EmptyLine(
+        listOfNotNull(label, trouble.line).joinToString(": "),
+        if (tap != null) Modifier.zunePress(highlight = palette.text, role = Role.Button, onClick = tap) else Modifier,
+        maxLines = if (label != null) 2 else 3,
+    )
 }
 
 /** A list filling its section, clear of the navigation bar. */
