@@ -84,6 +84,12 @@ class CombinedSource(private val entries: StateFlow<List<LabelledSource>>) : Med
     @Volatile
     private var showPages = MergedPages<Series>(emptyList(), Series::sortName)
 
+    @Volatile
+    private var bookPages = MergedPages<Book>(emptyList(), Book::sortName)
+
+    @Volatile
+    private var podcastPages = MergedPages<Podcast>(emptyList(), Podcast::sortName)
+
     init {
         scope.launch {
             // Any source's content changing starts the merged lists over. Which sources have
@@ -99,6 +105,8 @@ class CombinedSource(private val entries: StateFlow<List<LabelledSource>>) : Med
                     MergedPages(list.map { e -> { from: Int, count: Int -> e.source.videoPage(shelf, from, count) } }, Video::sortName)
                 }
                 showPages = MergedPages(list.map { e -> { from: Int, count: Int -> e.source.showPage(from, count) } }, Series::sortName)
+                bookPages = MergedPages(list.map { e -> { from: Int, count: Int -> e.source.bookPage(from, count) } }, Book::sortName)
+                podcastPages = MergedPages(list.map { e -> { from: Int, count: Int -> e.source.podcastPage(from, count) } }, Podcast::sortName)
                 _revision.value += 1
                 asking?.cancel()
                 asking = launch { _withMusic.value = list.filter { it.source.trackPage(0, 1).isNotEmpty() }.mapTo(HashSet()) { it.source.name } }
@@ -173,10 +181,22 @@ class CombinedSource(private val entries: StateFlow<List<LabelledSource>>) : Med
 
     override suspend fun videos(within: MediaId) = sourceOf(within.source)?.videos(within).orEmpty()
 
+    override suspend fun bookPage(from: Int, count: Int) = bookPages.get(from, count)
+
+    override suspend fun podcastPage(from: Int, count: Int) = podcastPages.get(from, count)
+
+    override suspend fun book(id: MediaId) = sourceOf(id.source)?.book(id)
+
+    override suspend fun episodes(podcast: MediaId) = sourceOf(podcast.source)?.episodes(podcast).orEmpty()
+
+    override suspend fun chapters(item: MediaId) = sourceOf(item.source)?.chapters(item).orEmpty()
+
     override suspend fun stream(id: MediaId) = sourceOf(id.source)?.stream(id)
 
     override suspend fun cover(artwork: String, sizePx: Int) =
         LateAddress.artSourceOf(artwork)?.let(::sourceOf)?.cover(artwork, sizePx)
+
+    override suspend fun resumeMs(id: MediaId) = sourceOf(id.source)?.resumeMs(id)
 
     override suspend fun played(id: MediaId) {
         sourceOf(id.source)?.played(id)

@@ -16,6 +16,7 @@ class CombinedSourceTest {
         trouble: SourceTrouble? = null,
         override val shelves: Set<Shelf> = setOf(Shelf.Music),
         private val films: List<String> = emptyList(),
+        private val books: List<String> = emptyList(),
     ) : MediaSource {
         val tracks = titles.map {
             val id = MediaId(name, MediaId.Kind.Track, it)
@@ -47,6 +48,9 @@ class CombinedSourceTest {
             book.rate(id, rating)
             return null
         }
+        override suspend fun bookPage(from: Int, count: Int) =
+            LocalLibrary.pageOf(books.map { Book(MediaId(name, MediaId.Kind.Book, it), it, "author", "", 0, null, "") }, from, count)
+        override suspend fun chapters(item: MediaId) = if (item.source == name) listOf(Chapter("$name chapter", 0, 1)) else emptyList()
         override suspend fun stream(id: MediaId): Stream? {
             streamed = id
             return Stream("https://example.org/$id")
@@ -110,5 +114,15 @@ class CombinedSourceTest {
         assertEquals(SourceTrouble.SignedOut, combined.rate(gone, Rating.Liked))
         assertNull(combined.unratable(a))
         assertEquals(Unratable.NotASong, combined.unratable(MediaId("subsonic-1", MediaId.Kind.Video, "v")))
+    }
+
+    @Test
+    fun booksMergeInNameOrderAndChaptersGoToTheirSource() = runBlocking {
+        val one = Fake("abs-1", emptyList(), shelves = setOf(Shelf.Audiobooks), books = listOf("Dune", "Persuasion"))
+        val two = Fake("abs-2", emptyList(), shelves = setOf(Shelf.Audiobooks, Shelf.Podcasts), books = listOf("Emma"))
+        val combined = CombinedSource(MutableStateFlow(listOf(LabelledSource(one, "a"), LabelledSource(two, "b"))))
+        settle { Shelf.Podcasts in combined.offered.value && combined.revision.value > 0 }
+        assertEquals(listOf("Dune", "Emma", "Persuasion"), combined.bookPage(0, 10).map { it.title })
+        assertEquals(listOf("abs-2 chapter"), combined.chapters(MediaId("abs-2", MediaId.Kind.Book, "Emma")).map { it.title })
     }
 }

@@ -7,6 +7,7 @@ import androidx.media3.common.MediaMetadata
 
 private const val EXTRA_DURATION = "zune.durationMs"
 private const val EXTRA_ARTWORK = "zune.artwork"
+private const val EXTRA_PLACED = "zune.placed"
 
 /**
  * The playable URI travels twice: as the item's own URI and in its request metadata. A
@@ -16,15 +17,20 @@ private const val EXTRA_ARTWORK = "zune.artwork"
  * A video's artwork is the video file itself, which only this app's [Artwork] loader knows to
  * read as a thumbnail. The session would read whatever artwork URI it is given to the end for
  * the notification, so a video's travels in the extras instead, out of the session's sight.
+ *
+ * [placed] marks an item whose start the owner chose (from the start, from a chapter), which the
+ * player leaves where it starts. Every other book or episode is taken to where its source says
+ * it was left as it arrives, so the marker is the exception and its absence the safe default
+ * (see [placed][MediaItem.placed]).
  */
-fun Playable.toMediaItem(): MediaItem {
+fun Playable.toMediaItem(placed: Boolean = false): MediaItem {
     val target = Uri.parse(uri)
     val metadata = MediaMetadata.Builder()
         .setTitle(title)
         .setArtist(subtitle.ifEmpty { null })
         .setAlbumTitle(album)
         .setArtworkUri(artwork?.takeIf { this !is Video }?.let(Uri::parse))
-        .setMediaType(if (this is Video) MediaMetadata.MEDIA_TYPE_VIDEO else MediaMetadata.MEDIA_TYPE_MUSIC)
+        .setMediaType(mediaTypeOf(this))
         .setIsBrowsable(false)
         .setIsPlayable(true)
         .setExtras(
@@ -37,9 +43,25 @@ fun Playable.toMediaItem(): MediaItem {
     return MediaItem.Builder()
         .setMediaId(id.encoded)
         .setUri(target)
-        .setRequestMetadata(MediaItem.RequestMetadata.Builder().setMediaUri(target).build())
+        .setRequestMetadata(
+            MediaItem.RequestMetadata.Builder()
+                .setMediaUri(target)
+                .setExtras(if (placed) Bundle().apply { putBoolean(EXTRA_PLACED, true) } else null)
+                .build(),
+        )
         .setMediaMetadata(metadata)
         .build()
+}
+
+/**
+ * The kind of item the session is told about. It also travels with the queued item, so the
+ * player can tell spoken word from music and video without asking the source.
+ */
+private fun mediaTypeOf(item: Playable): Int = when {
+    item is Video -> MediaMetadata.MEDIA_TYPE_VIDEO
+    item is Episode -> MediaMetadata.MEDIA_TYPE_PODCAST_EPISODE
+    item.spoken -> MediaMetadata.MEDIA_TYPE_AUDIO_BOOK
+    else -> MediaMetadata.MEDIA_TYPE_MUSIC
 }
 
 /** Reads a queued item back for the screens; null for anything this app did not queue. */
@@ -53,8 +75,12 @@ fun MediaItem.toPlayable(): Playable? {
         artwork = mediaMetadata.artworkUri?.toString() ?: mediaMetadata.extras?.getString(EXTRA_ARTWORK),
         uri = (localConfiguration?.uri ?: requestMetadata.mediaUri)?.toString().orEmpty(),
         durationMs = mediaMetadata.extras?.getLong(EXTRA_DURATION) ?: 0,
+        spoken = PlaybackRules.isSpoken(mediaMetadata.mediaType),
     )
 }
+
+/** Whether the owner chose where the item starts; see [toMediaItem]. */
+internal val MediaItem.placed: Boolean get() = requestMetadata.extras?.getBoolean(EXTRA_PLACED) == true
 
 /** Gives back the URI a controller's item lost on its way to the session. */
 internal fun MediaItem.withPlayableUri(): MediaItem? = when {
@@ -71,4 +97,5 @@ private data class QueuedItem(
     override val artwork: String?,
     override val uri: String,
     override val durationMs: Long,
+    override val spoken: Boolean,
 ) : Playable

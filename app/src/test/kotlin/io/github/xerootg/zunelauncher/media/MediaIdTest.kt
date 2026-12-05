@@ -32,7 +32,7 @@ class MediaIdTest {
         assertNull(MediaId.decode(""))
         assertNull(MediaId.decode("local:track"))
         assertNull(MediaId.decode(":track:1"))
-        assertNull(MediaId.decode("local:podcast:1"))
+        assertNull(MediaId.decode("local:photo:1"))
     }
 
     @Test(expected = IllegalArgumentException::class)

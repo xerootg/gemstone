@@ -68,6 +68,13 @@ fun SourcesScreen(app: ZuneApp, requestMusic: () -> Unit, onOpen: (Screen) -> Un
                     detail = "jellyfin",
                 ) { onOpen(Screen.Account(null, Account.JELLYFIN)) }
             }
+            item {
+                ZuneRow(
+                    "add an audiobook and podcast server",
+                    Modifier.zuneItem(accounts.size + 3),
+                    detail = "audiobookshelf",
+                ) { onOpen(Screen.Account(null, Account.AUDIOBOOKSHELF)) }
+            }
         }
     }
 }

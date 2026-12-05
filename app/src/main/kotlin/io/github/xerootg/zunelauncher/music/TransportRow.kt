@@ -8,6 +8,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import io.github.xerootg.zunelauncher.media.Playback
+import io.github.xerootg.zunelauncher.media.SpokenPlayer
 import io.github.xerootg.zunelauncher.ui.RoundButton
 import io.github.xerootg.zunelauncher.ui.RoundSpec
 import io.github.xerootg.zunelauncher.ui.ZuneIcon
@@ -19,7 +20,8 @@ import io.github.xerootg.zunelauncher.ui.ZuneIcon
  * Previous and next stay in place and dim when they lead nowhere ([skipsAvailable]).
  *
  * Play shows pause while the player means to play, buffering or held back included, because
- * that is what a press will do.
+ * that is what a press will do. In spoken word previous and next jump back and on by seconds
+ * (see [jumpsOf]), and look it.
  */
 @Composable
 fun TransportRow(playback: Playback, modifier: Modifier = Modifier) {
@@ -27,14 +29,17 @@ fun TransportRow(playback: Playback, modifier: Modifier = Modifier) {
     val hasPrevious by playback.hasPrevious.collectAsState()
     val position by playback.positionMs.collectAsState()
     val upNext by playback.upNext.collectAsState()
-    val skips = skipsAvailable(hasPrevious, position, upNext.size)
+    val spoken = playback.current.collectAsState().value?.spoken == true
+    val skips = skipsAvailable(hasPrevious, position, upNext.size, spoken)
+    val jump = jumpsOf(spoken)
     Row(modifier) {
         RoundButton(
-            ZuneIcon.Previous,
+            jump?.back ?: ZuneIcon.Previous,
             RoundSpec.NowPlayingSkip,
             enabled = skips.previous,
             ringAlpha = 0.6f,
-            description = if (skips.previous) "previous song, or the start of this one" else "previous song; this is the start of the first one",
+            caption = jump?.backCaption,
+            description = jump?.backDescription ?: if (skips.previous) "previous song, or the start of this one" else "previous song; this is the start of the first one",
         ) { playback.previous() }
         RoundButton(
             if (ongoing) ZuneIcon.Pause else ZuneIcon.Play,
@@ -44,11 +49,27 @@ fun TransportRow(playback: Playback, modifier: Modifier = Modifier) {
             description = if (ongoing) "pause" else "play",
         ) { playback.playPause() }
         RoundButton(
-            ZuneIcon.Next,
+            jump?.ahead ?: ZuneIcon.Next,
             RoundSpec.NowPlayingSkip,
             enabled = skips.next,
             ringAlpha = 0.6f,
-            description = if (skips.next) "next song" else "next song; this is the last one, turn on repeat to go round",
+            caption = jump?.aheadCaption,
+            description = jump?.aheadDescription ?: if (skips.next) "next song" else "next song; this is the last one, turn on repeat to go round",
         ) { playback.next() }
     }
+}
+
+/**
+ * How previous and next look while spoken word plays, where they jump back and on within the
+ * item by the seconds the player steps (SpokenPlayer); null for music, where they skip songs.
+ */
+class Jumps(val back: ZuneIcon, val ahead: ZuneIcon, val backCaption: String, val aheadCaption: String) {
+    val backDescription get() = "back $backCaption seconds"
+    val aheadDescription get() = "on $aheadCaption seconds"
+}
+
+fun jumpsOf(spoken: Boolean): Jumps? = if (!spoken) {
+    null
+} else {
+    Jumps(ZuneIcon.JumpBack, ZuneIcon.JumpAhead, "${SpokenPlayer.BACK_MS / 1000}", "${SpokenPlayer.FORWARD_MS / 1000}")
 }

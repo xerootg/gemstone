@@ -4,6 +4,12 @@ import android.util.Log
 import io.github.xerootg.zunelauncher.media.CombinedSource
 import io.github.xerootg.zunelauncher.media.LabelledSource
 import io.github.xerootg.zunelauncher.media.MediaSource
+import io.github.xerootg.zunelauncher.sources.audiobookshelf.AbsAuth
+import io.github.xerootg.zunelauncher.sources.audiobookshelf.AbsClient
+import io.github.xerootg.zunelauncher.sources.audiobookshelf.AbsDevice
+import io.github.xerootg.zunelauncher.sources.audiobookshelf.AbsSignIn
+import io.github.xerootg.zunelauncher.sources.audiobookshelf.AbsSignInResult
+import io.github.xerootg.zunelauncher.sources.audiobookshelf.AudiobookshelfSource
 import io.github.xerootg.zunelauncher.sources.jellyfin.JellyfinAuth
 import io.github.xerootg.zunelauncher.sources.jellyfin.JellyfinClient
 import io.github.xerootg.zunelauncher.sources.jellyfin.JellyfinClientInfo
@@ -53,6 +59,7 @@ class Sources(
     private val makers: Map<String, (Account, String?) -> ServerSource?> = mapOf(
         Account.SUBSONIC to ::subsonic,
         Account.JELLYFIN to ::jellyfin,
+        Account.AUDIOBOOKSHELF to ::audiobookshelf,
     )
 
     // The account each source was made for, so a changed account gets a new source.
@@ -113,6 +120,29 @@ class Sources(
             is JellyfinSignInResult.Refused -> result.line
             is JellyfinSignInResult.Done -> save(id, Account.JELLYFIN, result.address, user, result.label) {
                 JellyfinClient.json.encodeToString(JellyfinAuth.serializer(), result.auth)
+            }
+        }
+    }
+
+    /**
+     * Signs in to an Audiobookshelf server and, when that works, saves the account with the
+     * tokens the password was exchanged for, or with the API key; the password is not kept
+     * anywhere. Signing in again to a saved account keeps its device id, so the server sees the
+     * same phone. Null when it worked, otherwise the one line that says why not.
+     */
+    suspend fun signInAudiobookshelf(id: String?, address: String, user: String, secret: String, useKey: Boolean): String? {
+        val deviceId = withContext(Dispatchers.IO) { id?.let { absAuth(store.secret(it)) }?.deviceId } ?: newDeviceId()
+        return when (val result = AbsSignIn.signIn(http, address, user, secret, useKey, deviceId)) {
+            is AbsSignInResult.Refused -> result.line
+            is AbsSignInResult.Done -> {
+                // The sign-in this one replaces, still holding its own tokens.
+                val replaced = id?.let { _servers.value[it] }
+                save(id, Account.AUDIOBOOKSHELF, result.address, user, result.label) {
+                    AbsClient.json.encodeToString(AbsAuth.serializer(), result.auth)
+                }.also { refused ->
+                    // Its refresh token would otherwise stay live on the server until it runs out.
+                    if (refused == null) replaced?.let { scope.launch { it.signOut() } }
+                }
             }
         }
     }
@@ -198,6 +228,32 @@ class Sources(
         // Signed out, there are no calls to make, so the device id only has to be well formed.
         val client = JellyfinClient(http, base, clientInfo, auth?.deviceId ?: newDeviceId(), auth)
         return JellyfinSource(account.id, client, { PhoneCodecs.probed }, warn = { Log.w("JellyfinSource", it) })
+    }
+
+    private fun audiobookshelf(account: Account, secret: String?): ServerSource? {
+        val base = account.address.toHttpUrlOrNull() ?: return null
+        // Each renewed token is sealed away again at once: the server takes a refresh token only once.
+        // Only over the sign-in this source holds, so a newer sign-in saved meanwhile stays.
+        var holding = secret
+        val renewed: (AbsAuth) -> Unit = { auth ->
+            try {
+                val next = AbsClient.json.encodeToString(AbsAuth.serializer(), auth)
+                holding?.let { store.reseal(account.id, it, next) }
+                holding = next
+            } catch (e: Exception) {
+                Log.w(TAG, "cannot seal the renewed sign-in: ${e.javaClass.simpleName}")
+            }
+        }
+        val client = AbsClient(http, base, absAuth(secret), renewed, System::currentTimeMillis)
+        return AudiobookshelfSource(account.id, client, AbsDevice(clientInfo.version, clientInfo.device), warn = { Log.w("AudiobookshelfSource", it) })
+    }
+
+    private fun absAuth(secret: String?): AbsAuth? = secret?.let {
+        try {
+            AbsClient.json.decodeFromString(AbsAuth.serializer(), it)
+        } catch (e: Exception) {
+            null
+        }
     }
 
     private fun jellyfinAuth(secret: String?): JellyfinAuth? = secret?.let {

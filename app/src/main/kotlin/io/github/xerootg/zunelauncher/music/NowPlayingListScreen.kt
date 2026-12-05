@@ -12,9 +12,13 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import io.github.xerootg.zunelauncher.ZuneApp
+import io.github.xerootg.zunelauncher.media.Chapter
+import io.github.xerootg.zunelauncher.media.MediaId
 import io.github.xerootg.zunelauncher.media.MediaSource
 import io.github.xerootg.zunelauncher.media.Playable
 import io.github.xerootg.zunelauncher.media.Playback
@@ -24,6 +28,9 @@ import io.github.xerootg.zunelauncher.motion.Move
 import io.github.xerootg.zunelauncher.motion.Moves
 import io.github.xerootg.zunelauncher.motion.Settle
 import io.github.xerootg.zunelauncher.motion.zuneMotion
+import io.github.xerootg.zunelauncher.podcasts.chapterAt
+import io.github.xerootg.zunelauncher.podcasts.chapterDetail
+import io.github.xerootg.zunelauncher.podcasts.chapterLine
 import io.github.xerootg.zunelauncher.ui.LocalOverlay
 import io.github.xerootg.zunelauncher.ui.MenuAction
 import io.github.xerootg.zunelauncher.ui.OverlayState
@@ -43,40 +50,94 @@ private val ListMoves = Moves(
 /**
  * The song list of now playing: the queue in order, with the current song marked. Its header
  * is the song title grown large. Tapping a song plays it; holding one offers to move it up or
- * down, take it out of the queue, or like or dislike it.
+ * down, take it out of the queue, or like or dislike it. For a book with chapters queued alone it lists the
+ * chapters instead, the one playing marked, and tapping one goes there; with more queued the
+ * queue is what there is to move about in, so it stays.
  */
 @Composable
 fun NowPlayingListScreen(app: ZuneApp) {
     val playback = app.playback
     val current by playback.current.collectAsState()
     val queue by playback.queue.collectAsState()
+    // Only books have chapters, so nothing is asked for anything else.
+    val book = current?.id?.takeIf { it.kind == MediaId.Kind.Book && queue.size <= 1 }
+    // The answer is kept with the book it is for: while another book's chapters load, the last
+    // answer is still held and must not be shown, nor tapped, under the new title.
+    val chapters = rememberMedia(app.library, book) { book to book?.let { chapters(it) }.orEmpty() }
+        ?.takeIf { (forBook, _) -> forBook == book }?.second
+    Box(Modifier.fillMaxSize()) {
+        PageHeader(current?.title?.lowercase() ?: "now playing")
+        when {
+            book == null -> QueueList(app, playback)
+            // A moment while the chapters come, rather than the queue shown and then swapped away.
+            chapters == null -> Unit
+            chapters.isEmpty() -> QueueList(app, playback)
+            else -> ChapterList(playback, chapters)
+        }
+    }
+}
+
+/** The chapters of the book playing, the one at the player's place marked; tapping one moves there. */
+@Composable
+private fun ChapterList(playback: Playback, chapters: List<Chapter>) {
+    // The place ticks several times a second, but the list need only change when the chapter
+    // does, so the chapter is read from the place and only a new one recomposes the list.
+    val position = playback.positionMs.collectAsState()
+    val at by remember(chapters) { derivedStateOf { chapterAt(chapters, position.value) } }
+    val list = rememberLazyListState(initialFirstVisibleItemIndex = (at - 1).coerceAtLeast(0))
+    ZuneText(
+        chapterLine(at, chapters.size),
+        ZuneType.Title,
+        Modifier.padding(start = zuneUnits(52f), top = zuneUnits(70f)).width(zuneUnits(220f)).zuneMotion(ListMoves),
+    )
+    HoldTiming {
+        LazyColumn(
+            Modifier.fillMaxSize().padding(top = zuneUnits(116f)).zuneMotion(ListMoves),
+            state = list,
+            contentPadding = WindowInsets.navigationBars.asPaddingValues(),
+        ) {
+            itemsIndexed(chapters, key = { index, _ -> index }) { index, chapter ->
+                SongRow(
+                    title = chapter.title,
+                    detail = chapterDetail(chapter),
+                    number = (index + 1).toString(),
+                    highlight = index == at,
+                    onLongClick = null,
+                    onClick = { playback.seek(chapter.startMs) },
+                )
+            }
+        }
+    }
+}
+
+/** The queue in order, the current item marked. */
+@Composable
+private fun QueueList(app: ZuneApp, playback: Playback) {
+    val queue by playback.queue.collectAsState()
     val index by playback.currentIndex.collectAsState()
     val overlay = LocalOverlay.current
     val list = rememberLazyListState(initialFirstVisibleItemIndex = (index - 1).coerceAtLeast(0))
-    Box(Modifier.fillMaxSize()) {
-        PageHeader(current?.title?.lowercase() ?: "now playing")
-        ZuneText(
-            positionLine(index, queue.size),
-            ZuneType.Title,
-            Modifier.padding(start = zuneUnits(52f), top = zuneUnits(70f)).width(zuneUnits(220f)).zuneMotion(ListMoves),
-        )
-        HoldTiming {
-            LazyColumn(
-                Modifier.fillMaxSize().padding(top = zuneUnits(116f)).zuneMotion(ListMoves),
-                state = list,
-                contentPadding = WindowInsets.navigationBars.asPaddingValues(),
-            ) {
-                // The same song can be queued twice, so its place is part of its key.
-                itemsIndexed(queue, key = { at, item -> "$at|${item.id.encoded}" }) { at, item ->
-                    SongRow(
-                        title = item.title,
-                        detail = item.subtitle,
-                        number = (at + 1).toString(),
-                        highlight = at == index,
-                        onLongClick = { queueMenu(overlay, playback, app.library, app.ratingSaver, item, at, queue.size) },
-                        onClick = { playback.skipTo(at) },
-                    )
-                }
+    ZuneText(
+        positionLine(index, queue.size),
+        ZuneType.Title,
+        Modifier.padding(start = zuneUnits(52f), top = zuneUnits(70f)).width(zuneUnits(220f)).zuneMotion(ListMoves),
+    )
+    HoldTiming {
+        LazyColumn(
+            Modifier.fillMaxSize().padding(top = zuneUnits(116f)).zuneMotion(ListMoves),
+            state = list,
+            contentPadding = WindowInsets.navigationBars.asPaddingValues(),
+        ) {
+            // The same song can be queued twice, so its place is part of its key.
+            itemsIndexed(queue, key = { at, item -> "$at|${item.id.encoded}" }) { at, item ->
+                SongRow(
+                    title = item.title,
+                    detail = item.subtitle,
+                    number = (at + 1).toString(),
+                    highlight = at == index,
+                    onLongClick = { queueMenu(overlay, playback, app.library, app.ratingSaver, item, at, queue.size) },
+                    onClick = { playback.skipTo(at) },
+                )
             }
         }
     }
