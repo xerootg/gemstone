@@ -28,6 +28,9 @@ import io.github.xerootg.zunelauncher.ui.ZuneScreen
 fun SourcesScreen(app: ZuneApp, requestMusic: () -> Unit, onOpen: (Screen) -> Unit) {
     val local by app.localMedia.access.collectAsState()
     val accounts by app.sources.accounts.collectAsState()
+    // Read as a flow: signing in again with the same details makes a new source for an
+    // unchanged account, and the row must follow the new one.
+    val servers by app.sources.servers.collectAsState()
     val overlay = LocalOverlay.current
     ZuneScreen("music sources") {
         LazyColumn(Modifier.fillMaxSize(), contentPadding = WindowInsets.navigationBars.asPaddingValues()) {
@@ -40,7 +43,7 @@ fun SourcesScreen(app: ZuneApp, requestMusic: () -> Unit, onOpen: (Screen) -> Un
                 )
             }
             itemsIndexed(accounts, key = { _, it -> it.id }) { index, account ->
-                val access = app.sources.sourceOf(account)?.access?.collectAsState()?.value
+                val access = servers[account.id]?.access?.collectAsState()?.value
                 ZuneRow(
                     account.label,
                     Modifier.zuneItem(index + 1),

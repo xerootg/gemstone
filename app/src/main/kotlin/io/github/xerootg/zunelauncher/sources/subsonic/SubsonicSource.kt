@@ -11,13 +11,22 @@ import io.github.xerootg.zunelauncher.media.SourceTrouble
 import io.github.xerootg.zunelauncher.media.Stream
 import io.github.xerootg.zunelauncher.media.Track
 import io.github.xerootg.zunelauncher.media.Video
+import io.github.xerootg.zunelauncher.sources.ServerSource
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
 /**
  * A server that speaks the Subsonic API, such as Navidrome, through one account. Everything is
  * asked of the server when wanted, a page at a time for the long lists, and recent answers are
- * kept briefly so the rows of a list asking for the same album do not each ask the server.
+ * kept for a few minutes so the rows of a list asking for the same album do not each ask the
+ * server.
+ *
+ * A call failing in a way that says the server cannot be used (no answer, a refused sign-in)
+ * puts the source in trouble; an error about one item only empties that answer. The trouble
+ * ends when one of the calls that failed answers again, or on [refresh], and only then are
+ * screens told to ask again: other calls succeeding meanwhile say nothing about the server as
+ * a whole, and treating them as recovery would reload every list each time a row loads on a
+ * flaky link.
  *
  * Nothing here holds a password: [client] signs with the token, key or (where the server
  * insists) password stored for the account, and the signed addresses for streams and covers
@@ -27,7 +36,7 @@ class SubsonicSource internal constructor(
     override val name: String,
     private val client: SubsonicClient,
     private val warn: (String) -> Unit,
-) : MediaSource {
+) : ServerSource {
     private val map = SubsonicMapping(name)
     private val signedIn = client.auth != null
     private val ready = SourceAccess(audio = true, video = false)
@@ -38,10 +47,15 @@ class SubsonicSource internal constructor(
     private val _revision = MutableStateFlow(0)
     override val revision: StateFlow<Int> = _revision
 
-    // Recent answers by call, oldest dropped first.
-    private val recent = object : LinkedHashMap<String, Response>(RECENT, 0.75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Response>?) = size > RECENT
+    private class Recent(val at: Long, val response: Response)
+
+    // Recent answers by call, least used dropped first.
+    private val recent = object : LinkedHashMap<String, Recent>(RECENT, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Recent>?) = size > RECENT
     }
+
+    // The calls whose failure put the source in trouble; guarded by itself.
+    private val failing = HashSet<String>()
 
     @Volatile
     private var askedAt = System.currentTimeMillis()
@@ -50,11 +64,16 @@ class SubsonicSource internal constructor(
      * Asks everything again when the server was in trouble, or when what was asked is getting
      * old: the app coming back is when the owner may have fixed the server or added music.
      */
-    fun refresh() {
+    override fun refresh() {
         if (!signedIn) return
         val stale = System.currentTimeMillis() - askedAt > STALE_MS
         if (_access.value.trouble == null && !stale) return
         synchronized(recent) { recent.clear() }
+        // Asked afresh, the server shows whether it is still in trouble.
+        synchronized(failing) {
+            failing.clear()
+            _access.value = ready
+        }
         askedAt = System.currentTimeMillis()
         _revision.value += 1
     }
@@ -160,28 +179,41 @@ class SubsonicSource internal constructor(
 
     private suspend fun call(endpoint: String, vararg params: Pair<String, String>): Response {
         val key = endpoint + params.joinToString("&", "?") { "${it.first}=${it.second}" }
-        synchronized(recent) { recent[key] }?.let { return it }
-        val response = client.get(endpoint, params.toList())
-        synchronized(recent) { recent[key] = response }
+        val now = System.currentTimeMillis()
+        synchronized(recent) { recent[key]?.takeIf { now - it.at < RECENT_MS } }?.let { return it.response }
+        val response = try {
+            client.get(endpoint, params.toList())
+        } catch (e: SubsonicException) {
+            if (e.aboutServer) {
+                synchronized(failing) {
+                    failing += key
+                    _access.value = ready.copy(audio = false, trouble = e.trouble)
+                }
+            }
+            throw e
+        }
+        synchronized(recent) { recent[key] = Recent(now, response) }
+        // One of the calls that failed answering is the end of the trouble; lists shown empty
+        // meanwhile are asked again, once.
+        val over = synchronized(failing) {
+            failing.remove(key).also {
+                if (it) {
+                    failing.clear()
+                    _access.value = ready
+                }
+            }
+        }
+        if (over) _revision.value += 1
         return response
     }
 
-    /**
-     * Runs a call, turning a failure into [empty] and the reason into [access]. A success after
-     * trouble clears it and says the content changed, so lists shown empty meanwhile ask again.
-     */
+    /** Runs a call, turning a failure into [empty]; [call] has already said why, where it matters. */
     private suspend fun <T> guard(empty: T, block: suspend () -> T): T {
         if (!signedIn) return empty
         return try {
-            val result = block()
-            if (_access.value.trouble != null) {
-                _access.value = ready
-                _revision.value += 1
-            }
-            result
+            block()
         } catch (e: SubsonicException) {
             warn(e.message.orEmpty())
-            _access.value = ready.copy(audio = false, trouble = e.trouble)
             empty
         }
     }
@@ -190,6 +222,7 @@ class SubsonicSource internal constructor(
         /** The most songs or albums the API gives in one answer. */
         const val MAX_PAGE = 500
         const val RECENT = 64
+        const val RECENT_MS = 5 * 60 * 1000L
         const val STALE_MS = 15 * 60 * 1000L
     }
 }

@@ -20,11 +20,11 @@ import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
+import io.github.xerootg.zunelauncher.sources.fetch
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.FileNotFoundException
@@ -36,18 +36,20 @@ import java.io.IOException
  * nearly the same size is decoded once, and a larger copy already in memory serves a smaller
  * wish. `content://` artwork is read from the phone; a [LateAddress] is handed to [resolve],
  * which asks its source for the real address, and fetched with [http] into the same cache.
- * Everything remembered is dropped whenever [changes] moves, since a rescan or a sign-in can
+ * Everything remembered is dropped whenever [changes] emits, since a rescan or a sign-in can
  * add, replace or remove covers.
  */
 class Artwork(
     private val context: Context,
-    changes: StateFlow<Int>,
+    changes: Flow<Unit>,
     private val resolve: suspend (artwork: String, sizePx: Int) -> Stream?,
     private val http: OkHttpClient,
 ) {
     private val resolver = context.contentResolver
     // A few decodes at a time: a fling through a long list asks for covers faster than they
     // decode, and the whole IO pool working on rows already gone would starve the rows in view.
+    // A server cover waiting on the network holds no place here; the HTTP client's own limit
+    // of a few requests to one server bounds those.
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(DECODES))
 
     private val cache = object : LruCache<String, ImageBitmap>(CACHE_BYTES) {
@@ -69,7 +71,7 @@ class Artwork(
     val generation: StateFlow<Int> = _generation
 
     init {
-        scope.launch { changes.drop(1).collect { clear() } }
+        scope.launch { changes.collect { clear() } }
     }
 
     fun cached(artwork: String, sizePx: Int): ImageBitmap? {
@@ -141,20 +143,23 @@ class Artwork(
     private suspend fun fetch(artwork: String, size: Int): Bitmap? {
         val stream = resolve(artwork, size) ?: return null
         val request = Request.Builder().url(stream.uri).apply { stream.headers.forEach { (k, v) -> header(k, v) } }.build()
-        val bytes = withContext(Dispatchers.IO) {
-            try {
-                http.newCall(request).execute().use { reply ->
-                    when {
-                        reply.code == 404 -> null
-                        !reply.isSuccessful -> throw IOException("cover answered ${reply.code}")
-                        reply.body?.contentType()?.type != "image" -> null
-                        (reply.body?.contentLength() ?: 0) > MAX_COVER_BYTES -> null
-                        else -> reply.body?.bytes()
-                    }
+        val bytes = try {
+            http.fetch(request) { reply ->
+                val body = reply.body
+                when {
+                    reply.code == 404 -> null
+                    !reply.isSuccessful -> throw IOException("cover answered ${reply.code}")
+                    body == null -> null
+                    // No type said is tried as a picture; the decode below tells.
+                    body.contentType()?.let { it.type != "image" } == true -> null
+                    body.contentLength() > MAX_COVER_BYTES -> null
+                    // An answer of unknown length is read only as far as the limit.
+                    body.source().request(MAX_COVER_BYTES + 1) -> null
+                    else -> body.source().readByteArray()
                 }
-            } catch (e: IOException) {
-                throw IOException("cover fetch failed: ${e.javaClass.simpleName}")
             }
+        } catch (e: IOException) {
+            throw IOException("cover fetch failed: ${e.javaClass.simpleName}")
         } ?: return null
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)

@@ -1,5 +1,6 @@
 package io.github.xerootg.zunelauncher.sources.subsonic
 
+import io.github.xerootg.zunelauncher.media.SourceTrouble
 import io.github.xerootg.zunelauncher.sources.troubleLine
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
@@ -20,13 +21,16 @@ internal sealed interface SignIn {
 internal object SubsonicSignIn {
     const val NO_KEYS = "this server does not offer api keys: sign in with a password"
     const val BAD_ADDRESS = "that is not a web address"
+    const val NO_HTTPS = "cannot reach the server over https: if it only speaks plain http, type http:// before the address"
 
     suspend fun signIn(http: OkHttpClient, address: String, user: String, secret: String, useKey: Boolean): SignIn {
         val base = addressOf(address) ?: return SignIn.Refused(BAD_ADDRESS)
         return try {
             if (useKey) withKey(http, base, secret) else withPassword(http, base, user, secret)
         } catch (e: SubsonicException) {
-            SignIn.Refused(troubleLine(e.trouble))
+            // An address typed without a scheme was tried as https; a home server often has none.
+            val guessed = "://" !in address
+            SignIn.Refused(if (guessed && e.trouble == SourceTrouble.Unreachable) NO_HTTPS else troubleLine(e.trouble))
         }
     }
 
@@ -42,9 +46,15 @@ internal object SubsonicSignIn {
     }
 
     private suspend fun withKey(http: OkHttpClient, base: HttpUrl, key: String): SignIn {
-        // The extension list is the one call the API requires to work without signing in.
-        val offered = SubsonicClient(http, base, null).get("getOpenSubsonicExtensions", signed = false)
-            .openSubsonicExtensions.orEmpty().any { it.name == "apiKeyAuthentication" }
+        // The extension list is the one call the API requires to work without signing in. A
+        // server from before these extensions answers it with an error, which means no keys.
+        val offered = try {
+            SubsonicClient(http, base, null).get("getOpenSubsonicExtensions", signed = false)
+                .openSubsonicExtensions.orEmpty().any { it.name == "apiKeyAuthentication" }
+        } catch (e: SubsonicException) {
+            if (e.trouble != SourceTrouble.Failed) throw e
+            false
+        }
         if (!offered) return SignIn.Refused(NO_KEYS)
         return done(http, base, SubsonicAuth.ApiKey(key))
     }

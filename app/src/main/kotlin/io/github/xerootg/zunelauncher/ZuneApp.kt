@@ -47,7 +47,7 @@ class ZuneApp : Application() {
         // Sign-ins are kept apart from the other settings, so the backup rules can leave them out.
         val accounts = AccountStore(PreferenceValues(getSharedPreferences("sources", MODE_PRIVATE)), KeystoreSecretBox())
         sources = Sources(localMedia, accounts, http)
-        artwork = Artwork(this, library.revision, library::cover, http)
+        artwork = Artwork(this, sources.coversChanged, library::cover, http)
         playback = Playback(this)
         apps.refresh()
         contacts.refresh()

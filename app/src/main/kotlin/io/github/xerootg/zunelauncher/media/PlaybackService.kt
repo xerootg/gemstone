@@ -42,7 +42,10 @@ class PlaybackService : MediaSessionService() {
         val app = application as ZuneApp
         // Server tracks are queued with a late address; the real, signed one is made only here,
         // as each starts to load.
+        // Redirects between http and https are followed, as the API calls follow them: a
+        // server typed as http behind a proxy that moves it to https must play as it lists.
         val http = DefaultHttpDataSource.Factory()
+            .setAllowCrossProtocolRedirects(true)
             .setConnectTimeoutMs(NETWORK_TIMEOUT_MS)
             .setReadTimeoutMs(NETWORK_TIMEOUT_MS)
         val loading = ResolvingDataSource.Factory(DefaultDataSource.Factory(this, http), LateStreamResolver(app.library))

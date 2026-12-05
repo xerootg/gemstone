@@ -19,6 +19,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import io.github.xerootg.zunelauncher.ZuneApp
 import io.github.xerootg.zunelauncher.motion.LocalBack
+import io.github.xerootg.zunelauncher.motion.zuneItem
 import io.github.xerootg.zunelauncher.sources.subsonic.SubsonicSignIn
 import io.github.xerootg.zunelauncher.ui.EntryKind
 import io.github.xerootg.zunelauncher.ui.LocalPalette
@@ -58,35 +59,37 @@ fun AccountScreen(app: ZuneApp, id: String?) {
             Modifier.fillMaxSize().imePadding(),
             contentPadding = WindowInsets.navigationBars.asPaddingValues(),
         ) {
-            item(key = "about") { Note("a server with the subsonic api, such as navidrome") }
+            item(key = "about") { Note("a server with the subsonic api, such as navidrome", Modifier.zuneItem(0)) }
             item(key = "address") {
-                ZuneTextBox(address, { address = it; problem = null }, "server address", kind = EntryKind.Address)
+                ZuneTextBox(address, { address = it; problem = null }, "server address", Modifier.zuneItem(1), kind = EntryKind.Address)
             }
             item(key = "plain") {
                 // Always present, so the boxes below do not jump as the address is typed.
-                Note(if (SubsonicSignIn.isPlain(address)) "not https: the sign-in and your music cross the network unencrypted" else "")
+                Note(if (SubsonicSignIn.isPlain(address)) "not https: the sign-in and your music cross the network unencrypted" else "", Modifier.zuneItem(2))
             }
             item(key = "user") {
                 ZuneTextBox(
                     user,
                     { user = it; problem = null },
                     if (useKey) "user name, only to show beside the server" else "user name",
+                    Modifier.zuneItem(3),
                     kind = EntryKind.Name,
                 )
             }
             item(key = "way") {
                 ZuneRow(
                     "sign in with",
+                    Modifier.zuneItem(4),
                     detail = if (useKey) "an api key made on the server, for servers that offer them; tap for a password"
                     else "a password, exchanged for a token where the server allows it; tap for an api key",
                 ) { useKey = !useKey; problem = null }
             }
             item(key = "secret") {
-                ZuneTextBox(secret, { secret = it; problem = null }, if (useKey) "api key" else "password", kind = EntryKind.Secret)
+                ZuneTextBox(secret, { secret = it; problem = null }, if (useKey) "api key" else "password", Modifier.zuneItem(5), kind = EntryKind.Secret)
             }
             item(key = "go") {
                 Spacer(Modifier.height(zuneUnits(8f)))
-                ZuneWideButton(ZuneIcon.Add, if (busy) "signing in…" else "sign in", enabled = ready) {
+                ZuneWideButton(ZuneIcon.Add, if (busy) "signing in…" else "sign in", Modifier.zuneItem(6), enabled = ready) {
                     busy = true
                     problem = null
                     scope.launch {
@@ -102,7 +105,7 @@ fun AccountScreen(app: ZuneApp, id: String?) {
             problem?.let { line -> item(key = "problem") { Note(line) } }
             if (existing != null) {
                 item(key = "out") {
-                    ZuneRow("sign out", detail = "forgets this server and its sign-in on this phone") {
+                    ZuneRow("sign out", Modifier.zuneItem(7), detail = "forgets this server and its sign-in on this phone") {
                         app.sources.remove(existing.id)
                         back()
                     }
@@ -113,11 +116,11 @@ fun AccountScreen(app: ZuneApp, id: String?) {
 }
 
 @Composable
-private fun Note(text: String) {
+private fun Note(text: String, modifier: Modifier = Modifier) {
     ZuneText(
         text,
         ZuneType.Detail,
-        Modifier.padding(horizontal = zuneUnits(8f), vertical = zuneUnits(8f)),
+        modifier.padding(horizontal = zuneUnits(8f), vertical = zuneUnits(8f)),
         color = LocalPalette.current.dim,
         maxLines = 3,
     )

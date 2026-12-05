@@ -18,6 +18,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -30,7 +31,7 @@ import io.github.xerootg.zunelauncher.motion.HeroOrigin
 import io.github.xerootg.zunelauncher.motion.HoldTiming
 import io.github.xerootg.zunelauncher.motion.zuneItem
 import io.github.xerootg.zunelauncher.sources.troubleLine
-import io.github.xerootg.zunelauncher.ui.AlphabetScrubber
+import io.github.xerootg.zunelauncher.ui.LetterIndex
 import io.github.xerootg.zunelauncher.ui.LetterRow
 import io.github.xerootg.zunelauncher.ui.LetterTile
 import io.github.xerootg.zunelauncher.ui.Lettered
@@ -40,9 +41,11 @@ import io.github.xerootg.zunelauncher.ui.ScrubberWidth
 import io.github.xerootg.zunelauncher.ui.ZunePivot
 import io.github.xerootg.zunelauncher.ui.ZuneRow
 import io.github.xerootg.zunelauncher.ui.ZuneScreen
+import io.github.xerootg.zunelauncher.ui.groupLetter
 import io.github.xerootg.zunelauncher.ui.lettered
 import io.github.xerootg.zunelauncher.ui.zuneUnits
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 private const val NoMusic = "no music on this phone yet"
@@ -97,8 +100,9 @@ fun MusicScreen(app: ZuneApp, requestAccess: () -> Unit, open: (Screen, HeroOrig
 @Composable
 private fun <T> letteredPages(pages: Pages<T>, name: (T) -> String, key: (T) -> String): Lettered<T>? {
     val items = pages.items
-    return produceState<Lettered<T>?>(null, items) {
-        if (items != null) value = withContext(Dispatchers.Default) { lettered(items, name, key) }
+    val done = pages.done
+    return produceState<Lettered<T>?>(null, items, done) {
+        if (items != null) value = withContext(Dispatchers.Default) { lettered(items, name, done, key) }
     }.value
 }
 
@@ -127,13 +131,22 @@ private fun Songs(actions: MusicActions, empty: String) {
     val pages = rememberPages(actions.source) { from, count -> trackPage(from, count) }
     val list = letteredPages(pages, { it.title }) { it.id.encoded } ?: return
     if (list.ordered.isEmpty() && pages.done) return EmptyLine(empty)
-    LetteredList(list, onNearEnd = pages::more) { track, slot ->
+    val scope = rememberCoroutineScope()
+    LetteredList(list, onNearEnd = pages::more, onSeek = { letter -> pages.seek(letter) { groupLetter(it.title) } }) { track, slot ->
         SongRow(
             title = track.title,
             detail = withLabel(track.artist, actions.labelOf(track.id)),
             modifier = slot,
             onLongClick = { actions.menu(track.title, listOf(track)) },
-            onClick = { actions.play(list.ordered, list.ordered.indexOf(track)) },
+            onClick = {
+                // The queue is the whole list, as far as a generous limit, not just the pages
+                // scrolled through so far.
+                scope.launch {
+                    val all = pages.upTo(QUEUE_LIMIT)
+                    val ordered = withContext(Dispatchers.Default) { lettered(all, { it.title }) { it.id.encoded }.ordered }
+                    actions.play(ordered, ordered.indexOf(track).coerceAtLeast(0))
+                }
+            },
         )
     }
 }
@@ -168,18 +181,21 @@ private fun Albums(actions: MusicActions, empty: String) {
     val pages = rememberPages(actions.source) { from, count -> albumPage(from, count) }
     val list = letteredPages(pages, Album::title) { it.id.encoded } ?: return
     if (list.ordered.isEmpty() && pages.done) return EmptyLine(empty)
-    AlbumGrid(list, actions, pages::more)
+    AlbumGrid(list, actions, pages::more) { letter -> pages.seek(letter) { groupLetter(it.title) } }
 }
 
 /** How many tiny covers an artist or genre row shows. */
 private const val COVERS = 10
+
+/** The most songs playing from the songs list queues. */
+private const val QUEUE_LIMIT = 5000
 
 /**
  * Albums three across, with letter tiles across the full width between the groups. Opening
  * one grows its cover into the album page's header picture.
  */
 @Composable
-private fun AlbumGrid(list: Lettered<Album>, actions: MusicActions, onNearEnd: () -> Unit) {
+private fun AlbumGrid(list: Lettered<Album>, actions: MusicActions, onNearEnd: () -> Unit, onSeek: (String) -> Unit) {
     val state = rememberLazyGridState()
     NearEnd({ state.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0 }, list.rows.size, onNearEnd)
     BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -216,9 +232,6 @@ private fun AlbumGrid(list: Lettered<Album>, actions: MusicActions, onNearEnd: (
                 }
             }
         }
-        AlphabetScrubber(list.letters, Modifier.align(Alignment.CenterEnd).navigationBarsPadding()) { letter ->
-            val target = list.rowOf(letter)
-            if (target >= 0) state.requestScrollToItem(target)
-        }
+        LetterIndex(list, onSeek, Modifier.align(Alignment.CenterEnd).navigationBarsPadding(), state::requestScrollToItem)
     }
 }

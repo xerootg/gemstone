@@ -2,6 +2,7 @@ package io.github.xerootg.zunelauncher.media
 
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
@@ -59,14 +60,18 @@ class CombinedSource(private val entries: StateFlow<List<LabelledSource>>) : Med
 
     init {
         scope.launch {
-            // Any source's content changing starts the merged lists over.
+            // Any source's content changing starts the merged lists over. Which sources have
+            // music is asked again each time; a newer change drops an older question unanswered,
+            // so answers cannot land out of order.
+            var asking: Job? = null
             entries.flatMapLatest { list ->
                 if (list.isEmpty()) flowOf(list) else combine(list.map { it.source.revision }) { list }
             }.collect { list ->
                 albumPages = MergedPages(list.map { e -> { from: Int, count: Int -> e.source.albumPage(from, count) } }, Album::title)
                 trackPages = MergedPages(list.map { e -> { from: Int, count: Int -> e.source.trackPage(from, count) } }, Track::title)
                 _revision.value += 1
-                launch { _withMusic.value = list.filter { it.source.trackPage(0, 1).isNotEmpty() }.mapTo(HashSet()) { it.source.name } }
+                asking?.cancel()
+                asking = launch { _withMusic.value = list.filter { it.source.trackPage(0, 1).isNotEmpty() }.mapTo(HashSet()) { it.source.name } }
             }
         }
         scope.launch {

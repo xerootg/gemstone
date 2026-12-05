@@ -31,7 +31,7 @@ class SubsonicSignInTest {
 
     private fun answer(body: String) = server.enqueue(MockResponse().setBody(body).setHeader("Content-Type", "application/json"))
 
-    private fun signIn(user: String = "haley", secret: String = "hunter2", useKey: Boolean = false) =
+    private fun signIn(user: String = "owner", secret: String = "hunter2", useKey: Boolean = false) =
         runBlocking { SubsonicSignIn.signIn(http, address(), user, secret, useKey) }
 
     @Test
@@ -40,7 +40,7 @@ class SubsonicSignInTest {
         val done = signIn() as SignIn.Done
         val request = server.takeRequest().requestUrl!!
         assertEquals("/rest/ping.view", request.encodedPath)
-        assertEquals("haley", request.queryParameter("u"))
+        assertEquals("owner", request.queryParameter("u"))
         assertNull(request.queryParameter("p"))
         val salt = request.queryParameter("s")!!
         assertTrue(salt.length >= 6)
@@ -100,8 +100,24 @@ class SubsonicSignInTest {
     fun deadServerIsUnreachable() {
         val gone = address()
         server.shutdown()
-        val refused = runBlocking { SubsonicSignIn.signIn(http, gone, "haley", "x", false) } as SignIn.Refused
+        val refused = runBlocking { SubsonicSignIn.signIn(http, gone, "owner", "x", false) } as SignIn.Refused
         assertEquals(troubleLine(SourceTrouble.Unreachable), refused.line)
+    }
+
+    @Test
+    fun addressWithoutSchemeThatFailsOverHttpsSuggestsHttp() {
+        // A plain http server reached as https: the handshake fails, and the line says what to try.
+        val typed = "${server.hostName}:${server.port}"
+        val refused = runBlocking { SubsonicSignIn.signIn(http, typed, "owner", "x", false) } as SignIn.Refused
+        assertEquals(SubsonicSignIn.NO_HTTPS, refused.line)
+    }
+
+    @Test
+    fun serverFromBeforeExtensionsHasNoKeys() {
+        server.enqueue(MockResponse().setResponseCode(404))
+        assertEquals(SubsonicSignIn.NO_KEYS, (signIn(useKey = true) as SignIn.Refused).line)
+        answer(Canned.failed(0, "unknown method"))
+        assertEquals(SubsonicSignIn.NO_KEYS, (signIn(useKey = true) as SignIn.Refused).line)
     }
 
     @Test

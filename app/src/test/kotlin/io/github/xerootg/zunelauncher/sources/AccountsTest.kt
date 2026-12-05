@@ -26,7 +26,7 @@ class AccountsTest {
         override fun open(sealed: String) = sealed.removePrefix("sealed:").takeIf { it != sealed }?.reversed()
     }
 
-    private val account = Account("subsonic-1", Account.SUBSONIC, "https://music.example.org/", "haley", "navidrome")
+    private val account = Account("subsonic-1", Account.SUBSONIC, "https://music.example.org/", "owner", "navidrome")
 
     @Test
     fun secretsAreOnlyKeptSealed() {
@@ -65,8 +65,8 @@ class AccountsTest {
 
     @Test
     fun summarySaysWhoWhereAndAnyTrouble() {
-        assertEquals("haley · music.example.org", account.summary(null))
-        assertEquals("haley · music.example.org · " + troubleLine(SourceTrouble.Unreachable), account.summary(SourceTrouble.Unreachable))
+        assertEquals("owner · music.example.org", account.summary(null))
+        assertEquals("owner · music.example.org · " + troubleLine(SourceTrouble.Unreachable), account.summary(SourceTrouble.Unreachable))
         assertEquals("music.example.org", account.copy(user = "").summary(null))
     }
 

@@ -20,7 +20,7 @@ import java.util.concurrent.TimeUnit
 class SubsonicSourceTest {
     private lateinit var server: MockWebServer
     private val http = OkHttpClient.Builder().callTimeout(5, TimeUnit.SECONDS).build()
-    private val auth = SubsonicAuth.Token("haley", "abcdef", SubsonicAuth.tokenFor("hunter2", "abcdef"))
+    private val auth = SubsonicAuth.Token("owner", "abcdef", SubsonicAuth.tokenFor("hunter2", "abcdef"))
     private val warnings = ArrayList<String>()
 
     @Before
@@ -156,15 +156,22 @@ class SubsonicSourceTest {
     }
 
     @Test
-    fun serverErrorEmptiesTheListAndSaysWhy() = runBlocking {
+    fun anErrorAboutOneItemEmptiesOnlyThatAnswer() = runBlocking {
         val source = source()
         answer(Canned.notFound)
         assertTrue(source.tracks(id(MediaId.Kind.Album, "gone")).isEmpty())
-        assertEquals(SourceTrouble.Failed, source.access.value.trouble)
+        assertNull(source.access.value.trouble)
+        assertTrue(source.access.value.audio)
+        assertEquals(0, source.revision.value)
+    }
 
+    @Test
+    fun serverErrorEmptiesTheListAndSaysWhy() = runBlocking {
+        val source = source()
         server.enqueue(MockResponse().setResponseCode(500))
         assertTrue(source.artists().isEmpty())
         assertEquals(SourceTrouble.Failed, source.access.value.trouble)
+        assertFalse(source.access.value.audio)
         // The warning names the trouble, never an address.
         assertTrue(warnings.none { it.contains("http") || it.contains("abcdef") })
     }
@@ -179,15 +186,46 @@ class SubsonicSourceTest {
     }
 
     @Test
-    fun successAfterTroubleClearsItAndAsksScreensAgain() = runBlocking {
+    fun theFailedCallAnsweringEndsTheTroubleAndAsksScreensAgainOnce() = runBlocking {
         val source = source()
-        answer(Canned.notFound)
+        server.enqueue(MockResponse().setResponseCode(500))
         source.genres()
         val before = source.revision.value
         answer(Canned.genres)
         source.genres()
         assertNull(source.access.value.trouble)
         assertTrue(source.access.value.audio)
+        assertEquals(before + 1, source.revision.value)
+        // Later answers are ordinary.
+        answer(Canned.artists)
+        source.artists()
+        assertEquals(before + 1, source.revision.value)
+    }
+
+    @Test
+    fun oneCallFailingWhileOthersWorkSettles() = runBlocking {
+        val source = source()
+        val before = source.revision.value
+        repeat(3) {
+            server.enqueue(MockResponse().setResponseCode(500))
+            assertTrue(source.genres().isEmpty())
+            // A different question each time, so none is answered from memory.
+            answer(Canned.artist)
+            assertEquals(2, source.albums(id(MediaId.Kind.Artist, "ar-$it")).size)
+        }
+        // The trouble stays shown, and screens are not told to reload over and over.
+        assertEquals(SourceTrouble.Failed, source.access.value.trouble)
+        assertEquals(before, source.revision.value)
+    }
+
+    @Test
+    fun refreshClearsTroubleAndAsksAgain() = runBlocking {
+        val source = source()
+        server.enqueue(MockResponse().setResponseCode(500))
+        source.genres()
+        val before = source.revision.value
+        source.refresh()
+        assertNull(source.access.value.trouble)
         assertEquals(before + 1, source.revision.value)
     }
 
