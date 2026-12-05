@@ -16,12 +16,14 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.sp
 import io.github.xerootg.zunelauncher.Screen
 import io.github.xerootg.zunelauncher.ZuneApp
 import io.github.xerootg.zunelauncher.media.Artwork
@@ -70,7 +72,7 @@ private fun cachedArt(loader: Artwork, artwork: String?, px: Int): Art {
 /**
  * An album cover at [size], loaded off the main thread. Until it arrives, and when there is
  * none, a faint square holds its place; [missing] draws over that square when there is none.
- * [placeholder] false leaves the place empty instead.
+ * [placeholder] false leaves the place empty instead. [standIn] is that square's look.
  */
 @Composable
 fun AlbumArt(
@@ -78,12 +80,20 @@ fun AlbumArt(
     size: Dp,
     modifier: Modifier = Modifier,
     placeholder: Boolean = true,
+    standIn: StandIn? = null,
     missing: @Composable BoxScope.() -> Unit = {},
-) = CroppedArt(artwork, size, size, modifier, placeholder, missing)
+) = CroppedArt(artwork, size, size, modifier, placeholder, standIn = standIn, missing = missing)
+
+/**
+ * The square that holds a picture's place: [colour] filling it [inset] in from each edge. Left
+ * out, it is the text colour faintly, edge to edge.
+ */
+class StandIn(val colour: Color, val inset: Dp = Dp(0f))
 
 /**
  * Any artwork cropped to fill [width] by [height], loaded at the larger of the two, with the
- * same faint stand-in as [AlbumArt] until it arrives and when there is none.
+ * same faint stand-in as [AlbumArt] until it arrives and when there is none. [alignment] is the
+ * part of a picture of other proportions that is kept.
  */
 @Composable
 fun CroppedArt(
@@ -92,6 +102,8 @@ fun CroppedArt(
     height: Dp,
     modifier: Modifier = Modifier,
     placeholder: Boolean = true,
+    alignment: Alignment = Alignment.Center,
+    standIn: StandIn? = null,
     missing: @Composable BoxScope.() -> Unit = {},
 ) {
     val loader = LocalArtwork.current
@@ -113,19 +125,28 @@ fun CroppedArt(
     Box(modifier.size(width, height)) {
         val image = art.image
         when {
-            image != null -> Image(image, contentDescription = null, modifier = Modifier.size(width, height), contentScale = ContentScale.Crop)
-            placeholder -> Box(Modifier.size(width, height).background(palette.text.copy(alpha = 0.2f))) {
-                if (art.done) missing()
-            }
+            image != null -> Image(image, contentDescription = null, modifier = Modifier.size(width, height), alignment = alignment, contentScale = ContentScale.Crop)
+            placeholder -> Box(
+                Modifier.size(width, height)
+                    .padding(standIn?.inset ?: Dp(0f))
+                    .background(standIn?.colour ?: palette.text.copy(alpha = 0.2f)),
+            )
         }
+        // Over the square, not inside it, so an inset square does not move what is written on it.
+        if (image == null && placeholder && art.done) missing()
     }
 }
 
-/** The line a library page shows where its list would be when there is nothing to list: 9 units in, 16 down. */
+/**
+ * The line a library page shows where its list would be when there is nothing to list: 9 units
+ * in, 16 down, a sentence that wraps keeping its lines close.
+ */
 @Composable
 fun EmptyLine(text: String, modifier: Modifier = Modifier, color: Color = LocalPalette.current.text) {
-    ZuneText(text, ZuneType.Note, modifier.padding(start = zuneUnits(9f)).hangFrom(16f, ZuneType.Note), color = color, maxLines = AllLines)
+    ZuneText(text, EmptyStyle, modifier.padding(start = zuneUnits(9f)).hangFrom(16f, EmptyStyle), color = color, maxLines = AllLines)
 }
+
+private val EmptyStyle = ZuneType.Note.copy(lineHeight = 21.sp)
 
 /**
  * The empty line's place while a list is still being asked for, its trailing dots counting up

@@ -39,7 +39,6 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
-import kotlin.math.sqrt
 
 /**
  * One picture in the backdrop, fading in over those before it, with the size it was loaded for
@@ -60,9 +59,9 @@ private const val DropFrames = 33
  * wider than the screen and a little taller, cropped to fill, under a scrim of the page's own
  * background colour, lighter in the middle and heavier toward the edges: dark over the
  * picture on a dark page and light on a light one, so the page's text keeps its contrast. The
- * scrim is shaped to the screen rather than to the picture, so it is at its heaviest at the
- * screen's own corners and as heavy at the sides as at the top and bottom, and what overhangs
- * the screen lies under its heaviest part. A
+ * scrim is an ellipse fitted to the picture: it reaches its heaviest at the picture's edges, so
+ * the screen's top and bottom edges, which nearly meet the picture's, are dimmed more than its
+ * sides, inside the picture's overhang, and the corners lie under the heaviest part. A
  * light page's scrim is heavier, since dark text loses more against a photo than light text,
  * and a picture with parts near the text's colour gets a deeper middle (see [BackdropScrim]);
  * while one picture fades over another the scrim moves between theirs with it.
@@ -87,7 +86,6 @@ fun ArtistBackdrop(
         val width = maxWidth * (360f / 272f)
         val height = maxHeight + zuneUnits(4f)
         val px = with(LocalDensity.current) { maxOf(width, height).roundToPx() }
-        val screen = with(LocalDensity.current) { Size(maxWidth.toPx(), maxHeight.toPx()) }
         LaunchedEffect(picture, px, generation) {
             val top = layers.lastOrNull()
             if (top != null && picture == top.picture && px == top.px && generation == top.generation) {
@@ -126,15 +124,15 @@ fun ArtistBackdrop(
                 var middle = if (palette.isDark) BackdropScrim.DARK_MIDDLE else BackdropScrim.LIGHT_MIDDLE
                 for (layer in layers) middle = lerp(middle, BackdropScrim.middleFor(layer.tones, palette.isDark), layer.alpha.value)
                 val corners = if (palette.isDark) BackdropScrim.DARK_CORNERS else BackdropScrim.LIGHT_CORNERS
-                // A circle reaching the corners of a square as tall as the screen, squeezed to the
-                // screen's width: an ellipse through the screen's corners. Past it the scrim holds
-                // at its heaviest.
-                val squeeze = if (screen.height > 0f) screen.width / screen.height else 1f
-                val radius = (screen.height / 2f * SQRT2).coerceAtLeast(1f)
+                // A circle as tall as the picture, squeezed to its width: an ellipse touching the
+                // picture's edges. Past it, in the picture's corners, the scrim holds at its heaviest.
+                val squeeze = if (size.height > 0f) size.width / size.height else 1f
+                val radius = (size.height / 2f).coerceAtLeast(1f)
                 scale(squeeze, 1f, pivot = center) {
                     drawRect(
                         Brush.radialGradient(
-                            listOf(palette.background.copy(alpha = middle), palette.background.copy(alpha = corners)),
+                            ScrimFrom to palette.background.copy(alpha = middle),
+                            ScrimTo to palette.background.copy(alpha = corners),
                             center = center,
                             radius = radius,
                         ),
@@ -147,7 +145,10 @@ fun ArtistBackdrop(
     }
 }
 
-private val SQRT2 = sqrt(2f)
+// Where along the ellipse's radius the scrim starts to deepen from its middle, and where it is at
+// its heaviest: just out from the centre, and just in from the picture's edge.
+private const val ScrimFrom = 0.03f
+private const val ScrimTo = 0.98f
 
 private fun fade() = tween<Float>(ZuneMotion.frames(FadeFrames), easing = LinearEasing)
 

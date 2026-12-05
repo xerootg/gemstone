@@ -27,7 +27,6 @@ import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.unit.sp
 
 const val IndexLetters = "#ABCDEFGHIJKLMNOPQRSTUVWXYZ"
 
@@ -64,6 +63,9 @@ private fun scrubberTouchWidth(): Dp = maxOf(zuneUnits(ScrubberTouch), 32.dp)
 
 /** How wide the index takes touches, in units, before the narrow-phone floor. */
 private const val ScrubberTouch = 24f
+
+/** The index's letters: the ramp's small size, semibold so they hold up at it. */
+private val IndexLetter = ZuneType.Sub.copy(fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
 
 /**
  * The index down the right edge of a list. Touch it and drag: the list follows the letter
@@ -118,7 +120,7 @@ fun AlphabetScrubber(present: Set<String>, modifier: Modifier = Modifier, onLett
                 val letter = char.toString()
                 ZuneText(
                     letter,
-                    ZuneType.Sub.copy(fontSize = 13.sp, lineHeight = 15.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center),
+                    IndexLetter,
                     Modifier.width(scrubberWidth()),
                     color = when {
                         letter == active -> palette.accent

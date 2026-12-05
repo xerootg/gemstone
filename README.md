@@ -6,8 +6,11 @@ with Jetpack Compose. Licensed under the GNU GPL v3.
 
 ## What works
 
-- **Home**: the main menu, with the quick list (pins and history) shrunk at the left edge.
-  Swipe right or tap it to bring it forward. Pull the menu down to open notifications.
+- **Home**: the main menu, with the quick list (what is playing, pins and history) shrunk at
+  the left edge. Swipe right or tap it to bring it forward. What is playing shows there as its
+  cover under "playing" or "paused"; a tap opens now playing. The round play button in the strip
+  beside "music" plays or pauses what is queued, or with nothing queued plays the whole library
+  in a shuffled order; with no music anywhere it is greyed and the line under "music" says so. Pull the menu down to open notifications.
   The phone's home button, pressed while the launcher is in front, goes back to the menu from
   any screen; on the menu it opens now playing while music or spoken word is queued, so
   pressing it again and again flips between the two. Coming back from another app always

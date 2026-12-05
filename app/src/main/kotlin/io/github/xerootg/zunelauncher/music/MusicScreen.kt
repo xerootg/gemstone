@@ -3,11 +3,8 @@ package io.github.xerootg.zunelauncher.music
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.navigationBars
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -46,6 +43,9 @@ import io.github.xerootg.zunelauncher.ui.Lettered
 import io.github.xerootg.zunelauncher.ui.LetteredList
 import io.github.xerootg.zunelauncher.ui.NearEnd
 import io.github.xerootg.zunelauncher.ui.scrubberWidth
+import io.github.xerootg.zunelauncher.ui.RunOut
+import io.github.xerootg.zunelauncher.ui.listFoot
+import io.github.xerootg.zunelauncher.ui.zuneUnits
 import io.github.xerootg.zunelauncher.ui.ZunePivot
 import io.github.xerootg.zunelauncher.ui.ZuneRow
 import io.github.xerootg.zunelauncher.ui.ZuneScreen
@@ -120,11 +120,18 @@ fun MusicScreen(app: ZuneApp, requestAccess: () -> Unit, open: (Screen, HeroOrig
     }
 }
 
+// Blank units above a list's first row, and above the grid's first tile.
+private const val ListGap = 16f
+private const val GridGap = 20f
+
+/** The empty and loading lines stand where a list's first row would, after its gap. */
+private val AfterGap: Modifier @Composable get() = Modifier.padding(top = zuneUnits(ListGap))
+
 @Composable
 private fun Artists(actions: MusicActions, empty: String) {
-    val list = rememberMedia(actions.source) { lettered(artists(), Artist::name) { it.id.encoded } } ?: return LoadingLine()
-    if (list.ordered.isEmpty()) return EmptyLine(empty)
-    LetteredList(list) { artist, slot ->
+    val list = rememberMedia(actions.source) { lettered(artists(), Artist::name) { it.id.encoded } } ?: return LoadingLine(AfterGap)
+    if (list.ordered.isEmpty()) return EmptyLine(empty, AfterGap)
+    LetteredList(list, topGap = ListGap) { artist, slot ->
         val covers = rememberMedia(actions.source, artist.id) { albums(artist.id, COVERS).map(Album::artwork) }.orEmpty()
         val name = rememberPlace()
         ArtistRow(
@@ -143,13 +150,13 @@ private fun Artists(actions: MusicActions, empty: String) {
 @Composable
 private fun Songs(actions: MusicActions, empty: String) {
     val pages = rememberPages(actions.source) { from, count -> trackPage(from, count) }
-    val list = letteredPages(pages, { it.title }) { it.id.encoded } ?: return LoadingLine()
-    if (list.ordered.isEmpty()) return if (pages.done) EmptyLine(empty) else LoadingLine()
+    val list = letteredPages(pages, { it.title }) { it.id.encoded } ?: return LoadingLine(AfterGap)
+    if (list.ordered.isEmpty()) return if (pages.done) EmptyLine(empty, AfterGap) else LoadingLine(AfterGap)
     val scope = rememberCoroutineScope()
     // Gathering the queue can take a while on a big server library; taps meanwhile are dropped
     // so a second one does not start a second play.
     var starting by remember { mutableStateOf(false) }
-    LetteredList(list, onNearEnd = pages::more, onSeek = { letter -> pages.seek(letter) { groupLetter(it.title) } }) { track, slot ->
+    LetteredList(list, topGap = ListGap, onNearEnd = pages::more, onSeek = { letter -> pages.seek(letter) { groupLetter(it.title) } }) { track, slot ->
         SongRow(
             title = track.title,
             detail = withLabel(track.artist, actions.labelOf(track.id)),
@@ -182,9 +189,9 @@ private fun Genres(actions: MusicActions, empty: String) {
     val (list, anyMusic) = rememberMedia(actions.source) {
         val genres = genres()
         lettered(genres, Genre::name) { it.id.encoded } to (genres.isNotEmpty() || trackPage(0, 1).isNotEmpty())
-    } ?: return LoadingLine()
-    if (list.ordered.isEmpty()) return EmptyLine(if (anyMusic) "none of your music is tagged with a genre" else empty)
-    LetteredList(list) { genre, slot ->
+    } ?: return LoadingLine(AfterGap)
+    if (list.ordered.isEmpty()) return EmptyLine(if (anyMusic) "none of your music is tagged with a genre" else empty, AfterGap)
+    LetteredList(list, topGap = ListGap) { genre, slot ->
         val covers = rememberMedia(actions.source, genre.id) { albums(genre.id, COVERS).map(Album::artwork) }.orEmpty()
         val name = rememberPlace()
         ArtistRow(
@@ -203,8 +210,8 @@ private fun Genres(actions: MusicActions, empty: String) {
 @Composable
 private fun Albums(actions: MusicActions, empty: String) {
     val pages = rememberPages(actions.source) { from, count -> albumPage(from, count) }
-    val list = letteredPages(pages, Album::title) { it.id.encoded } ?: return LoadingLine()
-    if (list.ordered.isEmpty()) return if (pages.done) EmptyLine(empty) else LoadingLine()
+    val list = letteredPages(pages, Album::title) { it.id.encoded } ?: return LoadingLine(AfterGap)
+    if (list.ordered.isEmpty()) return if (pages.done) EmptyLine(empty, AfterGap) else LoadingLine(AfterGap)
     AlbumGrid(list, actions, pages::more) { letter -> pages.seek(letter) { groupLetter(it.title) } }
 }
 
@@ -228,7 +235,7 @@ private fun AlbumGrid(list: Lettered<Album>, actions: MusicActions, onNearEnd: (
             columns = GridCells.Fixed(3),
             state = state,
             modifier = Modifier.fillMaxSize().padding(end = scrubberWidth()),
-            contentPadding = WindowInsets.navigationBars.asPaddingValues(),
+            contentPadding = PaddingValues(top = zuneUnits(GridGap), bottom = listFoot() + zuneUnits(RunOut)),
         ) {
             itemsIndexed(
                 list.rows,
@@ -254,6 +261,6 @@ private fun AlbumGrid(list: Lettered<Album>, actions: MusicActions, onNearEnd: (
                 }
             }
         }
-        LetterIndex(list, onSeek, Modifier.align(Alignment.CenterEnd).navigationBarsPadding(), state::requestScrollToItem)
+        LetterIndex(list, onSeek, Modifier.align(Alignment.CenterEnd).padding(bottom = listFoot()), state::requestScrollToItem)
     }
 }

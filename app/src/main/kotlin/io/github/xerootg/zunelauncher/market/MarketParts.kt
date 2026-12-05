@@ -169,16 +169,19 @@ internal fun <T> LazyListScope.shelfParts(
     }
 }
 
-/** A provider's name over its part of a shelf, offering [freshen] as an action where it is given. */
+/**
+ * A provider's name over its part of a shelf, offering [freshen] as an action where it is given,
+ * in a heading block [room] units tall.
+ */
 @Composable
-internal fun PartHeading(name: String, freshen: (() -> Unit)? = null) {
+internal fun PartHeading(name: String, freshen: (() -> Unit)? = null, room: Float = 38f) {
     Column(
         Modifier.semantics {
             heading()
             if (freshen != null) customActions = listOf(CustomAccessibilityAction("bring $name up to date") { freshen(); true })
         },
     ) {
-        ListHeading(name)
+        ListHeading(name, room)
     }
 }
 

@@ -20,7 +20,8 @@ private const val GlowBlur = 6f
 
 /**
  * One line of row text. Names are not cut short with an ellipsis: they run on to the edge of
- * the list and are clipped there. A held row's name glows by [glow], 0..1.
+ * the list and are clipped there. A held row's name glows by [glow], 0..1, spread [glowBlur]
+ * units wide.
  *
  * The glow is a second, blurred copy laid over the text and faded in while drawing, so a row
  * whose glow animates is not composed and laid out again every frame. The copy exists only
@@ -33,12 +34,13 @@ fun RowText(
     color: Color,
     modifier: Modifier = Modifier,
     maxLines: Int = 1,
+    glowBlur: Float = GlowBlur,
     glow: (() -> Float)? = null,
 ) {
     val plain = style.copy(color = color)
     if (glow == null) return TypeText(text, plain, modifier, maxLines)
     val lit by remember(glow) { derivedStateOf { glow() > 0f } }
-    val blur = with(LocalDensity.current) { zuneUnits(GlowBlur).toPx() }
+    val blur = with(LocalDensity.current) { zuneUnits(glowBlur).toPx() }
     Box(modifier) {
         TypeText(text, plain, Modifier, maxLines)
         if (lit) {
