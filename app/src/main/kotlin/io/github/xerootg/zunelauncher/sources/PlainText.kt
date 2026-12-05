@@ -39,14 +39,41 @@ fun withEntities(text: String): String = ENTITY.replace(text) { match ->
 
 // The markup's words, line by line, each line's runs of space closed up and its ends trimmed.
 private fun cleanLines(markup: String): List<String> = markup
-    .replace(HIDDEN, "")
-    .replace(READ_MORE, "")
+    .let { withoutSpans(it, HIDDEN) { open -> CLOSERS.getValue(open.groupValues[1].lowercase()) } }
+    .let { withoutSpans(it, READ_MORE) { LINK_END } }
     .replace(LINE_BREAK, "\n")
     .replace(PARAGRAPH_END, "\n\n")
     .replace(TAG, "")
     .let(::withEntities)
     .lines()
     .map { it.replace(SPACES, " ").trim() }
+
+/**
+ * [text] with each span that starts at a match of [opener] and runs through the first match of
+ * its closer after it taken out. Linear in the length of the text whatever it holds: an opener
+ * whose closer never comes is left in place, and once one kind of closer has been looked for to
+ * the end and not found, it is not looked for again.
+ */
+private fun withoutSpans(text: String, opener: Regex, closerOf: (MatchResult) -> Regex): String {
+    val out = StringBuilder(text.length)
+    val missing = HashSet<Regex>()
+    var kept = 0
+    var at = 0
+    while (at < text.length) {
+        val open = opener.find(text, at) ?: break
+        val closer = closerOf(open)
+        val close = if (closer in missing) null else closer.find(text, open.range.last + 1)
+        if (close == null) {
+            missing += closer
+            at = open.range.first + 1
+            continue
+        }
+        out.append(text, kept, open.range.first)
+        kept = close.range.last + 1
+        at = kept
+    }
+    return if (kept == 0) text else out.append(text, kept, text.length).toString()
+}
 
 // The accented letters and signs of Latin-1, by name in code point order from 160; names are
 // case-sensitive, as "Eacute" and "eacute" are two letters.
@@ -80,13 +107,19 @@ private val NAMED = LATIN1 + mapOf(
     "rdquo" to "”",
 )
 
-private val HIDDEN = Regex("<(script|style)\\b[^>]*>.*?</\\1\\s*>", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
-private val READ_MORE = Regex("<a\\b[^>]*>\\s*read more\\b.*?</a\\s*>", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
+// Openers stop at the next "<" or ">", so no attempt to match one reads past the next tag.
+private val HIDDEN = Regex("<(script|style)\\b[^<>]*>", RegexOption.IGNORE_CASE)
+private val CLOSERS = mapOf(
+    "script" to Regex("</script\\s*>", RegexOption.IGNORE_CASE),
+    "style" to Regex("</style\\s*>", RegexOption.IGNORE_CASE),
+)
+private val READ_MORE = Regex("<a\\b[^<>]*>\\s*read more\\b", RegexOption.IGNORE_CASE)
+private val LINK_END = Regex("</a\\s*>", RegexOption.IGNORE_CASE)
 // A line break, and the end of a list item or a block, each end a line.
 private val LINE_BREAK = Regex("<br\\s*/?>|</(li|div)\\s*>", RegexOption.IGNORE_CASE)
 private val PARAGRAPH_END = Regex("</p\\s*>", RegexOption.IGNORE_CASE)
 // Only what reads as a tag, so a bare "<" in the text does not eat all up to a later ">".
-private val TAG = Regex("</?[a-zA-Z!][^>]*>")
+private val TAG = Regex("</?[a-zA-Z!][^<>]*>")
 private val ENTITY = Regex("&(#[0-9]{1,7}|#[xX][0-9a-fA-F]{1,6}|[a-zA-Z][a-zA-Z0-9]{1,7});")
 private val SPACES = Regex("[ \\t\\u00A0]+")
 private val BLANK_LINES = Regex("\n{3,}")

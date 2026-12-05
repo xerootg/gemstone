@@ -1,5 +1,6 @@
 package io.github.xerootg.zunelauncher.sources.feeds
 
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
@@ -116,5 +117,27 @@ class FeedParserTest {
         assertEquals("e3000", episodes.first().title)
         assertEquals("e2501", episodes.last().title)
     }
-}
 
+    @Test(timeout = 5_000)
+    fun longNotesAreCutBeforeTheyAreCleanedAndAnyHalfTagWithThem() {
+        // The words end just short of the cut, so the link after them is cut in two.
+        val notes = "word ".repeat(FeedParser.MAX_NOTES / 5) + "<a href=\"https://x.org/\">more</a>" + "<a ".repeat(500_000)
+        val text = notes.replace("&", "&amp;").replace("<", "&lt;")
+        val description = parse("<rss><channel><title>t</title><item><description>$text</description><enclosure url=\"https://x.org/1.mp3\"/></item></channel></rss>")
+            .episodes.single().description
+        assertTrue(description.length < FeedParser.MAX_NOTES)
+        assertTrue(description.endsWith("word"))
+    }
+
+    @Test(timeout = 2_000)
+    fun aPageOfOpenLinkTagsIsSearchedQuickly() {
+        val page = ("<link ".repeat(50_000)).toByteArray()
+        assertNull(FeedFetcher.feedLinkIn(page, "https://x.org/".toHttpUrl()))
+    }
+
+    @Test
+    fun aPageNamesItsFeed() {
+        val page = """<html><head><link rel="alternate" type="application/rss+xml" href="/feed.xml"></head></html>""".toByteArray()
+        assertEquals("https://x.org/feed.xml", FeedFetcher.feedLinkIn(page, "https://x.org/show".toHttpUrl()).toString())
+    }
+}

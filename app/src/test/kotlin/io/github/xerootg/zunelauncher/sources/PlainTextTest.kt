@@ -77,4 +77,36 @@ class PlainTextTest {
         assertEquals("Rock & Roll <b>", withEntities("Rock &amp; Roll &lt;b&gt;"))
         assertEquals("Café  &bogus;", withEntities("Caf&eacute;  &bogus;"))
     }
+
+    @Test
+    fun spansWithoutTheirEndStayAndLaterOnesStillGo() {
+        assertEquals("a b", plainText("<style>p{}</style>a<script>x()</script> b"))
+        // A script never closed leaves its words; a closed style after it still goes.
+        assertEquals("a x() b", plainText("a <script>x() <style>p{}</style>b"))
+        assertEquals("one two read more", plainText("one <a href='x'>Read more</a>two <a href='y'>read more"))
+    }
+
+    // Openers with no closers, hundreds of thousands of characters of them, as a hostile feed
+    // could send: cleaning must stay linear in the length, not rescan to the end for each.
+    @Test(timeout = 2_000)
+    fun manyOpenLinksCleanQuickly() {
+        plainNotes("<a ".repeat(100_000))
+    }
+
+    @Test(timeout = 2_000)
+    fun manyOpenScriptsCleanQuickly() {
+        plainNotes("<script>".repeat(40_000))
+        plainNotes("<style x".repeat(40_000))
+    }
+
+    @Test(timeout = 2_000)
+    fun manyOpenReadMoreLinksCleanQuickly() {
+        plainNotes("<a>read more ".repeat(25_000))
+    }
+
+    @Test(timeout = 2_000)
+    fun manyOpenLinkTagsCleanQuickly() {
+        plainNotes("<link ".repeat(50_000))
+        plainText("<p".repeat(150_000))
+    }
 }

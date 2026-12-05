@@ -17,9 +17,10 @@ internal class NotAFeed(message: String) : Exception(message)
  * declaration is refused outright, so no entity it could declare is ever expanded and nothing
  * outside the document is fetched; the parser itself never loads external entities. How much is
  * read at all is bounded by whoever fetched the bytes; what reading it may hold is bounded here:
- * how deep elements may nest ([MAX_DEPTH]), how much text is gathered in all ([MAX_TEXT]), and
- * how many episodes are held at once, so no feed, however built, can fill the memory. One
- * that would is refused, as is one that runs the memory out anyway; that fails the one feed.
+ * how deep elements may nest ([MAX_DEPTH]), how much text is gathered in all ([MAX_TEXT]), how
+ * much of an episode's notes is cleaned ([MAX_NOTES]), and how many episodes are held at once,
+ * so no feed, however built, can fill the memory or keep the reader busy for long. One that
+ * would fill it is refused, as is one that runs the memory out anyway; that fails the one feed.
  *
  * Tolerant of what real feeds do: elements are known by their local names whatever prefix their
  * namespace was given, the parser runs relaxed (unknown HTML entities and stray markup do not
@@ -216,9 +217,18 @@ internal class FeedParser(private val newParser: () -> XmlPullParser) {
                 guid = item.guid,
                 publishedMs = item.published.takeIf { it > 0 } ?: item.updated,
                 durationMs = item.duration,
-                description = plainNotes(notes),
+                description = plainNotes(firstOfNotes(notes)),
                 image = item.image,
             )
+        }
+
+        // The opening of long notes, far more than a screen shows, so cleaning them stays quick
+        // however long a feed makes them; a tag cut in two at the end goes with the cut.
+        private fun firstOfNotes(notes: String): String {
+            if (notes.length <= MAX_NOTES) return notes
+            val head = notes.substring(0, MAX_NOTES)
+            val open = head.lastIndexOf('<')
+            return if (open > head.lastIndexOf('>')) head.substring(0, open) else head
         }
 
         // Names arrive with stray entities, line breaks and runs of spaces; they show on one line.
@@ -244,6 +254,9 @@ internal class FeedParser(private val newParser: () -> XmlPullParser) {
 
         /** How much text, in characters, may be gathered from one feed: no more than the most bytes a feed may have. */
         const val MAX_TEXT = FeedFetcher.MOST_BYTES.toInt()
+
+        /** How many characters of an episode's notes are cleaned and kept. */
+        const val MAX_NOTES = 64 * 1024
 
         // How many episodes are held while reading before the oldest are let go.
         private const val HELD_EPISODES = 4 * MediaSource.WITHIN_LIMIT

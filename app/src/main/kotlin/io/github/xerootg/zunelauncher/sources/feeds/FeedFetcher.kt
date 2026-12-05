@@ -103,7 +103,7 @@ internal class FeedFetcher(http: OkHttpClient, private val parser: FeedParser) {
         /** The most of a feed read: far above the largest real feeds, far below what would hurt the phone. */
         const val MOST_BYTES = 16L * 1024 * 1024
 
-        private val ALTERNATE = Regex("""<link\b[^>]*>""", RegexOption.IGNORE_CASE)
+        private val ALTERNATE = Regex("""<link\b[^<>]*>""", RegexOption.IGNORE_CASE)
         private val FEED_TYPE = Regex("""type\s*=\s*["']application/(rss|atom)\+xml["']""", RegexOption.IGNORE_CASE)
         private val HREF = Regex("""href\s*=\s*["']([^"']+)["']""", RegexOption.IGNORE_CASE)
 
