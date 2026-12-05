@@ -21,7 +21,8 @@ android {
         applicationId = "io.github.xerootg.zunelauncher"
         minSdk = 28
         targetSdk = 36
-        // The release workflow passes both from the git tag; these are the local defaults.
+        // The release workflow passes both (series from VERSION_SERIES plus its run number);
+        // these are the local defaults.
         versionCode = providers.gradleProperty("versionCode").orNull?.toInt() ?: 1
         versionName = providers.gradleProperty("versionName").orNull ?: "0.1.0"
     }

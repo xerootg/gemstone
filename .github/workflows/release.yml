@@ -1,19 +1,45 @@
 name: Release
 
+# Every merge to main is published as a signed release, which Obtainium offers as an update.
+# It can also be started by hand from the Actions tab.
+#
+# Versioning, one scheme only:
+#   versionCode = this workflow's run number, which rises by one per run and never repeats,
+#                 so an update can never go backwards. (Renaming this file resets the run
+#                 number, so keep the name release.yml.)
+#   versionName = <series>.<run number>, where the series is the single line in the
+#                 VERSION_SERIES file at the repository root. Bump it by hand for a new series.
+#   tag         = "v" + versionName
+#
+# A merge whose commit message contains "[skip release]" is not published.
 on:
   push:
-    tags: ["v*"]
+    branches: [main]
+  workflow_dispatch:
 
 # Publishing a release is the only write this workflow makes.
 permissions:
   contents: write
 
+# One release at a time, in order. A release in progress is never cancelled. If several merges
+# land while one is publishing, GitHub keeps only the newest waiting run, which contains the
+# others' commits anyway.
 concurrency:
-  group: release-${{ github.ref }}
+  group: release
   cancel-in-progress: false
+
+env:
+  # SHA-256 of the release signing certificate. Public information; a build signed with any
+  # other key could not update existing installs, so it must never be published.
+  EXPECTED_CERT_SHA256: "DF:56:C5:78:7E:AB:39:59:E8:38:67:05:43:DE:0A:59:DA:0C:E2:FE:C4:20:F4:EA:35:D2:DF:C6:5B:E6:AF:0E"
 
 jobs:
   release:
+    # Only in this repository (forks have no signing secrets), and not when the merge asks
+    # to skip. A manual run has no head commit, so it is never skipped.
+    if: >-
+      github.repository == 'xerootg/zune-launcher' &&
+      !contains(github.event.head_commit.message, '[skip release]')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -26,25 +52,41 @@ jobs:
           # A release build should not write a cache that pull request builds then trust.
           cache-read-only: true
 
-      # The tag is read through the environment, never pasted into the script, so a crafted
-      # tag name cannot run as shell code.
-      - name: Version from tag
+      - name: Check signing secrets
         env:
-          TAG: ${{ github.ref_name }}
+          RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+          RELEASE_KEYSTORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
+          RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
         run: |
-          if [[ ! "$TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]?)\.(0|[1-9][0-9]?)$ ]]; then
-            echo "::error::Tag '$TAG' is not vMAJOR.MINOR.PATCH (minor and patch at most 99, no leading zeros)."
+          missing=()
+          [[ -n "$RELEASE_KEYSTORE_BASE64" ]] || missing+=(RELEASE_KEYSTORE_BASE64)
+          [[ -n "$RELEASE_KEYSTORE_PASSWORD" ]] || missing+=(RELEASE_KEYSTORE_PASSWORD)
+          [[ -n "$RELEASE_KEY_ALIAS" ]] || missing+=(RELEASE_KEY_ALIAS)
+          if (( ${#missing[@]} )); then
+            echo "::error::Missing repository secrets: ${missing[*]}. Nothing is published without the release key."
             exit 1
           fi
-          major=${BASH_REMATCH[1]} minor=${BASH_REMATCH[2]} patch=${BASH_REMATCH[3]}
-          # Minor and patch each get two digits, so a later tag always has a larger code.
-          code=$(( major * 10000 + minor * 100 + patch ))
-          if (( code < 1 )); then
-            echo "::error::Tag '$TAG' gives versionCode 0; Android needs at least 1."
+
+      - name: Version
+        env:
+          RUN_NUMBER: ${{ github.run_number }}
+        run: |
+          series=$(tr -d '[:space:]' < VERSION_SERIES)
+          if [[ ! "$series" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+            echo "::error file=VERSION_SERIES::Series '$series' is not MAJOR.MINOR (for example 0.2)."
             exit 1
           fi
-          echo "VERSION_NAME=${TAG#v}" >> "$GITHUB_ENV"
-          echo "VERSION_CODE=$code" >> "$GITHUB_ENV"
+          if [[ ! "$RUN_NUMBER" =~ ^[1-9][0-9]*$ ]]; then
+            echo "::error::Run number '$RUN_NUMBER' is not a positive integer."
+            exit 1
+          fi
+          name="$series.$RUN_NUMBER"
+          {
+            echo "VERSION_NAME=$name"
+            echo "VERSION_CODE=$RUN_NUMBER"
+            echo "RELEASE_TAG=v$name"
+          } >> "$GITHUB_ENV"
+          echo "Releasing v$name (versionCode $RUN_NUMBER)."
 
       - name: Restore keystore
         env:
@@ -53,29 +95,56 @@ jobs:
           printf '%s' "$RELEASE_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/release.jks"
           echo "RELEASE_KEYSTORE_PATH=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
 
-      - name: Build signed release
+      - name: Test and build signed release
         env:
           RELEASE_KEYSTORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
           RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
-        run: ./gradlew assembleRelease -PversionName="$VERSION_NAME" -PversionCode="$VERSION_CODE"
+        run: >-
+          ./gradlew testDebugUnitTest assembleRelease
+          -PversionName="$VERSION_NAME" -PversionCode="$VERSION_CODE"
 
       # Without signing Gradle writes app-release-unsigned.apk instead, so a missing file
-      # means the secrets did not reach the build. apksigner then checks the signature.
-      - name: Check signature
+      # means the secrets did not reach the build. Then check the signature, the signing
+      # certificate and the version that landed in the APK.
+      - name: Verify APK
         run: |
           apk=app/build/outputs/apk/release/app-release.apk
           if [[ ! -f "$apk" ]]; then
             echo "::error::No signed APK was built; check the release signing secrets."
             exit 1
           fi
-          build_tools=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n 1)
+          build_tools=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)
           "$build_tools/apksigner" verify "$apk"
+
+          # apksigner prints "Signer #1 certificate ..." or "V2 Signer: certificate ...",
+          # depending on its version, once per signature scheme; collect the distinct certs.
+          digests=$("$build_tools/apksigner" verify --print-certs "$apk" \
+            | sed -n 's/^.*[Ss]igner.* certificate SHA-256 digest: \([0-9A-Fa-f]*\)$/\1/p' \
+            | sort -u)
+          if [[ $(printf '%s\n' "$digests" | grep -c .) -ne 1 ]]; then
+            echo "::error::Expected exactly one signer, found: ${digests:-none}."
+            exit 1
+          fi
+          normalise() { tr -d ': \n' | tr '[:upper:]' '[:lower:]'; }
+          actual=$(printf '%s' "$digests" | normalise)
+          expected=$(printf '%s' "$EXPECTED_CERT_SHA256" | normalise)
+          if [[ "$actual" != "$expected" ]]; then
+            echo "::error::APK is signed with the wrong certificate (SHA-256 $actual, expected $expected). Check RELEASE_KEYSTORE_BASE64; existing installs could not update to this build."
+            exit 1
+          fi
+
+          badging=$("$build_tools/aapt2" dump badging "$apk" | head -n 1)
+          echo "$badging"
+          if [[ "$badging" != *"versionCode='$VERSION_CODE'"* || "$badging" != *"versionName='$VERSION_NAME'"* ]]; then
+            echo "::error::APK version does not match $VERSION_NAME ($VERSION_CODE)."
+            exit 1
+          fi
           mv "$apk" "$RUNNER_TEMP/zune-launcher-$VERSION_NAME.apk"
 
       - name: Publish release
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.ref_name }}
         run: |
-          gh release create "$TAG" "$RUNNER_TEMP/zune-launcher-$VERSION_NAME.apk" \
-            --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes --title "$TAG"
+          gh release create "$RELEASE_TAG" "$RUNNER_TEMP/zune-launcher-$VERSION_NAME.apk" \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "$RELEASE_TAG" --generate-notes --latest
