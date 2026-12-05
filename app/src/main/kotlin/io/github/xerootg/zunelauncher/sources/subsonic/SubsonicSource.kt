@@ -1,6 +1,7 @@
 package io.github.xerootg.zunelauncher.sources.subsonic
 
 import io.github.xerootg.zunelauncher.media.Album
+import io.github.xerootg.zunelauncher.media.ArtistInfo
 import io.github.xerootg.zunelauncher.media.Genre
 import io.github.xerootg.zunelauncher.media.LateAddress
 import io.github.xerootg.zunelauncher.media.LocalLibrary
@@ -24,6 +25,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import java.util.TreeMap
 
 /**
@@ -92,6 +94,7 @@ class SubsonicSource internal constructor(
     override suspend fun artists() = guard(emptyList()) {
         call("getArtists").artists?.index.orEmpty()
             .flatMap { it.artist }
+            .filter { it.id.isNotBlank() }
             .map(map::artist)
             .sortedBy { LocalLibrary.sortKey(it.name) }
     }
@@ -149,9 +152,30 @@ class SubsonicSource internal constructor(
         return Stream(client.url("stream", listOf("id" to id.key)).toString())
     }
 
+    override fun knowsArtists(id: MediaId) =
+        id.source == name && (id.kind == MediaId.Kind.Artist || id.kind == MediaId.Kind.Track)
+
+    // Artists like this one are matched against the library only when the server named some by
+    // id; the index is a kept answer, shared with the artists list.
+    override suspend fun artistInfo(id: MediaId): ArtistInfo? = guard(null) {
+        if (!knowsArtists(id)) return@guard null
+        val artistId = when (id.kind) {
+            MediaId.Kind.Artist -> id.key
+            else -> call("getSong", "id" to id.key).song?.artistId?.takeIf { it.isNotBlank() }
+        } ?: return@guard null
+        val info = info(artistId) ?: return@guard null
+        val library = if (info.similarArtist.any { it.id.isNotBlank() }) {
+            call("getArtists").artists?.index.orEmpty().flatMap { it.artist }.filter { it.id.isNotBlank() }.associate { it.id to map.artist(it) }
+        } else {
+            emptyMap()
+        }
+        map.artistInfo(artistId, info, library)
+    }
+
     override suspend fun cover(artwork: String, sizePx: Int): Stream? {
         if (!signedIn || LateAddress.artSourceOf(artwork) != name) return null
         val key = LateAddress.artKeyOf(artwork) ?: return null
+        InfoPicture.parse(key)?.let { return infoPicture(it, sizePx) }
         return Stream(client.url("getCoverArt", listOf("id" to key, "size" to "$sizePx")).toString())
     }
 
@@ -196,6 +220,21 @@ class SubsonicSource internal constructor(
 
     private fun ratingTrouble(): ServerException? =
         ratingFailure?.takeIf { clock() - it.at < ServerCalls.FAIL_FAST_MS }?.e ?: calls.recentFailure()
+
+    // A failed call is thrown, not answered as no picture, so the loader tries it again later.
+    private suspend fun infoPicture(picture: InfoPicture, sizePx: Int): Stream? {
+        val info = info(picture.artistId) ?: return null
+        val address = if (picture.similar == null) {
+            SubsonicMapping.pictureFor(info, sizePx)
+        } else {
+            info.similarArtist.firstOrNull { LocalLibrary.clean(it.name) == picture.similar }?.artistImageUrl
+        }
+        // Only a full web address is loaded; anything else the server sent is no picture.
+        return address?.takeIf { it.toHttpUrlOrNull() != null }?.let { Stream(it) }
+    }
+
+    private suspend fun info(artistId: String): ArtistInfoEntry? =
+        call("getArtistInfo2", "id" to artistId, "count" to "$RELATED", "includeNotPresent" to "true").artistInfo2
 
     private suspend fun artistAlbums(key: String): List<Album> =
         call("getArtist", "id" to key).artist?.album.orEmpty().map(map::album)
@@ -243,5 +282,8 @@ class SubsonicSource internal constructor(
     internal companion object {
         /** The most songs or albums the API gives in one answer. */
         const val MAX_PAGE = 500
+
+        /** The most artists like another that are asked for. */
+        const val RELATED = 20
     }
 }

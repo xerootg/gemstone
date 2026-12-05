@@ -1,0 +1,62 @@
+package io.github.xerootg.zunelauncher.sources
+
+/**
+ * Servers send descriptions such as an artist's biography as HTML, often ending in a link to
+ * read more elsewhere. Screens show plain text and open no links, so this keeps the words:
+ * line and paragraph breaks become newlines, a "read more" link goes with its words (they
+ * would only point at a link that is not there), every other tag goes, entities are decoded
+ * once, and runs of spaces and blank lines are closed up.
+ */
+fun plainText(markup: String): String {
+    val text = markup
+        .replace(HIDDEN, "")
+        .replace(READ_MORE, "")
+        .replace(LINE_BREAK, "\n")
+        .replace(PARAGRAPH_END, "\n\n")
+        .replace(TAG, "")
+        .let(::decodeEntities)
+    return text.lines()
+        .joinToString("\n") { it.replace(SPACES, " ").trim() }
+        .replace(BLANK_LINES, "\n\n")
+        .trim()
+}
+
+/** Replaces each entity once, so "&amp;lt;" comes out as "&lt;" and not "<". */
+private fun decodeEntities(text: String): String = ENTITY.replace(text) { match ->
+    val body = match.groupValues[1]
+    val code = when {
+        body.startsWith("#x", ignoreCase = true) -> body.substring(2).toIntOrNull(16)
+        body.startsWith("#") -> body.substring(1).toIntOrNull()
+        else -> null
+    }
+    when {
+        code != null && Character.isValidCodePoint(code) && code != 0 -> String(Character.toChars(code))
+        code != null -> ""
+        else -> NAMED[body.lowercase()] ?: match.value
+    }
+}
+
+private val NAMED = mapOf(
+    "amp" to "&",
+    "lt" to "<",
+    "gt" to ">",
+    "quot" to "\"",
+    "apos" to "'",
+    "nbsp" to " ",
+    "ndash" to "–",
+    "mdash" to "—",
+    "hellip" to "…",
+    "lsquo" to "‘",
+    "rsquo" to "’",
+    "ldquo" to "“",
+    "rdquo" to "”",
+)
+
+private val HIDDEN = Regex("<(script|style)\\b[^>]*>.*?</\\1\\s*>", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
+private val READ_MORE = Regex("<a\\b[^>]*>\\s*read more\\b.*?</a\\s*>", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
+private val LINE_BREAK = Regex("<br\\s*/?>", RegexOption.IGNORE_CASE)
+private val PARAGRAPH_END = Regex("</p\\s*>", RegexOption.IGNORE_CASE)
+private val TAG = Regex("<[^>]*>")
+private val ENTITY = Regex("&(#[0-9]{1,7}|#[xX][0-9a-fA-F]{1,6}|[a-zA-Z]{2,8});")
+private val SPACES = Regex("[ \\t\\u00A0]+")
+private val BLANK_LINES = Regex("\n{3,}")

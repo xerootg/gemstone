@@ -289,7 +289,8 @@ val SocialStripMoves = Moves(
 
 /**
  * Twist navigation: a strip of section names above swipeable pages. The current name sits at
- * the left edge in full colour and the rest trail off to the right, dimmed. Changing section
+ * the left edge in full colour and the rest trail off to the right, dimmed; [caption] is one
+ * small line tucked under them that moves with them. Changing section
  * does not slide whole pages: the old content moves a short way toward the side it leaves by
  * and fades while the new content comes in the same short way from the other side.
  */
@@ -298,12 +299,18 @@ fun ZunePivot(
     tabs: List<String>,
     modifier: Modifier = Modifier,
     stripMoves: Moves = StripMoves,
+    caption: String? = null,
     page: @Composable (Int) -> Unit,
 ) {
     val pager = rememberPagerState { tabs.size }
     val slideUnits = ZuneMotion.SectionSlide
     Column(modifier.fillMaxSize()) {
-        PivotStrip(tabs, pager, Modifier.height(zuneUnits(45f)).padding(start = zuneUnits(13f)).zuneMotion(stripMoves))
+        Box(Modifier.height(zuneUnits(45f))) {
+            PivotStrip(tabs, pager, Modifier.padding(start = zuneUnits(13f)).zuneMotion(stripMoves))
+            if (caption != null) {
+                ZuneText(caption, ZuneType.Note.tight(), Modifier.padding(start = zuneUnits(14f), top = zuneUnits(35f)).zuneMotion(stripMoves))
+            }
+        }
         HorizontalPager(pager, Modifier.weight(1f).padding(top = zuneUnits(6f))) { index ->
             Box(
                 Modifier.fillMaxSize().graphicsLayer {

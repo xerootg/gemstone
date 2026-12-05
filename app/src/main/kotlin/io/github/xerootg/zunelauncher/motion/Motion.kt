@@ -96,6 +96,17 @@ class Settle(strength: Int) : Easing {
     }
 }
 
+/** Slow start, fast finish: the mirror of [Settle], for fades that hold back before they go. */
+class Accel(strength: Int) : Easing {
+    private val power = 1f + strength / 40f
+
+    override fun transform(fraction: Float): Float = fraction.coerceIn(0f, 1f).pow(power)
+
+    companion object {
+        val Firm = Accel(80)
+    }
+}
+
 /** [count] canvas units in pixels on a screen [screenWidthPx] wide (the canvas is 272 units wide). */
 fun canvasPx(count: Float, screenWidthPx: Float): Float = count * screenWidthPx / 272f
 

@@ -65,6 +65,7 @@ import io.github.xerootg.zunelauncher.media.PlayState
 import io.github.xerootg.zunelauncher.media.Playable
 import io.github.xerootg.zunelauncher.media.Playback
 import io.github.xerootg.zunelauncher.media.RepeatMode
+import io.github.xerootg.zunelauncher.motion.Accel
 import io.github.xerootg.zunelauncher.motion.Away
 import io.github.xerootg.zunelauncher.motion.HeroOrigin
 import io.github.xerootg.zunelauncher.motion.LocalBack
@@ -115,13 +116,22 @@ private val TitleMoves = Moves(
     enterBack = Move(Away(x = 24f, y = -100f, z = -400f), Settle.Standard),
     exitBack = Move(Away(z = 300f), Settle.Soft),
 )
+// The artist's picture behind the page arrives and leaves in depth with the rest, but going on
+// to the song list it only fades, holding back at first so the page is gone before it is.
+private val BackdropMoves = Moves(
+    enterForward = Move(Away(z = 300f), Settle.Standard),
+    exitForward = Move(Away(), Accel.Firm),
+    enterBack = Move(Away(z = -300f), Settle.Standard),
+    exitBack = Move(Away(z = 300f), Settle.Soft),
+)
 
 /** How far the art must be dragged, as a share of the screen, before letting go skips. */
 private const val SkipDrag = 0.25f
 
 /**
  * Now playing: artist and album at the top, the cover with the progress line under it, the
- * song title with the next few songs, and shuffle, repeat and the song's rating at the bottom.
+ * song title with the next few songs, and shuffle, repeat and the song's rating at the bottom,
+ * over the artist's picture, dimmed, where their source has one.
  * Tapping the cover brings up the transport (play or pause, skip, volume), swiping it skips,
  * dragging along the progress line seeks, and tapping the title opens the song list. When the
  * owner chose so in settings, previous, play and next also stand in a row above shuffle and
@@ -163,6 +173,7 @@ fun NowPlayingScreen(app: ZuneApp, open: (Screen, HeroOrigin?) -> Unit) {
     val present by remember { derivedStateOf { transport || shade.value > 0f } }
 
     Box(Modifier.fillMaxSize().pointerInput(Unit) { watchHeld { held = it } }) {
+        ArtistBackdrop(rememberArtistPicture(app.library, current?.id), Modifier.zuneMotion(BackdropMoves))
         NowPlayingPage(playback, app.library, app.ratingSaver, app.prefs.transportAlways, open) { transport = true }
         val item = current
         if (present && item != null) {

@@ -83,6 +83,15 @@ object ZuneType {
     /** Now playing's artist line: the big size in the heaviest face, lines set tight. */
     val BigHeavy = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.Bold, fontSize = 40.sp, lineHeight = 40.sp)
 
+    /** The artist's name over their biography: very large and light, lines set tight. */
+    val Huge = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.Light, fontSize = 76.sp, lineHeight = 76.sp)
+
+    /** A long description, such as an artist's biography. */
+    val Description = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.SemiBold, fontSize = 26.sp, lineHeight = 32.sp)
+
+    /** An artist's name on the picture of a related artist. */
+    val TileName = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.Normal, fontSize = 44.sp, lineHeight = 48.sp)
+
     /** An album's name standing in for its missing cover. */
     val BigLight = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.Light, fontSize = 40.sp, lineHeight = 44.sp)
 

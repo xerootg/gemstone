@@ -17,10 +17,13 @@ with Jetpack Compose. Licensed under the GNU GPL v3.
 - **Contacts**: all and favorites as a twist list. A contact opens to call, text and email
   rows. Calling opens the dialer with the number filled in; it never dials by itself.
 - **Music**: the phone's own music as a twist page of artists, albums, songs and genres, with
-  pages for each artist, album and genre. Tapping a song plays that list from it; long-press
+  pages for each artist, album and genre. An artist's page is a twist of their albums, songs,
+  biography, pictures and related artists, with their picture dim behind it; the last three
+  come from a server that knows them, and a related artist in your library opens their own page.
+  Tapping a song plays that list from it; long-press
   for play next, add to queue, like and dislike. While something is queued, home shows it under "music" and
   at the top of the quick list.
-- **Now playing**: cover, progress line (drag it to seek), the next few songs, shuffle,
+- **Now playing**: the artist's picture dim behind the page where their server has one, cover, progress line (drag it to seek), the next few songs, shuffle,
   repeat and a heart for the song's rating: each tap steps from no rating to liked, to
   disliked, and back; a rating that cannot be saved says so in one line and the heart goes
   back to what was last saved. A song that cannot be rated (its server signed out, say) shows
@@ -84,7 +87,8 @@ Playback, queue and library live in `media/`; the music screens in `music/` only
 it, and so do the video screens in `videos/`. Every place media comes from implements one small interface,
 `MediaSource`: artists, the albums and tracks within an artist, album or genre, every album and
 every track a page at a time, genres, films and clips and shows a page at a time, a show's
-seasons and a season's episodes, which kinds of thing it lists at all (its shelves), plus whether access is granted (and if not,
+seasons and a season's episodes, what it knows of an artist (biography, pictures and related
+artists, or that it knows nothing of the kind), which kinds of thing it lists at all (its shelves), plus whether access is granted (and if not,
 why: signed out, wrong sign-in, unreachable, untrusted certificate, or a server error), a
 revision number that goes up when the content changes, and ratings: whether a track can be
 rated and if not why, every track's rating as a flow screens watch, setting one, and reading
@@ -95,7 +99,7 @@ videos carry a playable URI and an artwork reference as plain strings.
 A server's real stream and cover addresses carry its sign-in, so its items carry a late
 address instead (`zunemedia:` and the item's id, `zuneart:` and the source's cover key). The
 playback service asks the source for the real address only at the moment it loads, and the
-artwork loader does the same for covers: queued items, the media session and the notification
+artwork loader does the same for covers and artists' pictures: queued items, the media session and the notification
 never hold a token. Where a server decides only at that moment whether to send a file or an
 adaptive stream, the player first asks the source which kind it will be, then reads it as that
 kind, the queued item still naming nothing but itself. The service tells each item's source when

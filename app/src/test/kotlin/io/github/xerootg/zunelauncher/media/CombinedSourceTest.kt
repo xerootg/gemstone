@@ -16,6 +16,7 @@ class CombinedSourceTest {
         trouble: SourceTrouble? = null,
         override val shelves: Set<Shelf> = setOf(Shelf.Music),
         private val films: List<String> = emptyList(),
+        private val knows: Boolean = false,
     ) : MediaSource {
         val tracks = titles.map {
             val id = MediaId(name, MediaId.Kind.Track, it)
@@ -47,6 +48,8 @@ class CombinedSourceTest {
             book.rate(id, rating)
             return null
         }
+        override fun knowsArtists(id: MediaId) = knows && id.source == name
+        override suspend fun artistInfo(id: MediaId) = ArtistInfo("about $name", emptyList(), emptyList()).takeIf { knowsArtists(id) }
         override suspend fun stream(id: MediaId): Stream? {
             streamed = id
             return Stream("https://example.org/$id")
@@ -110,5 +113,20 @@ class CombinedSourceTest {
         assertEquals(SourceTrouble.SignedOut, combined.rate(gone, Rating.Liked))
         assertNull(combined.unratable(a))
         assertEquals(Unratable.NotASong, combined.unratable(MediaId("subsonic-1", MediaId.Kind.Video, "v")))
+    }
+
+    @Test
+    fun artistInfoGoesToTheArtistsOwnSourceOnly() = runBlocking {
+        val phone = Fake("local", listOf("b"))
+        val server = Fake("subsonic-1", listOf("a"), knows = true)
+        val combined = CombinedSource(MutableStateFlow(listOf(LabelledSource(phone, "this phone"), LabelledSource(server, "navidrome"))))
+        val onServer = MediaId("subsonic-1", MediaId.Kind.Artist, "1")
+        val onPhone = MediaId("local", MediaId.Kind.Artist, "1")
+        assertEquals(true, combined.knowsArtists(onServer))
+        assertEquals(false, combined.knowsArtists(onPhone))
+        assertEquals("about subsonic-1", combined.artistInfo(onServer)?.biography)
+        assertNull(combined.artistInfo(onPhone))
+        // A source no longer listed knows nothing.
+        assertEquals(false, combined.knowsArtists(MediaId("gone", MediaId.Kind.Artist, "1")))
     }
 }
