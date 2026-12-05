@@ -40,6 +40,8 @@ internal object FeedDates {
         """^(?:[A-Za-z]+,?\s*)?(\d{1,2})\s+([A-Za-z]{3})[A-Za-z]*\.?\s+(\d{2,4})(?:\s+(\d{1,2}):(\d{2})(?::(\d{2}))?)?\s*(.*)$""",
     )
 
+    private val NUMERIC_ZONE = Regex("""^([+-])(\d{2}):?(\d{2})$""")
+
     private val MONTHS = listOf("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec")
 
     // The zone names the mail style allows, and the ones feeds use anyway; hours from UTC.
@@ -67,7 +69,7 @@ internal object FeedDates {
     private fun offsetOf(zone: String): ZoneOffset {
         val text = zone.trim().lowercase()
         ZONES[text]?.let { return ZoneOffset.ofHours(it) }
-        val numeric = Regex("""^([+-])(\d{2}):?(\d{2})$""").matchEntire(text) ?: return ZoneOffset.UTC
+        val numeric = NUMERIC_ZONE.matchEntire(text) ?: return ZoneOffset.UTC
         val (sign, hours, minutes) = numeric.destructured
         val total = (hours.toInt() * 60 + minutes.toInt()) * if (sign == "-") -1 else 1
         return if (total in -18 * 60..18 * 60) ZoneOffset.ofTotalSeconds(total * 60) else ZoneOffset.UTC

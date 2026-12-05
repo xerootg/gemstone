@@ -23,8 +23,10 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -73,6 +75,9 @@ class FeedSource internal constructor(
     private val _access = MutableStateFlow(SourceAccess(audio = true, video = false))
     override val access: StateFlow<SourceAccess> = _access
 
+    /** The art addresses of the pictures whose address changed, so only those remembered are let go. */
+    val pictureChanges: Flow<Set<String>> = store.pictures.map { keys -> keys.mapTo(HashSet()) { LateAddress.art(NAME, it) } }
+
     private val _troubles = MutableStateFlow<Map<String, SourceTrouble>>(emptyMap())
 
     /** Why each feed that could not be read last time could not, by its address. */
@@ -116,7 +121,21 @@ class FeedSource internal constructor(
         saving { store.endSync(key) }
     }
 
-    suspend fun subscribed(): List<Subscribed> = store.subscriptions().sortedBy { LocalLibrary.sortKey(titleOf(it)) }.map { Subscribed(it.url, titleOf(it)) }
+    /** The feeds subscribed to, in name order; null when the phone's storage could not be read. */
+    suspend fun subscribed(): List<Subscribed>? = withContext(Dispatchers.IO) {
+        shows()?.sortedBy { LocalLibrary.sortKey(titleOf(it)) }?.map { Subscribed(it.url, titleOf(it)) }
+    }
+
+    // The subscriptions, or null when the file they are kept in could not be read; every caller
+    // that is not inside a write has nothing to throw to but the app itself.
+    private fun shows(): List<Subscription>? = try {
+        store.subscriptions()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        warn("feeds could not be read: ${e.javaClass.simpleName}")
+        null
+    }
 
     /**
      * Subscribes to the feed at the address [typed], read once now to prove it is a feed. Null
@@ -130,7 +149,8 @@ class FeedSource internal constructor(
         val text = typed.trim().replace(APP_LINK, "")
         if (text.isEmpty() || text.any(Char::isWhitespace)) return ServerAddress.BAD_ADDRESS
         val address = (if ("://" in text) text else "https://$text").toHttpUrlOrNull() ?: return ServerAddress.BAD_ADDRESS
-        if (store.subscriptions().any { it.url == address.toString() }) return ALREADY
+        val shows = shows() ?: return NOT_READ
+        if (shows.any { it.url == address.toString() }) return ALREADY
         val read = try {
             fetcher.fetch(address.toString()) as? Fetched.Read ?: return NOT_A_FEED
         } catch (e: FeedException) {
@@ -153,7 +173,7 @@ class FeedSource internal constructor(
         saving { store.unsubscribe(url) } ?: return@withContext NOT_SAVED
         _troubles.update { it - url }
         // With nothing left to read, nothing is failing.
-        if (store.subscriptions().isEmpty()) _access.value = SourceAccess(audio = true, video = false)
+        if (shows()?.isEmpty() == true) _access.value = SourceAccess(audio = true, video = false)
         sync?.changed()
         null
     }
@@ -176,7 +196,8 @@ class FeedSource internal constructor(
         scope.launch {
             // After any round already running, so no feed is read twice at once.
             refreshing.withLock {
-                coroutineScope { store.subscriptions().filter { it.url in urls }.map { async { read(it) } }.awaitAll() }
+                val shows = shows() ?: return@withLock
+                coroutineScope { shows.filter { it.url in urls }.map { async { read(it) } }.awaitAll() }
                 store.announceHeld()
             }
         }
@@ -195,7 +216,18 @@ class FeedSource internal constructor(
         if (!refreshing.tryLock()) return
         try {
             val now = clock()
-            val due = store.subscriptions().filter { force || now - it.refreshedAt > STALE_MS || !store.hasList(it.url) }
+            val shows = shows()
+            if (shows == null) {
+                _access.value = SourceAccess(audio = true, video = false, trouble = SourceTrouble.Failed)
+                return
+            }
+            val due = try {
+                shows.filter { force || now - it.refreshedAt > STALE_MS || !store.hasList(it.url) }
+            } catch (e: Exception) {
+                // A kept list that cannot even be looked for is read again like one never kept.
+                warn("feeds could not be read: ${e.javaClass.simpleName}")
+                shows
+            }
             if (due.isEmpty()) {
                 _access.value = SourceAccess(audio = true, video = false)
                 return
@@ -203,19 +235,20 @@ class FeedSource internal constructor(
             val failed = coroutineScope { due.map { async { read(it) } }.awaitAll() }.filterNotNull()
             store.announceHeld()
             // Every feed failing the same way says more about the phone than the feeds: offline, say.
-            val all = failed.size == due.size && failed.distinct().size == 1 && due.size == store.subscriptions().size
+            val all = failed.size == due.size && failed.distinct().size == 1 && due.size == shows.size
             _access.value = SourceAccess(audio = true, video = false, trouble = failed.firstOrNull()?.takeIf { all })
         } finally {
             refreshing.unlock()
         }
     }
 
-    // Reads one feed; null when that worked, otherwise why not. Without the episodes kept, an
-    // unchanged answer would leave none to show, so the feed is asked for whole.
+    // Reads one feed; null when that worked, otherwise why not. Without the episodes kept, or
+    // with a kept list that no longer decodes, an unchanged answer would leave none to show, so
+    // the feed is asked for whole.
     private suspend fun read(subscription: Subscription): SourceTrouble? = fetching.withPermit {
         val url = subscription.url
-        val kept = store.hasList(url)
         try {
+            val kept = store.feed(url) != null
             when (val fetched = fetcher.fetch(url, subscription.etag.takeIf { kept }, subscription.modified.takeIf { kept })) {
                 is Fetched.Read -> store.refreshed(url, fetched.feed, fetched.etag, fetched.modified)
                 Fetched.Unchanged -> store.unchanged(url)
@@ -250,7 +283,12 @@ class FeedSource internal constructor(
     override suspend fun genres() = emptyList<Genre>()
 
     override suspend fun podcastPage(from: Int, count: Int): List<Podcast> {
-        val shows = store.subscriptions().sortedBy { LocalLibrary.sortKey(titleOf(it)) }
+        val kept = shows() ?: run {
+            // Said on the podcasts page like a server that cannot be read; tapping it reads again.
+            _access.value = SourceAccess(audio = true, video = false, trouble = SourceTrouble.Failed)
+            return emptyList()
+        }
+        val shows = kept.sortedBy { LocalLibrary.sortKey(titleOf(it)) }
         return LocalLibrary.pageOf(shows, from, count).map { subscription ->
             val key = subscription.key
             Podcast(
@@ -351,7 +389,7 @@ class FeedSource internal constructor(
         val finished = durationMs > 0 && report.positionMs >= durationMs - END_MS
         // A stop or a pause is worth showing on the pages; the write now and then while playing is not.
         val settled = report.stage == PlayReport.Stage.Stopped || report.paused
-        store.setPlay(show.url, episode, PlayState(report.positionMs, durationMs, finished, now), from, save, announce = settled)
+        place(show, episode, PlayState(report.positionMs, durationMs, finished, now), from, save, announce = settled)
         if (settled) sync?.changed()
     }
 
@@ -368,9 +406,15 @@ class FeedSource internal constructor(
             started.remove(id.key)
         } ?: 0
         val heard = PlayState(durationMs, durationMs, finished = true, at = clock())
-        // Too full to write, it is still held, so the pages show it heard; the next write keeps it.
-        saving { store.setPlay(show.url, episode, heard, from, save = true) } ?: store.setPlay(show.url, episode, heard, from, save = false)
+        place(show, episode, heard, from, save = true, announce = true)
         sync?.changed()
+    }
+
+    // Sets where the owner is in [episode]. Too full to write, the place is still held, so the
+    // pages show it and the next write that works keeps it.
+    private fun place(show: Subscription, episode: FeedEpisode, play: PlayState, from: Long, save: Boolean, announce: Boolean) {
+        if (!save) return store.setPlay(show.url, episode, play, from, save = false)
+        saving { store.setPlay(show.url, episode, play, from, save = true, announce = announce) } ?: store.setPlay(show.url, episode, play, from, save = false)
     }
 
     companion object {
@@ -379,6 +423,7 @@ class FeedSource internal constructor(
         const val ALREADY = "already subscribed to that feed"
         const val NOT_A_FEED = "that address is not a podcast feed"
         const val NOT_SAVED = "could not save that on this phone: its storage may be full; try again"
+        const val NOT_READ = "could not read your subscriptions on this phone; try again"
 
         /** How long a feed read is trusted when the podcasts page opens. */
         const val STALE_MS = 15 * 60 * 1000L

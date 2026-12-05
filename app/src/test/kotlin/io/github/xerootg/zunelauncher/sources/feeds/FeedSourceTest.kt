@@ -6,8 +6,11 @@ import io.github.xerootg.zunelauncher.media.PlayReport
 import io.github.xerootg.zunelauncher.media.Shelf
 import io.github.xerootg.zunelauncher.media.SourceTrouble
 import io.github.xerootg.zunelauncher.sources.ServerAddress
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.yield
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.mockwebserver.MockResponse
@@ -84,7 +87,7 @@ class FeedSourceTest {
     fun anAppLinkToAFeedSubscribesToTheFeed() = runBlocking {
         answer(FeedCanned.rss)
         assertNull(source.subscribe("feed:" + url()))
-        assertEquals(listOf(url()), source.subscribed().map { it.url })
+        assertEquals(listOf(url()), source.subscribed()!!.map { it.url })
     }
 
     @Test
@@ -109,7 +112,7 @@ class FeedSourceTest {
         assertNull(source.subscribe(url("/show")))
         assertEquals("/show", server.takeRequest().path)
         assertEquals("/feed.xml", server.takeRequest().path)
-        assertEquals(listOf(url("/feed.xml")), source.subscribed().map { it.url })
+        assertEquals(listOf(url("/feed.xml")), source.subscribed()!!.map { it.url })
     }
 
     @Test
@@ -121,7 +124,7 @@ class FeedSourceTest {
         answer("oops", code = 500)
         assertEquals(FeedSource.lineFor(SourceTrouble.Failed), source.subscribe(url()))
         assertEquals(ServerAddress.BAD_ADDRESS, source.subscribe("not an address"))
-        assertTrue(source.subscribed().isEmpty())
+        assertTrue(source.subscribed()!!.isEmpty())
     }
 
     @Test
@@ -265,13 +268,13 @@ class FeedSourceTest {
         val tight = FeedSource(FeedStore(disk, lists) { now }, FeedFetcher(http, FeedCanned.parser()), {}) { now }
         answer(FeedCanned.rss)
         assertEquals(FeedSource.NOT_SAVED, tight.subscribe(url()))
-        assertTrue(tight.subscribed().isEmpty())
+        assertTrue(tight.subscribed()!!.isEmpty())
         full = false
         answer(FeedCanned.rss)
         assertNull(tight.subscribe(url()))
         full = true
         assertEquals(FeedSource.NOT_SAVED, tight.unsubscribe(url()))
-        assertEquals(listOf(url()), tight.subscribed().map { it.url })
+        assertEquals(listOf(url()), tight.subscribed()!!.map { it.url })
     }
 
     @Test
@@ -303,15 +306,106 @@ class FeedSourceTest {
         assertTrue(reread.episodes(reread.podcastPage(0, 10).single().id)[0].finished)
     }
 
+    // What [store] says about pictures while [act] runs.
+    private fun picturesChangedBy(act: () -> Unit): List<Set<String>> = runBlocking {
+        val heard = ArrayList<Set<String>>()
+        val listening = launch(start = CoroutineStart.UNDISPATCHED) { store.pictures.collect { heard += it } }
+        act()
+        yield()
+        listening.cancel()
+        heard
+    }
+
     @Test
-    fun aChangedEpisodePictureLetsTheRememberedOneGo() {
+    fun aChangedEpisodePictureLetsOnlyThatOneGo() {
+        val feed = "https://x.org/feed"
         val episode = FeedEpisode("https://x.org/1.mp3", "one", image = "https://x.org/a.jpg")
-        store.subscribe("https://x.org/feed", Feed("t", episodes = listOf(episode)), null, null)
-        val before = store.pictures.value
-        store.refreshed("https://x.org/feed", Feed("t", episodes = listOf(episode)), null, null)
-        assertEquals(before, store.pictures.value)
-        store.refreshed("https://x.org/feed", Feed("t", episodes = listOf(episode.copy(image = "https://x.org/b.jpg"))), null, null)
-        assertEquals(before + 1, store.pictures.value)
+        val other = FeedEpisode("https://x.org/2.mp3", "two", image = "https://x.org/c.jpg")
+        store.subscribe(feed, Feed("t", image = "https://x.org/show.jpg", episodes = listOf(episode, other)), null, null)
+        assertEquals(emptyList<Set<String>>(), picturesChangedBy { store.refreshed(feed, Feed("t", image = "https://x.org/show.jpg", episodes = listOf(episode, other)), null, null) })
+        val changed = picturesChangedBy {
+            store.refreshed(feed, Feed("t", image = "https://x.org/show.jpg", episodes = listOf(episode.copy(image = "https://x.org/b.jpg"), other)), null, null)
+        }
+        assertEquals(listOf(setOf("${FeedStore.keyOf(feed)}/${episode.key}")), changed)
+        // The show's own picture changing names the show alone.
+        val show = picturesChangedBy {
+            store.refreshed(feed, Feed("t", image = "https://x.org/show2.jpg", episodes = listOf(episode.copy(image = "https://x.org/b.jpg"), other)), null, null)
+        }
+        assertEquals(listOf(setOf(FeedStore.keyOf(feed))), show)
+    }
+
+    @Test
+    fun aPictureAddressChangedOnlyInItsQueryKeepsTheRememberedOne() {
+        val feed = "https://x.org/feed"
+        val episode = FeedEpisode("https://x.org/1.mp3", "one", image = "https://x.org/a.jpg?token=1")
+        store.subscribe(feed, Feed("t", image = "https://x.org/show.jpg?v=1", episodes = listOf(episode)), null, null)
+        val changed = picturesChangedBy {
+            store.refreshed(feed, Feed("t", image = "https://x.org/show.jpg?v=2", episodes = listOf(episode.copy(image = "https://x.org/a.jpg?token=2"))), null, null)
+        }
+        assertEquals(emptyList<Set<String>>(), changed)
+        assertTrue(FeedStore.samePicture("https://x.org/a.jpg#top", "https://x.org/a.jpg"))
+        assertFalse(FeedStore.samePicture("https://x.org/a.jpg", "https://x.org/b.jpg"))
+    }
+
+    @Test
+    fun theShowNowAtAnAddressIsFoundBeforeOneThatWasOnceThere() {
+        val first = "https://x.org/feed"
+        val moved = "https://x.org/feed/"
+        store.subscribe(first, Feed("moved"), null, null)
+        store.subscriptionsSent(emptySet(), emptySet(), mapOf(first to moved))
+        // Subscribed again at the address the first show left.
+        store.subscribe(first, Feed("again"), null, null)
+        assertEquals(first, store.subscription(FeedStore.keyOf(first))?.url)
+        assertEquals(moved, store.subscription(FeedStore.keyOf(moved))?.url)
+    }
+
+    @Test
+    fun aKeptListThatNoLongerDecodesIsReadAgainWhole() = runBlocking {
+        subscribed()
+        server.takeRequest()
+        lists.texts["feed-${FeedStore.keyOf(url())}.json"] = "{not json"
+        val again = FeedSource(FeedStore(state, lists) { now }, FeedFetcher(http, FeedCanned.parser()), {}) { now }
+        answer(FeedCanned.rss, etag = "\"v2\"")
+        again.freshen(Shelf.Podcasts, force = true)
+        val asked = server.takeRequest(5, TimeUnit.SECONDS)!!
+        assertNull(asked.getHeader("If-None-Match"))
+        waitFor { again.troubles.value.isEmpty() && again.store.subscriptions().single().etag == "\"v2\"" }
+        assertEquals(2, again.episodes(again.podcastPage(0, 10).single().id).size)
+    }
+
+    @Test
+    fun aPlaceSavedOnAFullPhoneIsHeldAndKeptByTheNextWrite() = runBlocking {
+        var full = false
+        val disk = object : Blobs by state {
+            override fun write(name: String, text: String?) = if (full) throw java.io.IOException("no space") else state.write(name, text)
+        }
+        val tight = FeedSource(FeedStore(disk, lists) { now }, FeedFetcher(http, FeedCanned.parser()), {}) { now }
+        answer(FeedCanned.rss)
+        assertNull(tight.subscribe(url()))
+        val newer = tight.episodes(tight.podcastPage(0, 10).single().id)[0]
+        full = true
+        tight.report(newer.id, PlayReport(PlayReport.Stage.Started, 0, paused = false))
+        tight.report(newer.id, PlayReport(PlayReport.Stage.Progress, 42_000, paused = true))
+        assertEquals(42_000L, tight.resumeMs(newer.id))
+        full = false
+        tight.report(newer.id, PlayReport(PlayReport.Stage.Stopped, 43_000, paused = true))
+        val reread = FeedSource(FeedStore(state, lists) { now }, FeedFetcher(http, FeedCanned.parser()), {}) { now }
+        assertEquals(43_000L, reread.resumeMs(newer.id))
+    }
+
+    @Test
+    fun aSubscriptionsFileThatCannotBeReadIsSaidInOneLineAndNeverThrown() = runBlocking {
+        val broken = object : Blobs by state {
+            override fun read(name: String): String? = if (name == "feeds.json") throw java.io.IOException("bad sector") else state.read(name)
+        }
+        val unread = FeedSource(FeedStore(broken, lists) { now }, FeedFetcher(http, FeedCanned.parser()), {}) { now }
+        assertNull(unread.subscribed())
+        assertEquals(FeedSource.NOT_READ, unread.subscribe(url()))
+        assertTrue(unread.podcastPage(0, 10).isEmpty())
+        unread.freshen(Shelf.Podcasts, force = true)
+        unread.readNew(listOf(url()))
+        waitFor { unread.access.value.trouble == SourceTrouble.Failed }
+        assertEquals(0, server.requestCount)
     }
 
     @Test
@@ -335,7 +429,7 @@ class FeedSourceTest {
         val queued = source.episodes(show)[0].id
         val renamed = url("/feed.xml/")
         store.subscriptionsSent(emptySet(), emptySet(), mapOf(url() to renamed))
-        assertEquals(listOf(renamed), source.subscribed().map { it.url })
+        assertEquals(listOf(renamed), source.subscribed()!!.map { it.url })
         // The kept episode list moved with the show: nothing is read again to play it.
         assertTrue(store.hasList(renamed))
         assertFalse(store.hasList(url()))

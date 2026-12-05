@@ -38,11 +38,13 @@ import java.io.IOException
  * wish. `content://` artwork is read from the phone; a [LateAddress] is handed to [resolve],
  * which asks its source for the real address, and fetched with [http] into the same cache.
  * Everything remembered is dropped whenever [changes] emits, since a rescan or a sign-in can
- * add, replace or remove covers.
+ * add, replace or remove covers; only the covers named when [replaced] emits are dropped, for a
+ * source that knows exactly which pictures changed.
  */
 class Artwork(
     private val context: Context,
     changes: Flow<Unit>,
+    replaced: Flow<Set<String>>,
     private val resolve: suspend (artwork: String, sizePx: Int) -> Stream?,
     http: OkHttpClient,
 ) {
@@ -76,8 +78,14 @@ class Artwork(
     /** Goes up each time everything remembered is dropped, so shown covers know to load again. */
     val generation: StateFlow<Int> = _generation
 
+    private val _versions = MutableStateFlow<Map<String, Int>>(emptyMap())
+
+    /** How many times each cover was dropped on its own since everything last was, so a shown one knows to load again. */
+    val versions: StateFlow<Map<String, Int>> = _versions
+
     init {
         scope.launch { changes.collect { clear() } }
+        scope.launch { replaced.collect { forget(it) } }
     }
 
     fun cached(artwork: String, sizePx: Int): ImageBitmap? {
@@ -96,7 +104,8 @@ class Artwork(
         val key = key(artwork, step)
         val job = synchronized(inFlight) {
             val generation = _generation.value
-            val decodeKey = "$generation|$key"
+            val version = _versions.value[artwork] ?: 0
+            val decodeKey = "$generation|$version|$key"
             inFlight.getOrPut(decodeKey) {
                 // Started only once it is in the map, so it cannot finish and remove itself first.
                 scope.async(start = CoroutineStart.LAZY) {
@@ -115,7 +124,7 @@ class Artwork(
                         }
                         synchronized(inFlight) {
                             // A rescan while decoding may have replaced this cover: keep it out of the cache.
-                            if (_generation.value == generation) {
+                            if (_generation.value == generation && (_versions.value[artwork] ?: 0) == version) {
                                 if (bitmap != null) cache.put(key, bitmap) else missing.put(artwork, true)
                             }
                         }
@@ -135,7 +144,25 @@ class Artwork(
             cache.evictAll()
             missing.evictAll()
             inFlight.clear()
+            _versions.value = emptyMap()
             _generation.value += 1
+        }
+    }
+
+    // Drops [artworks] at every size, and whether they were missing; a decode of one already
+    // under way finds its version changed and keeps out of the cache.
+    private fun forget(artworks: Set<String>) {
+        synchronized(inFlight) {
+            for (artwork in artworks) {
+                var step = step(0)
+                while (true) {
+                    cache.remove(key(artwork, step))
+                    if (step >= MAX_STEP) break
+                    step *= 2
+                }
+                missing.remove(artwork)
+            }
+            _versions.value = _versions.value.toMutableMap().apply { for (artwork in artworks) this[artwork] = (this[artwork] ?: 0) + 1 }
         }
     }
 

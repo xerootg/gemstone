@@ -54,11 +54,13 @@ internal object GpodderSignIn {
      * every server takes; the app's own name when nothing usable was typed.
      */
     fun deviceId(name: String): String =
-        name.lowercase().replace(Regex("[^a-z0-9]+"), "-").trim('-').take(64).ifEmpty { "zune-launcher" }
+        name.lowercase().replace(NOT_IN_ID, "-").trim('-').take(64).ifEmpty { "zune-launcher" }
 
     /** The server's address as typed, made whole (see [ServerAddress.of]), without the API's own path copied along. */
     fun addressOf(typed: String): HttpUrl? = ServerAddress.of(typed) { segments ->
         val api = segments.indexOf("api")
         if (api >= 0) segments.take(api) else segments
     }
+
+    private val NOT_IN_ID = Regex("[^a-z0-9]+")
 }

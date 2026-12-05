@@ -27,6 +27,7 @@ import io.github.xerootg.zunelauncher.settings.FormNote
 import io.github.xerootg.zunelauncher.sources.Account
 import io.github.xerootg.zunelauncher.sources.ServerAddress
 import io.github.xerootg.zunelauncher.sources.feeds.FeedSource
+import io.github.xerootg.zunelauncher.sources.feeds.Subscribed
 import io.github.xerootg.zunelauncher.ui.EntryKind
 import io.github.xerootg.zunelauncher.ui.LocalOverlay
 import io.github.xerootg.zunelauncher.ui.MenuAction
@@ -52,8 +53,8 @@ fun FeedsScreen(app: ZuneApp, open: (Screen) -> Unit) {
     val servers by app.sources.servers.collectAsState()
     val troubles by feeds.troubles.collectAsState()
     // Null while still being read, so the count is not shown as none before it is known.
-    val loaded = rememberMedia(feeds) { feeds.subscribed() }
-    val subscribed = loaded.orEmpty()
+    val loaded = rememberMedia(feeds) { Listed(feeds.subscribed()) }
+    val subscribed = loaded?.shows.orEmpty()
     val overlay = LocalOverlay.current
     val scope = rememberCoroutineScope()
     var address by remember { mutableStateOf("") }
@@ -101,7 +102,11 @@ fun FeedsScreen(app: ZuneApp, open: (Screen) -> Unit) {
                         ?: "keep subscriptions and places in step with a gpodder sync server; tap to add one",
                 ) { open(Screen.Account(sync?.id, Account.GPODDER)) }
             }
-            if (loaded != null) item(key = "heading") { ListHeading(countOf(subscribed.size, "subscription", "subscriptions")) }
+            when {
+                loaded == null -> Unit
+                loaded.shows == null -> item(key = "unread") { FormNote(FeedSource.NOT_READ, Modifier.zuneItem(5)) }
+                else -> item(key = "heading") { ListHeading(countOf(subscribed.size, "subscription", "subscriptions")) }
+            }
             itemsIndexed(subscribed, key = { _, it -> it.url }) { index, feed ->
                 val host = feed.url.toHttpUrlOrNull()?.host ?: feed.url
                 val menu = { overlay.show(feed.title, listOf(MenuAction("unsubscribe") { scope.launch { problem = feeds.unsubscribe(feed.url) } })) }
@@ -116,3 +121,6 @@ fun FeedsScreen(app: ZuneApp, open: (Screen) -> Unit) {
         }
     }
 }
+
+/** The subscriptions as read for the page: null when the phone's storage could not be read. */
+private class Listed(val shows: List<Subscribed>?)

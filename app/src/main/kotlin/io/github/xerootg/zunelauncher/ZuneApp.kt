@@ -80,7 +80,7 @@ class ZuneApp : Application() {
         val feeds = FeedSource(feedStore, FeedFetcher(http, FeedParser(Xml::newPullParser)), warn = { Log.w("FeedSource", it) })
         sources = Sources(localMedia, feeds, accounts, http, JellyfinClientInfo(version, Build.MODEL))
         ratingSaver = RatingSaver(library, CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate), retry = sources::retry)
-        artwork = Artwork(this, sources.coversChanged, library::cover, http)
+        artwork = Artwork(this, sources.coversChanged, sources.coversReplaced, library::cover, http)
         playback = Playback(this)
         tilt = TiltSensor(this)
         apps.refresh()

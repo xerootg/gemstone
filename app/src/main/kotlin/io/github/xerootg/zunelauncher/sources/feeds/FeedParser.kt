@@ -16,8 +16,10 @@ internal class NotAFeed(message: String) : Exception(message)
  * start to end and never held as a tree. Safe against hostile documents: a document type
  * declaration is refused outright, so no entity it could declare is ever expanded and nothing
  * outside the document is fetched; the parser itself never loads external entities. How much is
- * read at all is bounded by whoever fetched the bytes, and how deep elements may nest is bounded
- * here ([MAX_DEPTH]), so a document of endless unclosed tags cannot fill the memory.
+ * read at all is bounded by whoever fetched the bytes; what reading it may hold is bounded here:
+ * how deep elements may nest ([MAX_DEPTH]), how much text is gathered in all ([MAX_TEXT]), and
+ * how many episodes are held at once, so no feed, however built, can fill the memory. One
+ * that would is refused, as is one that runs the memory out anyway; that fails the one feed.
  *
  * Tolerant of what real feeds do: elements are known by their local names whatever prefix their
  * namespace was given, the parser runs relaxed (unknown HTML entities and stray markup do not
@@ -48,6 +50,10 @@ internal class FeedParser(private val newParser: () -> XmlPullParser) {
             // Pull parsers throw plain runtime errors on some broken markup (a character reference
             // with no number in it, say); that is a broken feed, not a reason for the app to stop.
             throw NotAFeed("feed is not well formed")
+        } catch (e: OutOfMemoryError) {
+            // The bounds above should make this impossible; should a feed still get past them,
+            // all it built is garbage the moment this is thrown, so the feed fails and the app goes on.
+            throw NotAFeed("feed is too large to read")
         }
     }
 
@@ -81,6 +87,9 @@ internal class FeedParser(private val newParser: () -> XmlPullParser) {
         private var item: Item? = null
         private val episodes = ArrayList<FeedEpisode>()
 
+        // How much more text may be gathered, counting every copy carried up into notes.
+        private var room = MAX_TEXT
+
         fun read(): Feed {
             var event = parser.nextToken()
             while (event != XmlPullParser.END_DOCUMENT) {
@@ -88,16 +97,25 @@ internal class FeedParser(private val newParser: () -> XmlPullParser) {
                     // Refused before anything it declares could be used.
                     XmlPullParser.DOCDECL -> throw NotAFeed("feed has a document type declaration")
                     XmlPullParser.START_TAG -> start()
-                    XmlPullParser.TEXT, XmlPullParser.CDSECT -> path.lastOrNull()?.text?.append(parser.text)
+                    XmlPullParser.TEXT, XmlPullParser.CDSECT -> path.lastOrNull()?.let { gather(it.text, parser.text) }
                     // An entity the parser could not read stays as written, for the notes to read later.
-                    XmlPullParser.ENTITY_REF -> path.lastOrNull()?.text?.append(parser.text ?: "&${parser.name};")
+                    XmlPullParser.ENTITY_REF -> path.lastOrNull()?.let { gather(it.text, parser.text ?: "&${parser.name};") }
                     XmlPullParser.END_TAG -> end()
                 }
                 event = parser.nextToken()
             }
             if (root == null) throw NotAFeed("feed is empty")
-            val newestFirst = episodes.distinctBy { it.url }.sortedByDescending { it.publishedMs }
-            return Feed(title.ifEmpty { UNTITLED }, author, image, newestFirst.take(MediaSource.WITHIN_LIMIT))
+            return Feed(title.ifEmpty { UNTITLED }, author, image, newest())
+        }
+
+        // The newest episodes kept, each file once.
+        private fun newest() = episodes.distinctBy { it.url }.sortedByDescending { it.publishedMs }.take(MediaSource.WITHIN_LIMIT)
+
+        private fun gather(into: StringBuilder, text: CharSequence?) {
+            if (text == null) return
+            room -= text.length
+            if (room < 0) throw NotAFeed("feed holds too much text")
+            into.append(text)
         }
 
         private fun start() {
@@ -130,7 +148,7 @@ internal class FeedParser(private val newParser: () -> XmlPullParser) {
             // paragraphs' words do not run together; inline markup (emphasis, a link) joins as written.
             if (insideNotes > 0) {
                 val into = path.last().text
-                if (node.name in BLOCKS) into.append('\n').append(text).append('\n') else into.append(node.text)
+                if (node.name in BLOCKS) gather(into, "\n$text\n") else gather(into, node.text)
             }
             val current = item
             if (current != null) {
@@ -186,6 +204,12 @@ internal class FeedParser(private val newParser: () -> XmlPullParser) {
         private fun finish(item: Item) {
             val url = (item.url ?: item.fallbackUrl)?.takeIf { it.startsWith("http://") || it.startsWith("https://") } ?: return
             val notes = NOTES.firstNotNullOfOrNull { item.notes[it] }.orEmpty()
+            // Held to a few times what is kept, so a feed of countless tiny items cannot fill the memory.
+            if (episodes.size >= HELD_EPISODES) {
+                val kept = newest()
+                episodes.clear()
+                episodes += kept
+            }
             episodes += FeedEpisode(
                 url = url,
                 title = item.title.ifEmpty { UNTITLED },
@@ -198,7 +222,7 @@ internal class FeedParser(private val newParser: () -> XmlPullParser) {
         }
 
         // Names arrive with stray entities, line breaks and runs of spaces; they show on one line.
-        private fun oneLine(text: String) = withEntities(text).replace(Regex("\\s+"), " ").trim()
+        private fun oneLine(text: String) = withEntities(text).replace(SPACES, " ").trim()
 
         // A file named with no type is taken as sound, as players do; only pictures and pages are not.
         private fun playable(type: String?): Boolean = type == null || type.isBlank() || type.startsWith("audio/") || type.startsWith("video/") ||
@@ -217,6 +241,14 @@ internal class FeedParser(private val newParser: () -> XmlPullParser) {
 
         /** How deep elements may nest before a document is refused. */
         const val MAX_DEPTH = 64
+
+        /** How much text, in characters, may be gathered from one feed: no more than the most bytes a feed may have. */
+        const val MAX_TEXT = FeedFetcher.MOST_BYTES.toInt()
+
+        // How many episodes are held while reading before the oldest are let go.
+        private const val HELD_EPISODES = 4 * MediaSource.WITHIN_LIMIT
+
+        private val SPACES = Regex("\\s+")
 
         // Which notes to show when a feed gives several: the full ones first.
         private val NOTES = listOf("encoded", "description", "content", "summary")

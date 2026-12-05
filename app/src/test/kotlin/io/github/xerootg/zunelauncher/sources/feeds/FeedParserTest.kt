@@ -95,4 +95,26 @@ class FeedParserTest {
         val items = (1..600).joinToString("") { "<item><title>e$it</title><pubDate>${it % 28 + 1} Jan 2020</pubDate><enclosure url=\"https://x.org/$it.mp3\"/></item>" }
         assertEquals(500, parse("<rss><channel><title>long</title>$items</channel></rss>").episodes.size)
     }
+
+    @Test
+    fun notesNestedToCopyTheirTextOverAndOverAreRefusedBeforeTheyFillTheMemory() {
+        val depth = 60
+        val words = "x".repeat(FeedParser.MAX_TEXT / depth + 1)
+        val notes = "<div>".repeat(depth) + words + "</div>".repeat(depth)
+        assertThrows(NotAFeed::class.java) {
+            parse("<feed><entry><content type=\"xhtml\">$notes</content><link rel=\"enclosure\" href=\"https://x.org/1.mp3\"/></entry></feed>")
+        }
+    }
+
+    @Test
+    fun countlessItemsAreHeldToTheNewestWhileReading() {
+        val items = (1..3_000).joinToString("") {
+            "<item><title>e$it</title><pubDate>${java.time.Instant.ofEpochSecond(it * 3_600L)}</pubDate><enclosure url=\"https://x.org/$it.mp3\"/></item>"
+        }
+        val episodes = parse("<rss><channel><title>long</title>$items</channel></rss>").episodes
+        assertEquals(500, episodes.size)
+        assertEquals("e3000", episodes.first().title)
+        assertEquals("e2501", episodes.last().title)
+    }
 }
+

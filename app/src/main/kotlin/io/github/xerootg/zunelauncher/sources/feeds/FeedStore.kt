@@ -1,7 +1,9 @@
 package io.github.xerootg.zunelauncher.sources.feeds
 
 import android.util.AtomicFile
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.serialization.json.Json
@@ -72,10 +74,16 @@ internal class FeedStore(private val state: Blobs, private val lists: Blobs, pri
     }
 
     private val _revision = MutableStateFlow(0)
-    private val _pictures = MutableStateFlow(0)
 
-    /** Goes up when a show's picture changed, so a remembered one is let go. */
-    val pictures: StateFlow<Int> = _pictures
+    // Never full: a picture changing is rare, and one not let go would show the old one for good.
+    private val _pictures = MutableSharedFlow<Set<String>>(extraBufferCapacity = Int.MAX_VALUE)
+
+    /**
+     * The pictures whose address changed, each named by the key its art address carries: a
+     * show's [Subscription.key], or an episode's show and episode keys, so only those remembered
+     * are let go.
+     */
+    val pictures: SharedFlow<Set<String>> = _pictures
 
     /** Goes up when anything a page shows has changed: subscriptions, episodes, or where the owner is. */
     val revision: StateFlow<Int> = _revision
@@ -135,8 +143,15 @@ internal class FeedStore(private val state: Blobs, private val lists: Blobs, pri
 
     fun subscriptions(): List<Subscription> = synchronized(lock) { now().subscriptions }
 
-    /** The subscription whose [keyOf] is [key], now or under an address it had before. */
-    fun subscription(key: String): Subscription? = synchronized(lock) { now().subscriptions.firstOrNull { it.key == key || key in it.formerKeys } }
+    /**
+     * The subscription whose [keyOf] is [key] now or, failing that, under an address it had
+     * before: a show whose address is now [key] is the one meant, even when another show once
+     * answered to it.
+     */
+    fun subscription(key: String): Subscription? = synchronized(lock) {
+        val shows = now().subscriptions
+        shows.firstOrNull { it.key == key } ?: shows.firstOrNull { key in it.formerKeys }
+    }
 
     /** The feed's episodes as last read, or null when it has not been read yet. */
     fun feed(url: String): Feed? = kept(url)?.feed
@@ -148,7 +163,11 @@ internal class FeedStore(private val state: Blobs, private val lists: Blobs, pri
      * Whether the feed's episode list is kept, without reading it. A subscription that was
      * read can still have lost its list: lists are left out of a move to a new phone.
      */
-    fun hasList(url: String): Boolean = synchronized(lock) { feeds[keyOf(url)] != null || lists.has(listName(url)) }
+    fun hasList(url: String): Boolean = synchronized(lock) {
+        val key = keyOf(url)
+        // A list already found unreadable counts as none, even while its file is still there.
+        if (feeds.containsKey(key)) feeds[key] != null else lists.has(listName(url))
+    }
 
     private fun kept(url: String): Kept? = synchronized(lock) {
         val key = keyOf(url)
@@ -168,6 +187,8 @@ internal class FeedStore(private val state: Blobs, private val lists: Blobs, pri
             if (now.subscriptions.any { it.url == url }) return@change now
             added = true
             keep(url, feed)
+            // Subscribed to before, its picture may still be remembered from then.
+            _pictures.tryEmit(setOf(keyOf(url)))
             val subscription = Subscription(url, feed.title, feed.author, feed.image, etag, modified, clock(), episodeCount = feed.episodes.size)
             now.copy(subscriptions = now.subscriptions + subscription, sync = now.sync.recording { it.copy(added = it.added + url, removed = it.removed - url) })
         }
@@ -182,11 +203,12 @@ internal class FeedStore(private val state: Blobs, private val lists: Blobs, pri
 
     /** The feed at [url] was read afresh as [feed]. Pages are not told yet: a round of reading tells them once, at its end ([announceHeld]). */
     fun refreshed(url: String, feed: Feed, etag: String?, modified: String?) = change(announce = false) { now ->
-        if (now.subscriptions.none { it.url == url }) return@change now
-        // A picture not given before was never asked for, so nothing remembered is wrong.
-        val showPicture = now.subscriptions.any { it.url == url && it.image != null && it.image != feed.image }
+        val show = now.subscriptions.firstOrNull { it.url == url } ?: return@change now
         // Compared before the kept list is replaced, after which it would always match.
-        if (showPicture || episodePicturesChanged(url, feed)) _pictures.update { it + 1 }
+        val changed = changedEpisodePictures(url, feed)
+        // A picture not given before was never asked for, so nothing remembered is wrong.
+        if (show.image != null && !samePicture(show.image, feed.image)) changed += show.key
+        if (changed.isNotEmpty()) _pictures.tryEmit(changed)
         keep(url, feed)
         held.set(true)
         val read = clock()
@@ -197,10 +219,16 @@ internal class FeedStore(private val state: Blobs, private val lists: Blobs, pri
         )
     }
 
-    // Whether an episode kept from the last read of [url] now has another picture.
-    private fun episodePicturesChanged(url: String, feed: Feed): Boolean {
-        val before = kept(url)?.feed?.episodes?.associate { it.url to it.image } ?: return false
-        return feed.episodes.any { episode -> before[episode.url]?.let { it != episode.image } == true }
+    // The art keys of the episodes kept from the last read of [url] that now have another picture.
+    private fun changedEpisodePictures(url: String, feed: Feed): HashSet<String> {
+        val changed = HashSet<String>()
+        val before = kept(url)?.feed?.episodes?.associate { it.url to it.image } ?: return changed
+        val show = keyOf(url)
+        for (episode in feed.episodes) {
+            val was = before[episode.url] ?: continue
+            if (!samePicture(was, episode.image)) changed += "$show/${episode.key}"
+        }
+        return changed
     }
 
     /** The feed at [url] was asked for and had not changed. */
@@ -368,6 +396,15 @@ internal class FeedStore(private val state: Blobs, private val lists: Blobs, pri
             ignoreUnknownKeys = true
             explicitNulls = false
         }
+
+        /**
+         * Whether two picture addresses name the same picture. One that differs only after a
+         * "?" or "#" is the same file asked for another way (a fresh token, a cache buster), so
+         * a remembered copy of it stays.
+         */
+        fun samePicture(a: String?, b: String?): Boolean = a?.let(::withoutQuery) == b?.let(::withoutQuery)
+
+        private fun withoutQuery(address: String) = address.substringBefore('#').substringBefore('?')
 
         /**
          * The short name of an address, used in ids and file names instead of the address

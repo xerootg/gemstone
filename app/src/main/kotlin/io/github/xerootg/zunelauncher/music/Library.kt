@@ -97,9 +97,12 @@ fun CroppedArt(
     // A rescan can replace a cover behind the same address, so load again after one, keeping
     // the old picture until the new one is ready.
     val generation by loader.generation.collectAsState()
+    // So does a source saying this one cover changed.
+    val versions by loader.versions.collectAsState()
+    val version = artwork?.let { versions[it] } ?: 0
     // Rows are reused for other albums as lists scroll, so every change of cover starts afresh.
     val art = key(artwork, px) {
-        produceState(cachedArt(loader, artwork, px), generation) {
+        produceState(cachedArt(loader, artwork, px), generation, version) {
             val fresh = cachedArt(loader, artwork, px)
             value = if (fresh.done || artwork == null) fresh else Art(loader.load(artwork, px), true)
         }.value
