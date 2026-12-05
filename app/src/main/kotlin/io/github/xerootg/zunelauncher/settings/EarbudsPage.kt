@@ -124,17 +124,19 @@ internal fun EarbudsPage(app: ZuneApp, requestAccess: () -> Unit) {
     var unanswered by remember { mutableStateOf(false) }
     var taps by remember { mutableIntStateOf(0) }
     val linkOpen = link is LinkState.Open
+    // Taken, the connection gone, or the set reporting some other mode after the wait ran out:
+    // the tap is settled and the set's own report stands.
     LaunchedEffect(taps, reported, linkOpen) {
-        if (asked == null) return@LaunchedEffect
-        // Taken, the connection gone, or the set reporting some other mode after the wait ran
-        // out: the tap is settled and the set's own report stands.
-        if (asked == reported || !linkOpen || unanswered) {
+        if (asked != null && (asked == reported || !linkOpen || unanswered)) {
             asked = null
             unanswered = false
-            return@LaunchedEffect
         }
+    }
+    // The wait runs from the tap alone, so a report of another mode meanwhile does not extend it.
+    LaunchedEffect(taps) {
+        if (asked == null) return@LaunchedEffect
         delay(ModeAnswerMs)
-        unanswered = true
+        if (asked != null) unanswered = true
     }
     ChoiceGroup {
         for (row in rows) {

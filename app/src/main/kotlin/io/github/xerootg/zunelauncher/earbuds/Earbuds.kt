@@ -42,6 +42,9 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 /**
@@ -176,8 +179,22 @@ class Earbuds(private val context: Context, private val playback: Playback, priv
                 evaluate()
             }
         }
-        // Turning pause-when-out on or off changes whether there is playback to watch.
-        scope.launch { snapshotFlow { prefs.earbudsPause }.collect { evaluate() } }
+        // Turning pause-when-out on or off changes whether there is playback to watch; turned
+        // off, a pause waiting for the bud is let go, so it neither keeps a scan nor comes back.
+        scope.launch {
+            snapshotFlow { prefs.earbudsPause }.collect { on ->
+                if (!on) earPause.forget()
+                evaluate()
+            }
+        }
+        // Another item made current while paused (a swipe to the next song) is not what the
+        // rule paused, so putting the bud back must not start it.
+        scope.launch {
+            playback.current.map { it?.id }.distinctUntilChanged().drop(1).collect {
+                earPause.letGo()
+                evaluate()
+            }
+        }
         evaluate()
     }
 
@@ -311,10 +328,12 @@ class Earbuds(private val context: Context, private val playback: Playback, priv
         }
         val want = decision.listen
         if (want && !scanning && now - broadcastAtMs > StaleMs) {
-            // A reading from long ago, as after hours in another app, is not shown as now.
+            // A reading from long ago, as after hours in another app, is not shown as now; and
+            // with no resume waiting, what was worn then is no baseline for the next readings.
             _broadcast.value = null
             heard.clear()
             chosen = null
+            if (!decision.pending) earPause.forget()
         }
         // After a refused start the retry waits; the delayed evaluate posted then comes back.
         val refused = now - failedAtMs < RetryMs
