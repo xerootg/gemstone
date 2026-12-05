@@ -82,6 +82,9 @@ class YtSignInTest {
     private var browserCleared = 0
     private val now = 1_700_000_000_000L
 
+    // The account's own clock, for how soon the liked songs may be read again.
+    @Volatile private var clock = now
+
     // What the server answers, by endpoint and the page browsed; a key with no answer is a 404.
     private val answers = Collections.synchronizedMap(HashMap<String, (RecordedRequest) -> MockResponse>())
 
@@ -137,7 +140,7 @@ class YtSignInTest {
     // app allows is tested on its own below.
     private fun client(holder: YtSessionHolder?) = YtMusicClient(http, server.url("/youtubei/v1/"), Locale.UK, holder = holder, signs = { true }) { now }
 
-    private fun account() = YtMusicAccount(values, box, ::client, { phone }, { browserCleared++ }, scope)
+    private fun account() = YtMusicAccount(values, box, ::client, { phone }, { browserCleared++ }, scope) { clock }
 
     private suspend fun signedIn(account: YtMusicAccount = account()): YtMusicAccount {
         assertNull(account.signIn(YtSignedCanned.BROWSER_COOKIES))
@@ -324,6 +327,46 @@ class YtSignInTest {
     }
 
     @Test
+    fun theLikesAreNotReadAgainWithinAFewMinutes() = runBlocking {
+        val account = signedIn()
+        account.loadVotes(again = true)
+        clock += 60_000
+        account.loadVotes(again = true)
+        delay(300)
+        assertTrue(taken().none { keyOf(it) == "browse:VLLM" })
+        clock += 5 * 60_000
+        account.loadVotes(again = true)
+        eventually("liked songs asked again") { synchronized(heard) { heard.any { keyOf(it) == "browse:VLLM" } } }
+    }
+
+    @Test
+    fun anAnswerAskedBeforeARatingDoesNotUndoIt() = runBlocking {
+        val account = signedIn()
+        val gate = CountDownLatch(1)
+        // The song's answer is asked, then held back until the owner's rating has gone.
+        answers["next"] = {
+            gate.await(3, TimeUnit.SECONDS)
+            ok(YtSignedCanned.nextDisliked)
+        }
+        account.check("s-1")
+        eventually("song asked") { synchronized(heard) { heard.any { keyOf(it) == "next" } } }
+        assertNull(account.rate("s-1", Rating.Liked))
+        gate.countDown()
+        delay(300)
+        assertEquals(Rating.Liked, account.ratings.value[track("s-1")])
+    }
+
+    @Test
+    fun signingOutLetsTheNextAccountBeOffered() = runBlocking {
+        phone = mapOf("p-1" to Rating.Liked)
+        val account = signedIn()
+        account.answer(YtMusicAccount.OfferAnswer.No)
+        account.signOut()
+        signedIn(account)
+        assertEquals(1, account.offer.value?.count)
+    }
+
+    @Test
     fun noForgetsTheOfferForGood() = runBlocking {
         phone = mapOf("p-1" to Rating.Liked)
         val account = signedIn()
@@ -443,6 +486,7 @@ class YtSignInTest {
         assertNull(account.rate("liked-1", Rating.Neutral))
         taken()
         // Well inside the time answers are kept for: the list is still asked of the service.
+        clock += 6 * 60_000
         account.loadVotes(again = true)
         eventually("liked songs asked again") { synchronized(heard) { heard.any { keyOf(it) == "browse:VLLM" } } }
         delay(200)
@@ -461,6 +505,7 @@ class YtSignInTest {
             gate.await(3, TimeUnit.SECONDS)
             ok(listed)
         }
+        clock += 6 * 60_000
         account.loadVotes(again = true)
         eventually("liked songs asked") { synchronized(heard) { heard.any { keyOf(it) == "browse:VLLM" } } }
         assertNull(account.rate("late-1", Rating.Liked))
@@ -469,6 +514,7 @@ class YtSignInTest {
         assertEquals(Rating.Liked, account.ratings.value[track("late-1")])
         // A read begun after it shows it from the account itself.
         answers["browse:VLLM"] = { ok(YtSignedCanned.likedMusic(synchronized(likedOnServer) { likedOnServer.toList() })) }
+        clock += 6 * 60_000
         account.loadVotes(again = true)
         delay(300)
         assertEquals(Rating.Liked, account.ratings.value[track("late-1")])

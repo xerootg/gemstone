@@ -1,6 +1,7 @@
 package io.github.xerootg.zunelauncher.settings
 
 import android.annotation.SuppressLint
+import android.view.ContextThemeWrapper
 import android.view.View
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
@@ -33,12 +34,12 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import io.github.xerootg.zunelauncher.Screen
 import io.github.xerootg.zunelauncher.ZuneApp
 import io.github.xerootg.zunelauncher.motion.LocalTransition
-import io.github.xerootg.zunelauncher.motion.Phase
 import io.github.xerootg.zunelauncher.motion.zuneMotion
 import io.github.xerootg.zunelauncher.sources.ytmusic.YtMusicAccount
 import io.github.xerootg.zunelauncher.sources.ytmusic.YtSignInPages
 import io.github.xerootg.zunelauncher.sources.ytmusic.browserMayHoldData
 import io.github.xerootg.zunelauncher.sources.ytmusic.clearBrowserData
+import io.github.xerootg.zunelauncher.ui.LocalPalette
 import io.github.xerootg.zunelauncher.ui.ZuneScreen
 import io.github.xerootg.zunelauncher.ui.zuneUnits
 import kotlinx.coroutines.Job
@@ -156,10 +157,12 @@ fun YtMusicSignInScreen(app: ZuneApp, done: () -> Unit) {
     var attempt by remember { mutableIntStateOf(0) }
     var web by remember { mutableStateOf<WebView?>(null) }
     var signing by remember { mutableStateOf<Job?>(null) }
+    // Pages that follow the light or dark setting are told the launcher's own: the web view takes it
+    // from its context's theme, and the app's window theme is always the dark one.
+    val webTheme = if (LocalPalette.current.isDark) android.R.style.Theme_DeviceDefault_NoActionBar else android.R.style.Theme_DeviceDefault_Light_NoActionBar
     // The page stays drawn while it leaves; backing out stops a sign-in being checked at once, so
     // nothing is kept and it never returns as if it had finished.
-    val phase = LocalTransition.current.phase
-    val leaving = phase == Phase.ExitBack || phase == Phase.ExitForward
+    val leaving = LocalTransition.current.departing
     LaunchedEffect(leaving) { if (leaving) signing?.cancel() }
     DisposableEffect(Unit) { onDispose { clearBrowserData(context) } }
     LifecycleResumeEffect(web) {
@@ -175,7 +178,7 @@ fun YtMusicSignInScreen(app: ZuneApp, done: () -> Unit) {
             YtSignInPages.Landing.Session -> {
                 taken = true
                 view.stopLoading()
-                clearBrowserData(context)
+                clearBrowserData(context, viewAlive = true)
                 checking = true
                 signing = scope.launch {
                     val problem = account.signIn(cookies)
@@ -209,7 +212,7 @@ fun YtMusicSignInScreen(app: ZuneApp, done: () -> Unit) {
                 factory = { context ->
                     try {
                         browserMayHoldData(context.applicationContext)
-                        WebView(context).apply {
+                        WebView(ContextThemeWrapper(context, webTheme)).apply {
                             settings.javaScriptEnabled = true
                             settings.domStorageEnabled = true
                             settings.allowFileAccess = false
@@ -225,7 +228,7 @@ fun YtMusicSignInScreen(app: ZuneApp, done: () -> Unit) {
                             }
                             // Only once the last attempt's cookies are gone.
                             val view = this
-                            if (!clearBrowserData(context.applicationContext) { view.loadUrl(YtSignInPages.START) }) line = NoWebView
+                            if (!clearBrowserData(context.applicationContext, viewAlive = true) { view.loadUrl(YtSignInPages.START) }) line = NoWebView
                         }.also { web = it }
                     } catch (e: RuntimeException) {
                         line = NoWebView

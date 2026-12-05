@@ -70,11 +70,12 @@ fun clearBrowserDataLeftBehind(context: Context) {
  * sign-ins), so no copy of a session outlives the moment it was sealed or signed out of. The
  * launcher shows no other web pages, so nothing else is lost. Call on the main thread. Cookies
  * go only when the platform says so, later: [then] runs once they have, so a browser view about
- * to load waits for it rather than finding old cookies or losing new ones to the wipe. False when
- * the phone's web view is missing or being updated, which leaves nothing to clear now and [then]
- * never run.
+ * to load waits for it rather than finding old cookies or losing new ones to the wipe. While
+ * [viewAlive], a browser view still exists and may write again until it is destroyed, so the mark
+ * stays for the wipe made once it is gone. False when the phone's web view is missing or being
+ * updated, which leaves nothing to clear now and [then] never run.
  */
-fun clearBrowserData(context: Context, then: () -> Unit = {}): Boolean = try {
+fun clearBrowserData(context: Context, viewAlive: Boolean = false, then: () -> Unit = {}): Boolean = try {
     WebStorage.getInstance().deleteAllData()
     WebViewDatabase.getInstance(context).clearHttpAuthUsernamePassword()
     // The cache is cleared through a view, the only way the platform offers.
@@ -86,7 +87,7 @@ fun clearBrowserData(context: Context, then: () -> Unit = {}): Boolean = try {
     val cookies = CookieManager.getInstance()
     cookies.removeAllCookies {
         cookies.flush()
-        marks(context).edit().remove(MAY_HOLD_DATA).apply()
+        if (!viewAlive) marks(context).edit().remove(MAY_HOLD_DATA).apply()
         then()
     }
     true

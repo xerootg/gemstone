@@ -20,6 +20,7 @@ import io.github.xerootg.zunelauncher.motion.ZuneMotion
 import io.github.xerootg.zunelauncher.music.PictureRow
 import io.github.xerootg.zunelauncher.music.rememberMedia
 import io.github.xerootg.zunelauncher.music.rememberPlace
+import io.github.xerootg.zunelauncher.settings.SettingPage
 import io.github.xerootg.zunelauncher.ui.ToolbarAction
 import io.github.xerootg.zunelauncher.ui.ZuneIcon
 import io.github.xerootg.zunelauncher.ui.ZuneScreen
@@ -37,6 +38,16 @@ enum class LibraryShelf(val title: String) {
 }
 
 private const val NoLibrary = "sign in to a catalogue in settings to see your library here"
+
+// YouTube Music is the only catalogue with a library, and its sign-in has a page of its own in
+// settings rather than one under the media sources, so a lapsed one leads there.
+private const val SignedOutHere = "not signed in: sign in again in settings, under youtube music"
+
+@Composable
+private fun rememberLibraryRecovery(app: ZuneApp, open: (Screen, HeroOrigin?) -> Unit): Recovery {
+    val retry = rememberRecovery(app, open).retry
+    return remember(retry, open) { Recovery(retry, { open(Screen.Setting(SettingPage.YtMusic), null) }, SignedOutHere) }
+}
 
 /**
  * The catalogues whose library can be shown now, following sign-ins, and a key that changes
@@ -87,7 +98,7 @@ fun MarketLibraryScreen(app: ZuneApp, shelf: LibraryShelf, open: (Screen, HeroOr
     val libraries = rememberLibraries(all)
     val mine = libraries.providers
     val actions = rememberMarketActions(app, open)
-    val recovery = rememberRecovery(app, open)
+    val recovery = rememberLibraryRecovery(app, open)
     Box(Modifier.fillMaxSize()) {
         MarketBackdrop(rememberBackdropPicture(all))
         ZuneScreen(shelf.title) {

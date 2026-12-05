@@ -42,6 +42,7 @@ class YtMusicAccount internal constructor(
     private val phoneRatings: suspend () -> Map<String, Rating>,
     private val clearBrowser: () -> Unit,
     private val scope: CoroutineScope,
+    private val clock: () -> Long = System::currentTimeMillis,
 ) {
     /** Where the sign-in stands, for the settings page. */
     sealed interface State {
@@ -100,8 +101,9 @@ class YtMusicAccount internal constructor(
     private var offered: Map<String, Rating> = emptyMap()
     private val votesRead = AtomicBoolean(false)
 
-    // The session generation whose liked songs are being read; under [this].
+    // The session generation whose liked songs are being read, and when the last read began; under [this].
     private var readingFor = -1
+    private var readAt = 0L
 
     // Ratings set on the account, each with the count of ratings set when it was, kept until a read
     // of the liked songs that began after it has landed; under [this].
@@ -192,6 +194,8 @@ class YtMusicAccount internal constructor(
     fun signOut() {
         synchronized(this) {
             values.put(KEY, null)
+            // The offer belongs to the account signed out of: the next one signed in is asked afresh.
+            values.put(OFFER_ANSWERED, null)
             session = null
             opened = true
             changed(State.SignedOut())
@@ -219,20 +223,25 @@ class YtMusicAccount internal constructor(
         if (found.isEmpty()) return
         synchronized(this) {
             if (generation != _generation) return
-            votes = votes + found
+            // An answer asked before a rating was set may land after it and show the old one: the
+            // rating set stands until a read of the liked songs begun after it has landed.
+            votes = votes + found.filterKeys { it !in setSince }
             publishRatings()
         }
     }
 
     /**
      * Reads the account's liked songs afresh from the service, for the ratings: the first time
-     * always, after that only [again]. A read that fails leaves the ratings as they were and is not
-     * tried again by itself.
+     * always, after that only [again], and then at most once every few minutes, since a large
+     * library is many signed calls and pages are opened often. A read that fails leaves the
+     * ratings as they were and is not tried again by itself.
      */
     fun loadVotes(again: Boolean) {
         val (generation, from) = synchronized(this) {
-            if (session == null || (!again && votesRead.get()) || readingFor == _generation) return
+            if (session == null || readingFor == _generation) return
+            if (votesRead.get() && (!again || clock() - readAt < READ_AGAIN_AFTER)) return
             readingFor = _generation
+            readAt = clock()
             _generation to ratingsSet
         }
         scope.launch {
@@ -411,6 +420,7 @@ class YtMusicAccount internal constructor(
         private const val OFFER_YES = "yes"
         private const val OFFER_NO = "no"
         private const val LIKED_LIMIT = 5_000
+        private const val READ_AGAIN_AFTER = 5 * 60_000L
 
         const val DROPPED = "signed out by the service: sign in again"
         const val NEEDS_UPDATE = "this provider needs an update"
