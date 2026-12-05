@@ -76,7 +76,7 @@ fun AlbumPage(app: ZuneApp, album: Album, open: (Screen, HeroOrigin?) -> Unit) {
                     title = track.title,
                     detail = null,
                     style = ZuneType.AlbumSong,
-                    onLongClick = { actions.menu(track.title, listOf(track)) },
+                    onLongClick = { actions.songMenu(track) },
                     onClick = { actions.play(songs, index) },
                 )
             }
@@ -126,7 +126,7 @@ private fun LazyListScope.songRows(actions: MusicActions, tracks: List<Track>) {
         SongRow(
             title = track.title,
             detail = track.album,
-            onLongClick = { actions.menu(track.title, listOf(track)) },
+            onLongClick = { actions.songMenu(track) },
             onClick = { actions.play(tracks, index) },
         )
     }

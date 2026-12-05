@@ -135,6 +135,7 @@ private const val LOADING_DOT = 20
 class MusicActions(
     val source: MediaSource,
     val playback: Playback,
+    private val saver: RatingSaver,
     private val overlay: OverlayState,
     private val scope: CoroutineScope,
     val open: (Screen, HeroOrigin?) -> Unit,
@@ -154,20 +155,19 @@ class MusicActions(
         scope.launch { playback.addToQueue(source.tracks(within)) }
     }
 
-    /** The long-press menu for songs. */
-    fun menu(title: String, items: List<Playable>) {
-        overlay.show(
-            title,
-            listOf(
-                MenuAction("play next") { playback.playNext(items) },
-                MenuAction("add to queue") { playback.addToQueue(items) },
-            ),
-        )
+    private fun queueing(items: List<Playable>) = listOf(
+        MenuAction("play next") { playback.playNext(items) },
+        MenuAction("add to queue") { playback.addToQueue(items) },
+    )
+
+    /** The long-press menu for one song: queueing it, and liking or disliking it. */
+    fun songMenu(song: Playable) {
+        overlay.show(song.title, queueing(listOf(song)) + ratingActions(source, saver, overlay, song))
     }
 
-    /** The long-press menu for an artist, album or genre: the same, for everything in it. */
+    /** The long-press menu for an artist, album or genre: queueing everything in it. */
     fun menuFor(title: String, within: MediaId) {
-        scope.launch { menu(title, source.tracks(within)) }
+        scope.launch { overlay.show(title, queueing(source.tracks(within))) }
     }
 }
 
@@ -178,6 +178,6 @@ fun rememberMusicActions(app: ZuneApp, open: (Screen, HeroOrigin?) -> Unit): Mus
     val library = app.library
     val withMusic by library.withMusic.collectAsState()
     return remember(app, overlay, scope, open, withMusic) {
-        MusicActions(library, app.playback, overlay, scope, open) { library.labelOf(it, withMusic) }
+        MusicActions(library, app.playback, app.ratingSaver, overlay, scope, open) { library.labelOf(it, withMusic) }
     }
 }

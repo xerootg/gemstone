@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -48,13 +49,18 @@ import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.util.lerp
 import io.github.xerootg.zunelauncher.Screen
 import io.github.xerootg.zunelauncher.ZuneApp
+import io.github.xerootg.zunelauncher.media.MediaSource
 import io.github.xerootg.zunelauncher.media.PlayState
 import io.github.xerootg.zunelauncher.media.Playable
 import io.github.xerootg.zunelauncher.media.Playback
@@ -115,10 +121,11 @@ private const val SkipDrag = 0.25f
 
 /**
  * Now playing: artist and album at the top, the cover with the progress line under it, the
- * song title with the next few songs, and shuffle and repeat at the bottom. Tapping the cover
- * brings up the transport (play or pause, skip, volume), swiping it skips, dragging along the
- * progress line seeks, and tapping the title opens the song list. When the owner chose so in
- * settings, previous, play and next also stand in a row above shuffle and repeat all the time.
+ * song title with the next few songs, and shuffle, repeat and the song's rating at the bottom.
+ * Tapping the cover brings up the transport (play or pause, skip, volume), swiping it skips,
+ * dragging along the progress line seeks, and tapping the title opens the song list. When the
+ * owner chose so in settings, previous, play and next also stand in a row above shuffle and
+ * repeat all the time.
  *
  * Every part has its place on a canvas 488 units tall, from the back button down to shuffle and
  * repeat, or 568 with the row. On a taller screen the controls go to the foot of the screen and
@@ -143,6 +150,9 @@ fun NowPlayingScreen(app: ZuneApp, open: (Screen, HeroOrigin?) -> Unit) {
         }
     }
     LaunchedEffect(departing, current == null) { if (departing || current == null) transport = false }
+    // The heart needs the ratings; read them if nothing has yet, and try again with each new
+    // song should the last read have failed. Once read this costs nothing.
+    LaunchedEffect(current?.id) { app.library.loadRatings(again = false) }
     BackHandler(enabled = transport && !departing) { transport = false }
     val shade = animateFloatAsState(
         if (transport) 1f else 0f,
@@ -153,7 +163,7 @@ fun NowPlayingScreen(app: ZuneApp, open: (Screen, HeroOrigin?) -> Unit) {
     val present by remember { derivedStateOf { transport || shade.value > 0f } }
 
     Box(Modifier.fillMaxSize().pointerInput(Unit) { watchHeld { held = it } }) {
-        NowPlayingPage(playback, app.prefs.transportAlways, open) { transport = true }
+        NowPlayingPage(playback, app.library, app.ratingSaver, app.prefs.transportAlways, open) { transport = true }
         val item = current
         if (present && item != null) {
             TransportOverlay(
@@ -183,6 +193,8 @@ private suspend fun PointerInputScope.swallowTouches() {
 @Composable
 private fun NowPlayingPage(
     playback: Playback,
+    library: MediaSource,
+    saver: RatingSaver,
     transportAlways: Boolean,
     open: (Screen, HeroOrigin?) -> Unit,
     showTransport: () -> Unit,
@@ -195,6 +207,8 @@ private fun NowPlayingPage(
     val repeat by playback.repeat.collectAsState()
     val shuffle by playback.shuffle.collectAsState()
     val starting by playback.starting.collectAsState()
+    val ratings by library.ratings.collectAsState()
+    val notice by saver.notice.collectAsState()
     val back = LocalBack.current
     val palette = LocalPalette.current
     ZuneCanvas(nowPlayingHeight(transportAlways), fillHeight = true) {
@@ -245,8 +259,29 @@ private fun NowPlayingPage(
         ) { open(Screen.NowPlayingList, HeroOrigin("now-playing-title", title.rect)) }
         // It moves with shuffle and repeat, as one group with them.
         places.transportTop?.let { TransportRow(playback, Modifier.offset(x = zuneUnits(16f), y = zuneUnits(it)).zuneMotion(TextMoves)) }
-        // Shuffle at x 0 and repeat at x 104, the cells the controls row gives them; the third
-        // cell, at x 208, stays empty.
+        // Read after the ratings, which take a new value whenever this answer may change, so a
+        // sign-in or sign-out while the page is up shows at once.
+        val unratable = remember(ratings, item.id) { library.unratable(item.id) }
+        // A rating that was not saved says so for a moment, whichever song it was set on, and a
+        // song that cannot be rated says why for as long as it plays: one line in the strip at
+        // the top of the row, above the rings, ending above the heart. The strip is the room
+        // the cells leave over their rings; the type steps down from its usual size until the
+        // line fits it, so a large system font never runs it into the icons. A screen reader
+        // says it as it appears, since focus stays on the heart.
+        (notice?.line ?: unratable?.let(::unratableLine))?.let { line ->
+            val strip = (RoundSpec.Control.cellHeight - RoundSpec.Control.ring) / 2
+            BasicText(
+                line,
+                Modifier.offset(x = zuneUnits(16f), y = zuneUnits(places.controlsTop))
+                    .size(zuneUnits(256f), zuneUnits(strip)).zuneMotion(TextMoves)
+                    .semantics { liveRegion = LiveRegionMode.Polite },
+                style = ZuneType.Line.tight().copy(color = palette.text, textAlign = TextAlign.End, lineHeight = 1.em),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                autoSize = TextAutoSize.StepBased(minFontSize = ZuneType.Tiny.fontSize, maxFontSize = ZuneType.Line.fontSize),
+            )
+        }
+        // Shuffle at x 0, repeat at x 104 and the rating at x 208, the cells the controls row gives them.
         Row(Modifier.offset(y = zuneUnits(places.controlsTop)).zuneMotion(TextMoves)) {
             RoundButton(
                 ZuneIcon.Shuffle,
@@ -268,6 +303,8 @@ private fun NowPlayingPage(
                     RepeatMode.One -> "repeating this song"
                 },
             ) { playback.setRepeat(nextRepeat(repeat)) }
+            Spacer(Modifier.width(zuneUnits(40f)))
+            RatingButton(saver, library.ratings, item.id, unratable)
         }
     }
 }

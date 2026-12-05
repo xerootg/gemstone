@@ -25,6 +25,9 @@ internal class Response(
     val genres: GenreList? = null,
     val songsByGenre: SongList? = null,
     val searchResult3: SearchResult? = null,
+    val playlists: PlaylistList? = null,
+    val playlist: Playlist? = null,
+    val tokenInfo: TokenInfo? = null,
 )
 
 @Serializable
@@ -98,3 +101,18 @@ internal class SongEntry(
     val coverArt: String? = null,
     val isVideo: Boolean = false,
 )
+
+@Serializable
+internal class PlaylistList(val playlist: List<Playlist> = emptyList())
+
+/** A playlist; [entry] is filled only when one playlist is asked for, in the playlist's own order. */
+@Serializable
+internal class Playlist(val id: String, val name: String = "", val owner: String? = null, val entry: List<PlaylistSong> = emptyList())
+
+/** Of a playlist's songs only the ids are needed, and a long playlist has thousands of them. */
+@Serializable
+internal class PlaylistSong(val id: String)
+
+/** Who an API key signs in as. */
+@Serializable
+internal class TokenInfo(val username: String? = null)

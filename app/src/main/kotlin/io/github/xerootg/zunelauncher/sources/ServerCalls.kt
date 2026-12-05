@@ -87,6 +87,9 @@ class ServerCalls(
         _revision.update { it + 1 }
     }
 
+    /** How the server last failed, while calls still fail at once for it; null otherwise. */
+    fun recentFailure(): ServerException? = synchronized(failing) { failure?.takeIf { clock() - failedAt < FAIL_FAST_MS } }
+
     private fun forgetAnswers() = synchronized(recent) { recent.clear() }
 
     // Asked afresh, the server shows whether it is still in trouble.
@@ -109,7 +112,7 @@ class ServerCalls(
     suspend fun <R : Any> call(key: String, ask: suspend () -> R): R {
         val now = clock()
         synchronized(recent) { recent[key]?.takeIf { now - it.at < RECENT_MS } }?.let { return it.answer as R }
-        synchronized(failing) { failure?.takeIf { now - failedAt < FAIL_FAST_MS }?.let { throw it } }
+        recentFailure()?.let { throw it }
         val answer = try {
             ask()
         } catch (e: ServerException) {

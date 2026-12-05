@@ -18,10 +18,13 @@ with Jetpack Compose. Licensed under the GNU GPL v3.
   rows. Calling opens the dialer with the number filled in; it never dials by itself.
 - **Music**: the phone's own music as a twist page of artists, albums, songs and genres, with
   pages for each artist, album and genre. Tapping a song plays that list from it; long-press
-  for play next and add to queue. While something is queued, home shows it under "music" and
+  for play next, add to queue, like and dislike. While something is queued, home shows it under "music" and
   at the top of the quick list.
-- **Now playing**: cover, progress line (drag it to seek), the next few songs, shuffle and
-  repeat. Tap the cover for the transport: play or pause, previous and next, and the phone's
+- **Now playing**: cover, progress line (drag it to seek), the next few songs, shuffle,
+  repeat and a heart for the song's rating: each tap steps from no rating to liked, to
+  disliked, and back; a rating that cannot be saved says so in one line and the heart goes
+  back to what was last saved. A song that cannot be rated (its server signed out, say) shows
+  the heart greyed with a line saying why. Tap the cover for the transport: play or pause, previous and next, and the phone's
   media volume up and down; it closes on back, on a tap beside it, or by itself after a few
   seconds untouched. Swipe the cover to skip, tap the title for the song list, where
   long-press moves a song or takes it out of the queue. By default previous, play or pause
@@ -64,6 +67,11 @@ with Jetpack Compose. Licensed under the GNU GPL v3.
   kept and the password not. Its videos play the file itself when the phone can decode it and
   the server's transcoded stream when it cannot, and the server is told when a video starts, how
   far it has got and where it stopped, so "continue watching" on its other apps is right.
+- **Ratings**: the phone's own songs are rated on the phone alone. A server's songs are rated
+  in two of your playlists on it, "Liked" and "Disliked", made the first time they are needed
+  (or your own ones of those names used); liking also stars the song there. They are read
+  when the server is added and at each start, and again when the music page opens or is
+  pulled down, so ratings made in other apps show up.
 - **Settings**: a plain list of setting names, each opening its own page: home screen, theme
   (follows the system, dark, light), accent colour (follows the system's wallpaper accent on
   Android 12 and later, or one of six fixed colours), app icons, now playing controls (always
@@ -82,8 +90,10 @@ it, and so do the video screens in `videos/`. Every place media comes from imple
 `MediaSource`: artists, the albums and tracks within an artist, album or genre, every album and
 every track a page at a time, genres, films and clips and shows a page at a time, a show's
 seasons and a season's episodes, which kinds of thing it lists at all (its shelves), plus whether access is granted (and if not,
-why: signed out, wrong sign-in, unreachable, untrusted certificate, or a server error) and a
-revision number that goes up when the content changes. Every item carries a `MediaId` of
+why: signed out, wrong sign-in, unreachable, untrusted certificate, or a server error), a
+revision number that goes up when the content changes, and ratings: whether a track can be
+rated and if not why, every track's rating as a flow screens watch, setting one, and reading
+them again. Each source keeps them its own way. Every item carries a `MediaId` of
 source, kind and key, so the same album number from two sources never collides, and tracks and
 videos carry a playable URI and an artwork reference as plain strings.
 

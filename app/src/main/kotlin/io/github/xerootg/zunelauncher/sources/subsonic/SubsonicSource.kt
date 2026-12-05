@@ -6,19 +6,39 @@ import io.github.xerootg.zunelauncher.media.LateAddress
 import io.github.xerootg.zunelauncher.media.LocalLibrary
 import io.github.xerootg.zunelauncher.media.MediaId
 import io.github.xerootg.zunelauncher.media.MediaSource
+import io.github.xerootg.zunelauncher.media.Rating
+import io.github.xerootg.zunelauncher.media.Ratings
 import io.github.xerootg.zunelauncher.media.Shelf
 import io.github.xerootg.zunelauncher.media.SourceAccess
+import io.github.xerootg.zunelauncher.media.SourceTrouble
 import io.github.xerootg.zunelauncher.media.Stream
 import io.github.xerootg.zunelauncher.media.Track
+import io.github.xerootg.zunelauncher.media.Unratable
 import io.github.xerootg.zunelauncher.sources.ServerCalls
+import io.github.xerootg.zunelauncher.sources.ServerException
 import io.github.xerootg.zunelauncher.sources.ServerSource
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
 import java.util.TreeMap
 
 /**
  * A server that speaks the Subsonic API, such as Navidrome, through one account. Everything is
  * asked of the server when wanted, a page at a time for the long lists; how answers are kept and
  * how trouble comes and goes is [ServerCalls].
+ *
+ * Ratings are two playlists on the server; see [SubsonicRatings]. They keep their own record of
+ * the server failing: for [ServerCalls.FAIL_FAST_MS] after a read or save of them finds the
+ * server out of use (no answer, a refused sign-in), a rating fails at once and no read goes out
+ * unasked, but the lists are left alone. An error about the one request asked starts no such
+ * wait: it came back at once, so asking again costs no waiting, and any answer ends a wait. Ratings are a side feature,
+ * and a slow read of a long playlist timing out says little about whether the lists can load.
+ * A server the lists found in trouble fails a rating at once as well; a read the owner asked
+ * for goes out regardless, since it never holds up a list.
  *
  * Nothing here holds a password: [client] signs with the token, key or (where the server
  * insists) password stored for the account, and the signed addresses for streams and covers
@@ -28,16 +48,32 @@ class SubsonicSource internal constructor(
     override val name: String,
     private val client: SubsonicClient,
     private val warn: (String) -> Unit,
-    clock: () -> Long = System::currentTimeMillis,
+    private val clock: () -> Long = System::currentTimeMillis,
 ) : ServerSource {
     private val map = SubsonicMapping(name)
     private val signedIn = client.auth != null
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val ratingBook = SubsonicRatings(name, client, warn) { e ->
+        ratingFailure = e?.takeIf { it.aboutServer }?.let { Failure(clock(), it) }
+    }
+
+    private class Failure(val at: Long, val e: ServerException)
+
+    // The last read or save of the ratings that said the server cannot be used, while no later
+    // one has answered. Kept apart from [calls] so it never puts the lists in trouble.
+    @Volatile
+    private var ratingFailure: Failure? = null
+
+    @Volatile
+    private var ratingLoad: Job? = null
 
     // Where each read of the song list ended, in songs listed against the server's own places,
     // which run ahead wherever videos were left out; guarded by itself. See [songOffset].
     private val songPlaces = TreeMap<Int, Int>()
 
+    // Asked afresh, the server shows whether it is still in trouble, for ratings as well.
     private val calls = ServerCalls(signedIn, SourceAccess(audio = true, video = false), clock) {
+        ratingFailure = null
         synchronized(songPlaces) { songPlaces.clear() }
     }
 
@@ -47,7 +83,11 @@ class SubsonicSource internal constructor(
 
     override fun refresh() = calls.refresh()
 
-    override fun retry() = calls.retry()
+    /** Also lets the ratings be tried again at once: the owner tapped a trouble line or "try again". */
+    override fun retry() {
+        ratingFailure = null
+        calls.retry()
+    }
 
     override suspend fun artists() = guard(emptyList()) {
         call("getArtists").artists?.index.orEmpty()
@@ -124,6 +164,38 @@ class SubsonicSource internal constructor(
             warn("could not report a play: ${e.message}")
         }
     }
+
+    override fun unratable(id: MediaId) = when {
+        id.kind != MediaId.Kind.Track -> Unratable.NotASong
+        id.source != name -> Unratable.KeepsNone
+        !signedIn -> Unratable.SignedOut
+        else -> null
+    }
+
+    override val ratings: StateFlow<Ratings> = ratingBook.ratings
+
+    // A server that has just failed is not kept waiting on: the tap says at once it was not saved.
+    override suspend fun rate(id: MediaId, rating: Rating): SourceTrouble? {
+        if (unratable(id) != null) return SourceTrouble.SignedOut
+        ratingTrouble()?.let { return it.trouble }
+        return ratingBook.rate(id.key, rating)
+    }
+
+    // Reading the ratings never holds up a list, so an asked-for read goes out even just after
+    // the server failed; only the reads nobody asked for wait out [ServerCalls.FAIL_FAST_MS].
+    override fun loadRatings(again: Boolean) {
+        if (!signedIn || (!again && (ratingBook.loaded || ratingTrouble() != null))) return
+        if (ratingLoad?.isActive == true) return
+        ratingLoad = scope.launch { ratingBook.load() }
+    }
+
+    /** Stops a read of the ratings still going; the source is no longer listed. */
+    override fun close() {
+        scope.cancel()
+    }
+
+    private fun ratingTrouble(): ServerException? =
+        ratingFailure?.takeIf { clock() - it.at < ServerCalls.FAIL_FAST_MS }?.e ?: calls.recentFailure()
 
     private suspend fun artistAlbums(key: String): List<Album> =
         call("getArtist", "id" to key).artist?.album.orEmpty().map(map::album)

@@ -32,6 +32,21 @@ class CombinedSourceTest {
         override suspend fun genres() = emptyList<Genre>()
         override suspend fun videoPage(shelf: Shelf, from: Int, count: Int) =
             if (shelf != Shelf.Films) emptyList() else LocalLibrary.pageOf(films.map { Video(MediaId(name, MediaId.Kind.Video, it), it, 0, null, "", Shelf.Films) }, from, count)
+        // Ratings kept as the phone keeps its own, in a map rather than preferences.
+        private val book = LocalRatings(object : RatingFile {
+            val map = HashMap<String, String>()
+            override fun readAll(): Map<String, String> = HashMap(map)
+            override fun write(key: String, value: String?): Boolean {
+                if (value == null) map.remove(key) else map[key] = value
+                return true
+            }
+        })
+        override fun unratable(id: MediaId) = if (id.source == name) null else Unratable.KeepsNone
+        override val ratings = book.ratings
+        override suspend fun rate(id: MediaId, rating: Rating): SourceTrouble? {
+            book.rate(id, rating)
+            return null
+        }
         override suspend fun stream(id: MediaId): Stream? {
             streamed = id
             return Stream("https://example.org/$id")
@@ -76,5 +91,24 @@ class CombinedSourceTest {
         assertEquals(setOf(Shelf.Music, Shelf.Clips, Shelf.Films, Shelf.Television), combined.offered.value)
         assertEquals(listOf("Alien", "Brazil", "Heat"), combined.videoPage(Shelf.Films, 0, 10).map { it.title })
         assertEquals(emptyList<Video>(), combined.videoPage(Shelf.Clips, 0, 10))
+    }
+
+    @Test
+    fun ratingsGoToTheTracksOwnSourceAndShowAtOnce() = runBlocking {
+        val phone = Fake("local", listOf("b"))
+        val server = Fake("subsonic-1", listOf("a"))
+        val combined = CombinedSource(MutableStateFlow(listOf(LabelledSource(phone, "this phone"), LabelledSource(server, "navidrome"))))
+        val a = server.tracks[0].id
+        assertNull(combined.rate(a, Rating.Liked))
+        assertEquals(Rating.Liked, combined.ratings.value[a])
+        assertEquals(Rating.Liked, server.ratings.value[a])
+        assertEquals(Rating.Neutral, phone.ratings.value[a])
+        assertEquals(Rating.Neutral, combined.ratings.value[phone.tracks[0].id])
+        // A track from a source that is gone cannot be rated, and says it is signed out.
+        val gone = MediaId("subsonic-2", MediaId.Kind.Track, "x")
+        assertEquals(Unratable.SignedOut, combined.unratable(gone))
+        assertEquals(SourceTrouble.SignedOut, combined.rate(gone, Rating.Liked))
+        assertNull(combined.unratable(a))
+        assertEquals(Unratable.NotASong, combined.unratable(MediaId("subsonic-1", MediaId.Kind.Video, "v")))
     }
 }

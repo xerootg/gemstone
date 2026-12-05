@@ -14,6 +14,7 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -22,6 +23,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import io.github.xerootg.zunelauncher.Screen
 import io.github.xerootg.zunelauncher.ZuneApp
 import io.github.xerootg.zunelauncher.media.Album
@@ -47,6 +49,7 @@ import io.github.xerootg.zunelauncher.ui.ZuneRow
 import io.github.xerootg.zunelauncher.ui.ZuneScreen
 import io.github.xerootg.zunelauncher.ui.groupLetter
 import io.github.xerootg.zunelauncher.ui.lettered
+import io.github.xerootg.zunelauncher.ui.rememberPullDown
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -59,6 +62,9 @@ private const val NoMusicAnywhere = "no music on this phone or your servers yet"
  * every signed-in server together. Albums and songs are read a page at a time as the list
  * nears its end. Over each section, one line for each server that cannot be read right now,
  * and a row asking for the phone's music when only servers can be listed.
+ *
+ * Ratings are read again each time the page opens and when a list is pulled down past its top,
+ * so a song liked on the server or in another app shows here.
  */
 @Composable
 fun MusicScreen(app: ZuneApp, requestAccess: () -> Unit, open: (Screen, HeroOrigin?) -> Unit) {
@@ -67,6 +73,8 @@ fun MusicScreen(app: ZuneApp, requestAccess: () -> Unit, open: (Screen, HeroOrig
     val troubles by app.library.troubles.collectAsState()
     val actions = rememberMusicActions(app, open)
     val palette = LocalPalette.current
+    LaunchedEffect(Unit) { app.library.loadRatings() }
+    val pull = rememberPullDown { app.library.loadRatings() }
     ZuneScreen("music", contentTop = 65f) {
         // With no server the page is the phone's library alone, and asks for it first.
         if (!local.audio && accounts.isEmpty()) {
@@ -81,7 +89,7 @@ fun MusicScreen(app: ZuneApp, requestAccess: () -> Unit, open: (Screen, HeroOrig
         val empty = if (accounts.isEmpty()) NoMusic else NoMusicAnywhere
         HoldTiming {
             ZunePivot(listOf("artists", "albums", "songs", "genres")) { page ->
-                Column(Modifier.fillMaxSize()) {
+                Column(Modifier.fillMaxSize().nestedScroll(pull)) {
                     if (!local.audio) {
                         ZuneRow(title = "allow music access", detail = "to list the music on this phone too", onClick = requestAccess)
                     }
@@ -143,7 +151,7 @@ private fun Songs(actions: MusicActions, empty: String) {
             title = track.title,
             detail = withLabel(track.artist, actions.labelOf(track.id)),
             modifier = slot,
-            onLongClick = { actions.menu(track.title, listOf(track)) },
+            onLongClick = { actions.songMenu(track) },
             onClick = {
                 // The queue is the whole list, as far as a generous limit, not just the pages
                 // scrolled through so far.
