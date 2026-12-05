@@ -20,7 +20,7 @@ import androidx.compose.runtime.setValue
  * Feeds [state] from the device's sensors while it is wanted, and only then. The best sensor
  * present is used: the game rotation vector, the device's whole orientation from accelerometer
  * and gyroscope without the magnetometer, which nearby metal would pull about; then the plain
- * rotation vector; then the gravity sensor, which has shake and pushes taken out but cannot see
+ * rotation vector, where a gyroscope backs it; then the gravity sensor, which has shake and pushes taken out but cannot see
  * a turn about the vertical; then the accelerometer, smoothed. A device with none stays flat.
  *
  * Readings only say how the device is held. A swing is updated on the display's frame clock,
@@ -41,7 +41,12 @@ class TiltSensor(context: Context) : SensorEventListener, Choreographer.FrameCal
     private val manager = context.getSystemService(SensorManager::class.java)
     private val resolver = context.contentResolver
     private val displays = context.getSystemService(DisplayManager::class.java)
-    private val sensor = Preferred.firstNotNullOfOrNull { manager?.getDefaultSensor(it) }
+    // The plain rotation vector is taken only where a gyroscope backs it. Without one it is the
+    // accelerometer and the magnetometer alone, whose heading jitters by more than it takes to
+    // start a swing, so the gravity sensor reads better there.
+    private val sensor = Preferred.firstNotNullOfOrNull { type ->
+        manager?.getDefaultSensor(type)?.takeIf { type != Sensor.TYPE_ROTATION_VECTOR || manager.getDefaultSensor(Sensor.TYPE_GYROSCOPE) != null }
+    }
     private val follower = when (sensor?.type) {
         Sensor.TYPE_GAME_ROTATION_VECTOR, Sensor.TYPE_ROTATION_VECTOR -> OrientationFollower()
         Sensor.TYPE_ACCELEROMETER -> GravityFollower(raw = true)

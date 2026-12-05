@@ -18,6 +18,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
 import io.github.xerootg.zunelauncher.media.MediaVolume
@@ -26,6 +27,7 @@ import io.github.xerootg.zunelauncher.media.Playback
 import io.github.xerootg.zunelauncher.ui.LocalPalette
 import io.github.xerootg.zunelauncher.ui.RoundButton
 import io.github.xerootg.zunelauncher.ui.RoundSpec
+import io.github.xerootg.zunelauncher.ui.ScrimOvershoot
 import io.github.xerootg.zunelauncher.ui.ZuneCanvas
 import io.github.xerootg.zunelauncher.ui.ZuneIcon
 import io.github.xerootg.zunelauncher.ui.ZuneType
@@ -70,12 +72,16 @@ fun TransportOverlay(
             .fillMaxSize()
             .drawBehind {
                 val shade = palette.background
-                drawRect(
-                    Brush.radialGradient(
-                        listOf(shade.copy(alpha = 0.7f), shade.copy(alpha = 0.97f)),
-                        radius = size.maxDimension / 2f,
-                    ),
-                )
+                // Drawn larger than the screen, as the other scrims are, so the far edge of the
+                // turned card never shows an undimmed strip; the gradient keeps its drawn size.
+                scale(ScrimOvershoot) {
+                    drawRect(
+                        Brush.radialGradient(
+                            listOf(shade.copy(alpha = 0.7f), shade.copy(alpha = 0.97f)),
+                            radius = size.maxDimension / 2f / ScrimOvershoot,
+                        ),
+                    )
+                }
             }
             .clickable(remember { MutableInteractionSource() }, indication = null, onClickLabel = "hide the controls", onClick = onDismiss),
     ) {

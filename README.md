@@ -144,9 +144,10 @@ toward you), not sideways.
   moved, up to 5 degrees about axes in the screen, then settles flat when it is held still.
   Parts placed in depth (the page header in front, home's back layer, parts mid-transition)
   shift across the card by their depth, so the layers separate. It reads the device's whole
-  orientation where it can (game rotation vector, then rotation vector), so turning an upright
-  phone left and right swings it too; otherwise the gravity sensor, then the accelerometer,
-  smoothed. It listens only while the launcher is in front, and a still screen costs nothing.
+  orientation where it can (game rotation vector, then rotation vector where a gyroscope backs
+  it), so turning an upright phone left and right swings it too; otherwise the gravity sensor,
+  then the accelerometer, smoothed. It listens only while the launcher is in front, and a still
+  screen redraws nothing (the sensor still reads sixty times a second).
   The card sits once at the root, so every screen and the menus over them turn together; the
   video player rests it (`PauseTilt`), and leaving the front lets a swing already moving settle.
 - `Modifier.zunePress`: a highlight while held that fades on release; nothing moves.
