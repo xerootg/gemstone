@@ -102,6 +102,12 @@ class JellyfinSource internal constructor(
         list("Shows/$show/Episodes", params).map(map::episode)
     }
 
+    // Only films: an episode is read again with the rest of its season.
+    override suspend fun video(id: MediaId): Video? = calls.guard<Video?>(null, warn) {
+        if (id.source != name || id.kind != MediaId.Kind.Video) return@guard null
+        list("Items", userParams() + listOf("Ids" to id.key, "Fields" to FIELDS)).firstOrNull { it.id == id.key && it.type == "Movie" }?.let(map::film)
+    }
+
     override suspend fun stream(id: MediaId): Stream? {
         if (auth == null || id.source != name || id.kind != MediaId.Kind.Video) return null
         synchronized(plays) { plays[id.key]?.takeIf { clock() - it.at < PLAY_KEPT_MS } }?.let { return it.stream }
@@ -242,7 +248,7 @@ class JellyfinSource internal constructor(
         const val HLS = "application/x-mpegURL"
         const val DIRECT = "DirectPlay"
         const val TRANSCODE = "Transcode"
-        const val FIELDS = "SortName,ChildCount"
+        const val FIELDS = "SortName,ChildCount,Overview"
         private val IMAGE_PARAMS = listOf("EnableImageTypes" to "Primary", "ImageTypeLimit" to "1")
 
         /**

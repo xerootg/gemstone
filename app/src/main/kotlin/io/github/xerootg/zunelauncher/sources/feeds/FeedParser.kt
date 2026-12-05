@@ -1,7 +1,7 @@
 package io.github.xerootg.zunelauncher.sources.feeds
 
 import io.github.xerootg.zunelauncher.media.MediaSource
-import io.github.xerootg.zunelauncher.sources.plainNotes
+import io.github.xerootg.zunelauncher.sources.plainText
 import io.github.xerootg.zunelauncher.sources.withEntities
 import org.xmlpull.v1.XmlPullParser
 import org.xmlpull.v1.XmlPullParserException
@@ -145,11 +145,16 @@ internal class FeedParser(private val newParser: () -> XmlPullParser) {
             val text = node.text.toString().trim()
             // Notes written as markup (Atom's xhtml content) are text in child elements; inside
             // notes it carries up, nowhere else, or every enclosing element would hold the whole
-            // feed's text. A block (a paragraph, a line break) stands on lines of its own so two
-            // paragraphs' words do not run together; inline markup (emphasis, a link) joins as written.
+            // feed's text. A block (a paragraph) stands on lines of its own so two paragraphs'
+            // words do not run together, a line break only ends its line, and inline markup
+            // (emphasis, a link) joins as written.
             if (insideNotes > 0) {
                 val into = path.last().text
-                if (node.name in BLOCKS) gather(into, "\n$text\n") else gather(into, node.text)
+                when {
+                    node.name == "br" -> gather(into, "\n")
+                    node.name in BLOCKS -> gather(into, "\n$text\n")
+                    else -> gather(into, node.text)
+                }
             }
             val current = item
             if (current != null) {
@@ -217,7 +222,7 @@ internal class FeedParser(private val newParser: () -> XmlPullParser) {
                 guid = item.guid,
                 publishedMs = item.published.takeIf { it > 0 } ?: item.updated,
                 durationMs = item.duration,
-                description = plainNotes(firstOfNotes(notes)),
+                description = plainText(firstOfNotes(notes)),
                 image = item.image,
             )
         }

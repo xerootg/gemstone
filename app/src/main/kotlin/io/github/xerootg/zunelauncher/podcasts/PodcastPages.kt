@@ -1,14 +1,11 @@
 package io.github.xerootg.zunelauncher.podcasts
 
-import io.github.xerootg.zunelauncher.ui.baselineAt
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontWeight
 import io.github.xerootg.zunelauncher.Screen
 import io.github.xerootg.zunelauncher.ZuneApp
 import io.github.xerootg.zunelauncher.media.Book
@@ -21,33 +18,54 @@ import io.github.xerootg.zunelauncher.music.AlbumArt
 import io.github.xerootg.zunelauncher.music.EmptyLine
 import io.github.xerootg.zunelauncher.music.ListHeading
 import io.github.xerootg.zunelauncher.music.SongRow
+import io.github.xerootg.zunelauncher.music.ToolbarGapRoom
 import io.github.xerootg.zunelauncher.music.countOf
 import io.github.xerootg.zunelauncher.music.emptyOrTrouble
 import io.github.xerootg.zunelauncher.music.rememberMedia
+import io.github.xerootg.zunelauncher.ui.ItemInfo
+import io.github.xerootg.zunelauncher.ui.ItemInfoBlock
+import io.github.xerootg.zunelauncher.ui.ItemInfoLine
 import io.github.xerootg.zunelauncher.ui.ItemTitle
 import io.github.xerootg.zunelauncher.ui.LocalPalette
+import io.github.xerootg.zunelauncher.ui.NoteText
+import io.github.xerootg.zunelauncher.ui.Shaded
 import io.github.xerootg.zunelauncher.ui.ToolbarAction
+import io.github.xerootg.zunelauncher.ui.TypeRule
+import io.github.xerootg.zunelauncher.ui.WrapScrollText
 import io.github.xerootg.zunelauncher.ui.ZuneIcon
 import io.github.xerootg.zunelauncher.ui.ZuneItemPage
-import io.github.xerootg.zunelauncher.ui.ZuneText
 import io.github.xerootg.zunelauncher.ui.ZuneToolbar
 import io.github.xerootg.zunelauncher.ui.ZuneType
+import io.github.xerootg.zunelauncher.ui.hangFrom
+import io.github.xerootg.zunelauncher.ui.rememberWrapLines
 import io.github.xerootg.zunelauncher.ui.zuneUnits
 
 /**
- * The lines under the toolbar on an episode's or a book's page: a faint first line (when it came
- * out, or who wrote and reads it), a second at full strength (how long it runs, or how far the
- * owner got), then the notes. Each has its own baseline, in units below the toolbar.
+ * The lines under the toolbar on an episode's or a book's page, all in one semibold size, each in
+ * a 17-unit row: a faint line (when it came out, or who reads it), a line at full strength (how
+ * long it runs, or how far the owner got), then an episode's notes. Each hangs at its own place,
+ * in units below the toolbar's buttons: the rows start 32 under them, the notes 16 under the
+ * second row, and the text in each row stands 2 units high in it, the faint line's 4 (on a
+ * book's page too).
  */
-private val FirstInfo = ZuneType.Second.copy(fontWeight = FontWeight.SemiBold, shadow = null)
-private val SecondInfo = ZuneType.Message
-private const val FirstInfoBaseline = 48f
-private const val SecondInfoBaseline = 66f
-private const val NotesBaseline = 99f
+private const val EpisodeFaintTop = 28f
+private const val EpisodePlaceTop = 47f
+private const val NotesTop = 80f
 
 /**
- * One podcast, as an item page with a podcast's larger title: its cover behind the header, a
- * play button, and its episodes newest first. Play starts at the newest episode not yet heard
+ * A book's lines under the toolbar: its author, large and bold, in a 27-unit row 32 under the
+ * buttons, then the faint line and, after a 16-unit gap, the place line, each in a 17-unit row.
+ * The block ends with the place row; the chapters' heading hangs 16 units below it.
+ */
+private val Author = ZuneType.InfoMain.copy(shadow = Shaded)
+private const val AuthorTop = 32f
+private const val BookFaintTop = 55f
+private const val BookPlaceTop = 90f
+private const val BookInfoRoom = 109f
+
+/**
+ * One podcast, as an item page: its title with its author under it, its cover behind the header,
+ * a play button, and its episodes newest first. Play starts at the newest episode not yet heard
  * to the end and carries on down the list through the others not heard, each from where it was
  * left; tapping an episode opens its page, holding it offers to play it.
  */
@@ -59,20 +77,19 @@ fun PodcastPage(app: ZuneApp, podcast: Podcast, open: (Screen, HeroOrigin?) -> U
         ZuneItemPage(
             header = podcast.title.lowercase(),
             title = podcast.title,
-            subtitle = null,
+            subtitle = podcast.author.takeIf { it.isNotEmpty() },
             picture = { AlbumArt(podcast.artwork, zuneUnits(295f), placeholder = false) },
-            look = ItemTitle.Show,
         ) {
             val list = episodes ?: return@ZuneItemPage
             item {
-                // The heading over the episodes follows the toolbar directly.
+                // The heading over the episodes, or the empty line, stands in the toolbar's own gap.
                 ZuneToolbar(listOf(ToolbarAction(ZuneIcon.Play, "play the latest episodes", enabled = list.isNotEmpty()) { actions.play(unheard(list), 0) }), gap = 0f)
             }
             if (list.isEmpty()) {
                 item { EmptyLine(emptyOrTrouble(app, podcast.id.source, "no episodes of this podcast yet")) }
                 return@ZuneItemPage
             }
-            item { ListHeading(countOf(list.size, "episode", "episodes")) }
+            item { ListHeading(countOf(list.size, "episode", "episodes"), room = ToolbarGapRoom) }
             itemsIndexed(list, key = { _, it -> it.id.encoded }) { index, episode ->
                 SongRow(episode.title, episodeLine(episode), onLongClick = { actions.menu(listOf(episode) + list.drop(index + 1).filterNot(Episode::finished), 0) }) {
                     open(Screen.PodcastEpisode(episode, podcast), null)
@@ -83,8 +100,9 @@ fun PodcastPage(app: ZuneApp, podcast: Podcast, open: (Screen, HeroOrigin?) -> U
 }
 
 /**
- * One episode: play from where it was left, or from the start, then when it came out, how long
- * it runs or how far the owner got, and its notes. It is read again from its podcast's list,
+ * One episode: its title large and light on up to two lines, play from where it was left or from
+ * the start, then when it came out and its show, how long it runs or how far the owner got, and
+ * its notes, whose web addresses open in the browser. It is read again from its podcast's list,
  * so coming back after listening shows the place reached, as the server last told it: that
  * answer is shared for a few minutes, and playing asks for the place afresh.
  */
@@ -99,17 +117,26 @@ fun EpisodePage(app: ZuneApp, episode: Episode, podcast: Podcast, open: (Screen,
             title = fresh.title,
             subtitle = null,
             picture = { AlbumArt(fresh.artwork, zuneUnits(295f), placeholder = false) },
-            look = ItemTitle.Show,
+            look = ItemTitle.Episode,
         ) {
             playButtons(actions, one, fresh.resumeMs)
-            info(joined(fresh.show, dateLine(fresh.publishedMs)), placeLine(fresh.resumeMs, fresh.durationMs, fresh.finished), fresh.description)
+            item {
+                ItemInfoBlock {
+                    // The date leads, so a long show name, which the header already carries, is what the
+                    // screen's edge cuts.
+                    ItemInfoLine(joined(dateLine(fresh.publishedMs), fresh.show), EpisodeFaintTop, faint = true)
+                    ItemInfoLine(placeLine(fresh.resumeMs, fresh.durationMs, fresh.finished), EpisodePlaceTop)
+                    if (fresh.description.isNotEmpty()) NoteText(fresh.description, ItemInfo, Modifier.hangFrom(NotesTop, ItemInfo))
+                }
+            }
         }
     }
 }
 
 /**
- * One audiobook: its cover behind the header, the author under its title, play from where it
- * was left or from the start, who reads it and how far the owner got, then its chapters, each
+ * One audiobook: its title large and light on up to two lines, its cover behind the header, play
+ * from where it was left or from the start, its author, who reads it and how far the owner got,
+ * then its chapters, each
  * of which plays the book from there. Read again as it opens, though the place in it is the
  * server's answer of up to a few minutes ago; playing asks for the place afresh.
  */
@@ -125,11 +152,23 @@ fun BookPage(app: ZuneApp, book: Book, open: (Screen, HeroOrigin?) -> Unit) {
             title = fresh.title,
             subtitle = null,
             picture = { AlbumArt(fresh.artwork, zuneUnits(295f), placeholder = false) },
-            look = ItemTitle.Show,
+            look = ItemTitle.Book,
         ) {
             playButtons(actions, one, fresh.resumeMs)
-            val narrator = fresh.narrator.takeIf { it.isNotEmpty() }?.let { "read by $it" }.orEmpty()
-            info(joined(fresh.author, narrator), placeLine(fresh.resumeMs, fresh.durationMs, fresh.finished))
+            item {
+                ItemInfoBlock(Modifier.height(zuneUnits(BookInfoRoom))) {
+                    // One line; a long one, such as two authors, scrolls to show the rest.
+                    if (fresh.author.isNotEmpty()) {
+                        BoxWithConstraints {
+                            val lines = rememberWrapLines(fresh.author, Author, maxWidth, maxLines = 1)
+                            val baseline = TypeRule.baselineBelow(AuthorTop, Author.fontSize.value)
+                            WrapScrollText(lines, fresh.author, Author, LocalPalette.current.text, baseline, pitch = 0f)
+                        }
+                    }
+                    ItemInfoLine(fresh.narrator.takeIf { it.isNotEmpty() }?.let { "read by $it" }.orEmpty(), BookFaintTop, faint = true)
+                    ItemInfoLine(placeLine(fresh.resumeMs, fresh.durationMs, fresh.finished), BookPlaceTop)
+                }
+            }
             val list = chapters ?: return@ZuneItemPage
             if (list.isEmpty()) return@ZuneItemPage
             item { ListHeading(countOf(list.size, "chapter", "chapters")) }
@@ -158,15 +197,3 @@ private fun LazyListScope.playButtons(actions: SpokenActions, one: List<Playable
     }
 }
 
-/** The information lines and notes under the toolbar, each at its own place; an empty one leaves its place empty. */
-private fun LazyListScope.info(first: String, second: String, notes: String = "") {
-    item {
-        Box(Modifier.fillMaxWidth().padding(horizontal = zuneUnits(8f))) {
-            if (first.isNotEmpty()) {
-                ZuneText(first, FirstInfo, Modifier.baselineAt(FirstInfoBaseline), color = LocalPalette.current.text.copy(alpha = 0.6f))
-            }
-            if (second.isNotEmpty()) ZuneText(second, SecondInfo, Modifier.baselineAt(SecondInfoBaseline))
-            if (notes.isNotEmpty()) ZuneText(notes, ZuneType.Message, Modifier.baselineAt(NotesBaseline), maxLines = Int.MAX_VALUE)
-        }
-    }
-}

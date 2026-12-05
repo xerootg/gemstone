@@ -1,9 +1,11 @@
 package io.github.xerootg.zunelauncher.music
 
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -15,8 +17,9 @@ import io.github.xerootg.zunelauncher.ui.ZuneIcon
 
 /**
  * Previous, play or pause, and next, always on now playing when the owner chose so, in the
- * same round buttons as shuffle and repeat. The cells sit side by side, 72, 96 and 72 units
- * wide, so the row spans the page's text margins with play in the middle of the screen.
+ * same round buttons as shuffle and repeat. The cells sit side by side, 100 units each, so the
+ * icons stand on the columns of the controls under them. The row is wider than the canvas, so it
+ * measures unbounded; otherwise the last cell would be squeezed into what the canvas has left.
  * Previous and next stay in place and dim when they lead nowhere ([skipsAvailable]).
  *
  * Play shows pause while the player means to play, buffering or held back included, because
@@ -32,7 +35,7 @@ fun TransportRow(playback: Playback, modifier: Modifier = Modifier) {
     val spoken = playback.current.collectAsState().value?.spoken == true
     val skips = skipsAvailable(hasPrevious, position, upNext.size, spoken)
     val jump = jumpsOf(spoken)
-    Row(modifier) {
+    Row(modifier.wrapContentWidth(Alignment.Start, unbounded = true)) {
         RoundButton(
             jump?.back ?: ZuneIcon.Previous,
             RoundSpec.NowPlayingSkip,

@@ -210,6 +210,8 @@ class CombinedSource(private val entries: StateFlow<List<LabelledSource>>, priva
 
     override suspend fun videos(within: MediaId) = sourceOf(within.source)?.videos(within).orEmpty()
 
+    override suspend fun video(id: MediaId) = sourceOf(id.source)?.video(id)
+
     override suspend fun bookPage(from: Int, count: Int) = bookPages.get(from, count)
 
     override suspend fun podcastPage(from: Int, count: Int) = podcastPages.get(from, count)

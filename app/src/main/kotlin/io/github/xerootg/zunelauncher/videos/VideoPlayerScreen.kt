@@ -9,6 +9,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
@@ -21,6 +22,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -79,6 +82,8 @@ fun VideoPlayerScreen(app: ZuneApp) {
     DisposableEffect(playback) { onDispose { playback.closeVideo(session.intValue) } }
 
     var shown by remember { mutableStateOf(true) }
+    // Whether the picture fills the screen, cropped, rather than fitting whole inside it.
+    var filled by rememberSaveable { mutableStateOf(false) }
     // Goes up with every press on the controls, so the wait before they hide starts again.
     var touches by remember { mutableIntStateOf(0) }
     // Whether a finger is anywhere on the screen, so the controls stay while one is held.
@@ -102,7 +107,7 @@ fun VideoPlayerScreen(app: ZuneApp) {
     // The picture and its surround follow the theme like every other page; in light mode the
     // bars around a picture of another shape are the light background, not black.
     Box(Modifier.fillMaxSize().background(palette.background).pointerInput(Unit) { watchHeld { held = it } }) {
-        VideoPicture(playback, aspect)
+        VideoPicture(playback, aspect, filled)
         // Only reached while the controls are up: taps that miss them hide them.
         TapCatcher("hide the controls") { shown = false }
         if (present) {
@@ -113,6 +118,8 @@ fun VideoPlayerScreen(app: ZuneApp) {
                 ongoing = ongoing,
                 failed = failed,
                 hasNext = upNext.isNotEmpty(),
+                filled = filled,
+                onZoom = { filled = !filled },
                 onTouch = { touches++ },
                 modifier = Modifier.graphicsLayer { alpha = controls.value },
             )
@@ -130,15 +137,20 @@ private fun TapCatcher(label: String, onTap: () -> Unit) {
 }
 
 /**
- * The picture, as large as fits the screen in its own proportions, centred. A texture rather
- * than a separate window, so it turns with the page when the player flips in and out.
+ * The picture, as large as fits the screen in its own proportions, centred, or when [filled] as
+ * large as fills it, the overhang cropped. A texture rather than a separate window, so it turns
+ * with the page when the player flips in and out.
  */
 @Composable
-private fun VideoPicture(playback: Playback, aspect: Float) {
-    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+private fun VideoPicture(playback: Playback, aspect: Float, filled: Boolean) {
+    BoxWithConstraints(Modifier.fillMaxSize().clipToBounds(), contentAlignment = Alignment.Center) {
+        val grow = if (filled && maxHeight.value > 0f) fillScale(maxWidth / maxHeight, aspect) else 1f
         AndroidEmbeddedExternalSurface(
             // Until the size is known it fills the screen; the first frame brings the size.
-            if (aspect > 0f) Modifier.aspectRatio(aspect) else Modifier.fillMaxSize(),
+            (if (aspect > 0f) Modifier.aspectRatio(aspect) else Modifier.fillMaxSize()).graphicsLayer {
+                scaleX = grow
+                scaleY = grow
+            },
             // Transparent until the first frame, so nothing but the theme shows meanwhile.
             isOpaque = false,
         ) {

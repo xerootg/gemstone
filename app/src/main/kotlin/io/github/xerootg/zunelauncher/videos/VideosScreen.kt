@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -30,12 +31,14 @@ import io.github.xerootg.zunelauncher.sources.troubleLine
 import io.github.xerootg.zunelauncher.ui.AllLines
 import io.github.xerootg.zunelauncher.ui.LetteredList
 import io.github.xerootg.zunelauncher.ui.LocalPalette
-import io.github.xerootg.zunelauncher.ui.TitleSlotTop
+import io.github.xerootg.zunelauncher.ui.Lettered
+import io.github.xerootg.zunelauncher.ui.MarkerShape
 import io.github.xerootg.zunelauncher.ui.ZunePivot
 import io.github.xerootg.zunelauncher.ui.ZuneRow
 import io.github.xerootg.zunelauncher.ui.ZuneScreen
 import io.github.xerootg.zunelauncher.ui.groupLetter
 import io.github.xerootg.zunelauncher.ui.lettered
+import io.github.xerootg.zunelauncher.ui.zuneUnits
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -58,8 +61,8 @@ fun VideosScreen(app: ZuneApp, requestAccess: () -> Unit, open: (Screen, HeroOri
     if (!ready) return
     val shelves = app.library.shelves
     if (Shelf.Films !in shelves && Shelf.Television !in shelves) {
-        // Its own tall picture rows start at the title slot; it is not a plain list page.
-        ZuneScreen("videos", contentTop = TitleSlotTop) { PhoneVideos(app, actions, requestAccess) }
+        // A plain list page: the list starts where the twist page's sections do.
+        ZuneScreen("videos") { PhoneVideos(app, actions, requestAccess) }
         return
     }
     val troubles by app.library.troubles.collectAsState()
@@ -80,7 +83,7 @@ fun VideosScreen(app: ZuneApp, requestAccess: () -> Unit, open: (Screen, HeroOri
                     }
                     Box(Modifier.weight(1f)) {
                         when (page) {
-                            0 -> Films(app, actions, troubled = listed.isNotEmpty())
+                            0 -> Films(app, actions, open, troubled = listed.isNotEmpty())
                             1 -> Shows(app, open, troubled = listed.isNotEmpty())
                             else -> Column { PhoneVideos(app, actions, requestAccess) }
                         }
@@ -91,21 +94,29 @@ fun VideosScreen(app: ZuneApp, requestAccess: () -> Unit, open: (Screen, HeroOri
     }
 }
 
+/** Blank units above the first row of a list of videos, and where its empty line stands in that gap. */
+private const val ListGap = 16f
+
 /**
- * Films by name; tapping one plays it from where it was left. While a server is [troubled] its
- * line above says why the list may be short, so an empty list says nothing more.
+ * Films by name; tapping one opens its page, its corner button plays it from where it was left.
+ * While a server is [troubled] its line above says why the list may be short, so an empty list
+ * says nothing more.
  */
 @Composable
-private fun Films(app: ZuneApp, actions: VideoActions, troubled: Boolean) {
+private fun Films(app: ZuneApp, actions: VideoActions, open: (Screen, HeroOrigin?) -> Unit, troubled: Boolean) {
     val pages = rememberPages(app.library) { from, count -> videoPage(Shelf.Films, from, count) }
-    val list = letteredPages(pages, Video::sortName) { it.id.encoded } ?: return LoadingLine()
+    val list = letteredPages(pages, Video::sortName) { it.id.encoded } ?: return VideoLoadingLine()
     if (list.ordered.isEmpty()) {
-        if (!pages.done) LoadingLine() else if (!troubled) EmptyLine("no films on your servers yet")
+        if (!pages.done) VideoLoadingLine() else if (!troubled) VideoEmptyLine("no films on your servers yet")
         return
     }
-    LetteredList(list, onNearEnd = pages::more, onSeek = { letter -> pages.seek(letter) { groupLetter(it.sortName) } }) { film, slot ->
+    VideoList(list, onNearEnd = pages::more, onSeek = { letter -> pages.seek(letter) { groupLetter(it.sortName) } }) { film, slot ->
         val one = listOf(film)
-        VideoRow(film, slot, onLongClick = { actions.menu(one, 0) }) { actions.play(one, 0) }
+        val name = rememberPlace()
+        val cover = rememberPlace()
+        VideoRow(film, slot, name, cover, onPlay = { actions.play(one, 0) }, onLongClick = { actions.menu(one, 0) }) {
+            open(Screen.VideoDetail(film), HeroOrigin(film.id.encoded, name.rect, cover.rect))
+        }
     }
 }
 
@@ -113,12 +124,12 @@ private fun Films(app: ZuneApp, actions: VideoActions, troubled: Boolean) {
 @Composable
 private fun Shows(app: ZuneApp, open: (Screen, HeroOrigin?) -> Unit, troubled: Boolean) {
     val pages = rememberPages(app.library) { from, count -> showPage(from, count) }
-    val list = letteredPages(pages, Series::sortName) { it.id.encoded } ?: return LoadingLine()
+    val list = letteredPages(pages, Series::sortName) { it.id.encoded } ?: return VideoLoadingLine()
     if (list.ordered.isEmpty()) {
-        if (!pages.done) LoadingLine() else if (!troubled) EmptyLine("no television on your servers yet")
+        if (!pages.done) VideoLoadingLine() else if (!troubled) VideoEmptyLine("no television on your servers yet")
         return
     }
-    LetteredList(list, onNearEnd = pages::more, onSeek = { letter -> pages.seek(letter) { groupLetter(it.sortName) } }) { show, slot ->
+    VideoList(list, onNearEnd = pages::more, onSeek = { letter -> pages.seek(letter) { groupLetter(it.sortName) } }) { show, slot ->
         val name = rememberPlace()
         val cover = rememberPlace()
         SeriesRow(show, name, cover, slot) { open(Screen.VideoShow(show), HeroOrigin(show.id.encoded, name.rect, cover.rect)) }
@@ -153,15 +164,15 @@ private fun ColumnScope.PhoneVideos(app: ZuneApp, actions: VideoActions, request
         )
     }
     val pages = rememberPages(app.library) { from, count -> videoPage(Shelf.Clips, from, count) }
-    val list = letteredPages(pages, Video::sortName) { it.id.encoded } ?: return LoadingLine()
+    val list = letteredPages(pages, Video::sortName) { it.id.encoded } ?: return VideoLoadingLine()
     if (list.ordered.isEmpty()) {
-        if (!pages.done) return LoadingLine()
-        return EmptyLine(if (access.videoLimited) "no videos among what you picked" else "no videos on this phone yet")
+        if (!pages.done) return VideoLoadingLine()
+        return VideoEmptyLine(if (access.videoLimited) "no videos among what you picked" else "no videos on this phone yet")
     }
     val scope = rememberCoroutineScope()
     // Reading the rest of a long list takes a moment; a second tap meanwhile is dropped.
     var starting by remember { mutableStateOf(false) }
-    LetteredList(list, Modifier.weight(1f), onNearEnd = pages::more, onSeek = { letter -> pages.seek(letter) { groupLetter(it.sortName) } }) { video, slot ->
+    VideoList(list, Modifier.weight(1f), onNearEnd = pages::more, onSeek = { letter -> pages.seek(letter) { groupLetter(it.sortName) } }) { video, slot ->
         VideoRow(video, slot) {
             if (starting) return@VideoRow
             starting = true
@@ -176,6 +187,30 @@ private fun ColumnScope.PhoneVideos(app: ZuneApp, actions: VideoActions, request
             }
         }
     }
+}
+
+/** A list of videos in picture rows: markers as tall as the rows, and a gap above the first. */
+@Composable
+private fun <T> VideoList(
+    list: Lettered<T>,
+    modifier: Modifier = Modifier,
+    onNearEnd: () -> Unit,
+    onSeek: (String) -> Unit,
+    row: @Composable (item: T, slot: Modifier) -> Unit,
+) {
+    LetteredList(list, modifier, MarkerShape.Picture, ListGap, onNearEnd, onSeek, row)
+}
+
+/** The empty line of a list of videos, standing in the gap above where the first row would be. */
+@Composable
+private fun VideoEmptyLine(text: String) {
+    EmptyLine(text, Modifier.padding(top = zuneUnits(ListGap)))
+}
+
+/** The loading line in the empty line's place, so the line does not jump when a list comes back empty. */
+@Composable
+private fun VideoLoadingLine() {
+    LoadingLine(Modifier.padding(top = zuneUnits(ListGap)))
 }
 
 /** The most videos playing from the phone's list queues. */

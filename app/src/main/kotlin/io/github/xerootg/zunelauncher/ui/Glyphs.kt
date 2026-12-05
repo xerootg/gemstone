@@ -54,8 +54,8 @@ object Glyphs {
     private fun make(icon: ZuneIcon): Glyph = when (icon) {
         ZuneIcon.Play -> Glyph(listOf(listOf(pt(-0.7f, -1f), pt(1f, 0f), pt(-0.7f, 1f))))
         ZuneIcon.Pause -> Glyph(listOf(rect(-0.8f, -1f, -0.25f, 1f), rect(0.25f, -1f, 0.8f, 1f)))
-        ZuneIcon.Add, ZuneIcon.VolumeUp -> Glyph(listOf(plus(1f, Half)))
-        ZuneIcon.VolumeDown -> Glyph(band(listOf(pt(-1f, 0f), pt(1f, 0f)), Half))
+        ZuneIcon.Add, ZuneIcon.VolumeUp, ZuneIcon.ZoomIn -> Glyph(listOf(plus(1f, Half)))
+        ZuneIcon.VolumeDown, ZuneIcon.ZoomOut -> Glyph(band(listOf(pt(-1f, 0f), pt(1f, 0f)), Half))
         // An arrow pointing left: its head and shaft one outline.
         ZuneIcon.Back -> Glyph(listOf(arrow(listOf(pt(1f, 0f), pt(-1f, 0f)), back = 0.7f, spread = 0.7f, half = Half)))
         ZuneIcon.Shuffle -> shuffle()

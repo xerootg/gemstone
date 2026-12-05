@@ -121,10 +121,10 @@ fun CroppedArt(
     }
 }
 
-/** The line a library page shows where its list would be when there is nothing to list. */
+/** The line a library page shows where its list would be when there is nothing to list: 9 units in, 16 down. */
 @Composable
 fun EmptyLine(text: String, modifier: Modifier = Modifier, color: Color = LocalPalette.current.text) {
-    ZuneText(text, ZuneType.Note, modifier.padding(start = zuneUnits(8f)).hangFrom(16f, ZuneType.Note), color = color, maxLines = AllLines)
+    ZuneText(text, ZuneType.Note, modifier.padding(start = zuneUnits(9f)).hangFrom(16f, ZuneType.Note), color = color, maxLines = AllLines)
 }
 
 /**

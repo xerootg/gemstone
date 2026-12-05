@@ -156,7 +156,7 @@ class AudiobookshelfSourceTest {
         // Older answers carry the length only on the file.
         assertEquals(1_200_000L, episodes[2].durationMs)
         assertEquals("Night Vale", episodes[0].show)
-        assertEquals("A new dog park & a scientist.\nWeather: rain", episodes[2].description)
+        assertEquals("A new dog park & a scientist.\n\nWeather: rain", episodes[2].description)
         assertEquals(id(MediaId.Kind.Episode, "li-p0/ep-2"), episodes[1].id)
         // An episode shows its podcast's cover.
         assertEquals("li-p0", LateAddress.artKeyOf(episodes[0].artwork!!))

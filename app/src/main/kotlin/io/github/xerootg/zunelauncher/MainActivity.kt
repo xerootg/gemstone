@@ -58,6 +58,7 @@ import io.github.xerootg.zunelauncher.media.MarketAppList
 import io.github.xerootg.zunelauncher.media.MarketSong
 import io.github.xerootg.zunelauncher.media.Podcast
 import io.github.xerootg.zunelauncher.media.Series
+import io.github.xerootg.zunelauncher.media.Video
 import io.github.xerootg.zunelauncher.market.MarketAlbumPage
 import io.github.xerootg.zunelauncher.market.MarketAppCategoryPage
 import io.github.xerootg.zunelauncher.market.MarketAppPage
@@ -73,6 +74,7 @@ import io.github.xerootg.zunelauncher.messaging.ConversationScreen
 import io.github.xerootg.zunelauncher.messaging.MessagingScreen
 import io.github.xerootg.zunelauncher.motion.HeroOrigin
 import io.github.xerootg.zunelauncher.motion.LocalBack
+import io.github.xerootg.zunelauncher.motion.LocalAnimationsRemoved
 import io.github.xerootg.zunelauncher.motion.LocalTilt
 import io.github.xerootg.zunelauncher.motion.NavTiming
 import io.github.xerootg.zunelauncher.motion.zuneCard
@@ -109,6 +111,7 @@ import io.github.xerootg.zunelauncher.ui.zuneTypeDensity
 import io.github.xerootg.zunelauncher.ui.zuneUnits
 import io.github.xerootg.zunelauncher.videos.SeasonPage
 import io.github.xerootg.zunelauncher.videos.ShowPage
+import io.github.xerootg.zunelauncher.videos.VideoPage
 import io.github.xerootg.zunelauncher.videos.VideoPlayerScreen
 import io.github.xerootg.zunelauncher.videos.VideosScreen
 import kotlinx.coroutines.launch
@@ -146,6 +149,9 @@ sealed interface Screen {
     data object Videos : Screen
     data class VideoShow(val show: Series) : Screen
     data class VideoSeason(val season: Series, val show: Series) : Screen
+
+    /** A film's or an episode's page; an episode carries its [season], which plays on from it. */
+    data class VideoDetail(val video: Video, val season: Series? = null) : Screen
     data object VideoPlayer : Screen
     data object Podcasts : Screen
     data class PodcastShow(val podcast: Podcast) : Screen
@@ -416,6 +422,7 @@ private fun ZuneRoot(
         LocalOpen provides openPlain,
         LocalArtwork provides app.artwork,
         LocalTilt provides app.tilt.state,
+        LocalAnimationsRemoved provides app.tilt.animationsRemoved,
         // Type follows the canvas unit, not the system's font-size setting.
         LocalDensity provides zuneTypeDensity(zuneUnits(1f)),
     ) {
@@ -458,6 +465,7 @@ private fun ZuneRoot(
                         Screen.Videos -> VideosScreen(app, requestVideo, open)
                         is Screen.VideoShow -> ShowPage(app, screen.show, open)
                         is Screen.VideoSeason -> SeasonPage(app, screen.season, screen.show, open)
+                        is Screen.VideoDetail -> VideoPage(app, screen.video, screen.season, open)
                         Screen.VideoPlayer -> VideoPlayerScreen(app)
                         Screen.Podcasts -> PodcastsScreen(app, open)
                         is Screen.PodcastShow -> PodcastPage(app, screen.podcast, open)

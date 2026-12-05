@@ -43,7 +43,9 @@ with Jetpack Compose. Licensed under the GNU GPL v3.
   for play next, add to queue, like and dislike. While something is queued, home shows it under "music" and
   at the top of the quick list.
 - **Now playing**: the artist's picture dim behind the page where their server has one (or, failing
-  that, a switched-on catalogue that knows them), cover, progress line (drag it to seek), the next few songs, shuffle,
+  that, a switched-on catalogue that knows them), the artist's name (a long one takes a second
+  line, and what still does not fit scrolls sideways) right above the album's, cover, progress
+  line (drag it to seek), the next few songs, shuffle,
   repeat and a heart for the song's rating: each tap steps from no rating to liked, to
   disliked, and back; a rating that cannot be saved says so in one line and the heart goes
   back to what was last saved. A song that cannot be rated (its server signed out, say) shows
@@ -104,12 +106,16 @@ with Jetpack Compose. Licensed under the GNU GPL v3.
 - **Videos**: the phone's own videos by name, each with its picture and length. Tapping one
   plays the list from it in the player. On Android 14 and later you can share only the videos
   you pick; the page then says so and lets you pick again. Once a Jellyfin server is signed in,
-  the page becomes a twist of films, television and the phone's videos. A film plays from where
-  it was left off (hold it to play from the start); a show opens to its seasons, and a season to
-  its episodes, each with its picture.
+  the page becomes a twist of films, television and the phone's videos. A film or an episode
+  opens to its page: play from where it was left off, play from the start, how long it runs or
+  how far you got, and what it is about, as the server tells it. The small play button on a
+  film's or an episode's picture plays it at once (hold the row to play from the start); a show
+  opens to its seasons, and a season to its episodes, each with its picture.
 - **Video player**: the picture fitted to the screen, turned to landscape if you turn the
-  phone. A tap shows or hides the controls (back, previous, play or pause, next, and a line
-  you drag to move through the video); they hide by themselves while a video plays. The
+  phone. A tap shows or hides the controls (back, previous, play or pause, next, a button that
+  makes the picture fill the screen or fit it again, and a line you drag to move through the
+  video); they hide by themselves while a video plays. Turned, they spread across the whole
+  width; upright, they keep their full size on a narrower layout. The
   screen stays on while playing and the system bars hide. Video never plays on in the
   background: leaving the player or the launcher pauses it, and whatever music was queued
   comes back, paused where you left it.
@@ -143,7 +149,7 @@ with Jetpack Compose. Licensed under the GNU GPL v3.
   its episodes, newest first, with a play button that plays the ones not yet heard to the end,
   newest first, passing over those already heard; an episode opens to play it from where it was
   left or from the start, when it came out, how far you had got when the server was last asked
-  (up to a few minutes ago) and its notes. A book opens to its narrator, the same reading of how
+  (up to a few minutes ago) and its notes, in paragraphs, whose web addresses open in the browser. A book opens to its narrator, the same reading of how
   far you got, and its chapters, each of which plays the book from there. Books and episodes
   start where they were left off, on this phone or any other, as the server has it at that
   moment, including each one the queue moves on to, and the server is told how far you have got
