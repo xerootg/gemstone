@@ -97,26 +97,46 @@ class ScanGate {
 
 /**
  * One broadcast as heard: who sent it ([source], the sender's address, held in memory only to
- * tell senders apart), what it said, how strong it was, and when (milliseconds). [heard] lists
- * are in the order heard.
+ * tell senders apart), what it said, how strong it was, when (milliseconds), and whether it is
+ * [own]: the set's identity key made the sender's address, so it is the connected set itself.
+ * [heard] lists are in the order heard.
  */
-class Heard(val source: String, val broadcast: Broadcast, val rssi: Int, val atMs: Long)
+class Heard(val source: String, val broadcast: Broadcast, val rssi: Int, val atMs: Long, val own: Boolean = false)
 
 /**
- * The reading that stands for the connected set. Among those heard in the last [FreshMs] and
- * strong enough, those of the [known] model when one is heard, else any, so a model remembered
- * wrongly gives way. The [current] sender is kept while it is still heard among them, so a
- * neighbour's set that is louder for a moment does not take over the figures or the pause;
- * otherwise the strongest is chosen. That sender's newest broadcast is taken, so the reading
+ * The reading that stands for the connected set. With the set's identity key kept ([hasIdentity])
+ * only its own broadcasts ([Heard.own]) can stand for it: the newest of them in the last [FreshMs],
+ * however faint, or none at all, so a set of the same model nearby never gives its batteries or
+ * pauses the music while the owner's is quiet for a moment. Without the key, among those heard in
+ * the last [FreshMs] and strong enough, those of the [known] model when one is heard, else any, so
+ * a model remembered wrongly gives way. The [current] sender is kept while it is still heard among
+ * them, so a neighbour's set that is louder for a moment does not take over the figures or the
+ * pause; otherwise the strongest is chosen. That sender's newest broadcast is taken, so the reading
  * follows the set at once rather than an older, louder one. Null when none is near.
  */
-fun pick(heard: List<Heard>, known: EarbudModel?, current: String?, nowMs: Long): Heard? {
-    val near = heard.filter { nowMs - it.atMs in 0..FreshMs && it.rssi >= MinRssi }
+fun pick(heard: List<Heard>, known: EarbudModel?, current: String?, nowMs: Long, hasIdentity: Boolean = false): Heard? {
+    val fresh = heard.filter { nowMs - it.atMs in 0..FreshMs }
+    if (hasIdentity) return fresh.lastOrNull { it.own }
+    val near = fresh.filter { it.rssi >= MinRssi }
     val same = near.filter { known != null && it.broadcast.model == known }
     val pool = same.ifEmpty { near }
     val source = current?.takeIf { kept -> pool.any { it.source == kept } } ?: pool.maxByOrNull { it.rssi }?.source ?: return null
     return pool.last { it.source == source }
 }
+
+/**
+ * When the run of close-by broadcasts that are not the set's own began, given the one just heard:
+ * the set's [own] ends the run, a strong one ([rssi] at least [MinRssi]) starts it if none is
+ * running, and a faint one changes nothing, as the set may simply be out of reach.
+ */
+fun unmatchedSince(since: Long?, own: Boolean, rssi: Int, nowMs: Long): Long? = when {
+    own -> null
+    rssi >= MinRssi -> since ?: nowMs
+    else -> since
+}
+
+/** Whether such a run, begun [since], has lasted a whole [FreshMs] window, so the set's own broadcasts are not being recognised. */
+fun unrecognisedFor(since: Long?, nowMs: Long): Boolean = since != null && nowMs - since >= FreshMs
 
 /**
  * [next] with the case's last reading kept from [previous] when [next] has none: a bud sends the

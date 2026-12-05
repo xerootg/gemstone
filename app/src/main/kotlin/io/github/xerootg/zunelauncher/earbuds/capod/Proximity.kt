@@ -6,7 +6,11 @@
  */
 package io.github.xerootg.zunelauncher.earbuds.capod
 
-/** One part's charge, in whole percent (the broadcast steps in tens), and whether it is charging, where that is said. */
+/**
+ * One part's charge, in whole percent, and whether it is charging, where that is said. From the
+ * plain part of a broadcast it steps in tens; from the private part, opened with the set's key, it
+ * is to the percent.
+ */
 data class Battery(val percent: Int, val charging: Boolean?)
 
 /**
@@ -29,8 +33,9 @@ data class Broadcast(
 /**
  * Reads the status that AirPods and Beats broadcast to every phone nearby: the Apple part of a
  * Bluetooth Low Energy advertisement, a run of messages each with a type and a length. The status
- * is the "proximity pairing" message. Only its plain part is read; the rest is encrypted with a
- * key only the owner's Apple devices hold, so exact percentages and anything else in it are not.
+ * is the "proximity pairing" message. Its plain part is read always; its last 16 bytes are
+ * encrypted with a key the set hands over only on request, and with that key they give each
+ * part's charge to the percent.
  */
 object Proximity {
     /** Apple's company identifier, under which the messages are filed in an advertisement. */
@@ -45,14 +50,16 @@ object Proximity {
 
     /**
      * The status in [apple], the bytes filed under [APPLE_COMPANY_ID], or null when they carry
-     * none or are cut short. Never throws.
+     * none or are cut short. With the set's [encryption] key, each part whose private reading
+     * makes sense takes it in place of the plain one. Never throws.
      */
-    fun decode(apple: ByteArray): Broadcast? {
+    fun decode(apple: ByteArray, encryption: ByteArray? = null): Broadcast? {
         val message = statusMessage(apple) ?: return null
         if (message.size < 9 || message.u(0) != STATUS_PREFIX) return null
         // A set other than a genuine one sends the same layout at another length; it is read as not known.
         val model = if (message.size == STATUS_LENGTH) EarbudModel.forCode((message.u(1) shl 8) or message.u(2)) else null
-        return if (model?.form == EarbudModel.Form.Headset) headset(message, model) else buds(message, model)
+        val opened = encryption?.let { ProximityKeys.open(message, it) }
+        return if (model?.form == EarbudModel.Form.Headset) headset(message, model, opened) else buds(message, model, opened)
     }
 
     // The first status message among the messages, each a type byte, a length byte and that many bytes.
@@ -71,7 +78,7 @@ object Proximity {
 
     // Two buds: their batteries share one byte, a nibble each, and which nibble is whose depends
     // on which bud is sending. The in-ear bits are swapped again when the sender is in the case.
-    private fun buds(m: ByteArray, model: EarbudModel?): Broadcast {
+    private fun buds(m: ByteArray, model: EarbudModel?, opened: ByteArray?): Broadcast {
         val status = m.u(3)
         val flags = m.u(5) shr 4
         val flipped = !status.bit(5)
@@ -80,19 +87,21 @@ object Proximity {
         val rightNibble = if (flipped) m.u(4) and 0x0F else m.u(4) shr 4
         val swapEars = flipped xor senderInCase
         val ears = model?.earDetection == true
+        // The private bytes come in the nibbles' order: the bud with the microphone, the other, the case.
         return Broadcast(
             model = model,
-            left = level(leftNibble)?.let { Battery(it, flags.bit(if (flipped) 1 else 0)) },
-            right = level(rightNibble)?.let { Battery(it, flags.bit(if (flipped) 0 else 1)) },
-            case = level(m.u(5) and 0x0F)?.let { Battery(it, flags.bit(2)) },
+            left = exact(opened, if (flipped) 2 else 1) ?: level(leftNibble)?.let { Battery(it, flags.bit(if (flipped) 1 else 0)) },
+            right = exact(opened, if (flipped) 1 else 2) ?: level(rightNibble)?.let { Battery(it, flags.bit(if (flipped) 0 else 1)) },
+            case = exact(opened, 3) ?: level(m.u(5) and 0x0F)?.let { Battery(it, flags.bit(2)) },
             leftInEar = if (ears) status.bit(if (swapEars) 3 else 1) else null,
             rightInEar = if (ears) status.bit(if (swapEars) 1 else 3) else null,
         )
     }
 
-    // One headset: its battery is the low nibble. Only the AirPods Max say whether they are
-    // charging and worn; the second generation marks being worn in either of two bits.
-    private fun headset(m: ByteArray, model: EarbudModel): Broadcast {
+    // One headset: its battery is the low nibble, or the private byte when it can be opened. Only
+    // the AirPods Max say whether they are charging and worn; the second generation marks being
+    // worn in either of two bits. Other headsets give only the level, in either form.
+    private fun headset(m: ByteArray, model: EarbudModel, opened: ByteArray?): Broadcast {
         val status = m.u(3)
         val max = model == EarbudModel.AirPodsMax || model == EarbudModel.AirPodsMaxUsbc || model == EarbudModel.AirPodsMax2
         val worn = when (model) {
@@ -102,9 +111,18 @@ object Proximity {
         }
         return Broadcast(
             model = model,
-            headset = level(m.u(4) and 0x0F)?.let { Battery(it, if (max) (m.u(5) shr 4).bit(0) else null) },
+            headset = exact(opened, 1)?.let { if (max) it else it.copy(charging = null) }
+                ?: level(m.u(4) and 0x0F)?.let { Battery(it, if (max) (m.u(5) shr 4).bit(0) else null) },
             worn = worn,
         )
+    }
+
+    // A private byte: the charge in percent in the low seven bits and charging in the top one. A
+    // value above a hundred is no reading (127 is sent just after the case closes).
+    private fun exact(opened: ByteArray?, index: Int): Battery? {
+        val raw = opened?.getOrNull(index)?.toInt()?.and(0xFF) ?: return null
+        val percent = raw and 0x7F
+        return if (percent > 100) null else Battery(percent, raw and 0x80 != 0)
     }
 
     // A nibble of tens of percent: 15 means no reading, and anything above ten is a full battery.

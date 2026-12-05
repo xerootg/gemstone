@@ -74,6 +74,28 @@ class EarbudsRulesTest {
     }
 
     @Test
+    fun withTheKeyTheSetsOwnBroadcastWinsOverAnyNeighbourHoweverFaint() {
+        val ours = Broadcast(EarbudModel.AirPodsPro2, left = Battery(57, false))
+        val neighbour = Broadcast(EarbudModel.AirPodsPro2, left = Battery(90, false))
+        val heard = listOf(Heard("b", neighbour, -40, 1_000), Heard("a", ours, MinRssi - 10, 1_200, own = true), Heard("b", neighbour, -40, 1_500))
+        // Even with the neighbour already chosen.
+        assertEquals(ours, pick(heard, EarbudModel.AirPodsPro2, "b", 2_000, hasIdentity = true)?.broadcast)
+    }
+
+    @Test
+    fun withTheKeyAStrangerAloneIsNeverPicked() {
+        // A louder set of the same model, and the own set gone quiet: nothing stands for the set,
+        // so nothing reaches the batteries or the ear rule that pauses.
+        val neighbour = Broadcast(EarbudModel.AirPodsPro2, left = Battery(90, false), leftInEar = false, rightInEar = false)
+        val ours = Broadcast(EarbudModel.AirPodsPro2, left = Battery(57, false))
+        assertNull(pick(listOf(Heard("b", neighbour, -40, 1_000)), EarbudModel.AirPodsPro2, null, 1_000, hasIdentity = true))
+        val heard = listOf(Heard("a", ours, -60, 1_000, own = true), Heard("b", neighbour, -40, 1_500))
+        assertNull(pick(heard, EarbudModel.AirPodsPro2, "a", 1_000 + FreshMs + 1, hasIdentity = true))
+        // Without the key the strongest of the model is taken, as before.
+        assertEquals(neighbour, pick(listOf(Heard("b", neighbour, -40, 1_000)), EarbudModel.AirPodsPro2, null, 1_000)?.broadcast)
+    }
+
+    @Test
     fun aWronglyRememberedModelGivesWay() {
         val other = Broadcast(EarbudModel.AirPods3)
         assertEquals(other, pick(listOf(Heard("a", other, -50, 0)), EarbudModel.AirPodsPro2, null, 0)?.broadcast)
@@ -211,5 +233,20 @@ class EarbudsRulesTest {
         assertEquals(EarAction.Pause, rule.steady(left, playing = true))
         rule.letGo()
         assertEquals(EarAction.Nothing, rule.steady(both, playing = false))
+    }
+
+    @Test
+    fun theSetsBroadcastsCountAsUnrecognisedOnlyAfterAWholeWindowOfStrangers() {
+        var since: Long? = null
+        since = unmatchedSince(since, own = false, rssi = -60, nowMs = 1_000)
+        assertEquals(1_000L, since)
+        // A faint stranger neither starts nor ends the run.
+        assertNull(unmatchedSince(null, own = false, rssi = MinRssi - 1, nowMs = 1_500))
+        since = unmatchedSince(since, own = false, rssi = MinRssi - 1, nowMs = 2_000)
+        assertFalse(unrecognisedFor(since, 1_000 + FreshMs - 1))
+        assertTrue(unrecognisedFor(since, 1_000 + FreshMs))
+        // One of its own, however faint, ends it.
+        assertNull(unmatchedSince(since, own = true, rssi = -100, nowMs = 20_000))
+        assertFalse(unrecognisedFor(null, 50_000))
     }
 }

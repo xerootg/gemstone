@@ -30,9 +30,11 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.core.content.ContextCompat
 import io.github.xerootg.zunelauncher.data.Prefs
 import io.github.xerootg.zunelauncher.earbuds.capod.Broadcast
+import io.github.xerootg.zunelauncher.earbuds.capod.BudSetting
 import io.github.xerootg.zunelauncher.earbuds.capod.EarbudModel
 import io.github.xerootg.zunelauncher.earbuds.capod.ListeningMode
 import io.github.xerootg.zunelauncher.earbuds.capod.Proximity
+import io.github.xerootg.zunelauncher.earbuds.capod.ProximityKeys
 import io.github.xerootg.zunelauncher.media.PlayState
 import io.github.xerootg.zunelauncher.media.Playback
 import kotlinx.coroutines.CoroutineScope
@@ -46,15 +48,17 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * AirPods and Beats, while a supported set is the connected audio device (or was within the
  * last minute, while its case closes). It then listens, in the low-power mode and only for these
  * broadcasts, while the launcher is in front or pause-when-out has the launcher's own playback to
  * watch, and stops otherwise; with no such set connected nothing listens and nothing is shown.
- * What it hears stays in memory: the one thing kept is the model's name. It never logs.
+ * What it hears stays in memory: the model's name is kept in plain, and the keys a set hands over
+ * and the choices sent to it that it never reports only sealed in [keyStore]. It never logs.
  */
-class Earbuds(private val context: Context, private val playback: Playback, private val prefs: Prefs) {
+class Earbuds(private val context: Context, private val playback: Playback, private val prefs: Prefs, private val keyStore: EarbudsKeys) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val main = Handler(Looper.getMainLooper())
     private val adapter: BluetoothAdapter? = context.getSystemService(BluetoothManager::class.java)?.adapter
@@ -94,11 +98,51 @@ class Earbuds(private val context: Context, private val playback: Playback, priv
     /** The set's model as last known, kept across starts; null until one has been heard. */
     val model: StateFlow<EarbudModel?> = _model
 
-    /** The direct connection for noise control, opened by the earbuds page. */
+    /** The direct connection for the set's settings, opened by the earbuds page. */
     val link = AapLink(scope)
+
+    private val _keysKept = MutableStateFlow(KeptKeys.None)
+
+    /**
+     * Which of the connected set's keys are kept: the identity key tells it from others nearby, and
+     * with it the other reads each battery to the percent.
+     */
+    val keysKept: StateFlow<KeptKeys> = _keysKept
+
+    private val _choicesKept = MutableStateFlow(false)
+
+    /** Whether choices sent to the connected set for the settings it never reports are kept for it. */
+    val choicesKept: StateFlow<Boolean> = _choicesKept
+
+    private val _unrecognised = MutableStateFlow(false)
+
+    /**
+     * Whether, with the set's identity key kept, broadcasts have been heard close by for a while and
+     * none of them was the set's own, so nothing about it can be shown from them.
+     */
+    val unrecognised: StateFlow<Boolean> = _unrecognised
+    // When the strong broadcasts not the set's own started, since the last of its own; null while none.
+    private var unmatchedSinceMs: Long? = null
+
+    // Every read and write of the store, one at a time and in the order asked for, so a forgetting
+    // asked for after a save always runs after it.
+    private val storeWork = Dispatchers.IO.limitedParallelism(1)
+
+    // The connected set's keys, opened from the store while it is connected and dropped after.
+    @Volatile private var keys: SetKeys? = null
+    // Moved on by each forgetting, on the main thread: a key answer or a store read begun before it
+    // finds it moved and is dropped, so forgotten keys do not come back until the next connection.
+    private var keysEpoch = 0
+    // The store read for the set just connected, while it runs. Until it has said whether keys are
+    // kept, nothing heard is picked, so a stranger cannot pass for the set in the meantime.
+    private var loading: Any? = null
 
     // The connected set itself, held only in memory, for the direct connection.
     private var device: BluetoothDevice? = null
+    // The values sent from this phone for the settings sets never report, by set address, so the
+    // earbuds page opened again shows what was last chosen; kept sealed in the store as well, and
+    // read back from it when a set connects.
+    private val sent = mutableMapOf<String, Map<BudSetting, Int>>()
     private val gate = ScanGate()
     private var deadlineJob: Job? = null
     private var broadcastAtMs = 0L
@@ -241,7 +285,7 @@ class Earbuds(private val context: Context, private val playback: Playback, priv
     // the page is up then gets one of its own.
     private var linkWanted = false
 
-    /** Opens the direct connection while the earbuds page is up, when a connected set may take noise control. */
+    /** Opens the direct connection to the connected set while the earbuds page is up. */
     fun openLink() {
         linkWanted = true
         openLinkNow()
@@ -257,19 +301,123 @@ class Earbuds(private val context: Context, private val playback: Playback, priv
         // cannot, so nothing is tried.
         if (Build.VERSION.SDK_INT < ChannelSdk) return
         val set = device ?: return
-        if (_model.value?.noise == EarbudModel.Noise.None) return
-        link.open(set) { number ->
-            scope.launch {
-                EarbudModel.forModelNumber(number)?.let { model ->
-                    if (device != set) return@let
-                    modelFromLink = true
-                    remember(model)
+        val address = safely { set.address }
+        val epoch = keysEpoch
+        link.open({ aapChannel(set) }, sent = address?.let { sent[it] }.orEmpty(), listener = object : LinkListener {
+            override fun onModelNumber(number: String) {
+                scope.launch {
+                    EarbudModel.forModelNumber(number)?.let { model ->
+                        if (device != set) return@let
+                        modelFromLink = true
+                        remember(model)
+                    }
                 }
             }
-        }
+
+            override fun onKeys(identity: ByteArray?, encryption: ByteArray?) {
+                val address = safely { set.address } ?: return
+                // Sealed and written away from the main thread; used at once while the set is still
+                // the one connected and nothing was forgotten since this connection opened. A store
+                // that cannot seal them leaves things as they were.
+                scope.launch {
+                    if (device != set || keysEpoch != epoch) return@launch
+                    val kept = withContext(storeWork) {
+                        runCatching {
+                            keyStore.save(address, identity, encryption)
+                            keyStore.keys(address)
+                        }.getOrNull()
+                    } ?: return@launch
+                    if (device == set && keysEpoch == epoch) useKeys(kept)
+                }
+            }
+        })
     }
 
     fun setMode(mode: ListeningMode) = link.setMode(mode)
+
+    /**
+     * Asks the set to change one of its settings for a tap on the choice with [value]; what is sent
+     * is worked out from the link's state now (see [changes]), so quick taps build on each other.
+     */
+    fun set(setting: BudSetting, value: Int) {
+        val model = _model.value ?: return
+        val open = link.state.value as? LinkState.Open ?: return
+        val changes = changes(model, setting, value, open.settings)
+        if (changes.isEmpty() || !link.set(changes)) return
+        val address = device?.let { set -> safely { set.address } } ?: return
+        val unreported = changes.filterNot { it.first.echoed }
+        if (unreported.isEmpty()) return
+        val now = sent[address].orEmpty() + unreported
+        sent[address] = now
+        _choicesKept.value = true
+        // Queued now, so a forgetting asked for after this tap runs after it.
+        scope.launch { withContext(storeWork) { runCatching { keyStore.remember(address, now) } } }
+    }
+
+    /**
+     * Deletes the connected set's keys, and what was last sent to it for the settings it never
+     * reports. Its broadcasts are then read as any set's again, until the earbuds page next connects
+     * and the set hands them over anew.
+     */
+    fun forgetKeys() {
+        val set = device ?: return
+        val address = safely { set.address } ?: return
+        keysEpoch++
+        // Shown as forgotten only once they are gone from the store; a store that cannot be
+        // written leaves them kept, and the row can be tapped again. A save already asked for runs
+        // first on the same queue, so it cannot write them back afterwards. The choices go from the
+        // open connection too, without anything being sent, so the next tap does not build on them.
+        scope.launch {
+            val gone = withContext(storeWork) { runCatching { keyStore.forget(address) }.isSuccess }
+            if (!gone) return@launch
+            sent.remove(address)
+            if (device != set) return@launch
+            _choicesKept.value = false
+            link.forgetUnreported()
+            useKeys(null)
+        }
+    }
+
+    // Takes [kept] as the connected set's keys. When they differ from those in use, nothing heard
+    // so far is trusted any longer: readings taken with the old keys, or picked without them,
+    // describe the set no better than a stranger's.
+    private fun useKeys(kept: SetKeys?) {
+        val before = keys
+        keys = kept
+        _keysKept.value = keptKeys(kept)
+        val same = before?.identity.contentEquals(kept?.identity) && before?.encryption.contentEquals(kept?.encryption)
+        if (!same) {
+            heard.clear()
+            chosen = null
+            _broadcast.value = null
+            unmatchedSinceMs = null
+            _unrecognised.value = false
+            // Whether a bud was in, and a resume waiting on it, may have come from another set.
+            earPause.forget()
+        }
+    }
+
+    // Opens the newly connected set's keys and kept choices away from the main thread, unless
+    // another set has taken its place or they were forgotten meanwhile. A store that cannot be
+    // opened reads as nothing kept. Choices made on this phone since it connected stand over those
+    // read back, and a connection already open takes the rest.
+    private fun loadKeys(set: BluetoothDevice) {
+        val address = safely { set.address } ?: return
+        val epoch = keysEpoch
+        val mine = Any()
+        loading = mine
+        scope.launch {
+            val stored = withContext(storeWork) { runCatching { keyStore.keys(address) to keyStore.sent(address) }.getOrNull() }
+            if (loading === mine) loading = null
+            if (device != set || keysEpoch != epoch) return@launch
+            useKeys(stored?.first)
+            val recalled = stored?.second.orEmpty()
+            if (recalled.isEmpty()) return@launch
+            sent[address] = recalled + sent[address].orEmpty()
+            _choicesKept.value = true
+            link.recall(recalled)
+        }
+    }
 
     private fun evaluate() {
         if (Looper.myLooper() != Looper.getMainLooper()) {
@@ -294,10 +442,15 @@ class Earbuds(private val context: Context, private val playback: Playback, priv
         }
         if (changed) {
             modelFromLink = false
+            _choicesKept.value = set?.let { safely { it.address } }?.let { sent[it]?.isNotEmpty() } == true
             // A pause waiting for one set's bud is not the next set's to resume.
             earPause.forget()
+            // A set gone keeps its keys while it still counts, so its closing case is read as its
+            // own; they go once it stops counting (below), or here when a set connects.
+            if (set != null) useKeys(null)
         }
         device = set
+        if (changed && set != null) loadKeys(set)
         if (changed && set != null && linkWanted) openLinkNow()
         _present.value = set != null
         val watching = prefs.earbudsPause && earPauseBlocked(_model.value) == null && ownPlaying()
@@ -316,6 +469,9 @@ class Earbuds(private val context: Context, private val playback: Playback, priv
             heard.clear()
             chosen = null
             earPause.forget()
+            unmatchedSinceMs = null
+            _unrecognised.value = false
+            useKeys(null)
         }
         // The timer is the usual way back here; it stops while the phone sleeps, which the
         // check on each broadcast heard covers.
@@ -377,14 +533,22 @@ class Earbuds(private val context: Context, private val playback: Playback, priv
             evaluate()
             if (!scanning) return
         }
-        if (!_connected.value) return
+        if (!_connected.value || loading != null) return
         val bytes = result.scanRecord?.getManufacturerSpecificData(Proximity.APPLE_COMPANY_ID) ?: return
-        val decoded = Proximity.decode(bytes) ?: return
-        val now = SystemClock.elapsedRealtime()
         val sender = safely { result.device?.address } ?: return
-        heard.addLast(Heard(sender, decoded, result.rssi, now))
+        // With the set's keys, a sender whose address its identity key made is the set itself,
+        // and only its broadcasts are opened with the other key.
+        val kept = keys
+        val own = kept?.identity?.let { ProximityKeys.resolves(sender, it) } == true
+        val decoded = Proximity.decode(bytes, kept?.encryption?.takeIf { own }) ?: return
+        val now = SystemClock.elapsedRealtime()
+        heard.addLast(Heard(sender, decoded, result.rssi, now, own))
         while (heard.isNotEmpty() && now - heard.first().atMs > FreshMs) heard.removeFirst()
-        val picked = pick(heard, _model.value, chosen, now) ?: return
+        if (kept?.identity != null) {
+            unmatchedSinceMs = unmatchedSince(unmatchedSinceMs, own, result.rssi, now)
+            _unrecognised.value = unrecognisedFor(unmatchedSinceMs, now)
+        }
+        val picked = pick(heard, _model.value, chosen, now, hasIdentity = kept?.identity != null) ?: return
         chosen = picked.source
         val next = keepCase(_broadcast.value, picked.broadcast)
         _broadcast.value = next

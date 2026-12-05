@@ -20,6 +20,9 @@ import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
 import io.github.xerootg.zunelauncher.motion.Away
 import io.github.xerootg.zunelauncher.motion.LocalTransition
 import io.github.xerootg.zunelauncher.motion.Move
@@ -72,7 +75,11 @@ val SettingPageMoves = Moves(
  * [nameLines]; the top list keeps one, since its header word grows from a single line.
  * [clickLabel] tells a screen reader what a tap does where the name alone does not. Where the
  * name alone does not say what the row is for (an "on" among several), [spoken] is what a
- * screen reader says for it instead.
+ * screen reader says for it instead. A row that is one of several that may be on at once is a
+ * [checkbox] to a screen reader, rather than one choice of many. A row whose reason is already
+ * said once above it, for all its neighbours, keeps it off the page ([showReason] false) and only
+ * greys; a screen reader still hears it. [context] names what the row belongs to, for a screen
+ * reader moving from control to control past rows whose names alone ("on", "off") say nothing.
  */
 @Composable
 fun SettingRow(
@@ -85,6 +92,9 @@ fun SettingRow(
     leading: (@Composable () -> Unit)? = null,
     clickLabel: String? = null,
     spoken: String? = null,
+    checkbox: Boolean = false,
+    showReason: Boolean = true,
+    context: String? = null,
     onClick: () -> Unit,
 ) {
     val palette = LocalPalette.current
@@ -102,7 +112,11 @@ fun SettingRow(
             // One control to a screen reader: its name, the reason it is blocked, and its state,
             // even when a blocked row has no click to merge them.
             .semantics(mergeDescendants = true) {
-                if (selected != null) {
+                if (selected != null && checkbox) {
+                    // Heard as checked or not, rather than selected.
+                    toggleableState = ToggleableState(selected)
+                    role = Role.Checkbox
+                } else if (selected != null) {
                     this.selected = selected
                     role = Role.RadioButton
                 } else {
@@ -110,6 +124,16 @@ fun SettingRow(
                 }
                 if (blocked != null) disabled()
                 if (spoken != null) contentDescription = spoken
+                // Said after the state, so the state is still heard first.
+                val unseen = blocked?.takeUnless { showReason }
+                if (context != null || unseen != null) {
+                    val state = when {
+                        selected == null -> null
+                        checkbox -> if (selected) "checked" else "not checked"
+                        else -> if (selected) "selected" else "not selected"
+                    }
+                    stateDescription = listOfNotNull(state, context, unseen).joinToString(", ")
+                }
             }
             .padding(horizontal = zuneUnits(8f)),
     ) {
@@ -123,7 +147,7 @@ fun SettingRow(
             }
             RowText(name, ZuneType.Setting, color, Modifier.hangFrom(12f, ZuneType.Setting).then(nameModifier), maxLines = nameLines, glow = { hold.level })
         }
-        if (blocked != null) SettingHint(blocked, inset = false, top = 4f)
+        if (blocked != null && showReason) SettingHint(blocked, inset = false, top = 4f)
         Spacer(Modifier.height(zuneUnits(8f)))
     }
 }

@@ -1,25 +1,19 @@
 package io.github.xerootg.zunelauncher.earbuds
 
-import android.annotation.SuppressLint
-import android.bluetooth.BluetoothDevice
-import android.bluetooth.BluetoothSocket
-import android.bluetooth.BluetoothSocketSettings
-import android.os.Build
-import androidx.annotation.RequiresApi
 import io.github.xerootg.zunelauncher.earbuds.capod.Aap
 import io.github.xerootg.zunelauncher.earbuds.capod.AapEvent
+import io.github.xerootg.zunelauncher.earbuds.capod.BudSetting
 import io.github.xerootg.zunelauncher.earbuds.capod.ListeningMode
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.IOException
 
@@ -29,30 +23,47 @@ private const val AnswerMs = 10_000L
 /** How long a new session waits for the last one to finish closing. */
 private const val SettleMs = 2_000L
 
+/** What the link hands on as it hears it: the model number the set gives, and its keys. */
+interface LinkListener {
+    fun onModelNumber(number: String)
+
+    /** The set's keys, either of which may be missing; held by the listener alone, never by the link. */
+    fun onKeys(identity: ByteArray?, encryption: ByteArray?)
+}
+
 /**
- * The direct connection to the connected set, open only while the earbuds page is: it reads the
- * set's noise control and changes it. It asks the set for nothing else; the keys a set will
- * hand over on request are never asked for. Nothing it hears is logged or kept beyond its state.
+ * The direct connection to the connected set, open only while the earbuds page is. On opening it
+ * sends what the set expects in order (the session, the notification requests, the extended
+ * setup and the request for the set's keys) and then reads the set's settings as it reports them,
+ * changing them on request. Nothing it hears is logged, and only the listener sees the keys.
  */
-class AapLink(private val scope: CoroutineScope) {
+class AapLink(private val scope: CoroutineScope, private val answerMs: Long = AnswerMs) {
     private val _state = MutableStateFlow<LinkState>(LinkState.Closed)
     val state: StateFlow<LinkState> = _state
 
-    // The current session and its socket, changed together under the lock: a session closed
-    // while its socket was being made must find out, close that socket and stop, rather than
+    // The current session and its channel, changed together under the lock: a session closed
+    // while its channel was being made must find out, close that channel and stop, rather than
     // publish it over a newer session's.
     private val lock = Any()
     private var session: Any? = null
-    @Volatile private var socket: BluetoothSocket? = null
+    @Volatile private var channel: AapChannel? = null
     private var job: Job? = null
     // The session last closed, while it may still be letting go of its connection.
     private var closing: Job? = null
-    private val writes = Mutex()
+    // The current session's writes, in the order asked for, taken by its one writer.
+    @Volatile private var queue: Channel<List<ByteArray>>? = null
+    // What a session holds when the set first answers.
+    @Volatile private var start = LinkState.Open()
 
-    /** Opens the connection to [device] unless it is open or opening; [onModel] hears the model number the set gives. */
-    fun open(device: BluetoothDevice, onModel: (String) -> Unit) {
+    /**
+     * Opens a connection through [make] unless one is open or opening; [listener] hears what the set
+     * gives. The session starts out with [sent], the values last sent from this phone for the
+     * settings the set never reports (see [BudSetting.echoed]).
+     */
+    fun open(make: () -> AapChannel?, listener: LinkListener, sent: Map<BudSetting, Int> = emptyMap()) {
         if (job?.isActive == true) return
         val mine = Any()
+        start = LinkState.Open(settings = sent)
         synchronized(lock) {
             session = mine
             _state.value = LinkState.Opening
@@ -65,47 +76,62 @@ class AapLink(private val scope: CoroutineScope) {
             if (previous != null && previous.isActive) {
                 withTimeoutOrNull(SettleMs) { previous.join() }
             }
-            val sock = createSocket(device)
+            val made = make()
+            val writes = Channel<List<ByteArray>>(Channel.UNLIMITED)
             val current = synchronized(lock) {
-                (session === mine).also { if (it && sock != null) socket = sock }
+                (session === mine).also {
+                    if (it && made != null) {
+                        channel = made
+                        queue = writes
+                    }
+                }
             }
             if (!current) {
-                sock?.let(::closeQuietly)
+                made?.close()
                 return@launch
             }
-            if (sock == null) {
+            if (made == null) {
                 publish(mine) { LinkState.Failed(LinkFailure.PhoneCannot) }
                 return@launch
             }
             // A set that never answers would leave the connect or the first read waiting for
-            // ever; closing the socket ends either.
+            // ever; closing the channel ends either.
             val watchdog = launch {
-                delay(AnswerMs)
-                if (_state.value == LinkState.Opening) fail(mine, sock)
+                delay(answerMs)
+                if (_state.value == LinkState.Opening) fail(mine, made)
             }
             try {
-                sock.connect()
-                sock.outputStream.write(Aap.open)
-                for (frame in Aap.notify) sock.outputStream.write(frame)
-                sock.outputStream.write(Aap.initExt)
+                made.connect()
+                for (frame in Aap.opening) made.write(frame)
+                // One writer, after the opening: changes reach the set in the order they were asked for.
+                launch {
+                    for (frames in writes) {
+                        try {
+                            for (frame in frames) made.write(frame)
+                        } catch (_: IOException) {
+                            // The read loop sees the connection go and says so.
+                        }
+                    }
+                }
                 val buffer = ByteArray(1024)
                 while (isActive) {
-                    // Each read is one whole frame, as the channel keeps them apart.
-                    val length = sock.inputStream.read(buffer)
+                    val length = made.read(buffer)
                     if (length < 0) break
-                    // A frame still arriving on a socket just closed must not move a newer session on.
-                    if (socket !== sock) break
-                    hear(mine, Aap.read(buffer.copyOf(length)), onModel)
+                    // A frame still arriving on a channel just closed must not move a newer session on.
+                    if (channel !== made) break
+                    val event = Aap.read(buffer.copyOf(length))
+                    // The set ending the session ends the connection.
+                    if (event == AapEvent.Closed) break
+                    hear(mine, event, listener)
                     if (_state.value is LinkState.Failed) break
                 }
             } catch (_: IOException) {
                 // Closed here, by the watchdog or by the set; the state says which.
-            } catch (_: SecurityException) {
-                // The permission was taken back while open.
             } finally {
+                writes.close()
                 watchdog.cancel()
                 publish(mine) { if (it is LinkState.Failed) it else LinkState.Failed(LinkFailure.NoAnswer) }
-                closeQuietly(sock)
+                made.close()
             }
         }
     }
@@ -117,39 +143,66 @@ class AapLink(private val scope: CoroutineScope) {
             closing = it
         }
         job = null
-        val sock = synchronized(lock) {
+        val made = synchronized(lock) {
             session = null
             _state.value = LinkState.Closed
-            socket.also { socket = null }
+            queue?.close()
+            queue = null
+            channel.also { channel = null }
         }
-        sock?.let(::closeQuietly)
+        made?.close()
+    }
+
+    /**
+     * Takes [values] as last sent from this phone for the settings the set never reports, where
+     * nothing newer is known: read back from the store after the connection began opening.
+     */
+    fun recall(values: Map<BudSetting, Int>) = synchronized(lock) {
+        start = start.copy(settings = values + start.settings)
+        (_state.value as? LinkState.Open)?.let { _state.value = it.copy(settings = values + it.settings) }
+    }
+
+    /** Drops the values last sent for the settings the set never reports, sending nothing: they were forgotten. */
+    fun forgetUnreported() = synchronized(lock) {
+        start = start.copy(settings = start.settings.filterKeys { it.echoed })
+        (_state.value as? LinkState.Open)?.let { open -> _state.value = open.copy(settings = open.settings.filterKeys { it.echoed }) }
     }
 
     /** Asks the set to change its noise control; the state follows when the set reports the change. */
-    fun setMode(mode: ListeningMode) {
-        val sock = socket ?: return
-        if (_state.value !is LinkState.Open) return
-        scope.launch(Dispatchers.IO) {
-            writes.withLock {
-                try {
-                    sock.outputStream.write(Aap.setMode(mode))
-                } catch (_: IOException) {
-                    // The read loop sees the connection go and says so.
-                }
-            }
-        }
+    fun setMode(mode: ListeningMode) = send(listOf(Aap.setMode(mode)))
+
+    /**
+     * Asks the set to make each of [changes], once each and in order. The page shows the values at
+     * once, as a set may take a change without reporting it back; a report from the set always has
+     * the last word. Returns whether they were sent.
+     */
+    fun set(changes: List<Pair<BudSetting, Int>>): Boolean =
+        // Shown before the write goes, so a quick report from the set still comes after it.
+        send(changes.map { (setting, value) -> Aap.set(setting, value) }) { it.copy(settings = it.settings + changes) }
+
+    // Queues [frames] for the session's writer while the connection is open, first making [shown]
+    // the state, all under the lock so a session closing meanwhile gets neither; false when not open.
+    private fun send(frames: List<ByteArray>, shown: (LinkState.Open) -> LinkState.Open = { it }): Boolean = synchronized(lock) {
+        val open = _state.value as? LinkState.Open ?: return false
+        val writes = queue ?: return false
+        _state.value = shown(open)
+        writes.trySend(frames).isSuccess
     }
 
-    private fun hear(mine: Any, event: AapEvent?, onModel: (String) -> Unit) {
+    private fun hear(mine: Any, event: AapEvent?, listener: LinkListener) {
         when (event) {
-            null -> Unit
+            null, AapEvent.Closed -> Unit
             is AapEvent.Opened -> if (!event.accepted) publish(mine) { LinkState.Failed(LinkFailure.NoAnswer) } else opened(mine) { it }
             is AapEvent.Mode -> opened(mine) { it.copy(mode = event.mode) }
-            is AapEvent.AllowOff -> opened(mine) { it.copy(allowOff = event.allowed) }
+            is AapEvent.Setting -> opened(mine) { it.copy(settings = it.settings + (event.setting to event.value)) }
             is AapEvent.Ears -> opened(mine) { it.copy(anyInEar = event.anyInEar) }
             is AapEvent.ModelNumber -> {
                 opened(mine) { it }
-                onModel(event.number)
+                listener.onModelNumber(event.number)
+            }
+            is AapEvent.Keys -> {
+                opened(mine) { it }
+                if (isCurrent(mine)) listener.onKeys(event.identity, event.encryption)
             }
         }
     }
@@ -158,10 +211,12 @@ class AapLink(private val scope: CoroutineScope) {
     private fun opened(mine: Any, change: (LinkState.Open) -> LinkState.Open) = publish(mine) { current ->
         when (current) {
             is LinkState.Open -> change(current)
-            LinkState.Opening -> change(LinkState.Open())
+            LinkState.Opening -> change(start)
             else -> current
         }
     }
+
+    private fun isCurrent(mine: Any) = synchronized(lock) { session === mine }
 
     // Changes the state only while [mine] is still the current session, under the lock that
     // close takes: a session closed a moment ago must not leave its last word on a closed link.
@@ -169,46 +224,8 @@ class AapLink(private val scope: CoroutineScope) {
         synchronized(lock) { if (session === mine) _state.update(change) }
     }
 
-    private fun fail(mine: Any, sock: BluetoothSocket) {
+    private fun fail(mine: Any, made: AapChannel) {
         publish(mine) { LinkState.Failed(LinkFailure.NoAnswer) }
-        closeQuietly(sock)
-    }
-
-    // Android 17 lets apps open this channel; before it there is no public way, and the hidden
-    // one is not used, so the controls say the phone cannot.
-    @SuppressLint("MissingPermission")
-    private fun createSocket(device: BluetoothDevice): BluetoothSocket? {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.BAKLAVA) return null
-        return try {
-            createL2cap(device)
-        } catch (_: IllegalArgumentException) {
-            null
-        } catch (_: IOException) {
-            null
-        } catch (_: SecurityException) {
-            null
-        }
-    }
-
-    // The range the SDK marks on the channel number is that of Low Energy channels. The classic
-    // channel the sets use lies above it; Android 16 refuses it (caught above as the phone
-    // cannot) and Android 17 takes it.
-    @RequiresApi(Build.VERSION_CODES.BAKLAVA)
-    @SuppressLint("MissingPermission", "Range")
-    private fun createL2cap(device: BluetoothDevice): BluetoothSocket {
-        val settings = BluetoothSocketSettings.Builder()
-            .setSocketType(BluetoothSocket.TYPE_L2CAP)
-            .setL2capPsm(Aap.PSM)
-            .setAuthenticationRequired(false)
-            .setEncryptionRequired(false)
-            .build()
-        return device.createUsingSocketSettings(settings)
-    }
-
-    private fun closeQuietly(sock: BluetoothSocket) {
-        try {
-            sock.close()
-        } catch (_: IOException) {
-        }
+        made.close()
     }
 }

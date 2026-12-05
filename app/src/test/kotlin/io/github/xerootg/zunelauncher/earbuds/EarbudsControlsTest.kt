@@ -3,6 +3,7 @@ package io.github.xerootg.zunelauncher.earbuds
 import androidx.compose.ui.graphics.Color
 import io.github.xerootg.zunelauncher.earbuds.capod.Battery
 import io.github.xerootg.zunelauncher.earbuds.capod.Broadcast
+import io.github.xerootg.zunelauncher.earbuds.capod.BudSetting
 import io.github.xerootg.zunelauncher.earbuds.capod.EarbudModel
 import io.github.xerootg.zunelauncher.earbuds.capod.ListeningMode
 import org.junit.Assert.assertEquals
@@ -14,7 +15,7 @@ import org.junit.Test
 class EarbudsControlsTest {
     private val granted = EarbudsAccess.Granted
     private val sdk = ChannelSdk
-    private val ready = LinkState.Open(mode = ListeningMode.NoiseCancelling, allowOff = true, anyInEar = true)
+    private val ready = LinkState.Open(mode = ListeningMode.NoiseCancelling, settings = mapOf(BudSetting.AllowOff to 1), anyInEar = true)
 
     private fun rows(model: EarbudModel?, link: LinkState = ready, connected: Boolean = true, access: EarbudsAccess = granted) =
         modeRows(model, access, connected, link, sdk).associateBy { it.mode }
@@ -98,7 +99,7 @@ class EarbudsControlsTest {
 
     @Test
     fun offIsGreyedWhenTheSetLeavesItOut() {
-        val r = rows(EarbudModel.AirPodsPro2, ready.copy(allowOff = false))
+        val r = rows(EarbudModel.AirPodsPro2, ready.copy(settings = mapOf(BudSetting.AllowOff to 0)))
         assertNotNull(r.getValue(ListeningMode.Off).blocked)
         assertNull(r.getValue(ListeningMode.Transparency).blocked)
     }
@@ -148,5 +149,19 @@ class EarbudsControlsTest {
         assertEquals(40, lowestBud(Broadcast(EarbudModel.AirPodsMax, headset = Battery(40, false))))
         assertNull(lowestBud(Broadcast(EarbudModel.AirPodsPro2)))
         assertNull(lowestBud(null))
+    }
+
+    @Test
+    fun aModeLeftOutOfThePressAndHoldCycleIsGreyed() {
+        // Noise cancelling and transparency only; off is allowed, so it stays open though not in the cycle.
+        val r = rows(EarbudModel.AirPodsPro2, ready.copy(settings = mapOf(BudSetting.AllowOff to 1, BudSetting.ModeCycle to 0x06)))
+        assertEquals("left out of the press-and-hold modes. add it to them below to choose it.", r.getValue(ListeningMode.Adaptive).blocked)
+        assertNull(r.getValue(ListeningMode.NoiseCancelling).blocked)
+        assertNull(r.getValue(ListeningMode.Transparency).blocked)
+        assertNull(r.getValue(ListeningMode.Off).blocked)
+        // With nothing sent the default cycle holds every mode but off.
+        assertTrue(rows(EarbudModel.AirPodsPro2).values.all { it.blocked == null })
+        // A model without the cycle setting is not held to one.
+        assertNull(rows(EarbudModel.BeatsFitPro, ready.copy(settings = mapOf(BudSetting.ModeCycle to 0x03))).getValue(ListeningMode.Transparency).blocked)
     }
 }

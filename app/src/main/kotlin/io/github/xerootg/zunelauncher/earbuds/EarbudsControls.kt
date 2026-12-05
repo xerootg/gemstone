@@ -2,6 +2,7 @@ package io.github.xerootg.zunelauncher.earbuds
 
 import io.github.xerootg.zunelauncher.earbuds.capod.Battery
 import io.github.xerootg.zunelauncher.earbuds.capod.Broadcast
+import io.github.xerootg.zunelauncher.earbuds.capod.BudSetting
 import io.github.xerootg.zunelauncher.earbuds.capod.EarbudModel
 import io.github.xerootg.zunelauncher.earbuds.capod.ListeningMode
 
@@ -30,10 +31,14 @@ sealed interface LinkState {
     data object Opening : LinkState
 
     /**
-     * Open. [mode] is the set's noise control once it has said; [allowOff] whether it lets
-     * "off" be chosen, null until it says; [anyInEar] whether a bud is worn, null until it says.
+     * Open. [mode] is the set's noise control once it has said; [settings] its other settings in
+     * plain terms (see [BudSetting]), each once it has said or been changed from here; [anyInEar]
+     * whether a bud is worn, null until it says.
      */
-    data class Open(val mode: ListeningMode? = null, val allowOff: Boolean? = null, val anyInEar: Boolean? = null) : LinkState
+    data class Open(val mode: ListeningMode? = null, val settings: Map<BudSetting, Int> = emptyMap(), val anyInEar: Boolean? = null) : LinkState {
+        /** Whether the set lets "off" be chosen, null until it says. */
+        val allowOff: Boolean? get() = settings[BudSetting.AllowOff]?.let { it != 0 }
+    }
 
     /** It could not be opened, for [why]. */
     data class Failed(val why: LinkFailure) : LinkState
@@ -59,36 +64,68 @@ fun modeLabel(mode: ListeningMode): String = when (mode) {
     ListeningMode.Adaptive -> "adaptive"
 }
 
+/** Whether the [model] has noise control [mode]; a set not known is taken to have the plain three. */
+fun modeOnModel(mode: ListeningMode, model: EarbudModel?): Boolean = when (model?.noise ?: EarbudModel.Noise.Basic) {
+    EarbudModel.Noise.None -> false
+    EarbudModel.Noise.CancelOnly -> mode == ListeningMode.Off || mode == ListeningMode.NoiseCancelling
+    EarbudModel.Noise.Basic -> mode != ListeningMode.Adaptive
+    EarbudModel.Noise.Adaptive -> true
+}
+
 /**
  * The noise control rows, always all four in the same order. Each says why it cannot be chosen:
  * the [model] has no such mode (a set not known is taken to have the plain three), Android [sdk]
  * is too old to open the connection (said before any set connects, as nothing would change it),
  * the feature has no [access], the set is not [connected], the connection is opening or failed,
- * the set is not worn (it changes mode only in the ear), or "off" is left out by the set's own
- * setting.
+ * the set is not worn (it changes mode only in the ear), "off" is left out by the set's own
+ * setting (changed further down the page where the model takes it), or, on a model with a
+ * press-and-hold cycle, the mode is not in it, as the set will not sit in a mode left out of it.
+ * The cycle is the one last sent from this phone, or the default, since sets never report it;
+ * off is the exception while it is allowed.
  */
 fun modeRows(model: EarbudModel?, access: EarbudsAccess, connected: Boolean, link: LinkState, sdk: Int): List<ModeRow> {
     val noise = model?.noise ?: EarbudModel.Noise.Basic
     val headset = model?.form == EarbudModel.Form.Headset
     val open = link as? LinkState.Open
-    val shared = when {
-        noise == EarbudModel.Noise.None -> "${model?.label ?: "these earbuds"} have no noise control."
-        sdk < ChannelSdk -> failureLine(LinkFailure.PhoneCannot, sdk)
-        access != EarbudsAccess.Granted -> accessLine(access, sdk)
-        !connected -> "connect the earbuds to change this."
-        link is LinkState.Failed -> failureLine(link.why, sdk)
-        open == null -> "connecting to the earbuds…"
-        open.anyInEar == false -> if (headset) "put the headphones on to change this." else "put an earbud in to change this."
-        else -> null
+    val cycle = open?.takeIf { model?.settings?.contains(BudSetting.ModeCycle) == true }?.let { known(BudSetting.ModeCycle, it.settings) }
+    val shared = if (noise == EarbudModel.Noise.None) {
+        "${model?.label ?: "these earbuds"} have no noise control."
+    } else {
+        linkBlocked(headset, access, connected, link, sdk, needsEar = true)
     }
     return ListeningMode.entries.map { mode ->
         val blocked = shared ?: when {
-            mode == ListeningMode.Adaptive && noise != EarbudModel.Noise.Adaptive -> "not on these earbuds."
-            mode == ListeningMode.Transparency && noise == EarbudModel.Noise.CancelOnly -> "not on these earbuds."
-            mode == ListeningMode.Off && open?.allowOff == false -> "left out in the earbuds' own settings."
+            !modeOnModel(mode, model) -> "not on these earbuds."
+            mode == ListeningMode.Off && open?.allowOff == false -> if (model?.settings?.contains(BudSetting.AllowOff) == true) {
+                "left out of the modes. turn on \"off among the modes\" below to choose it."
+            } else {
+                "left out in the earbuds' own settings."
+            }
+            mode != ListeningMode.Off && cycle != null && cycle and BudSetting.cycleBit(mode) == 0 ->
+                "left out of the press-and-hold modes. add it to them below to choose it."
             else -> null
         }
         ModeRow(mode, modeLabel(mode), current = open?.mode == mode, blocked = blocked)
+    }
+}
+
+/**
+ * Why nothing can be changed over the connection now, or null when it can: Android [sdk] is too
+ * old to open it (said before any set connects, as nothing would change it), the feature has no
+ * [access], the set is not [connected], the connection is opening or failed, or the change
+ * [needsEar] and the set (a [headset] or buds) is not worn, as it holds such changes back then.
+ * [what] names what cannot be changed: one row, or a whole section said once above its rows.
+ */
+fun linkBlocked(headset: Boolean, access: EarbudsAccess, connected: Boolean, link: LinkState, sdk: Int, needsEar: Boolean, what: String = "this"): String? {
+    val open = link as? LinkState.Open
+    return when {
+        sdk < ChannelSdk -> failureLine(LinkFailure.PhoneCannot, sdk)
+        access != EarbudsAccess.Granted -> accessLine(access, sdk)
+        !connected -> "connect the earbuds to change $what."
+        link is LinkState.Failed -> failureLine(link.why, sdk)
+        open == null -> "connecting to the earbuds…"
+        needsEar && open.anyInEar == false -> if (headset) "put the headphones on to change $what." else "put an earbud in to change $what."
+        else -> null
     }
 }
 
