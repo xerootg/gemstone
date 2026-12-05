@@ -93,18 +93,33 @@ class AudiobookshelfSourceTest {
     }
 
     @Test
-    fun aStretchAcrossTheServersPagesReadsBothAndCutsToIt() = runBlocking {
+    fun aStretchAcrossTheServersPagesReadsOnToItAndCutsToIt() = runBlocking {
         answer(AbsCanned.authorize)
         answer(AbsCanned.libraries)
+        answer(AbsCanned.books(*Array(AudiobookshelfSource.PAGE) { "p$it" }))
         answer(AbsCanned.books(*Array(AudiobookshelfSource.PAGE) { "a$it" }))
         answer(AbsCanned.books("b0", "b1"))
-        val books = source().bookPage(150, 100)
+        val source = source()
+        val books = source.bookPage(150, 100)
         assertEquals(listOf("a50", "a99", "b0", "b1"), listOf(books[0], books[49], books[50], books[51]).map { it.title })
         assertEquals(52, books.size)
         server.takeRequest()
         server.takeRequest()
+        // Books left out of a page can only be known by reading it, so the list is read from
+        // the top; what was read is kept, and an earlier page asks nothing more.
+        assertEquals("0", server.takeRequest().requestUrl!!.queryParameter("page"))
         assertEquals("1", server.takeRequest().requestUrl!!.queryParameter("page"))
         assertEquals("2", server.takeRequest().requestUrl!!.queryParameter("page"))
+        assertEquals("p0", source.bookPage(0, 1).single().title)
+        assertEquals(5, server.requestCount)
+    }
+
+    @Test
+    fun aBookThatIsOnlyAnEbookIsLeftOut() = runBlocking {
+        answer(AbsCanned.authorize)
+        answer(AbsCanned.libraries)
+        answer(AbsCanned.books("Dune", "Emma", "Persuasion", ebooks = setOf("Emma")))
+        assertEquals(listOf("Dune", "Persuasion"), source().bookPage(0, 10).map { it.title })
     }
 
     @Test
@@ -259,7 +274,10 @@ class AudiobookshelfSourceTest {
         source.report(episode, PlayReport(PlayReport.Stage.Progress, 710_000, paused = false))
         val again = server.takeRequest()
         assertEquals("/api/me/progress/li-p0/ep-2", again.requestUrl!!.encodedPath)
-        assertEquals(710.0, again.json()["currentTime"]!!.jsonPrimitive.double, 0.001)
+        // Still with the length, so other apps show how far through it is.
+        val written = again.json()
+        assertEquals(710.0, written["currentTime"]!!.jsonPrimitive.double, 0.001)
+        assertEquals(1454.2, written["duration"]!!.jsonPrimitive.double, 0.001)
     }
 
     @Test

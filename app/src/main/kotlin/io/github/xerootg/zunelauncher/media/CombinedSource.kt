@@ -196,7 +196,7 @@ class CombinedSource(private val entries: StateFlow<List<LabelledSource>>) : Med
     override suspend fun cover(artwork: String, sizePx: Int) =
         LateAddress.artSourceOf(artwork)?.let(::sourceOf)?.cover(artwork, sizePx)
 
-    override suspend fun resumeMs(id: MediaId) = sourceOf(id.source)?.resumeMs(id) ?: 0
+    override suspend fun resumeMs(id: MediaId) = sourceOf(id.source)?.resumeMs(id)
 
     override suspend fun played(id: MediaId) {
         sourceOf(id.source)?.played(id)

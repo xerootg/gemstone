@@ -246,7 +246,11 @@ class PlaybackRulesTest {
         assertTrue(PlaybackRules.movesToResume(arrivedMs = 0, positionMs = 400, resumeMs = 600_000))
         // Another device went back since the list was read.
         assertTrue(PlaybackRules.movesToResume(arrivedMs = 600_000, positionMs = 600_500, resumeMs = 300_000))
+        // Begun again or finished on another device: back to the start.
+        assertTrue(PlaybackRules.movesToResume(arrivedMs = 600_000, positionMs = 600_500, resumeMs = 0))
         assertFalse(PlaybackRules.movesToResume(arrivedMs = 0, positionMs = 400, resumeMs = 0))
+        // No answer leaves the item where it began.
+        assertFalse(PlaybackRules.movesToResume(arrivedMs = 600_000, positionMs = 600_500, resumeMs = null))
         assertFalse(PlaybackRules.movesToResume(arrivedMs = 600_000, positionMs = 600_500, resumeMs = 601_000))
         // Heard on a while, or seeked away (back or on) before the answer came.
         assertFalse(PlaybackRules.movesToResume(arrivedMs = 0, positionMs = 20_000, resumeMs = 600_000))

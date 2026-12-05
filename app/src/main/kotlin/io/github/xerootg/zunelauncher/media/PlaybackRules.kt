@@ -146,12 +146,13 @@ internal object PlaybackRules {
 
     /**
      * Whether the place the source answered with ([resumeMs]) should move the item, which arrived
-     * at [arrivedMs] and is at [positionMs] now: there is a place, it is not where the item
+     * at [arrivedMs] and is at [positionMs] now: there is an answer (the start is one, for an
+     * item begun again or finished elsewhere since a list was read), it is not where the item
      * already is, and the owner has neither moved meanwhile nor heard so much that a jump would
      * surprise them more than help.
      */
-    fun movesToResume(arrivedMs: Long, positionMs: Long, resumeMs: Long): Boolean =
-        resumeMs > 0 && positionMs - arrivedMs in 0 until LATE_RESUME_MS && kotlin.math.abs(resumeMs - positionMs) > SAME_PLACE_MS
+    fun movesToResume(arrivedMs: Long, positionMs: Long, resumeMs: Long?): Boolean =
+        resumeMs != null && positionMs - arrivedMs in 0 until LATE_RESUME_MS && kotlin.math.abs(resumeMs - positionMs) > SAME_PLACE_MS
 
     /** How near its start an arrived item must be to count as not placed by anyone. */
     const val UNPLACED_MS = 3_000L

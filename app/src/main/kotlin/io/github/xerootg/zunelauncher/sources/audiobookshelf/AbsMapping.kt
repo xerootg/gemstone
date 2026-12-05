@@ -75,6 +75,9 @@ internal class AbsMapping(private val source: String) {
         Chapter(LocalLibrary.clean(chapter.title) ?: "chapter ${i + 1}", msOf(chapter.start), msOf(chapter.end))
     }
 
+    /** The name a book or podcast is filed under, as [book] and [podcast] give it. */
+    fun sortName(item: LibraryItem, ignorePrefix: Boolean): String = item.media?.metadata.let { sortNameOf(it, titleOf(it), ignorePrefix) }
+
     private fun titleOf(meta: Metadata?) = LocalLibrary.clean(meta?.title) ?: LocalLibrary.UNKNOWN
 
     // No cover on the server means none to ask for.

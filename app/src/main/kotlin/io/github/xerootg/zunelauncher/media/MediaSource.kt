@@ -95,9 +95,11 @@ interface MediaSource {
     /**
      * Where the owner left the book or episode [id], asked by the player as the queue reaches an
      * item nobody chose a place in, so it carries on from there rather than from its start. Zero
-     * for the start: nothing remembered, finished, or a source that keeps no places.
+     * for the start (never begun, or finished), which is an answer too: a list's older copy of
+     * the place is then wrong. Null when there is no answer: a source that keeps no places, or
+     * one that could not be asked, so the item stays where it began.
      */
-    suspend fun resumeMs(id: MediaId): Long = 0
+    suspend fun resumeMs(id: MediaId): Long? = null
 
     /** Tells the source a track was played to its end, for servers that keep play counts. */
     suspend fun played(id: MediaId) {}

@@ -39,12 +39,13 @@ object AbsCanned {
         {"id":"lib-p","name":"Podcasts","mediaType":"podcast","folders":[],"displayOrder":2}
     ]}"""
 
-    /** A page of books, minified, the first [count] of [names]. */
-    fun books(vararg names: String, total: Int = names.size) = page(
+    /** A page of books, minified, the first [count] of [names]; those in [ebooks] have no audio. */
+    fun books(vararg names: String, total: Int = names.size, ebooks: Set<String> = emptySet()) = page(
         names.mapIndexed { i, name ->
+            val tracks = if (name in ebooks) ""","numTracks":0""" else ""
             val ignore = if (name.startsWith("The ")) name.removePrefix("The ") + ", The" else name
             val cover = if (i == 0) "null" else "\"/audiobooks/$name/cover.jpg\""
-            """{"id":"li-b$i","libraryId":"lib-b","mediaType":"book","media":{"metadata":{"title":"$name","titleIgnorePrefix":"$ignore","authorName":"Author $i","narratorName":"Reader $i","seriesName":null},"coverPath":$cover,"numChapters":2,"duration":36000.5}}"""
+            """{"id":"li-b$i","libraryId":"lib-b","mediaType":"book","media":{"metadata":{"title":"$name","titleIgnorePrefix":"$ignore","authorName":"Author $i","narratorName":"Reader $i","seriesName":null},"coverPath":$cover,"numChapters":2,"duration":36000.5$tracks}}"""
         },
         total,
     )

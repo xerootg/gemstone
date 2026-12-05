@@ -118,7 +118,7 @@ class PlaybackService : MediaSessionService() {
                 scope.launch {
                     val at = app.library.resumeMs(id)
                     withContext(Dispatchers.Main) {
-                        if (player.currentMediaItem?.mediaId == item.mediaId && PlaybackRules.movesToResume(arrivedMs, player.currentPosition, at)) {
+                        if (at != null && player.currentMediaItem?.mediaId == item.mediaId && PlaybackRules.movesToResume(arrivedMs, player.currentPosition, at)) {
                             player.seekTo(at)
                         }
                     }

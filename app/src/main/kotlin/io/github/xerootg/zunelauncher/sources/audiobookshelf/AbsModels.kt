@@ -72,6 +72,8 @@ internal class Media(
     /** Null when the item has no cover; what the path is does not matter here. */
     val coverPath: String? = null,
     val duration: Double? = null,
+    /** How many audio files a book plays; zero for a book that is only an ebook. Older answers leave it out. */
+    val numTracks: Int? = null,
     val numEpisodes: Int? = null,
     val chapters: List<AbsChapter> = emptyList(),
     val episodes: List<AbsEpisode> = emptyList(),

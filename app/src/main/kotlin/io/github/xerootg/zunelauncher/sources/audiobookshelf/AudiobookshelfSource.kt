@@ -5,6 +5,7 @@ import io.github.xerootg.zunelauncher.media.Artist
 import io.github.xerootg.zunelauncher.media.Book
 import io.github.xerootg.zunelauncher.media.Chapter
 import io.github.xerootg.zunelauncher.media.Episode
+import io.github.xerootg.zunelauncher.media.FilteredPages
 import io.github.xerootg.zunelauncher.media.Genre
 import io.github.xerootg.zunelauncher.media.LateAddress
 import io.github.xerootg.zunelauncher.media.MediaId
@@ -87,6 +88,14 @@ class AudiobookshelfSource internal constructor(
     private val plays = HashMap<String, Play>()
     private val opening = Mutex()
 
+    // The length of each item whose session the server closed while it played, by its key, so
+    // the places written straight to the owner's progress still carry how far through it is;
+    // guarded by [plays].
+    private val lengths = HashMap<String, Long>()
+
+    // The list kept for each library type; guarded by itself. See [listing].
+    private val listings = HashMap<String, Listing>()
+
     override fun refresh() = calls.refresh()
 
     override fun retry() = calls.retry()
@@ -116,12 +125,12 @@ class AudiobookshelfSource internal constructor(
 
     override suspend fun bookPage(from: Int, count: Int): List<Book> = calls.guard(emptyList(), warn) {
         val who = who()
-        merged(Library.BOOK, from, count, Book::sortName) { map.book(it, who.places, who.ignorePrefix) }
+        listing(Library.BOOK, who.ignorePrefix, ::playable).get(from, count).map { map.book(it, who.places, who.ignorePrefix) }
     }
 
     override suspend fun podcastPage(from: Int, count: Int): List<Podcast> = calls.guard(emptyList(), warn) {
         val who = who()
-        merged(Library.PODCAST, from, count, Podcast::sortName) { map.podcast(it, who.ignorePrefix) }
+        listing(Library.PODCAST, who.ignorePrefix) { true }.get(from, count).map { map.podcast(it, who.ignorePrefix) }
     }
 
     override suspend fun book(id: MediaId): Book? = calls.guard(null, warn) {
@@ -162,7 +171,7 @@ class AudiobookshelfSource internal constructor(
     }
 
     // The session's own answer, which is the server's place now; a list's copy may be minutes old.
-    override suspend fun resumeMs(id: MediaId): Long = playOf(id)?.startMs ?: 0
+    override suspend fun resumeMs(id: MediaId): Long? = playOf(id)?.startMs
 
     override suspend fun report(id: MediaId, report: PlayReport) {
         if (client.auth == null || id.source != name) return
@@ -174,12 +183,13 @@ class AudiobookshelfSource internal constructor(
             // Another item starting means any play opened but never heard will not be heard
             // as it is: its place is let go with it, so a later play asks the server afresh.
             if (started) plays.values.removeAll { !it.started && it !== plays[id.key] }
-            if (stopped) plays.remove(id.key) else plays[id.key]
-        }
-        if (play == null) {
+            val length = if (stopped) lengths.remove(id.key) else lengths[id.key]
+            (if (stopped) plays.remove(id.key) else plays[id.key]) to (length ?: 0L)
+        }.let { (play, length) ->
+            if (play != null) return@let play
             // No session for it: the server closed it and the player has not loaded the item
             // again since. The place still goes straight to the owner's progress.
-            if (!started) keepPlace(id, report.positionMs, 0)
+            if (!started) keepPlace(id, report.positionMs, length)
             if (stopped) calls.changed()
             return
         }
@@ -202,7 +212,10 @@ class AudiobookshelfSource internal constructor(
             if (e.status == 404) {
                 // The server closed the session itself (it does after a long pause): keep the
                 // place anyway, and open a new session the next time the item loads.
-                synchronized(plays) { if (plays[id.key] === play) plays.remove(id.key) }
+                synchronized(plays) {
+                    if (plays[id.key] === play) plays.remove(id.key)
+                    if (!stopped) lengths[id.key] = play.durationMs
+                }
                 keepPlace(id, report.positionMs, play.durationMs)
             } else {
                 // A missed report only leaves the place a little behind; not worth troubling the owner.
@@ -295,18 +308,37 @@ class AudiobookshelfSource internal constructor(
     private suspend fun expanded(item: String): LibraryItem =
         calls.call("item/$item") { client.get("api/items/$item", listOf("expanded" to "1"), LibraryItem.serializer()) }
 
-    // Every library of [type] as one list in name order: one library is read as it is, several
-    // are merged a page from each at a time.
-    private suspend fun <T> merged(type: String, from: Int, count: Int, nameOf: (T) -> String, convert: (LibraryItem) -> T): List<T> {
-        val readers = libraries(type).map { library ->
-            val read: suspend (Int, Int) -> List<T> = { f, c -> itemsOf(library.id, f, c).map(convert) }
-            read
+    // Every library of [type] as one list in name order, the items not to [keep] left out: one
+    // library is read as it is, several are merged a page from each at a time. The list is kept
+    // until the content changes, so each page reads on from the last rather than from the top.
+    // It holds the server's items, not what they become, so places are mapped fresh each time.
+    private suspend fun listing(type: String, ignorePrefix: Boolean, keep: (LibraryItem) -> Boolean): Listing {
+        val revision = calls.revision.value
+        val libraries = libraries(type).map(Library::id)
+        synchronized(listings) {
+            listings[type]?.takeIf { it.revision == revision && it.libraries == libraries && it.ignorePrefix == ignorePrefix }?.let { return it }
         }
-        return when (readers.size) {
-            0 -> emptyList()
-            1 -> readers[0](from, count)
-            else -> MergedPages(readers, nameOf).get(from, count)
+        val readers = libraries.map { library -> FilteredPages({ f, c -> itemsOf(library, f, c) }, keep, PAGE) }
+        val nameOf = { item: LibraryItem -> map.sortName(item, ignorePrefix) }
+        val pages: suspend (Int, Int) -> List<LibraryItem> = when (readers.size) {
+            0 -> { _, _ -> emptyList() }
+            1 -> readers[0]::get
+            else -> MergedPages(readers.map { it::get }, nameOf)::get
         }
+        return Listing(revision, libraries, ignorePrefix, pages).also { synchronized(listings) { listings[type] = it } }
+    }
+
+    // A book with no audio is only an ebook, which the server will not play; older servers do
+    // not say, and their books are taken as playable.
+    private fun playable(item: LibraryItem) = item.media?.numTracks != 0
+
+    private class Listing(
+        val revision: Int,
+        val libraries: List<String>,
+        val ignorePrefix: Boolean,
+        private val pages: suspend (Int, Int) -> List<LibraryItem>,
+    ) {
+        suspend fun get(from: Int, count: Int) = pages(from, count)
     }
 
     // [count] items of a library in title order from place [from]. The server pages by number,
