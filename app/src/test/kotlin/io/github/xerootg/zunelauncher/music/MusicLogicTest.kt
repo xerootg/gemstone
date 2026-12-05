@@ -69,15 +69,6 @@ class MusicLogicTest {
     }
 
     @Test
-    fun upNextTakesTheFollowingItems() {
-        val queue = listOf("a", "b", "c", "d", "e")
-        assertEquals(listOf("c", "d", "e"), upNext(queue, 1))
-        assertEquals(listOf("e"), upNext(queue, 3))
-        assertEquals(emptyList<String>(), upNext(queue, 4))
-        assertEquals(emptyList<String>(), upNext(queue, -1))
-    }
-
-    @Test
     fun repeatCyclesOffAllOne() {
         assertEquals(RepeatMode.All, nextRepeat(RepeatMode.Off))
         assertEquals(RepeatMode.One, nextRepeat(RepeatMode.All))

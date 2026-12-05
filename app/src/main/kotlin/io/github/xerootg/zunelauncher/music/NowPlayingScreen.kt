@@ -120,6 +120,7 @@ fun NowPlayingScreen(app: ZuneApp, open: (Screen, HeroOrigin?) -> Unit) {
     val current by playback.current.collectAsState()
     val queue by playback.queue.collectAsState()
     val index by playback.currentIndex.collectAsState()
+    val upNext by playback.upNext.collectAsState()
     val state by playback.state.collectAsState()
     val repeat by playback.repeat.collectAsState()
     val shuffle by playback.shuffle.collectAsState()
@@ -154,7 +155,7 @@ fun NowPlayingScreen(app: ZuneApp, open: (Screen, HeroOrigin?) -> Unit) {
         val title = rememberPlace()
         TitleBlock(
             item,
-            upNext(queue, index),
+            upNext,
             title,
             Modifier.offset(x = zuneUnits(16f), y = zuneUnits(350f)).zuneMotion(TitleMoves),
         ) { open(Screen.NowPlayingList, HeroOrigin("now-playing-title", title.rect)) }

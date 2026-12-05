@@ -64,6 +64,33 @@ internal object PlaybackRules {
     fun playNextIndex(queueSize: Int, currentIndex: Int): Int =
         if (queueSize == 0 || currentIndex < 0) 0 else (currentIndex + 1).coerceAtMost(queueSize)
 
+    /**
+     * The queue places heard after [current], in the order the player will play them. [next]
+     * is the player's own step from one place to the next, in its shuffle order when shuffle
+     * is on, and answers [C.INDEX_UNSET] past the end. The walk stops at [count] places, at
+     * the end, or when it comes back round to a place already passed, as a short queue that
+     * repeats does.
+     */
+    fun upNextPlaces(current: Int, count: Int, next: (Int) -> Int): List<Int> {
+        if (current < 0) return emptyList()
+        val places = ArrayList<Int>(count)
+        var at = current
+        while (places.size < count) {
+            at = next(at)
+            if (at == C.INDEX_UNSET || at == current || at in places) break
+            places += at
+        }
+        return places
+    }
+
+    /**
+     * The repeat mode to walk the queue with when looking ahead. Repeating one song still
+     * moves on to the next song when the owner skips, so looking ahead treats it as off, the
+     * same way the player's own skip does.
+     */
+    fun lookAheadRepeatMode(playerMode: Int): Int =
+        if (playerMode == Player.REPEAT_MODE_ONE) Player.REPEAT_MODE_OFF else playerMode
+
     /** The player says "unknown" with a sentinel; screens get zero instead. */
     fun knownTime(ms: Long): Long = if (ms == C.TIME_UNSET || ms < 0) 0 else ms
 

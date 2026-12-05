@@ -105,8 +105,13 @@ private fun Songs(actions: MusicActions) {
 
 @Composable
 private fun Genres(actions: MusicActions) {
-    val list = rememberMedia(actions.source) { lettered(genres(), Genre::name) { it.id.encoded } } ?: return
-    if (list.ordered.isEmpty()) return EmptyLine("none of your music is tagged with a genre")
+    // Whether there is any music at all, so an empty library reads the same here as on the
+    // other pages and the genre line is kept for music that is only missing its tags.
+    val (list, anyMusic) = rememberMedia(actions.source) {
+        val genres = genres()
+        lettered(genres, Genre::name) { it.id.encoded } to (genres.isNotEmpty() || tracks().isNotEmpty())
+    } ?: return
+    if (list.ordered.isEmpty()) return EmptyLine(if (anyMusic) "none of your music is tagged with a genre" else NoMusic)
     LetteredList(list) { genre, slot ->
         val covers = rememberMedia(actions.source, genre.id) { coversOf(tracks(genre.id)) }.orEmpty()
         val name = rememberPlace()

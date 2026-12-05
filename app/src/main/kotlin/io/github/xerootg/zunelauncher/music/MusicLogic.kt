@@ -36,10 +36,6 @@ fun nowPlayingLine(item: Playable): String =
 /** The line over the song list: which track of how many. */
 fun positionLine(index: Int, size: Int): String = if (size == 0 || index < 0) "" else "${index + 1} of $size"
 
-/** The few items after the current one, in queue order. */
-fun <T> upNext(queue: List<T>, index: Int, count: Int = 3): List<T> =
-    if (index < 0) emptyList() else queue.drop(index + 1).take(count)
-
 /** What a press on the repeat button changes to: off, then all, then one, then off again. */
 fun nextRepeat(mode: RepeatMode): RepeatMode = when (mode) {
     RepeatMode.Off -> RepeatMode.All

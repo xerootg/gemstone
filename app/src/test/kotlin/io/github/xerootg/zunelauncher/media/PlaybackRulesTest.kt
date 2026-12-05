@@ -74,4 +74,42 @@ class PlaybackRulesTest {
         assertFalse(PlaybackRules.validIndex(1, 1))
         assertFalse(PlaybackRules.validIndex(-1, 3))
     }
+
+    // A player's step through [order]: the place after [at] in that order, wrapping round when
+    // the whole queue repeats.
+    private fun stepper(order: List<Int>, repeatAll: Boolean = false): (Int) -> Int = { at ->
+        val k = order.indexOf(at) + 1
+        when {
+            k < order.size -> order[k]
+            repeatAll -> order.first()
+            else -> C.INDEX_UNSET
+        }
+    }
+
+    @Test
+    fun upNextFollowsThePlayersOrder() {
+        val inOrder = stepper(listOf(0, 1, 2, 3, 4))
+        assertEquals(listOf(2, 3, 4), PlaybackRules.upNextPlaces(1, 3, inOrder))
+        assertEquals(listOf(4), PlaybackRules.upNextPlaces(3, 3, inOrder))
+        assertEquals(emptyList<Int>(), PlaybackRules.upNextPlaces(4, 3, inOrder))
+        assertEquals(emptyList<Int>(), PlaybackRules.upNextPlaces(-1, 3, inOrder))
+        // Shuffled: what is heard after place 1 is the shuffle order, not the places after it.
+        val shuffled = stepper(listOf(3, 1, 4, 0, 2))
+        assertEquals(listOf(4, 0, 2), PlaybackRules.upNextPlaces(1, 3, shuffled))
+    }
+
+    @Test
+    fun upNextWrapsOnceWhenTheQueueRepeats() {
+        assertEquals(listOf(0, 1), PlaybackRules.upNextPlaces(4, 2, stepper(listOf(0, 1, 2, 3, 4), repeatAll = true)))
+        // A queue shorter than the look-ahead lists each other song once, never the current one.
+        assertEquals(listOf(0), PlaybackRules.upNextPlaces(1, 3, stepper(listOf(0, 1), repeatAll = true)))
+        assertEquals(emptyList<Int>(), PlaybackRules.upNextPlaces(0, 3, stepper(listOf(0), repeatAll = true)))
+    }
+
+    @Test
+    fun lookAheadTreatsRepeatOneAsOff() {
+        assertEquals(Player.REPEAT_MODE_OFF, PlaybackRules.lookAheadRepeatMode(Player.REPEAT_MODE_ONE))
+        assertEquals(Player.REPEAT_MODE_ALL, PlaybackRules.lookAheadRepeatMode(Player.REPEAT_MODE_ALL))
+        assertEquals(Player.REPEAT_MODE_OFF, PlaybackRules.lookAheadRepeatMode(Player.REPEAT_MODE_OFF))
+    }
 }

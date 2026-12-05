@@ -35,7 +35,9 @@ import java.io.FileNotFoundException
  */
 class Artwork(context: Context, changes: StateFlow<Int>) {
     private val resolver = context.contentResolver
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    // A few decodes at a time: a fling through a long list asks for covers faster than they
+    // decode, and the whole IO pool working on rows already gone would starve the rows in view.
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(DECODES))
 
     private val cache = object : LruCache<String, ImageBitmap>(CACHE_BYTES) {
         override fun sizeOf(key: String, value: ImageBitmap) = value.width * value.height * 4
@@ -153,6 +155,7 @@ class Artwork(context: Context, changes: StateFlow<Int>) {
     companion object {
         private const val TAG = "Artwork"
         private const val MISSING_ENTRIES = 512
+        private const val DECODES = 4
         private const val MAX_STEP = 1024
         private val CACHE_BYTES = (Runtime.getRuntime().maxMemory() / 16).coerceAtMost(48L shl 20).toInt()
 
