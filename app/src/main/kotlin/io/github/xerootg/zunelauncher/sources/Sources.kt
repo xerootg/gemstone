@@ -134,8 +134,15 @@ class Sources(
         val deviceId = withContext(Dispatchers.IO) { id?.let { absAuth(store.secret(it)) }?.deviceId } ?: newDeviceId()
         return when (val result = AbsSignIn.signIn(http, address, user, secret, useKey, deviceId)) {
             is AbsSignInResult.Refused -> result.line
-            is AbsSignInResult.Done -> save(id, Account.AUDIOBOOKSHELF, result.address, user, result.label) {
-                AbsClient.json.encodeToString(AbsAuth.serializer(), result.auth)
+            is AbsSignInResult.Done -> {
+                // The sign-in this one replaces, still holding its own tokens.
+                val replaced = id?.let { _servers.value[it] }
+                save(id, Account.AUDIOBOOKSHELF, result.address, user, result.label) {
+                    AbsClient.json.encodeToString(AbsAuth.serializer(), result.auth)
+                }.also { refused ->
+                    // Its refresh token would otherwise stay live on the server until it runs out.
+                    if (refused == null) replaced?.let { scope.launch { it.signOut() } }
+                }
             }
         }
     }

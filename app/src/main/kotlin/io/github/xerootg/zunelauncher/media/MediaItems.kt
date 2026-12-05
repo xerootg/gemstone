@@ -7,7 +7,7 @@ import androidx.media3.common.MediaMetadata
 
 private const val EXTRA_DURATION = "zune.durationMs"
 private const val EXTRA_ARTWORK = "zune.artwork"
-private const val EXTRA_RESUME = "zune.resume"
+private const val EXTRA_PLACED = "zune.placed"
 
 /**
  * The playable URI travels twice: as the item's own URI and in its request metadata. A
@@ -18,10 +18,12 @@ private const val EXTRA_RESUME = "zune.resume"
  * read as a thumbnail. The session would read whatever artwork URI it is given to the end for
  * the notification, so a video's travels in the extras instead, out of the session's sight.
  *
- * [resume] marks an item played "from where it was left": the place it starts at is the copy a
- * list held, and the player asks its source for the current one as it arrives (see [resumes]).
+ * [placed] marks an item whose start the owner chose (from the start, from a chapter), which the
+ * player leaves where it starts. Every other book or episode is taken to where its source says
+ * it was left as it arrives, so the marker is the exception and its absence the safe default
+ * (see [placed][MediaItem.placed]).
  */
-fun Playable.toMediaItem(resume: Boolean = false): MediaItem {
+fun Playable.toMediaItem(placed: Boolean = false): MediaItem {
     val target = Uri.parse(uri)
     val metadata = MediaMetadata.Builder()
         .setTitle(title)
@@ -44,7 +46,7 @@ fun Playable.toMediaItem(resume: Boolean = false): MediaItem {
         .setRequestMetadata(
             MediaItem.RequestMetadata.Builder()
                 .setMediaUri(target)
-                .setExtras(if (resume) Bundle().apply { putBoolean(EXTRA_RESUME, true) } else null)
+                .setExtras(if (placed) Bundle().apply { putBoolean(EXTRA_PLACED, true) } else null)
                 .build(),
         )
         .setMediaMetadata(metadata)
@@ -77,8 +79,8 @@ fun MediaItem.toPlayable(): Playable? {
     )
 }
 
-/** Whether the item was played from where it was left; see [toMediaItem]. */
-internal val MediaItem.resumes: Boolean get() = requestMetadata.extras?.getBoolean(EXTRA_RESUME) == true
+/** Whether the owner chose where the item starts; see [toMediaItem]. */
+internal val MediaItem.placed: Boolean get() = requestMetadata.extras?.getBoolean(EXTRA_PLACED) == true
 
 /** Gives back the URI a controller's item lost on its way to the session. */
 internal fun MediaItem.withPlayableUri(): MediaItem? = when {

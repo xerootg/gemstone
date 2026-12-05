@@ -276,6 +276,39 @@ class AudiobookshelfSourceTest {
     }
 
     @Test
+    fun aSessionForAnItemNeverHeardIsNotTrustedForLong() = runBlocking {
+        answer(AbsCanned.bookSession)
+        answer(AbsCanned.bookSession)
+        val source = source()
+        val book = id(MediaId.Kind.Book, "li-b1")
+        // Loaded ahead and not played: after a minute its place may have moved on elsewhere,
+        // so the place is asked for again with a new session.
+        source.stream(book)
+        now += AudiobookshelfSource.UNHEARD_KEPT_MS
+        source.resumeMs(book)
+        assertEquals(2, server.requestCount)
+    }
+
+    @Test
+    fun anotherItemStartingLetsGoOfOnesNeverHeard() = runBlocking {
+        answer(AbsCanned.bookSession)
+        answer(AbsCanned.episodeSession)
+        answer(AbsCanned.bookSession)
+        val source = source()
+        val book = id(MediaId.Kind.Book, "li-b1")
+        val episode = id(MediaId.Kind.Episode, "li-p0/ep-2")
+        // The book is tapped and replaced by the episode before it plays.
+        source.stream(book)
+        source.stream(episode)
+        source.report(episode, PlayReport(PlayReport.Stage.Started, 0, paused = false))
+        // The episode's own session stays; the book's place is asked for afresh.
+        source.resumeMs(episode)
+        assertEquals(2, server.requestCount)
+        source.resumeMs(book)
+        assertEquals(3, server.requestCount)
+    }
+
+    @Test
     fun turnedAwayFromOneItemIsNotTheWholeServer() = runBlocking {
         answer("Forbidden", 403)
         val source = source()

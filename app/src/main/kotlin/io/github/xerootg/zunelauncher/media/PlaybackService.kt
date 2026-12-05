@@ -104,7 +104,7 @@ class PlaybackService : MediaSessionService() {
                 if (PlaybackRules.finishedBy(reason)) heard?.let(::reportPlayed)
                 heard = mediaItem
                 val spoken = PlaybackRules.isSpoken(mediaItem?.mediaMetadata?.mediaType)
-                if (mediaItem != null && PlaybackRules.resumesOnArrival(spoken, reason, player.currentPosition, mediaItem.resumes)) {
+                if (mediaItem != null && PlaybackRules.resumesOnArrival(spoken, reason, player.currentPosition, mediaItem.placed)) {
                     resume(mediaItem, player.currentPosition)
                 }
             }

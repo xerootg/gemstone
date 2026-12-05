@@ -140,14 +140,15 @@ class Playback(private val context: Context) {
      * Plays [items] from [startIndex], [startMs] into that item. Spoken word plays in order and
      * once, so shuffle and repeat are turned off for it; see [PlaybackRules.isSpokenQueue].
      * [resume] says [startMs] is where a list last saw the owner leave it, which the player
-     * corrects from the source, whose place may be newer.
+     * corrects from the source, whose place may be newer; without it the start was chosen and
+     * is kept. The other items carry no choice, so each is taken to where it was left.
      */
     fun play(items: List<Playable>, startIndex: Int = 0, startMs: Long = 0, resume: Boolean = false) {
         if (items.isEmpty()) return
         _starting.value = true
         val spoken = PlaybackRules.isSpokenQueue(items)
         val start = startIndex.coerceIn(items.indices)
-        val queued = items.mapIndexed { at, item -> item.toMediaItem(resume = resume && at == start) }
+        val queued = items.mapIndexed { at, item -> item.toMediaItem(placed = !resume && at == start) }
         command {
             if (spoken) {
                 it.shuffleModeEnabled = false

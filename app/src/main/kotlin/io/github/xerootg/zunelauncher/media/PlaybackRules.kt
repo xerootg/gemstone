@@ -132,14 +132,15 @@ internal object PlaybackRules {
     /**
      * Whether an item the player just moved to must first be taken to where the owner left it,
      * as its source knows it now. Only spoken word remembers a place, and only when nobody chose
-     * one: the queue moving on by itself or a skip to an item from its start, or a new queue
-     * played "from where it was left" ([resumes]), which starts at a list's copy of the place
-     * that may be older than the source's. A new queue that names its start (from the start,
-     * from a chapter) is left alone.
+     * one: the queue moving on by itself or a skip to an item from its start, or any change of
+     * queue that lands on an item whose start the owner did not name ([placed]): a new queue
+     * played "from where it was left", which starts at a list's copy of the place that may be
+     * older than the source's, or the next item after the current one is taken out. A new queue
+     * that names its start (from the start, from a chapter) is left alone.
      */
-    fun resumesOnArrival(spoken: Boolean, transitionReason: Int, positionMs: Long, resumes: Boolean): Boolean = spoken && when (transitionReason) {
+    fun resumesOnArrival(spoken: Boolean, transitionReason: Int, positionMs: Long, placed: Boolean): Boolean = spoken && when (transitionReason) {
         Player.MEDIA_ITEM_TRANSITION_REASON_AUTO, Player.MEDIA_ITEM_TRANSITION_REASON_SEEK -> positionMs < UNPLACED_MS
-        Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED -> resumes
+        Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED -> !placed
         else -> false
     }
 

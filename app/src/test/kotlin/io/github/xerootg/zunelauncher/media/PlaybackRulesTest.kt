@@ -227,16 +227,18 @@ class PlaybackRulesTest {
         val seek = Player.MEDIA_ITEM_TRANSITION_REASON_SEEK
         val queue = Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED
         // The queue moving on to an older episode, and a tap on one in the song list.
-        assertTrue(PlaybackRules.resumesOnArrival(spoken = true, auto, 0, resumes = false))
-        assertTrue(PlaybackRules.resumesOnArrival(spoken = true, seek, 0, resumes = false))
+        assertTrue(PlaybackRules.resumesOnArrival(spoken = true, auto, 0, placed = false))
+        assertTrue(PlaybackRules.resumesOnArrival(spoken = true, seek, 0, placed = false))
         // A play from where it was left starts at a list's copy, which the source may correct.
-        assertTrue(PlaybackRules.resumesOnArrival(spoken = true, queue, 600_000, resumes = true))
+        assertTrue(PlaybackRules.resumesOnArrival(spoken = true, queue, 600_000, placed = false))
+        // The current episode taken out of the queue lands on the next, which nobody placed.
+        assertTrue(PlaybackRules.resumesOnArrival(spoken = true, queue, 0, placed = false))
         // A play that named its start, music, and a seek to a place inside the item are left alone.
-        assertFalse(PlaybackRules.resumesOnArrival(spoken = true, queue, 0, resumes = false))
-        assertFalse(PlaybackRules.resumesOnArrival(spoken = false, auto, 0, resumes = false))
-        assertFalse(PlaybackRules.resumesOnArrival(spoken = true, seek, 60_000, resumes = false))
+        assertFalse(PlaybackRules.resumesOnArrival(spoken = true, queue, 0, placed = true))
+        assertFalse(PlaybackRules.resumesOnArrival(spoken = false, auto, 0, placed = false))
+        assertFalse(PlaybackRules.resumesOnArrival(spoken = true, seek, 60_000, placed = false))
         // Repeating an item is not arriving at it.
-        assertFalse(PlaybackRules.resumesOnArrival(spoken = true, Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT, 0, resumes = true))
+        assertFalse(PlaybackRules.resumesOnArrival(spoken = true, Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT, 0, placed = false))
     }
 
     @Test

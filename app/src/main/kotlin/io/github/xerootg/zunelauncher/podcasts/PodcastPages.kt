@@ -73,7 +73,8 @@ fun PodcastPage(app: ZuneApp, podcast: Podcast, open: (Screen, HeroOrigin?) -> U
 /**
  * One episode: play from where it was left, or from the start, then when it came out, how long
  * it runs or how far the owner got, and its notes. It is read again from its podcast's list,
- * so coming back after listening shows the place reached.
+ * so coming back after listening shows the place reached, as the server last told it: that
+ * answer is shared for a few minutes, and playing asks for the place afresh.
  */
 @Composable
 fun EpisodePage(app: ZuneApp, episode: Episode, podcast: Podcast, open: (Screen, HeroOrigin?) -> Unit) {
@@ -106,7 +107,8 @@ fun EpisodePage(app: ZuneApp, episode: Episode, podcast: Podcast, open: (Screen,
 /**
  * One audiobook: its cover behind the header, the author under its title, play from where it
  * was left or from the start, who reads it and how far the owner got, then its chapters, each
- * of which plays the book from there. Read again as it opens, so the place is the latest.
+ * of which plays the book from there. Read again as it opens, though the place in it is the
+ * server's answer of up to a few minutes ago; playing asks for the place afresh.
  */
 @Composable
 fun BookPage(app: ZuneApp, book: Book, open: (Screen, HeroOrigin?) -> Unit) {

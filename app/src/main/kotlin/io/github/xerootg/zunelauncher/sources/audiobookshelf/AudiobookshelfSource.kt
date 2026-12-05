@@ -75,6 +75,11 @@ class AudiobookshelfSource internal constructor(
     private class Play(val session: String, val files: List<File>, val durationMs: Long, val startMs: Long, val at: Long) {
         var reportedAt = at
         var listening = false
+
+        // Whether the item has been heard. Only a heard item is ever reported stopped, so one
+        // opened and never played (the next episode loaded ahead, or a tap replaced at once)
+        // is let go by other means; see [kept].
+        var started = false
     }
 
     // The play under way for each item, by its key; guarded by itself. Opening is one at a time,
@@ -165,7 +170,12 @@ class AudiobookshelfSource internal constructor(
         val started = report.stage == PlayReport.Stage.Started
         // A stopped play is let go before the report goes out, so the item opened again while
         // it is on its way opens a session of its own rather than reusing this one.
-        val play = synchronized(plays) { if (stopped) plays.remove(id.key) else plays[id.key] }
+        val play = synchronized(plays) {
+            // Another item starting means any play opened but never heard will not be heard
+            // as it is: its place is let go with it, so a later play asks the server afresh.
+            if (started) plays.values.removeAll { !it.started && it !== plays[id.key] }
+            if (stopped) plays.remove(id.key) else plays[id.key]
+        }
         if (play == null) {
             // No session for it: the server closed it and the player has not loaded the item
             // again since. The place still goes straight to the owner's progress.
@@ -177,7 +187,10 @@ class AudiobookshelfSource internal constructor(
         val heard = listenedSeconds(play.listening, play.reportedAt, now)
         play.reportedAt = now
         play.listening = !stopped && !report.paused
-        if (started) return
+        if (started) {
+            play.started = true
+            return
+        }
         val body = buildJsonObject {
             put("currentTime", report.positionMs / 1000.0)
             put("timeListened", heard)
@@ -213,7 +226,11 @@ class AudiobookshelfSource internal constructor(
         }
     }
 
-    private fun kept(key: String): Play? = synchronized(plays) { plays[key]?.takeIf { clock() - it.at < PLAY_KEPT_MS } }
+    // A play is kept while its item may still be playing; one never heard only briefly, since
+    // its place is the server's at the moment it opened and may since have moved on elsewhere.
+    private fun kept(key: String): Play? = synchronized(plays) {
+        plays[key]?.takeIf { clock() - it.at < if (it.started) PLAY_KEPT_MS else UNHEARD_KEPT_MS }
+    }
 
     // Opens a listening session for a book, or an episode of a podcast. The files are asked for
     // as they are: the player reads every common audio format, and a transcode would need a
@@ -318,6 +335,9 @@ class AudiobookshelfSource internal constructor(
 
         /** How long a listening session is kept for its item when no stop is reported. */
         const val PLAY_KEPT_MS = 6 * 60 * 60 * 1000L
+
+        /** How long a listening session opened for an item that has not been heard is trusted. */
+        const val UNHEARD_KEPT_MS = 60 * 1000L
 
         /** The most listening one report claims, so a report delayed long after the last counts no more than a few. */
         const val MOST_HEARD_S = 60.0
