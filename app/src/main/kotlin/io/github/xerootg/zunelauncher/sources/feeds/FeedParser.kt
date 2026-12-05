@@ -125,9 +125,13 @@ internal class FeedParser(private val newParser: () -> XmlPullParser) {
             val parent = path.lastOrNull()?.name
             val text = node.text.toString().trim()
             // Notes written as markup (Atom's xhtml content) are text in child elements; inside
-            // notes it carries up, kept apart by a new line so words of two paragraphs do not run
-            // together. Nowhere else, or every enclosing element would hold the whole feed's text.
-            if (text.isNotEmpty() && insideNotes > 0) path.last().text.append('\n').append(text)
+            // notes it carries up, nowhere else, or every enclosing element would hold the whole
+            // feed's text. A block (a paragraph, a line break) stands on lines of its own so two
+            // paragraphs' words do not run together; inline markup (emphasis, a link) joins as written.
+            if (insideNotes > 0) {
+                val into = path.last().text
+                if (node.name in BLOCKS) into.append('\n').append(text).append('\n') else into.append(node.text)
+            }
             val current = item
             if (current != null) {
                 if (node.name in ITEMS && parent?.let { it in ITEMS } != true) {
@@ -207,6 +211,9 @@ internal class FeedParser(private val newParser: () -> XmlPullParser) {
         private val ROOTS = setOf("rss", "feed", "rdf")
         private val ITEMS = setOf("item", "entry")
         private val SHOWS = setOf("channel", "feed")
+
+        // The markup elements inside notes that start a new line.
+        private val BLOCKS = setOf("p", "div", "br", "li", "ul", "ol", "blockquote", "pre", "h1", "h2", "h3", "h4", "h5", "h6", "table", "tr", "hr")
 
         /** How deep elements may nest before a document is refused. */
         const val MAX_DEPTH = 64

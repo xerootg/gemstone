@@ -98,8 +98,9 @@ internal class FeedStore(private val state: Blobs, private val lists: Blobs, pri
         val before = now()
         val next = update(before)
         if (next === before) return@synchronized
-        loaded = next
+        // Written before it is taken as the state, so a change that could not be saved can be tried again.
         state.write(STATE, json.encodeToString(FeedState.serializer(), next))
+        loaded = next
         if (announce) _revision.update { it + 1 }
     }
 

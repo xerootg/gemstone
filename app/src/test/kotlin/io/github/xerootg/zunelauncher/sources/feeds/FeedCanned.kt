@@ -51,7 +51,7 @@ object FeedCanned {
             <updated>2023-05-06T07:08:09Z</updated>
             <link rel="alternate" href="https://example.com/1"/>
             <link rel="enclosure" type="audio/ogg" href="https://example.com/1.ogg"/>
-            <content type="xhtml"><div xmlns="http://www.w3.org/1999/xhtml"><p>One</p><p>Two</p></div></content>
+            <content type="xhtml"><div xmlns="http://www.w3.org/1999/xhtml"><p>One</p><p>Two co<em>op</em>erate<br/>Three</p></div></content>
           </entry>
         </feed>
     """.trimIndent()

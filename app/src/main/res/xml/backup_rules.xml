@@ -5,6 +5,5 @@
 <full-backup-content>
     <exclude domain="sharedpref" path="sources.xml" />
     <exclude domain="sharedpref" path="ratings.xml" />
-    <exclude domain="file" path="feeds.json" />
-    <exclude domain="file" path="feeds.json.bad" />
+    <exclude domain="file" path="feeds" />
 </full-backup-content>

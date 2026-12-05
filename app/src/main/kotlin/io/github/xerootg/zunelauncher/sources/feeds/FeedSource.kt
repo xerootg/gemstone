@@ -137,17 +137,31 @@ class FeedSource internal constructor(
             }
         }
         val url = read.address.toString()
-        if (!store.subscribe(url, read.feed, read.etag, read.modified)) return ALREADY
+        val added = saving { store.subscribe(url, read.feed, read.etag, read.modified) } ?: return NOT_SAVED
+        if (!added) return ALREADY
         sync?.changed()
         return null
     }
 
-    suspend fun unsubscribe(url: String) = withContext(Dispatchers.IO) {
-        store.unsubscribe(url)
+    /** Unsubscribes from the feed at [url]. Null when it worked, otherwise the one line that says why not. */
+    suspend fun unsubscribe(url: String): String? = withContext(Dispatchers.IO) {
+        saving { store.unsubscribe(url) } ?: return@withContext NOT_SAVED
         _troubles.update { it - url }
         // With nothing left to read, nothing is failing.
         if (store.subscriptions().isEmpty()) _access.value = SourceAccess(audio = true, video = false)
         sync?.changed()
+        null
+    }
+
+    // What [write] gave, or null when the phone's storage would not take the change; nothing
+    // changed then, so it can be tried again.
+    private inline fun <T : Any> saving(write: () -> T): T? = try {
+        write()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        warn("feeds could not be saved: ${e.javaClass.simpleName}")
+        null
     }
 
     /** Reads the feeds a sync server just subscribed this phone to, so their episodes show. */
@@ -354,6 +368,7 @@ class FeedSource internal constructor(
         const val LABEL = "podcast feeds"
         const val ALREADY = "already subscribed to that feed"
         const val NOT_A_FEED = "that address is not a podcast feed"
+        const val NOT_SAVED = "could not save that on this phone: its storage may be full; try again"
 
         /** How long a feed read is trusted when the podcasts page opens. */
         const val STALE_MS = 15 * 60 * 1000L

@@ -104,7 +104,7 @@ fun FeedsScreen(app: ZuneApp, open: (Screen) -> Unit) {
             if (loaded != null) item(key = "heading") { ListHeading(countOf(subscribed.size, "subscription", "subscriptions")) }
             itemsIndexed(subscribed, key = { _, it -> it.url }) { index, feed ->
                 val host = feed.url.toHttpUrlOrNull()?.host ?: feed.url
-                val menu = { overlay.show(feed.title, listOf(MenuAction("unsubscribe") { scope.launch { feeds.unsubscribe(feed.url) } })) }
+                val menu = { overlay.show(feed.title, listOf(MenuAction("unsubscribe") { scope.launch { problem = feeds.unsubscribe(feed.url) } })) }
                 ZuneRow(
                     feed.title,
                     Modifier.zuneItem(index + 5),

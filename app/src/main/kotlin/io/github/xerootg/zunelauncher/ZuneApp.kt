@@ -74,7 +74,9 @@ class ZuneApp : Application() {
         // Subscriptions and places go along when moving to a new phone but never to a cloud
         // backup, as a private feed's address works as a password; the episode lists go in
         // neither, since they can always be read from the feeds again.
-        val feedStore = FeedStore(FileBlobs(filesDir), FileBlobs(File(noBackupFilesDir, "feeds")), System::currentTimeMillis)
+        // The state has a folder of its own so the rules can leave out every file kept there:
+        // the half-written copies a safe write leaves behind hold the same addresses.
+        val feedStore = FeedStore(FileBlobs(File(filesDir, "feeds")), FileBlobs(File(noBackupFilesDir, "feeds")), System::currentTimeMillis)
         val feeds = FeedSource(feedStore, FeedFetcher(http, FeedParser(Xml::newPullParser)), warn = { Log.w("FeedSource", it) })
         sources = Sources(localMedia, feeds, accounts, http, JellyfinClientInfo(version, Build.MODEL))
         ratingSaver = RatingSaver(library, CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate), retry = sources::retry)

@@ -242,6 +242,24 @@ class FeedSourceTest {
     }
 
     @Test
+    fun aChangeTheStorageWouldNotTakeSaysSoAndCanBeTriedAgain() = runBlocking {
+        var full = true
+        val disk = object : Blobs by state {
+            override fun write(name: String, text: String?) = if (full) throw java.io.IOException("no space") else state.write(name, text)
+        }
+        val tight = FeedSource(FeedStore(disk, lists) { now }, FeedFetcher(http, FeedCanned.parser()), {}) { now }
+        answer(FeedCanned.rss)
+        assertEquals(FeedSource.NOT_SAVED, tight.subscribe(url()))
+        assertTrue(tight.subscribed().isEmpty())
+        full = false
+        answer(FeedCanned.rss)
+        assertNull(tight.subscribe(url()))
+        full = true
+        assertEquals(FeedSource.NOT_SAVED, tight.unsubscribe(url()))
+        assertEquals(listOf(url()), tight.subscribed().map { it.url })
+    }
+
+    @Test
     fun aQueuedEpisodeStillPlaysAfterTheSyncServerRenamesItsShow() = runBlocking {
         val show = subscribed()
         val queued = source.episodes(show)[0].id

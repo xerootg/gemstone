@@ -41,7 +41,7 @@ class FeedParserTest {
         assertEquals("https://example.com/1.ogg", first.url)
         assertEquals("urn:1", first.guid)
         assertTrue(first.publishedMs > 0)
-        assertEquals("One\nTwo", first.description)
+        assertEquals("One\nTwo cooperate\nThree", first.description)
     }
 
     @Test
