@@ -13,6 +13,7 @@ import androidx.compose.foundation.text.BasicText
 import androidx.compose.ui.graphics.Shadow
 import io.github.xerootg.zunelauncher.ui.zuneUnits
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
@@ -35,6 +36,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -49,10 +51,16 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.util.lerp
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import io.github.xerootg.zunelauncher.Screen
 import io.github.xerootg.zunelauncher.ZuneApp
 import io.github.xerootg.zunelauncher.apps.AppListRow
+import io.github.xerootg.zunelauncher.apps.Internet
+import io.github.xerootg.zunelauncher.apps.defaultBrowser
+import io.github.xerootg.zunelauncher.apps.openWebChooser
+import io.github.xerootg.zunelauncher.apps.launchApp
 import io.github.xerootg.zunelauncher.data.NotificationService
 import io.github.xerootg.zunelauncher.data.Contact
 import io.github.xerootg.zunelauncher.data.Pin
@@ -84,6 +92,13 @@ import kotlinx.coroutines.launch
 class HomeState {
     val reveal = Animatable(0f)
 
+    /**
+     * Open, opening, closing or held part way by a drag: anything but settled behind the menu.
+     * A close cut short leaves the target at 0 with the list still part way, and that must read
+     * as open so the next press finishes the close.
+     */
+    val quickListOpen: Boolean get() = reveal.value > 0f || reveal.targetValue > 0f
+
     suspend fun open() {
         reveal.animateTo(1f, tween(ZuneMotion.HomeSwitch, easing = Settle.Firm))
     }
@@ -102,6 +117,8 @@ private class MenuEntry(
     val detail: String? = null,
     val target: Screen? = null,
     val action: (() -> Unit)? = null,
+    /** What holding the word does, when it does anything. */
+    val hold: (() -> Unit)? = null,
 )
 
 // How far behind the glass the layer at the back sits, in units, so it separates a little from
@@ -133,12 +150,41 @@ fun HomeScreen(
     // How many conversations are new, in words, under "messaging".
     val inbox = rememberInbox(app)
     val messagingLine = if (inbox.access) newConversationsLine(inbox.conversations.size) else null
-    val entries = remember(musicLine, messagingLine) {
+    // The default browser is changed in system settings, so it is asked for again each time the
+    // launcher comes back to the front, and when the apps change.
+    val context = LocalContext.current
+    val overlay = LocalOverlay.current
+    val apps by app.apps.apps.collectAsState()
+    var resumes by remember { mutableIntStateOf(0) }
+    LifecycleResumeEffect(Unit) {
+        resumes++
+        onPauseOrDispose { }
+    }
+    val browser = remember(apps, resumes) { defaultBrowser(context, apps) }
+    val appsLoaded = apps.isNotEmpty()
+    val entries = remember(musicLine, messagingLine, browser, appsLoaded) {
         listOf(
             MenuEntry("music", "music", target = Screen.Music, detail = musicLine),
             MenuEntry("videos", "videos", target = Screen.Videos),
             MenuEntry("podcasts", "podcasts", target = Screen.Podcasts),
             MenuEntry("marketplace", "marketplace", target = Screen.Marketplace),
+            MenuEntry(
+                "internet",
+                "internet",
+                // The apps list arrives a moment after start; until then nothing is known to be
+                // missing, so the entry is not greyed and a tap simply does nothing yet.
+                blocked = if (browser == null && appsLoaded) "no web browser is installed" else null,
+                // The browser's own launch screen, so it opens where it was left. With several
+                // browsers and no default, the system's chooser, so the owner picks.
+                action = {
+                    when (browser) {
+                        is Internet.Browser -> launchApp(app, browser.entry)
+                        Internet.Chooser -> openWebChooser(context)
+                        null -> Unit
+                    }
+                },
+                hold = (browser as? Internet.Browser)?.entry?.let { b -> { overlay.show(b.label, listOf(MenuAction("app info") { app.apps.openInfo(b) })) } },
+            ),
             MenuEntry("contacts", "contacts", target = Screen.Contacts),
             MenuEntry("messaging", "messaging", target = Screen.Messaging, detail = messagingLine),
             MenuEntry("phone", "phone", action = { app.contacts.dial(null) }),
@@ -261,7 +307,13 @@ private fun MainMenu(
             Layout(
                 modifier = Modifier
                     .height(zuneUnits(64f))
-                    .clickable(source, indication = null, enabled = entry.blocked == null) {
+                    .combinedClickable(
+                        source,
+                        indication = null,
+                        enabled = entry.blocked == null,
+                        onLongClickLabel = entry.hold?.let { "app menu" },
+                        onLongClick = entry.hold,
+                    ) {
                         entry.action?.invoke()
                         entry.target?.let { onOpen(it, HeroOrigin(entry.key, bounds)) }
                     },

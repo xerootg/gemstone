@@ -60,6 +60,32 @@ internal class YtMusicClient(
         if (params != null) put("params", params)
     }
 
+    /**
+     * A page, made sense of by [read]. An answer [read] turns down is not kept, so asking again
+     * asks the service again rather than finding the same answer.
+     */
+    suspend fun <T> browse(browseId: String, read: (JsonObject) -> T): T = reading(read, YtMusicInterface.BROWSE) { put("browseId", browseId) }
+
+    /** A search, made sense of by [read], an answer it turns down not kept, as for [browse]. */
+    suspend fun <T> search(query: String, params: String, read: (JsonObject) -> T): T = reading(read, YtMusicInterface.SEARCH) {
+        put("query", query)
+        put("params", params)
+    }
+
+    /** The next page of a search, made sense of by [read], as for [search]. */
+    suspend fun <T> searchMore(token: String, read: (JsonObject) -> T): T = reading(read, YtMusicInterface.SEARCH, token) {}
+
+    private suspend fun <T> reading(read: (JsonObject) -> T, endpoint: String, token: String? = null, fields: JsonObjectBuilder.() -> Unit): T {
+        val (url, body) = request(endpoint, token, fields)
+        val answer = call(url, body)
+        return try {
+            read(answer)
+        } catch (e: YtMusicException) {
+            synchronized(kept) { kept.remove("$url\n$body") }
+            throw e
+        }
+    }
+
     /** The next page of a list the interface handed a [token] for. */
     suspend fun browseMore(token: String): JsonObject = call(YtMusicInterface.BROWSE, token) {}
 
@@ -77,6 +103,12 @@ internal class YtMusicClient(
     }
 
     private suspend fun call(endpoint: String, token: String? = null, fields: JsonObjectBuilder.() -> Unit): JsonObject {
+        val (url, body) = request(endpoint, token, fields)
+        return call(url, body)
+    }
+
+    // Where an ask goes and what it says.
+    private fun request(endpoint: String, token: String?, fields: JsonObjectBuilder.() -> Unit): Pair<HttpUrl, String> {
         val body = buildJsonObject {
             putJsonObject("context") {
                 putJsonObject("client") {
@@ -97,6 +129,10 @@ internal class YtMusicClient(
                     addQueryParameter(YtMusicInterface.PARAM_TYPE, YtMusicInterface.CONTINUATION_TYPE)
                 }
             }.build()
+        return url to body
+    }
+
+    private suspend fun call(url: HttpUrl, body: String): JsonObject {
         val key = "$url\n$body"
         return asking[Math.floorMod(key.hashCode(), LOCKS)].withLock {
             synchronized(kept) { kept[key]?.takeIf { clock() - it.at < KEEP_MS }?.answer } ?: ask(url, body).also { answer ->

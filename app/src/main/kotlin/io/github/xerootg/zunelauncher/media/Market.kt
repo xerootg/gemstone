@@ -26,6 +26,19 @@ interface MarketProvider {
     val details: MusicDetails? get() = null
     val search: MusicSearch? get() = null
     val apps: AppShelves? get() = null
+    val artistLookup: ArtistLookup? get() = null
+}
+
+/**
+ * Looking one artist up by name, for the library's artist page to fill in what the owner's own
+ * sources do not know. Asking tells the catalogue which artist is being looked at, so it is asked
+ * only as an artist's page is opened, never for a list of artists.
+ *
+ * The answer is null when the catalogue does not know the artist: none of its artists has that
+ * name, or several do, so that showing one could show someone else ([ArtistNames.pick]).
+ */
+interface ArtistLookup {
+    suspend fun artist(name: String): MarketResult<MarketArtistDetails?>
 }
 
 /**
@@ -205,6 +218,25 @@ data class MarketSong(
 data class MarketArtist(val key: String, val name: String, val picture: String?, val artist: Artist? = null)
 
 data class MarketGenre(val key: String, val name: String)
+
+/** One picture as the catalogue offers it, in each size it has, as artwork strings from smallest to largest. */
+data class MarketPicture(val sizes: List<String>) {
+    val largest: String get() = sizes.last()
+}
+
+/**
+ * What a catalogue knows of an artist: [description] in plain text, empty when it has none; their
+ * pictures, the best first; artists like them; and their albums and best-known songs there, in
+ * the catalogue's order.
+ */
+data class MarketArtistDetails(
+    val name: String,
+    val description: String,
+    val pictures: List<MarketPicture>,
+    val related: List<MarketArtist>,
+    val albums: List<MarketAlbum>,
+    val songs: List<MarketSong>,
+)
 
 data class MarketAlbumDetails(val album: MarketAlbum, val songs: List<MarketSong>)
 

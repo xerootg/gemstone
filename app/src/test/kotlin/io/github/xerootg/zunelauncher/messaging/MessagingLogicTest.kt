@@ -2,6 +2,7 @@ package io.github.xerootg.zunelauncher.messaging
 
 import io.github.xerootg.zunelauncher.data.Message
 import io.github.xerootg.zunelauncher.data.MessageNote
+import io.github.xerootg.zunelauncher.data.ordinaryNote
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -199,5 +200,75 @@ class MessagingLogicTest {
         assertEquals(3, (before + after).toSet().size)
         // The same message twice still gets two keys.
         assertEquals(2, messageKeys(listOf(a, a)).toSet().size)
+    }
+
+    // An ordinary notification, as the reader hands it over, from the assistant app.
+    private fun ordinary(
+        key: String,
+        owner: String = "assistant.app#0",
+        title: String = "Reminder",
+        text: String = "Stand up and stretch",
+        ongoing: Boolean = false,
+    ) = ordinaryNote(key, owner, title, text, 100, ongoing, summary = false, playback = false, canReply = false, canMarkRead = false)
+
+    @Test
+    fun aChosenAppsOrdinaryNotificationIsListed() {
+        val result = conversationsOf(listOfNotNull(ordinary("a")), setOf("assistant.app#0")).single()
+        assertEquals("Reminder", result.title)
+        assertEquals("Stand up and stretch", latestLine(result))
+        assertEquals("a", result.openKey)
+        assertFalse(result.group)
+    }
+
+    @Test
+    fun aSuggestedAppsOrdinaryNotificationWaitsForAChoice() {
+        // Before the owner chooses, a suggested app's messages are listed but its ordinary
+        // notifications are not.
+        val suggested = setOf("assistant.app#0")
+        val notes = listOfNotNull(ordinary("a"), note("m", owner = "assistant.app#0"))
+        assertEquals(listOf("m"), conversationsOf(notes, suggested, ordinaryFrom = emptySet()).map { it.openKey })
+    }
+
+    @Test
+    fun anOrdinaryNotificationFromAnAppNotChosenIsNotListed() {
+        assertEquals(emptyList<Conversation>(), conversationsOf(listOfNotNull(ordinary("a")), chat))
+    }
+
+    @Test
+    fun ongoingSummariesPlaybackAndEmptyNotificationsAreNotEntries() {
+        assertNull(ordinary("a", ongoing = true))
+        assertNull(ordinaryNote("b", "assistant.app#0", "t", "x", 1, ongoing = false, summary = true, playback = false, canReply = false, canMarkRead = false))
+        assertNull(ordinaryNote("c", "assistant.app#0", "t", "x", 1, ongoing = false, summary = false, playback = true, canReply = false, canMarkRead = false))
+        assertNull(ordinary("d", title = " ", text = ""))
+        // A title or a text alone is enough.
+        assertNotNull(ordinary("e", text = ""))
+        assertNotNull(ordinary("f", title = ""))
+    }
+
+    @Test
+    fun twoOrdinaryNotificationsFromOneAppAreTwoEntries() {
+        val result = conversationsOf(listOfNotNull(ordinary("a"), ordinary("b")), setOf("assistant.app#0"))
+        assertEquals(setOf("a", "b"), result.map { it.openKey }.toSet())
+    }
+
+    @Test
+    fun chatStyleNotificationsBesideOrdinaryOnesGroupAsBefore() {
+        val a = note("a", shortcut = "sam", messages = listOf(Message("Sam", "hi", 100)))
+        val b = note("b", shortcut = "sam", messages = listOf(Message("Sam", "there?", 200)))
+        val other = ordinary("c", owner = "chat.app#0")
+        val result = conversationsOf(listOfNotNull(a, b, other), chat)
+        assertEquals(2, result.size)
+        val sam = result.single { it.filed }
+        assertEquals(listOf("hi", "there?"), sam.messages.map { it.text })
+        assertEquals("b", sam.openKey)
+    }
+
+    @Test
+    fun anOrdinaryNotificationIsKnownByItsNameAtSendTime() {
+        val note = ordinary("a")!!
+        val id = conversationId(note)
+        assertTrue(noteIsFor(note, id, "Reminder"))
+        // The app moved the notification onto something else: replies must not reach it.
+        assertFalse(noteIsFor(ordinary("a", title = "Other")!!, id, "Reminder"))
     }
 }

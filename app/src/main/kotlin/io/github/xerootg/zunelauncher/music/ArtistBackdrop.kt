@@ -17,15 +17,19 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.util.lerp
+import io.github.xerootg.zunelauncher.ZuneApp
 import io.github.xerootg.zunelauncher.media.Artwork
-import io.github.xerootg.zunelauncher.media.MediaId
-import io.github.xerootg.zunelauncher.media.MediaSource
+import io.github.xerootg.zunelauncher.media.Playable
+import io.github.xerootg.zunelauncher.media.Track
 import io.github.xerootg.zunelauncher.motion.ZuneMotion
 import io.github.xerootg.zunelauncher.ui.LocalPalette
 import io.github.xerootg.zunelauncher.ui.zuneUnits
@@ -35,7 +39,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
-import kotlin.math.hypot
+import kotlin.math.sqrt
 
 /**
  * One picture in the backdrop, fading in over those before it, with the size it was loaded for
@@ -54,8 +58,11 @@ private const val DropFrames = 33
 /**
  * The artist's picture behind a whole page, dimmed so that it reads as a texture. It is a third
  * wider than the screen and a little taller, cropped to fill, under a scrim of the page's own
- * background colour, lighter in the middle and heavier toward the corners: dark over the
- * picture on a dark page and light on a light one, so the page's text keeps its contrast. A
+ * background colour, lighter in the middle and heavier toward the edges: dark over the
+ * picture on a dark page and light on a light one, so the page's text keeps its contrast. The
+ * scrim is shaped to the screen rather than to the picture, so it is at its heaviest at the
+ * screen's own corners and as heavy at the sides as at the top and bottom, and what overhangs
+ * the screen lies under its heaviest part. A
  * light page's scrim is heavier, since dark text loses more against a photo than light text,
  * and a picture with parts near the text's colour gets a deeper middle (see [BackdropScrim]);
  * while one picture fades over another the scrim moves between theirs with it.
@@ -80,6 +87,7 @@ fun ArtistBackdrop(
         val width = maxWidth * (360f / 272f)
         val height = maxHeight + zuneUnits(4f)
         val px = with(LocalDensity.current) { maxOf(width, height).roundToPx() }
+        val screen = with(LocalDensity.current) { Size(maxWidth.toPx(), maxHeight.toPx()) }
         LaunchedEffect(picture, px, generation) {
             val top = layers.lastOrNull()
             if (top != null && picture == top.picture && px == top.px && generation == top.generation) {
@@ -118,17 +126,28 @@ fun ArtistBackdrop(
                 var middle = if (palette.isDark) BackdropScrim.DARK_MIDDLE else BackdropScrim.LIGHT_MIDDLE
                 for (layer in layers) middle = lerp(middle, BackdropScrim.middleFor(layer.tones, palette.isDark), layer.alpha.value)
                 val corners = if (palette.isDark) BackdropScrim.DARK_CORNERS else BackdropScrim.LIGHT_CORNERS
-                drawRect(
-                    Brush.radialGradient(
-                        listOf(palette.background.copy(alpha = middle), palette.background.copy(alpha = corners)),
-                        center = center,
-                        radius = (hypot(size.width, size.height) / 2f).coerceAtLeast(1f),
-                    ),
-                )
+                // A circle reaching the corners of a square as tall as the screen, squeezed to the
+                // screen's width: an ellipse through the screen's corners. Past it the scrim holds
+                // at its heaviest.
+                val squeeze = if (screen.height > 0f) screen.width / screen.height else 1f
+                val radius = (screen.height / 2f * SQRT2).coerceAtLeast(1f)
+                scale(squeeze, 1f, pivot = center) {
+                    drawRect(
+                        Brush.radialGradient(
+                            listOf(palette.background.copy(alpha = middle), palette.background.copy(alpha = corners)),
+                            center = center,
+                            radius = radius,
+                        ),
+                        topLeft = Offset(center.x - size.width / (2f * squeeze), 0f),
+                        size = Size(size.width / squeeze, size.height),
+                    )
+                }
             }
         }
     }
 }
+
+private val SQRT2 = sqrt(2f)
 
 private fun fade() = tween<Float>(ZuneMotion.frames(FadeFrames), easing = LinearEasing)
 
@@ -147,11 +166,21 @@ private suspend fun retried(loader: Artwork, picture: String, px: Int): ImageBit
 }
 
 /**
- * The first picture the source of [id] has of its artist ([id] an artist, or a track for its
- * artist), or null when it has none or keeps no such thing. A new answer replaces the old
- * without passing through null, so a backdrop does not blink out while the next song's artist
- * is asked for.
+ * The picture of the artist of [item], a song: the first its source has, or, when the source has
+ * none and a catalogue that looks artists up is switched on, the first the catalogue has of the
+ * artist of that name. The catalogue is asked only while now playing is on screen, and what it
+ * said is kept for the session, so each artist is asked about once. Null for anything that is not
+ * a song, and when nobody has one. A new answer replaces the old without passing through null, so
+ * a backdrop does not blink out while the next song's artist is asked for.
  */
 @Composable
-fun rememberArtistPicture(source: MediaSource, id: MediaId?): String? =
-    rememberMedia(source, id) { id?.takeIf { knowsArtists(it) }?.let { artistInfo(it) }?.pictures?.firstOrNull() }
+fun rememberArtistPicture(app: ZuneApp, item: Playable?): String? {
+    val market by app.market.collectAsState()
+    val providers = remember(market) { market.filter { it.artistLookup != null } }
+    val id = item?.id
+    val name = (item as? Track)?.artist
+    return rememberMedia(app.library, id, name, providers) {
+        id?.takeIf { knowsArtists(it) }?.let { artistInfo(it) }?.pictures?.firstOrNull()
+            ?: name?.let { app.artistLookups.find(providers, it) }?.firstNotNullOfOrNull { it.details?.pictures?.firstOrNull()?.largest }
+    }
+}

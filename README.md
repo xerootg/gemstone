@@ -8,6 +8,10 @@ with Jetpack Compose. Licensed under the GNU GPL v3.
 
 - **Home**: the main menu, with the quick list (pins and history) shrunk at the left edge.
   Swipe right or tap it to bring it forward. Pull the menu down to open notifications.
+  The phone's home button, pressed while the launcher is in front, goes back to the menu from
+  any screen; on the menu it opens now playing while music or spoken word is queued, so
+  pressing it again and again flips between the two. Coming back from another app always
+  lands on the menu.
 - **Apps**: every launchable app across profiles, grouped by letter. Drag along the index on
   the right edge to run through the alphabet, tap a letter marker for the letter picker, type
   in the search row to filter, long-press for pin, app info and uninstall.
@@ -20,10 +24,18 @@ with Jetpack Compose. Licensed under the GNU GPL v3.
   pages for each artist, album and genre. An artist's page is a twist of their albums, songs,
   biography, pictures and related artists, with their picture dim behind it; the last three
   come from a server that knows them, and a related artist in your library opens their own page.
+  Where the artist's own source knows nothing of them (the phone's own music never does), a
+  catalogue switched on in the marketplace that knows the artist by name fills those sections
+  in, with a line naming it; pictures from both show together, two across, each numbered. Under
+  your own albums and songs, the catalogue's name heads its albums and best-known songs of the
+  artist that you do not have, a few at first and the rest under the expand button; they open
+  and play as in the marketplace. Nobody knowing the artist leaves each section greyed, saying
+  what would fill it.
   Tapping a song plays that list from it; long-press
   for play next, add to queue, like and dislike. While something is queued, home shows it under "music" and
   at the top of the quick list.
-- **Now playing**: the artist's picture dim behind the page where their server has one, cover, progress line (drag it to seek), the next few songs, shuffle,
+- **Now playing**: the artist's picture dim behind the page where their server has one (or, failing
+  that, a switched-on catalogue that knows them), cover, progress line (drag it to seek), the next few songs, shuffle,
   repeat and a heart for the song's rating: each tap steps from no rating to liked, to
   disliked, and back; a rating that cannot be saved says so in one line and the heart goes
   back to what was last saved. A song that cannot be rated (its server signed out, say) shows
@@ -33,6 +45,9 @@ with Jetpack Compose. Licensed under the GNU GPL v3.
   long-press moves a song or takes it out of the queue. By default previous, play or pause
   and next also stand in a row above shuffle and repeat; settings can leave them to the cover
   tap alone. On a tall phone the controls sit at the foot of the screen.
+- **Internet**: opens the phone's default web browser where it was left. Change the default in
+  the phone's settings and the launcher follows it the next time it comes to the front. With no
+  browser installed the entry stays, greyed, and says so.
 - **Videos**: the phone's own videos by name, each with its picture and length. Tapping one
   plays the list from it in the player. On Android 14 and later you can share only the videos
   you pick; the page then says so and lets you pick again. Once a Jellyfin server is signed in,
@@ -49,10 +64,13 @@ with Jetpack Compose. Licensed under the GNU GPL v3.
   a home screen: the list of apps and, with notification access, the notifications they post.
   It is not a merged messaging client and keeps no history. The page has two sections. "new"
   lists the conversations your chosen apps have notifications up for, newest first: who, the
-  newest message and which app. "apps" lists the chosen apps themselves, each with its
-  notifications folded in, and works without notification access. A "choose apps" row
-  switches any installed app on or off; until you choose, the phone's default text-message app
-  and any app seen posting a message are suggested. Home says under "messaging", in words, how
+  newest message and which app. Once you have chosen apps, their ordinary notifications count
+  too, one entry each, named by the notification's title, so an app that never marks its
+  notifications as messages, such as an assistant, still shows up. "apps" lists the chosen apps
+  themselves, each with its notifications folded in, and works without notification access. A
+  "choose apps" row switches any installed app on or off; until you choose, the phone's default
+  text-message app and any app seen posting a message are suggested, and only their message
+  notifications are listed. Home says under "messaging", in words, how
   many conversations are new. A conversation shows the recent messages its notification
   carries, opens in its app, offers mark as read when the app does, and, only when the app put
   a reply action on its notification, a box to reply in. Send hands the typed words to that
@@ -113,8 +131,13 @@ with Jetpack Compose. Licensed under the GNU GPL v3.
   next. When the service's answers stop looking as expected, its part of each shelf says it
   needs an update rather than showing an error. Switching it off while one of its songs plays
   stops the player, and its songs leave the queue, so none that was loading ahead goes on to
-  play. Nothing about what is browsed or played is logged or stored; the last few answers are
-  kept in memory for a few minutes. Signing in, and saving its playlists to your own servers,
+  play. While it is on it is also asked about each artist whose library page you open (and the
+  artist on now playing, while that page is on screen): searched for by name, and only when
+  exactly one of its artists has that name, once case, spacing, punctuation, accents and a leading "the"
+  are set aside, is that artist's page read. An untagged artist ("unknown", "various artists"
+  and the like) is never asked about. Never for a list of artists or in the background;
+  each answer is kept in memory until the app is closed. Nothing about what is browsed or played
+  is logged or stored; the last few answers are kept in memory for a few minutes. Signing in, and saving its playlists to your own servers,
   are not built.
 - **Apps in the marketplace**: F-Droid's official repository is the app catalogue. The apps
   section is a twist of recently updated, newly added and categories (each category opens a
