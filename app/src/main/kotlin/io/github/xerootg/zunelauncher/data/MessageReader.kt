@@ -7,8 +7,8 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.Person
 
 /**
- * The parts of a message notification that act: the app's own reply action with the input that
- * takes free text, and its mark-as-read action. Any may be missing.
+ * The parts of a notification on the messaging page that act: the app's own reply action with
+ * the input that takes free text, and its mark-as-read action. Any may be missing.
  */
 internal class NoteHandles(
     val reply: Notification.Action?,
@@ -17,7 +17,6 @@ internal class NoteHandles(
 )
 
 private const val Attachment = "(attachment)"
-private const val Someone = "someone"
 
 private fun Notification.Action.freeFormInput(): RemoteInput? = remoteInputs?.firstOrNull { it.allowFreeFormInput }
 
@@ -56,13 +55,7 @@ internal fun readMessage(sbn: StatusBarNotification, owner: String, style: Notif
         ?: messages.lastOrNull { it.sender != null && it.sender != Someone }?.sender
         ?: title
 
-    // Only the app's own actions are here: what the system suggests arrives separately, with
-    // the notification's ranking, and is never read.
-    val actions = notification.actions.orEmpty()
-    val reply = actions.firstOrNull { it.semanticAction == Notification.Action.SEMANTIC_ACTION_REPLY && it.freeFormInput() != null }
-        ?: actions.firstOrNull { it.freeFormInput() != null }
-    val markRead = actions.firstOrNull { it.semanticAction == Notification.Action.SEMANTIC_ACTION_MARK_AS_READ }
-
+    val handles = handlesOf(notification)
     val note = MessageNote(
         key = sbn.key,
         owner = owner,
@@ -71,10 +64,62 @@ internal fun readMessage(sbn: StatusBarNotification, owner: String, style: Notif
         group = style?.isGroupConversation == true,
         messages = messages,
         time = maxOf(sbn.postTime, messages.maxOf { it.time }),
-        canReply = reply != null,
-        canMarkRead = markRead != null,
+        canReply = handles.reply != null,
+        canMarkRead = handles.markRead != null,
     )
-    return note to NoteHandles(reply, reply?.freeFormInput(), markRead)
+    return note to handles
+}
+
+/**
+ * Reads an ordinary notification, one [isMessage] turns down, as [ordinaryNote] decides. Media
+ * playback is left out even when paused and no longer ongoing.
+ */
+internal fun readOrdinary(sbn: StatusBarNotification, owner: String): Pair<MessageNote, NoteHandles>? {
+    val notification = sbn.notification
+    val extras = notification.extras
+    // A player can drop its session token once paused; its media layout still gives it away.
+    val template = extras.getString(Notification.EXTRA_TEMPLATE).orEmpty()
+    val playback = extras.containsKey(Notification.EXTRA_MEDIA_SESSION) ||
+        notification.category == Notification.CATEGORY_TRANSPORT ||
+        template.endsWith("\$MediaStyle") || template.endsWith("\$DecoratedMediaCustomViewStyle")
+    // The expanded text is the long text when there is one, else an inbox layout's lines.
+    val text = extras.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString()?.takeIf { it.isNotBlank() }
+        ?: extras.getCharSequenceArray(Notification.EXTRA_TEXT_LINES)?.joinToString("\n")?.takeIf { it.isNotBlank() }
+        ?: extras.getCharSequence(Notification.EXTRA_TEXT)?.toString().orEmpty()
+    val handles = handlesOf(notification)
+    val note = ordinaryNote(
+        key = sbn.key,
+        owner = owner,
+        title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty(),
+        text = text,
+        time = sbn.postTime,
+        ongoing = sbn.isOngoing,
+        summary = notification.flags and Notification.FLAG_GROUP_SUMMARY != 0,
+        playback = playback,
+        canReply = handles.reply != null,
+        canMarkRead = handles.markRead != null,
+    ) ?: return null
+    return note to handles
+}
+
+/** Reads any notification for the messaging page: a message as [readMessage] does, else as [readOrdinary]. */
+internal fun readForInbox(
+    sbn: StatusBarNotification,
+    owner: String,
+    style: NotificationCompat.MessagingStyle? = conversationLayout(sbn.notification),
+): Pair<MessageNote, NoteHandles>? =
+    if (isMessage(sbn.notification, style)) readMessage(sbn, owner, style) else readOrdinary(sbn, owner)
+
+/**
+ * The app's own reply action with its free-text input, and its mark-as-read action. What the
+ * system suggests arrives separately, with the notification's ranking, and is never read.
+ */
+private fun handlesOf(notification: Notification): NoteHandles {
+    val actions = notification.actions.orEmpty()
+    val reply = actions.firstOrNull { it.semanticAction == Notification.Action.SEMANTIC_ACTION_REPLY && it.freeFormInput() != null }
+        ?: actions.firstOrNull { it.freeFormInput() != null }
+    val markRead = actions.firstOrNull { it.semanticAction == Notification.Action.SEMANTIC_ACTION_MARK_AS_READ }
+    return NoteHandles(reply, reply?.freeFormInput(), markRead)
 }
 
 /**

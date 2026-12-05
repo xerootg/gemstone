@@ -66,7 +66,7 @@ fun rememberInbox(app: ZuneApp): Inbox {
     val suggested = remember(apps, sms, posters) { suggestedApps(apps.map { it.owner }, sms, posters) }
     val saved = app.prefs.messagingApps
     val chosen = saved ?: suggested
-    val conversations = remember(notes, chosen) { conversationsOf(notes, chosen) }
+    val conversations = remember(notes, chosen, saved) { conversationsOf(notes, chosen, saved.orEmpty()) }
     // A grant the service has not yet noticed still counts as access.
     val granted = remember(connected, resumes) {
         connected || NotificationManagerCompat.getEnabledListenerPackages(context).contains(context.packageName)

@@ -31,9 +31,17 @@ class Conversation(
  */
 fun conversationId(note: MessageNote): String = note.owner + "|" + (note.shortcut ?: "note:" + note.key)
 
-/** The conversations among [notes] from the [chosen] apps, the newest first. */
-fun conversationsOf(notes: List<MessageNote>, chosen: Set<String>): List<Conversation> =
-    notes.filter { it.owner in chosen }
+/**
+ * The conversations among [notes] from the [chosen] apps, the newest first. Ordinary
+ * notifications count only from the apps in [ordinaryFrom]: the ones the owner chose, not the
+ * ones merely suggested before any choice.
+ */
+fun conversationsOf(
+    notes: List<MessageNote>,
+    chosen: Set<String>,
+    ordinaryFrom: Set<String> = chosen,
+): List<Conversation> =
+    notes.filter { it.owner in chosen && (!it.ordinary || it.owner in ordinaryFrom) }
         .groupBy(::conversationId)
         .map { (id, group) ->
             val newest = group.sortedWith(compareByDescending<MessageNote> { it.time }.thenBy { it.key })

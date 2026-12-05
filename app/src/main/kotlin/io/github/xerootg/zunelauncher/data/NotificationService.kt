@@ -25,9 +25,9 @@ enum class ReplyResult { Sent, Gone, Failed }
 
 /**
  * Keeps the current notifications grouped by app, so each app's row can carry its own, and
- * reads the ones apps mark as messages for the messaging page. Only runs once the user has
- * given the launcher notification access. Everything it reads stays in memory: message text
- * is never written to disk or to the log.
+ * reads them for the messaging page. Only runs once the user has given the launcher
+ * notification access. Everything it reads stays in memory: message text is never written to
+ * disk or to the log.
  */
 class NotificationService : NotificationListenerService() {
     override fun onListenerConnected() {
@@ -84,12 +84,12 @@ class NotificationService : NotificationListenerService() {
         if (!isNews(sbn)) return
         val notification = sbn.notification
         val owner = ownerOf(sbn, users)
+        // The app counts as one that messages, for the suggestions, only by its message
+        // notifications, even one with no text to show. Every notification that says something
+        // is read for the messaging page, which lists only those from the apps the owner chose.
         val style = conversationLayout(notification)
-        if (isMessage(notification, style)) {
-            // The app counts as one that messages even when this notification has no text to show.
-            posting += owner
-            readMessage(sbn, owner, style)?.let { (message, _) -> messages += message }
-        }
+        if (isMessage(notification, style)) posting += owner
+        readForInbox(sbn, owner, style)?.let { (message, _) -> messages += message }
         val title = notification.extras.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty()
         val text = notification.extras.getCharSequence(Notification.EXTRA_TEXT)?.toString().orEmpty()
         if (title.isBlank() && text.isBlank()) return
@@ -112,16 +112,15 @@ class NotificationService : NotificationListenerService() {
     }
 
     /**
-     * The actions on the message notification posted under [key] right now, only while it is
-     * still for the conversation [id] a page was opened for with the name [who]. The identity and
-     * the actions come from one reading, so an action fired from here cannot belong to whoever
-     * an app moved onto that notification in the meantime. One that fails to read counts as gone.
+     * The actions on the notification posted under [key] right now, read as the messaging page
+     * reads it, only while it is still for the conversation [id] a page was opened for with the
+     * name [who]. The identity and the actions come from one reading, so an action fired from
+     * here cannot belong to whoever an app moved onto that notification in the meantime. One
+     * that fails to read counts as gone.
      */
     private fun handlesFor(key: String, id: String, who: String): NoteHandles? = try {
         current(key)?.takeIf(::isNews)?.let { sbn ->
-            val style = conversationLayout(sbn.notification)
-            if (!isMessage(sbn.notification, style)) return@let null
-            readMessage(sbn, ownerOf(sbn, getSystemService(UserManager::class.java)), style)
+            readForInbox(sbn, ownerOf(sbn, getSystemService(UserManager::class.java)))
                 ?.takeIf { (note, _) -> noteIsFor(note, id, who) }?.second
         }
     } catch (e: Exception) {
@@ -142,7 +141,10 @@ class NotificationService : NotificationListenerService() {
         /** Current notifications by app owner key (`package#userSerial`), newest first. */
         val notes: StateFlow<Map<String, List<Note>>> = _notes
 
-        /** Current notifications that apps marked as messages, from every app. */
+        /**
+         * Current notifications for the messaging page, from every app: those marked as messages,
+         * and ordinary ones that say something. The page lists only the owner's chosen apps.
+         */
         val messages: StateFlow<List<MessageNote>> = _messages
 
         /** Apps (owner keys) seen posting a message since the launcher started. */
