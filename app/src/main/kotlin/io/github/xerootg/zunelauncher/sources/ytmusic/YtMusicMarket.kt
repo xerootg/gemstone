@@ -18,10 +18,13 @@ import io.github.xerootg.zunelauncher.media.MarketTrouble
 import io.github.xerootg.zunelauncher.media.MediaId
 import io.github.xerootg.zunelauncher.media.MediaSource
 import io.github.xerootg.zunelauncher.media.MusicDetails
+import io.github.xerootg.zunelauncher.media.MusicLibrary
 import io.github.xerootg.zunelauncher.media.MusicSearch
 import io.github.xerootg.zunelauncher.media.MusicShelves
 import io.github.xerootg.zunelauncher.media.PageAsk
 import io.github.xerootg.zunelauncher.media.Track
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
@@ -41,17 +44,24 @@ import kotlinx.coroutines.sync.withLock
  * Every shelf is one answer from the service, cut into pages here; search reads on with the
  * tokens the service hands out. An answer that does not look as expected says the provider needs
  * an update, rather than that something went wrong.
+ *
+ * Signed in to [account], the home page and its shelves (the owner's own picks and mixes), album
+ * and playlist pages and songs are asked for with the owner's session, and the owner's library is
+ * offered: liked songs, playlists, saved albums and followed artists. Charts, new releases, genres,
+ * search and artist lookups stay anonymous, so nothing kept from them belongs to the account.
  */
 internal class YtMusicMarket(
     private val client: YtMusicClient,
+    private val account: YtMusicAccount? = null,
     private val clock: () -> Long = System::currentTimeMillis,
-) : MarketProvider, MusicShelves, MusicDetails, MusicSearch, ArtistLookup {
+) : MarketProvider, MusicShelves, MusicDetails, MusicSearch, ArtistLookup, MusicLibrary {
     override val id = YtMusicSource.NAME
     override val name = NAME
     override val music: MusicShelves get() = this
     override val details: MusicDetails get() = this
     override val search: MusicSearch get() = this
     override val artistLookup: ArtistLookup get() = this
+    override val library: MusicLibrary? get() = if (account != null) this else null
     override val offersPlaylists = true
     override val searchesPlaylists = true
 
@@ -86,13 +96,13 @@ internal class YtMusicMarket(
     }
 
     override suspend fun album(key: String) = asked {
-        val page = YtMusicParser.collection(client.browse(key), key)
+        val page = YtMusicParser.collection(client.browse(key, signed = true), key)
         val songs = page.songs.items.toMutableList()
         var token = page.songs.more
         val album = if (page.collection.kind == YtCollection.Kind.Album) page.collection.title else ""
         // A long playlist comes in pieces; it is read on as far as one list inside a thing goes anywhere.
         while (token != null && songs.size < MediaSource.WITHIN_LIMIT) {
-            val more = YtMusicParser.collectionMore(client.browseMore(token), page.collection.credit, album)
+            val more = YtMusicParser.collectionMore(client.browseMore(token, signed = true), page.collection.credit, album)
             songs += more.items
             token = more.more.takeIf { more.items.isNotEmpty() }
         }
@@ -103,7 +113,7 @@ internal class YtMusicMarket(
         MarketAlbumDetails(albumOf(page.collection, listed.size), listed.map { songOf(it.copy(thumbnail = it.thumbnail ?: cover)) })
     }
 
-    override suspend fun song(key: String) = asked { songOf(YtMusicParser.song(client.next(key), key)) }
+    override suspend fun song(key: String) = asked { songOf(YtMusicParser.song(client.next(key, signed = true), key)) }
 
     override suspend fun albums(query: String, page: PageAsk) =
         searched(query, YtMusicInterface.SEARCH_ALBUMS, page) { (it as? YtCollection)?.takeIf { c -> c.kind == YtCollection.Kind.Album }?.let(::albumOf) }
@@ -144,7 +154,45 @@ internal class YtMusicMarket(
 
     private fun artistsIn(items: List<YtItem>) = items.filterIsInstance<YtCollection>().filter { it.kind == YtCollection.Kind.Artist }
 
-    private suspend fun home(): List<List<YtItem>> = YtMusicParser.shelves(client.browse(YtMusicInterface.HOME))
+    private suspend fun home(): List<List<YtItem>> = YtMusicParser.shelves(client.browse(YtMusicInterface.HOME, signed = true))
+
+    override val offered: StateFlow<Boolean> get() = account?.signedIn ?: NotSignedIn
+    override val revision: StateFlow<Int> get() = account?.revision ?: NoRevision
+
+    override suspend fun likedSongs(page: PageAsk) = mine { cut(libraryOf(YtMusicInterface.LIKED_SONGS).filterIsInstance<YtSong>().distinctBy { it.videoId }.map(::songOf), page) }
+
+    override suspend fun savedPlaylists(page: PageAsk) = mine {
+        cut(openable(libraryOf(YtMusicInterface.LIBRARY_PLAYLISTS)).filter { it.kind == YtCollection.Kind.Playlist }.map(::albumOf), page)
+    }
+
+    override suspend fun savedAlbums(page: PageAsk) = mine {
+        cut(openable(libraryOf(YtMusicInterface.LIBRARY_ALBUMS)).filter { it.kind == YtCollection.Kind.Album }.map(::albumOf), page)
+    }
+
+    override suspend fun followedArtists(page: PageAsk) = mine {
+        val found = libraryOf(YtMusicInterface.LIBRARY_ARTISTS).filterIsInstance<YtCollection>().filter { it.kind == YtCollection.Kind.Artist }.distinctBy { it.browseId }
+        cut(found.map { MarketArtist(it.browseId, it.title, art(it.thumbnail)) }, page)
+    }
+
+    // One list of the owner's library, read on as far as one list inside a thing goes anywhere.
+    private suspend fun libraryOf(browseId: String): List<YtItem> {
+        var page = YtMusicParser.library(client.browse(browseId, signed = true))
+        val items = page.items.toMutableList()
+        var reads = 0
+        while (items.size < MediaSource.WITHIN_LIMIT && reads++ < MORE_READS) {
+            val token = page.more?.takeIf { page.items.isNotEmpty() } ?: break
+            page = YtMusicParser.libraryMore(client.browseMore(token, signed = true))
+            items += page.items
+        }
+        return items.take(MediaSource.WITHIN_LIMIT)
+    }
+
+    // The library answers only while signed in; signed out it says so, rather than show what anyone sees.
+    private suspend fun <T> mine(block: suspend () -> T): MarketResult<T> =
+        if (account?.signedIn?.value == true) asked(block) else MarketResult.Refused(MarketTrouble.SignedOut)
+
+    /** Lets every search read so far go: the session came or went. */
+    fun forget() = synchronized(searches) { searches.clear() }
 
     // The albums and playlists among [items], each once: what opens as an album page.
     private fun openable(items: List<YtItem>): List<YtCollection> =
@@ -228,12 +276,16 @@ internal class YtMusicMarket(
                 YtMusicException.Kind.Unreachable -> MarketTrouble.Unreachable
                 YtMusicException.Kind.Refused -> MarketTrouble.Failed
                 YtMusicException.Kind.Changed -> MarketTrouble.NeedsUpdate
+                YtMusicException.Kind.SignedOut -> MarketTrouble.SignedOut
             },
         )
     }
 
     companion object {
         const val NAME = "YouTube Music"
+
+        private val NotSignedIn: StateFlow<Boolean> = MutableStateFlow(false)
+        private val NoRevision: StateFlow<Int> = MutableStateFlow(0)
 
         private const val SEARCHES = 8
         private const val MORE_READS = 4

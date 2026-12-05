@@ -97,4 +97,61 @@ internal object YtMusicInterface {
 
     /** What separates the parts of an item's second line. */
     const val SEPARATOR = " • "
+
+    // Signing in. The service has no sign-in for other players: the owner signs in to their
+    // Google account on the service's own pages in a browser view, and the session that leaves
+    // behind signs each call, as the web client's calls are signed.
+
+    /** The only host a session is ever sent to, and only over https. */
+    const val HOST = "music.youtube.com"
+
+    /** Where the browser view starts: Google's own sign-in page, which goes on to the service once done. */
+    const val SIGN_IN = "https://accounts.google.com/ServiceLogin?ltmpl=music&service=youtube&passive=true" +
+        "&continue=https%3A%2F%2Fwww.youtube.com%2Fsignin%3Faction_handle_signin%3Dtrue%26next%3Dhttps%253A%252F%252Fmusic.youtube.com%252F"
+
+    /** The page whose cookies are the session, once the browser view lands on it. */
+    const val SESSION_PAGE = "https://music.youtube.com/"
+
+    /**
+     * The cookies a signed call carries, of all the browser view gathers; the rest (preferences,
+     * visit trackers and the like) are never kept. Signing uses [SIGNING_COOKIE].
+     */
+    val SESSION_COOKIES = setOf(
+        "SID", "HSID", "SSID", "APISID", "SAPISID", "SIDCC", "LOGIN_INFO",
+        "__Secure-1PSID", "__Secure-3PSID", "__Secure-1PAPISID", "__Secure-3PAPISID",
+        "__Secure-1PSIDTS", "__Secure-3PSIDTS", "__Secure-1PSIDCC", "__Secure-3PSIDCC",
+    )
+    const val SIGNING_COOKIE = "SAPISID"
+
+    /** Cookies that show a Google sign-in happened, so a session page without [SIGNING_COOKIE] means the service changed. */
+    val SIGNED_IN_HINTS = setOf("SID", "LOGIN_INFO", "__Secure-1PSID", "__Secure-3PSID")
+
+    // A signed call's authorisation header: the scheme, then the time in seconds, an underscore
+    // and the SHA-1 in hex of "<time> <SAPISID> <origin>".
+    const val HEADER_AUTHORIZATION = "Authorization"
+    const val AUTH_SCHEME = "SAPISIDHASH"
+
+    // The signed-in calls.
+    const val ACCOUNT_MENU = "account/account_menu"
+    const val LIKE = "like/like"
+    const val DISLIKE = "like/dislike"
+    const val REMOVE_LIKE = "like/removelike"
+
+    // The owner's library, by the ids the interface browses it under.
+    const val LIKED_SONGS = "FEmusic_liked_videos"
+    const val LIBRARY_PLAYLISTS = "FEmusic_liked_playlists"
+    const val LIBRARY_ALBUMS = "FEmusic_liked_albums"
+    const val LIBRARY_ARTISTS = "FEmusic_library_corpus_artists"
+
+    // How a song's rating is written in answers.
+    const val LIKE_STATUS_LIKE = "LIKE"
+    const val LIKE_STATUS_DISLIKE = "DISLIKE"
+
+    // How an answer says it was made for nobody signed in: a flag in the web client's context, or
+    // a tracking parameter.
+    const val TRACKING_SERVICE = "GFEEDBACK"
+    const val TRACKING_LOGGED_IN = "logged_in"
+
+    /** Whether a session may go with a call to [url]: the service's own host, over https, and nowhere else. */
+    fun signable(url: HttpUrl): Boolean = url.isHttps && url.host == HOST
 }

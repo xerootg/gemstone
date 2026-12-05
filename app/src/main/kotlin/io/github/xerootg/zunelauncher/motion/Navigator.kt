@@ -115,9 +115,16 @@ class ZuneNavigator<S>(
         start(Running(from, to, forward = true, fadeUp = false, millis = millis(from, to, forward = true), flip = flips(from, to)))
     }
 
-    fun pop(): Boolean {
-        if (stack.size <= 1) return false
+    fun pop(): Boolean = pop(1)
+
+    /**
+     * Goes back [levels] screens at once (no further than the root), as one move from the top to
+     * the screen it lands on: a flow of pages that is finished returns to where it began.
+     */
+    fun pop(levels: Int): Boolean {
+        if (stack.size <= 1 || levels < 1) return false
         val from = stack.removeAt(stack.lastIndex)
+        repeat(levels - 1) { if (stack.size > 1) stack.removeAt(stack.lastIndex) }
         start(Running(from, top, forward = false, fadeUp = fadesUp(top), millis = millis(from, top, forward = false), flip = flips(from, top)))
         return true
     }

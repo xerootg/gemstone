@@ -2,10 +2,13 @@
  * The answer shapes read here follow those read by InnerTune
  * (https://github.com/z-huang/InnerTune), Copyright (C) Zion Huang and contributors, itself
  * modified from ViMusic (https://github.com/vfsfitvnm/ViMusic), both under the GNU GPL v3.
- * See third_party/innertune/NOTICE.
+ * See third_party/innertune/NOTICE. Telling an answer made for nobody signed in, and finding
+ * the owner's ratings in an answer, follow Metrolist (https://github.com/mostafaalagamy/Metrolist),
+ * Copyright (C) its contributors, also under the GNU GPL v3. See third_party/metrolist/NOTICE.
  */
 package io.github.xerootg.zunelauncher.sources.ytmusic
 
+import io.github.xerootg.zunelauncher.media.Rating
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -205,6 +208,99 @@ internal object YtMusicParser {
         )
     }
 
+    /**
+     * One list of the owner's library (liked songs, playlists, albums, artists): the songs and
+     * collections on its one grid or shelf, and the token for more. A library with nothing in it
+     * answers with a message instead, which reads as empty. Playlists start with a tile that makes
+     * a new playlist, which leads to no page: tiles like it are passed over, but a list of several
+     * of which none is known is a list this no longer reads.
+     */
+    fun library(answer: JsonObject): YtList<YtItem> {
+        val sections = sections(answer)
+        val shelf = sections.firstNotNullOfOrNull(::libraryShelf) ?: run {
+            if (sections.isNotEmpty() && sections.none(::saysNothingFound)) changed("library shelf")
+            return YtList(emptyList(), null)
+        }
+        return YtList(libraryItems(shelf.at("items").arr() ?: shelf.at("contents").arr().orEmpty()), tokenOf(shelf))
+    }
+
+    /** More of a library list, from an answer to its token. */
+    fun libraryMore(answer: JsonObject): YtList<YtItem> {
+        val shelf = answer.at("continuationContents", "gridContinuation") ?: answer.at("continuationContents", "musicShelfContinuation")
+        if (shelf != null) return YtList(libraryItems(shelf.at("items").arr() ?: shelf.at("contents").arr().orEmpty()), tokenOf(shelf))
+        val (rows, token) = appended(answer) ?: changed("more of the library")
+        return YtList(libraryItems(rows), token)
+    }
+
+    // A library section's grid or shelf, on its own or inside an item section.
+    private fun libraryShelf(section: JsonElement): JsonElement? {
+        val inner = section.at("itemSectionRenderer", "contents", 0) ?: section
+        return inner.at("gridRenderer") ?: inner.at("musicShelfRenderer")
+    }
+
+    private fun libraryItems(rows: List<JsonElement>): List<YtItem> {
+        val listed = rows.filter { continuationToken(it) == null && it.at("continuationItemRenderer") == null }
+        val found = listed.mapNotNull(::item)
+        if (listed.size > 1 && found.isEmpty()) changed("no known library item")
+        return found
+    }
+
+    /** The name of the signed-in account, from the account menu. */
+    fun accountName(answer: JsonObject): String {
+        val header = answer.at("actions", 0, "openPopupAction", "popup", "multiPageMenuRenderer", "header", "activeAccountHeaderRenderer")
+            ?: changed("account header")
+        return text(header.at("accountName")).ifBlank { changed("account name") }
+    }
+
+    /** Whether [answer] says it was made for nobody signed in. Silent answers say nothing either way. */
+    fun loggedOut(answer: JsonObject): Boolean {
+        val context = answer.at("responseContext")
+        (context.at("mainAppWebResponseContext", "loggedOut") as? JsonPrimitive)?.takeIf { !it.isString }?.content?.toBooleanStrictOrNull()?.let { return it }
+        return context.at("serviceTrackingParams").arr().orEmpty().any { service ->
+            service.at("service").str() == YtMusicInterface.TRACKING_SERVICE &&
+                service.at("params").arr().orEmpty().any { it.at("key").str() == YtMusicInterface.TRACKING_LOGGED_IN && it.at("value").str() == "0" }
+        }
+    }
+
+    /**
+     * The owner's rating of each song [answer] shows one for: a like button that names its song,
+     * or one in the menu of a song's row. Songs it shows no rating of are not in the map.
+     */
+    fun votes(answer: JsonElement): Map<String, Rating> {
+        val found = HashMap<String, Rating>()
+        visitVotes(answer, null, found, 0)
+        return found
+    }
+
+    private fun visitVotes(element: JsonElement, row: String?, found: MutableMap<String, Rating>, depth: Int) {
+        // Answers nest deeply but not without end; a runaway one is not worth reading.
+        if (depth > MAX_DEPTH) return
+        when (element) {
+            is JsonObject -> {
+                element.at("likeButtonRenderer")?.let { button ->
+                    val song = button.at("target", "videoId").str() ?: row
+                    val rating = when (button.at("likeStatus").str()) {
+                        YtMusicInterface.LIKE_STATUS_LIKE -> Rating.Liked
+                        YtMusicInterface.LIKE_STATUS_DISLIKE -> Rating.Disliked
+                        null -> null
+                        else -> Rating.Neutral
+                    }
+                    if (song != null && rating != null) found[song] = rating
+                }
+                for ((name, child) in element) {
+                    val within = when (name) {
+                        "musicResponsiveListItemRenderer" -> child.at("playlistItemData", "videoId").str()
+                        "playlistPanelVideoRenderer" -> child.at("videoId").str()
+                        else -> row
+                    }
+                    visitVotes(child, within, found, depth + 1)
+                }
+            }
+            is JsonArray -> element.forEach { visitVotes(it, row, found, depth + 1) }
+            else -> Unit
+        }
+    }
+
     // The page's sections: a single column of tabs on most pages, a bare list on some.
     private fun sections(answer: JsonObject): JsonArray =
         answer.at("contents", "singleColumnBrowseResultsRenderer", "tabs", 0, "tabRenderer", "content", "sectionListRenderer", "contents").arr()
@@ -401,6 +497,8 @@ internal object YtMusicParser {
     }
 
     private fun changed(what: String): Nothing = throw YtMusicException(YtMusicException.Kind.Changed, "unexpected answer: $what")
+
+    private const val MAX_DEPTH = 64
 
 }
 
