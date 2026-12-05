@@ -36,9 +36,13 @@ data class SourceProblem(val label: String, val trouble: SourceTrouble, val shel
  *
  * It is a source itself so that screens that worked with the phone's library alone work
  * unchanged with all of them.
+ *
+ * A song's rating goes to its own source when that keeps ratings, and otherwise to [phone],
+ * which keeps them on the phone by the song's id ([ratingKeeper]); without one such a song
+ * cannot be rated.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
-class CombinedSource(private val entries: StateFlow<List<LabelledSource>>) : MediaSource {
+class CombinedSource(private val entries: StateFlow<List<LabelledSource>>, private val phone: MediaSource? = null) : MediaSource {
     override val name = "all"
 
     private val _shelves = MutableStateFlow<Set<Shelf>>(emptySet())
@@ -139,8 +143,9 @@ class CombinedSource(private val entries: StateFlow<List<LabelledSource>>) : Med
             // new value. Each source reads its ratings as it joins, so a server signed in to
             // later has them without waiting for a screen to ask; one already read is not asked.
             entries.flatMapLatest { list ->
-                list.forEach { it.source.loadRatings(again = false) }
-                if (list.isEmpty()) flowOf(Unit) else combine(list.map { it.source.ratings }) { }
+                val keepers = (list.map { it.source } + listOfNotNull(phone)).distinct()
+                keepers.forEach { it.loadRatings(again = false) }
+                if (keepers.isEmpty()) flowOf(Unit) else combine(keepers.map { it.ratings }) { }
             }.collect { _ratings.update { ratingsNow() } }
         }
     }
@@ -149,8 +154,23 @@ class CombinedSource(private val entries: StateFlow<List<LabelledSource>>) : Med
     // rating as well as whenever a source's ratings change. Set through update, which builds again
     // when another thread set it meanwhile, so an older build never lands last.
     private fun ratingsNow(): Ratings {
-        val bySource = entries.value.associate { it.source.name to it.source.ratings.value }
-        return Ratings { id -> bySource[id.source]?.get(id) ?: Rating.Neutral }
+        val bySource = entries.value.associate { it.source.name to (it.source to it.source.ratings.value) }
+        val onPhone = phone?.ratings?.value
+        return Ratings { id ->
+            val (own, held) = bySource[id.source] ?: return@Ratings Rating.Neutral
+            when (ratingKeeper(id, own.unratable(id))) {
+                RatingKeeper.Source -> held[id]
+                RatingKeeper.Phone -> onPhone?.get(id) ?: Rating.Neutral
+                RatingKeeper.None -> Rating.Neutral
+            }
+        }
+    }
+
+    // Where the rating of [id] from [own] is kept, or null where it cannot be.
+    private fun keeperOf(id: MediaId, own: MediaSource): MediaSource? = when (ratingKeeper(id, own.unratable(id))) {
+        RatingKeeper.Source -> own
+        RatingKeeper.Phone -> phone
+        RatingKeeper.None -> null
     }
 
     /**
@@ -229,17 +249,18 @@ class CombinedSource(private val entries: StateFlow<List<LabelledSource>>) : Med
     override fun unratable(id: MediaId): Unratable? {
         if (id.kind != MediaId.Kind.Track) return Unratable.NotASong
         val source = sourceOf(id.source) ?: return Unratable.SignedOut
-        return source.unratable(id)
+        val keeper = keeperOf(id, source) ?: return source.unratable(id)
+        return keeper.unratable(id)
     }
 
     /** A track whose source has since been signed out of goes nowhere, and says so. */
     override suspend fun rate(id: MediaId, rating: Rating): SourceTrouble? {
-        val source = sourceOf(id.source) ?: return SourceTrouble.SignedOut
-        return source.rate(id, rating).also { _ratings.update { ratingsNow() } }
+        val keeper = sourceOf(id.source)?.let { keeperOf(id, it) } ?: return SourceTrouble.SignedOut
+        return keeper.rate(id, rating).also { _ratings.update { ratingsNow() } }
     }
 
     override fun loadRatings(again: Boolean) {
-        entries.value.forEach { it.source.loadRatings(again) }
+        (entries.value.map { it.source } + listOfNotNull(phone)).distinct().forEach { it.loadRatings(again) }
     }
 
     private companion object {
