@@ -1,5 +1,8 @@
 package io.github.xerootg.zunelauncher.music
 
+import io.github.xerootg.zunelauncher.ui.baselineAt
+import io.github.xerootg.zunelauncher.ui.hangFrom
+import io.github.xerootg.zunelauncher.ui.RowText
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
@@ -256,20 +259,20 @@ private fun NowPlayingPage(
             if (!starting) EmptyLine("nothing is playing", Modifier.offset(y = zuneUnits(88f + top)).zuneMotion(TextMoves))
             return@ZuneCanvas
         }
-        // Each line is set tight and placed at its own top, so the album's name ends above the
-        // cover instead of running under it.
+        // Each line hangs at its own place. The album's name hangs two units above its slot so
+        // its baseline stays clear of the cover's top edge.
         Box(Modifier.offset(y = zuneUnits(88f + top)).zuneMotion(TextMoves)) {
             RowText(
                 item.subtitle,
                 ZuneType.BigHeavy.tight(),
                 palette.text,
-                Modifier.offset(x = zuneUnits(16f)).size(zuneUnits(256f), zuneUnits(45f)).clipToBounds(),
+                Modifier.offset(x = zuneUnits(16f)).size(zuneUnits(256f), zuneUnits(45f)).clipToBounds().hangFrom(0f, ZuneType.BigHeavy),
             )
             RowText(
                 item.album.orEmpty(),
                 ZuneType.Big.tight(),
                 palette.text,
-                Modifier.offset(x = zuneUnits(16f), y = zuneUnits(44f)).width(zuneUnits(256f)),
+                Modifier.offset(x = zuneUnits(16f)).width(zuneUnits(256f)).hangFrom(42f, ZuneType.Big),
             )
         }
         ArtStrip(playback, queue, index, repeat, showTransport, Modifier.offset(y = zuneUnits(160f + top)).zuneMotion(ArtMoves))
@@ -294,7 +297,7 @@ private fun NowPlayingPage(
         // song that cannot be rated says why for as long as it plays: one line in the strip at
         // the top of the row, above the rings, ending above the heart. The strip is the room
         // the cells leave over their rings; the type steps down from its usual size until the
-        // line fits it, so a large system font never runs it into the icons. A screen reader
+        // line fits it, so a long line never runs into the icons. A screen reader
         // says it as it appears, since focus stays on the heart. A book or episode shows the
         // speed in the heart's cell, so it has no rating to explain; over a queue of them the
         // line says instead why shuffle and repeat are greyed. A song just passed over because it
@@ -310,6 +313,8 @@ private fun NowPlayingPage(
                 line,
                 Modifier.offset(x = zuneUnits(16f), y = zuneUnits(places.controlsTop))
                     .size(zuneUnits(256f), zuneUnits(strip)).zuneMotion(TextMoves)
+                    // Its baseline a unit above the rings, whatever size it steps down to.
+                    .baselineAt(strip - 1f)
                     .semantics { liveRegion = LiveRegionMode.Polite },
                 style = ZuneType.Line.tight().copy(color = palette.text, textAlign = TextAlign.End, lineHeight = 1.em),
                 maxLines = 1,
@@ -625,7 +630,7 @@ private fun TitleBlock(item: Playable, next: List<Playable>, place: Place, modif
         label = "title glow",
     )
     Box(modifier.width(zuneUnits(256f)).clickable(source, indication = null, onClick = onOpen)) {
-        RowText(item.title, ZuneType.Song.tight(), palette.text, Modifier.trackPlace(place)) { glow }
+        RowText(item.title, ZuneType.Song.tight(), palette.text, Modifier.hangFrom(0f, ZuneType.Song).trackPlace(place)) { glow }
         // Each line has a fixed place under the title, 14 units apart, whatever the type's own spacing.
         next.forEachIndexed { i, song ->
             RowText(
@@ -633,7 +638,8 @@ private fun TitleBlock(item: Playable, next: List<Playable>, place: Place, modif
                 ZuneType.UpNext.tight(),
                 palette.text,
                 Modifier
-                    .padding(start = zuneUnits(40f), top = zuneUnits(30f + 14f * i))
+                    .padding(start = zuneUnits(40f))
+                    .hangFrom(30f + 14f * i, ZuneType.UpNext)
                     .graphicsLayer { alpha = lerp(0.5f, 1f, glow) },
             )
         }

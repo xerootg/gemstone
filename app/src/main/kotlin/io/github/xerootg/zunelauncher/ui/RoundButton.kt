@@ -38,21 +38,32 @@ enum class ZuneIcon { Play, Pause, Add, Back, Shuffle, Repeat, Previous, Next, S
 
 /**
  * Sizes of one kind of round button, in units: the touch cell, the icon's box, the hairline
- * ring inside it and the halo that lights up on press. A ring of zero draws none.
+ * ring inside it and the halo that lights up on press. A ring of zero draws none. [look] says
+ * where the ring sits in its box and how the halo lights; [shadow] is how dark a ring of the
+ * page's colour is drawn just outside the white one, to part it from a picture behind.
  */
-class RoundSpec(val cellWidth: Float, val cellHeight: Float, val icon: Float, val ring: Float, val halo: Float) {
+class RoundSpec(
+    val cellWidth: Float,
+    val cellHeight: Float,
+    val icon: Float,
+    val ring: Float,
+    val halo: Float,
+    val look: RingLook = RingLook.Toolbar,
+    val shadow: Float = 0f,
+) {
     companion object {
         /** Play, add and the like in a page's toolbar. */
         val Toolbar = RoundSpec(100f, 56f, 64f, 56f, 80f)
 
         /**
-         * The play button at the left of artist and genre rows. Its touch cell stops where the
-         * name starts, so a tap on the name's first letters opens the row instead of playing it.
+         * The play button at the left of artist and genre rows: small, its middle above the
+         * row's. Its touch cell stops where the name starts, so a tap on the name's first
+         * letters opens the row instead of playing it.
          */
-        val Row = RoundSpec(52f, 64f, 64f, 56f, 80f)
+        val Row = RoundSpec(52f, 64f, 44f, 36f, 60f, RingLook.Inset, shadow = 0.15f)
 
         /** The small play button in an album's corner. */
-        val Corner = RoundSpec(48f, 48f, 48f, 40f, 60f)
+        val Corner = RoundSpec(48f, 48f, 48f, 40f, 64f, RingLook.Inset, shadow = 0.2f)
 
         /** Now playing's back button. */
         val Back = RoundSpec(80f, 80f, 72f, 72f, 104f)
@@ -159,23 +170,23 @@ fun RoundButton(
  */
 @Composable
 fun RoundGlyph(icon: ZuneIcon?, spec: RoundSpec, color: Color, glow: () -> Float, iconAlpha: Float = 1f, ringAlpha: Float = 1f) {
+    val shade = LocalPalette.current.background
+    val oneUnit = zuneUnits(1f)
     val iconSize = zuneUnits(spec.icon)
     val ring = zuneUnits(spec.ring)
     // The halo is larger than the cell it lights; required, or the cell would clamp it.
     Canvas(Modifier.requiredSize(zuneUnits(spec.halo))) {
         val g = glow()
+        val unit = oneUnit.toPx()
         if (g > 0f) {
-            drawCircle(
-                Brush.radialGradient(listOf(color.copy(alpha = 0.45f * g), Color.Transparent)),
-                radius = size.minDimension / 2f,
-            )
+            val stops = spec.look.halo.map { (at, alpha) -> at to color.copy(alpha = alpha * g) }.toTypedArray()
+            drawCircle(Brush.radialGradient(*stops, center = center, radius = size.minDimension / 2f), radius = size.minDimension / 2f)
         }
         if (spec.ring > 0f) {
-            drawCircle(
-                color.copy(alpha = maxOf(ringAlpha, g)),
-                radius = ring.toPx() / 2f * 0.88f,
-                style = Stroke(width = (ring.toPx() * 0.04f).coerceAtLeast(1.5f)),
-            )
+            val radius = ring.toPx() / 2f * spec.look.ringAt
+            val half = ring.toPx() * RingThickness / 2f
+            if (spec.shadow > 0f) drawRing(shade.copy(alpha = spec.shadow), radius + unit, half * 2f, unit)
+            drawRing(color.copy(alpha = maxOf(ringAlpha, g)), radius, half, unit * RingFeather)
         }
         if (icon == null) return@Canvas
         val box = iconSize.toPx()
@@ -183,6 +194,26 @@ fun RoundGlyph(icon: ZuneIcon?, spec: RoundSpec, color: Color, glow: () -> Float
             drawIcon(icon, color.copy(alpha = maxOf(iconAlpha, g)), box)
         }
     }
+}
+
+/** The ring's thickness as a share of its box, and how far its edges soften, in units. */
+private const val RingThickness = 0.043f
+private const val RingFeather = 1f
+
+/** A ring of [colour] whose middle is [radius] from the centre, [half] thick to either side, softened over [feather] at each edge. */
+private fun DrawScope.drawRing(colour: Color, radius: Float, half: Float, feather: Float) {
+    val ring = RingStops(radius, half, feather)
+    drawCircle(
+        Brush.radialGradient(
+            ring.inner to colour.copy(alpha = 0f),
+            ring.solidFrom to colour,
+            ring.solidTo to colour,
+            1f to colour.copy(alpha = 0f),
+            center = center,
+            radius = ring.outer,
+        ),
+        radius = ring.outer,
+    )
 }
 
 /**

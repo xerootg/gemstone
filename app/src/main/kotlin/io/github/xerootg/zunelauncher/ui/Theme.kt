@@ -1,10 +1,18 @@
 package io.github.xerootg.zunelauncher.ui
 
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.isSpecified
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
@@ -52,34 +60,69 @@ val Selawik = FontFamily(
     Font(R.font.selawik_regular, FontWeight.Medium),
     Font(R.font.selawik_semibold, FontWeight.SemiBold),
     Font(R.font.selawik_bold, FontWeight.Bold),
+    // There is no black face: the bold one is drawn heavier instead (see ZuneText).
+    Font(R.font.selawik_bold, FontWeight.Black),
 )
 
 /**
+ * Asks for the drop shadow that keeps type apart from a picture behind it. The shadow itself
+ * is drawn by [ZuneText] and RowText, which size it in canvas units and take its colour from
+ * the palette; anywhere else this marker draws nothing.
+ */
+val Shaded = Shadow(Color.Transparent, Offset(ShadeOffset, ShadeOffset), ShadeBlur)
+
+// The shadow's offset and blur, in units.
+private const val ShadeOffset = 0.5f
+private const val ShadeBlur = 1.5f
+
+/**
  * The fixed type ramp, in the Zune HD's proportions: the header is 3.75 times the menu word,
- * and list text is large. Sizes are about twice the device's point sizes, which keeps the
- * same share of the screen width on a phone.
+ * and list text is large. Sizes are written in sp at twice the point size they stand for;
+ * [TypeRule] makes one sp two thirds of a canvas unit, so type keeps the same share of the
+ * screen's width on any phone. Text placed by position is placed by its baseline (see [hangFrom]).
  */
 object ZuneType {
-    val Giant = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.Light, fontSize = 240.sp, lineHeight = 240.sp, letterSpacing = (-8).sp)
-    val Menu = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.Light, fontSize = 64.sp, lineHeight = 64.sp, letterSpacing = (-1).sp)
-    val Tile = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.Normal, fontSize = 42.sp, lineHeight = 46.sp)
-    val Item = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.Normal, fontSize = 28.sp, lineHeight = 34.sp)
+    /**
+     * The giant header: a 120-point word standing 64 units in front of the page, so it shows
+     * that much larger (the size is set here rather than scaled while drawing).
+     */
+    val Giant = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.Light, fontSize = 256.sp, lineHeight = 256.sp)
+    val Menu = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.Normal, fontSize = 64.sp, lineHeight = 64.sp)
+
+    /** The small dim line under a menu word. */
+    val MenuLine = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, lineHeight = 21.sp)
+
+    /** A list row's name, and the detail under it. */
+    val Item = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.Medium, fontSize = 32.sp, lineHeight = 42.sp)
+    val Detail = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.Medium, fontSize = 22.sp, lineHeight = 29.sp)
+
     val Action = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.Normal, fontSize = 22.sp, lineHeight = 28.sp)
-    val Detail = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.Normal, fontSize = 19.sp, lineHeight = 23.sp)
     val Sub = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.Medium, fontSize = 16.sp, lineHeight = 19.sp)
     val Label = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.SemiBold, fontSize = 20.sp, lineHeight = 24.sp, letterSpacing = 0.5.sp)
 
-    // The music screens. Selawik's "regular" face is FontWeight.Medium here, and its heaviest
-    // face, bold, stands in for the device's black. Every weight used maps to a bundled face
-    // above, so none is synthesised.
-    val Pivot = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.Medium, fontSize = 40.sp, lineHeight = 46.sp)
-    val Title = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.Bold, fontSize = 34.sp, lineHeight = 38.sp)
-    val Second = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.Bold, fontSize = 22.sp, lineHeight = 26.sp)
-    val Name = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.Bold, fontSize = 26.sp, lineHeight = 28.sp)
+    /** A context menu's title, and its entries in the heaviest weight. */
+    val MenuTitle = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.Medium, fontSize = 28.sp, lineHeight = 37.sp)
+    val MenuEntry = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.Black, fontSize = 22.sp, lineHeight = 29.sp)
+
+    // The music screens. Selawik's "regular" face is FontWeight.Medium here, and FontWeight.Black
+    // is its bold face drawn heavier. Every other weight used maps to a bundled face above.
+    // Styles that may sit over a picture carry the [Shaded] drop shadow.
+
+    /** A section strip's names: set slightly larger, as they stand a little in front of the page. */
+    val Pivot = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.Medium, fontSize = 42.sp, lineHeight = 56.sp)
+    val Title = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.Bold, fontSize = 34.sp, lineHeight = 38.sp, shadow = Shaded)
+    val Second = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.Bold, fontSize = 28.sp, lineHeight = 37.sp, shadow = Shaded)
+
+    /** A short bold line: a wide button's label, an artist's name on their picture. */
+    val Strong = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.Bold, fontSize = 22.sp, lineHeight = 26.sp)
+    val Name = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.Black, fontSize = 26.sp, lineHeight = 28.sp, shadow = Shaded)
     val Song = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.Medium, fontSize = 32.sp, lineHeight = 38.sp)
     val AlbumSong = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.Medium, fontSize = 36.sp, lineHeight = 42.sp)
-    val Line = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.Medium, fontSize = 20.sp, lineHeight = 24.sp)
+    val Line = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.Medium, fontSize = 20.sp, lineHeight = 24.sp, shadow = Shaded)
     val Note = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.Bold, fontSize = 20.sp, lineHeight = 24.sp)
+
+    /** A small heading over a list, and the small line under a section strip. */
+    val Heading = Note.copy(fontWeight = FontWeight.Black, shadow = Shaded)
     val Big = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.Medium, fontSize = 40.sp, lineHeight = 44.sp)
 
     /** Now playing's artist line: the big size in the heaviest face, lines set tight. */
@@ -94,12 +137,14 @@ object ZuneType {
     /** An artist's name on the picture of a related artist. */
     val TileName = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.Normal, fontSize = 44.sp, lineHeight = 48.sp)
 
-    /** An album's name standing in for its missing cover. */
-    val BigLight = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.Light, fontSize = 40.sp, lineHeight = 44.sp)
+    /** An album's name standing in for its missing cover, lines set tight. */
+    val BigLight = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.Light, fontSize = 40.sp, lineHeight = 34.sp)
 
     /** An album row's name, which wraps to two tight lines. */
-    val NameTight = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.Bold, fontSize = 26.sp, lineHeight = 26.sp)
-    val Tiny = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.Medium, fontSize = 8.sp, lineHeight = 9.sp)
+    val NameTight = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.Black, fontSize = 26.sp, lineHeight = 24.sp, shadow = Shaded)
+
+    /** The song names under an album row: a texture more than text, so its lines are loose. */
+    val Tiny = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.Medium, fontSize = 8.sp, lineHeight = 15.sp)
     val Badge = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.Bold, fontSize = 18.sp, lineHeight = 18.sp)
     val UpNext = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.Medium, fontSize = 14.sp, lineHeight = 17.sp)
 
@@ -137,12 +182,11 @@ object ZuneType {
 }
 
 /**
- * The style with each line exactly as tall as the type, for text a fitted canvas places by
- * position, so a line takes the room the layout gives it and no more. The face's own line is
- * about a fifth taller than its size, most of it room above the tallest letters for accents;
- * the cut is taken there, so the line's top is the top of the tall letters and its bottom is
- * the bottom of the descenders. Trim is left off on purpose: with a line shorter than the
- * face, trimming would put the face's full height back on the first and last lines.
+ * The style with each line exactly as tall as the type, for text set in tight lines or centred
+ * in a box drawn for it. Each line keeps the face's full height above its baseline and gives up
+ * the room below, so its box ends near the baseline and descenders hang out of it. Where such a
+ * line is placed by position, place it by its baseline ([hangFrom], [baselineAt]); the box says
+ * little about where the letters are.
  */
 fun TextStyle.tight(): TextStyle = copy(
     lineHeight = fontSize,
@@ -161,6 +205,10 @@ val LocalZuneUnit = staticCompositionLocalOf<Dp?> { null }
 fun zuneUnits(count: Float): Dp =
     LocalZuneUnit.current?.let { it * count } ?: (LocalConfiguration.current.screenWidthDp * count / 272f).dp
 
+/**
+ * One run of text in the launcher's look. Text that does not fit is cut at the edge of its
+ * room, never ended with an ellipsis; with more than one line allowed it wraps first.
+ */
 @Composable
 fun ZuneText(
     text: String,
@@ -169,11 +217,48 @@ fun ZuneText(
     color: Color = LocalPalette.current.text,
     maxLines: Int = 1,
 ) {
-    BasicText(
-        text = text,
-        modifier = modifier,
-        style = style.copy(color = color),
-        maxLines = maxLines,
-        overflow = TextOverflow.Ellipsis,
-    )
+    TypeText(text, style.copy(color = color), modifier, maxLines)
+}
+
+/**
+ * Draws [text] in [style], as every run of text in the launcher is drawn: the [Shaded] marker
+ * becomes a real shadow, and the black weight is the bold face with its outline stroked a little
+ * wider, a clear step heavier than bold. The stroke is a second copy over the first, laid out the
+ * same, so the text still has one baseline to be placed by.
+ */
+@Composable
+fun TypeText(text: String, style: TextStyle, modifier: Modifier = Modifier, maxLines: Int = 1) {
+    val shown = if (style.shadow == Shaded) style.copy(shadow = shade(LocalPalette.current)) else style
+    val softWrap = maxLines > 1
+    if (shown.fontWeight != FontWeight.Black) {
+        BasicText(text, modifier, shown, maxLines = maxLines, softWrap = softWrap, overflow = TextOverflow.Clip)
+        return
+    }
+    val stroke = with(LocalDensity.current) { shown.fontSize.toPx() * BlackStroke }
+    // The two copies overlap, so they are drawn opaque and faded together; faded one by one, the
+    // overlap would show as a brighter outline.
+    val colour = shown.color
+    val opaque = if (colour.isSpecified) shown.copy(color = colour.copy(alpha = 1f)) else shown
+    val fade = if (colour.isSpecified) colour.alpha else 1f
+    Box(modifier.graphicsLayer { alpha = fade }) {
+        BasicText(text, Modifier, opaque, maxLines = maxLines, softWrap = softWrap, overflow = TextOverflow.Clip)
+        BasicText(
+            text,
+            Modifier,
+            opaque.copy(shadow = null, drawStyle = Stroke(width = stroke, join = StrokeJoin.Round)),
+            maxLines = maxLines,
+            softWrap = softWrap,
+            overflow = TextOverflow.Clip,
+        )
+    }
+}
+
+/** How much wider than the bold face's outline the black weight's strokes are, in ems. */
+private const val BlackStroke = 0.03f
+
+/** The drop shadow under shaded type: half the page's own colour, sized in units. */
+@Composable
+private fun shade(palette: ZunePalette): Shadow {
+    val unit = with(LocalDensity.current) { zuneUnits(1f).toPx() }
+    return Shadow(palette.background.copy(alpha = 0.5f), Offset(ShadeOffset * unit, ShadeOffset * unit), ShadeBlur * unit)
 }

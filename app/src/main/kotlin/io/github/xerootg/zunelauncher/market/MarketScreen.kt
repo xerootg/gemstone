@@ -1,5 +1,6 @@
 package io.github.xerootg.zunelauncher.market
 
+import io.github.xerootg.zunelauncher.ui.scrollBar
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -80,7 +81,8 @@ fun MarketScreen(app: ZuneApp, open: (Screen, HeroOrigin?) -> Unit) {
             // the keyboard while it is typed in, and on a short screen every entry can still be
             // reached. On a turned screen the units follow its width and the entries start below
             // its bottom edge, as on the app's other list pages.
-            Column(Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).navigationBarsPadding()) {
+            val scroll = rememberScrollState()
+            Column(Modifier.fillMaxSize().imePadding().scrollBar(scroll).verticalScroll(scroll).navigationBarsPadding()) {
                 Entry("music", "market-music") { open(Screen.MarketMusic, it) }
                 Entry("apps", "market-apps", blocked = NoApps.takeUnless { withApps }) { open(Screen.MarketApps, it) }
                 Box(Modifier.fillMaxWidth().height(zuneUnits(48f)).onGloballyPositioned { searchBox = it.rootRect() }, contentAlignment = Alignment.CenterStart) {
@@ -103,7 +105,7 @@ fun MarketScreen(app: ZuneApp, open: (Screen, HeroOrigin?) -> Unit) {
 /**
  * One word, 64 units tall, that glows while pressed and grows into the page it opens. One that
  * cannot be used is greyed, with [blocked] under it saying why, in as many lines as it takes: the
- * entry grows to hold them, as type follows the system's size and the units do not. A screen
+ * entry grows to hold them. A screen
  * reader hears the word, the reason, and that it is disabled.
  */
 @Composable

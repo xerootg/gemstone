@@ -1,5 +1,10 @@
 package io.github.xerootg.zunelauncher.music
 
+import io.github.xerootg.zunelauncher.ui.hangFrom
+import io.github.xerootg.zunelauncher.ui.TypeText
+import androidx.compose.foundation.lazy.rememberLazyListState
+import io.github.xerootg.zunelauncher.ui.scrollBar
+import io.github.xerootg.zunelauncher.ui.RowText
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -133,12 +138,14 @@ internal fun arrived(transition: TransitionScope, curve: (Float) -> Float): Floa
 }
 
 private fun LazyListScope.toolbar(actions: MusicActions, artist: Artist) {
-    item { ZuneToolbar(playAndQueue(actions, artist.id), Modifier.padding(top = zuneUnits(16f))) }
+    // The heading over the list follows the toolbar directly.
+    item { ZuneToolbar(playAndQueue(actions, artist.id), Modifier.padding(top = zuneUnits(16f)), gap = 0f) }
 }
 
 @Composable
 private fun Listing(content: LazyListScope.() -> Unit) {
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = WindowInsets.navigationBars.asPaddingValues(), content = content)
+    val list = rememberLazyListState()
+    LazyColumn(Modifier.fillMaxSize().scrollBar(list), list, contentPadding = WindowInsets.navigationBars.asPaddingValues(), content = content)
 }
 
 /**
@@ -167,10 +174,10 @@ private fun Biography(name: String, biography: String) {
     val palette = LocalPalette.current
     Listing {
         item {
-            BasicText(
+            TypeText(
                 name,
-                Modifier.padding(start = zuneUnits(8f), end = zuneUnits(8f), top = zuneUnits(48f)),
-                style = ZuneType.Huge.tight().copy(color = palette.text),
+                ZuneType.Huge.tight().copy(color = palette.text),
+                Modifier.padding(horizontal = zuneUnits(8f)).hangFrom(48f, ZuneType.Huge),
                 maxLines = 2,
             )
         }
@@ -201,7 +208,7 @@ private fun Pictures(name: String, pictures: List<String>) {
                         Box(Modifier.size(zuneUnits(132f), zuneUnits(96f)).labelWash(palette.background, 0.3f, deepFrom = 0.7f))
                         RowText(
                             name,
-                            ZuneType.Second,
+                            ZuneType.Strong,
                             palette.text.copy(alpha = 0.7f),
                             Modifier.align(Alignment.BottomStart).padding(start = zuneUnits(8f), bottom = zuneUnits(6f)),
                         )

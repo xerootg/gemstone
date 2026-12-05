@@ -1,5 +1,7 @@
 package io.github.xerootg.zunelauncher.podcasts
 
+import androidx.compose.foundation.lazy.rememberLazyListState
+import io.github.xerootg.zunelauncher.ui.scrollBar
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
@@ -64,7 +66,8 @@ fun FeedsScreen(app: ZuneApp, open: (Screen) -> Unit) {
     val syncTrouble = sync?.let { servers[it.id] }?.access?.collectAsState()?.value?.trouble
 
     ZuneScreen(FeedSource.LABEL) {
-        LazyColumn(Modifier.fillMaxSize().imePadding(), contentPadding = WindowInsets.navigationBars.asPaddingValues()) {
+        val list = rememberLazyListState()
+        LazyColumn(Modifier.fillMaxSize().imePadding().scrollBar(list), list, contentPadding = WindowInsets.navigationBars.asPaddingValues()) {
             item(key = "about") {
                 FormNote("paste the address of a podcast's feed, or of its web page where the page names its feed", Modifier.zuneItem(0))
             }

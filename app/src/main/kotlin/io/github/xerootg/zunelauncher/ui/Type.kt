@@ -1,0 +1,100 @@
+package io.github.xerootg.zunelauncher.ui
+
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
+import androidx.compose.ui.layout.AlignmentLine
+import androidx.compose.ui.layout.FirstBaseline
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.constrainHeight
+import kotlin.math.roundToInt
+
+/**
+ * How type is sized and placed on the 272-unit canvas. Pure numbers, so they can be checked
+ * without a screen.
+ *
+ * The ramp in [ZuneType] is written in sp at twice the point size it stands for, and one point
+ * is 4/3 of a canvas unit. So one sp is 2/3 of a unit, whatever the phone: type keeps its share
+ * of the screen's width, as the rows and insets around it do.
+ *
+ * A line of type hangs from the top of its box with its baseline [Ascent] ems below that top.
+ * The bundled faces put their own baseline nearer the top, so text is never left where the face
+ * puts it: position-placed lines are moved to their baseline with [baselineAt] or [hangFrom].
+ */
+object TypeRule {
+    /** Canvas units in one point of type. */
+    const val UnitsPerPoint = 4f / 3f
+
+    /** From the top of a line's box to its baseline, in ems. */
+    const val Ascent = 1.08f
+
+    /** The units one sp of the ramp stands for: half a point. */
+    const val UnitsPerSp = UnitsPerPoint / 2f
+
+    /**
+     * The font scale that makes one sp [UnitsPerSp] canvas units, for a canvas unit of [unitDp]
+     * dp. The system's own font-size setting is left out on purpose: every row and position on
+     * the canvas is fixed in units, and type that grew alone would run out of the boxes laid out
+     * for it.
+     */
+    fun fontScale(unitDp: Float): Float = unitDp * UnitsPerSp
+
+    /** An em of [sp] in canvas units. */
+    fun emUnits(sp: Float): Float = sp * UnitsPerSp
+
+    /** The baseline, in units, of a line of [sp] type whose box starts [top] units down. */
+    fun baselineBelow(top: Float, sp: Float): Float = top + Ascent * emUnits(sp)
+
+    /**
+     * Where to put a laid-out text whose own first baseline is [ownBaseline] down from its top,
+     * so that baseline lands at [target]; both in pixels. Negative when the text must start
+     * above the box it is placed in.
+     */
+    fun shift(target: Float, ownBaseline: Int): Int = (target - ownBaseline).roundToInt()
+}
+
+/**
+ * Makes sp follow the canvas unit: the root of the app passes the unit of the whole screen, and
+ * a fitted canvas passes its own, smaller one, so type there shrinks with its boxes.
+ */
+@Composable
+fun ProvideZuneType(unit: Dp, content: @Composable () -> Unit) {
+    CompositionLocalProvider(LocalDensity provides zuneTypeDensity(unit), content = content)
+}
+
+/** The screen's density with sp made to follow a canvas unit of [unit]; see [ProvideZuneType]. */
+@Composable
+fun zuneTypeDensity(unit: Dp): Density = Density(LocalDensity.current.density, TypeRule.fontScale(unit.value))
+
+/**
+ * Places a text so its first baseline is [baseline] pixels below the top of the room it is
+ * given. The text is measured free of any height limit, then the reported height is held within
+ * the room, so a line placed near the foot of a fixed box may draw past it rather than be pushed
+ * back up. Content with no baseline stays at the top.
+ */
+fun Modifier.baselineAtPx(baseline: Density.() -> Float): Modifier = layout { measurable, constraints ->
+    val placeable = measurable.measure(constraints.copy(minHeight = 0, maxHeight = Constraints.Infinity))
+    val own = placeable[FirstBaseline]
+    val y = if (own == AlignmentLine.Unspecified) 0 else TypeRule.shift(baseline(), own)
+    layout(placeable.width, constraints.constrainHeight((y + placeable.height).coerceAtLeast(0))) {
+        placeable.place(0, y)
+    }
+}
+
+/** Places a text so its first baseline is [units] canvas units below the top of its room. */
+fun Modifier.baselineAt(units: Float): Modifier = composed {
+    val unit = zuneUnits(1f)
+    baselineAtPx { unit.toPx() * units }
+}
+
+/** Places a line of [style] type as if its box began [top] units down: its baseline goes [TypeRule.Ascent] ems below that. */
+fun Modifier.hangFrom(top: Float, style: TextStyle): Modifier = composed {
+    val unit = zuneUnits(1f)
+    baselineAtPx { unit.toPx() * top + TypeRule.Ascent * style.fontSize.toPx() }
+}

@@ -60,4 +60,4 @@ fun chapterLine(index: Int, size: Int): String = if (size == 0 || index < 0) "" 
 fun chapterDetail(chapter: Chapter): String =
     joined("from ${formatTime(chapter.startMs)}", formatTime((chapter.endMs - chapter.startMs).coerceAtLeast(0)))
 
-private fun joined(vararg parts: String) = parts.filter { it.isNotEmpty() }.joinToString(" · ")
+internal fun joined(vararg parts: String) = parts.filter { it.isNotEmpty() }.joinToString(" · ")

@@ -1,5 +1,6 @@
 package io.github.xerootg.zunelauncher.podcasts
 
+import io.github.xerootg.zunelauncher.ui.scrollBar
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -157,5 +158,6 @@ private fun lineOf(problem: SourceProblem) =
  */
 @Composable
 private fun Unlisted(content: @Composable () -> Unit) {
-    Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) { content() }
+    val scroll = rememberScrollState()
+    Box(Modifier.fillMaxSize().scrollBar(scroll).verticalScroll(scroll)) { content() }
 }

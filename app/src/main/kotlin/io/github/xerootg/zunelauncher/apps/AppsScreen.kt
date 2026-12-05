@@ -1,5 +1,6 @@
 package io.github.xerootg.zunelauncher.apps
 
+import io.github.xerootg.zunelauncher.ui.scrubberWidth
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -131,7 +132,7 @@ fun AppsScreen(app: ZuneApp) {
             Box(Modifier.fillMaxSize().imePadding()) {
                 LazyColumn(
                     state = listState,
-                    modifier = Modifier.fillMaxSize().padding(end = 36.dp),
+                    modifier = Modifier.fillMaxSize().padding(end = scrubberWidth()),
                     contentPadding = WindowInsets.navigationBars.asPaddingValues(),
                 ) {
                     itemsIndexed(rows, key = { _, row -> row.key }) { index, row ->

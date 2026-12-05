@@ -1,5 +1,6 @@
 package io.github.xerootg.zunelauncher.home
 
+import io.github.xerootg.zunelauncher.ui.hangFrom
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.LinearEasing
@@ -219,6 +220,10 @@ fun HomeScreen(
     }
 }
 
+// Where the line under a menu word goes, in units from its row's top left.
+private const val LineTop = 44f
+private const val LineLeft = 8f
+
 @Composable
 private fun MainMenu(
     entries: List<MenuEntry>,
@@ -250,6 +255,7 @@ private fun MainMenu(
                 label = "glow",
             )
             val line = entry.blocked ?: entry.detail
+            val lineInset = zuneUnits(LineLeft)
             Layout(
                 modifier = Modifier
                     .height(zuneUnits(64f))
@@ -271,21 +277,20 @@ private fun MainMenu(
                         maxLines = 1,
                     )
                     if (line != null) {
-                        ZuneText(line, ZuneType.Sub, Modifier.padding(start = 4.dp), color = palette.text.copy(alpha = 0.4f))
+                        ZuneText(line, ZuneType.MenuLine, Modifier.hangFrom(LineTop, ZuneType.MenuLine), color = palette.text.copy(alpha = 0.4f))
                     }
                 },
             ) { measurables, constraints ->
-                // Every row is the same height so the menu keeps one rhythm. The word sits centred
-                // as in a row without a line, rising only as far as the line under it needs to stay
-                // inside the row.
+                // Every row is the same height and every word sits centred in its row, so the menu
+                // keeps one rhythm; the line under a word is fitted in below it without moving it.
                 val loose = constraints.copy(minWidth = 0, minHeight = 0)
                 val word = measurables[0].measure(loose)
-                val under = measurables.getOrNull(1)?.measure(loose)
+                val lineLeft = lineInset.roundToPx()
+                val under = measurables.getOrNull(1)?.measure(loose.copy(maxWidth = (loose.maxWidth - lineLeft).coerceAtLeast(0)))
                 val height = constraints.maxHeight
-                val wordY = minOf((height - word.height) / 2, height - word.height - (under?.height ?: 0)).coerceAtLeast(0)
-                layout(maxOf(word.width, under?.width ?: 0), height) {
-                    word.place(0, wordY)
-                    under?.place(0, wordY + word.height)
+                layout(maxOf(word.width, (under?.width ?: 0) + lineLeft), height) {
+                    word.place(0, ((height - word.height) / 2).coerceAtLeast(0))
+                    under?.place(lineLeft, 0)
                 }
             }
         }

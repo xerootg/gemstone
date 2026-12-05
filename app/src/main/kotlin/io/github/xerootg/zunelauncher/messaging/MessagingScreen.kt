@@ -1,5 +1,6 @@
 package io.github.xerootg.zunelauncher.messaging
 
+import io.github.xerootg.zunelauncher.ui.scrollBar
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -58,7 +59,7 @@ private fun NewSection(app: ZuneApp, inbox: Inbox, open: (Screen, HeroOrigin?) -
     // Inbox rows answer a hold sooner than library rows; the app rows under "apps" keep the
     // library pace that their press look is built for.
     HoldTiming(ZuneMotion.SocialHoldMenu) {
-        LazyColumn(Modifier.fillMaxSize(), state, contentPadding = WindowInsets.navigationBars.asPaddingValues()) {
+        LazyColumn(Modifier.fillMaxSize().scrollBar(state), state, contentPadding = WindowInsets.navigationBars.asPaddingValues()) {
             when {
                 !inbox.access -> item {
                     ZuneRow(
@@ -108,8 +109,10 @@ private fun NewSection(app: ZuneApp, inbox: Inbox, open: (Screen, HeroOrigin?) -
 private fun AppsSection(app: ZuneApp, inbox: Inbox, open: (Screen, HeroOrigin?) -> Unit) {
     val notes by NotificationService.notes.collectAsState()
     val chosen = inbox.chosenApps
+    val list = rememberLazyListState()
     LazyColumn(
-        Modifier.fillMaxSize(),
+        Modifier.fillMaxSize().scrollBar(list),
+        list,
         contentPadding = PaddingValues(top = zuneUnits(16f), bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()),
     ) {
         item {

@@ -1,8 +1,10 @@
 package io.github.xerootg.zunelauncher.market
 
+import io.github.xerootg.zunelauncher.ui.scrollBar
+import androidx.compose.foundation.lazy.rememberLazyListState
+import io.github.xerootg.zunelauncher.ui.hangFrom
 import androidx.compose.animation.core.Easing
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
@@ -20,7 +22,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.platform.LocalDensity
@@ -40,7 +41,7 @@ import io.github.xerootg.zunelauncher.motion.zuneMotion
 import io.github.xerootg.zunelauncher.music.AlbumArt
 import io.github.xerootg.zunelauncher.music.EmptyLine
 import io.github.xerootg.zunelauncher.music.LoadingLine
-import io.github.xerootg.zunelauncher.music.RowText
+import io.github.xerootg.zunelauncher.ui.RowText
 import io.github.xerootg.zunelauncher.music.rememberPlace
 import io.github.xerootg.zunelauncher.music.trackPlace
 import io.github.xerootg.zunelauncher.ui.HeaderPicture
@@ -79,7 +80,7 @@ private val SongAreaMoves = Moves(
 /** Where an item page's scrolling area starts, in units down the screen. */
 private const val AreaTop = 116f
 
-/** Where the album page's title and artist line start, at the usual type size. */
+/** Where the album page's title and artist line hang from. */
 private const val AlbumTitleTop = 70f
 private const val AlbumArtistTop = 92f
 
@@ -108,43 +109,37 @@ fun MarketAlbumPage(app: ZuneApp, providerId: String, opened: MarketAlbum, open:
         // With no picture tapped, the cover grows in from the screen's left edge.
         HeaderPicture(startLeft = 0f) { AlbumArt(album.artwork, zuneUnits(295f), placeholder = false) }
         PageHeader(opened.title.lowercase())
-        // Title, artist line and list follow one another, so larger system type pushes the list
-        // down instead of drawing over it; at the usual size they sit at 70, 92 and 116.
-        Column(Modifier.fillMaxSize().padding(top = zuneUnits(AlbumTitleTop))) {
-            Column(Modifier.heightIn(min = zuneUnits(AreaTop - AlbumTitleTop))) {
-                ZuneText(
-                    album.title,
-                    ZuneType.Title.tight(),
-                    Modifier.heightIn(min = zuneUnits(AlbumArtistTop - AlbumTitleTop))
-                        .padding(start = zuneUnits(8f), end = zuneUnits(8f)).zuneMotion(AlbumTitleMoves),
-                )
-                ZuneText(
-                    listOfNotNull(album.artist.ifBlank { null }, album.year?.toString()).joinToString(" · "),
-                    ZuneType.Second.tight(),
-                    Modifier.padding(start = zuneUnits(8f), end = zuneUnits(8f)).zuneMotion(Moves.Content),
-                    color = LocalPalette.current.text.copy(alpha = 0.6f),
+        // Title and artist line hang at their own places, whatever they hold; the list starts below.
+        ZuneText(
+            album.title,
+            ZuneType.Title,
+            Modifier.padding(horizontal = zuneUnits(8f)).hangFrom(AlbumTitleTop, ZuneType.Title).zuneMotion(AlbumTitleMoves),
+        )
+        ZuneText(
+            listOfNotNull(album.artist.ifBlank { null }, album.year?.toString()).joinToString(" · "),
+            ZuneType.Second,
+            Modifier.padding(horizontal = zuneUnits(8f)).hangFrom(AlbumArtistTop, ZuneType.Second).zuneMotion(Moves.Content),
+            color = LocalPalette.current.text.copy(alpha = 0.6f),
+        )
+        Area(AreaTop, Moves.Content) {
+            item {
+                ZuneToolbar(
+                    listOf(
+                        ToolbarAction(ZuneIcon.Play, "play the album", enabled = playable) { actions.play(songs.orEmpty()) },
+                        ToolbarAction(ZuneIcon.Add, "add the album to the queue", enabled = playable) { actions.queue(songs.orEmpty()) },
+                    ),
+                    gap = 24f,
                 )
             }
-            Area(0f, Moves.Content) {
-                item {
-                    ZuneToolbar(
-                        listOf(
-                            ToolbarAction(ZuneIcon.Play, "play the album", enabled = playable) { actions.play(songs.orEmpty()) },
-                            ToolbarAction(ZuneIcon.Add, "add the album to the queue", enabled = playable) { actions.queue(songs.orEmpty()) },
-                        ),
-                        gap = 24f,
-                    )
-                }
-                item { From(provider?.name) }
-                when {
-                    provider == null -> item { if (ready) EmptyLine(Gone) else LoadingLine() }
-                    answer == null -> item { LoadingLine() }
-                    answer is MarketResult.Refused -> item { TroubleLine(answer.trouble, { recovery.retry(); attempt++ }, recovery.signIn) }
-                    songs.isNullOrEmpty() -> item { EmptyLine("no songs listed here") }
-                    else -> {
-                        item { Box(Modifier.height(zuneUnits(20f))) }
-                        items(songs) { song -> AlbumSong(song.title) }
-                    }
+            item { From(provider?.name) }
+            when {
+                provider == null -> item { if (ready) EmptyLine(Gone) else LoadingLine() }
+                answer == null -> item { LoadingLine() }
+                answer is MarketResult.Refused -> item { TroubleLine(answer.trouble, { recovery.retry(); attempt++ }, recovery.signIn) }
+                songs.isNullOrEmpty() -> item { EmptyLine("no songs listed here") }
+                else -> {
+                    item { Box(Modifier.height(zuneUnits(20f))) }
+                    items(songs) { song -> AlbumSong(song.title) }
                 }
             }
         }
@@ -155,8 +150,7 @@ fun MarketAlbumPage(app: ZuneApp, providerId: String, opened: MarketAlbum, open:
  * One song from a catalogue: its name under the header, play and queue, its artist (whose page
  * opens, when they are in the library), its album, and the catalogue it is from. What the page was
  * opened with shows at once; the catalogue's fuller answer replaces it when it comes. A name too
- * long for one line takes two, and the area under it starts lower where two lines of the
- * system's type need more room than the usual place leaves.
+ * long for one line takes two, and the area under it starts low enough to clear them.
  */
 @Composable
 fun MarketSongPage(app: ZuneApp, providerId: String, opened: MarketSong, open: (Screen, HeroOrigin?) -> Unit) {
@@ -176,7 +170,7 @@ fun MarketSongPage(app: ZuneApp, providerId: String, opened: MarketSong, open: (
         ZuneText(
             song.title,
             titleStyle,
-            Modifier.padding(start = zuneUnits(8f), end = zuneUnits(8f), top = zuneUnits(SongTitleTop)).zuneMotion(SongTitleMoves),
+            Modifier.padding(horizontal = zuneUnits(8f)).hangFrom(SongTitleTop, titleStyle).zuneMotion(SongTitleMoves),
             maxLines = 2,
         )
         Area(maxOf(AreaTop, SongTitleTop + titleUnits), SongAreaMoves) {
@@ -196,7 +190,7 @@ fun MarketSongPage(app: ZuneApp, providerId: String, opened: MarketSong, open: (
                     song.artist,
                     ZuneType.StoreArtist,
                     palette.text,
-                    Modifier.padding(start = zuneUnits(8f), top = zuneUnits(3f)).trackPlace(artist),
+                    Modifier.padding(start = zuneUnits(8f)).hangFrom(3f, ZuneType.StoreArtist).trackPlace(artist),
                     touch = Modifier.fillMaxWidth().heightIn(min = 48.dp),
                     onClick = link?.let { { open(Screen.MusicArtist(it), HeroOrigin(it.id.encoded, artist.rect)) } },
                 )
@@ -221,8 +215,10 @@ private const val SongTitleTop = 64f
 @Composable
 private fun Area(top: Float, moves: Moves, content: LazyListScope.() -> Unit) {
     val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val list = rememberLazyListState()
     LazyColumn(
-        Modifier.fillMaxSize().padding(top = zuneUnits(top)).zuneMotion(moves),
+        Modifier.fillMaxSize().padding(top = zuneUnits(top)).zuneMotion(moves).scrollBar(list),
+        list,
         contentPadding = PaddingValues(top = zuneUnits(16f), bottom = bottom),
         content = content,
     )
@@ -232,13 +228,13 @@ private fun Area(top: Float, moves: Moves, content: LazyListScope.() -> Unit) {
 @Composable
 private fun From(name: String?, top: Float = 0f) {
     if (name == null) return
-    RowText("from $name", ZuneType.Status, LocalPalette.current.text.copy(alpha = 0.5f), Modifier.padding(start = zuneUnits(8f), top = zuneUnits(top)))
+    RowText("from $name", ZuneType.Status, LocalPalette.current.text.copy(alpha = 0.5f), Modifier.padding(start = zuneUnits(8f)).hangFrom(top, ZuneType.Status))
 }
 
 /** One of an album's songs, by name, 64 units tall. */
 @Composable
 private fun AlbumSong(title: String) {
-    Box(Modifier.fillMaxWidth().height(zuneUnits(64f)).clipToBounds(), contentAlignment = Alignment.CenterStart) {
-        RowText(title, ZuneType.AlbumSong, LocalPalette.current.text, Modifier.padding(start = zuneUnits(8f)))
+    Box(Modifier.fillMaxWidth().height(zuneUnits(64f)).clipToBounds()) {
+        RowText(title, ZuneType.AlbumSong, LocalPalette.current.text, Modifier.padding(start = zuneUnits(8f)).hangFrom(14f, ZuneType.AlbumSong))
     }
 }

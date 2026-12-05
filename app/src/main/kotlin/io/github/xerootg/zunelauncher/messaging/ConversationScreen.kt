@@ -1,5 +1,8 @@
 package io.github.xerootg.zunelauncher.messaging
 
+import io.github.xerootg.zunelauncher.ui.hangFrom
+import androidx.compose.foundation.lazy.rememberLazyListState
+import io.github.xerootg.zunelauncher.ui.scrollBar
 import android.text.format.DateUtils
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -76,8 +79,10 @@ fun ConversationScreen(app: ZuneApp, screen: Screen.Conversation) {
         WithLine(app, entry, titleOf(shown?.title ?: screen.who, entry), shown?.group == true, Modifier.padding(top = zuneUnits(74f)).zuneMotion(Moves.Content))
         // Every item is keyed, so a message arriving above the reply box moves the box instead of
         // rebuilding it, which would close the keyboard in the middle of typing.
+        val list = rememberLazyListState()
         LazyColumn(
-            Modifier.fillMaxSize().padding(top = zuneUnits(140f)).imePadding().zuneMotion(Moves.Content),
+            Modifier.fillMaxSize().padding(top = zuneUnits(140f)).imePadding().zuneMotion(Moves.Content).scrollBar(list),
+            list,
             contentPadding = PaddingValues(top = zuneUnits(16f), bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()),
         ) {
             if (live == null) {
@@ -155,11 +160,11 @@ private fun WithLine(app: ZuneApp, entry: AppEntry?, title: String, group: Boole
     val palette = LocalPalette.current
     Box(modifier.fillMaxWidth().height(zuneUnits(64f))) {
         AppPicture(app, entry, zuneUnits(48f), modifier = Modifier.padding(start = zuneUnits(8f), top = zuneUnits(8f)))
-        ZuneText(title, ZuneType.Song, Modifier.padding(start = zuneUnits(68f), top = zuneUnits(10f)))
+        ZuneText(title, ZuneType.Song, Modifier.padding(start = zuneUnits(68f)).hangFrom(10f, ZuneType.Song))
         ZuneText(
             if (group) "${appName(entry)} · group" else appName(entry),
             ZuneType.Detail,
-            Modifier.padding(start = zuneUnits(68f), top = zuneUnits(35f)),
+            Modifier.padding(start = zuneUnits(68f)).hangFrom(35f, ZuneType.Detail),
             color = palette.text.copy(alpha = 0.6f),
         )
     }

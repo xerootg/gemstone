@@ -132,8 +132,8 @@ fun LetterMarker(
                     )
                 },
         ) {
-            // The letter is drawn to its frame, not read like a row: it does not grow past its
-            // box with the system's type size, or the frame would cut it off.
+            // The letter is drawn to its frame, not read like a row: its size is given in units of
+            // the frame, and it stands at its own box's place in it rather than by a baseline.
             val letterSize = with(LocalDensity.current) { shape.letterSize.value.dp.toSp() }
             val style = ZuneType.Marker.copy(fontSize = letterSize, color = palette.text.copy(alpha = if (active) 1f else 0.25f))
             Box(

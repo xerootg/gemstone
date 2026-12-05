@@ -1,5 +1,6 @@
 package io.github.xerootg.zunelauncher.ui
 
+import androidx.compose.ui.unit.Dp
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
@@ -24,7 +25,6 @@ import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 const val IndexLetters = "#ABCDEFGHIJKLMNOPQRSTUVWXYZ"
@@ -46,7 +46,8 @@ fun nearestLetter(letter: String, present: Set<String>): String? {
 }
 
 /** How wide the index is; lists leave this much room at their right edge for it. */
-val ScrubberWidth = 36.dp
+@Composable
+fun scrubberWidth(): Dp = zuneUnits(24f)
 
 /**
  * The index down the right edge of a list. Touch it and drag: the list follows the letter
@@ -67,7 +68,7 @@ fun AlphabetScrubber(present: Set<String>, modifier: Modifier = Modifier, onLett
             Modifier
                 .align(Alignment.CenterEnd)
                 .fillMaxHeight()
-                .width(ScrubberWidth)
+                .width(scrubberWidth())
                 .pointerInput(Unit) {
                     fun pick(y: Float) {
                         fingerY = y
@@ -93,7 +94,7 @@ fun AlphabetScrubber(present: Set<String>, modifier: Modifier = Modifier, onLett
                         active = null
                     }
                 }
-                .padding(vertical = 4.dp),
+                .padding(vertical = zuneUnits(3f)),
             verticalArrangement = Arrangement.SpaceBetween,
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
@@ -113,13 +114,14 @@ fun AlphabetScrubber(present: Set<String>, modifier: Modifier = Modifier, onLett
         active?.let { letter ->
             // The same marker as the list's, so it is no larger than the one it points at.
             val slot = zuneUnits(MarkerShape.Row.slotHeight)
+            val markerLeft = zuneUnits(34f)
             LetterMarker(
                 letter,
                 MarkerShape.Row,
                 backed = true,
                 modifier = Modifier
                     .align(Alignment.TopEnd)
-                    .offset { IntOffset(-52.dp.roundToPx(), (fingerY - slot.toPx() / 2).toInt().coerceAtLeast(0)) },
+                    .offset { IntOffset(-markerLeft.roundToPx(), (fingerY - slot.toPx() / 2).toInt().coerceAtLeast(0)) },
             )
         }
     }

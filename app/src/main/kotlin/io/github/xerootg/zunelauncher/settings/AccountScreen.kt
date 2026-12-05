@@ -1,5 +1,7 @@
 package io.github.xerootg.zunelauncher.settings
 
+import androidx.compose.foundation.lazy.rememberLazyListState
+import io.github.xerootg.zunelauncher.ui.scrollBar
 import android.os.Build
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -76,8 +78,10 @@ fun AccountScreen(app: ZuneApp, id: String?, kind: String) {
     val extra = if (gpodder) 1 else 0
 
     ZuneScreen(existing?.label ?: "add a server") {
+        val list = rememberLazyListState()
         LazyColumn(
-            Modifier.fillMaxSize().imePadding(),
+            Modifier.fillMaxSize().imePadding().scrollBar(list),
+            list,
             contentPadding = WindowInsets.navigationBars.asPaddingValues(),
         ) {
             item(key = "about") {

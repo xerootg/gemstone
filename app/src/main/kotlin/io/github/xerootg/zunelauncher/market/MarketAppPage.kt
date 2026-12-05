@@ -238,14 +238,14 @@ private fun LazyListScope.facts(details: MarketAppDetails) {
     if (details.app.publisher.isNotBlank()) item { Fact("publisher", details.app.publisher) }
     item { Fact("on this phone", details.installedVersion?.let { "version $it" } ?: "not installed") }
     if (details.warnings.isNotEmpty()) {
-        item { Gap(20f) }
+        item { Gap(4f) }
         item { Heading("the catalogue warns") }
         items(details.warnings) { Paragraph(it, top = 0f, bottom = 6f) }
     }
     if (details.summary.isNotBlank()) item { Paragraph(details.summary, top = 20f, weight = FontWeight.Bold) }
     if (details.description.isNotBlank()) item { Paragraph(details.description, top = if (details.summary.isNotBlank()) 8f else 20f) }
     if (details.access.isNotEmpty()) {
-        item { Gap(24f) }
+        item { Gap(8f) }
         item { Heading("what it can reach") }
         items(details.access) { Paragraph(it, top = 0f, bottom = 4f) }
     }

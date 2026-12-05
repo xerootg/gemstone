@@ -1,5 +1,6 @@
 package io.github.xerootg.zunelauncher.market
 
+import io.github.xerootg.zunelauncher.ui.hangFrom
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
@@ -46,8 +47,8 @@ import io.github.xerootg.zunelauncher.motion.zuneHold
 import io.github.xerootg.zunelauncher.music.AlbumArt
 import io.github.xerootg.zunelauncher.music.BackdropScrim
 import io.github.xerootg.zunelauncher.music.Place
-import io.github.xerootg.zunelauncher.music.RowText
-import io.github.xerootg.zunelauncher.music.brightenWith
+import io.github.xerootg.zunelauncher.ui.RowText
+import io.github.xerootg.zunelauncher.ui.brightenWith
 import io.github.xerootg.zunelauncher.music.trackPlace
 import io.github.xerootg.zunelauncher.ui.LocalPalette
 import io.github.xerootg.zunelauncher.ui.ZuneType
@@ -128,7 +129,7 @@ internal fun PickTile(album: MarketAlbum, name: Place, onLongClick: () -> Unit, 
                 album.title,
                 ZuneType.TileName,
                 palette.text,
-                Modifier.padding(start = zuneUnits(6f), top = zuneUnits(PickNameTop)).trackPlace(name),
+                Modifier.padding(start = zuneUnits(6f)).hangFrom(PickNameTop, ZuneType.TileName).trackPlace(name),
                 maxLines = lines,
                 glow = hold::level,
             )
@@ -154,8 +155,8 @@ internal fun PictureSongRow(song: MarketSong, name: Place, onLongClick: () -> Un
         AlbumArt(song.artwork, zuneUnits(60f), Modifier.padding(start = zuneUnits(8f), top = zuneUnits(2f)).heldFrame(hold, palette.text)) {
             RowText(song.album, ZuneType.Detail, palette.text, Modifier.align(Alignment.BottomStart).padding(zuneUnits(3f)), maxLines = 2)
         }
-        RowText(song.title, ZuneType.Song, palette.text, Modifier.padding(start = zuneUnits(76f), top = zuneUnits(8f)).trackPlace(name), glow = hold::level)
-        RowText(song.artist, ZuneType.Detail, palette.text, Modifier.padding(start = zuneUnits(76f), top = zuneUnits(33f)).brightenWith(hold))
+        RowText(song.title, ZuneType.Song, palette.text, Modifier.padding(start = zuneUnits(76f)).hangFrom(8f, ZuneType.Song).trackPlace(name), glow = hold::level)
+        RowText(song.artist, ZuneType.Detail, palette.text, Modifier.padding(start = zuneUnits(76f)).hangFrom(33f, ZuneType.Detail).brightenWith(hold))
     }
 }
 
@@ -193,9 +194,9 @@ internal fun NameRow(
             selected == true -> palette.accent
             else -> palette.text
         }
-        RowText(name, ZuneType.Name, color, Modifier.padding(start = zuneUnits(8f), top = zuneUnits(10f)).trackPlace(place), glow = hold::level)
+        RowText(name, ZuneType.Name, color, Modifier.padding(start = zuneUnits(8f)).hangFrom(10f, ZuneType.Name).trackPlace(place), glow = hold::level)
         if (blocked != null) {
-            RowText(blocked, ZuneType.Detail, palette.text.copy(alpha = 0.6f), Modifier.padding(start = zuneUnits(8f), top = zuneUnits(36f)))
+            RowText(blocked, ZuneType.Detail, palette.text.copy(alpha = 0.6f), Modifier.padding(start = zuneUnits(8f)).hangFrom(36f, ZuneType.Detail))
         }
     }
 }

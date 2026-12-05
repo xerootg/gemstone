@@ -1,5 +1,7 @@
 package io.github.xerootg.zunelauncher.settings
 
+import androidx.compose.foundation.lazy.rememberLazyListState
+import io.github.xerootg.zunelauncher.ui.scrollBar
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
@@ -38,7 +40,8 @@ fun SourcesScreen(app: ZuneApp, requestMusic: () -> Unit, onOpen: (Screen) -> Un
     val overlay = LocalOverlay.current
     val sync = accounts.firstOrNull { it.kind == Account.GPODDER }
     ZuneScreen("media sources") {
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = WindowInsets.navigationBars.asPaddingValues()) {
+        val list = rememberLazyListState()
+        LazyColumn(Modifier.fillMaxSize().scrollBar(list), list, contentPadding = WindowInsets.navigationBars.asPaddingValues()) {
             item {
                 ZuneRow(
                     Sources.LOCAL_LABEL,

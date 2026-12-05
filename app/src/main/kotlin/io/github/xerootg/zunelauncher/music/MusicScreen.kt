@@ -43,7 +43,7 @@ import io.github.xerootg.zunelauncher.ui.LocalPalette
 import io.github.xerootg.zunelauncher.ui.Lettered
 import io.github.xerootg.zunelauncher.ui.LetteredList
 import io.github.xerootg.zunelauncher.ui.NearEnd
-import io.github.xerootg.zunelauncher.ui.ScrubberWidth
+import io.github.xerootg.zunelauncher.ui.scrubberWidth
 import io.github.xerootg.zunelauncher.ui.ZunePivot
 import io.github.xerootg.zunelauncher.ui.ZuneRow
 import io.github.xerootg.zunelauncher.ui.ZuneScreen
@@ -220,11 +220,11 @@ private fun AlbumGrid(list: Lettered<Album>, actions: MusicActions, onNearEnd: (
     val state = rememberLazyGridState()
     NearEnd({ state.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0 }, list.rows.size, onNearEnd)
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        val tile = (maxWidth - ScrubberWidth) / 3
+        val tile = (maxWidth - scrubberWidth()) / 3
         LazyVerticalGrid(
             columns = GridCells.Fixed(3),
             state = state,
-            modifier = Modifier.fillMaxSize().padding(end = ScrubberWidth),
+            modifier = Modifier.fillMaxSize().padding(end = scrubberWidth()),
             contentPadding = WindowInsets.navigationBars.asPaddingValues(),
         ) {
             itemsIndexed(

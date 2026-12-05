@@ -2,35 +2,30 @@ package io.github.xerootg.zunelauncher.music
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.derivedStateOf
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.util.lerp
 import io.github.xerootg.zunelauncher.media.Album
 import io.github.xerootg.zunelauncher.motion.HoldState
 import io.github.xerootg.zunelauncher.motion.rememberHold
@@ -38,8 +33,12 @@ import io.github.xerootg.zunelauncher.motion.zuneHold
 import io.github.xerootg.zunelauncher.ui.LocalPalette
 import io.github.xerootg.zunelauncher.ui.RoundButton
 import io.github.xerootg.zunelauncher.ui.RoundSpec
+import io.github.xerootg.zunelauncher.ui.RowText
+import io.github.xerootg.zunelauncher.ui.TypeText
 import io.github.xerootg.zunelauncher.ui.ZuneIcon
 import io.github.xerootg.zunelauncher.ui.ZuneType
+import io.github.xerootg.zunelauncher.ui.brightenWith
+import io.github.xerootg.zunelauncher.ui.hangFrom
 import io.github.xerootg.zunelauncher.ui.rootRect
 import io.github.xerootg.zunelauncher.ui.zuneUnits
 
@@ -51,50 +50,10 @@ class Place {
 fun Modifier.trackPlace(place: Place): Modifier = onGloballyPositioned { place.rect = it.rootRect() }
 
 /**
- * One line of row text. Names are not cut short with an ellipsis: they run on to the edge of
- * the list and are clipped there. A held row's name glows by [glow], 0..1.
- *
- * The glow is a second, blurred copy laid over the text and faded in while drawing, so a row
- * whose glow animates is not composed and laid out again every frame. The copy exists only
- * while the glow is above zero.
- */
-@Composable
-fun RowText(
-    text: String,
-    style: TextStyle,
-    color: Color,
-    modifier: Modifier = Modifier,
-    maxLines: Int = 1,
-    glow: (() -> Float)? = null,
-) {
-    val plain = style.copy(color = color)
-    if (glow == null) return LineOfText(text, plain, modifier, maxLines)
-    val lit by remember(glow) { derivedStateOf { glow() > 0f } }
-    Box(modifier) {
-        LineOfText(text, plain, Modifier, maxLines)
-        if (lit) {
-            LineOfText(
-                text,
-                plain.copy(shadow = Shadow(color.copy(alpha = 0.8f), blurRadius = 24f)),
-                Modifier.graphicsLayer { alpha = glow() },
-                maxLines,
-            )
-        }
-    }
-}
-
-@Composable
-private fun LineOfText(text: String, style: TextStyle, modifier: Modifier, maxLines: Int) {
-    BasicText(text, modifier, style, maxLines = maxLines, softWrap = maxLines > 1, overflow = TextOverflow.Clip)
-}
-
-/** A row's second lines: faint at rest, full while the row is held. Applied while drawing. */
-fun Modifier.brightenWith(hold: HoldState): Modifier = graphicsLayer { alpha = lerp(0.6f, 1f, hold.level) }
-
-/**
  * A song, or anything else listed the same way: its name and a detail line, 64 units tall. In
  * the song list of now playing the position in the queue stands at the left and [highlight]
- * marks the current song. A row with nothing to offer on a hold passes no [onLongClick].
+ * marks the current song. A row with nothing to offer on a hold passes no [onLongClick]. With
+ * no detail the name hangs lower, as on an album's page, where the names are larger.
  */
 @Composable
 fun SongRow(
@@ -112,19 +71,17 @@ fun SongRow(
     val left = if (number != null) 52f else 8f
     Box(modifier.fillMaxWidth().height(zuneUnits(64f)).zuneHold(hold, onLongClick, onClick).clipToBounds()) {
         if (number != null) {
-            BasicText(
+            TypeText(
                 number,
-                Modifier.width(zuneUnits(42f)).padding(top = zuneUnits(12f)),
-                style = ZuneType.Detail.copy(color = palette.text.copy(alpha = 0.6f), textAlign = TextAlign.End),
-                maxLines = 1,
+                ZuneType.Detail.copy(color = palette.text.copy(alpha = 0.6f), textAlign = TextAlign.End),
+                Modifier.width(zuneUnits(42f)).hangFrom(12f, ZuneType.Detail),
             )
         }
-        val vertical = if (detail == null) Modifier.align(Alignment.CenterStart) else Modifier.padding(top = zuneUnits(8f))
         RowText(
             title,
             style,
             if (highlight) palette.accent else palette.text,
-            vertical.padding(start = zuneUnits(left)),
+            Modifier.padding(start = zuneUnits(left)).hangFrom(if (detail == null) 14f else 8f, style),
             glow = hold::level,
         )
         if (detail != null) {
@@ -132,17 +89,17 @@ fun SongRow(
                 detail,
                 ZuneType.Detail,
                 palette.text,
-                Modifier.padding(start = zuneUnits(left + 1f), top = zuneUnits(33f)).brightenWith(hold),
+                Modifier.padding(start = zuneUnits(left + 1f)).hangFrom(33f, ZuneType.Detail).brightenWith(hold),
             )
         }
     }
 }
 
 /**
- * An artist or a genre: a round play button at the left, the name in bold, and under it a
- * strip of tiny covers of its albums, followed by [label], the name of its source, when the
- * owner needs to tell sources apart. [name] records where the name sits, for the page header
- * to grow out of.
+ * An artist or a genre: a round play button at the left, the name in the heaviest weight, and
+ * under it a strip of tiny covers of its albums, followed by [label], the name of its source,
+ * when the owner needs to tell sources apart. [name] records where the name sits, for the page
+ * header to grow out of.
  */
 @Composable
 fun ArtistRow(
@@ -158,19 +115,22 @@ fun ArtistRow(
     val palette = LocalPalette.current
     val hold = rememberHold()
     Box(modifier.fillMaxWidth().height(zuneUnits(64f)).zuneHold(hold, onLongClick, onClick)) {
+        // The button's middle stands 30 in and 24 down, above the row's middle, beside the name.
+        val half = RoundSpec.Row.icon / 2f
         RoundButton(
             ZuneIcon.Play,
             RoundSpec.Row,
-            Modifier.align(Alignment.CenterStart),
             glowDelay = 8,
             description = "play $title",
+            iconAlignment = Alignment.TopStart,
+            iconPadding = PaddingValues(start = zuneUnits(30f - half), top = zuneUnits(24f - half)),
             onClick = onPlay,
         )
         RowText(
             title,
             ZuneType.Name,
             palette.text,
-            Modifier.padding(start = zuneUnits(52f), top = zuneUnits(10f)).trackPlace(name),
+            Modifier.padding(start = zuneUnits(52f)).hangFrom(10f, ZuneType.Name).trackPlace(name),
             glow = hold::level,
         )
         Row(
@@ -183,9 +143,17 @@ fun ArtistRow(
     }
 }
 
+// Where an album row's parts stand, in units from the row's top left: the name and the line
+// under it hang at fixed places whether the name takes one line or two.
+private const val AlbumTextLeft = 136f
+private const val AlbumNameTop = 2f
+private const val AlbumNameRoom = 35f
+private const val AlbumLineTop = 33f
+
 /**
  * An album in a list: the cover at the left with a small play button in its corner, the name
- * in bold, the artist, and the album's song names in tiny type as a texture underneath.
+ * in the heaviest weight, the artist, and the album's song names in tiny type as a texture
+ * underneath. Each part has its own place, so a one-line name leaves a gap above the artist.
  */
 @Composable
 fun AlbumRow(
@@ -200,36 +168,56 @@ fun AlbumRow(
 ) {
     val palette = LocalPalette.current
     val hold = rememberHold()
-    Row(modifier.fillMaxWidth().height(zuneUnits(132f)).zuneHold(hold, onLongClick, onClick)) {
-        Box(Modifier.padding(top = zuneUnits(2f)).trackPlace(cover)) {
-            AlbumArt(album.artwork, zuneUnits(128f)) {
-                RowText(
-                    album.title,
-                    ZuneType.BigLight,
-                    palette.text,
-                    Modifier.align(Alignment.BottomStart).padding(zuneUnits(6f)),
-                    maxLines = 2,
-                )
-            }
-            RoundButton(ZuneIcon.Play, RoundSpec.Corner, Modifier.align(Alignment.TopEnd), description = "play ${album.title}", onClick = onPlay)
-        }
-        Column(Modifier.padding(start = zuneUnits(8f), top = zuneUnits(2f))) {
-            RowText(
-                album.title,
-                ZuneType.NameTight,
-                palette.text,
-                Modifier.heightIn(max = zuneUnits(35f)).clipToBounds().trackPlace(name),
-                maxLines = 2,
-                glow = hold::level,
+    Box(modifier.fillMaxWidth().height(zuneUnits(132f)).zuneHold(hold, onLongClick, onClick)) {
+        Box(Modifier.trackPlace(cover)) {
+            AlbumArt(album.artwork, zuneUnits(128f)) { MissingCoverName(album.title) }
+            RoundButton(
+                ZuneIcon.Play,
+                RoundSpec.Corner,
+                Modifier.align(Alignment.TopEnd).offset(x = zuneUnits(2f), y = zuneUnits(2f)),
+                description = "play ${album.title}",
+                onClick = onPlay,
             )
-            RowText(album.artist, ZuneType.Line, palette.text, Modifier.brightenWith(hold))
-            BasicText(
+        }
+        AlbumName(album.title, name, hold)
+        RowText(
+            album.artist,
+            ZuneType.Line,
+            palette.text,
+            Modifier.padding(start = zuneUnits(AlbumTextLeft)).hangFrom(AlbumLineTop, ZuneType.Line).brightenWith(hold, held = 0.8f),
+        )
+        Box(Modifier.padding(start = zuneUnits(144f), top = zuneUnits(50f)).size(zuneUnits(120f), zuneUnits(64f)).clipToBounds()) {
+            TypeText(
                 songs.joinToString("  "),
-                Modifier.padding(start = zuneUnits(8f), top = zuneUnits(4f)).size(zuneUnits(120f), zuneUnits(64f)).clipToBounds(),
-                style = ZuneType.Tiny.copy(color = palette.text.copy(alpha = 0.5f)),
+                ZuneType.Tiny.copy(color = palette.text.copy(alpha = 0.5f)),
+                Modifier.hangFrom(0f, ZuneType.Tiny),
+                maxLines = Int.MAX_VALUE,
             )
         }
     }
+}
+
+/** An album row's name: up to two tight lines, cut off below [AlbumNameRoom] units. */
+@Composable
+private fun AlbumName(title: String, name: Place?, hold: HoldState) {
+    RowText(
+        title,
+        ZuneType.NameTight,
+        LocalPalette.current.text,
+        Modifier.padding(start = zuneUnits(AlbumTextLeft))
+            .heightIn(max = zuneUnits(AlbumNameTop + AlbumNameRoom))
+            .clipToBounds()
+            .hangFrom(AlbumNameTop, ZuneType.NameTight)
+            .then(if (name != null) Modifier.trackPlace(name) else Modifier),
+        maxLines = 2,
+        glow = hold::level,
+    )
+}
+
+/** The name standing in for a missing cover, low in its faint square. */
+@Composable
+private fun BoxScope.MissingCoverName(title: String) {
+    RowText(title, ZuneType.BigLight, LocalPalette.current.text, Modifier.align(Alignment.BottomStart).padding(zuneUnits(6f)), maxLines = 2)
 }
 
 /**
@@ -295,35 +283,34 @@ fun PictureRow(
 ) {
     val palette = LocalPalette.current
     val hold = rememberHold()
-    Row(modifier.fillMaxWidth().height(zuneUnits(132f)).zuneHold(hold, onLongClick, onClick)) {
-        Box(Modifier.padding(top = zuneUnits(2f)).then(if (cover != null) Modifier.trackPlace(cover) else Modifier)) {
-            AlbumArt(artwork, zuneUnits(128f)) {
-                RowText(title, ZuneType.BigLight, palette.text, Modifier.align(Alignment.BottomStart).padding(zuneUnits(6f)), maxLines = 2)
-            }
+    Box(modifier.fillMaxWidth().height(zuneUnits(132f)).zuneHold(hold, onLongClick, onClick)) {
+        Box(if (cover != null) Modifier.trackPlace(cover) else Modifier) {
+            AlbumArt(artwork, zuneUnits(128f)) { MissingCoverName(title) }
         }
-        Column(Modifier.padding(start = zuneUnits(8f), top = zuneUnits(2f))) {
-            RowText(
-                title,
-                ZuneType.NameTight,
-                palette.text,
-                Modifier.heightIn(max = zuneUnits(35f)).clipToBounds().then(if (name != null) Modifier.trackPlace(name) else Modifier),
-                maxLines = 2,
-                glow = hold::level,
-            )
-            RowText(detail, ZuneType.Line, palette.text, Modifier.brightenWith(hold))
-        }
+        AlbumName(title, name, hold)
+        RowText(
+            detail,
+            ZuneType.Line,
+            palette.text,
+            Modifier.padding(start = zuneUnits(AlbumTextLeft)).hangFrom(AlbumLineTop, ZuneType.Line).brightenWith(hold, held = 0.8f),
+        )
     }
 }
 
-/** A small heading over a list, such as how many albums follow. */
+/**
+ * A small heading over a list, such as how many albums follow: a block 38 units tall with the
+ * heading hanging 16 down in it. Right under a toolbar, the toolbar leaves no gap of its own.
+ */
 @Composable
 fun ListHeading(text: String) {
-    RowText(
-        text,
-        ZuneType.Note,
-        LocalPalette.current.text.copy(alpha = 0.6f),
-        Modifier.padding(start = zuneUnits(8f), bottom = zuneUnits(8f)),
-    )
+    Box(Modifier.fillMaxWidth().height(zuneUnits(38f))) {
+        RowText(
+            text,
+            ZuneType.Heading,
+            LocalPalette.current.text.copy(alpha = 0.6f),
+            Modifier.padding(start = zuneUnits(8f)).hangFrom(16f, ZuneType.Heading),
+        )
+    }
 }
 
 /** A place to remember per row, kept across recomposition. */

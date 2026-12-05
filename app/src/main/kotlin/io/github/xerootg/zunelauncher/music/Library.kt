@@ -1,5 +1,6 @@
 package io.github.xerootg.zunelauncher.music
 
+import io.github.xerootg.zunelauncher.ui.hangFrom
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -122,7 +123,7 @@ fun CroppedArt(
 /** The line a library page shows where its list would be when there is nothing to list. */
 @Composable
 fun EmptyLine(text: String, modifier: Modifier = Modifier, maxLines: Int = 3, color: Color = LocalPalette.current.text) {
-    ZuneText(text, ZuneType.Note, modifier.padding(start = zuneUnits(8f), top = zuneUnits(16f)), color = color, maxLines = maxLines)
+    ZuneText(text, ZuneType.Note, modifier.padding(start = zuneUnits(8f)).hangFrom(16f, ZuneType.Note), color = color, maxLines = maxLines)
 }
 
 /**

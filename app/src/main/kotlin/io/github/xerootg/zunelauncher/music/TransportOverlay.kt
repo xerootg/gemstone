@@ -1,5 +1,7 @@
 package io.github.xerootg.zunelauncher.music
 
+import io.github.xerootg.zunelauncher.ui.hangFrom
+import io.github.xerootg.zunelauncher.ui.RowText
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
@@ -155,12 +157,14 @@ fun TransportOverlay(
             }
             val text = palette.text
             val wide = Modifier.width(zuneUnits(256f))
-            RowText(item.title, ZuneType.TransportSong, text, Modifier.offset(x = zuneUnits(8f), y = zuneUnits(132f)).then(wide))
-            RowText(item.subtitle, ZuneType.TransportArtist, text, Modifier.offset(x = zuneUnits(8f), y = zuneUnits(158f)).then(wide))
-            Row(Modifier.offset(x = zuneUnits(8f), y = zuneUnits(304f)).then(wide)) {
-                RowText(formatTime(position), ZuneType.TransportTime, text, Modifier.weight(1f))
+            val left = Modifier.offset(x = zuneUnits(8f))
+            RowText(item.title, ZuneType.TransportSong, text, left.then(wide).hangFrom(132f, ZuneType.TransportSong))
+            RowText(item.subtitle, ZuneType.TransportArtist, text, left.then(wide).hangFrom(158f, ZuneType.TransportArtist))
+            Row(left.then(wide)) {
+                RowText(formatTime(position), ZuneType.TransportTime, text, Modifier.weight(1f).hangFrom(304f, ZuneType.TransportTime))
                 BasicText(
                     formatRemaining(position, duration),
+                    Modifier.hangFrom(304f, ZuneType.TransportTime),
                     style = ZuneType.TransportTime.copy(color = text, textAlign = TextAlign.End),
                     maxLines = 1,
                 )
@@ -169,10 +173,10 @@ fun TransportOverlay(
                 if (volume.fixed) fixedLine else "volume",
                 ZuneType.TransportCaption,
                 text.copy(alpha = 0.6f),
-                Modifier.offset(x = zuneUnits(8f), y = zuneUnits(336f)),
+                left.hangFrom(336f, ZuneType.TransportCaption),
             )
             if (!volume.fixed) {
-                RowText(level.toString(), ZuneType.TransportVolume, text, Modifier.offset(x = zuneUnits(8f), y = zuneUnits(352f)))
+                RowText(level.toString(), ZuneType.TransportVolume, text, left.hangFrom(352f, ZuneType.TransportVolume))
             }
         }
     }

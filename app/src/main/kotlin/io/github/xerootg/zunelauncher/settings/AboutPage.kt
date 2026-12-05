@@ -1,5 +1,6 @@
 package io.github.xerootg.zunelauncher.settings
 
+import io.github.xerootg.zunelauncher.ui.scrollBar
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -24,7 +25,7 @@ import io.github.xerootg.zunelauncher.ui.zuneUnits
 /**
  * An information page: plain lines of text that cannot be tapped. The main fact is large and
  * bold, the one under it dimmed, then a paragraph. The panel scrolls only so that a short
- * screen, a phone turned on its side or large system type, can still reach all of it.
+ * screen or a phone turned on its side can still reach all of it.
  */
 @Composable
 fun AboutPage() {
@@ -32,10 +33,12 @@ fun AboutPage() {
     val palette = LocalPalette.current
     val version = remember { context.packageManager.getPackageInfo(context.packageName, 0).versionName }
     ZuneScreen(SettingPage.About.title, contentMotion = { zuneMotion(SettingPageMoves) }) {
+        val scroll = rememberScrollState()
         Column(
             Modifier
                 .fillMaxSize()
-                .verticalScroll(rememberScrollState())
+                .scrollBar(scroll)
+                .verticalScroll(scroll)
                 .navigationBarsPadding()
                 .padding(start = zuneUnits(8f), end = zuneUnits(4f)),
         ) {
