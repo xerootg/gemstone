@@ -281,7 +281,8 @@ private fun Fact(label: String, value: String) {
     val palette = LocalPalette.current
     BasicText(
         buildAnnotatedString {
-            withStyle(SpanStyle(fontWeight = ZuneType.Name.fontWeight)) { append("$label ") }
+            // A span takes no outline stroke, so the label is plain bold.
+            withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append("$label ") }
             withStyle(SpanStyle(color = palette.text.copy(alpha = 0.6f))) { append(value) }
         },
         Modifier.padding(start = zuneUnits(8f), bottom = zuneUnits(4f)),

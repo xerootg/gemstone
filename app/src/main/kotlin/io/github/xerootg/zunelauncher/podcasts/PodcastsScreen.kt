@@ -1,5 +1,6 @@
 package io.github.xerootg.zunelauncher.podcasts
 
+import io.github.xerootg.zunelauncher.ui.AllLines
 import io.github.xerootg.zunelauncher.ui.scrollBar
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -84,6 +85,7 @@ fun PodcastsScreen(app: ZuneApp, open: (Screen, HeroOrigin?) -> Unit) {
                             else -> ZuneRow(
                                 title = "add an audiobookshelf server",
                                 detail = "audiobooks come from an audiobookshelf server; tap to sign in to one",
+                                detailLines = AllLines,
                                 modifier = Modifier.zuneItem(0),
                             ) { open(Screen.Account(null, Account.AUDIOBOOKSHELF), null) }
                         }
@@ -104,6 +106,7 @@ private fun Podcasts(app: ZuneApp, open: (Screen, HeroOrigin?) -> Unit, troubled
         ZuneRow(
             title = "add a podcast",
             detail = "subscribe by its feed address, or see your subscriptions",
+            detailLines = AllLines,
             modifier = Modifier.zuneItem(0),
         ) { open(Screen.Feeds, null) }
         Box(Modifier.weight(1f)) { PodcastList(app, open, troubled) }

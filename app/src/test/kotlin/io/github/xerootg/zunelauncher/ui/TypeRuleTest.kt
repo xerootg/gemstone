@@ -1,20 +1,43 @@
 package io.github.xerootg.zunelauncher.ui
 
+import androidx.compose.ui.unit.sp
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class TypeRuleTest {
     private val near = 0.05f
 
+    /** [sp] of the ramp in canvas units, converted the way the app converts it on a screen [widthDp] wide. */
+    private fun unitsOf(sp: Float, widthDp: Float, density: Float = 2.625f): Float {
+        val unitDp = widthDp / 272f
+        val converted = with(UnitDensity(density, TypeRule.fontScale(unitDp))) { sp.sp.toDp() }
+        return converted.value / unitDp
+    }
+
     @Test
-    fun onePointIsFourThirdsOfAUnitOnAnyScreen() {
-        // The ramp is written at two sp a point, so 2 sp must come to 4/3 of a unit.
-        assertEquals(4f / 3f, TypeRule.emUnits(2f), 1e-6f)
-        for (widthDp in listOf(320f, 360f, 411.4f, 600f)) {
-            val unitDp = widthDp / 272f
-            // sp in dp is fontScale; one sp in units is that over the unit.
-            assertEquals(2f / 3f, TypeRule.fontScale(unitDp) / unitDp, 1e-6f)
+    fun everySizeKeepsItsShareOfTheWidthOnAnyScreen() {
+        // From a narrow phone, past the scale where the system's own font curves would take over,
+        // to a phone on its side.
+        for (widthDp in listOf(320f, 360f, 411.4f, 448f, 600f, 800f, 900f)) {
+            assertEquals("a 4 pt line at $widthDp dp", 5.33f, unitsOf(8f, widthDp), near)
+            assertEquals("a row name at $widthDp dp", 21.33f, unitsOf(32f, widthDp), near)
+            assertEquals("the giant header at $widthDp dp", 170.67f, unitsOf(256f, widthDp), 0.1f)
         }
+    }
+
+    @Test
+    fun spAndPixelsGoBothWays() {
+        val density = UnitDensity(3f, TypeRule.fontScale(600f / 272f))
+        with(density) {
+            assertEquals(44f, 44.sp.toPx().toSp().value, 1e-3f)
+            assertEquals(256f * density.fontScale * 3f, 256.sp.toPx(), 1e-2f)
+        }
+    }
+
+    @Test
+    fun densitiesWithTheSameNumbersAreEqual() {
+        assertEquals(UnitDensity(2.625f, 1.1f), UnitDensity(2.625f, 1.1f))
+        assertEquals(UnitDensity(2.625f, 1.1f).hashCode(), UnitDensity(2.625f, 1.1f).hashCode())
     }
 
     @Test
@@ -36,7 +59,6 @@ class TypeRuleTest {
 
     @Test
     fun theGiantHeaderHasAnEmOfAbout171Units() {
-        // 120 points shown 64 units in front of the page: about 171 units to the em.
         assertEquals(170.9f, TypeRule.emUnits(ZuneType.Giant.fontSize.value), 0.5f)
     }
 

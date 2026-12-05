@@ -1,5 +1,6 @@
 package io.github.xerootg.zunelauncher.messaging
 
+import io.github.xerootg.zunelauncher.ui.AllLines
 import io.github.xerootg.zunelauncher.ui.hangFrom
 import androidx.compose.foundation.lazy.rememberLazyListState
 import io.github.xerootg.zunelauncher.ui.scrollBar
@@ -93,6 +94,7 @@ fun ConversationScreen(app: ZuneApp, screen: Screen.Conversation) {
                         modifier = Modifier.padding(top = zuneUnits(8f)),
                         enabled = entry != null,
                         detail = if (entry == null) "the app is no longer installed" else null,
+                        detailLines = AllLines,
                         onClick = { entry?.let { launchApp(app, it) } },
                     )
                 }
@@ -139,6 +141,7 @@ fun ConversationScreen(app: ZuneApp, screen: Screen.Conversation) {
                         title = "mark as read",
                         enabled = key != null,
                         detail = if (key == null) "only when $name offers it on its notification" else null,
+                        detailLines = AllLines,
                         onClick = {
                             readProblem = when (key?.let { NotificationService.markRead(it, screen.id, screen.who) }) {
                                 ReplyResult.Gone -> "not marked as read: the notification has gone. open $name to read it there"

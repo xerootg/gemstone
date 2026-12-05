@@ -24,7 +24,6 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.xerootg.zunelauncher.motion.ZuneMotion
 import io.github.xerootg.zunelauncher.motion.rememberHold
@@ -132,9 +131,11 @@ fun LetterMarker(
                     )
                 },
         ) {
-            // The letter is drawn to its frame, not read like a row: its size is given in units of
-            // the frame, and it stands at its own box's place in it rather than by a baseline.
-            val letterSize = with(LocalDensity.current) { shape.letterSize.value.dp.toSp() }
+            // The letter is drawn to its frame, not read like a row: its ramp size is turned into
+            // units of the frame by the same rule as all type, so a grid tile's smaller unit
+            // shrinks it with its square, and it stands at its own box's place in the frame
+            // rather than by a baseline.
+            val letterSize = with(LocalDensity.current) { (unit * (shape.letterSize.value * TypeRule.UnitsPerSp)).toSp() }
             val style = ZuneType.Marker.copy(fontSize = letterSize, color = palette.text.copy(alpha = if (active) 1f else 0.25f))
             Box(
                 Modifier

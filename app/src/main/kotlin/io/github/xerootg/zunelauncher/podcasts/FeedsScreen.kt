@@ -1,6 +1,7 @@
 package io.github.xerootg.zunelauncher.podcasts
 
 import androidx.compose.foundation.lazy.rememberLazyListState
+import io.github.xerootg.zunelauncher.ui.AllLines
 import io.github.xerootg.zunelauncher.ui.scrollBar
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -103,6 +104,7 @@ fun FeedsScreen(app: ZuneApp, open: (Screen) -> Unit) {
                     Modifier.zuneItem(4),
                     detail = sync?.summary(syncTrouble)
                         ?: "keep subscriptions and places in step with a gpodder sync server; tap to add one",
+                        detailLines = AllLines,
                 ) { open(Screen.Account(sync?.id, Account.GPODDER)) }
             }
             when {

@@ -35,6 +35,7 @@ import io.github.xerootg.zunelauncher.motion.HoldTiming
 import io.github.xerootg.zunelauncher.motion.zuneItem
 import io.github.xerootg.zunelauncher.motion.zunePress
 import io.github.xerootg.zunelauncher.sources.troubleLine
+import io.github.xerootg.zunelauncher.ui.AllLines
 import io.github.xerootg.zunelauncher.ui.LetterIndex
 import io.github.xerootg.zunelauncher.ui.LetterRow
 import io.github.xerootg.zunelauncher.ui.LetterMarker
@@ -81,6 +82,7 @@ fun MusicScreen(app: ZuneApp, requestAccess: () -> Unit, open: (Screen, HeroOrig
             ZuneRow(
                 title = "allow music access",
                 detail = "needed to list the music on this phone",
+                detailLines = AllLines,
                 modifier = Modifier.zuneItem(0),
                 onClick = requestAccess,
             )

@@ -127,6 +127,7 @@ fun AccountScreen(app: ZuneApp, id: String?, kind: String) {
                         useKey -> "an api key made on the server, for servers that offer them; tap for a password"
                         else -> "a password, exchanged for a token where the server allows it; tap for an api key"
                     },
+                    detailLines = AllLines,
                 ) { useKey = !useKey; problem = null }
             }
             item(key = "secret") {
@@ -164,7 +165,7 @@ fun AccountScreen(app: ZuneApp, id: String?, kind: String) {
             }
             if (existing != null) {
                 item(key = "out") {
-                    ZuneRow("sign out", Modifier.zuneItem(8 + extra), detail = "forgets this server and its sign-in on this phone") {
+                    ZuneRow("sign out", Modifier.zuneItem(8 + extra), detail = "forgets this server and its sign-in on this phone", detailLines = AllLines) {
                         app.sources.remove(existing.id)
                         back()
                     }

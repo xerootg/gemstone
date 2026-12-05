@@ -233,6 +233,10 @@ const val RowPicture = 29f
  * to more lines; with none it is 48 tall, the name 12 down. A [leading] picture stands
  * before both, centred on the row.
  *
+ * The detail takes [detailLines] lines and is cut at the edge after them. Rows whose detail is
+ * a reason or an instruction pass [AllLines], so the whole sentence shows; content such as a
+ * notification's text keeps the default, so one long message cannot fill the screen.
+ *
  * Nothing changes at the first touch, so scrolling past a row does not flash it; held, the name
  * glows and the detail brightens, then the menu opens. Rows of people and messages pass [quick]
  * and answer sooner. A row that cannot be used is greyed and takes no touch.
@@ -242,6 +246,7 @@ fun ZuneRow(
     title: String,
     modifier: Modifier = Modifier,
     detail: String? = null,
+    detailLines: Int = 2,
     enabled: Boolean = true,
     titleColor: Color = Color.Unspecified,
     onLongClick: (() -> Unit)? = null,
@@ -281,7 +286,7 @@ fun ZuneRow(
                         ZuneType.Detail,
                         palette.text,
                         Modifier.padding(start = zuneUnits(1f)).hangFrom(33f, ZuneType.Detail).brightenWith(hold),
-                        maxLines = AllLines,
+                        maxLines = detailLines,
                     )
                 }
             }

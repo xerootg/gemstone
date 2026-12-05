@@ -12,7 +12,9 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.constrainHeight
+import androidx.compose.ui.unit.sp
 import kotlin.math.roundToInt
 
 /**
@@ -70,7 +72,27 @@ fun ProvideZuneType(unit: Dp, content: @Composable () -> Unit) {
 
 /** The screen's density with sp made to follow a canvas unit of [unit]; see [ProvideZuneType]. */
 @Composable
-fun zuneTypeDensity(unit: Dp): Density = Density(LocalDensity.current.density, TypeRule.fontScale(unit.value))
+fun zuneTypeDensity(unit: Dp): Density = UnitDensity(LocalDensity.current.density, TypeRule.fontScale(unit.value))
+
+/**
+ * A density whose sp are always [fontScale] dp. The stock one switches to the system's
+ * non-linear font curves once the scale passes about 1.03, scaling large type less than small,
+ * which on a wide phone would shrink the header and names against the rows laid out for them.
+ * Equal by value, so providing a fresh one each composition does not invalidate its readers.
+ */
+internal class UnitDensity(override val density: Float, override val fontScale: Float) : Density {
+    override fun Dp.toSp(): TextUnit = (value / fontScale).sp
+
+    override fun TextUnit.toDp(): Dp {
+        check(isSp) { "Only sp can be converted to dp" }
+        return Dp(value * fontScale)
+    }
+
+    override fun equals(other: Any?): Boolean =
+        other is UnitDensity && other.density == density && other.fontScale == fontScale
+
+    override fun hashCode(): Int = 31 * density.hashCode() + fontScale.hashCode()
+}
 
 /**
  * Places a text so its first baseline is [baseline] pixels below the top of the room it is

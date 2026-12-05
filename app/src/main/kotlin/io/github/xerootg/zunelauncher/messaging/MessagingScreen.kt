@@ -1,5 +1,6 @@
 package io.github.xerootg.zunelauncher.messaging
 
+import io.github.xerootg.zunelauncher.ui.AllLines
 import io.github.xerootg.zunelauncher.ui.scrollBar
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
@@ -66,6 +67,7 @@ private fun NewSection(app: ZuneApp, inbox: Inbox, open: (Screen, HeroOrigin?) -
                         title = "allow notification access",
                         modifier = Modifier.padding(top = zuneUnits(16f)).zuneItem(1),
                         detail = "then new conversations from your chosen apps show here, with replies where an app offers them",
+                        detailLines = AllLines,
                         onClick = { openNotificationAccess(context) },
                     )
                 }
@@ -74,6 +76,7 @@ private fun NewSection(app: ZuneApp, inbox: Inbox, open: (Screen, HeroOrigin?) -
                         title = "waiting for the system",
                         modifier = Modifier.padding(top = zuneUnits(16f)).zuneItem(1),
                         detail = "access is allowed, but the system has not started reading notifications yet. tap to ask it again",
+                        detailLines = AllLines,
                         onClick = { requestListenerRebind(context) },
                     )
                 }

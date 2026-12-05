@@ -1,5 +1,6 @@
 package io.github.xerootg.zunelauncher.contacts
 
+import io.github.xerootg.zunelauncher.ui.AllLines
 import io.github.xerootg.zunelauncher.ui.scrubberWidth
 import io.github.xerootg.zunelauncher.ui.scrollBar
 import androidx.compose.foundation.layout.WindowInsets
@@ -63,6 +64,7 @@ fun ContactsScreen(app: ZuneApp, requestAccess: () -> Unit, onOpen: (Contact) ->
             ZuneRow(
                 title = "allow contacts access",
                 detail = "needed to list your contacts here",
+                detailLines = AllLines,
                 modifier = Modifier.zuneItem(0),
                 onClick = requestAccess,
             )

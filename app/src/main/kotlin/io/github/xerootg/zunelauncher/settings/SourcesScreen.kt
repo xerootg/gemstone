@@ -1,6 +1,7 @@
 package io.github.xerootg.zunelauncher.settings
 
 import androidx.compose.foundation.lazy.rememberLazyListState
+import io.github.xerootg.zunelauncher.ui.AllLines
 import io.github.xerootg.zunelauncher.ui.scrollBar
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
@@ -47,6 +48,7 @@ fun SourcesScreen(app: ZuneApp, requestMusic: () -> Unit, onOpen: (Screen) -> Un
                     Sources.LOCAL_LABEL,
                     Modifier.zuneItem(0),
                     detail = if (local.audio) "the music on this phone is listed" else "tap to allow music access",
+                    detailLines = AllLines,
                     onClick = if (local.audio) ({}) else requestMusic,
                 )
             }
@@ -55,6 +57,7 @@ fun SourcesScreen(app: ZuneApp, requestMusic: () -> Unit, onOpen: (Screen) -> Un
                     FeedSource.LABEL,
                     Modifier.zuneItem(1),
                     detail = "podcasts subscribed to by feed address on this phone; tap to add or remove them",
+                    detailLines = AllLines,
                 ) { onOpen(Screen.Feeds) }
             }
             itemsIndexed(accounts, key = { _, it -> it.id }) { index, account ->
@@ -63,6 +66,7 @@ fun SourcesScreen(app: ZuneApp, requestMusic: () -> Unit, onOpen: (Screen) -> Un
                     account.label,
                     Modifier.zuneItem(index + 2),
                     detail = account.summary(access?.trouble),
+                    detailLines = AllLines,
                     onLongClick = {
                         overlay.show(account.label, listOf(MenuAction("sign out") { app.sources.remove(account.id) }))
                     },
@@ -73,6 +77,7 @@ fun SourcesScreen(app: ZuneApp, requestMusic: () -> Unit, onOpen: (Screen) -> Un
                     "add a music server",
                     Modifier.zuneItem(accounts.size + 2),
                     detail = "navidrome, or another server with the subsonic api",
+                    detailLines = AllLines,
                 ) { onOpen(Screen.Account(null, Account.SUBSONIC)) }
             }
             item {
@@ -99,6 +104,7 @@ fun SourcesScreen(app: ZuneApp, requestMusic: () -> Unit, onOpen: (Screen) -> Un
                     } else {
                         "one sync account at a time: sign out of ${sync.label} first"
                     },
+                    detailLines = AllLines,
                 ) { onOpen(Screen.Account(null, Account.GPODDER)) }
             }
         }

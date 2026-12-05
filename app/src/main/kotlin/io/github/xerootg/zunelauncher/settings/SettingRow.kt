@@ -1,6 +1,5 @@
 package io.github.xerootg.zunelauncher.settings
 
-import io.github.xerootg.zunelauncher.ui.hangFrom
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -29,10 +28,11 @@ import io.github.xerootg.zunelauncher.motion.rememberHold
 import io.github.xerootg.zunelauncher.motion.zuneContent
 import io.github.xerootg.zunelauncher.motion.zuneHold
 import io.github.xerootg.zunelauncher.motion.zuneHomeContent
-import io.github.xerootg.zunelauncher.ui.RowText
 import io.github.xerootg.zunelauncher.ui.LocalPalette
+import io.github.xerootg.zunelauncher.ui.RowText
 import io.github.xerootg.zunelauncher.ui.ZuneText
 import io.github.xerootg.zunelauncher.ui.ZuneType
+import io.github.xerootg.zunelauncher.ui.hangFrom
 import io.github.xerootg.zunelauncher.ui.zuneUnits
 
 /** Where the settings pages' content starts (units), and the room before their first row. */
@@ -106,7 +106,9 @@ fun SettingRow(
             }
             .padding(horizontal = zuneUnits(8f)),
     ) {
-        Row {
+        // The name's line ends 40 down, so a reason under it and the row's foot keep their
+        // places whatever the face puts below its baseline.
+        Row(Modifier.heightIn(min = zuneUnits(40f))) {
             if (leading != null) {
                 // Centred on the name's 28-unit box, 12 below the row's top.
                 Box(Modifier.padding(top = zuneUnits(12f)).heightIn(min = zuneUnits(28f)), contentAlignment = Alignment.Center) { leading() }
