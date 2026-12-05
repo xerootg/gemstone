@@ -3,6 +3,7 @@ package io.github.xerootg.zunelauncher.music
 import io.github.xerootg.zunelauncher.ui.hangFrom
 import io.github.xerootg.zunelauncher.ui.scrollBar
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
@@ -37,6 +38,7 @@ import io.github.xerootg.zunelauncher.ui.LocalOverlay
 import io.github.xerootg.zunelauncher.ui.MenuAction
 import io.github.xerootg.zunelauncher.ui.OverlayState
 import io.github.xerootg.zunelauncher.ui.PageHeader
+import io.github.xerootg.zunelauncher.ui.RunOut
 import io.github.xerootg.zunelauncher.ui.ZuneText
 import io.github.xerootg.zunelauncher.ui.ZuneType
 import io.github.xerootg.zunelauncher.ui.zuneUnits
@@ -79,6 +81,9 @@ fun NowPlayingListScreen(app: ZuneApp) {
     }
 }
 
+@Composable
+private fun navigationBottom() = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+
 /** The chapters of the book playing, the one at the player's place marked; tapping one moves there. */
 @Composable
 private fun ChapterList(playback: Playback, chapters: List<Chapter>) {
@@ -96,7 +101,7 @@ private fun ChapterList(playback: Playback, chapters: List<Chapter>) {
         LazyColumn(
             Modifier.fillMaxSize().padding(top = zuneUnits(116f)).zuneMotion(ListMoves).scrollBar(list),
             state = list,
-            contentPadding = WindowInsets.navigationBars.asPaddingValues(),
+            contentPadding = PaddingValues(bottom = navigationBottom() + zuneUnits(RunOut)),
         ) {
             itemsIndexed(chapters, key = { index, _ -> index }) { index, chapter ->
                 SongRow(
@@ -128,7 +133,7 @@ private fun QueueList(app: ZuneApp, playback: Playback) {
         LazyColumn(
             Modifier.fillMaxSize().padding(top = zuneUnits(116f)).zuneMotion(ListMoves).scrollBar(list),
             state = list,
-            contentPadding = WindowInsets.navigationBars.asPaddingValues(),
+            contentPadding = PaddingValues(bottom = navigationBottom() + zuneUnits(RunOut)),
         ) {
             // The same song can be queued twice, so its place is part of its key.
             itemsIndexed(queue, key = { at, item -> "$at|${item.id.encoded}" }) { at, item ->

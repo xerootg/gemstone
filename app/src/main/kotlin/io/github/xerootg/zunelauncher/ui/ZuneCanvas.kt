@@ -27,7 +27,8 @@ import androidx.compose.ui.unit.dp
  * it and tells its content how many units that is ([ZuneCanvasScope.spareHeight]), for the
  * screen to share out its own way; otherwise the canvas keeps its height and the rest is empty.
  * The unit is never made smaller to use the room: it stays bound by the width, so a tall phone
- * shows the same sizes as any other.
+ * shows the same sizes as any other. [fillWidth] does the same across: a turned phone wider than
+ * the canvas gives it the width over ([ZuneCanvasScope.spareWidth]) at the same unit.
  */
 @Composable
 fun ZuneCanvas(
@@ -36,6 +37,7 @@ fun ZuneCanvas(
     width: Float = 272f,
     alignment: Alignment = Alignment.TopCenter,
     fillHeight: Boolean = false,
+    fillWidth: Boolean = false,
     content: @Composable ZuneCanvasScope.() -> Unit,
 ) {
     val configuration = LocalConfiguration.current
@@ -43,9 +45,10 @@ fun ZuneCanvas(
     BoxWithConstraints(modifier.fillMaxSize().safeDrawingPadding(), contentAlignment = alignment) {
         val unit = minOf(maxWidth / width, maxHeight / height, uprightUnit)
         val spare = if (fillHeight) (maxHeight / unit - height).coerceAtLeast(0f) else 0f
+        val across = if (fillWidth) (maxWidth / unit - width).coerceAtLeast(0f) else 0f
         CompositionLocalProvider(LocalZuneUnit provides unit) {
             ProvideZuneType(unit) {
-                Box(Modifier.size(unit * width, unit * (height + spare))) { CanvasScope(this, spare).content() }
+                Box(Modifier.size(unit * (width + across), unit * (height + spare))) { CanvasScope(this, spare, across).content() }
             }
         }
     }
@@ -55,6 +58,9 @@ fun ZuneCanvas(
 interface ZuneCanvasScope : BoxScope {
     /** Units of height beyond the canvas's own, when it was asked to fill the height; else 0. */
     val spareHeight: Float
+
+    /** Units of width beyond the canvas's own, when it was asked to fill the width; else 0. */
+    val spareWidth: Float
 }
 
-private class CanvasScope(box: BoxScope, override val spareHeight: Float) : ZuneCanvasScope, BoxScope by box
+private class CanvasScope(box: BoxScope, override val spareHeight: Float, override val spareWidth: Float) : ZuneCanvasScope, BoxScope by box

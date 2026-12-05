@@ -57,19 +57,19 @@ class PlainTextTest {
     }
 
     @Test
-    fun notesLoseTheirTagsAndKeepTheirParagraphs() {
-        assertEquals("one & two\nthree", plainNotes("<p>one &amp; <i>two</i></p>\n\n<p>three</p>"))
-        assertEquals("a\nb", plainNotes("a<br/>b"))
-        assertEquals("it’s “quoted” …", plainNotes("it&rsquo;s &#8220;quoted&#x201D; &hellip;"))
+    fun notesLoseTheirTagsAndKeepABlankLineBetweenParagraphs() {
+        assertEquals("one & two\n\nthree", plainText("<p>one &amp; <i>two</i></p>\n\n<p>three</p>"))
+        assertEquals("a\nb", plainText("a<br/>b"))
+        assertEquals("it’s “quoted” …", plainText("it&rsquo;s &#8220;quoted&#x201D; &hellip;"))
         // An entity this app does not know stays as it was rather than vanish.
-        assertEquals("&unknown;", plainNotes("&unknown;"))
-        assertEquals("", plainNotes("   "))
+        assertEquals("&unknown;", plainText("&unknown;"))
+        assertEquals("", plainText("   "))
     }
 
     @Test
     fun notesPutListItemsAndBlocksOnLinesOfTheirOwn() {
-        assertEquals("one\ntwo\nthree", plainNotes("<ul><li>one</li><li>two</li></ul><div>three</div>"))
-        assertEquals("a < b", plainNotes("a < b"))
+        assertEquals("one\ntwo\nthree", plainText("<ul><li>one</li><li>two</li></ul><div>three</div>"))
+        assertEquals("a < b", plainText("a < b"))
     }
 
     @Test
@@ -90,23 +90,23 @@ class PlainTextTest {
     // could send: cleaning must stay linear in the length, not rescan to the end for each.
     @Test(timeout = 2_000)
     fun manyOpenLinksCleanQuickly() {
-        plainNotes("<a ".repeat(100_000))
+        plainText("<a ".repeat(100_000))
     }
 
     @Test(timeout = 2_000)
     fun manyOpenScriptsCleanQuickly() {
-        plainNotes("<script>".repeat(40_000))
-        plainNotes("<style x".repeat(40_000))
+        plainText("<script>".repeat(40_000))
+        plainText("<style x".repeat(40_000))
     }
 
     @Test(timeout = 2_000)
     fun manyOpenReadMoreLinksCleanQuickly() {
-        plainNotes("<a>read more ".repeat(25_000))
+        plainText("<a>read more ".repeat(25_000))
     }
 
     @Test(timeout = 2_000)
     fun manyOpenLinkTagsCleanQuickly() {
-        plainNotes("<link ".repeat(50_000))
+        plainText("<link ".repeat(50_000))
         plainText("<p".repeat(150_000))
     }
 }

@@ -1,6 +1,5 @@
 package io.github.xerootg.zunelauncher.podcasts
 
-import io.github.xerootg.zunelauncher.ui.AllLines
 import io.github.xerootg.zunelauncher.ui.scrollBar
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -26,6 +25,7 @@ import io.github.xerootg.zunelauncher.motion.zunePress
 import io.github.xerootg.zunelauncher.music.EmptyLine
 import io.github.xerootg.zunelauncher.music.LoadingLine
 import io.github.xerootg.zunelauncher.music.PictureRow
+import io.github.xerootg.zunelauncher.music.SongRow
 import io.github.xerootg.zunelauncher.music.countOf
 import io.github.xerootg.zunelauncher.music.letteredPages
 import io.github.xerootg.zunelauncher.music.rememberPages
@@ -35,8 +35,8 @@ import io.github.xerootg.zunelauncher.sources.feeds.FeedSource
 import io.github.xerootg.zunelauncher.sources.troubleLine
 import io.github.xerootg.zunelauncher.ui.LetteredList
 import io.github.xerootg.zunelauncher.ui.LocalPalette
+import io.github.xerootg.zunelauncher.ui.MarkerShape
 import io.github.xerootg.zunelauncher.ui.ZunePivot
-import io.github.xerootg.zunelauncher.ui.ZuneRow
 import io.github.xerootg.zunelauncher.ui.ZuneScreen
 import io.github.xerootg.zunelauncher.ui.groupLetter
 import io.github.xerootg.zunelauncher.ui.rememberPullDown
@@ -82,11 +82,11 @@ fun PodcastsScreen(app: ZuneApp, open: (Screen, HeroOrigin?) -> Unit) {
                         when {
                             page == 0 -> Podcasts(app, open, troubled = listed.isNotEmpty())
                             books -> Books(app, actions, open, troubled = listed.isNotEmpty())
-                            else -> ZuneRow(
-                                title = "add an audiobookshelf server",
-                                detail = "audiobooks come from an audiobookshelf server; tap to sign in to one",
-                                detailLines = AllLines,
-                                modifier = Modifier.zuneItem(0),
+                            else -> SongRow(
+                                "add an audiobookshelf server",
+                                "sign in to one for audiobooks",
+                                Modifier.zuneItem(0),
+                                onLongClick = null,
                             ) { open(Screen.Account(null, Account.AUDIOBOOKSHELF), null) }
                         }
                     }
@@ -103,12 +103,8 @@ fun PodcastsScreen(app: ZuneApp, open: (Screen, HeroOrigin?) -> Unit) {
 @Composable
 private fun Podcasts(app: ZuneApp, open: (Screen, HeroOrigin?) -> Unit, troubled: Boolean) {
     Column(Modifier.fillMaxSize()) {
-        ZuneRow(
-            title = "add a podcast",
-            detail = "subscribe by its feed address, or see your subscriptions",
-            detailLines = AllLines,
-            modifier = Modifier.zuneItem(0),
-        ) { open(Screen.Feeds, null) }
+        // On the grid of a two-line list row, its detail kept to one line.
+        SongRow("add a podcast", "by feed address; your subscriptions", Modifier.zuneItem(0), onLongClick = null) { open(Screen.Feeds, null) }
         Box(Modifier.weight(1f)) { PodcastList(app, open, troubled) }
     }
 }
@@ -121,7 +117,7 @@ private fun PodcastList(app: ZuneApp, open: (Screen, HeroOrigin?) -> Unit, troub
         Unlisted { if (!pages.done) LoadingLine() else if (!troubled) EmptyLine("no podcasts yet: add one by its feed address") }
         return
     }
-    LetteredList(list, onNearEnd = pages::more, onSeek = { letter -> pages.seek(letter) { groupLetter(it.sortName) } }) { podcast, slot ->
+    LetteredList(list, marker = MarkerShape.Picture, onNearEnd = pages::more, onSeek = { letter -> pages.seek(letter) { groupLetter(it.sortName) } }) { podcast, slot ->
         val name = rememberPlace()
         val cover = rememberPlace()
         val line = listOf(podcast.author, countOf(podcast.episodeCount, "episode", "episodes")).filter { it.isNotEmpty() }.joinToString(" · ")
@@ -140,7 +136,7 @@ private fun Books(app: ZuneApp, actions: SpokenActions, open: (Screen, HeroOrigi
         Unlisted { if (!pages.done) LoadingLine() else if (!troubled) EmptyLine("no audiobooks on your servers yet") }
         return
     }
-    LetteredList(list, onNearEnd = pages::more, onSeek = { letter -> pages.seek(letter) { groupLetter(it.sortName) } }) { book, slot ->
+    LetteredList(list, marker = MarkerShape.Picture, onNearEnd = pages::more, onSeek = { letter -> pages.seek(letter) { groupLetter(it.sortName) } }) { book, slot ->
         val name = rememberPlace()
         val cover = rememberPlace()
         val one = listOf(book)

@@ -84,6 +84,28 @@ class JellyfinSourceTest {
     }
 
     @Test
+    fun aFilmIsReadAgainOnItsOwnWithWhereItWasLeft() = runBlocking {
+        answer(JellyfinCanned.films("Alien", "Brazil"))
+        // The canned second film was left partway; ask for it alone.
+        val film = source().video(id(MediaId.Kind.Video, "m-1"))
+        assertEquals("Brazil", film?.title)
+        assertEquals(2_520_000L, film?.resumeMs)
+        val url = server.takeRequest().requestUrl!!
+        assertEquals("/Items", url.encodedPath)
+        assertEquals("m-1", url.queryParameter("Ids"))
+        assertEquals("u-1", url.queryParameter("userId"))
+    }
+
+    @Test
+    fun onlyFilmsAreReadAlone() = runBlocking {
+        answer("""{"Items":[{"Name":"Pilot","Id":"e-1","Type":"Episode"}]}""")
+        val source = source()
+        assertNull(source.video(id(MediaId.Kind.Video, "e-1")))
+        assertNull(source.video(id(MediaId.Kind.Season, "sh-0/s-0")))
+        assertEquals(1, server.requestCount)
+    }
+
+    @Test
     fun filmsAndShowsKeepTheNameTheServerSortedBy() = runBlocking {
         answer(JellyfinCanned.films("The Abyss", "Brazil"))
         answer(JellyfinCanned.shows("The Wire"))
@@ -91,7 +113,7 @@ class JellyfinSourceTest {
         val films = source.videoPage(Shelf.Films, 0, 2)
         assertEquals("The Abyss", films[0].title)
         assertEquals("abyss", films[0].sortName)
-        assertEquals("SortName,ChildCount", server.takeRequest().requestUrl!!.queryParameter("Fields"))
+        assertEquals("SortName,ChildCount,Overview", server.takeRequest().requestUrl!!.queryParameter("Fields"))
         val show = source.showPage(0, 1).single()
         assertEquals("The Wire", show.title)
         assertEquals("wire", show.sortName)

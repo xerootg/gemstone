@@ -63,6 +63,13 @@ interface MediaSource {
     /** The videos inside [within], a season: its episodes in their own order. */
     suspend fun videos(within: MediaId): List<Video> = emptyList()
 
+    /**
+     * One film or clip as it is now, above all where the owner left it, which changes as they
+     * watch: a page about a film asks again rather than trust the copy it was opened with.
+     * Null when this source does not know it. Episodes are read again through their season.
+     */
+    suspend fun video(id: MediaId): Video? = null
+
     /** [count] audiobooks of all of them, from place [from] in name order; fewer means the end. */
     suspend fun bookPage(from: Int, count: Int): List<Book> = emptyList()
 
@@ -338,7 +345,8 @@ data class Track(
  * owner left off on a server that remembers it, zero when it starts from the beginning.
  * [sortName] is the name its source put it in order by, which lists file it under so that a
  * page read later never lands above one read earlier: a server that files "The Abyss" as
- * "abyss" lists it among the A's, and so must the screen.
+ * "abyss" lists it among the A's, and so must the screen. [overview] is what it is about, as
+ * plain text, empty where the source says nothing.
  */
 data class Video(
     override val id: MediaId,
@@ -351,6 +359,7 @@ data class Video(
     val line: String = "",
     val resumeMs: Long = 0,
     val sortName: String = title,
+    val overview: String = "",
 ) : Playable
 
 /**

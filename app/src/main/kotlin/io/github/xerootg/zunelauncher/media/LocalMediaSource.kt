@@ -137,6 +137,9 @@ class LocalMediaSource(private val context: Context) : MediaSource {
     override suspend fun videoPage(shelf: Shelf, from: Int, count: Int): List<Video> =
         if (shelf == Shelf.Clips) LocalLibrary.pageOf(videos(), from, count) else emptyList()
 
+    override suspend fun video(id: MediaId): Video? =
+        if (id.source == name && id.kind == MediaId.Kind.Video) videos().find { it.id == id } else null
+
     private suspend fun videos(): List<Video> {
         videoList?.let { return it }
         val seen = _revision.value

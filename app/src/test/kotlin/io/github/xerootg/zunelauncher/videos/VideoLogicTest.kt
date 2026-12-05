@@ -62,4 +62,35 @@ class VideoLogicTest {
         assertEquals("episode 2 · from 10:00", videoLine("episode 2", 0, 600_000))
         assertEquals("", videoLine("", 0, 0))
     }
+
+    @Test
+    fun fillingGrowsThePictureByTheRatioOfTheTwoShapes() {
+        assertEquals(2.2f / 1.78f, fillScale(2.2f, 1.78f), 0.0001f)
+        assertEquals(2.4f / 2.2f, fillScale(2.2f, 2.4f), 0.0001f)
+        assertEquals(1f, fillScale(1.78f, 1.78f), 0.0001f)
+        assertEquals(1f, fillScale(2f, 0f), 0.0001f)
+    }
+
+    @Test
+    fun turnedControlsSpreadAcrossAWiderPhone() {
+        val plain = turnedControls(0f)
+        assertEquals(84f, plain.previousLeft, 0.001f)
+        assertEquals(164f, plain.playLeft, 0.001f)
+        assertEquals(316f, plain.nextLeft, 0.001f)
+        assertEquals(364f, plain.scrubWidth, 0.001f)
+        val wide = turnedControls(130f)
+        assertEquals(wide.width / 2f, wide.playLeft + 76f, 0.001f)
+        assertEquals(58f, wide.width - wide.scrubLeft - wide.scrubWidth, 0.001f)
+        assertEquals(wide.width, wide.zoomLeft + 48f + 8f, 0.001f)
+    }
+
+    @Test
+    fun uprightControlsFitAcross272Units() {
+        val upright = uprightControls(100f)
+        assertEquals(272f, upright.nextLeft + 60f, 0.001f)
+        assertEquals(upright.playLeft + 152f, upright.nextLeft, 0.001f)
+        assertEquals(272f, upright.scrubLeft * 2 + upright.scrubWidth, 0.001f)
+        assertEquals(580f, upright.height, 0.001f)
+        assertTrue(upright.scrubTop + 68f <= upright.height)
+    }
 }
