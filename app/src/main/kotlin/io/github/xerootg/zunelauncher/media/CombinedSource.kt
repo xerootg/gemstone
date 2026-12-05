@@ -193,6 +193,10 @@ class CombinedSource(private val entries: StateFlow<List<LabelledSource>>) : Med
 
     override suspend fun stream(id: MediaId) = sourceOf(id.source)?.stream(id)
 
+    override fun passesOver(id: MediaId) = sourceOf(id.source)?.passesOver(id) == true
+
+    override fun forgetStream(id: MediaId) = sourceOf(id.source)?.forgetStream(id) == true
+
     override suspend fun cover(artwork: String, sizePx: Int) =
         LateAddress.artSourceOf(artwork)?.let(::sourceOf)?.cover(artwork, sizePx)
 

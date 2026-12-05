@@ -87,8 +87,9 @@ private const val AlbumArtistTop = 92f
 private const val Gone = "this catalogue is no longer set up"
 
 /**
- * One album from a catalogue: its cover behind the header, its title and artist, play and queue,
- * the catalogue it is from, and its songs, listed to read rather than to tap. The header keeps
+ * One album from a catalogue, or a playlist, which catalogues list as albums: its cover behind
+ * the header, its title and artist (who made a playlist), play and queue, the catalogue it is
+ * from, and its songs, listed to read rather than to tap. The header keeps
  * the title it was opened with, so the word that grew into it does not change under it.
  */
 @Composable
@@ -118,7 +119,7 @@ fun MarketAlbumPage(app: ZuneApp, providerId: String, opened: MarketAlbum, open:
                         .padding(start = zuneUnits(8f), end = zuneUnits(8f)).zuneMotion(AlbumTitleMoves),
                 )
                 ZuneText(
-                    listOfNotNull(album.artist, album.year?.toString()).joinToString(" · "),
+                    listOfNotNull(album.artist.ifBlank { null }, album.year?.toString()).joinToString(" · "),
                     ZuneType.Second.tight(),
                     Modifier.padding(start = zuneUnits(8f), end = zuneUnits(8f)).zuneMotion(Moves.Content),
                     color = LocalPalette.current.text.copy(alpha = 0.6f),
@@ -139,7 +140,7 @@ fun MarketAlbumPage(app: ZuneApp, providerId: String, opened: MarketAlbum, open:
                     provider == null -> item { if (ready) EmptyLine(Gone) else LoadingLine() }
                     answer == null -> item { LoadingLine() }
                     answer is MarketResult.Refused -> item { TroubleLine(answer.trouble, { recovery.retry(); attempt++ }, recovery.signIn) }
-                    songs.isNullOrEmpty() -> item { EmptyLine("no songs listed for this album") }
+                    songs.isNullOrEmpty() -> item { EmptyLine("no songs listed here") }
                     else -> {
                         item { Box(Modifier.height(zuneUnits(20f))) }
                         items(songs) { song -> AlbumSong(song.title) }

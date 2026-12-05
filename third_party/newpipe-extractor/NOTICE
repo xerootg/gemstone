@@ -1,0 +1,17 @@
+NewPipe Extractor
+https://github.com/TeamNewPipe/NewPipeExtractor
+Copyright (C) Team NewPipe and contributors.
+Licensed under the GNU General Public License, version 3 or later (see LICENSE at the root of
+this repository for the full text of version 3).
+
+Used here as a library (com.github.TeamNewPipe:NewPipeExtractor), unmodified, to find a
+playable audio stream for a song from the optional YouTube Music catalogue.
+
+It brings with it, also unmodified:
+- nanojson (TeamNewPipe fork of https://github.com/mmastrac/nanojson), Copyright 2011 The
+  nanojson Authors, Apache License 2.0.
+- jsoup (https://jsoup.org), Copyright Jonathan Hedley, MIT License.
+- Mozilla Rhino (https://github.com/mozilla/rhino), Mozilla Public License 2.0.
+- Protocol Buffers lite runtime (https://github.com/protocolbuffers/protobuf), Copyright
+  Google LLC, BSD 3-Clause License.
+- JSR 305 annotations (com.google.code.findbugs:jsr305), Apache License 2.0.

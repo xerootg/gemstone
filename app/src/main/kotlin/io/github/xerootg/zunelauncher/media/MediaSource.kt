@@ -89,6 +89,20 @@ interface MediaSource {
      */
     suspend fun stream(id: MediaId): Stream? = null
 
+    /**
+     * Whether a track of this source that cannot be played is passed over, the queue moving on to
+     * the next with one line saying so, rather than stopping the player. For sources whose songs
+     * may fail one at a time while the rest still play; false by default.
+     */
+    fun passesOver(id: MediaId): Boolean = false
+
+    /**
+     * Lets go of an address this source kept for [id], so the next load asks afresh: true when
+     * there was one, which may have run out, so playing the item again is worth a try. Asked once
+     * when the item fails to play, on the player's thread; must not wait on anything.
+     */
+    fun forgetStream(id: MediaId): Boolean = false
+
     /** Like [stream], for artwork this source handed out as a [LateAddress], about [sizePx] across. */
     suspend fun cover(artwork: String, sizePx: Int): Stream? = null
 

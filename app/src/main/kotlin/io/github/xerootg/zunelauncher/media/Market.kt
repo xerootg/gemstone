@@ -28,10 +28,18 @@ interface MarketProvider {
     val apps: AppShelves? get() = null
 }
 
-/** The music shelves: what is new, a few picks, the charts, and the genres with what is in each. */
+/**
+ * The music shelves: what is new, a few picks, playlists, the charts, and the genres with what is
+ * in each. A playlist is listed as an album whose artist is who made it, and its page and songs
+ * are asked for through [MusicDetails.album] like any album's; [offersPlaylists] says whether
+ * this provider has a playlists shelf at all, so a page leaves the shelf out where none has.
+ */
 interface MusicShelves {
+    val offersPlaylists: Boolean get() = false
+
     suspend fun newReleases(page: PageAsk): MarketResult<MarketPage<MarketAlbum>> = NotOffered
     suspend fun picks(page: PageAsk): MarketResult<MarketPage<MarketAlbum>> = NotOffered
+    suspend fun playlists(page: PageAsk): MarketResult<MarketPage<MarketAlbum>> = NotOffered
     suspend fun topAlbums(page: PageAsk): MarketResult<MarketPage<MarketAlbum>> = NotOffered
     suspend fun topSongs(page: PageAsk): MarketResult<MarketPage<MarketSong>> = NotOffered
     suspend fun genres(page: PageAsk): MarketResult<MarketPage<MarketGenre>> = NotOffered
@@ -39,17 +47,23 @@ interface MusicShelves {
     suspend fun genreSongs(genre: MarketGenre, page: PageAsk): MarketResult<MarketPage<MarketSong>> = NotOffered
 }
 
-/** One album with its songs, and one song with what it links to. */
+/** One album (or playlist, listed as one) with its songs, and one song with what it links to. */
 interface MusicDetails {
     suspend fun album(key: String): MarketResult<MarketAlbumDetails> = NotOffered
     suspend fun song(key: String): MarketResult<MarketSong> = NotOffered
 }
 
-/** Search by words, in three kinds of result. */
+/**
+ * Search by words, in three kinds of result, and playlists where [searchesPlaylists] says so;
+ * playlists found are listed as albums, as on [MusicShelves].
+ */
 interface MusicSearch {
+    val searchesPlaylists: Boolean get() = false
+
     suspend fun albums(query: String, page: PageAsk): MarketResult<MarketPage<MarketAlbum>> = NotOffered
     suspend fun artists(query: String, page: PageAsk): MarketResult<MarketPage<MarketArtist>> = NotOffered
     suspend fun songs(query: String, page: PageAsk): MarketResult<MarketPage<MarketSong>> = NotOffered
+    suspend fun playlists(query: String, page: PageAsk): MarketResult<MarketPage<MarketAlbum>> = NotOffered
 }
 
 /**
@@ -147,6 +161,9 @@ enum class MarketTrouble(val line: String) {
     NotOffered("does not offer this"),
     Failed("answered with an error; tap to try again"),
     Preparing("is still being read; its apps show here once it is in"),
+
+    /** The catalogue's answers no longer look as this app reads them: asking again will not help until the app is updated. */
+    NeedsUpdate("this provider needs an update"),
 }
 
 /** How a provider can be asked again after [trouble]: anything but a call it does not offer. */

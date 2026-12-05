@@ -132,6 +132,8 @@ private const val SkipDrag = 0.25f
 // Why shuffle and repeat are greyed over a queue of books or episodes, and how to have them back.
 private const val SpokenOrderLine = "books and podcasts play in order; queue songs to shuffle or repeat"
 
+private fun passedOverLine(title: String) = "${title.ifBlank { "a song" }} cannot be played right now"
+
 /**
  * Now playing: artist and album at the top, the cover with the progress line under it, the
  * song title with the next few songs, and shuffle, repeat and the song's rating at the bottom,
@@ -231,6 +233,7 @@ private fun NowPlayingPage(
     val starting by playback.starting.collectAsState()
     val ratings by library.ratings.collectAsState()
     val notice by saver.notice.collectAsState()
+    val passedOver by playback.passedOver.collectAsState()
     val back = LocalBack.current
     val palette = LocalPalette.current
     ZuneCanvas(nowPlayingHeight(transportAlways), fillHeight = true) {
@@ -293,13 +296,14 @@ private fun NowPlayingPage(
         // line fits it, so a large system font never runs it into the icons. A screen reader
         // says it as it appears, since focus stays on the heart. A book or episode shows the
         // speed in the heart's cell, so it has no rating to explain; over a queue of them the
-        // line says instead why shuffle and repeat are greyed.
+        // line says instead why shuffle and repeat are greyed. A song just passed over because it
+        // could not be played says so while the one after it plays.
         val why = when {
             spokenQueue -> SpokenOrderLine
             item.spoken -> null
             else -> unratable?.let(::unratableLine)
         }
-        (notice?.line ?: why)?.let { line ->
+        (notice?.line ?: passedOver?.let(::passedOverLine) ?: why)?.let { line ->
             val strip = (RoundSpec.Control.cellHeight - RoundSpec.Control.ring) / 2
             BasicText(
                 line,

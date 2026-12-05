@@ -72,6 +72,9 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.9.0")
     // A streaming JSON reader, so the app catalogue's large index is read one app at a time. Apache 2.0.
     implementation("com.google.code.gson:gson:2.13.1")
+    // Finds a playable audio stream for a song from the optional YouTube Music catalogue, as the
+    // well-known open-source players do. GPL v3 or later.
+    implementation("com.github.TeamNewPipe:NewPipeExtractor:v0.27.1")
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("com.squareup.okhttp3:mockwebserver:4.12.0")

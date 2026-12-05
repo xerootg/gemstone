@@ -41,6 +41,8 @@ data class SettingValues(
     val showIcons: Boolean = true,
     val transportAlways: Boolean = true,
     val tilt: Boolean = true,
+    /** Whether the YouTube Music catalogue is in the marketplace. Off until the owner turns it on. */
+    val ytMusic: Boolean = false,
 ) {
     companion object {
         const val THEME_SYSTEM = "system"
@@ -53,6 +55,7 @@ data class SettingValues(
         const val KEY_SHOW_ICONS = "showIcons"
         const val KEY_TRANSPORT_ALWAYS = "transportAlways"
         const val KEY_TILT = "tilt"
+        const val KEY_YT_MUSIC = "ytMusic"
 
         /** Reads [stored], everything the preferences hold, by key. */
         fun read(stored: Map<String, *>): SettingValues {
@@ -67,6 +70,7 @@ data class SettingValues(
                 showIcons = flag(KEY_SHOW_ICONS, defaults.showIcons),
                 transportAlways = flag(KEY_TRANSPORT_ALWAYS, defaults.transportAlways),
                 tilt = flag(KEY_TILT, defaults.tilt),
+                ytMusic = flag(KEY_YT_MUSIC, defaults.ytMusic),
             )
         }
     }

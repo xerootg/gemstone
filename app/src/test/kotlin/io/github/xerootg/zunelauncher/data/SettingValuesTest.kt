@@ -31,6 +31,13 @@ class SettingValuesTest {
     }
 
     @Test
+    fun theYouTubeMusicCatalogueIsOffUntilTurnedOn() {
+        assertEquals(false, SettingValues().ytMusic)
+        assertEquals(false, SettingValues.read(mapOf("ytMusic" to "yes")).ytMusic)
+        assertEquals(true, SettingValues.read(mapOf("ytMusic" to true)).ytMusic)
+    }
+
+    @Test
     fun anUnknownThemeOrAWrongKindOfValueReadsAsTheDefault() {
         val values = SettingValues.read(mapOf("theme" to "sepia", "accent" to "blue", "tilt" to "yes"))
         assertEquals(SettingValues.THEME_SYSTEM, values.theme)

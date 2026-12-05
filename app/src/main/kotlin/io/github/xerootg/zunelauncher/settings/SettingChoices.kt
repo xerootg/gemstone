@@ -13,6 +13,7 @@ enum class SettingPage(val title: String) {
     Tilt("tilt"),
     Contacts("contacts access"),
     Notifications("notifications"),
+    YtMusic("youtube music"),
     About("about"),
 }
 
@@ -30,6 +31,8 @@ val IconChoices = listOf(Choice("shown in lists", true), Choice("hidden", false)
 val TransportChoices = listOf(Choice("always shown", true), Choice("on touch", false))
 
 val TiltChoices = listOf(Choice("on", true), Choice("off", false))
+
+val YtMusicChoices = listOf(Choice("on", true), Choice("off", false))
 
 /** Following the system's accent first, then the fixed colours by [names], in palette order. */
 fun accentChoices(names: List<String>): List<Choice<AccentPick>> =

@@ -256,4 +256,30 @@ class PlaybackRulesTest {
         assertFalse(PlaybackRules.movesToResume(arrivedMs = 0, positionMs = 20_000, resumeMs = 600_000))
         assertFalse(PlaybackRules.movesToResume(arrivedMs = 600_000, positionMs = 10_000, resumeMs = 300_000))
     }
+
+    @Test
+    fun aFailedSongIsLoadedOnceMoreThenPassedOverButNeverForEver() {
+        var forgotten = 0
+        val forgets = { forgotten++; true }
+        fun failure(passesOver: Boolean = true, retried: Boolean = false, forget: () -> Boolean = forgets, inARow: Int = 0, hasNext: Boolean = true) =
+            PlaybackRules.onFailure(passesOver, retried, forget, inARow, hasNext)
+        // Sources that do not pass failures over stop where they failed, as before, and are not asked to forget anything.
+        assertEquals(OnFailure.Stay, failure(passesOver = false))
+        assertEquals(0, forgotten)
+        assertEquals(OnFailure.Retry, failure())
+        assertEquals(1, forgotten)
+        // Once tried again, or with no address kept to let go of, it is passed over.
+        assertEquals(OnFailure.Next, failure(retried = true))
+        assertEquals(OnFailure.Next, failure(forget = { false }))
+        assertEquals(OnFailure.Stay, failure(retried = true, hasNext = false))
+        assertEquals(OnFailure.Next, failure(retried = true, inARow = PlaybackRules.MOST_PASSED_OVER - 1))
+        assertEquals(OnFailure.Stay, failure(retried = true, inARow = PlaybackRules.MOST_PASSED_OVER))
+    }
+
+    @Test
+    fun repeatingOneSongFindsTheNextAsIfRepeatWereOff() {
+        assertEquals(Player.REPEAT_MODE_OFF, PlaybackRules.repeatForNext(Player.REPEAT_MODE_ONE))
+        assertEquals(Player.REPEAT_MODE_ALL, PlaybackRules.repeatForNext(Player.REPEAT_MODE_ALL))
+        assertEquals(Player.REPEAT_MODE_OFF, PlaybackRules.repeatForNext(Player.REPEAT_MODE_OFF))
+    }
 }
