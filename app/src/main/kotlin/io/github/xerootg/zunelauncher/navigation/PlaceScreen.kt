@@ -58,7 +58,7 @@ fun PlaceScreen(app: ZuneApp, id: String?, suggested: String) {
             }
             item(key = "gap") { Spacer(Modifier.height(zuneUnits(8f))) }
             item(key = "address") {
-                ZuneTextBox(address, { address = it }, "address, or latitude, longitude", Modifier.zuneItem(2), kind = EntryKind.Line)
+                ZuneTextBox(address, { address = it }, "address, or latitude, longitude", Modifier.zuneItem(2), kind = EntryKind.Location)
             }
             item(key = "reading") {
                 // Always present, so the button does not jump as the address is typed.

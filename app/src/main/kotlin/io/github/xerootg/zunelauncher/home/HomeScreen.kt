@@ -32,6 +32,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -358,8 +359,12 @@ private fun QuickList(app: ZuneApp, onOpenContact: (Contact) -> Unit, onOpenNowP
     val apps by app.apps.apps.collectAsState()
     val notes by NotificationService.notes.collectAsState()
     val places by app.places.places.collectAsState()
-    val maps = rememberMaps(app)
+    val maps = rememberMaps(app, wanted = app.prefs.pins.any { it is Pin.Place })
     val noMaps = maps == null && mapsKnown(app)
+    // A pin for a place that is no longer saved would sit unseen with no way to unpin it.
+    LaunchedEffect(places) {
+        app.prefs.pins.filter { pin -> pin is Pin.Place && places.none { it.id == pin.id } }.forEach(app.prefs::unpin)
+    }
     val context = LocalContext.current
     val byKey = remember(apps) { apps.associateBy { it.key } }
     // A package can have several launcher activities; the first stands for it.

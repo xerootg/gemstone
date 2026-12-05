@@ -24,6 +24,14 @@ class DirectionsTest {
     }
 
     @Test
+    fun aCommaAlwaysSeparatesTheTwoNumbers() {
+        // A decimal comma is not a decimal point: "47,6" is latitude 47, longitude 6, and the
+        // form says it reads coordinates, so the owner sees it before saving.
+        assertEquals(Destination.Point("47", "6"), destinationOf("47,6"))
+        assertEquals(Destination.Address("47,6, -122,3"), destinationOf("47,6, -122,3"))
+    }
+
+    @Test
     fun anAddressIsASearchWithEveryOddCharacterEncoded() {
         assertEquals("geo:0,0?q=1%20Main%20Street", geoAddress("home", destinationOf("1 Main Street")))
         assertEquals(

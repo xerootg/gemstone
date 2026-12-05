@@ -56,7 +56,8 @@ class PlaceStore(private val values: KeyValues, private val newId: () -> String 
     }
 
     // A list that cannot be read, as one written by some future version in another shape, reads
-    // as none rather than failing the launcher; nothing is written over it until a change.
+    // as none rather than failing the launcher. Nothing is written over it until a change, but
+    // the first add or edit after that replaces it for good.
     private fun read(): List<Place> = values.get(KEY)?.let {
         try {
             json.decodeFromString(ListSerializer(Place.serializer()), it)

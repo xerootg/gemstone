@@ -37,18 +37,21 @@ private val Suggested = listOf("home", "work")
  * The owner's maps app as the launcher should treat it now. The default is changed in system
  * settings, so it is asked for again each time the launcher comes back to the front, and when
  * the apps change. Null until the apps list has arrived, and when no maps app is installed;
- * [mapsKnown] tells the two apart.
+ * [mapsKnown] tells the two apart. When not [wanted], as on a home list with no place pinned,
+ * the system is not asked at all.
  */
 @Composable
-fun rememberMaps(app: ZuneApp): Maps? {
+fun rememberMaps(app: ZuneApp, wanted: Boolean = true): Maps? {
     val context = LocalContext.current
     val apps by app.apps.apps.collectAsState()
     var resumes by remember { mutableIntStateOf(0) }
+    // The first resume follows straight on from the first composition, which has just asked.
+    val first = remember { booleanArrayOf(true) }
     LifecycleResumeEffect(Unit) {
-        resumes++
+        if (first[0]) first[0] = false else resumes++
         onPauseOrDispose { }
     }
-    return remember(apps, resumes) { defaultMaps(context, apps) }
+    return remember(apps, resumes, wanted) { if (wanted) defaultMaps(context, apps) else null }
 }
 
 /**
@@ -118,7 +121,8 @@ fun NavigationScreen(app: ZuneApp, open: (Screen) -> Unit) {
                 ZuneRow(
                     place.name,
                     Modifier.zuneItem(index + 1),
-                    detail = if (missing) "${place.address}\n$NO_MAPS" else place.address,
+                    // The reason alone, as on the home pin: under an address it would be cut off.
+                    detail = if (missing) NO_MAPS else place.address,
                     titleColor = if (missing) palette.faint else Color.Unspecified,
                     onLongClick = menu,
                 ) {
