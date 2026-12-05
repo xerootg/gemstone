@@ -37,8 +37,10 @@ class LateStreamResolver(private val library: MediaSource) : ResolvingDataSource
     private fun partUri(stream: Stream, index: Int): String? =
         if (stream.parts.isEmpty()) stream.uri.takeIf { index == 0 } else stream.parts.getOrNull(index)?.uri
 
-    // What the player reports as the address it loaded, in events and errors: never the query,
-    // which carries the sign-in.
+    // What the player reports as the address it loaded: never the query, which carries a
+    // server's sign-in. The path has to stay whole, port and all: the player reads a streaming
+    // playlist's relative addresses against this one. It goes to no other app; the session
+    // passes on only an error's kind and message, and neither names the address.
     override fun resolveReportedUri(uri: Uri): Uri = uri.buildUpon().clearQuery().build()
 }
 

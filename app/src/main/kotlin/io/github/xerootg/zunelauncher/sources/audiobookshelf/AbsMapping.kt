@@ -7,6 +7,7 @@ import io.github.xerootg.zunelauncher.media.LateAddress
 import io.github.xerootg.zunelauncher.media.LocalLibrary
 import io.github.xerootg.zunelauncher.media.MediaId
 import io.github.xerootg.zunelauncher.media.Podcast
+import io.github.xerootg.zunelauncher.sources.plainNotes
 import kotlin.math.roundToLong
 
 /**
@@ -65,7 +66,7 @@ internal class AbsMapping(private val source: String) {
             durationMs = msOf(episode.duration ?: episode.audioFile?.duration),
             artwork = art(podcast),
             uri = LateAddress.media(id),
-            description = plainText(episode.description.orEmpty()),
+            description = plainNotes(episode.description.orEmpty()),
             resumeMs = resumeOf(place),
             finished = place?.isFinished == true,
         )
@@ -96,30 +97,6 @@ internal class AbsMapping(private val source: String) {
         /** The key [Places] files a book's or an episode's place under. */
         fun placeKey(progress: Progress): String =
             progress.episodeId?.takeIf { it.isNotBlank() }?.let { "${progress.libraryItemId}/$it" } ?: progress.libraryItemId
-
-        /**
-         * An episode's notes as plain text: the server keeps them as the feed gave them, in HTML.
-         * Paragraphs and line breaks become new lines, other tags go, the common entities are
-         * read, and runs of spaces close up.
-         */
-        fun plainText(html: String): String = html
-            .replace(Regex("(?i)<br\\s*/?>|</p>|</li>|</div>"), "\n")
-            .replace(Regex("<[^>]*>"), "")
-            .replace(Regex("&(#\\d+|#x[0-9a-fA-F]+|[a-zA-Z]+);")) { entity(it.groupValues[1]) ?: it.value }
-            .lines()
-            .map { it.replace(Regex("\\s+"), " ").trim() }
-            .filter { it.isNotEmpty() }
-            .joinToString("\n")
-
-        private fun entity(name: String): String? = when {
-            name.startsWith("#x") || name.startsWith("#X") -> name.drop(2).toIntOrNull(16)?.let(::codePoint)
-            name.startsWith("#") -> name.drop(1).toIntOrNull()?.let(::codePoint)
-            else -> NAMED[name]
-        }
-
-        private fun codePoint(value: Int): String? = if (Character.isValidCodePoint(value)) String(Character.toChars(value)) else null
-
-        private val NAMED = mapOf("amp" to "&", "lt" to "<", "gt" to ">", "quot" to "\"", "apos" to "'", "nbsp" to " ", "hellip" to "…", "mdash" to "—", "ndash" to "–", "rsquo" to "’", "lsquo" to "‘", "rdquo" to "”", "ldquo" to "“")
     }
 }
 

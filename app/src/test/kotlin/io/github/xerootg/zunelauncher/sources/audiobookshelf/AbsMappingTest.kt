@@ -8,16 +8,6 @@ import org.junit.Test
 
 class AbsMappingTest {
     @Test
-    fun notesLoseTheirTagsAndKeepTheirParagraphs() {
-        assertEquals("one & two\nthree", AbsMapping.plainText("<p>one &amp; <i>two</i></p>\n\n<p>three</p>"))
-        assertEquals("a\nb", AbsMapping.plainText("a<br/>b"))
-        assertEquals("it’s “quoted” …", AbsMapping.plainText("it&rsquo;s &#8220;quoted&#x201D; &hellip;"))
-        // An entity this app does not know stays as it was rather than vanish.
-        assertEquals("&unknown;", AbsMapping.plainText("&unknown;"))
-        assertEquals("", AbsMapping.plainText("   "))
-    }
-
-    @Test
     fun secondsBecomeMillisecondsAndNonsenseBecomesZero() {
         assertEquals(1_500L, AbsMapping.msOf(1.5))
         assertEquals(0L, AbsMapping.msOf(null))

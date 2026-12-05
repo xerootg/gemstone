@@ -58,8 +58,17 @@ with Jetpack Compose. Licensed under the GNU GPL v3.
   a reply action on its notification, a box to reply in. Send hands the typed words to that
   action once, on your tap and never otherwise; what you see after that is whatever the app's
   own notification shows. Nothing about messages is written to storage or to the log.
-- **Podcasts**: podcasts and audiobooks from an Audiobookshelf server, as a twist of the two.
-  Until one is signed in, the page is a single row that leads to signing in. A podcast opens to
+- **Podcasts**: podcasts and audiobooks as a twist of the two. Podcasts come from feeds you
+  subscribe to on the phone and from an Audiobookshelf server, listed together by name;
+  audiobooks come from an Audiobookshelf server, and until one is signed in that section is a
+  single row that leads to signing in. The podcasts start with an "add a podcast" row: paste a
+  feed's address (or the address of a podcast's web page that names its feed) and the feed is
+  read once to prove it is one; the same page lists every subscription, says which feeds could
+  not be read last time and why, and offers unsubscribe on a tap or hold. Feeds are read again
+  when the page opens (those not read in the last quarter hour) and when a list is pulled down
+  past its top (all of them), never on a timer; a feed that cannot be read keeps the episodes it
+  had. Episodes play straight from the feed's files and carry on from where they were left. A
+  podcast opens to
   its episodes, newest first, with a play button that plays the ones not yet heard to the end,
   newest first, passing over those already heard; an episode opens to play it from where it was
   left or from the start, when it came out, how far you had got when the server was last asked
@@ -70,11 +79,17 @@ with Jetpack Compose. Licensed under the GNU GPL v3.
   every ten seconds while playing and whenever you pause, so its other apps carry on from the
   same place. On now playing a book or episode shows its listening speed where a song shows its
   rating, and over a queue of them shuffle and repeat are greyed, since they play in order.
-  Downloading for listening offline is not built.
+  With a gpodder sync account (gpodder.net, or a self-hosted server with the same API), the
+  subscriptions and where each episode was left are kept in step with other podcast apps: when
+  the page opens or is pulled, shortly after any change here, and when the app comes back after a
+  while. Changes made while the server cannot be reached are kept and sent on the next try.
+  Downloading for listening offline, and reading feeds in the background, are not built.
 - **Phone**: opens the dialer.
-- **Media sources**: under settings, the phone itself, any server that speaks the Subsonic
-  API, such as Navidrome, Jellyfin servers for films and television, and Audiobookshelf servers
-  for audiobooks and podcasts. Add one with its address, user name and a password (exchanged for a
+- **Media sources**: under settings, the phone itself, the podcast feeds subscribed to on it, any
+  server that speaks the Subsonic API, such as Navidrome, Jellyfin servers for films and
+  television, Audiobookshelf servers for audiobooks and podcasts, and one gpodder sync server for
+  podcast subscriptions (its add row stays greyed, saying why, while one is signed in). Add one
+  with its address, user name and a password (exchanged for a
   token where the server allows it, and not kept) or an API key where the server offers them.
   The music page then lists the phone and every signed-in server together; once more than one
   has music, each row names where it comes from after its detail line. A server that cannot be
@@ -85,7 +100,9 @@ with Jetpack Compose. Licensed under the GNU GPL v3.
   the server's transcoded stream when it cannot, and the server is told when a video starts, how
   far it has got and where it stopped, so "continue watching" on its other apps is right.
   An Audiobookshelf server takes a password, exchanged for tokens that the phone renews by itself
-  and keeps sealed, or an API key made on the server.
+  and keeps sealed, or an API key made on the server. A gpodder server takes a password and a
+  name for this phone; its API signs every call with the password and has no lasting token, so
+  the password is kept, sealed like the others.
 - **Ratings**: the phone's own songs are rated on the phone alone. A server's songs are rated
   in two of your playlists on it, "Liked" and "Disliked", made the first time they are needed
   (or your own ones of those names used); liking also stars the song there. They are read
@@ -99,8 +116,8 @@ with Jetpack Compose. Licensed under the GNU GPL v3.
   others dimmed; picking one applies it at once. Contacts access, notifications and home
   screen say in a line what they do, with one row that asks or opens the system screen.
 
-Podcasts and audiobooks on the phone itself, and gpodder sync, are not built yet; the plan is
-to add them as further sources.
+Podcasts and audiobooks stored on the phone itself are not built yet; the plan is to add them
+as a further source.
 
 ## Media engine
 
@@ -111,11 +128,12 @@ every track a page at a time, genres, films and clips and shows a page at a time
 seasons and a season's episodes, audiobooks and podcasts a page at a time, one book as it is
 now, a podcast's episodes and a book's chapters, where a book or episode was left, what it
 knows of an artist (biography, pictures and related artists, or that it knows nothing of the
-kind), which kinds of thing it lists at all (its shelves), plus whether access is granted (and
-if not, why: signed out, wrong sign-in, unreachable, untrusted certificate, or a server error),
-a revision number that goes up when the content changes, and ratings: whether a track can be
-rated and if not why, every track's rating as a flow screens watch, setting one, and reading
-them again. Each source keeps them its own way. Every item carries a `MediaId` of
+kind), which kinds of thing it lists at all (its shelves), a request to read again what it
+keeps of one kind (for a page opening or being pulled down), plus whether access is granted
+(and if not, why: signed out, wrong sign-in, unreachable, untrusted certificate, or a server
+error), a revision number that goes up when the content changes, and ratings: whether a track
+can be rated and if not why, every track's rating as a flow screens watch, setting one, and
+reading them again. Each source keeps them its own way. Every item carries a `MediaId` of
 source, kind and key, so the same album number from two sources never collides, and tracks and
 videos carry a playable URI and an artwork reference as plain strings.
 
@@ -131,6 +149,14 @@ run across the whole book; each file is again asked of the source only as it loa
 is queued as such, so the service plays it at the owner's listening speed, tells the system it
 is speech, and turns previous and next into short jumps. The service tells each item's source when
 it starts, how it goes and where it stops, for servers that remember where things were left.
+Podcasts subscribed to by feed address are a source of their own (`sources/feeds/`), always
+present beside the phone's: feeds are read with a streaming pull parser that refuses document
+type declarations, and with limits on size and time; ids name feeds and episodes by a hash of
+their addresses, since a private feed's address is as good as a password. For the same reason
+the subscriptions file (`feeds.json`, which holds those addresses in plain text) is left out of
+cloud backups; it does go along in a direct phone-to-phone transfer. A gpodder sync account
+(`sources/gpodder/`) lists nothing itself and keeps those subscriptions and places in step with
+the server (gpodder.net API version 2).
 `CombinedSource` puts every source together as one `MediaSource`, merging
 the paged lists in name order and sending anything about one item to the source named in its
 id; the music screens and the player use it and never learn where an item came from.

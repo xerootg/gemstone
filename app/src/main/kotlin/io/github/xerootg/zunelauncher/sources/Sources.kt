@@ -4,12 +4,19 @@ import android.util.Log
 import io.github.xerootg.zunelauncher.media.CombinedSource
 import io.github.xerootg.zunelauncher.media.LabelledSource
 import io.github.xerootg.zunelauncher.media.MediaSource
+import io.github.xerootg.zunelauncher.media.Shelf
 import io.github.xerootg.zunelauncher.sources.audiobookshelf.AbsAuth
 import io.github.xerootg.zunelauncher.sources.audiobookshelf.AbsClient
 import io.github.xerootg.zunelauncher.sources.audiobookshelf.AbsDevice
 import io.github.xerootg.zunelauncher.sources.audiobookshelf.AbsSignIn
 import io.github.xerootg.zunelauncher.sources.audiobookshelf.AbsSignInResult
 import io.github.xerootg.zunelauncher.sources.audiobookshelf.AudiobookshelfSource
+import io.github.xerootg.zunelauncher.sources.feeds.FeedSource
+import io.github.xerootg.zunelauncher.sources.gpodder.GpodderAuth
+import io.github.xerootg.zunelauncher.sources.gpodder.GpodderClient
+import io.github.xerootg.zunelauncher.sources.gpodder.GpodderSignIn
+import io.github.xerootg.zunelauncher.sources.gpodder.GpodderSignInResult
+import io.github.xerootg.zunelauncher.sources.gpodder.GpodderSource
 import io.github.xerootg.zunelauncher.sources.jellyfin.JellyfinAuth
 import io.github.xerootg.zunelauncher.sources.jellyfin.JellyfinClient
 import io.github.xerootg.zunelauncher.sources.jellyfin.JellyfinClientInfo
@@ -39,7 +46,8 @@ import okhttp3.OkHttpClient
 import java.security.SecureRandom
 
 /**
- * Every place music and video come from: the phone itself and one source per saved account. Screens
+ * Every place music and video come from: the phone itself, the podcasts subscribed to by feed
+ * address ([feeds]), and one source per saved account. Screens
  * read [library], which merges them all; settings add and remove accounts here, and each
  * change rebuilds the list of sources, which tells the library to ask again. Each kind of
  * account has one entry in [makers]; nothing else here knows what kind of server it talks to.
@@ -49,6 +57,7 @@ import java.security.SecureRandom
  */
 class Sources(
     private val local: MediaSource,
+    val feeds: FeedSource,
     private val store: AccountStore,
     private val http: OkHttpClient,
     private val clientInfo: JellyfinClientInfo,
@@ -60,11 +69,12 @@ class Sources(
         Account.SUBSONIC to ::subsonic,
         Account.JELLYFIN to ::jellyfin,
         Account.AUDIOBOOKSHELF to ::audiobookshelf,
+        Account.GPODDER to ::gpodder,
     )
 
     // The account each source was made for, so a changed account gets a new source.
     private val built = HashMap<String, Pair<Account, ServerSource>>()
-    private val entries = MutableStateFlow(listOf(LabelledSource(local, LOCAL_LABEL)))
+    private val entries = MutableStateFlow(phone())
     private val _servers = MutableStateFlow<Map<String, ServerSource>>(emptyMap())
 
     /** All sources as one; what the music screens and the player use. */
@@ -85,9 +95,13 @@ class Sources(
 
     /**
      * Goes up when covers may have changed, so remembered ones are dropped: the phone's music
-     * changing, or an account signing in or out. A server recovering does not count.
+     * changing, or an account signing in or out. A server recovering does not count, nor a
+     * place in an episode changing.
      */
     val coversChanged: Flow<Unit> = merge(local.revision.drop(1), store.accounts.drop(1)).map { }
+
+    /** The covers that changed one by one, by artwork, so only those remembered are dropped: a podcast feed giving a show or an episode a new picture. */
+    val coversReplaced: Flow<Set<String>> = feeds.pictureChanges
 
     init {
         scope.launch { rebuild() }
@@ -147,14 +161,30 @@ class Sources(
         }
     }
 
+    /**
+     * Signs in to a gpodder sync server and, when that works, saves the account with the
+     * password sealed (the API signs every call with it and has no lasting token to keep
+     * instead) and the device name this phone syncs as. One sync account at a time: two would
+     * pull the subscriptions two ways. Null when it worked, otherwise the one line that says why not.
+     */
+    suspend fun signInGpodder(id: String?, address: String, user: String, password: String, deviceName: String): String? {
+        if (id == null && store.accounts.value.any { it.kind == Account.GPODDER }) return ONE_SYNC
+        return when (val result = GpodderSignIn.signIn(http, address, user, password, deviceName)) {
+            is GpodderSignInResult.Refused -> result.line
+            is GpodderSignInResult.Done -> save(id, Account.GPODDER, result.address, user, result.label, deviceName.trim()) {
+                GpodderClient.json.encodeToString(GpodderAuth.serializer(), result.auth)
+            }
+        }
+    }
+
     // Saves a proven sign-in as the account [id] (or a new one) and builds its source again.
-    private suspend fun save(id: String?, kind: String, address: HttpUrl, user: String, named: String, secret: () -> String): String? =
+    private suspend fun save(id: String?, kind: String, address: HttpUrl, user: String, named: String, device: String = "", secret: () -> String): String? =
         withContext(Dispatchers.IO) {
             val accountId = id ?: newId(kind)
             // Two servers that call themselves the same need telling apart.
             val taken = store.accounts.value.any { it.id != accountId && it.label == named }
             val label = if (taken) "$named (${address.host})" else named
-            val account = Account(accountId, kind, address.toString(), user, label)
+            val account = Account(accountId, kind, address.toString(), user, label, device)
             try {
                 store.save(account, secret())
             } catch (e: Exception) {
@@ -184,9 +214,10 @@ class Sources(
         _servers.value.values.forEach(ServerSource::refresh)
     }
 
-    /** Asks every server in trouble again at once; the owner tapped a line saying something could not be read. */
+    /** Asks every server in trouble again at once, and the feeds when none could be read; the owner tapped a line saying something could not be read. */
     fun retry() {
         _servers.value.values.forEach(ServerSource::retry)
+        if (feeds.access.value.trouble != null) feeds.freshen(Shelf.Podcasts, force = true)
     }
 
     // Publishes inside the lock, so two rebuilds racing cannot leave the older list in place.
@@ -200,7 +231,7 @@ class Sources(
             (kept ?: create(account))?.also { built[account.id] = account to it }?.let { LabelledSource(it, account.label) }
         }
         _servers.value = built.mapValues { it.value.second }
-        entries.value = listOf(LabelledSource(local, LOCAL_LABEL)) + servers
+        entries.value = phone() + servers
         _ready.value = true
     }
 
@@ -248,6 +279,22 @@ class Sources(
         return AudiobookshelfSource(account.id, client, AbsDevice(clientInfo.version, clientInfo.device), warn = { Log.w("AudiobookshelfSource", it) })
     }
 
+    private fun gpodder(account: Account, secret: String?): ServerSource? {
+        val base = account.address.toHttpUrlOrNull() ?: return null
+        val auth = secret?.let {
+            try {
+                GpodderClient.json.decodeFromString(GpodderAuth.serializer(), it)
+            } catch (e: Exception) {
+                null
+            }
+        }
+        val client = auth?.let { GpodderClient(http, base, account.user, it.password, it.device) }
+        return GpodderSource(account.id, client, feeds, account.device.ifEmpty { auth?.device.orEmpty() }, warn = { Log.w("GpodderSource", it) })
+    }
+
+    // The sources that are always there: the phone's own media and the feeds subscribed to on it.
+    private fun phone() = listOf(LabelledSource(local, LOCAL_LABEL), LabelledSource(feeds, FeedSource.LABEL))
+
     private fun absAuth(secret: String?): AbsAuth? = secret?.let {
         try {
             AbsClient.json.decodeFromString(AbsAuth.serializer(), it)
@@ -267,6 +314,7 @@ class Sources(
     companion object {
         const val LOCAL_LABEL = "this phone"
         const val CANNOT_SAVE = "the sign-in worked, but this phone could not store it safely: try again"
+        const val ONE_SYNC = "only one podcast sync account at a time: sign out of the one there first"
         private const val TAG = "Sources"
 
         /** A new account's id, which is also its source name: no colons, unique enough for one phone. */

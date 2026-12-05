@@ -57,7 +57,7 @@ fun PodcastPage(app: ZuneApp, podcast: Podcast, open: (Screen, HeroOrigin?) -> U
                 ZuneToolbar(listOf(ToolbarAction(ZuneIcon.Play, "play the latest episodes", enabled = list.isNotEmpty()) { actions.play(unheard(list), 0) }))
             }
             if (list.isEmpty()) {
-                item { EmptyLine(emptyOrTrouble(app, podcast.id.source, "no episodes of this podcast on the server")) }
+                item { EmptyLine(emptyOrTrouble(app, podcast.id.source, "no episodes of this podcast yet")) }
                 return@ZuneItemPage
             }
             item { ListHeading(countOf(list.size, "episode", "episodes")) }
