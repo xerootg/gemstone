@@ -44,7 +44,6 @@ import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.toSize
 import androidx.compose.ui.util.lerp
@@ -143,11 +142,13 @@ fun GiantHeader(text: String, modifier: Modifier = Modifier) {
                     Phase.EnterForward -> alpha = HeaderRestAlpha * p
                     Phase.ExitBack -> alpha = HeaderRestAlpha * (1f - p)
                     Phase.ExitForward, Phase.EnterBack -> {
-                        // 0 at rest, 1 grown and gone.
+                        // 0 at rest, 1 grown and gone. Timed with the page that leaves, which on
+                        // a return that fades up late is shorter than this screen's own part.
+                        val h = transition.heroProgress()
                         val away = if (transition.phase == Phase.ExitForward) {
-                            Settle.Standard.transform(p)
+                            Settle.Standard.transform(h)
                         } else {
-                            1f - Settle.Soft.transform(p)
+                            1f - Settle.Soft.transform(h)
                         }
                         val scale = lerp(1f, HeaderDeepScale, away)
                         scaleX = scale
@@ -174,13 +175,15 @@ const val ListTop = 116f
  * units down. A plain list page starts its list at [ListTop], clear of the header's lower
  * strokes, and may put one line in the [titleSlot] above it at [TitleSlotTop] (the apps page's
  * search box); twist pages pass 65 to put their section strip there instead. [contentRise] is
- * how far below its place the content starts when the page arrives.
+ * how far below its place the content starts when the page arrives; a page whose content
+ * moves some other way passes its own [contentMotion].
  */
 @Composable
 fun ZuneScreen(
     title: String,
     contentTop: Float = ListTop,
     contentRise: Float = 65f,
+    contentMotion: Modifier.() -> Modifier = { zuneContent(contentRise) },
     titleSlot: (@Composable () -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
@@ -188,7 +191,7 @@ fun ZuneScreen(
         PageHeader(title)
         // The slot rides in the same column as the content, so both rise in together.
         val top = if (titleSlot != null) minOf(TitleSlotTop, contentTop) else contentTop
-        Column(Modifier.fillMaxSize().padding(top = zuneUnits(top)).zuneContent(contentRise)) {
+        Column(Modifier.fillMaxSize().padding(top = zuneUnits(top)).contentMotion()) {
             if (titleSlot != null) Box(Modifier.fillMaxWidth().height(zuneUnits(contentTop - top))) { titleSlot() }
             content()
         }
@@ -251,23 +254,6 @@ fun ZuneRow(
             )
             if (detail != null) ZuneText(detail, ZuneType.Detail, color = palette.text.copy(alpha = 0.6f), maxLines = 2)
         }
-    }
-}
-
-/** Square accent tile with a letter in its lower left: list group headers and the letter picker. */
-@Composable
-fun LetterTile(letter: String, modifier: Modifier = Modifier, active: Boolean = true, size: Dp = 56.dp) {
-    val palette = LocalPalette.current
-    Box(
-        modifier.size(size).background(if (active) palette.accent else palette.faint),
-        contentAlignment = Alignment.BottomStart,
-    ) {
-        ZuneText(
-            letter,
-            if (size > 72.dp) ZuneType.Tile else ZuneType.Item,
-            Modifier.padding(start = size * 0.1f, bottom = size * 0.04f),
-            color = if (active) Color.White else palette.dim,
-        )
     }
 }
 
@@ -433,7 +419,7 @@ fun ZuneMenuOverlay(state: OverlayState) {
             state.title.uppercase(),
             ZuneType.Sub,
             Modifier.padding(horizontal = zuneUnits(8f), vertical = 6.dp),
-            color = palette.accent,
+            color = palette.accentOnText,
         )
         for (action in actions) {
             // An entry that cannot be used stays where it is, greyed, with the reason under it.

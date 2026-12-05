@@ -59,6 +59,9 @@ object ZuneMotion {
     val HoldSelect = frames(28)
     val HoldMenu = frames(59)
 
+    /** A held letter marker lights up after this long. */
+    val MarkerHold = frames(23)
+
     /** Rows of people and messages answer sooner: selected at 18 frames, menu at 49. */
     val SocialHoldSelect = frames(18)
     val SocialHoldMenu = frames(49)
