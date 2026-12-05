@@ -46,7 +46,20 @@ class Moves(
     val exitForward: Move? = null,
     val enterBack: Move? = null,
     val exitBack: Move? = null,
-)
+) {
+    companion object {
+        /**
+         * The usual move of a block on a page whose blocks move on their own: in from behind,
+         * out toward the viewer, back by dropping away, and returning from in front.
+         */
+        val Content = Moves(
+            enterForward = Move(Away(z = 300f)),
+            exitForward = Move(Away(z = -300f), Settle.Soft),
+            enterBack = Move(Away(z = -200f), Settle.Soft),
+            exitBack = Move(Away(z = 200f)),
+        )
+    }
+}
 
 private class Bounds(var rect: Rect = Rect.Zero)
 

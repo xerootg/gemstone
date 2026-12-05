@@ -59,6 +59,13 @@ object ZuneMotion {
     val HoldSelect = frames(28)
     val HoldMenu = frames(59)
 
+    /** Rows of people and messages answer sooner: selected at 18 frames, menu at 49. */
+    val SocialHoldSelect = frames(18)
+    val SocialHoldMenu = frames(49)
+
+    /** The messaging page arrives more slowly than other pages. */
+    val SocialForward = frames(39)
+
     /** Viewing distance: something pushed back by z draws at Depth / (Depth + z). */
     private const val Depth = 1000f
 
@@ -123,8 +130,9 @@ val LocalTransition = compositionLocalOf { TransitionScope(Phase.Idle, { 1f }) }
 /**
  * The block of content under a header. It arrives from behind and below, leaves toward the
  * viewer, and on the way back does the reverse: every move is in depth, never sideways.
+ * [rise] is how far below its place it starts, in units; the messaging page rises further.
  */
-fun Modifier.zuneContent(): Modifier = composed {
+fun Modifier.zuneContent(rise: Float = 65f): Modifier = composed {
     val transition = LocalTransition.current
     graphicsLayer {
         val p = transition.progress()
@@ -136,7 +144,7 @@ fun Modifier.zuneContent(): Modifier = composed {
                 val scale = lerp(ZuneMotion.depthScale(300f), 1f, e)
                 scaleX = scale
                 scaleY = scale
-                translationY = units(65f, width) * (1f - e)
+                translationY = units(rise, width) * (1f - e)
                 alpha = e
             }
             Phase.ExitForward -> {

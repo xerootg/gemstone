@@ -60,6 +60,8 @@ import io.github.xerootg.zunelauncher.apps.AppListRow
 import io.github.xerootg.zunelauncher.data.NotificationService
 import io.github.xerootg.zunelauncher.data.Contact
 import io.github.xerootg.zunelauncher.data.Pin
+import io.github.xerootg.zunelauncher.messaging.newConversationsLine
+import io.github.xerootg.zunelauncher.messaging.rememberInbox
 import io.github.xerootg.zunelauncher.motion.HeroOrigin
 import io.github.xerootg.zunelauncher.music.AlbumArt
 import io.github.xerootg.zunelauncher.music.nowPlayingLine
@@ -118,12 +120,16 @@ fun HomeScreen(
     val queued by app.playback.queue.collectAsState()
     // What is playing shows under "music" for as long as anything is queued.
     val musicLine = playing?.takeIf { queued.isNotEmpty() }?.let(::nowPlayingLine)
-    val entries = remember(musicLine) {
+    // How many conversations are new, in words, under "messaging".
+    val inbox = rememberInbox(app)
+    val messagingLine = if (inbox.access) newConversationsLine(inbox.conversations.size) else null
+    val entries = remember(musicLine, messagingLine) {
         listOf(
             MenuEntry("music", "music", target = Screen.Music, detail = musicLine),
             MenuEntry("videos", "videos", target = Screen.Videos),
             MenuEntry("podcasts", "podcasts", blocked = NextBuild),
             MenuEntry("contacts", "contacts", target = Screen.Contacts),
+            MenuEntry("messaging", "messaging", target = Screen.Messaging, detail = messagingLine),
             MenuEntry("phone", "phone", action = { app.contacts.dial(null) }),
             MenuEntry("apps", "apps", target = Screen.Apps),
             MenuEntry("settings", "settings", target = Screen.Settings),

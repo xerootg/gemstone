@@ -27,15 +27,16 @@ class HoldState {
 /**
  * The response of library rows to a finger. Nothing changes at the first touch, so scrolling
  * past a row does not flash it; held for a moment the row lights up as selected, and held
- * longer it opens its menu. On release it settles back over eight frames.
+ * longer it opens its menu. On release it settles back over eight frames. [select] is how
+ * long the first stage waits; rows of people and messages answer sooner than library rows.
  */
 @Composable
-fun rememberHold(): HoldState {
+fun rememberHold(select: Int = ZuneMotion.HoldSelect): HoldState {
     val state = remember { HoldState() }
     val pressed by state.source.collectIsPressedAsState()
     LaunchedEffect(pressed) {
         if (pressed) {
-            delay(ZuneMotion.HoldSelect.toLong())
+            delay(select.toLong())
             state.glow.snapTo(1f)
         } else {
             state.glow.animateTo(0f, tween(ZuneMotion.frames(8), easing = LinearEasing))
@@ -49,15 +50,15 @@ fun Modifier.zuneHold(state: HoldState, onLongClick: (() -> Unit)?, onClick: () 
     combinedClickable(state.source, indication = null, onLongClick = onLongClick, onClick = onClick)
 
 /**
- * Gives [content] a long press that waits for the second hold stage, so the selected glow shows
- * before the menu opens instead of after it.
+ * Gives [content] a long press that waits for the second hold stage, [menu] millis, so the
+ * selected glow shows before the menu opens instead of after it.
  */
 @Composable
-fun HoldTiming(content: @Composable () -> Unit) {
+fun HoldTiming(menu: Int = ZuneMotion.HoldMenu, content: @Composable () -> Unit) {
     val base = LocalViewConfiguration.current
-    val slower = remember(base) {
+    val slower = remember(base, menu) {
         object : ViewConfiguration by base {
-            override val longPressTimeoutMillis: Long get() = ZuneMotion.HoldMenu.toLong()
+            override val longPressTimeoutMillis: Long get() = menu.toLong()
         }
     }
     CompositionLocalProvider(LocalViewConfiguration provides slower, content = content)
