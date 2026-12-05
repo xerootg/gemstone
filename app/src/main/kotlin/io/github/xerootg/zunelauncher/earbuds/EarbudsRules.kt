@@ -104,18 +104,19 @@ class ScanGate {
 class Heard(val source: String, val broadcast: Broadcast, val rssi: Int, val atMs: Long, val own: Boolean = false)
 
 /**
- * The reading that stands for the connected set. The set's [Heard.own] broadcasts in the last
- * [FreshMs] are it for certain, however faint, and the newest of them is taken. Without them, among
- * those heard in the last [FreshMs] and strong enough, those of the [known] model when one is
- * heard, else any, so a model remembered wrongly gives way. The [current] sender is kept while it
- * is still heard among them, so a neighbour's set that is louder for a moment does not take over
- * the figures or the pause; otherwise the strongest is chosen. That sender's newest broadcast is
- * taken, so the reading follows the set at once rather than an older, louder one. Null when none
- * is near.
+ * The reading that stands for the connected set. With the set's identity key kept ([hasIdentity])
+ * only its own broadcasts ([Heard.own]) can stand for it: the newest of them in the last [FreshMs],
+ * however faint, or none at all, so a set of the same model nearby never gives its batteries or
+ * pauses the music while the owner's is quiet for a moment. Without the key, among those heard in
+ * the last [FreshMs] and strong enough, those of the [known] model when one is heard, else any, so
+ * a model remembered wrongly gives way. The [current] sender is kept while it is still heard among
+ * them, so a neighbour's set that is louder for a moment does not take over the figures or the
+ * pause; otherwise the strongest is chosen. That sender's newest broadcast is taken, so the reading
+ * follows the set at once rather than an older, louder one. Null when none is near.
  */
-fun pick(heard: List<Heard>, known: EarbudModel?, current: String?, nowMs: Long): Heard? {
+fun pick(heard: List<Heard>, known: EarbudModel?, current: String?, nowMs: Long, hasIdentity: Boolean = false): Heard? {
     val fresh = heard.filter { nowMs - it.atMs in 0..FreshMs }
-    fresh.lastOrNull { it.own }?.let { return it }
+    if (hasIdentity) return fresh.lastOrNull { it.own }
     val near = fresh.filter { it.rssi >= MinRssi }
     val same = near.filter { known != null && it.broadcast.model == known }
     val pool = same.ifEmpty { near }

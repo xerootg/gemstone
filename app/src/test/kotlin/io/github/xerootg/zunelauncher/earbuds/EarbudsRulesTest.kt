@@ -74,14 +74,25 @@ class EarbudsRulesTest {
     }
 
     @Test
-    fun theSetsOwnBroadcastWinsOverAnyNeighbourHoweverFaint() {
+    fun withTheKeyTheSetsOwnBroadcastWinsOverAnyNeighbourHoweverFaint() {
         val ours = Broadcast(EarbudModel.AirPodsPro2, left = Battery(57, false))
         val neighbour = Broadcast(EarbudModel.AirPodsPro2, left = Battery(90, false))
         val heard = listOf(Heard("b", neighbour, -40, 1_000), Heard("a", ours, MinRssi - 10, 1_200, own = true), Heard("b", neighbour, -40, 1_500))
         // Even with the neighbour already chosen.
-        assertEquals(ours, pick(heard, EarbudModel.AirPodsPro2, "b", 2_000)?.broadcast)
-        // Once it is no longer fresh, the usual rule comes back.
-        assertEquals(neighbour, pick(heard, EarbudModel.AirPodsPro2, "b", 1_200 + FreshMs + 1)?.broadcast)
+        assertEquals(ours, pick(heard, EarbudModel.AirPodsPro2, "b", 2_000, hasIdentity = true)?.broadcast)
+    }
+
+    @Test
+    fun withTheKeyAStrangerAloneIsNeverPicked() {
+        // A louder set of the same model, and the own set gone quiet: nothing stands for the set,
+        // so nothing reaches the batteries or the ear rule that pauses.
+        val neighbour = Broadcast(EarbudModel.AirPodsPro2, left = Battery(90, false), leftInEar = false, rightInEar = false)
+        val ours = Broadcast(EarbudModel.AirPodsPro2, left = Battery(57, false))
+        assertNull(pick(listOf(Heard("b", neighbour, -40, 1_000)), EarbudModel.AirPodsPro2, null, 1_000, hasIdentity = true))
+        val heard = listOf(Heard("a", ours, -60, 1_000, own = true), Heard("b", neighbour, -40, 1_500))
+        assertNull(pick(heard, EarbudModel.AirPodsPro2, "a", 1_000 + FreshMs + 1, hasIdentity = true))
+        // Without the key the strongest of the model is taken, as before.
+        assertEquals(neighbour, pick(listOf(Heard("b", neighbour, -40, 1_000)), EarbudModel.AirPodsPro2, null, 1_000)?.broadcast)
     }
 
     @Test

@@ -5,8 +5,9 @@ import io.github.xerootg.zunelauncher.earbuds.capod.EarbudModel
 import io.github.xerootg.zunelauncher.earbuds.capod.ListeningMode
 
 /**
- * One choice of a setting: the [value] a tap sends, its name, whether the set is at it now (null
- * while the set has not said, so none looks chosen), and why it cannot be chosen (null when it can).
+ * One choice of a setting: the [value] a tap sends (for the mode cycle, the bit of the mode a tap
+ * adds or takes out; see [changes]), its name, whether the set is at it now (null while that is not
+ * known, so none looks chosen), and why it cannot be chosen (null when it can).
  */
 data class ValueRow(val value: Int, val label: String, val current: Boolean?, val blocked: String?)
 
@@ -52,18 +53,21 @@ private fun choices(setting: BudSetting): List<Pair<Int, String>> = when (settin
 /**
  * The settings the [model] takes besides noise control, in the page's order, each with its choices.
  * A set not yet recognised shows none, as nothing says which it takes. Every choice of a setting
- * is blocked alike while nothing can be changed (see [linkBlocked]) or the set has not said how the
- * setting stands; beyond that, adaptive strength works only in adaptive mode, and the mode cycle
- * keeps at least two modes, only modes the model has, and off only while off is allowed.
+ * is blocked alike while nothing can be changed (see [linkBlocked]) or, for a setting the set
+ * reports, until it has said how the setting stands. The three it never reports (see
+ * [BudSetting.echoed]) show the value last sent from this phone: the mode cycle otherwise its
+ * default, "off among the modes" and adaptive strength otherwise nothing marked, though they can be
+ * tapped, and off counts as allowed. Beyond that, adaptive strength works only in adaptive mode, and
+ * the mode cycle keeps at least two modes, only modes the model has, and off only while off is allowed.
  */
 fun settingGroups(model: EarbudModel?, access: EarbudsAccess, connected: Boolean, link: LinkState, sdk: Int): List<SettingGroup> {
     model ?: return emptyList()
     val headset = model.form == EarbudModel.Form.Headset
     val open = link as? LinkState.Open
     return BudSetting.entries.filter { it in model.settings }.map { setting ->
-        val now = open?.settings?.get(setting)
+        val now = open?.let { known(setting, it.settings) }
         val shared = linkBlocked(headset, access, connected, link, sdk, setting.needsEar)
-            ?: if (now == null) "the earbuds have not said how this is set." else null
+            ?: if (now == null && setting.echoed) "the earbuds have not said how this is set." else null
         val rows = if (setting == BudSetting.ModeCycle) {
             cycleRows(model, open, now, shared)
         } else {
@@ -78,6 +82,28 @@ fun settingGroups(model: EarbudModel?, access: EarbudsAccess, connected: Boolean
     }
 }
 
+/** How [setting] stands as far as is known from the link's [settings]: the mode cycle falls back to its default. */
+fun known(setting: BudSetting, settings: Map<BudSetting, Int>): Int? =
+    if (setting == BudSetting.ModeCycle) cycle(settings) else settings[setting]
+
+private fun cycle(settings: Map<BudSetting, Int>): Int = settings[BudSetting.ModeCycle] ?: BudSetting.DEFAULT_CYCLE
+
+/**
+ * What a tap on a choice of [setting] with [value] sends, in order, worked out from the link's
+ * [settings] at the moment of the tap so two quick taps build on each other. A mode cycle tap flips
+ * that mode's bit in the cycle. Turning "off among the modes" off first strikes off from the cycle,
+ * which the set may still hold, so pressing and holding cannot land on off afterwards; on a [model]
+ * with no cycle setting the cycle struck from is every mode.
+ */
+fun changes(model: EarbudModel, setting: BudSetting, value: Int, settings: Map<BudSetting, Int>): List<Pair<BudSetting, Int>> = when {
+    setting == BudSetting.ModeCycle -> listOf(setting to (cycle(settings) xor value))
+    setting == BudSetting.AllowOff && value == 0 -> {
+        val from = if (BudSetting.ModeCycle in model.settings) cycle(settings) else BudSetting.DEFAULT_CYCLE_WITH_OFF
+        listOf(BudSetting.ModeCycle to (from and BudSetting.cycleBit(ListeningMode.Off).inv()), setting to 0)
+    }
+    else -> listOf(setting to value)
+}
+
 /** The line under a level setting whose value lies between the choices offered, as when set elsewhere; null otherwise. */
 fun betweenLine(group: SettingGroup, now: Int?): String? {
     if (now == null || group.rows.any { it.current == true }) return null
@@ -88,7 +114,7 @@ fun betweenLine(group: SettingGroup, now: Int?): String? {
 }
 
 // One row per mode, marked while it is in the cycle; a tap sends the cycle with that mode added or
-// taken out.
+// taken out, worked out when tapped (see [changes]).
 private fun cycleRows(model: EarbudModel, open: LinkState.Open?, mask: Int?, shared: String?): List<ValueRow> {
     val offered = ListeningMode.entries.filter { modeOnModel(it, model) }
     val inCycle = offered.count { mask != null && mask and BudSetting.cycleBit(it) != 0 }
@@ -101,6 +127,6 @@ private fun cycleRows(model: EarbudModel, open: LinkState.Open?, mask: Int?, sha
             member == false && mode == ListeningMode.Off && open?.allowOff == false -> "turn on \"off among the modes\" first."
             else -> null
         }
-        ValueRow((mask ?: 0) xor bit, modeLabel(mode), member, blocked)
+        ValueRow(bit, modeLabel(mode), member, blocked)
     }
 }

@@ -36,6 +36,11 @@ class AapTest {
     }
 
     @Test
+    fun readsTheSetEndingTheSession() {
+        assertEquals(AapEvent.Closed, Aap.read(hex("02 00 04 00 00 00")))
+    }
+
+    @Test
     fun readsTheAllowOffSetting() {
         assertEquals(AapEvent.Setting(BudSetting.AllowOff, 1), Aap.read(hex("04 00 04 00 09 00 34 01 00 00 00")))
         assertEquals(AapEvent.Setting(BudSetting.AllowOff, 0), Aap.read(hex("04 00 04 00 09 00 34 02 00 00 00")))

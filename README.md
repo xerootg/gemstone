@@ -257,7 +257,12 @@ with Jetpack Compose. Licensed under the GNU GPL v3.
   while you speak, volume by what is around you, how loud the set's own sounds are, which bud's
   microphone is used, press speed, press and hold length, volume swipe and how long it waits, what
   presses do during a call, pausing when you fall asleep, and the optimised charge limit. Each
-  shows what the set itself reports, and a tap on another choice sends it once. Then the set's
+  shows what the set itself reports, and a tap on another choice sends it once. Sets never report
+  three of them (whether off is among the modes, the press-and-hold modes, and how much adaptive
+  mode keeps out), so for those the page shows what this phone last sent to the set while the
+  launcher runs: the modes otherwise noise cancelling, transparency and adaptive, the other two
+  otherwise nothing marked, though they can still be tapped. Turning off out of the modes first
+  takes it out of the press-and-hold modes, so pressing and holding cannot land on it. Then the set's
   keys, with a row to forget them, and one choice of the launcher's own: pause this launcher's own
   music when a bud comes out of the ear and play it again when it goes back in, off by default. It
   acts only on the launcher's own player, so it never starts another app's audio, and it resumes
@@ -270,8 +275,8 @@ with Jetpack Compose. Licensed under the GNU GPL v3.
   one is heard, but if it took a neighbour's, the figures are theirs and taking their buds out can
   pause your music. The rest of each broadcast is encrypted with keys the set hands over on
   request: while the earbuds page is connected to the set the launcher asks for them, and with
-  them it knows your set among others nearby, however faint, and shows each battery to the
-  percent. The keys are kept only sealed, under a key in the phone's Keystore, apart from every
+  them it goes only by your own set's broadcasts, however faint, never by another set nearby,
+  and shows each battery to the percent. The keys are kept only sealed, under a key in the phone's Keystore, apart from every
   other setting and out of every backup; "forget these earbuds" deletes them, and they are asked
   for again the next time the page connects. It listens in the low-power mode, filtered to these
   broadcasts, only while such a set counts as connected and the launcher is in front (and a few

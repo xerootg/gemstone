@@ -68,6 +68,13 @@ enum class BudSetting(val id: Int, private val kind: Kind) {
      */
     val needsEar: Boolean get() = this != ChargeLimit
 
+    /**
+     * Whether the set reports this setting's value. Sets take changes to the mode cycle, "off among
+     * the modes" and adaptive strength without ever saying how they stand, so for those the last
+     * value sent from this phone, or a default, has to stand in.
+     */
+    val echoed: Boolean get() = this != ModeCycle && this != AllowOff && this != AdaptiveStrength
+
     /** The message that sets this to [value]. */
     internal fun frame(value: Int): ByteArray = when (kind) {
         // The call controls carry their own layout: a marker byte, then one byte for both presses.
@@ -124,6 +131,15 @@ enum class BudSetting(val id: Int, private val kind: Kind) {
     companion object {
         /** The quietest the set's own sounds go. */
         const val MIN_TONE = 15
+
+        /**
+         * The mode cycle taken while none has been sent from this phone: noise cancelling,
+         * transparency and adaptive, as sets come.
+         */
+        const val DEFAULT_CYCLE = 0x0E
+
+        /** The mode cycle taken, before off is struck from it, on a set that has no cycle setting. */
+        const val DEFAULT_CYCLE_WITH_OFF = 0x0F
 
         private const val CALLS_MUTE_ONCE = 0x03
         private const val CALLS_HANG_UP_ONCE = 0x02

@@ -1,6 +1,8 @@
 package io.github.xerootg.zunelauncher.settings
 
 import android.os.Build
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -196,14 +198,16 @@ private fun BudSettings(earbuds: Earbuds, groups: List<SettingGroup>, link: Link
     val reported = (link as? LinkState.Open)?.settings.orEmpty()
     for (group in groups) {
         SettingHint(group.about)
+        // The mode cycle's rows may be on together, so they are not one choice among many.
         val multiple = group.setting == BudSetting.ModeCycle
-        ChoiceGroup {
+        val rows: @Composable ColumnScope.() -> Unit = {
             for (row in group.rows) {
                 SettingRow(row.label, selected = row.current, blocked = row.blocked, checkbox = multiple) {
                     if (multiple || row.current != true) earbuds.set(group.setting, row.value)
                 }
             }
         }
+        if (multiple) Column(content = rows) else ChoiceGroup(rows)
         betweenLine(group, reported[group.setting])?.let { SettingHint(it) }
         Spacer(Modifier.height(zuneUnits(24f)))
     }
@@ -215,10 +219,10 @@ private fun BudSettings(earbuds: Earbuds, groups: List<SettingGroup>, link: Link
  */
 @Composable
 private fun KeysSection(earbuds: Earbuds, present: Boolean, kept: Boolean, link: LinkState) {
-    SettingHint("your earbuds' keys")
+    // One paragraph, its first words naming the section, as the rows below it are only one.
     SettingHint(
-        when {
-            kept -> "kept, sealed on this phone and never backed up. with them the launcher knows your earbuds from others nearby and shows each battery to the percent."
+        "your earbuds' keys: " + when {
+            kept -> "kept, sealed on this phone and never backed up. with them the launcher goes only by your own earbuds, never another set nearby, and shows each battery to the percent."
             link is LinkState.Open -> "the earbuds have not handed over their keys so far, so batteries show in tens and a set of the same model nearby can be taken for yours."
             else -> "while this page is connected to your earbuds it asks for their keys. with them the launcher knows your earbuds from others nearby and shows each battery to the percent."
         },

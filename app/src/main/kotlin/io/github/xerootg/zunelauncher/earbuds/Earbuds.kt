@@ -110,6 +110,9 @@ class Earbuds(private val context: Context, private val playback: Playback, priv
 
     // The connected set itself, held only in memory, for the direct connection.
     private var device: BluetoothDevice? = null
+    // The values sent from this phone for the settings sets never report, by set address, in
+    // memory only, so the earbuds page opened again shows what was last chosen.
+    private val sent = mutableMapOf<String, Map<BudSetting, Int>>()
     private val gate = ScanGate()
     private var deadlineJob: Job? = null
     private var broadcastAtMs = 0L
@@ -268,7 +271,8 @@ class Earbuds(private val context: Context, private val playback: Playback, priv
         // cannot, so nothing is tried.
         if (Build.VERSION.SDK_INT < ChannelSdk) return
         val set = device ?: return
-        link.open({ aapChannel(set) }, object : LinkListener {
+        val address = safely { set.address }
+        link.open({ aapChannel(set) }, sent = address?.let { sent[it] }.orEmpty(), listener = object : LinkListener {
             override fun onModelNumber(number: String) {
                 scope.launch {
                     EarbudModel.forModelNumber(number)?.let { model ->
@@ -293,17 +297,29 @@ class Earbuds(private val context: Context, private val playback: Playback, priv
 
     fun setMode(mode: ListeningMode) = link.setMode(mode)
 
-    /** Asks the set to change one of its settings; see [AapLink.set]. */
-    fun set(setting: BudSetting, value: Int) = link.set(setting, value)
+    /**
+     * Asks the set to change one of its settings for a tap on the choice with [value]; what is sent
+     * is worked out from the link's state now (see [changes]), so quick taps build on each other.
+     */
+    fun set(setting: BudSetting, value: Int) {
+        val model = _model.value ?: return
+        val open = link.state.value as? LinkState.Open ?: return
+        val changes = changes(model, setting, value, open.settings)
+        if (!link.set(changes)) return
+        val address = device?.let { set -> safely { set.address } } ?: return
+        sent[address] = sent[address].orEmpty() + changes.filterNot { it.first.echoed }
+    }
 
     /**
-     * Deletes the connected set's keys. Its broadcasts are then read as any set's again, until the
-     * earbuds page next connects and the set hands them over anew.
+     * Deletes the connected set's keys, and what was last sent to it for the settings it never
+     * reports. Its broadcasts are then read as any set's again, until the earbuds page next connects
+     * and the set hands them over anew.
      */
     fun forgetKeys() {
         val set = device ?: return
         val address = safely { set.address } ?: return
         useKeys(null)
+        sent.remove(address)
         scope.launch(Dispatchers.IO) { keyStore.forget(address) }
     }
 
@@ -440,7 +456,7 @@ class Earbuds(private val context: Context, private val playback: Playback, priv
         val now = SystemClock.elapsedRealtime()
         heard.addLast(Heard(sender, decoded, result.rssi, now, own))
         while (heard.isNotEmpty() && now - heard.first().atMs > FreshMs) heard.removeFirst()
-        val picked = pick(heard, _model.value, chosen, now) ?: return
+        val picked = pick(heard, _model.value, chosen, now, hasIdentity = kept?.identity != null) ?: return
         chosen = picked.source
         val next = keepCase(_broadcast.value, picked.broadcast)
         _broadcast.value = next

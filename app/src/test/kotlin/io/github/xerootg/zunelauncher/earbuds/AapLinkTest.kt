@@ -176,7 +176,7 @@ class AapLinkTest {
         waitFor(link) { it is LinkState.Open && it.settings.isNotEmpty() }
         assertNull(heard.identity)
         assertNull(heard.encryption)
-        link.set(BudSetting.ConversationAwareness, 0)
+        link.set(listOf(BudSetting.ConversationAwareness to 0))
         val frame = Aap.set(BudSetting.ConversationAwareness, 0)
         runBlocking { withTimeout(5_000) { while (set.count(frame) == 0) delay(10) } }
         Thread.sleep(200)
@@ -203,15 +203,45 @@ class AapLinkTest {
     fun nothingIsSentBeforeTheSetHasAnsweredOrAfterClosing() {
         val set = ScriptedSet { emptyList() }
         val link = AapLink(scope)
-        link.set(BudSetting.AllowOff, 1)
+        link.set(listOf(BudSetting.AllowOff to 1))
         link.open({ set }, Heard())
         runBlocking { withTimeout(5_000) { while (set.written.size < Aap.opening.size) delay(10) } }
-        link.set(BudSetting.AllowOff, 1)
+        link.set(listOf(BudSetting.AllowOff to 1))
         link.setMode(ListeningMode.Off)
         link.close()
-        link.set(BudSetting.AllowOff, 1)
+        link.set(listOf(BudSetting.AllowOff to 1))
         Thread.sleep(100)
         assertEquals(Aap.opening.size, set.written.size)
         assertTrue(link.state.value == LinkState.Closed)
+    }
+
+    @Test
+    fun settingsASetNeverReportsAreSentOnceEachTapAndInOrder() {
+        // The willing set reports noise control and one other setting, never the mode cycle,
+        // "off among the modes" or adaptive strength.
+        val set = willingSet()
+        val link = AapLink(scope)
+        link.open({ set }, Heard(), sent = mapOf(BudSetting.ModeCycle to 0x07))
+        val open = waitFor(link) { it is LinkState.Open && it.settings.size > 1 } as LinkState.Open
+        // The value last sent from this phone stands in for what the set never says.
+        assertEquals(0x07, open.settings[BudSetting.ModeCycle])
+        val pro2 = EarbudModel.AirPodsPro2
+        val groups = settingGroups(pro2, EarbudsAccess.Granted, true, open, ChannelSdk).associateBy { it.setting }
+        val strength = groups.getValue(BudSetting.AdaptiveStrength).rows.first()
+        assertNull(groups.getValue(BudSetting.AllowOff).rows.first().blocked)
+        // Disallowing off strikes it from the cycle first, then turns it off; then one strength tap.
+        assertTrue(link.set(changes(pro2, BudSetting.AllowOff, 0, open.settings)))
+        assertTrue(link.set(changes(pro2, BudSetting.AdaptiveStrength, strength.value, (link.state.value as LinkState.Open).settings)))
+        val expected = listOf(
+            hex("04 00 04 00 09 00 1A 06 00 00 00"),
+            hex("04 00 04 00 09 00 34 02 00 00 00"),
+            Aap.set(BudSetting.AdaptiveStrength, strength.value),
+        )
+        runBlocking { withTimeout(5_000) { while (set.written.size < Aap.opening.size + expected.size) delay(10) } }
+        Thread.sleep(200)
+        assertEquals(expected.map { it.toList() }, set.written.drop(Aap.opening.size).map { it.toList() })
+        val after = (link.state.value as LinkState.Open).settings
+        assertEquals(0x06, after[BudSetting.ModeCycle])
+        assertEquals(0, after[BudSetting.AllowOff])
     }
 }

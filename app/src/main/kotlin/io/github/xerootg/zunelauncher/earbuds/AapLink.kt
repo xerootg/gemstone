@@ -52,11 +52,18 @@ class AapLink(private val scope: CoroutineScope, private val answerMs: Long = An
     // The session last closed, while it may still be letting go of its connection.
     private var closing: Job? = null
     private val writes = Mutex()
+    // What a session holds when the set first answers.
+    @Volatile private var start = LinkState.Open()
 
-    /** Opens a connection through [make] unless one is open or opening; [listener] hears what the set gives. */
-    fun open(make: () -> AapChannel?, listener: LinkListener) {
+    /**
+     * Opens a connection through [make] unless one is open or opening; [listener] hears what the set
+     * gives. The session starts out with [sent], the values last sent from this phone for the
+     * settings the set never reports (see [BudSetting.echoed]).
+     */
+    fun open(make: () -> AapChannel?, listener: LinkListener, sent: Map<BudSetting, Int> = emptyMap()) {
         if (job?.isActive == true) return
         val mine = Any()
+        start = LinkState.Open(settings = sent)
         synchronized(lock) {
             session = mine
             _state.value = LinkState.Opening
@@ -96,7 +103,10 @@ class AapLink(private val scope: CoroutineScope, private val answerMs: Long = An
                     if (length < 0) break
                     // A frame still arriving on a channel just closed must not move a newer session on.
                     if (channel !== made) break
-                    hear(mine, Aap.read(buffer.copyOf(length)), listener)
+                    val event = Aap.read(buffer.copyOf(length))
+                    // The set ending the session ends the connection.
+                    if (event == AapEvent.Closed) break
+                    hear(mine, event, listener)
                     if (_state.value is LinkState.Failed) break
                 }
             } catch (_: IOException) {
@@ -125,26 +135,28 @@ class AapLink(private val scope: CoroutineScope, private val answerMs: Long = An
     }
 
     /** Asks the set to change its noise control; the state follows when the set reports the change. */
-    fun setMode(mode: ListeningMode) = send(Aap.setMode(mode))
+    fun setMode(mode: ListeningMode) = send(listOf(Aap.setMode(mode)))
 
     /**
-     * Asks the set to change [setting] to [value], once. The page shows the value at once, as a set
-     * may take a change without reporting it back; a report from the set always has the last word.
+     * Asks the set to make each of [changes], once each and in order. The page shows the values at
+     * once, as a set may take a change without reporting it back; a report from the set always has
+     * the last word. Returns whether they were sent.
      */
-    fun set(setting: BudSetting, value: Int) {
-        val mine = synchronized(lock) { session } ?: return
-        if (!send(Aap.set(setting, value))) return
-        opened(mine) { it.copy(settings = it.settings + (setting to value)) }
+    fun set(changes: List<Pair<BudSetting, Int>>): Boolean {
+        val mine = synchronized(lock) { session } ?: return false
+        if (!send(changes.map { (setting, value) -> Aap.set(setting, value) })) return false
+        opened(mine) { it.copy(settings = it.settings + changes) }
+        return true
     }
 
-    // Writes one frame while the connection is open; false when it is not.
-    private fun send(frame: ByteArray): Boolean {
+    // Writes [frames] in order while the connection is open; false when it is not.
+    private fun send(frames: List<ByteArray>): Boolean {
         val made = channel ?: return false
         if (_state.value !is LinkState.Open) return false
         scope.launch(Dispatchers.IO) {
             writes.withLock {
                 try {
-                    made.write(frame)
+                    for (frame in frames) made.write(frame)
                 } catch (_: IOException) {
                     // The read loop sees the connection go and says so.
                 }
@@ -155,7 +167,7 @@ class AapLink(private val scope: CoroutineScope, private val answerMs: Long = An
 
     private fun hear(mine: Any, event: AapEvent?, listener: LinkListener) {
         when (event) {
-            null -> Unit
+            null, AapEvent.Closed -> Unit
             is AapEvent.Opened -> if (!event.accepted) publish(mine) { LinkState.Failed(LinkFailure.NoAnswer) } else opened(mine) { it }
             is AapEvent.Mode -> opened(mine) { it.copy(mode = event.mode) }
             is AapEvent.Setting -> opened(mine) { it.copy(settings = it.settings + (event.setting to event.value)) }
@@ -175,7 +187,7 @@ class AapLink(private val scope: CoroutineScope, private val answerMs: Long = An
     private fun opened(mine: Any, change: (LinkState.Open) -> LinkState.Open) = publish(mine) { current ->
         when (current) {
             is LinkState.Open -> change(current)
-            LinkState.Opening -> change(LinkState.Open())
+            LinkState.Opening -> change(start)
             else -> current
         }
     }

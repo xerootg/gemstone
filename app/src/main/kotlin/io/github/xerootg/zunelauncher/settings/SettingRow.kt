@@ -20,6 +20,8 @@ import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
 import io.github.xerootg.zunelauncher.motion.Away
 import io.github.xerootg.zunelauncher.motion.LocalTransition
 import io.github.xerootg.zunelauncher.motion.Move
@@ -104,9 +106,13 @@ fun SettingRow(
             // One control to a screen reader: its name, the reason it is blocked, and its state,
             // even when a blocked row has no click to merge them.
             .semantics(mergeDescendants = true) {
-                if (selected != null) {
+                if (selected != null && checkbox) {
+                    // Heard as checked or not, rather than selected.
+                    toggleableState = ToggleableState(selected)
+                    role = Role.Checkbox
+                } else if (selected != null) {
                     this.selected = selected
-                    role = if (checkbox) Role.Checkbox else Role.RadioButton
+                    role = Role.RadioButton
                 } else {
                     role = Role.Button
                 }

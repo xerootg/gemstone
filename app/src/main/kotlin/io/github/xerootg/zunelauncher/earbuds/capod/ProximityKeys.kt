@@ -70,7 +70,10 @@ object ProximityKeys {
     }
 
     // ECB on one block is the cipher these sets and Bluetooth define; it is not a choice made here.
+    // One cipher a thread, made once: this runs for every broadcast heard.
     @SuppressLint("GetInstance")
+    private val ciphers = ThreadLocal.withInitial { Cipher.getInstance("AES/ECB/NoPadding") }
+
     private fun aes(mode: Int, key: ByteArray, block: ByteArray): ByteArray =
-        Cipher.getInstance("AES/ECB/NoPadding").apply { init(mode, SecretKeySpec(key, "AES")) }.doFinal(block)
+        ciphers.get()!!.apply { init(mode, SecretKeySpec(key, "AES")) }.doFinal(block)
 }

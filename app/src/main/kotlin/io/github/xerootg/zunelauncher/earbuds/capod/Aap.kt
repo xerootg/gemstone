@@ -14,6 +14,9 @@ sealed interface AapEvent {
     /** The set's answer to the opening message: [accepted] when it took the session. */
     data class Opened(val accepted: Boolean) : AapEvent
 
+    /** The set ending the session. */
+    data object Closed : AapEvent
+
     /** The noise control mode the set is in now, sent on opening and after each change. */
     data class Mode(val mode: ListeningMode) : AapEvent
 
@@ -82,6 +85,7 @@ object Aap {
         if (frame.size < 4) return null
         return when (le16(frame, 0)) {
             TYPE_OPENED -> if (frame.size >= 6) AapEvent.Opened(le16(frame, 4) == 0) else null
+            TYPE_CLOSED -> AapEvent.Closed
             TYPE_MESSAGE -> if (frame.size >= 6) message(le16(frame, 4), frame.copyOfRange(6, frame.size)) else null
             else -> null
         }
@@ -162,6 +166,7 @@ object Aap {
     private fun modeOf(wire: Int) = ListeningMode.entries.firstOrNull { modeWire(it) == wire }
 
     private const val TYPE_OPENED = 0x0001
+    private const val TYPE_CLOSED = 0x0002
     private const val TYPE_MESSAGE = 0x0004
     private const val COMMAND_EARS = 0x0006
     internal const val COMMAND_CONTROL = 0x0009

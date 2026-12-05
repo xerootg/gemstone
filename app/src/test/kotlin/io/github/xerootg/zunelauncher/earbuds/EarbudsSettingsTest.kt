@@ -82,7 +82,7 @@ class EarbudsSettingsTest {
         assertEquals("not on these earbuds.", pro.getValue("adaptive").blocked)
         assertNull(pro.getValue("off").blocked)
         // A tap sends the cycle with that mode added.
-        assertEquals(0x07, pro.getValue("off").value)
+        assertEquals(listOf(BudSetting.ModeCycle to 0x07), changes(EarbudModel.AirPodsPro, BudSetting.ModeCycle, pro.getValue("off").value, mapOf(BudSetting.ModeCycle to 0x06)))
         assertEquals(listOf(false, true, true, false), pro.values.map { it.current })
     }
 
@@ -98,5 +98,42 @@ class EarbudsSettingsTest {
     fun theNoiseControlOffRowSaysWhereToAllowIt() {
         val off = modeRows(EarbudModel.AirPodsPro2, granted, true, ready.copy(settings = mapOf(BudSetting.AllowOff to 0)), sdk).first { it.mode == ListeningMode.Off }
         assertTrue(off.blocked!!.contains("off among the modes"))
+    }
+
+    @Test
+    fun theSettingsSetsNeverReportCanStillBeUsed() {
+        // Sets never say how the mode cycle, "off among the modes" or adaptive strength stand.
+        val silent = ready.copy(settings = everything - BudSetting.ModeCycle - BudSetting.AllowOff - BudSetting.AdaptiveStrength)
+        val g = groups(EarbudModel.AirPodsPro2, silent)
+        // The cycle shows its default: noise cancelling, transparency and adaptive, not off.
+        val cycle = g.getValue(BudSetting.ModeCycle).rows
+        assertEquals(listOf(false, true, true, true), cycle.map { it.current })
+        assertTrue(cycle.all { it.blocked == null })
+        // Off counts as allowed, and neither it nor the strength marks a choice it does not know.
+        for (setting in listOf(BudSetting.AllowOff, BudSetting.AdaptiveStrength)) {
+            assertTrue(g.getValue(setting).rows.all { it.blocked == null && it.current == null })
+        }
+    }
+
+    @Test
+    fun quickTapsOnTheCycleBuildOnEachOther() {
+        // Each tap is worked out from what the link holds then, which the first tap has changed.
+        val first = changes(EarbudModel.AirPodsPro2, BudSetting.ModeCycle, BudSetting.cycleBit(ListeningMode.Off), emptyMap())
+        assertEquals(listOf(BudSetting.ModeCycle to 0x0F), first)
+        val second = changes(EarbudModel.AirPodsPro2, BudSetting.ModeCycle, BudSetting.cycleBit(ListeningMode.Adaptive), first.toMap())
+        assertEquals(listOf(BudSetting.ModeCycle to 0x07), second)
+    }
+
+    @Test
+    fun turningOffOutOfTheModesStrikesItFromTheCycleFirst() {
+        val pro2 = EarbudModel.AirPodsPro2
+        assertEquals(
+            listOf(BudSetting.ModeCycle to 0x06, BudSetting.AllowOff to 0),
+            changes(pro2, BudSetting.AllowOff, 0, mapOf(BudSetting.ModeCycle to 0x07)),
+        )
+        // With no cycle sent yet, struck from the default.
+        assertEquals(listOf(BudSetting.ModeCycle to 0x0E, BudSetting.AllowOff to 0), changes(pro2, BudSetting.AllowOff, 0, emptyMap()))
+        // Turning it on is the one message.
+        assertEquals(listOf(BudSetting.AllowOff to 1), changes(pro2, BudSetting.AllowOff, 1, emptyMap()))
     }
 }
