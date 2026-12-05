@@ -6,6 +6,8 @@ import io.github.xerootg.zunelauncher.media.CombinedSource
 import io.github.xerootg.zunelauncher.media.Genre
 import io.github.xerootg.zunelauncher.media.LabelledSource
 import io.github.xerootg.zunelauncher.media.LateAddress
+import io.github.xerootg.zunelauncher.media.MarketResult
+import io.github.xerootg.zunelauncher.media.MarketTrouble
 import io.github.xerootg.zunelauncher.media.MediaId
 import io.github.xerootg.zunelauncher.media.MediaSource
 import io.github.xerootg.zunelauncher.media.PageAsk
@@ -41,7 +43,9 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import java.io.IOException
 import java.util.Locale
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.TimeUnit
 
 private class MapValues : KeyValues {
@@ -94,13 +98,16 @@ class YtMusicOffTest {
 
     // Everything the catalogue would reach goes to the mock server: its catalogue calls and, in
     // place of the extractor, a stream lookup made through the same client.
+    // The stand-in refuses once switched off, as the extractor's downloader does.
     private fun catalogue(): SwitchedCatalogue {
         made++
+        val off = AtomicBoolean(false)
         val streams = AudioStreams { videoId ->
+            if (off.get()) throw IOException("switched off")
             http.newCall(okhttp3.Request.Builder().url(server.url("/stream/$videoId")).build()).execute().close()
             emptyList()
         }
-        return SwitchedCatalogue(YtMusicSource(streams), YtMusicMarket.NAME, YtMusicMarket(YtMusicClient(http, server.url("/youtubei/v1/"), Locale.UK)))
+        return switchedCatalogue(off, YtMusicSource(streams), YtMusicClient(http, server.url("/youtubei/v1/"), Locale.UK, off = off))
     }
 
     @Test
@@ -160,8 +167,12 @@ class YtMusicOffTest {
         assertEquals(0, server.requestCount)
         switch.catalogues.value.single().provider.music!!.newReleases(PageAsk())
         assertEquals(1, server.requestCount)
+        val old = switch.catalogues.value.single()
         on.value = false
         withTimeout(2_000) { while (switch.catalogues.value.isNotEmpty()) delay(10) }
+        // A screen or the player still holding the old catalogue gets nothing from the service.
+        assertEquals(MarketResult.Refused(MarketTrouble.Unreachable), old.provider.music!!.picks(PageAsk()))
+        assertNull(old.source.stream(MediaId(YtMusicSource.NAME, MediaId.Kind.Track, "v-2")))
         assertEquals(1, made)
         assertEquals(1, server.requestCount)
     }

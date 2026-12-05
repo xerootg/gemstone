@@ -9,9 +9,10 @@ import kotlinx.coroutines.launch
 
 /**
  * A catalogue switched on in settings rather than signed in to: its marketplace [provider], and
- * the [source] that plays what it lists, known to the library under [label].
+ * the [source] that plays what it lists, known to the library under [label]. [close] stops it for
+ * good as it is switched off, cutting short whatever it is still asking.
  */
-class SwitchedCatalogue(val source: MediaSource, val label: String, val provider: MarketProvider)
+class SwitchedCatalogue(val source: MediaSource, val label: String, val provider: MarketProvider, val close: () -> Unit = {})
 
 /**
  * One switched catalogue while [on] says so, and nothing while it does not: the catalogue is made
@@ -26,7 +27,12 @@ class CatalogueSwitch(on: StateFlow<Boolean>, scope: CoroutineScope, private val
 
     init {
         scope.launch {
-            on.collect { wanted -> if (wanted != _catalogues.value.isNotEmpty()) _catalogues.value = build(wanted) }
+            on.collect { wanted ->
+                if (wanted == _catalogues.value.isNotEmpty()) return@collect
+                // Closed before it is dropped, so nothing it still holds asks anything afterwards.
+                if (!wanted) _catalogues.value.forEach { it.close() }
+                _catalogues.value = build(wanted)
+            }
         }
     }
 

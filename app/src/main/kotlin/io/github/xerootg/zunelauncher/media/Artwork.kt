@@ -120,7 +120,8 @@ class Artwork(
                             // Rethrown, this would reach the screen awaiting the cover and crash the
                             // app (running out of memory on a huge picture, say). Show nothing, and
                             // do not remember it as missing: the next try may succeed.
-                            Log.w(TAG, "cannot load $artwork", t)
+                            // Only the kind of failure: a cover's address can say what was browsed or played.
+                            Log.w(TAG, "cannot load a cover: ${t.javaClass.simpleName}")
                             return@async null
                         }
                         synchronized(inFlight) {

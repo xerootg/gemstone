@@ -18,6 +18,7 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.IOException
 import java.util.Locale
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Why a call to the interface went wrong. [Kind.Changed] is an answer that no longer looks like
@@ -39,6 +40,7 @@ internal class YtMusicClient(
     private val http: OkHttpClient,
     private val base: HttpUrl = YtMusicInterface.BASE,
     private val locale: Locale = Locale.getDefault(),
+    private val off: AtomicBoolean = AtomicBoolean(false),
     private val clock: () -> Long = System::currentTimeMillis,
 ) {
     private class Kept(val at: Long, val answer: JsonObject)
@@ -105,6 +107,8 @@ internal class YtMusicClient(
     }
 
     private suspend fun ask(url: HttpUrl, body: String): JsonObject {
+        // Switched off: the screens still holding the catalogue get nothing, as if unreachable.
+        if (off.get()) throw YtMusicException(YtMusicException.Kind.Unreachable, "switched off")
         val request = Request.Builder().url(url)
             .header("User-Agent", YtMusicInterface.USER_AGENT)
             .header("X-YouTube-Client-Name", YtMusicInterface.CLIENT_NAME)

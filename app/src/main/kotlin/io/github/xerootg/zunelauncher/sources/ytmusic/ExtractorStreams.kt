@@ -12,15 +12,17 @@ import org.schabi.newpipe.extractor.localization.Localization
 import org.schabi.newpipe.extractor.services.youtube.YoutubeParsingHelper
 import org.schabi.newpipe.extractor.stream.DeliveryMethod
 import org.schabi.newpipe.extractor.stream.StreamInfo
+import java.io.IOException
 import java.util.Locale
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * The audio streams of a song as NewPipe Extractor finds them, the library the well-known
  * open-source players use for this. It is set up the first time a song is asked for, so with the
  * catalogue switched off it never runs at all. Blocks while it reads; call it off the main thread.
  */
-internal class ExtractorStreams(http: OkHttpClient) : AudioStreams {
-    private val downloader = ExtractorDownloader(http)
+internal class ExtractorStreams(http: OkHttpClient, off: AtomicBoolean) : AudioStreams {
+    private val downloader = ExtractorDownloader(http, off)
 
     override fun offers(videoId: String): List<AudioOffer> {
         ready()
@@ -61,10 +63,11 @@ internal class ExtractorStreams(http: OkHttpClient) : AudioStreams {
 /**
  * Makes the extractor's requests through the app's HTTP client, with its timeouts and no cookies.
  * The extractor sets the headers its requests need; only a request that names no agent is given
- * one. Nothing about a request is logged.
+ * one. Nothing about a request is logged. Once the catalogue is switched [off] it makes none.
  */
-private class ExtractorDownloader(private val http: OkHttpClient) : Downloader() {
+private class ExtractorDownloader(private val http: OkHttpClient, private val off: AtomicBoolean) : Downloader() {
     override fun execute(request: Request): Response {
+        if (off.get()) throw IOException("switched off")
         val method = request.httpMethod()
         val data = request.dataToSend()
         val body = when {

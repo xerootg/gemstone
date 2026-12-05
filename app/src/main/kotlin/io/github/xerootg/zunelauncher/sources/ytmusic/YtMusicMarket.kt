@@ -84,7 +84,7 @@ internal class YtMusicMarket(private val client: YtMusicClient) : MarketProvider
             songs += more.items
             token = more.more.takeIf { more.items.isNotEmpty() }
         }
-        val listed = songs.distinctBy { it.videoId }
+        val listed = songs.distinctBy { it.videoId }.take(MediaSource.WITHIN_LIMIT)
         MarketAlbumDetails(albumOf(page.collection, listed.size), listed.map(::songOf))
     }
 

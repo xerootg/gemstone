@@ -145,7 +145,8 @@ internal object YtMusicParser {
             "tabs", 0, "tabRenderer", "content", "musicQueueRenderer", "content", "playlistPanelRenderer", "contents",
         ).arr() ?: changed("song")
         val entries = panel.mapNotNull { it.at("playlistPanelVideoRenderer") }
-        val entry = entries.firstOrNull { it.at("videoId").str() == videoId } ?: entries.firstOrNull() ?: changed("song entry")
+        // Only the song asked for: another entry in its place would be played instead of it.
+        val entry = entries.firstOrNull { it.at("videoId").str() == videoId } ?: changed("song entry")
         val byline = runs(entry.at("longBylineText"))
         val albumRun = byline.firstOrNull { it.pageType == YtMusicInterface.PAGE_ALBUM }
         return YtSong(

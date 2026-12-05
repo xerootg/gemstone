@@ -15,6 +15,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.runInterruptible
@@ -82,7 +85,10 @@ internal class YtMusicSource(private val streams: AudioStreams, private val cloc
         return try {
             withTimeoutOrNull(RESOLVE_MS) { asking.await() }
         } catch (e: CancellationException) {
-            throw e
+            // The caller giving up goes on up; the lookup alone being stopped (the catalogue was
+            // switched off) is only a song that cannot be played.
+            currentCoroutineContext().ensureActive()
+            null
         } catch (e: Throwable) {
             null
         } finally {
@@ -97,6 +103,9 @@ internal class YtMusicSource(private val streams: AudioStreams, private val cloc
     }
 
     override fun passesOver(id: MediaId) = id.source == NAME
+
+    /** Stops every lookup under way and any to come: the catalogue was switched off. */
+    fun close() = lookups.cancel()
 
     // Only a found address is let go: a failed lookup stands for its minute, so a failed song is
     // passed over at once instead of being looked up again.
