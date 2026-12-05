@@ -50,6 +50,7 @@ fun ScrobbleAccountScreen(app: ZuneApp) {
     var address by remember { mutableStateOf(saved?.address?.takeIf { it != ScrobbleSettings.DEFAULT_ADDRESS }.orEmpty()) }
     var token by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
+    var leaving by remember { mutableStateOf(false) }
     var said by remember { mutableStateOf<String?>(null) }
     val missing = if (token.isBlank()) "type the user token to save it" else null
 
@@ -79,7 +80,7 @@ fun ScrobbleAccountScreen(app: ZuneApp) {
             }
             item(key = "go") {
                 Spacer(Modifier.height(zuneUnits(8f)))
-                ZuneWideButton(ZuneIcon.Add, if (busy) "checking…" else "save", Modifier.zuneItem(5), enabled = !busy && missing == null) {
+                ZuneWideButton(ZuneIcon.Add, if (busy) "checking…" else "save", Modifier.zuneItem(5), enabled = !busy && !leaving && missing == null) {
                     busy = true
                     said = null
                     scope.launch {
@@ -95,12 +96,18 @@ fun ScrobbleAccountScreen(app: ZuneApp) {
                     ZuneRow(
                         "forget the token",
                         Modifier.zuneItem(6),
-                        detail = "stops reporting and forgets the token and any listens waiting, on this phone",
+                        // Not while a token is being checked, which could save it again just after.
+                        detail = if (busy) "waits for the token check to finish" else "stops reporting and forgets the token and any listens waiting, on this phone",
                         detailLines = AllLines,
+                        enabled = !busy,
                     ) {
-                        scope.launch {
-                            scrobbling.forget()
-                            back()
+                        // Once only: a second tap would go back a page further.
+                        if (!leaving) {
+                            leaving = true
+                            scope.launch {
+                                scrobbling.forget()
+                                back()
+                            }
                         }
                     }
                 }

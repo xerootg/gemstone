@@ -41,6 +41,7 @@ class PlayerScrobbling(context: Context, private val player: Player, scrobbling:
     private var play = 0L
     private var seen: PlayedItem? = null
     private var listening = false
+    private var closed = false
 
     private val connected = object : ConnectivityManager.NetworkCallback() {
         override fun onAvailable(network: Network) {
@@ -53,8 +54,8 @@ class PlayerScrobbling(context: Context, private val player: Player, scrobbling:
         val settings = scrobbling.settings
         scope.launch {
             scrobbling.queue.load()
-            combine(scrobbling.queue.count, settings.on, settings.signedIn, settings.refused) { waiting, on, account, refused ->
-                waiting > 0 && on && account != null && !refused
+            combine(scrobbling.queue.count, settings.on, settings.signedIn, settings.refused, settings.stuck) { waiting, on, account, refused, stuck ->
+                waiting > 0 && on && account != null && !refused && !stuck
             }.distinctUntilChanged().collect(::listenToNetwork)
         }
     }
@@ -86,14 +87,23 @@ class PlayerScrobbling(context: Context, private val player: Player, scrobbling:
     fun close() {
         look()
         player.removeListener(this)
+        synchronized(this) { closed = true }
         listenToNetwork(false)
     }
 
+    // Never again once closed: the look in close can queue a listen and ask for the network
+    // before the service's scope ends, and nothing would let go of it then.
     @Synchronized
     private fun listenToNetwork(wanted: Boolean) {
-        if (wanted == listening) return
-        listening = wanted
-        if (wanted) network.registerDefaultNetworkCallback(connected) else network.unregisterNetworkCallback(connected)
+        val want = wanted && !closed
+        if (want == listening) return
+        if (want) {
+            network.registerDefaultNetworkCallback(connected)
+        } else {
+            runCatching { network.unregisterNetworkCallback(connected) }
+        }
+        // Only once the system took the change: a refused registration leaves nothing to undo.
+        listening = want
     }
 
     // What a queued item says of itself; null for a video, or anything this app did not queue.

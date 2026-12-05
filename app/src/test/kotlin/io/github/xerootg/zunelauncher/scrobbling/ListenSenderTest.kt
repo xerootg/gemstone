@@ -1,12 +1,16 @@
 package io.github.xerootg.zunelauncher.scrobbling
 
 import io.github.xerootg.zunelauncher.sources.feeds.MemoryBlobs
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.long
+import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.RecordedRequest
@@ -16,6 +20,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.util.concurrent.TimeUnit
 
 class ListenSenderTest {
     private val server = MockWebServer().apply { start() }
@@ -139,5 +144,47 @@ class ListenSenderTest {
         sender(settings, queue).playingNow(listen(2))
         assertEquals(0, server.requestCount)
         assertEquals(1, queue.count.value)
+    }
+
+    @Test
+    fun aBatchInFlightWhenSendingIsStoppedIsTakenOffAndNeverSentAgain() = runBlocking {
+        (1..3).forEach { queue.add(listen(it)) }
+        // The answer comes, but only after the service has begun to go away.
+        server.enqueue(ok().setHeadersDelay(300, TimeUnit.MILLISECONDS))
+        val sending = sender(settings, queue)
+        val flushing = launch(Dispatchers.IO) { sending.flush() }
+        server.takeRequest()
+        flushing.cancelAndJoin()
+        assertEquals(0, queue.count.value)
+        assertEquals(0, ListenQueue(blobs).oldest(10).size)
+        sending.flush()
+        assertEquals(1, server.requestCount)
+    }
+
+    @Test
+    fun aServerThatDoesNotTakeListensMakesSendingWait() = runBlocking {
+        (1..3).forEach { queue.add(listen(it)) }
+        server.enqueue(MockResponse().setResponseCode(404))
+        val sending = sender(settings, queue)
+        sending.flush()
+        assertTrue(settings.stuck.value)
+        assertEquals(3, queue.count.value)
+        sending.flush()
+        assertEquals(1, server.requestCount)
+        // Saving the account again lets sending start again.
+        settings.save(server.url("/").toString(), "owner", "tok")
+        assertFalse(settings.stuck.value)
+    }
+
+    @Test
+    fun aServerTurningEveryListenDownDropsOnlyAFew() = runBlocking {
+        (1..10).forEach { queue.add(listen(it)) }
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest) = MockResponse().setResponseCode(400).setBody("""{"code":400,"error":"bad"}""")
+        }
+        sender(settings, queue).flush()
+        assertTrue(settings.stuck.value)
+        assertEquals(7, queue.count.value)
+        assertEquals((4..10).map(::listen), queue.oldest(10))
     }
 }

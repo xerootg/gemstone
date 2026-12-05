@@ -25,6 +25,7 @@ import okhttp3.RequestBody
 import okio.BufferedSink
 import java.io.IOException
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 
 /** How this player names itself in every listen. */
 data class ClientInfo(val name: String, val version: String)
@@ -42,6 +43,9 @@ enum class Sent {
 
     /** They certainly did not arrive, or the service answered that it failed: send them again later. */
     NotSent,
+
+    /** The service answered that it does not take listens here (no such call, not allowed, too large): wait for the owner. */
+    NotTaken,
 
     /** They went out whole but no answer came: the service may or may not have them. */
     MaybeSent,
@@ -72,8 +76,9 @@ sealed interface TokenCheck {
  */
 class ListenBrainzClient(private val http: OkHttpClient, private val base: HttpUrl, private val client: ClientInfo) {
     suspend fun validate(token: String): TokenCheck {
-        val request = Request.Builder().url(endpoint("validate-token")).header(AUTH, "Token $token").build()
         return try {
+            // Built inside the try: OkHttp refuses a header with a character it cannot send.
+            val request = Request.Builder().url(endpoint("validate-token")).header(AUTH, "Token $token").build()
             http.fetch(request) { response ->
                 val body = response.body?.string().orEmpty()
                 when {
@@ -85,6 +90,8 @@ class ListenBrainzClient(private val http: OkHttpClient, private val base: HttpU
             }
         } catch (e: IOException) {
             TokenCheck.Trouble(troubleOf(e))
+        } catch (e: IllegalArgumentException) {
+            TokenCheck.Invalid
         }
     }
 
@@ -100,27 +107,33 @@ class ListenBrainzClient(private val http: OkHttpClient, private val base: HttpU
         // Whether the request went out whole, so a failure after it is known to be ambiguous. On
         // a fresh connection every time: one kept from an earlier call may have been closed by
         // the server meanwhile, and a request written into it would look sent when it never was.
-        var whole = false
+        val whole = AtomicBoolean(false)
         val watching = http.newBuilder().connectionPool(ConnectionPool(0, 1, TimeUnit.SECONDS)).eventListener(
             object : EventListener() {
                 override fun requestBodyEnd(call: Call, byteCount: Long) {
-                    whole = true
+                    whole.set(true)
                 }
             },
         ).build()
-        val request = Request.Builder().url(endpoint("submit-listens")).header(AUTH, "Token $token").post(OneShot(text)).build()
         return try {
+            val request = Request.Builder().url(endpoint("submit-listens")).header(AUTH, "Token $token").post(OneShot(text)).build()
             watching.fetch(request) { response ->
                 when {
                     response.isSuccessful -> Sent.Accepted
                     response.code == 401 -> Sent.Refused
                     response.code == 400 -> Sent.Rejected
+                    // A wrong path on a server of one's own, or a call it does not allow: trying
+                    // again unchanged would never work.
+                    response.code in NOT_TAKEN -> Sent.NotTaken
                     // Too many requests, or the service failing: it said so, so it did not take them.
                     else -> Sent.NotSent
                 }
             }
         } catch (e: IOException) {
-            if (whole) Sent.MaybeSent else Sent.NotSent
+            if (whole.get()) Sent.MaybeSent else Sent.NotSent
+        } catch (e: IllegalArgumentException) {
+            // A token OkHttp cannot put in a header: the service could never take it.
+            Sent.Refused
         }
     }
 
@@ -145,6 +158,7 @@ class ListenBrainzClient(private val http: OkHttpClient, private val base: HttpU
         const val SINGLE = "single"
         const val IMPORT = "import"
         private const val AUTH = "Authorization"
+        private val NOT_TAKEN = setOf(403, 404, 405, 413)
         private val JSON_TYPE = "application/json".toMediaType()
         // Some servers end the answer to a refused token with a stray comma.
         @OptIn(ExperimentalSerializationApi::class)

@@ -43,7 +43,8 @@ class ScrobblerTest {
         play(song())
         assertEquals(2, server.requestCount)
         val types = List(2) { Json.parseToJsonElement(server.takeRequest().body.readUtf8()).jsonObject["listen_type"]!!.jsonPrimitive.content }
-        assertEquals(listOf("playing_now", "single"), types)
+        // Both go out at once here, as the test's clock runs the whole song in an instant, so in either order.
+        assertEquals(listOf("playing_now", "single"), types.sorted())
         assertEquals(0, queue.count.value)
     }
 
@@ -103,5 +104,27 @@ class ScrobblerTest {
         // Only the announcement went out; the song was never counted.
         assertEquals(1, server.requestCount)
         assertEquals(0, queue.count.value)
+    }
+
+    @Test
+    fun aPlayThatCountedNeverCountsAgainAfterItsSourceComesBack() {
+        runBlocking {
+            repeat(4) { server.enqueue(MockResponse().setBody("""{"status":"ok"}""")) }
+            val scrobbler = Scrobbler(settings, sender(settings, queue), this)
+            var now = 0L
+            fun tick(seconds: Int) = repeat(seconds) {
+                scrobbler.look(song(), 1, true, false, now, 1_700_000_000_000 + now)
+                now += 1000
+            }
+            // Counted at 100 seconds of a 200-second song.
+            tick(110)
+            settings.choose(ScrobbleSettings.musicKey("local"), false)
+            tick(5)
+            settings.choose(ScrobbleSettings.musicKey("local"), true)
+            // The same play heard past half again.
+            tick(110)
+        }
+        val types = List(server.requestCount) { Json.parseToJsonElement(server.takeRequest().body.readUtf8()).jsonObject["listen_type"]!!.jsonPrimitive.content }
+        assertEquals(1, types.count { it == "single" })
     }
 }

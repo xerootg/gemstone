@@ -34,17 +34,24 @@ class ListenQueue(private val blobs: Blobs, private val cap: Int = CAP) {
 
     @Synchronized
     fun add(listen: Listen) {
-        val all = held()
+        // Published only once written: a listen the file could not take (storage full) must not
+        // be sent from memory, as nothing on the phone would then say it was ever heard.
+        val all = held().toMutableList()
         all += listen
         while (all.size > cap) all.removeAt(0)
         write(all)
+        listens = all
     }
 
     /** The oldest [most] waiting, in the order they were heard. */
     @Synchronized
     fun oldest(most: Int): List<Listen> = held().take(most)
 
-    /** Takes [sent] out, each once, wherever they now are (the oldest may have been dropped meanwhile). */
+    /**
+     * Takes [sent] out, each once, wherever they now are (the oldest may have been dropped
+     * meanwhile). Out of memory first, so even when the file cannot be written they are not sent
+     * again while the launcher runs.
+     */
     @Synchronized
     fun remove(sent: List<Listen>) {
         val all = held()

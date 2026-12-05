@@ -27,6 +27,7 @@ internal fun ColumnScope.ScrobblingSettings(app: ZuneApp, onOpen: (Screen) -> Un
     val picked by settings.picked.collectAsState()
     val account by settings.signedIn.collectAsState()
     val refused by settings.refused.collectAsState()
+    val stuck by settings.stuck.collectAsState()
     val waiting by app.scrobbling.queue.count.collectAsState()
     val accounts by app.sources.accounts.collectAsState()
     val catalogues by app.sources.switched.collectAsState()
@@ -34,9 +35,9 @@ internal fun ColumnScope.ScrobblingSettings(app: ZuneApp, onOpen: (Screen) -> Un
     LaunchedEffect(Unit) { withContext(Dispatchers.IO) { app.scrobbling.queue.load() } }
 
     SettingHint("reports the songs this launcher plays to your listenbrainz account. videos are never reported.")
-    SettingHint(statusLine(account, refused, on, waiting), top = 8f)
+    SettingHint(statusLine(account, refused, stuck, on, waiting), top = 8f)
     SettingRow("listenbrainz account") { onOpen(Screen.ScrobbleAccount) }
-    Choices(ScrobbleChoices, on, settings::chooseOn)
+    Choices(ScrobbleChoices, on, settings::chooseOn, spoken = "scrobbling")
 
     val sources = scrobbleSources(
         app.localMedia.name,
@@ -50,12 +51,12 @@ internal fun ColumnScope.ScrobblingSettings(app: ZuneApp, onOpen: (Screen) -> Un
             if (source.server) "${source.label}: if this server already passes on plays itself, keep this off so plays are not counted twice." else source.label,
             top = 16f,
         )
-        Choices(ScrobbleChoices, value) { settings.choose(source.key, it) }
+        Choices(ScrobbleChoices, value, { settings.choose(source.key, it) }, spoken = source.label)
     }
 }
 
 /** One line on how sending goes: where plays go, or why nothing is sent. */
-private fun statusLine(account: ScrobbleAccount?, refused: Boolean, on: Boolean, waiting: Int): String {
+private fun statusLine(account: ScrobbleAccount?, refused: Boolean, stuck: Boolean, on: Boolean, waiting: Int): String {
     val left = when (waiting) {
         0 -> ""
         1 -> " one listen waits to be sent."
@@ -64,6 +65,7 @@ private fun statusLine(account: ScrobbleAccount?, refused: Boolean, on: Boolean,
     return when {
         account == null -> "no account yet: save your listenbrainz token under listenbrainz account."
         refused -> "the server turned the token down, so nothing is sent: save the token again under listenbrainz account.$left"
+        stuck -> "the server is not taking listens, so they wait: check the server address under listenbrainz account.$left"
         !on -> "scrobbling is off: nothing is reported, and the token is kept.$left"
         else -> "reporting to ${account.user} on ${account.address.toHttpUrlOrNull()?.host ?: account.address}.$left"
     }

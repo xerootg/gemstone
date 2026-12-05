@@ -1,10 +1,12 @@
 package io.github.xerootg.zunelauncher.scrobbling
 
+import io.github.xerootg.zunelauncher.sources.feeds.Blobs
 import io.github.xerootg.zunelauncher.sources.feeds.MemoryBlobs
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.IOException
 
 class ListenQueueTest {
     @Test
@@ -50,5 +52,19 @@ class ListenQueueTest {
         queue.add(listen(1))
         queue.clear()
         assertFalse(blobs.texts.isNotEmpty())
+    }
+
+    @Test
+    fun aListenTheFileCouldNotTakeIsNotHeldForSending() {
+        val blobs = MemoryBlobs()
+        val queue = ListenQueue(blobs)
+        queue.add(listen(1))
+        val full = object : Blobs by blobs {
+            override fun write(name: String, text: String?) = throw IOException("no space")
+        }
+        val failing = ListenQueue(full)
+        failing.load()
+        assertTrue(runCatching { failing.add(listen(2)) }.isFailure)
+        assertEquals(listOf(listen(1)), failing.oldest(10))
     }
 }

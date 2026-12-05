@@ -212,7 +212,9 @@ with Jetpack Compose. Licensed under the GNU GPL v3.
   the token. Videos are never reported. Listens that cannot be sent wait on the phone, the latest
   thousand at most, and go out in order, in batches, when there is a connection while the player
   runs; a batch that went out with no answer back is not sent again, so a listen may be lost but
-  is never counted twice. Nothing about what was played is logged.
+  is never counted twice. A server that keeps turning listens away (a wrong address on a server of
+  your own) makes sending wait, with a line on the page, until the account is saved again or the
+  launcher restarts. Nothing about what was played is logged.
 - **Settings**: a plain list of setting names, each opening its own page: home screen, theme
   (follows the system, dark, light), accent colour (follows the system's wallpaper accent on
   Android 12 and later, or one of six fixed colours), app icons, hidden apps, now playing

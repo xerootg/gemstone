@@ -1,7 +1,11 @@
 package io.github.xerootg.zunelauncher.scrobbling
 
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
@@ -16,6 +20,16 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
  * the service may already have it: the batch is dropped rather than sent again, since a listen
  * counted twice stays on the owner's profile while one lost goes unnoticed. Anything that
  * certainly did not arrive, or that the service answered it failed to take, stays for later.
+ *
+ * Sending a batch and taking it off the queue happen together even when the playback service
+ * goes away midway: a batch that went out is never left on the queue to go out again. A
+ * stopped flush ends between batches.
+ *
+ * A server that keeps turning listens away for a reason sending again would not fix (no such
+ * call there, not allowed, or [MOST_DROPPED] single listens in a row turned down as malformed)
+ * makes sending wait, keeping the rest of the queue, with a line on the scrobbling page; see
+ * [ScrobbleSettings.stuck]. That bounds what a server of one's own with a stricter check can
+ * throw away to a few listens each time the launcher starts.
  *
  * A refused token stops all sending, keeps the queue, and is shown on the scrobbling page until
  * a token is saved again. Nothing here is logged except the kind of an unexpected error.
@@ -43,15 +57,30 @@ class ListenSender(
     /** Sends whatever waits, until the queue is empty or sending stops working for now. */
     suspend fun flush() = sending.withLock {
         var most = ListenBrainzClient.MOST
+        var dropped = 0
         while (true) {
+            currentCoroutineContext().ensureActive()
             val (client, token) = ready() ?: return@withLock
             val batch = queue.oldest(most)
             if (batch.isEmpty()) return@withLock
-            when (client.submit(token, batch)) {
-                Sent.Accepted, Sent.MaybeSent -> queue.remove(batch)
+            // Held to the call's own time limit, so a service going away waits for it at most that long.
+            val sent = withContext(NonCancellable) {
+                val answer = client.submit(token, batch)
+                val gone = answer == Sent.Accepted || answer == Sent.MaybeSent || (answer == Sent.Rejected && batch.size == 1)
+                if (gone) queue.remove(batch)
+                answer
+            }
+            when (sent) {
+                Sent.Accepted -> dropped = 0
+                Sent.MaybeSent -> Unit
                 Sent.Refused -> return@withLock settings.refuse(token)
                 Sent.NotSent -> return@withLock
-                Sent.Rejected -> if (batch.size == 1) queue.remove(batch) else most = batch.size / 2
+                Sent.NotTaken -> return@withLock settings.stick()
+                Sent.Rejected -> if (batch.size > 1) {
+                    most = batch.size / 2
+                } else if (++dropped >= MOST_DROPPED) {
+                    return@withLock settings.stick()
+                }
             }
             // After a batch that went through, back to full batches.
             if (batch.size == 1) most = ListenBrainzClient.MOST
@@ -59,12 +88,16 @@ class ListenSender(
     }
 
     // The client and token to send with, or null when nothing may be sent: scrobbling off, no
-    // token, or one the service refused.
+    // token, one the service refused, or a server turning listens away.
     private fun ready(): Pair<ListenBrainzClient, String>? {
-        if (!settings.on.value || settings.refused.value) return null
-        val account = settings.signedIn.value ?: return null
+        if (!settings.on.value || settings.refused.value || settings.stuck.value) return null
+        val (account, token) = settings.credentials() ?: return null
         val base = account.address.toHttpUrlOrNull() ?: return null
-        val token = settings.token() ?: return null
         return clientFor(base) to token
+    }
+
+    private companion object {
+        /** Single listens turned down in a row before the server is taken to be turning all of them away. */
+        const val MOST_DROPPED = 3
     }
 }

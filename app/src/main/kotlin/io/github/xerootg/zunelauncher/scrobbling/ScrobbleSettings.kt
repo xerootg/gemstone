@@ -39,13 +39,28 @@ class ScrobbleSettings(private val choices: KeyValues, private val account: KeyV
     /** Whether the service turned the saved token down: nothing is sent until a token is saved again. */
     val refused: StateFlow<Boolean> = _refused
 
+    private val _stuck = MutableStateFlow(false)
+
+    /**
+     * Whether the server keeps turning listens away for a reason sending again would not fix (see
+     * [ListenSender]): sending waits, keeping the queue, until a token or address is saved again
+     * or the launcher starts afresh. Not stored, so a server put right is tried again next time.
+     */
+    val stuck: StateFlow<Boolean> = _stuck
+
+    fun stick() {
+        _stuck.value = true
+    }
+
     /** Whether a play from [source] of [kind] is reported at all: the master choice, a saved token, and the source's own choice. */
     fun reports(source: String, kind: Reported): Boolean = _on.value && _account.value != null && isOn(keyOf(source, kind))
 
     /** Whether the choice under [key] is on, its default when never made. */
     fun isOn(key: String): Boolean = _picked.value[key] ?: (key != PODCASTS && key != AUDIOBOOKS)
 
-    // The keys made so far are listed under KEYS, as the stored values cannot be walked.
+    // The keys made so far are listed under KEYS, as the stored values cannot be walked. A
+    // removed server's choice is left behind on purpose: account ids are never given out again,
+    // so it can match nothing, and it costs a few bytes.
     @Synchronized
     fun choose(key: String, value: Boolean) {
         choices.put(key, if (value) ON else OFF)
@@ -59,6 +74,17 @@ class ScrobbleSettings(private val choices: KeyValues, private val account: KeyV
         _on.value = value
     }
 
+    /**
+     * The account and its token, opened, read together: a token saved for another server
+     * meanwhile can never be sent to this one. Null when there is no account or its token cannot be opened.
+     */
+    @Synchronized
+    fun credentials(): Pair<ScrobbleAccount, String>? {
+        val signedIn = _account.value ?: return null
+        val token = token() ?: return null
+        return signedIn to token
+    }
+
     /** The saved token, opened; held only as long as a call needs it. Null when none, or it cannot be opened. */
     fun token(): String? = account.get(TOKEN)?.let(box::open)
 
@@ -70,6 +96,7 @@ class ScrobbleSettings(private val choices: KeyValues, private val account: KeyV
         account.put(USER, user)
         account.put(REFUSED, null)
         _refused.value = false
+        _stuck.value = false
         _account.value = ScrobbleAccount(address, user)
     }
 
@@ -86,6 +113,7 @@ class ScrobbleSettings(private val choices: KeyValues, private val account: KeyV
     fun forget() {
         listOf(TOKEN, ADDRESS, USER, REFUSED).forEach { account.put(it, null) }
         _refused.value = false
+        _stuck.value = false
         _account.value = null
     }
 

@@ -22,10 +22,14 @@ class Scrobbling(val settings: ScrobbleSettings, val queue: ListenQueue, private
      */
     suspend fun signIn(typed: String, token: String): String? {
         val base = addressOf(typed) ?: return ServerAddress.BAD_ADDRESS
-        return when (val check = clientFor(base).validate(token.trim())) {
+        val clean = token.trim()
+        // A token is plain letters, digits and signs; anything else (a pasted invisible
+        // character, a curly quote) could not even be put in a request.
+        if (clean.any { it !in '!'..'~' }) return NOT_A_TOKEN
+        return when (val check = clientFor(base).validate(clean)) {
             is TokenCheck.Valid -> withContext(Dispatchers.IO) {
                 try {
-                    settings.save(base.toString(), check.user, token.trim())
+                    settings.save(base.toString(), check.user, clean)
                     null
                 } catch (e: Exception) {
                     // The key store can refuse (locked, reset, or broken on some phones).
@@ -45,6 +49,7 @@ class Scrobbling(val settings: ScrobbleSettings, val queue: ListenQueue, private
 
     companion object {
         const val REFUSED = "the server turned the token down: copy it again from your listenbrainz profile"
+        const val NOT_A_TOKEN = "that does not look like a listenbrainz token: copy it again from your listenbrainz profile"
         const val CANNOT_SAVE = "the token is good, but this phone could not store it safely: try again"
 
         /**

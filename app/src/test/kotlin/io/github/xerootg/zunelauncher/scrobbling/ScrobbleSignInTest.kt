@@ -47,6 +47,22 @@ class ScrobbleSignInTest {
     }
 
     @Test
+    fun aTokenWithACharacterNoHeaderCanCarryIsTurnedDownUnsent() = runBlocking {
+        // A pasted zero-width space, and a curly quote.
+        assertEquals(Scrobbling.NOT_A_TOKEN, scrobbling.signIn(server.url("/").toString(), "tok\u200b"))
+        assertEquals(Scrobbling.NOT_A_TOKEN, scrobbling.signIn(server.url("/").toString(), "\u201ctok"))
+        assertEquals(0, server.requestCount)
+        assertNull(settings.signedIn.value)
+        assertTrue(signIns.map.isEmpty())
+    }
+
+    @Test
+    fun theClientTurnsDownSuchATokenRatherThanFailing() = runBlocking {
+        assertEquals(TokenCheck.Invalid, scrobbling.clientFor(server.url("/")).validate("tok\u200b"))
+        assertEquals(0, server.requestCount)
+    }
+
+    @Test
     fun somethingThatIsNotTheApiSaysSo() = runBlocking {
         server.enqueue(MockResponse().setBody("<html>hello</html>"))
         assertEquals("the server answered with an error, or does not speak the listenbrainz api", scrobbling.signIn(server.url("/").toString(), "t"))

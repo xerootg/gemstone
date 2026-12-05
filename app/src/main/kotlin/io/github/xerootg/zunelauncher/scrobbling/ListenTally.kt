@@ -23,6 +23,10 @@ class ListenTally {
     private var playingSince: Long? = null
     private var announced = false
     private var counted = false
+
+    // Outside the reset below, so a play that comes back after a spell of nothing to report
+    // cannot count a second time.
+    private var lastCounted: Long? = null
     private var startedAtMs = 0L
 
     /**
@@ -53,8 +57,9 @@ class ListenTally {
             found += Tallied.PlayingNow
         }
         val needed = neededMs(durationMs)
-        if (!counted && needed != null && heardMs >= needed) {
+        if (!counted && play != lastCounted && needed != null && heardMs >= needed) {
             counted = true
+            lastCounted = play
             found += Tallied.Heard(startedAtMs)
         }
         return found
