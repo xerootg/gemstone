@@ -7,14 +7,13 @@ import io.github.xerootg.zunelauncher.earbuds.capod.ListeningMode
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.IOException
 
@@ -51,7 +50,8 @@ class AapLink(private val scope: CoroutineScope, private val answerMs: Long = An
     private var job: Job? = null
     // The session last closed, while it may still be letting go of its connection.
     private var closing: Job? = null
-    private val writes = Mutex()
+    // The current session's writes, in the order asked for, taken by its one writer.
+    @Volatile private var queue: Channel<List<ByteArray>>? = null
     // What a session holds when the set first answers.
     @Volatile private var start = LinkState.Open()
 
@@ -77,8 +77,14 @@ class AapLink(private val scope: CoroutineScope, private val answerMs: Long = An
                 withTimeoutOrNull(SettleMs) { previous.join() }
             }
             val made = make()
+            val writes = Channel<List<ByteArray>>(Channel.UNLIMITED)
             val current = synchronized(lock) {
-                (session === mine).also { if (it && made != null) channel = made }
+                (session === mine).also {
+                    if (it && made != null) {
+                        channel = made
+                        queue = writes
+                    }
+                }
             }
             if (!current) {
                 made?.close()
@@ -96,7 +102,17 @@ class AapLink(private val scope: CoroutineScope, private val answerMs: Long = An
             }
             try {
                 made.connect()
-                writes.withLock { for (frame in Aap.opening) made.write(frame) }
+                for (frame in Aap.opening) made.write(frame)
+                // One writer, after the opening: changes reach the set in the order they were asked for.
+                launch {
+                    for (frames in writes) {
+                        try {
+                            for (frame in frames) made.write(frame)
+                        } catch (_: IOException) {
+                            // The read loop sees the connection go and says so.
+                        }
+                    }
+                }
                 val buffer = ByteArray(1024)
                 while (isActive) {
                     val length = made.read(buffer)
@@ -112,6 +128,7 @@ class AapLink(private val scope: CoroutineScope, private val answerMs: Long = An
             } catch (_: IOException) {
                 // Closed here, by the watchdog or by the set; the state says which.
             } finally {
+                writes.close()
                 watchdog.cancel()
                 publish(mine) { if (it is LinkState.Failed) it else LinkState.Failed(LinkFailure.NoAnswer) }
                 made.close()
@@ -129,6 +146,8 @@ class AapLink(private val scope: CoroutineScope, private val answerMs: Long = An
         val made = synchronized(lock) {
             session = null
             _state.value = LinkState.Closed
+            queue?.close()
+            queue = null
             channel.also { channel = null }
         }
         made?.close()
@@ -142,27 +161,17 @@ class AapLink(private val scope: CoroutineScope, private val answerMs: Long = An
      * once, as a set may take a change without reporting it back; a report from the set always has
      * the last word. Returns whether they were sent.
      */
-    fun set(changes: List<Pair<BudSetting, Int>>): Boolean {
-        val mine = synchronized(lock) { session } ?: return false
-        if (!send(changes.map { (setting, value) -> Aap.set(setting, value) })) return false
-        opened(mine) { it.copy(settings = it.settings + changes) }
-        return true
-    }
+    fun set(changes: List<Pair<BudSetting, Int>>): Boolean =
+        // Shown before the write goes, so a quick report from the set still comes after it.
+        send(changes.map { (setting, value) -> Aap.set(setting, value) }) { it.copy(settings = it.settings + changes) }
 
-    // Writes [frames] in order while the connection is open; false when it is not.
-    private fun send(frames: List<ByteArray>): Boolean {
-        val made = channel ?: return false
-        if (_state.value !is LinkState.Open) return false
-        scope.launch(Dispatchers.IO) {
-            writes.withLock {
-                try {
-                    for (frame in frames) made.write(frame)
-                } catch (_: IOException) {
-                    // The read loop sees the connection go and says so.
-                }
-            }
-        }
-        return true
+    // Queues [frames] for the session's writer while the connection is open, first making [shown]
+    // the state, all under the lock so a session closing meanwhile gets neither; false when not open.
+    private fun send(frames: List<ByteArray>, shown: (LinkState.Open) -> LinkState.Open = { it }): Boolean = synchronized(lock) {
+        val open = _state.value as? LinkState.Open ?: return false
+        val writes = queue ?: return false
+        _state.value = shown(open)
+        writes.trySend(frames).isSuccess
     }
 
     private fun hear(mine: Any, event: AapEvent?, listener: LinkListener) {

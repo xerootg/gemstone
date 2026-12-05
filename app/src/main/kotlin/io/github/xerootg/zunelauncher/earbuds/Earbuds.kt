@@ -48,6 +48,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * AirPods and Beats, while a supported set is the connected audio device (or was within the
@@ -107,6 +108,9 @@ class Earbuds(private val context: Context, private val playback: Playback, priv
 
     // The connected set's keys, opened from the store while it is connected and dropped after.
     @Volatile private var keys: SetKeys? = null
+    // Moved on by each forgetting, on the main thread: a key answer or a store read begun before it
+    // finds it moved and is dropped, so forgotten keys do not come back until the next connection.
+    private var keysEpoch = 0
 
     // The connected set itself, held only in memory, for the direct connection.
     private var device: BluetoothDevice? = null
@@ -272,6 +276,7 @@ class Earbuds(private val context: Context, private val playback: Playback, priv
         if (Build.VERSION.SDK_INT < ChannelSdk) return
         val set = device ?: return
         val address = safely { set.address }
+        val epoch = keysEpoch
         link.open({ aapChannel(set) }, sent = address?.let { sent[it] }.orEmpty(), listener = object : LinkListener {
             override fun onModelNumber(number: String) {
                 scope.launch {
@@ -285,11 +290,18 @@ class Earbuds(private val context: Context, private val playback: Playback, priv
 
             override fun onKeys(identity: ByteArray?, encryption: ByteArray?) {
                 val address = safely { set.address } ?: return
-                // Sealed and written away from the main thread; used at once while the set is still the one connected.
-                scope.launch(Dispatchers.IO) {
-                    keyStore.save(address, identity, encryption)
-                    val kept = keyStore.keys(address)
-                    scope.launch { if (device == set) useKeys(kept) }
+                // Sealed and written away from the main thread; used at once while the set is still
+                // the one connected and nothing was forgotten since this connection opened. A store
+                // that cannot seal them leaves things as they were.
+                scope.launch {
+                    if (device != set || keysEpoch != epoch) return@launch
+                    val kept = withContext(Dispatchers.IO) {
+                        runCatching {
+                            keyStore.save(address, identity, encryption)
+                            keyStore.keys(address)
+                        }.getOrNull()
+                    } ?: return@launch
+                    if (device == set && keysEpoch == epoch) useKeys(kept)
                 }
             }
         })
@@ -318,22 +330,39 @@ class Earbuds(private val context: Context, private val playback: Playback, priv
     fun forgetKeys() {
         val set = device ?: return
         val address = safely { set.address } ?: return
-        useKeys(null)
+        keysEpoch++
         sent.remove(address)
-        scope.launch(Dispatchers.IO) { keyStore.forget(address) }
+        // Shown as forgotten only once they are gone from the store; a store that cannot be
+        // written leaves them kept, and the row can be tapped again.
+        scope.launch {
+            val gone = withContext(Dispatchers.IO) { runCatching { keyStore.forget(address) }.isSuccess }
+            if (gone && device == set) useKeys(null)
+        }
     }
 
+    // Takes [kept] as the connected set's keys. When they differ from those in use, nothing heard
+    // so far is trusted any longer: readings taken with the old keys, or picked without them,
+    // describe the set no better than a stranger's.
     private fun useKeys(kept: SetKeys?) {
+        val before = keys
         keys = kept
         _keysKept.value = kept != null
+        val same = before?.identity.contentEquals(kept?.identity) && before?.encryption.contentEquals(kept?.encryption)
+        if (!same) {
+            heard.clear()
+            chosen = null
+            _broadcast.value = null
+        }
     }
 
-    // Opens the newly connected set's keys away from the main thread, unless another set has taken its place meanwhile.
+    // Opens the newly connected set's keys away from the main thread, unless another set has taken
+    // its place or they were forgotten meanwhile. A store that cannot be opened reads as none kept.
     private fun loadKeys(set: BluetoothDevice) {
         val address = safely { set.address } ?: return
-        scope.launch(Dispatchers.IO) {
-            val kept = keyStore.keys(address)
-            scope.launch { if (device == set) useKeys(kept) }
+        val epoch = keysEpoch
+        scope.launch {
+            val kept = withContext(Dispatchers.IO) { runCatching { keyStore.keys(address) }.getOrNull() }
+            if (device == set && keysEpoch == epoch) useKeys(kept)
         }
     }
 
