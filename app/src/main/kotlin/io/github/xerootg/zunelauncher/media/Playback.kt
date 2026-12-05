@@ -34,9 +34,15 @@ class Playback(private val context: Context) {
     private var controller: MediaController? = null
     private val pending = ArrayList<(MediaController) -> Unit>()
     private var ticker: Job? = null
+    private var startWait: Job? = null
 
     private val _current = MutableStateFlow<Playable?>(null)
     val current: StateFlow<Playable?> = _current
+
+    // From a play command until the player reports an item, or a few seconds pass without one,
+    // so a screen can tell "about to play" from "nothing to play" while the service starts.
+    private val _starting = MutableStateFlow(false)
+    val starting: StateFlow<Boolean> = _starting
 
     private val _state = MutableStateFlow(PlayState.Idle)
     val state: StateFlow<PlayState> = _state
@@ -54,6 +60,13 @@ class Playback(private val context: Context) {
     /** Index into [queue] of the current item, or -1 when the queue is empty. */
     private val _currentIndex = MutableStateFlow(-1)
     val currentIndex: StateFlow<Int> = _currentIndex
+
+    /**
+     * The few items after the current one, in the order the player will play them: with
+     * shuffle on that is its shuffle order, not [queue] order.
+     */
+    private val _upNext = MutableStateFlow<List<Playable>>(emptyList())
+    val upNext: StateFlow<List<Playable>> = _upNext
 
     private val _shuffle = MutableStateFlow(false)
     val shuffle: StateFlow<Boolean> = _shuffle
@@ -82,7 +95,15 @@ class Playback(private val context: Context) {
 
     fun play(items: List<Playable>, startIndex: Int = 0) {
         if (items.isEmpty()) return
+        _starting.value = true
         command {
+            // The session may turn the items down, and then no item ever appears: stop
+            // waiting after a while so the screen says nothing is playing.
+            startWait?.cancel()
+            startWait = scope.launch {
+                delay(START_WAIT_MS)
+                _starting.value = false
+            }
             it.setMediaItems(items.map(Playable::toMediaItem), startIndex.coerceIn(items.indices), 0)
             it.prepare()
             it.play()
@@ -108,6 +129,15 @@ class Playback(private val context: Context) {
     fun previous() = command { it.seekToPrevious() }
 
     fun seek(positionMs: Long) = command { it.seekTo(positionMs.coerceAtLeast(0)) }
+
+    /** Moves to the queue item at [index], from its start; [start] also plays it if paused. */
+    fun skipTo(index: Int, start: Boolean = true) = command {
+        if (PlaybackRules.validIndex(index, it.mediaItemCount)) {
+            it.seekToDefaultPosition(index)
+            if (it.playbackState == Player.STATE_IDLE) it.prepare()
+            if (start) it.play()
+        }
+    }
 
     fun addToQueue(items: List<Playable>) {
         if (items.isNotEmpty()) command { it.addMediaItems(items.map(Playable::toMediaItem)) }
@@ -164,6 +194,7 @@ class Playback(private val context: Context) {
             Log.w(TAG, "cannot reach the playback service; dropping ${pending.size} commands", e)
             connecting = null
             pending.clear()
+            _starting.value = false
             return
         }
         controller = ready
@@ -181,13 +212,27 @@ class Playback(private val context: Context) {
         }
         val current = player.currentMediaItem?.toPlayable()
         _current.value = current
+        if (current != null) _starting.value = false
         _currentIndex.value = if (player.mediaItemCount == 0) -1 else player.currentMediaItemIndex
         _state.value = PlaybackRules.playState(player.playbackState, player.playWhenReady, player.isPlaying)
         _position.value = PlaybackRules.knownTime(player.currentPosition)
         _duration.value = PlaybackRules.knownTime(player.duration).takeIf { it > 0 } ?: current?.durationMs ?: 0
         _shuffle.value = player.shuffleModeEnabled
         _repeat.value = PlaybackRules.repeatMode(player.repeatMode)
+        _upNext.value = upNextOf(player)
         tick(player.isPlaying)
+    }
+
+    // The timeline carries the player's shuffle order, so walking it gives the real order.
+    private fun upNextOf(player: Player): List<Playable> {
+        val timeline = player.currentTimeline
+        if (timeline.isEmpty) return emptyList()
+        val repeat = PlaybackRules.lookAheadRepeatMode(player.repeatMode)
+        val shuffle = player.shuffleModeEnabled
+        val queue = _queue.value
+        return PlaybackRules.upNextPlaces(player.currentMediaItemIndex, UP_NEXT) {
+            timeline.getNextWindowIndex(it, repeat, shuffle)
+        }.mapNotNull(queue::getOrNull)
     }
 
     // The player reports position only when asked, so ask while it moves and stop when it does not.
@@ -210,11 +255,15 @@ class Playback(private val context: Context) {
         controller = null
         connecting = null
         tick(false)
+        startWait?.cancel()
+        startWait = null
         _current.value = null
+        _starting.value = false
         _state.value = PlayState.Idle
         _position.value = 0
         _duration.value = 0
         _queue.value = emptyList()
+        _upNext.value = emptyList()
         _currentIndex.value = -1
         _shuffle.value = false
         _repeat.value = RepeatMode.Off
@@ -230,5 +279,7 @@ class Playback(private val context: Context) {
     private companion object {
         const val TAG = "Playback"
         const val TICK_MS = 250L
+        const val UP_NEXT = 3
+        const val START_WAIT_MS = 5_000L
     }
 }

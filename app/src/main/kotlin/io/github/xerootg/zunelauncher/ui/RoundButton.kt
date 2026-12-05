@@ -1,0 +1,197 @@
+package io.github.xerootg.zunelauncher.ui
+
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.requiredSize
+import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.DpSize
+import io.github.xerootg.zunelauncher.motion.ZuneMotion
+import kotlinx.coroutines.delay
+
+enum class ZuneIcon { Play, Pause, Add, Back, Shuffle, Repeat }
+
+/**
+ * Sizes of one kind of round button, in units: the touch cell, the icon's box, the hairline
+ * ring inside it and the halo that lights up on press.
+ */
+class RoundSpec(val cellWidth: Float, val cellHeight: Float, val icon: Float, val ring: Float, val halo: Float) {
+    companion object {
+        /** Play, add and the like in a page's toolbar. */
+        val Toolbar = RoundSpec(100f, 56f, 64f, 56f, 80f)
+
+        /**
+         * The play button at the left of artist and genre rows. Its touch cell stops where the
+         * name starts, so a tap on the name's first letters opens the row instead of playing it.
+         */
+        val Row = RoundSpec(52f, 64f, 64f, 56f, 80f)
+
+        /** The small play button in an album's corner. */
+        val Corner = RoundSpec(48f, 48f, 48f, 40f, 60f)
+
+        /** Now playing's back button. */
+        val Back = RoundSpec(80f, 80f, 72f, 72f, 104f)
+
+        /** Shuffle and repeat under now playing. */
+        val Control = RoundSpec(64f, 64f, 44f, 36f, 68f)
+    }
+}
+
+/**
+ * The one recipe every icon button follows: an icon inside a thin ring, and on press a soft
+ * halo around it. The halo lights at the touch (or [glowDelay] frames into it) and fades over
+ * seven frames when released. [iconAlpha] and [ringAlpha] carry states such as "off".
+ */
+@Composable
+fun RoundButton(
+    icon: ZuneIcon,
+    spec: RoundSpec,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    iconAlpha: Float = 1f,
+    ringAlpha: Float = 1f,
+    glowDelay: Int = 0,
+    badge: String? = null,
+    description: String? = null,
+    onClick: () -> Unit,
+) {
+    val palette = LocalPalette.current
+    val source = remember { MutableInteractionSource() }
+    val pressed by source.collectIsPressedAsState()
+    val glow = remember { Animatable(0f) }
+    LaunchedEffect(pressed) {
+        if (pressed) {
+            if (glowDelay > 0) delay(ZuneMotion.frames(glowDelay).toLong())
+            glow.snapTo(1f)
+        } else {
+            glow.animateTo(0f, tween(ZuneMotion.frames(7), easing = LinearEasing))
+        }
+    }
+    val dim = if (enabled) 1f else 0.4f
+    Box(
+        modifier
+            .size(DpSize(zuneUnits(spec.cellWidth), zuneUnits(spec.cellHeight)))
+            .clickable(source, indication = null, enabled = enabled, onClick = onClick)
+            .semantics { if (description != null) contentDescription = description },
+        contentAlignment = Alignment.Center,
+    ) {
+        val iconSize = zuneUnits(spec.icon)
+        val ring = zuneUnits(spec.ring)
+        val halo = zuneUnits(spec.halo)
+        // The halo is larger than the cell it lights; required, or the cell would clamp it.
+        Canvas(Modifier.requiredSize(halo)) {
+            val g = glow.value
+            if (g > 0f) {
+                drawCircle(
+                    Brush.radialGradient(listOf(palette.text.copy(alpha = 0.45f * g), Color.Transparent)),
+                    radius = size.minDimension / 2f,
+                )
+            }
+            drawCircle(
+                palette.text.copy(alpha = maxOf(ringAlpha * dim, g)),
+                radius = ring.toPx() / 2f * 0.88f,
+                style = Stroke(width = (ring.toPx() * 0.04f).coerceAtLeast(1.5f)),
+            )
+            val box = iconSize.toPx()
+            translate(center.x - box / 2f, center.y - box / 2f) {
+                drawIcon(icon, palette.text.copy(alpha = maxOf(iconAlpha * dim, g)), box)
+            }
+        }
+        if (badge != null) {
+            // Repeat-one's small "1", tucked in at the icon's upper left.
+            ZuneText(
+                badge,
+                ZuneType.Badge,
+                Modifier.align(Alignment.Center).offset(x = -iconSize * 0.2f, y = -iconSize * 0.2f),
+                color = palette.text.copy(alpha = 0.6f),
+            )
+        }
+    }
+}
+
+/**
+ * Draws [icon] in a [box]-sized square from the top left. The glyphs are small in their box,
+ * because the ring is drawn inside the same box around them.
+ */
+fun DrawScope.drawIcon(icon: ZuneIcon, color: Color, box: Float) {
+    val c = box / 2f
+    val r = box * 0.17f
+    val line = Stroke(width = box * 0.05f, cap = StrokeCap.Round)
+    when (icon) {
+        ZuneIcon.Play -> drawPath(
+            Path().apply {
+                moveTo(c - r * 0.7f, c - r)
+                lineTo(c + r, c)
+                lineTo(c - r * 0.7f, c + r)
+                close()
+            },
+            color,
+        )
+        ZuneIcon.Pause -> {
+            val w = r * 0.55f
+            drawRect(color, Offset(c - r * 0.8f, c - r), Size(w, r * 2f))
+            drawRect(color, Offset(c + r * 0.8f - w, c - r), Size(w, r * 2f))
+        }
+        ZuneIcon.Add -> {
+            drawLine(color, Offset(c - r, c), Offset(c + r, c), line.width, StrokeCap.Round)
+            drawLine(color, Offset(c, c - r), Offset(c, c + r), line.width, StrokeCap.Round)
+        }
+        ZuneIcon.Back -> {
+            drawLine(color, Offset(c - r, c), Offset(c + r, c), line.width, StrokeCap.Round)
+            drawLine(color, Offset(c - r, c), Offset(c - r * 0.3f, c - r * 0.7f), line.width, StrokeCap.Round)
+            drawLine(color, Offset(c - r, c), Offset(c - r * 0.3f, c + r * 0.7f), line.width, StrokeCap.Round)
+        }
+        ZuneIcon.Shuffle -> {
+            val path = Path().apply {
+                moveTo(c - r, c - r * 0.6f)
+                cubicTo(c, c - r * 0.6f, c, c + r * 0.6f, c + r, c + r * 0.6f)
+                moveTo(c - r, c + r * 0.6f)
+                cubicTo(c, c + r * 0.6f, c, c - r * 0.6f, c + r, c - r * 0.6f)
+            }
+            drawPath(path, color, style = line)
+            for (y in listOf(c - r * 0.6f, c + r * 0.6f)) {
+                drawLine(color, Offset(c + r, y), Offset(c + r * 0.6f, y - r * 0.35f), line.width, StrokeCap.Round)
+                drawLine(color, Offset(c + r, y), Offset(c + r * 0.6f, y + r * 0.35f), line.width, StrokeCap.Round)
+            }
+        }
+        ZuneIcon.Repeat -> {
+            val top = c - r * 0.6f
+            val bottom = c + r * 0.6f
+            val path = Path().apply {
+                moveTo(c + r * 0.5f, top)
+                lineTo(c - r * 0.6f, top)
+                quadraticTo(c - r, top, c - r, c)
+                quadraticTo(c - r, bottom, c - r * 0.6f, bottom)
+                lineTo(c + r * 0.6f, bottom)
+                quadraticTo(c + r, bottom, c + r, c)
+                quadraticTo(c + r, top, c + r * 0.6f, top)
+            }
+            drawPath(path, color, style = line)
+            drawLine(color, Offset(c + r * 0.5f, top), Offset(c + r * 0.15f, top - r * 0.35f), line.width, StrokeCap.Round)
+            drawLine(color, Offset(c + r * 0.5f, top), Offset(c + r * 0.15f, top + r * 0.35f), line.width, StrokeCap.Round)
+        }
+    }
+}

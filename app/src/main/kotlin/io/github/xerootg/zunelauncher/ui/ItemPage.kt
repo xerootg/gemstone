@@ -1,0 +1,173 @@
+package io.github.xerootg.zunelauncher.ui
+
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredSize
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.util.lerp
+import io.github.xerootg.zunelauncher.motion.Away
+import io.github.xerootg.zunelauncher.motion.LocalTransition
+import io.github.xerootg.zunelauncher.motion.Move
+import io.github.xerootg.zunelauncher.motion.Moves
+import io.github.xerootg.zunelauncher.motion.Phase
+import io.github.xerootg.zunelauncher.motion.Settle
+import io.github.xerootg.zunelauncher.motion.units
+import io.github.xerootg.zunelauncher.motion.zuneMotion
+
+// An item page's parts arrive together from small, low and to the right, deep in the screen.
+// Going back they shrink a little and drop away fast; coming back to the page the list settles
+// from in front while the title waits for the end.
+private val ItemExitBack = Move(Away(x = 20f, y = 10f, z = 50f, scale = 0.9f), Settle.Hard, frames = 10)
+
+private val TitleMoves = Moves(
+    enterForward = Move(Away(x = 192f, y = 220f, z = 600f, scale = 0.4f), Settle.Standard),
+    exitForward = Move.Vanish,
+    enterBack = Move.AtEnd,
+    exitBack = ItemExitBack,
+)
+
+private val BodyMoves = Moves(
+    enterForward = Move(Away(x = 192f, y = 120f, z = 600f, scale = 0.4f), Settle.Standard),
+    exitForward = Move(Away(z = -300f), Settle.Soft),
+    enterBack = Move(Away(z = -200f), Settle.Soft),
+    exitBack = ItemExitBack,
+)
+
+/**
+ * A page about one thing (an album, a genre): the giant header, a bold title line and an
+ * optional second line, then a list that may start with a toolbar. [picture] becomes a large
+ * faint picture behind the top of the page.
+ */
+@Composable
+fun ZuneItemPage(
+    header: String,
+    title: String,
+    subtitle: String?,
+    picture: (@Composable () -> Unit)? = null,
+    content: LazyListScope.() -> Unit,
+) {
+    val palette = LocalPalette.current
+    val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    Box(Modifier.fillMaxSize()) {
+        if (picture != null) HeaderPicture(picture)
+        PageHeader(header)
+        Column(Modifier.fillMaxSize().padding(top = zuneUnits(70f))) {
+            ZuneText(title, ZuneType.Title, Modifier.padding(horizontal = zuneUnits(8f)).zuneMotion(TitleMoves))
+            if (subtitle != null) {
+                ZuneText(
+                    subtitle,
+                    ZuneType.Second,
+                    Modifier.padding(horizontal = zuneUnits(8f)).zuneMotion(TitleMoves),
+                    color = palette.text.copy(alpha = 0.6f),
+                )
+            }
+            LazyColumn(
+                Modifier.fillMaxSize().zuneMotion(BodyMoves),
+                contentPadding = PaddingValues(top = zuneUnits(16f), bottom = bottom),
+                content = content,
+            )
+        }
+    }
+}
+
+/** One toolbar button. [description] is read out by screen readers. */
+class ToolbarAction(val icon: ZuneIcon, val description: String, val enabled: Boolean = true, val run: () -> Unit)
+
+/** The row of round buttons at the top of a list, and the gap that follows it. */
+@Composable
+fun ZuneToolbar(actions: List<ToolbarAction>, modifier: Modifier = Modifier) {
+    Column(modifier) {
+        Row(Modifier.offset(x = zuneUnits(-14f))) {
+            for (action in actions) {
+                RoundButton(action.icon, RoundSpec.Toolbar, enabled = action.enabled, description = action.description, onClick = action.run)
+            }
+        }
+        Spacer(Modifier.height(zuneUnits(29f)))
+    }
+}
+
+private class RestHolder(var rect: Rect? = null)
+
+private const val PictureRestAlpha = 0.4f
+private const val PictureDeepScale = 2.6f
+private const val PictureDeepRise = 148f
+
+/**
+ * The large faint picture behind an item page's header: a square wider than the screen whose
+ * bottom edge shows under the top of the screen. It grows out of the tapped picture (or, when
+ * none was tapped, a small square at the middle left), and when the user goes deeper it keeps
+ * growing, rises out of the top and fades.
+ */
+@Composable
+fun HeaderPicture(content: @Composable () -> Unit) {
+    val transition = LocalTransition.current
+    val rest = remember { RestHolder() }
+    Box(
+        Modifier
+            .offset(y = zuneUnits(-219.5f))
+            // Wider than the screen: required, or the screen's width would clamp it. Its
+            // overhang is shared equally to either side.
+            .requiredSize(zuneUnits(295f))
+            .onGloballyPositioned { rest.rect = it.rootRect() }
+            .graphicsLayer {
+                val width = transition.screenWidthPx
+                val at = rest.rect
+                when (transition.phase) {
+                    Phase.Idle -> alpha = PictureRestAlpha
+                    Phase.EnterForward, Phase.ExitBack -> {
+                        if (at == null || at.width == 0f) {
+                            alpha = 0f
+                            return@graphicsLayer
+                        }
+                        val from = transition.hero?.picture
+                            ?: Rect(Offset(units(40f, width), units(200f, width)), Size(units(80f, width), units(80f, width)))
+                        // 0 at the tapped picture, 1 at rest.
+                        val e = if (transition.phase == Phase.EnterForward) {
+                            Settle.Soft.transform(transition.heroProgress())
+                        } else {
+                            1f - Settle.Soft.transform(transition.heroProgress())
+                        }
+                        transformOrigin = TransformOrigin(0f, 0f)
+                        val scale = lerp(from.width / at.width, 1f, e)
+                        scaleX = scale
+                        scaleY = scale
+                        translationX = lerp(from.left - at.left, 0f, e)
+                        translationY = lerp(from.top - at.top, 0f, e)
+                        alpha = lerp(1f, PictureRestAlpha, e)
+                    }
+                    Phase.ExitForward, Phase.EnterBack -> {
+                        val p = transition.progress()
+                        // 0 at rest, 1 grown and gone.
+                        val away = if (transition.phase == Phase.ExitForward) Settle.Standard.transform(p) else 1f - Settle.Soft.transform(p)
+                        val scale = lerp(1f, PictureDeepScale, away)
+                        scaleX = scale
+                        scaleY = scale
+                        translationY = -units(PictureDeepRise, width) * away
+                        alpha = PictureRestAlpha * (1f - away)
+                    }
+                }
+            }
+            .clipToBounds(),
+    ) { content() }
+}

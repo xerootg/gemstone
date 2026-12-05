@@ -35,6 +35,9 @@ fun groupLetter(name: String): String {
     return if (first.isLetter()) first.uppercaseChar().toString() else "#"
 }
 
+/** How wide the index is; lists leave this much room at their right edge for it. */
+val ScrubberWidth = 36.dp
+
 /**
  * The index down the right edge of a list. Touch it and drag: the list follows the letter
  * under the finger, and a tile beside the finger shows which letter that is. Letters with
@@ -54,7 +57,7 @@ fun AlphabetScrubber(present: Set<String>, modifier: Modifier = Modifier, onLett
             Modifier
                 .align(Alignment.CenterEnd)
                 .fillMaxHeight()
-                .width(36.dp)
+                .width(ScrubberWidth)
                 .pointerInput(Unit) {
                     fun pick(y: Float) {
                         fingerY = y

@@ -17,7 +17,7 @@ fun Playable.toMediaItem(): MediaItem {
     val metadata = MediaMetadata.Builder()
         .setTitle(title)
         .setArtist(subtitle.ifEmpty { null })
-        .setAlbumTitle((this as? Track)?.album)
+        .setAlbumTitle(album)
         .setArtworkUri(artwork?.let(Uri::parse))
         .setMediaType(if (this is Video) MediaMetadata.MEDIA_TYPE_VIDEO else MediaMetadata.MEDIA_TYPE_MUSIC)
         .setIsBrowsable(false)
@@ -39,6 +39,7 @@ fun MediaItem.toPlayable(): Playable? {
         id = id,
         title = mediaMetadata.title?.toString().orEmpty(),
         subtitle = mediaMetadata.artist?.toString().orEmpty(),
+        album = mediaMetadata.albumTitle?.toString(),
         artwork = mediaMetadata.artworkUri?.toString(),
         uri = (localConfiguration?.uri ?: requestMetadata.mediaUri)?.toString().orEmpty(),
         durationMs = mediaMetadata.extras?.getLong(EXTRA_DURATION) ?: 0,
@@ -56,6 +57,7 @@ private data class QueuedItem(
     override val id: MediaId,
     override val title: String,
     override val subtitle: String,
+    override val album: String?,
     override val artwork: String?,
     override val uri: String,
     override val durationMs: Long,

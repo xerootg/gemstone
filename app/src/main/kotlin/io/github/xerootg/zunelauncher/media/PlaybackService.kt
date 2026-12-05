@@ -2,9 +2,11 @@ package io.github.xerootg.zunelauncher.media
 
 import android.app.PendingIntent
 import android.content.Intent
+import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
+import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
@@ -50,10 +52,14 @@ class PlaybackService : MediaSessionService() {
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = session
 
     // The launcher's task is rarely swiped away, but if it is, music that is playing carries on
-    // and an idle player does not hold a service open.
+    // and anything else (paused, never started, or a queue that has played to its end) lets the
+    // service go. Pausing first, as Media3 itself does, keeps a half-ready player from starting.
+    @OptIn(UnstableApi::class)
     override fun onTaskRemoved(rootIntent: Intent?) {
         val player = session?.player
-        if (player == null || !player.playWhenReady || player.mediaItemCount == 0) stopSelf()
+        if (player == null || !PlaybackRules.isOngoing(player.playbackState, player.playWhenReady, player.mediaItemCount)) {
+            pauseAllPlayersAndStopSelf()
+        }
     }
 
     override fun onDestroy() {

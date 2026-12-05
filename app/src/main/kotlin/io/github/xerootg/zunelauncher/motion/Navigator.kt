@@ -17,21 +17,35 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 class NavEntry<S>(val id: Int, val screen: S, val hero: HeroOrigin?)
 
+/** How long transitions into and out of a screen run. Between two screens the longer one wins. */
+class NavTiming(val forward: Int, val back: Int) {
+    companion object {
+        val Page = NavTiming(ZuneMotion.Forward, ZuneMotion.Back)
+        val NowPlaying = NavTiming(ZuneMotion.NowPlayingForward, ZuneMotion.NowPlayingBack)
+    }
+}
+
 /**
  * A back stack whose transitions are driven by one 0..1 clock. Both screens stay composed while
  * the clock runs, and each element decides its own motion through [LocalTransition].
  */
-class ZuneNavigator<S>(private val scope: CoroutineScope, root: S) {
+class ZuneNavigator<S>(
+    private val scope: CoroutineScope,
+    root: S,
+    private val timing: (S) -> NavTiming = { NavTiming.Page },
+) {
     private var nextId = 1
     val stack = mutableStateListOf(NavEntry(0, root, null))
 
-    class Running<S>(val from: NavEntry<S>, val to: NavEntry<S>, val forward: Boolean, toRoot: Boolean) {
+    class Running<S>(val from: NavEntry<S>, val to: NavEntry<S>, val forward: Boolean, toRoot: Boolean, millis: Int) {
         /** Share of the clock the leaving screen uses, and the point where the arriving one starts. */
         val leaveEnd: Float
         val arriveStart: Float
@@ -40,11 +54,11 @@ class ZuneNavigator<S>(private val scope: CoroutineScope, root: S) {
         init {
             if (!forward && toRoot) {
                 // Home stays dark until the header word has flown back, then fades up.
-                totalMillis = ZuneMotion.Back + ZuneMotion.HomeFadeIn
-                leaveEnd = ZuneMotion.Back.toFloat() / totalMillis
+                totalMillis = millis + ZuneMotion.HomeFadeIn
+                leaveEnd = millis.toFloat() / totalMillis
                 arriveStart = leaveEnd
             } else {
-                totalMillis = if (forward) ZuneMotion.Forward else ZuneMotion.Back
+                totalMillis = millis
                 leaveEnd = 1f
                 arriveStart = 0f
             }
@@ -60,16 +74,18 @@ class ZuneNavigator<S>(private val scope: CoroutineScope, root: S) {
     val atRoot: Boolean get() = stack.size == 1
 
     fun push(screen: S, hero: HeroOrigin? = null) {
+        // Something asked twice while the first is still arriving: open it once.
+        if (running != null && top.screen == screen) return
         val from = top
         val to = NavEntry(nextId++, screen, hero)
         stack.add(to)
-        start(Running(from, to, forward = true, toRoot = false))
+        start(Running(from, to, forward = true, toRoot = false, millis = millis(from, to, forward = true)))
     }
 
     fun pop(): Boolean {
         if (stack.size <= 1) return false
         val from = stack.removeAt(stack.lastIndex)
-        start(Running(from, top, forward = false, toRoot = stack.size == 1))
+        start(Running(from, top, forward = false, toRoot = stack.size == 1, millis = millis(from, top, forward = false)))
         return true
     }
 
@@ -78,7 +94,13 @@ class ZuneNavigator<S>(private val scope: CoroutineScope, root: S) {
         val from = top
         while (stack.size > 1) stack.removeAt(stack.lastIndex)
         // Only a screen that sits directly on the root can hand its header back to the menu.
-        start(Running(from, top, forward = false, toRoot = stack.size == 1))
+        start(Running(from, top, forward = false, toRoot = stack.size == 1, millis = millis(from, top, forward = false)))
+    }
+
+    private fun millis(from: NavEntry<S>, to: NavEntry<S>, forward: Boolean): Int {
+        val a = timing(from.screen)
+        val b = timing(to.screen)
+        return if (forward) maxOf(a.forward, b.forward) else maxOf(a.back, b.back)
     }
 
     private fun start(next: Running<S>) {
@@ -95,6 +117,16 @@ class ZuneNavigator<S>(private val scope: CoroutineScope, root: S) {
     }
 }
 
+/**
+ * Swallows every touch before the content sees it. The leaving screen gets this: touches fall
+ * through the arriving screen's empty parts, and a second tap there would act twice.
+ */
+private fun Modifier.ignoreTouches(): Modifier = pointerInput(Unit) {
+    awaitPointerEventScope {
+        while (true) awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() }
+    }
+}
+
 val LocalBack = staticCompositionLocalOf<() -> Unit> { {} }
 
 @Composable
@@ -104,10 +136,11 @@ fun <S> ZuneNavHost(navigator: ZuneNavigator<S>, modifier: Modifier = Modifier, 
     val visible = if (run != null) listOf(run.from, run.to) else listOf(navigator.top)
     BoxWithConstraints(modifier.fillMaxSize()) {
         val widthPx = constraints.maxWidth.toFloat()
+        val heightPx = constraints.maxHeight.toFloat()
         for (entry in visible) {
             key(entry.id) {
                 val scope = when {
-                    run == null -> TransitionScope(Phase.Idle, { 1f }, screenWidthPx = widthPx)
+                    run == null -> TransitionScope(Phase.Idle, { 1f }, screenWidthPx = widthPx, screenHeightPx = heightPx)
                     entry === run.from -> {
                         val leaving = { (navigator.clock.value / run.leaveEnd).coerceIn(0f, 1f) }
                         TransitionScope(
@@ -117,6 +150,8 @@ fun <S> ZuneNavHost(navigator: ZuneNavigator<S>, modifier: Modifier = Modifier, 
                             hiddenHeroKey = if (run.forward) run.to.hero?.key else null,
                             heroProgress = leaving,
                             screenWidthPx = widthPx,
+                            screenHeightPx = heightPx,
+                            phaseMillis = (run.totalMillis * run.leaveEnd).toInt(),
                         )
                     }
                     else -> TransitionScope(
@@ -128,11 +163,16 @@ fun <S> ZuneNavHost(navigator: ZuneNavigator<S>, modifier: Modifier = Modifier, 
                         hiddenHeroKey = if (run.forward) null else run.from.hero?.key,
                         heroProgress = { navigator.clock.value },
                         screenWidthPx = widthPx,
+                        screenHeightPx = heightPx,
+                        phaseMillis = (run.totalMillis * (1f - run.arriveStart)).toInt(),
                     )
                 }
+                val leaving = run != null && entry === run.from
                 CompositionLocalProvider(LocalTransition provides scope) {
                     holder.SaveableStateProvider(entry.id) {
-                        Box(Modifier.fillMaxSize()) { content(entry.screen) }
+                        Box(Modifier.fillMaxSize().then(if (leaving) Modifier.ignoreTouches() else Modifier)) {
+                            content(entry.screen)
+                        }
                     }
                 }
             }

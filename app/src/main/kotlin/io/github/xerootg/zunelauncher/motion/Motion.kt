@@ -45,6 +45,20 @@ object ZuneMotion {
     val HomeSwitch = frames(30)
     val Overlay = frames(15)
 
+    /** Now playing takes longer than an ordinary page, both ways. */
+    val NowPlayingForward = frames(34)
+    val NowPlayingBack = frames(24)
+
+    /** Moving between sections of a twist page: the old one slides off as the new one slides in. */
+    val SectionChange = frames(14)
+
+    /** How far section content slides when the section changes, in units. */
+    const val SectionSlide = 80f
+
+    /** A row held this long lights up as selected; held to [HoldMenu] it opens its menu. */
+    val HoldSelect = frames(28)
+    val HoldMenu = frames(59)
+
     /** Viewing distance: something pushed back by z draws at Depth / (Depth + z). */
     private const val Depth = 1000f
 
@@ -74,8 +88,12 @@ fun GraphicsLayerScope.units(count: Float, screenWidthPx: Float): Float = count 
 
 enum class Phase { Idle, EnterForward, ExitForward, EnterBack, ExitBack }
 
-/** Where a hero label started: the tapped menu word that becomes the next screen's giant header. */
-data class HeroOrigin(val key: String, val bounds: Rect)
+/**
+ * Where a hero started: the tapped word that becomes the next screen's giant header, and the
+ * tapped picture that becomes its header picture. Either may be missing; what is missing fades
+ * in where it rests instead of flying.
+ */
+data class HeroOrigin(val key: String, val bounds: Rect?, val picture: Rect? = null)
 
 /**
  * What a screen needs to animate itself. [progress] runs 0..1 over this screen's own part of
@@ -90,6 +108,9 @@ class TransitionScope(
     val hiddenHeroKey: String? = null,
     val heroProgress: () -> Float = progress,
     val screenWidthPx: Float = 1080f,
+    val screenHeightPx: Float = 1920f,
+    /** How long this screen's own part of the transition lasts, so parts can time themselves in frames. */
+    val phaseMillis: Int = ZuneMotion.Forward,
 )
 
 val LocalTransition = compositionLocalOf { TransitionScope(Phase.Idle, { 1f }) }

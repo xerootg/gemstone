@@ -16,17 +16,24 @@ with Jetpack Compose. Licensed under the GNU GPL v3.
   opens the notification; long-press can clear them.
 - **Contacts**: all and favorites as a twist list. A contact opens to call, text and email
   rows. Calling opens the dialer with the number filled in; it never dials by itself.
+- **Music**: the phone's own music as a twist page of artists, albums, songs and genres, with
+  pages for each artist, album and genre. Tapping a song plays that list from it; long-press
+  for play next and add to queue. While something is queued, home shows it under "music" and
+  at the top of the quick list.
+- **Now playing**: cover, progress line (drag it to seek), the next few songs, shuffle and
+  repeat. Tap the cover to play or pause, swipe it to skip, tap the title for the song list,
+  where long-press moves a song or takes it out of the queue.
 - **Phone**: opens the dialer.
 - **Settings**: default home, theme (follows the system, dark, light), accent colour, icons.
 
-Music, videos and podcasts are on the menu but greyed out until they are built. The plan is
+Videos and podcasts are on the menu but greyed out until they are built. The plan is
 built-in players for local files, plus Navidrome (Subsonic API), Audiobookshelf, gpodder
 sync, and Jellyfin for films and television as sources.
 
 ## Media engine
 
-Playback, queue and library live in `media/` with no screens yet; the music and video screens
-will only read from it. Every place media comes from implements one small interface,
+Playback, queue and library live in `media/`; the music screens in `music/` only read from
+it, and so will the video screens. Every place media comes from implements one small interface,
 `MediaSource`: list artists, albums (all or by artist), tracks (all, or within an artist,
 album or genre), genres and videos, plus whether access is granted and a revision number that
 goes up when the content changes. Every item carries a `MediaId` of source, kind and key, so
@@ -58,6 +65,12 @@ toward you), not sideways.
 - `Modifier.zuneContent()`: the page body, which rises out of the depth on the way in and
   drops back on the way out.
 - `ZunePivot`: the twist strip of section names over swipeable pages.
+- `Modifier.zuneMotion(Moves)`: one part's own move in depth for each kind of transition, with
+  its delay and length in frames, for screens whose parts move separately (item pages, now
+  playing). `NavTiming` lets a screen take longer transitions than an ordinary page.
+- `ZuneItemPage`, `HeaderPicture`, `ZuneToolbar`, `RoundButton`: the page about one thing, the
+  faint picture behind its header, and the round icon buttons.
+- `rememberHold` / `zuneHold`: library rows light up when held, then open their menu.
 - `Modifier.zunePress`: a highlight while held that fades on release; nothing moves.
 - Context menu and letter picker overlays with their own short arrivals.
 

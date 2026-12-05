@@ -1,0 +1,64 @@
+package io.github.xerootg.zunelauncher.motion
+
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalViewConfiguration
+import androidx.compose.ui.platform.ViewConfiguration
+import kotlinx.coroutines.delay
+
+/** How lit a held row is: 0 untouched, 1 selected. Read it while drawing so rows do not recompose. */
+class HoldState {
+    internal val source = MutableInteractionSource()
+    internal val glow = Animatable(0f)
+    val level: Float get() = glow.value
+}
+
+/**
+ * The response of library rows to a finger. Nothing changes at the first touch, so scrolling
+ * past a row does not flash it; held for a moment the row lights up as selected, and held
+ * longer it opens its menu. On release it settles back over eight frames.
+ */
+@Composable
+fun rememberHold(): HoldState {
+    val state = remember { HoldState() }
+    val pressed by state.source.collectIsPressedAsState()
+    LaunchedEffect(pressed) {
+        if (pressed) {
+            delay(ZuneMotion.HoldSelect.toLong())
+            state.glow.snapTo(1f)
+        } else {
+            state.glow.animateTo(0f, tween(ZuneMotion.frames(8), easing = LinearEasing))
+        }
+    }
+    return state
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+fun Modifier.zuneHold(state: HoldState, onLongClick: (() -> Unit)?, onClick: () -> Unit): Modifier =
+    combinedClickable(state.source, indication = null, onLongClick = onLongClick, onClick = onClick)
+
+/**
+ * Gives [content] a long press that waits for the second hold stage, so the selected glow shows
+ * before the menu opens instead of after it.
+ */
+@Composable
+fun HoldTiming(content: @Composable () -> Unit) {
+    val base = LocalViewConfiguration.current
+    val slower = remember(base) {
+        object : ViewConfiguration by base {
+            override val longPressTimeoutMillis: Long get() = ZuneMotion.HoldMenu.toLong()
+        }
+    }
+    CompositionLocalProvider(LocalViewConfiguration provides slower, content = content)
+}

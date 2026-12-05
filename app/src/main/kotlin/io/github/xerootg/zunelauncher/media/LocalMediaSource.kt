@@ -19,7 +19,6 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -32,6 +31,10 @@ class LocalMediaSource(private val context: Context) : MediaSource {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val loadLock = Mutex()
 
+    // Guards the revision bump with the clear, and the revision check with the store, so a
+    // load can never keep a copy that a change has already made stale.
+    private val cacheLock = Any()
+
     @Volatile
     private var library: LocalLibrary? = null
     private var pendingChange: Job? = null
@@ -42,8 +45,8 @@ class LocalMediaSource(private val context: Context) : MediaSource {
     private val _revision = MutableStateFlow(0)
     override val revision: StateFlow<Int> = _revision
 
-    /** What the screens ask for when [access] is missing something. */
-    val permissions: List<String> = listOf(AUDIO_PERMISSION, VIDEO_PERMISSION).distinct()
+    /** What the music screens ask for when [access] has no audio; video is asked for on its own. */
+    val audioPermission: String = AUDIO_PERMISSION
 
     init {
         // Watching needs no permission, and registering once means a later grant just works.
@@ -77,21 +80,23 @@ class LocalMediaSource(private val context: Context) : MediaSource {
         }
     }
 
-    // Called from the main thread and from IO, so the bump must be atomic. Bumping before
-    // clearing closes the gap in library(): a load that checks the revision before the bump
-    // may cache its copy, but the clear right after removes it.
+    // Called from the main thread and from IO.
     private fun invalidate() {
-        _revision.update { it + 1 }
-        library = null
+        synchronized(cacheLock) {
+            // Clear first: a reader woken by the new revision must not find the old copy.
+            library = null
+            _revision.value += 1
+        }
     }
 
-    override suspend fun artists() = library().artists()
+    // The first answer of each kind builds its index over the whole library: keep that off main.
+    override suspend fun artists() = withContext(Dispatchers.Default) { library().artists() }
 
-    override suspend fun albums(artist: MediaId?) = library().albums(artist)
+    override suspend fun albums(artist: MediaId?) = withContext(Dispatchers.Default) { library().albums(artist) }
 
-    override suspend fun tracks(within: MediaId?) = library().tracks(within)
+    override suspend fun tracks(within: MediaId?) = withContext(Dispatchers.Default) { library().tracks(within) }
 
-    override suspend fun genres() = library().genres()
+    override suspend fun genres() = withContext(Dispatchers.Default) { library().genres() }
 
     override suspend fun videos(): List<Video> = withContext(Dispatchers.IO) {
         if (!_access.value.video) return@withContext emptyList()
@@ -119,7 +124,7 @@ class LocalMediaSource(private val context: Context) : MediaSource {
                 val seen = _revision.value
                 val loaded = withContext(Dispatchers.IO) { load() }
                 // A change that landed mid-load makes this copy stale: hand it out, do not keep it.
-                if (_revision.value == seen) library = loaded
+                synchronized(cacheLock) { if (_revision.value == seen) library = loaded }
                 loaded
             }
         }
