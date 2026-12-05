@@ -27,6 +27,23 @@ interface MarketProvider {
     val search: MusicSearch? get() = null
     val apps: AppShelves? get() = null
     val artistLookup: ArtistLookup? get() = null
+    val library: MusicLibrary? get() = null
+}
+
+/**
+ * The owner's own library on a catalogue they can sign in to: their liked songs, their
+ * playlists, the albums they saved and the artists they follow. [offered] says whether it can be
+ * shown now (signed in), and [revision] goes up whenever the sign-in changes, so shelves made for
+ * one account, or for none, are read again. Its playlists open through [MusicDetails.album].
+ */
+interface MusicLibrary {
+    val offered: StateFlow<Boolean>
+    val revision: StateFlow<Int>
+
+    suspend fun likedSongs(page: PageAsk): MarketResult<MarketPage<MarketSong>> = NotOffered
+    suspend fun savedPlaylists(page: PageAsk): MarketResult<MarketPage<MarketAlbum>> = NotOffered
+    suspend fun savedAlbums(page: PageAsk): MarketResult<MarketPage<MarketAlbum>> = NotOffered
+    suspend fun followedArtists(page: PageAsk): MarketResult<MarketPage<MarketArtist>> = NotOffered
 }
 
 /**

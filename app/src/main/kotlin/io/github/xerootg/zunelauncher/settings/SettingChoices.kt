@@ -38,8 +38,6 @@ val TransportChoices = listOf(Choice("always shown", true), Choice("on touch", f
 
 val TiltChoices = listOf(Choice("on", true), Choice("off", false))
 
-val YtMusicChoices = listOf(Choice("on", true), Choice("off", false))
-
 val EarPauseChoices = listOf(Choice("on", true), Choice("off", false))
 
 /** Scrobbling as a whole. */

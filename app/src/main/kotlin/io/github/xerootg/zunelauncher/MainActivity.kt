@@ -63,6 +63,8 @@ import io.github.xerootg.zunelauncher.market.MarketAlbumPage
 import io.github.xerootg.zunelauncher.market.MarketAppCategoryPage
 import io.github.xerootg.zunelauncher.market.MarketAppPage
 import io.github.xerootg.zunelauncher.market.MarketAppsScreen
+import io.github.xerootg.zunelauncher.market.LibraryShelf
+import io.github.xerootg.zunelauncher.market.MarketLibraryScreen
 import io.github.xerootg.zunelauncher.market.MarketMusicScreen
 import io.github.xerootg.zunelauncher.market.MarketScreen
 import io.github.xerootg.zunelauncher.market.MarketSearchScreen
@@ -100,6 +102,8 @@ import io.github.xerootg.zunelauncher.settings.SettingPage
 import io.github.xerootg.zunelauncher.settings.SettingPageScreen
 import io.github.xerootg.zunelauncher.settings.SettingsScreen
 import io.github.xerootg.zunelauncher.settings.SourcesScreen
+import io.github.xerootg.zunelauncher.settings.YtMusicSignInScreen
+import io.github.xerootg.zunelauncher.settings.YtMusicWarningScreen
 import io.github.xerootg.zunelauncher.ui.LocalOverlay
 import io.github.xerootg.zunelauncher.ui.LocalPalette
 import io.github.xerootg.zunelauncher.ui.OverlayState
@@ -138,6 +142,10 @@ sealed interface Screen {
     /** One setting's own page. */
     data class Setting(val page: SettingPage) : Screen
     data object Sources : Screen
+
+    /** What signing in to YouTube Music means, then the browser view to sign in with. */
+    data object YtMusicWarning : Screen
+    data object YtMusicSignIn : Screen
 
     /** A server's sign-in, by account id and kind of server; a null id adds a new server. */
     data class Account(val id: String?, val kind: String) : Screen
@@ -189,6 +197,9 @@ sealed interface Screen {
     /** An album or a song from the catalogue with id [provider]. */
     data class MarketAlbumPage(val provider: String, val album: MarketAlbum) : Screen
     data class MarketSongPage(val provider: String, val song: MarketSong) : Screen
+
+    /** One shelf of the owner's library at the catalogues signed in to. */
+    data class MarketLibrary(val shelf: LibraryShelf) : Screen
 
     /** What the catalogues found for [query]. */
     data class MarketSearch(val query: String) : Screen
@@ -458,6 +469,11 @@ private fun ZuneRoot(
                         is Screen.Conversation -> ConversationScreen(app, screen)
                         Screen.Settings -> SettingsScreen(open)
                         is Screen.Setting -> SettingPageScreen(app, screen.page, requestContacts, requestEarbuds) { navigator.push(it) }
+                        Screen.YtMusicWarning -> YtMusicWarningScreen(app) { navigator.push(it) }
+                        // Done, it returns past the warning to the settings page it began on.
+                        // Only from the top: a sign-in finishing as the owner backs out must not pop twice more.
+                        Screen.YtMusicSignIn -> YtMusicSignInScreen(app) { if (navigator.top.screen == Screen.YtMusicSignIn) navigator.pop(2) }
+                        is Screen.MarketLibrary -> MarketLibraryScreen(app, screen.shelf, open)
                         Screen.Sources -> SourcesScreen(app, requestMusic) { navigator.push(it) }
                         is Screen.Account -> AccountScreen(app, screen.id, screen.kind)
                         Screen.ScrobbleAccount -> ScrobbleAccountScreen(app)

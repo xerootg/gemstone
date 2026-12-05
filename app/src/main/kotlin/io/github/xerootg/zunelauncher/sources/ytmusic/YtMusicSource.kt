@@ -6,10 +6,15 @@ import io.github.xerootg.zunelauncher.media.Genre
 import io.github.xerootg.zunelauncher.media.LateAddress
 import io.github.xerootg.zunelauncher.media.MediaId
 import io.github.xerootg.zunelauncher.media.MediaSource
+import io.github.xerootg.zunelauncher.media.NoRatings
+import io.github.xerootg.zunelauncher.media.Rating
+import io.github.xerootg.zunelauncher.media.Ratings
 import io.github.xerootg.zunelauncher.media.Shelf
 import io.github.xerootg.zunelauncher.media.SourceAccess
 import io.github.xerootg.zunelauncher.media.Stream
+import io.github.xerootg.zunelauncher.media.SourceTrouble
 import io.github.xerootg.zunelauncher.media.Track
+import io.github.xerootg.zunelauncher.media.Unratable
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
@@ -36,8 +41,16 @@ import kotlinx.coroutines.withTimeoutOrNull
  * resolved is remembered as such for a minute, so the player asking again (and again, as it does
  * when a load fails) is answered at once rather than with another lookup; one song holds the
  * queue for at most one lookup before it is passed over and the queue moves on; see [passesOver].
+ *
+ * Ratings: while the owner is signed in to [account], it keeps its songs' ratings itself, set on
+ * and read back from the account, and each song starting to play asks the account's rating of it.
+ * Signed out, it keeps none, and the library keeps them on the phone as for any such source.
  */
-internal class YtMusicSource(private val streams: AudioStreams, private val clock: () -> Long = System::currentTimeMillis) : MediaSource {
+internal class YtMusicSource(
+    private val streams: AudioStreams,
+    private val account: YtMusicAccount? = null,
+    private val clock: () -> Long = System::currentTimeMillis,
+) : MediaSource {
     override val name = NAME
     override val shelves: Set<Shelf> = emptySet()
     override val access: StateFlow<SourceAccess> = MutableStateFlow(SourceAccess(audio = false, video = false))
@@ -73,6 +86,7 @@ internal class YtMusicSource(private val streams: AudioStreams, private val cloc
 
     override suspend fun stream(id: MediaId): Stream? {
         if (id.source != NAME || id.kind != MediaId.Kind.Track) return null
+        account?.check(id.key)
         val pending = synchronized(kept) {
             kept[id.key]?.takeIf { it.until > clock() }?.let { return Stream(it.offer.url, it.offer.headers) }
             if ((failed[id.key] ?: 0) > clock()) return null
@@ -126,6 +140,22 @@ internal class YtMusicSource(private val streams: AudioStreams, private val cloc
     }
 
     override fun passesOver(id: MediaId) = id.source == NAME
+
+    // A cheap look at the sign-in, as the library asks for every row it draws.
+    override fun unratable(id: MediaId): Unratable? = when {
+        id.kind != MediaId.Kind.Track -> Unratable.NotASong
+        account?.signedIn?.value == true -> null
+        else -> Unratable.KeepsNone
+    }
+
+    override val ratings: StateFlow<Ratings> get() = account?.ratings ?: NoRatings
+
+    // Null from the account is a rating saved, so it must not fall through to "signed out".
+    override suspend fun rate(id: MediaId, rating: Rating): SourceTrouble? = if (account == null) SourceTrouble.SignedOut else account.rate(id.key, rating)
+
+    override fun loadRatings(again: Boolean) {
+        account?.loadVotes(again)
+    }
 
     /** Stops every lookup under way and any to come: the catalogue was switched off. */
     fun close() = lookups.cancel()

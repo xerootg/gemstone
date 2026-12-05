@@ -82,7 +82,7 @@ fun SettingPageScreen(
     page: SettingPage,
     requestContacts: () -> Unit,
     requestEarbuds: () -> Unit,
-    onOpen: (Screen) -> Unit,
+    open: (Screen) -> Unit,
 ) {
     if (page == SettingPage.About) return AboutPage()
     val context = LocalContext.current
@@ -125,25 +125,16 @@ fun SettingPageScreen(
                 SettingRow("open notification access") { context.openSystem(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS) }
             }
             SettingPage.Earbuds -> EarbudsPage(app, requestEarbuds)
-            SettingPage.YtMusic -> {
-                SettingHint(YtMusicHint)
-                val on by prefs.ytMusic.collectAsState()
-                Choices(YtMusicChoices, on, prefs::chooseYtMusic)
-            }
-            SettingPage.Scrobbling -> ScrobblingSettings(app, onOpen)
+            SettingPage.YtMusic -> YtMusicSettings(app, open)
+            SettingPage.Scrobbling -> ScrobblingSettings(app, open)
             SettingPage.About -> Unit
         }
     }
 }
 
-/** What turning on the YouTube Music catalogue means, in three plain sentences. */
-private const val YtMusicHint = "youtube music in the marketplace uses the service's unofficial interface, so it can stop working " +
-    "whenever the service changes. using it this way is outside the service's terms of service. " +
-    "while it is on, it is also asked about each artist whose page you open, and the artist of the song on now playing."
-
 /** The page under the header: a line saying what it does if it needs one, then its rows, scrolling if they run long. */
 @Composable
-private fun SettingPageFrame(title: String, content: @Composable ColumnScope.() -> Unit) {
+internal fun SettingPageFrame(title: String, content: @Composable ColumnScope.() -> Unit) {
     ZuneScreen(title, contentTop = SettingsTop, contentMotion = { zuneMotion(SettingPageMoves) }) {
         val scroll = rememberScrollState()
         Column(Modifier.fillMaxSize().scrollBar(scroll).verticalScroll(scroll).navigationBarsPadding()) {

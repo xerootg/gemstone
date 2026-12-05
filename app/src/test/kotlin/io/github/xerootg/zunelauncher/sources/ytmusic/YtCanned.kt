@@ -100,11 +100,11 @@ internal object YtCanned {
     val searchNothing = """{"responseContext":{},"contents":{"tabbedSearchResultsRenderer":{"tabs":[{"tabRenderer":{"content":{"sectionListRenderer":{"contents":[
         {"itemSectionRenderer":{"contents":[{"messageRenderer":{"text":{"runs":[{"text":"No results"}]}}}]}}]}}}}]}}}"""
 
-    private fun header(title: String, strapline: String, subtitle: String, picture: String) =
+    fun header(title: String, strapline: String, subtitle: String, picture: String) =
         """{"musicResponsiveHeaderRenderer":{"title":{"runs":[{"text":"$title"}]},"straplineTextOne":{"runs":[$strapline]},
             "subtitle":{"runs":[$subtitle]},"thumbnail":${thumbs(picture)}}}"""
 
-    private fun twoColumn(header: String, shelf: String) =
+    fun twoColumn(header: String, shelf: String) =
         """{"responseContext":{},"contents":{"twoColumnBrowseResultsRenderer":{
             "tabs":[{"tabRenderer":{"content":{"sectionListRenderer":{"contents":[$header]}}}}],
             "secondaryContents":{"sectionListRenderer":{"contents":[$shelf]}}}}}"""

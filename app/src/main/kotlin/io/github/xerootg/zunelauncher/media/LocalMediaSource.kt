@@ -179,6 +179,9 @@ class LocalMediaSource(private val context: Context) : MediaSource {
         return if (localRatings.rate(id, rating)) null else SourceTrouble.Failed
     }
 
+    /** The ratings kept on the phone of songs from [source], by key: for offering them to that source once it keeps its own. */
+    suspend fun phoneRatings(source: String): Map<String, Rating> = localRatings.rated(source)
+
     // The file only changes through this app, so once read it never needs reading again.
     override fun loadRatings(again: Boolean) {
         scope.launch { localRatings.load() }
