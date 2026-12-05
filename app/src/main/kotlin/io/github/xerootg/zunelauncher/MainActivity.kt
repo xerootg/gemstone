@@ -148,10 +148,17 @@ class MainActivity : ComponentActivity() {
         app.tilt.resume(ContextCompat.getDisplayOrDefault(this))
     }
 
-    // Leaving the front and the screen going off both pause, so the sensor stops for both.
+    // Leaving the front and the screen going off both pause, so the sensor stops for both. The
+    // launcher can still be on show while paused, so a swing under way settles rather than jumps.
     override fun onPause() {
         app.tilt.pause()
         super.onPause()
+    }
+
+    // Stopped, nothing is drawn, so no swing is left running.
+    override fun onStop() {
+        app.tilt.stop()
+        super.onStop()
     }
 
     // Music asks for audio only; video is a separate question for the video screens.

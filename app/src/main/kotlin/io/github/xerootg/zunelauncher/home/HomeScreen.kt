@@ -108,13 +108,16 @@ private class MenuEntry(
 private const val NextBuild = "arrives in the next build"
 
 // How far behind the glass the layer at the back sits, in units, so it separates a little from
-// the one in front as the screen turns: about 6 units at the full turn. The layers are shrunk
-// to fit beside each other, not by distance, so their size says nothing about depth.
-private const val BackDepth = 80f
+// the one in front as the screen turns. The layers are shrunk to fit beside each other, not by
+// distance, so their size says nothing about depth. The menu at the back slides about 6 units at
+// the full turn. The quick list at the back sits against the left edge, its tiles only 2.4 units
+// in, so it sits shallower and slides about 2 units, never past the edge.
+private const val MenuBackDepth = 80f
+private const val QuickListBackDepth = 25f
 
 // The depth of each layer for a reveal of 0..1; the layer in front is at the glass.
-private fun quickListDepth(reveal: Float) = lerp(BackDepth, 0f, reveal)
-private fun menuDepth(reveal: Float) = lerp(0f, BackDepth, reveal)
+private fun quickListDepth(reveal: Float) = lerp(QuickListBackDepth, 0f, reveal)
+private fun menuDepth(reveal: Float) = lerp(0f, MenuBackDepth, reveal)
 
 @Composable
 fun HomeScreen(

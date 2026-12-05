@@ -157,6 +157,8 @@ fun GiantHeader(text: String, modifier: Modifier = Modifier) {
                         alpha = HeaderRestAlpha * (1f - away)
                     }
                 }
+                // Growing as the user goes deeper is the word swelling as it fades, not a move in
+                // depth, so its shift stays that of its fixed depth.
                 turnInDepth(tilt, HeaderDepth, width)
             },
     )
@@ -384,6 +386,13 @@ class OverlayState {
 val LocalOverlay = staticCompositionLocalOf { OverlayState() }
 
 /**
+ * How much larger than the screen a dimming scrim is drawn. It turns with the screen as a card,
+ * and at the full turn the far edge draws up to about 3% nearer the middle; a screen-sized scrim
+ * would leave a strip of undimmed content there.
+ */
+const val ScrimOvershoot = 1.1f
+
+/**
  * Context menu: the screen dims and a light panel slides up into place near the top while it
  * unrolls downward.
  */
@@ -396,7 +405,11 @@ fun ZuneMenuOverlay(state: OverlayState) {
     Box(
         Modifier
             .fillMaxSize()
-            .graphicsLayer { alpha = Settle.Standard.transform(arrival()) }
+            .graphicsLayer {
+                alpha = Settle.Standard.transform(arrival())
+                scaleX = ScrimOvershoot
+                scaleY = ScrimOvershoot
+            }
             .background(palette.background.copy(alpha = 0.8f))
             .clickable(remember { MutableInteractionSource() }, indication = null) { state.dismiss() },
     )

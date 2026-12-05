@@ -1,6 +1,5 @@
 package io.github.xerootg.zunelauncher.motion
 
-import android.animation.ValueAnimator
 import android.content.Context
 import android.database.ContentObserver
 import android.hardware.Sensor
@@ -18,20 +17,23 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 
 /**
- * Feeds [state] from the device's sensors while it is wanted, and only then. The gravity sensor
- * is used where there is one, as it already has shake and pushes taken out; otherwise the
- * accelerometer, smoothed. A device with neither stays flat.
+ * Feeds [state] from the device's sensors while it is wanted, and only then. The best sensor
+ * present is used: the game rotation vector, the device's whole orientation from accelerometer
+ * and gyroscope without the magnetometer, which nearby metal would pull about; then the plain
+ * rotation vector; then the gravity sensor, which has shake and pushes taken out but cannot see
+ * a turn about the vertical; then the accelerometer, smoothed. A device with none stays flat.
  *
- * Readings only say which way is up. A swing is updated on the display's frame clock, counted
- * as sixty updates a second whatever the display's own rate, from the first reading that moves
- * the device until it is flat again; then nothing runs but the sensor.
+ * Readings only say how the device is held. A swing is updated on the display's frame clock,
+ * counted as sixty updates a second whatever the display's own rate, from the first reading
+ * that moves the device until it is flat again; then nothing runs but the sensor.
  *
- * The activity calls [resume], with the display it is on, and [pause] (it pauses when it leaves
- * the front and when the screen goes off); settings set [wanted]. The system's "remove
- * animations" counts as not wanted without touching the setting, and [animationsRemoved] says
- * so to settings. Not wanted, or asked to rest by a screen
- * ([PauseTilt]), the sensor stops and a swing in motion settles by itself; only pausing stands
- * the screen flat at once, as nothing is drawn then.
+ * The activity calls [resume], with the display it is on, [pause] when it leaves the front or
+ * the screen goes off, and [stop] once it is no longer seen; settings set [wanted]. The system's
+ * "remove animations" counts as not wanted without touching the setting, and
+ * [animationsRemoved] says so to settings. Paused, not wanted, or asked to rest by a screen
+ * ([PauseTilt]), the sensor stops and a swing in motion settles by itself, as the launcher can
+ * still be on show (under a dialog, or as an app opens over it); only [stop] stands the screen
+ * flat at once, as nothing is drawn then.
  */
 class TiltSensor(context: Context) : SensorEventListener, Choreographer.FrameCallback {
     val state = TiltState()
@@ -39,9 +41,12 @@ class TiltSensor(context: Context) : SensorEventListener, Choreographer.FrameCal
     private val manager = context.getSystemService(SensorManager::class.java)
     private val resolver = context.contentResolver
     private val displays = context.getSystemService(DisplayManager::class.java)
-    private val gravity = manager?.getDefaultSensor(Sensor.TYPE_GRAVITY)
-    private val sensor = gravity ?: manager?.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
-    private val follower = TiltFollower(raw = gravity == null)
+    private val sensor = Preferred.firstNotNullOfOrNull { manager?.getDefaultSensor(it) }
+    private val follower = when (sensor?.type) {
+        Sensor.TYPE_GAME_ROTATION_VECTOR, Sensor.TYPE_ROTATION_VECTOR -> OrientationFollower()
+        Sensor.TYPE_ACCELEROMETER -> GravityFollower(raw = true)
+        else -> GravityFollower(raw = false)
+    }
     private val frames = Choreographer.getInstance()
     private val main = Handler(Looper.getMainLooper())
     private var resumed = false
@@ -66,17 +71,20 @@ class TiltSensor(context: Context) : SensorEventListener, Choreographer.FrameCal
         override fun onDisplayRemoved(displayId: Int) = Unit
     }
 
-    var animationsRemoved by mutableStateOf(!ValueAnimator.areAnimatorsEnabled())
+    var animationsRemoved by mutableStateOf(animationsOff())
         private set
 
     // The system setting can change while the launcher stays in front (a quick-settings tile,
-    // split screen), so it is watched while resumed.
+    // split screen), so it is watched while resumed. It is read from the setting itself, as
+    // the app's own copy of it may not have caught up yet when this hears of the change.
     private val animationScale = object : ContentObserver(main) {
         override fun onChange(selfChange: Boolean) {
-            animationsRemoved = !ValueAnimator.areAnimatorsEnabled()
+            animationsRemoved = animationsOff()
             update()
         }
     }
+
+    private fun animationsOff() = Settings.Global.getFloat(resolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
 
     var wanted = false
         set(value) {
@@ -94,15 +102,24 @@ class TiltSensor(context: Context) : SensorEventListener, Choreographer.FrameCal
         rotation = display.rotation
         displays?.registerDisplayListener(turns, main)
         resolver.registerContentObserver(Settings.Global.getUriFor(Settings.Global.ANIMATOR_DURATION_SCALE), false, animationScale)
-        animationsRemoved = !ValueAnimator.areAnimatorsEnabled()
+        animationsRemoved = animationsOff()
         update()
     }
 
     fun pause() {
         resumed = false
+        display = null
         resolver.unregisterContentObserver(animationScale)
         displays?.unregisterDisplayListener(turns)
         update()
+    }
+
+    /** Nothing of the launcher is on show any more: no swing is left to run unseen. */
+    fun stop() {
+        if (swinging) frames.removeFrameCallback(this)
+        swinging = false
+        follower.reset()
+        state.set(0f, 0f)
     }
 
     private fun update() {
@@ -120,22 +137,12 @@ class TiltSensor(context: Context) : SensorEventListener, Choreographer.FrameCal
                 manager?.unregisterListener(this)
             }
         }
-        // Not drawn while paused, so there is nothing to settle; come back flat.
-        if (!resumed) stopSwing()
-    }
-
-    private fun stopSwing() {
-        if (swinging) frames.removeFrameCallback(this)
-        swinging = false
-        follower.reset()
-        state.set(0f, 0f)
     }
 
     override fun onSensorChanged(event: SensorEvent) {
         val seconds = if (lastReading == 0L) 0f else ((event.timestamp - lastReading) / 1e9f).coerceIn(0f, MaxGap)
         lastReading = event.timestamp
-        val values = event.values
-        if (follower.see(values[0], values[1], values[2], seconds) && !swinging) {
+        if (follower.see(event.values, seconds) && !swinging) {
             swinging = true
             lastFrame = 0L
             frames.postFrameCallback(this)
@@ -160,9 +167,12 @@ class TiltSensor(context: Context) : SensorEventListener, Choreographer.FrameCal
     }
 
     private companion object {
+        /** Sensors in the order they are preferred, best first. */
+        val Preferred = listOf(Sensor.TYPE_GAME_ROTATION_VECTOR, Sensor.TYPE_ROTATION_VECTOR, Sensor.TYPE_GRAVITY, Sensor.TYPE_ACCELEROMETER)
+
         /**
-         * Which way the screen turns against the device. At 1 it turns the way up turned in the
-         * device's own axes, so it keeps toward its old place in the room, seems to lag behind
+         * Which way the screen turns against the device. At 1 it turns opposite to the device in
+         * the device's own axes, so it keeps toward its old place in the room, seems to lag behind
          * the hand, and then catches up. -1 turns it with the hand instead.
          */
         const val Lag = 1f

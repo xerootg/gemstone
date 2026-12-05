@@ -17,7 +17,7 @@ class TiltTest {
      * Feeds which way is up for a device whose screen is turned up from lying flat by [forward]
      * degrees and whose right edge is raised by [side] degrees.
      */
-    private fun TiltFollower.hold(forward: Float, side: Float = 0f, seconds: Float = step): Boolean {
+    private fun GravityFollower.hold(forward: Float, side: Float = 0f, seconds: Float = step): Boolean {
         val s = Math.toRadians(side.toDouble()).toFloat()
         val f = Math.toRadians(forward.toDouble()).toFloat()
         return see(g * sin(s), g * cos(s) * sin(f), g * cos(s) * cos(f), seconds)
@@ -34,7 +34,7 @@ class TiltTest {
 
     @Test
     fun theFirstReadingIsWhereTheDeviceRests() {
-        val follower = TiltFollower(raw = false)
+        val follower = GravityFollower(raw = false)
         assertFalse(follower.hold(forward = 60f, side = 10f, seconds = 0f))
         assertFalse(follower.step())
         assertEquals(0f, follower.turnX, 0f)
@@ -43,7 +43,7 @@ class TiltTest {
 
     @Test
     fun theTurnIsAShareOfTheGap() {
-        val follower = TiltFollower(raw = false)
+        val follower = GravityFollower(raw = false)
         follower.hold(45f, seconds = 0f)
         assertTrue(follower.hold(55f))
         // A step moves the resting direction a tenth of the way first: 9 degrees of gap remain,
@@ -54,7 +54,7 @@ class TiltTest {
 
     @Test
     fun aMovementJustOverTheSnapTurnsTheScreen() {
-        val follower = TiltFollower(raw = false)
+        val follower = GravityFollower(raw = false)
         follower.hold(30f, seconds = 0f)
         // 2.2 degrees, less a tenth on the first update, is 0.59 degrees of turn: just over.
         assertTrue(follower.hold(32.2f))
@@ -64,7 +64,7 @@ class TiltTest {
 
     @Test
     fun theTurnIsCappedAtFiveDegrees() {
-        val follower = TiltFollower(raw = false)
+        val follower = GravityFollower(raw = false)
         follower.hold(10f, seconds = 0f)
         follower.hold(70f)
         follower.step()
@@ -73,7 +73,7 @@ class TiltTest {
 
     @Test
     fun heldStillTheScreenSettlesFlatInAboutTwentyTwoUpdatesFromTheCap() {
-        val follower = TiltFollower(raw = false)
+        val follower = GravityFollower(raw = false)
         follower.hold(30f, seconds = 0f)
         // Just enough movement that the first update is at the cap.
         follower.hold(30f + 16.7f / 0.9f)
@@ -86,7 +86,7 @@ class TiltTest {
     @Test
     fun afterASettleTheRestingDirectionIsWhereTheDeviceIs() {
         for (onward in listOf(1.5f, -1.5f)) {
-            val follower = TiltFollower(raw = false)
+            val follower = GravityFollower(raw = false)
             follower.hold(30f, seconds = 0f)
             follower.hold(40f)
             follower.settle()
@@ -99,8 +99,8 @@ class TiltTest {
 
     @Test
     fun twoHalfUpdatesAreOneWholeOne() {
-        val whole = TiltFollower(raw = false)
-        val halves = TiltFollower(raw = false)
+        val whole = GravityFollower(raw = false)
+        val halves = GravityFollower(raw = false)
         for (follower in listOf(whole, halves)) {
             follower.hold(30f, seconds = 0f)
             follower.hold(40f)
@@ -114,7 +114,7 @@ class TiltTest {
 
     @Test
     fun aReadingWithNoSenseInItIsIgnored() {
-        val follower = TiltFollower(raw = false)
+        val follower = GravityFollower(raw = false)
         follower.hold(30f, seconds = 0f)
         assertFalse(follower.see(Float.NaN, 0f, g, step))
         assertFalse(follower.see(Float.POSITIVE_INFINITY, 0f, g, step))
@@ -131,7 +131,7 @@ class TiltTest {
 
     @Test
     fun aSmallMovementDoesNotTurnTheScreenAtAll() {
-        val follower = TiltFollower(raw = false)
+        val follower = GravityFollower(raw = false)
         follower.hold(30f, seconds = 0f)
         // 1.5 degrees of movement would be 0.45 degrees of turn, under the snap.
         assertFalse(follower.hold(31.5f))
@@ -140,8 +140,24 @@ class TiltTest {
     }
 
     @Test
+    fun aSlowTipNeverBuildsIntoASwing() {
+        val follower = GravityFollower(raw = false)
+        follower.hold(30f, seconds = 0f)
+        // A tenth of a degree a reading: the resting direction keeps up while the screen is
+        // still, so the gap stays far under the snap and nothing pops.
+        for (i in 1..300) {
+            assertFalse(follower.hold(30f + i * 0.1f))
+            assertEquals(0f, follower.degrees(), 0f)
+        }
+        // A brisk movement still swings the screen.
+        assertTrue(follower.hold(80f))
+        assertTrue(follower.step())
+        assertEquals(capDegrees, follower.degrees(), 0.001f)
+    }
+
+    @Test
     fun theTurnFollowsTheAxisTheDeviceTipsAbout() {
-        val forward = TiltFollower(raw = false)
+        val forward = GravityFollower(raw = false)
         forward.hold(45f, seconds = 0f)
         forward.hold(55f)
         forward.step()
@@ -149,7 +165,7 @@ class TiltTest {
         assertTrue(forward.turnX < 0f)
         assertEquals(0f, forward.turnY, 1e-4f)
 
-        val sideways = TiltFollower(raw = false)
+        val sideways = GravityFollower(raw = false)
         sideways.hold(0f, side = 0f, seconds = 0f)
         sideways.hold(0f, side = 10f)
         sideways.step()
@@ -159,7 +175,7 @@ class TiltTest {
 
     @Test
     fun turningLikeASteeringWheelDoesNothing() {
-        val follower = TiltFollower(raw = false)
+        val follower = GravityFollower(raw = false)
         // Held upright, up runs along the screen; turn the device 20 degrees in its own plane.
         follower.see(0f, g, 0f, 0f)
         val a = Math.toRadians(20.0).toFloat()
@@ -169,7 +185,7 @@ class TiltTest {
 
     @Test
     fun aTipAfterTurningIntoLandscapeTurnsAboutTheRightAxis() {
-        val follower = TiltFollower(raw = false)
+        val follower = GravityFollower(raw = false)
         // Upright, then turned a quarter in the screen's own plane: nothing shows, but the
         // resting direction follows all the way round.
         follower.see(0f, g, 0f, 0f)
@@ -185,7 +201,7 @@ class TiltTest {
 
     @Test
     fun onlyTheDirectionOfUpCounts() {
-        val follower = TiltFollower(raw = false)
+        val follower = GravityFollower(raw = false)
         follower.see(0f, 0f, g, 0f)
         assertFalse(follower.see(0f, 0f, 2f * g, step))
         assertFalse(follower.step())
@@ -193,7 +209,7 @@ class TiltTest {
 
     @Test
     fun rawReadingsSmoothOutAPush() {
-        val follower = TiltFollower(raw = true)
+        val follower = GravityFollower(raw = true)
         follower.see(0f, 0f, g, 0f)
         // One sharp sideways push of a third of a g, then back to rest.
         follower.see(g / 3f, 0f, g, step)
@@ -236,8 +252,11 @@ class TiltTest {
     fun drawnShifts() {
         // The page header, 64 units in front of the content: about 6 units, the other way.
         assertEquals(-5.98f, Card.drawnShift(-64f, capDegrees), 0.01f)
-        // Home's back layer, 80 units behind.
+        // Home's menu at the back, 80 units behind.
         assertEquals(6.48f, Card.drawnShift(80f, capDegrees), 0.01f)
+        // Home's quick list at the back, 25 units behind: inside the 2.4 units its tiles keep
+        // from the screen's edge.
+        assertEquals(2.13f, Card.drawnShift(25f, capDegrees), 0.01f)
         assertEquals(0f, Card.drawnShift(0f, capDegrees), 0f)
     }
 

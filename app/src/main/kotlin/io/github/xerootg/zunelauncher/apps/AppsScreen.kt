@@ -48,6 +48,7 @@ import io.github.xerootg.zunelauncher.motion.zuneItem
 import io.github.xerootg.zunelauncher.motion.zunePress
 import io.github.xerootg.zunelauncher.ui.LetterTile
 import io.github.xerootg.zunelauncher.ui.LocalPalette
+import io.github.xerootg.zunelauncher.ui.ScrimOvershoot
 import io.github.xerootg.zunelauncher.ui.ZuneScreen
 import io.github.xerootg.zunelauncher.ui.ZuneText
 import io.github.xerootg.zunelauncher.ui.ZuneType
@@ -184,7 +185,11 @@ fun JumpList(present: Set<String>, onDismiss: () -> Unit, onPick: (String) -> Un
     Box(
         Modifier
             .fillMaxSize()
-            .graphicsLayer { alpha = Settle.Hard.transform(arrival()) }
+            .graphicsLayer {
+                alpha = Settle.Hard.transform(arrival())
+                scaleX = ScrimOvershoot
+                scaleY = ScrimOvershoot
+            }
             .background(palette.background.copy(alpha = 0.92f))
             .clickable(remember { MutableInteractionSource() }, indication = null, onClick = onDismiss),
     )

@@ -1,32 +1,31 @@
 package io.github.xerootg.zunelauncher.motion
 
-import kotlin.math.atan2
-import kotlin.math.exp
 import kotlin.math.pow
-import kotlin.math.sqrt
 
 /**
- * Turns readings of which way is up, in the device's own axes (x to the right edge, y to the
- * top, z out of the screen, as gravity and accelerometer sensors report them), into how far the
- * screen turns. Kept free of Android so it can be tested.
+ * Turns sensor readings of how the device is held, in its own axes (x to the right edge, y to
+ * the top, z out of the screen), into how far the screen turns. Kept free of Android so it can
+ * be tested. [GravityFollower] reads which way is up; [OrientationFollower] reads the device's
+ * whole orientation, so it also sees a turn about the vertical, which up alone cannot.
  *
- * The screen answers to movement, not to the angle it is held at. A resting direction follows
- * the real one, a tenth of the way each update; the screen turns by [Gain] times the angle
- * between the two, at most [Cap]. So moving the device swings the screen, and holding it still
- * at any angle lets the screen settle flat. Below [Snap] it is exactly flat and stops updating.
+ * The screen answers to movement, not to the angle it is held at. A resting pose follows the
+ * real one, a tenth of the way each update; the screen turns by [Gain] times the angle between
+ * the two, at most [Cap]. So moving the device swings the screen, and holding it still at any
+ * angle lets the screen settle flat. Below [Snap] it is exactly flat, the resting pose lands on
+ * the real one, and updating stops.
  *
- * Only the direction of up counts, not its strength, and only the turn about axes lying in the
- * screen: turning the device like a steering wheel, about the axis through the screen, shows
- * nothing. It still counts as movement, though, so the resting direction keeps following
- * through it and the next tip turns the screen about the right axis. For a movement that mixes
- * the two, the turn is the in-screen part of the whole one, so it shrinks smoothly to nothing
- * as the movement nears pure steering instead of keeping its full size about an axis that
- * swings wildly there.
+ * The resting pose follows on every reading while the screen is still, too, so a slow drift in
+ * the readings, or a turn too small to show, never builds into a gap that a later movement
+ * would add to: held still, the gap always closes.
  *
- * [raw] says the readings come straight from an accelerometer, with the hand's shake and every
- * push in them; they are smoothed first. A gravity sensor has done that already.
+ * Only the turn about axes lying in the screen shows: turning the device like a steering wheel,
+ * about the axis through the screen, shows nothing. It still counts as movement, though, so the
+ * resting pose keeps following through it and the next tip turns the screen about the right
+ * axis. For a movement that mixes the two, the turn is the in-screen part of the whole one, so
+ * it shrinks smoothly to nothing as the movement nears pure steering instead of keeping its
+ * full size about an axis that swings wildly there.
  */
-class TiltFollower(private val raw: Boolean) {
+abstract class TiltFollower {
     /** The screen's turn about the device's x axis (toward its right edge), in radians. */
     var turnX = 0f
         private set
@@ -35,112 +34,101 @@ class TiltFollower(private val raw: Boolean) {
     var turnY = 0f
         private set
 
-    private var started = false
-    private var realX = 0f
-    private var realY = 0f
-    private var realZ = 0f
-    private var restX = 0f
-    private var restY = 0f
-    private var restZ = 0f
+    /** Whether a reading has given the pose to rest at since the last [reset]. */
+    protected var started = false
 
-    /** Forgets both directions and stands flat; the next reading is where the device rests. */
+    // Whether a swing is being updated; until one is, readings move the resting pose themselves.
+    private var live = false
+
+    /**
+     * Set by [measure]: the axis, in the device's axes and of unit length, that the screen turns
+     * about for the gap between the resting and the real pose, and that gap's angle in radians.
+     * The axis is zero when there is no gap, or no way to tell its axis.
+     */
+    protected var axisX = 0f
+    protected var axisY = 0f
+    protected var axisZ = 0f
+    protected var angle = 0f
+
+    /** Moves the resting pose [share] of the way toward the real one. */
+    protected abstract fun follow(share: Float)
+
+    /** Puts the resting pose exactly on the real one. */
+    protected abstract fun land()
+
+    /** Works out [axisX], [axisY], [axisZ] and [angle] for the present gap. */
+    protected abstract fun measure()
+
+    /**
+     * Takes one sensor event's values, [seconds] after the one before, and says whether the gap
+     * it opens is wide enough to turn the screen, so a still screen knows to start updating.
+     */
+    abstract fun see(values: FloatArray, seconds: Float): Boolean
+
+    /** Forgets both poses and stands flat; the next reading is where the device rests. */
     fun reset() {
         started = false
+        live = false
         turnX = 0f
         turnY = 0f
     }
 
     /**
-     * Takes a reading, [seconds] after the one before, and says whether the gap it opens is wide
-     * enough to turn the screen, so a still screen knows to start updating.
+     * Called by a reading before it replaces the real pose: while no swing is live, the resting
+     * pose takes the updates since the last reading here, toward the pose that held over them.
      */
-    fun see(ax: Float, ay: Float, az: Float, seconds: Float): Boolean {
-        val length = sqrt(ax * ax + ay * ay + az * az)
-        // Falling, or a reading with no sense in it (some sensors send NaN): there is no up to
-        // measure from, and taking it would leave the follower turned for good.
-        if (!length.isFinite() || length < MinUp) return false
-        val x = ax / length
-        val y = ay / length
-        val z = az / length
-        if (!started) {
-            started = true
-            realX = x
-            realY = y
-            realZ = z
-            restX = x
-            restY = y
-            restZ = z
-            return false
-        }
-        if (raw) {
-            val k = 1f - exp(-seconds.coerceAtLeast(0f) / RawSmoothing)
-            realX += (x - realX) * k
-            realY += (y - realY) * k
-            realZ += (z - realZ) * k
-        } else {
-            realX = x
-            realY = y
-            realZ = z
-        }
-        return moving()
+    protected fun followWhileStill(seconds: Float) {
+        if (!live) follow(share(seconds.coerceAtLeast(0f) * UpdatesPerSecond))
+    }
+
+    /** Called once a reading is in: whether a swing starts or goes on. */
+    protected fun opens(): Boolean {
+        live = live || moving()
+        return live
     }
 
     /**
-     * One update, or [updates] of them when frames come at another pace: the resting direction
-     * moves toward the real one and the turn follows. Says whether to keep updating; once the
-     * gap is under the snap the resting direction jumps onto the real one, so the next movement
-     * starts from the same place whichever way it goes.
+     * One update, or [updates] of them when frames come at another pace: the resting pose moves
+     * toward the real one and the turn follows. Says whether to keep updating; once the gap is
+     * under the snap the resting pose jumps onto the real one, so the next movement starts from
+     * the same place whichever way it goes.
      */
     fun step(updates: Float = 1f): Boolean {
-        val k = 1f - (1f - Follow).pow(updates.coerceAtLeast(0f))
-        restX += (realX - restX) * k
-        restY += (realY - restY) * k
-        restZ += (realZ - restZ) * k
-        val length = sqrt(restX * restX + restY * restY + restZ * restZ)
-        if (length > 0f) {
-            restX /= length
-            restY /= length
-            restZ /= length
-        }
+        follow(share(updates))
         if (!moving()) {
-            restX = realX
-            restY = realY
-            restZ = realZ
+            land()
+            live = false
             turnX = 0f
             turnY = 0f
             return false
         }
-        // The turn carrying the resting direction onto the real one is an axis times an angle.
-        // It is capped as a whole, and then its part about the axis through the screen is
-        // dropped by keeping only the axis's in-screen components.
-        val cx = restY * realZ - restZ * realY
-        val cy = restZ * realX - restX * realZ
-        val cz = restX * realY - restY * realX
-        val sin = sqrt(cx * cx + cy * cy + cz * cz)
-        val size = Gain * atan2(sin, restX * realX + restY * realY + restZ * realZ)
-        val x = cx / sin * size.coerceAtMost(Cap)
-        val y = cy / sin * size.coerceAtMost(Cap)
-        // Steering, or up turned right over: still moving, but there is nothing to show.
-        val shown = sin > 1e-6f && x * x + y * y >= Snap * Snap
+        // The turn is the axis times the angle, capped as a whole; its part about the axis
+        // through the screen is then dropped by keeping only the axis's in-screen components.
+        val size = (Gain * angle).coerceAtMost(Cap)
+        val x = axisX * size
+        val y = axisY * size
+        // Steering: still moving, but there is nothing to show.
+        val shown = x * x + y * y >= Snap * Snap
         turnX = if (shown) x else 0f
         turnY = if (shown) y else 0f
+        live = true
         return true
     }
 
     /** Whether the whole gap, steering included, is still wide enough to keep updating. */
     private fun moving(): Boolean {
-        val cx = restY * realZ - restZ * realY
-        val cy = restZ * realX - restX * realZ
-        val cz = restX * realY - restY * realX
-        val size = Gain * atan2(sqrt(cx * cx + cy * cy + cz * cz), restX * realX + restY * realY + restZ * realZ)
+        measure()
+        val size = Gain * angle
         return size.isFinite() && size >= Snap
     }
 
+    private fun share(updates: Float): Float = 1f - (1f - Follow).pow(updates.coerceAtLeast(0f))
+
     companion object {
-        /** The share of the way the resting direction moves toward the real one each update. */
+        /** The share of the way the resting pose moves toward the real one each update. */
         const val Follow = 0.1f
 
-        /** The screen turns this share of the angle between the real and the resting direction. */
+        /** The screen turns this share of the angle between the real and the resting pose. */
         const val Gain = 0.3f
 
         /** The most the screen turns: 5 degrees, reached at about 16.7 degrees of movement. */
@@ -149,11 +137,8 @@ class TiltFollower(private val raw: Boolean) {
         /** Under this turn, about 0.57 degrees, the screen is flat. */
         const val Snap = 0.01f
 
-        /** Seconds of smoothing for raw accelerometer readings, which carry shake and pushes. */
-        const val RawSmoothing = 0.15f
-
-        /** Readings shorter than this, in m/s², carry no direction worth using. */
-        const val MinUp = 1f
+        /** Updates a second, the pace the follow share is counted at. */
+        const val UpdatesPerSecond = 60f
 
         /**
          * A vector in the device's axes, [dx] toward its right edge and [dy] toward its top, as
