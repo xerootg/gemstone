@@ -224,7 +224,6 @@ internal fun TroubleLine(trouble: MarketTrouble, retry: () -> Unit, signIn: (() 
     EmptyLine(
         listOfNotNull(label, trouble.line).joinToString(": "),
         if (tap != null) Modifier.zunePress(highlight = palette.text, role = Role.Button, onClick = tap) else Modifier,
-        maxLines = if (label != null) 2 else 3,
     )
 }
 

@@ -5,7 +5,9 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
@@ -15,6 +17,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import io.github.xerootg.zunelauncher.motion.Settle
 import io.github.xerootg.zunelauncher.motion.ZuneMotion
+import kotlinx.coroutines.flow.collectLatest
 
 // The bar, in units: how far in from the list's left edge, how wide and how long.
 private const val BarLeft = 264f
@@ -63,8 +66,11 @@ private fun Modifier.scrollBar(moving: () -> Boolean, position: () -> Float?): M
     val palette = LocalPalette.current
     val unit = zuneUnits(1f)
     val shown = remember { Animatable(0f) }
+    // Read through the latest lambda, so a caller that swaps its scroll state is still followed;
+    // and a stop that comes mid-fade turns the fade round at once rather than finishing it first.
+    val movingNow by rememberUpdatedState(moving)
     LaunchedEffect(Unit) {
-        snapshotFlow(moving).collect { now ->
+        snapshotFlow { movingNow() }.collectLatest { now ->
             if (now) {
                 shown.animateTo(BarAlpha, tween(ZuneMotion.frames(28), easing = Settle.Standard))
             } else {

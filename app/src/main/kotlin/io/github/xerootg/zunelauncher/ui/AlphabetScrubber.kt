@@ -1,6 +1,8 @@
 package io.github.xerootg.zunelauncher.ui
 
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
@@ -50,6 +52,13 @@ fun nearestLetter(letter: String, present: Set<String>): String? {
 fun scrubberWidth(): Dp = zuneUnits(24f)
 
 /**
+ * How wide the index takes touches: its own width, but never narrower than a finger on a
+ * narrow phone. The extra reaches a little over the list's right edge, where rows hold nothing.
+ */
+@Composable
+private fun scrubberTouchWidth(): Dp = maxOf(scrubberWidth(), 32.dp)
+
+/**
  * The index down the right edge of a list. Touch it and drag: the list follows the letter
  * under the finger, and a marker beside the finger shows which letter that is. Letters with
  * nothing filed under them are dimmed and resolve to the next one that has something.
@@ -68,7 +77,7 @@ fun AlphabetScrubber(present: Set<String>, modifier: Modifier = Modifier, onLett
             Modifier
                 .align(Alignment.CenterEnd)
                 .fillMaxHeight()
-                .width(scrubberWidth())
+                .width(scrubberTouchWidth())
                 .pointerInput(Unit) {
                     fun pick(y: Float) {
                         fingerY = y
@@ -96,13 +105,14 @@ fun AlphabetScrubber(present: Set<String>, modifier: Modifier = Modifier, onLett
                 }
                 .padding(vertical = zuneUnits(3f)),
             verticalArrangement = Arrangement.SpaceBetween,
-            horizontalAlignment = Alignment.CenterHorizontally,
+            horizontalAlignment = Alignment.End,
         ) {
             for (char in IndexLetters) {
                 val letter = char.toString()
                 ZuneText(
                     letter,
-                    ZuneType.Sub.copy(fontSize = 13.sp, lineHeight = 15.sp, fontWeight = FontWeight.SemiBold),
+                    ZuneType.Sub.copy(fontSize = 13.sp, lineHeight = 15.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center),
+                    Modifier.width(scrubberWidth()),
                     color = when {
                         letter == active -> palette.accent
                         letter in present -> palette.text

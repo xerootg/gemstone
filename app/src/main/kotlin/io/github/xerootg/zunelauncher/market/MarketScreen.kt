@@ -1,5 +1,6 @@
 package io.github.xerootg.zunelauncher.market
 
+import io.github.xerootg.zunelauncher.ui.AllLines
 import io.github.xerootg.zunelauncher.ui.scrollBar
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -128,6 +129,6 @@ private fun Entry(word: String, key: String, blocked: String? = null, onOpen: (H
                 .graphicsLayer { alpha = if (transition.phase != Phase.Idle && transition.hiddenHeroKey == key) 0f else 1f },
             onClick = if (blocked == null) ({ onOpen(HeroOrigin(key, bounds)) }) else null,
         )
-        if (blocked != null) ZuneText(blocked, ZuneType.Sub, Modifier.padding(bottom = zuneUnits(4f)), color = palette.text.copy(alpha = 0.6f), maxLines = 3)
+        if (blocked != null) ZuneText(blocked, ZuneType.Sub, Modifier.padding(bottom = zuneUnits(4f)), color = palette.text.copy(alpha = 0.6f), maxLines = AllLines)
     }
 }

@@ -247,9 +247,9 @@ private fun RelatedTile(actions: MusicActions, related: RelatedArtist) {
         if (artist == null) {
             tile
         } else {
-            tile.zuneHold(hold, { actions.menuFor(artist.name, artist.id) }) {
+            tile.zuneHold(hold, { actions.menuFor(artist.name, artist.id) }, onClick = {
                 actions.open(Screen.MusicArtist(artist), HeroOrigin(artist.id.encoded, name.rect))
-            }
+            })
         }.padding(horizontal = zuneUnits(8f), vertical = zuneUnits(4f)).clipToBounds(),
     ) {
         // The stand-in lies under the picture, which covers it once loaded.

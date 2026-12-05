@@ -1,6 +1,7 @@
 package io.github.xerootg.zunelauncher.settings
 
 import androidx.compose.foundation.lazy.rememberLazyListState
+import io.github.xerootg.zunelauncher.ui.AllLines
 import io.github.xerootg.zunelauncher.ui.scrollBar
 import android.os.Build
 import androidx.compose.foundation.layout.Spacer
@@ -173,7 +174,7 @@ fun AccountScreen(app: ZuneApp, id: String?, kind: String) {
     }
 }
 
-/** A faint line of explanation in a form, up to three lines. */
+/** A faint line of explanation in a form, on as many lines as it needs. */
 @Composable
 fun FormNote(text: String, modifier: Modifier = Modifier) {
     ZuneText(
@@ -181,6 +182,6 @@ fun FormNote(text: String, modifier: Modifier = Modifier) {
         ZuneType.Detail,
         modifier.padding(horizontal = zuneUnits(8f), vertical = zuneUnits(8f)),
         color = LocalPalette.current.dim,
-        maxLines = 3,
+        maxLines = AllLines,
     )
 }

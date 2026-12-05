@@ -75,7 +75,6 @@ fun PodcastsScreen(app: ZuneApp, open: (Screen, HeroOrigin?) -> Unit) {
                         EmptyLine(
                             "${problem.label}: ${lineOf(problem)}",
                             Modifier.zunePress(highlight = palette.text, onClick = app.sources::retry),
-                            maxLines = 2,
                         )
                     }
                     Box(Modifier.weight(1f)) {

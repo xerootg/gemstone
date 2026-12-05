@@ -34,9 +34,11 @@ import io.github.xerootg.zunelauncher.ui.LocalPalette
 import io.github.xerootg.zunelauncher.ui.RoundButton
 import io.github.xerootg.zunelauncher.ui.RoundSpec
 import io.github.xerootg.zunelauncher.ui.RowText
+import io.github.xerootg.zunelauncher.ui.TypeRule
 import io.github.xerootg.zunelauncher.ui.TypeText
 import io.github.xerootg.zunelauncher.ui.ZuneIcon
 import io.github.xerootg.zunelauncher.ui.ZuneType
+import io.github.xerootg.zunelauncher.ui.baselineAt
 import io.github.xerootg.zunelauncher.ui.brightenWith
 import io.github.xerootg.zunelauncher.ui.hangFrom
 import io.github.xerootg.zunelauncher.ui.rootRect
@@ -53,7 +55,7 @@ fun Modifier.trackPlace(place: Place): Modifier = onGloballyPositioned { place.r
  * A song, or anything else listed the same way: its name and a detail line, 64 units tall. In
  * the song list of now playing the position in the queue stands at the left and [highlight]
  * marks the current song. A row with nothing to offer on a hold passes no [onLongClick]. With
- * no detail the name hangs lower, as on an album's page, where the names are larger.
+ * no detail the name sits lower, where an album page's larger names sit.
  */
 @Composable
 fun SongRow(
@@ -81,7 +83,11 @@ fun SongRow(
             title,
             style,
             if (highlight) palette.accent else palette.text,
-            Modifier.padding(start = zuneUnits(left)).hangFrom(if (detail == null) 14f else 8f, style),
+            Modifier.padding(start = zuneUnits(left)).then(
+                // Alone, the name keeps one baseline whatever its size, so a smaller name sits
+                // where the album page's larger one does rather than riding up.
+                if (detail == null) Modifier.baselineAt(LoneNameBaseline) else Modifier.hangFrom(8f, style),
+            ),
             glow = hold::level,
         )
         if (detail != null) {
@@ -94,6 +100,9 @@ fun SongRow(
         }
     }
 }
+
+/** Where a song row's name sits with no detail under it: the album page's names hung 14 down. */
+private val LoneNameBaseline = TypeRule.baselineBelow(14f, ZuneType.AlbumSong.fontSize.value)
 
 /**
  * An artist or a genre: a round play button at the left, the name in the heaviest weight, and

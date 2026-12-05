@@ -207,7 +207,9 @@ fun zuneUnits(count: Float): Dp =
 
 /**
  * One run of text in the launcher's look. Text that does not fit is cut at the edge of its
- * room, never ended with an ellipsis; with more than one line allowed it wraps first.
+ * room, never ended with an ellipsis; with more than one line allowed it wraps first. Names
+ * and titles keep to their lines and are cut; reasons, statuses and other explanations pass
+ * [AllLines], since a sentence cut short reads as complete.
  */
 @Composable
 fun ZuneText(
@@ -219,6 +221,9 @@ fun ZuneText(
 ) {
     TypeText(text, style.copy(color = color), modifier, maxLines)
 }
+
+/** As many lines as the text needs, for lines that must be read whole. */
+const val AllLines = Int.MAX_VALUE
 
 /**
  * Draws [text] in [style], as every run of text in the launcher is drawn: the [Shaded] marker

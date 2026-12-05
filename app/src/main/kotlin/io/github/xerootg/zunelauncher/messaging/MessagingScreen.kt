@@ -78,7 +78,7 @@ private fun NewSection(app: ZuneApp, inbox: Inbox, open: (Screen, HeroOrigin?) -
                     )
                 }
                 inbox.chosen.isEmpty() -> item { EmptyLine("no messaging apps chosen yet. choose them under apps") }
-                inbox.conversations.isEmpty() -> item { EmptyLine(NothingNew, maxLines = 4) }
+                inbox.conversations.isEmpty() -> item { EmptyLine(NothingNew) }
                 else -> {
                     item { Spacer(Modifier.height(zuneUnits(16f))) }
                     itemsIndexed(inbox.conversations, key = { _, it -> it.id }) { index, conversation ->

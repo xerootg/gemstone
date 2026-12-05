@@ -100,7 +100,6 @@ fun MusicScreen(app: ZuneApp, requestAccess: () -> Unit, open: (Screen, HeroOrig
                         EmptyLine(
                             "${problem.label}: ${troubleLine(problem.trouble)}",
                             Modifier.zunePress(highlight = palette.text, onClick = app.sources::retry),
-                            maxLines = 2,
                         )
                     }
                     Box(Modifier.weight(1f)) {

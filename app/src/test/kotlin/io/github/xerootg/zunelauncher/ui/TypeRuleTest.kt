@@ -37,7 +37,7 @@ class TypeRuleTest {
     @Test
     fun theGiantHeaderHasAnEmOfAbout171Units() {
         // 120 points shown 64 units in front of the page: about 171 units to the em.
-        assertEquals(170.9f, TypeRule.emUnits(256f), 0.5f)
+        assertEquals(170.9f, TypeRule.emUnits(ZuneType.Giant.fontSize.value), 0.5f)
     }
 
     @Test

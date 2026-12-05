@@ -86,7 +86,7 @@ fun ConversationScreen(app: ZuneApp, screen: Screen.Conversation) {
             contentPadding = PaddingValues(top = zuneUnits(16f), bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()),
         ) {
             if (live == null) {
-                item(key = "gone") { EmptyLine("the notification has gone: nothing newer shows here and replies have stopped", maxLines = 4) }
+                item(key = "gone") { EmptyLine("the notification has gone: nothing newer shows here and replies have stopped") }
                 item(key = "openApp") {
                     ZuneRow(
                         title = "open $name",

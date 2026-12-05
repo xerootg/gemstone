@@ -148,7 +148,7 @@ private fun Details(app: ZuneApp, provider: MarketProvider, shelves: AppShelves,
             ZuneToolbar(actions(details, step, launch != null, install) { launch?.let { launchApp(app, it) } }, Modifier.padding(top = zuneUnits(16f)), gap = 20f)
         }
         details?.let { blockedLine(it, launch != null) }
-        if (askedToAllow && !allowed) item { EmptyLine("allow this launcher to install apps on the screen that opened, then tap install again", maxLines = 3) }
+        if (askedToAllow && !allowed) item { EmptyLine("allow this launcher to install apps on the screen that opened, then tap install again") }
         stepLine(step, details?.installed, install)
         // Tapping the line tries the install again.
         refused?.let { trouble -> item { TroubleLine(trouble, install, recovery.signIn) } }
@@ -226,7 +226,7 @@ private fun LazyListScope.stepLine(step: InstallStep, installed: Boolean?, insta
     item {
         val palette = LocalPalette.current
         val tap = if (step is InstallStep.Failed) Modifier.zunePress(highlight = palette.text, role = Role.Button, onClick = install) else Modifier
-        EmptyLine(line, tap.spokenAsStage(line), maxLines = 4)
+        EmptyLine(line, tap.spokenAsStage(line))
     }
 }
 

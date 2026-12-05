@@ -3,6 +3,7 @@ package io.github.xerootg.zunelauncher.music
 import io.github.xerootg.zunelauncher.ui.baselineAt
 import io.github.xerootg.zunelauncher.ui.hangFrom
 import io.github.xerootg.zunelauncher.ui.RowText
+import io.github.xerootg.zunelauncher.ui.TypeText
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
@@ -316,7 +317,8 @@ private fun NowPlayingPage(
                     // Its baseline a unit above the rings, whatever size it steps down to.
                     .baselineAt(strip - 1f)
                     .semantics { liveRegion = LiveRegionMode.Polite },
-                style = ZuneType.Line.tight().copy(color = palette.text, textAlign = TextAlign.End, lineHeight = 1.em),
+                // Drawn by BasicText for its step-down sizing, which draws no shade, so it asks for none.
+                style = ZuneType.Line.tight().copy(color = palette.text, textAlign = TextAlign.End, lineHeight = 1.em, shadow = null),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 autoSize = TextAutoSize.StepBased(minFontSize = ZuneType.Tiny.fontSize, maxFontSize = ZuneType.Line.fontSize),
@@ -605,12 +607,9 @@ private fun Progress(playback: Playback, playing: Boolean, modifier: Modifier) {
             drawLine(palette.text.copy(alpha = fill), Offset(0f, y), Offset(size.width * fraction, y), thickness, StrokeCap.Butt)
         }
         Row(Modifier.fillMaxWidth().padding(top = zuneUnits(4f))) {
-            RowText(formatTime(shownPosition), ZuneType.Line.tight(), palette.text, Modifier.weight(1f))
-            BasicText(
-                formatRemaining(shownPosition, duration),
-                style = ZuneType.Line.tight().copy(color = palette.text, textAlign = TextAlign.End),
-                maxLines = 1,
-            )
+            // Both through TypeText, so the pair draw the same shadow.
+            TypeText(formatTime(shownPosition), ZuneType.Line.tight().copy(color = palette.text), Modifier.weight(1f))
+            TypeText(formatRemaining(shownPosition, duration), ZuneType.Line.tight().copy(color = palette.text, textAlign = TextAlign.End))
         }
     }
 }

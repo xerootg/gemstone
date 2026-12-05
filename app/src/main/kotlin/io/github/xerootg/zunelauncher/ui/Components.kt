@@ -224,10 +224,13 @@ fun SectionLabel(text: String, modifier: Modifier = Modifier) {
     ZuneText(text.uppercase(), ZuneType.Label, modifier, color = LocalPalette.current.accent)
 }
 
+/** A row's [ZuneRow] leading picture, an app's icon, a cover or an initial, in units square. */
+const val RowPicture = 29f
+
 /**
  * A list row: a name, and an optional detail under it. With a detail the row is at least 64
  * units tall, the name hanging 8 down and the detail 33 down, and it grows if the detail wraps
- * to a second line; with none it is 48 tall, the name 12 down. A [leading] picture stands
+ * to more lines; with none it is 48 tall, the name 12 down. A [leading] picture stands
  * before both, centred on the row.
  *
  * Nothing changes at the first touch, so scrolling past a row does not flash it; held, the name
@@ -253,7 +256,7 @@ fun ZuneRow(
             modifier
                 .fillMaxWidth()
                 .heightIn(min = zuneUnits(if (detail == null) 48f else 64f))
-                .then(if (enabled) Modifier.zuneHold(hold, onLongClick, onClick) else Modifier)
+                .zuneHold(hold, onLongClick, onClick, enabled)
                 .padding(horizontal = zuneUnits(8f)),
         ) {
             if (leading != null) {
@@ -278,7 +281,7 @@ fun ZuneRow(
                         ZuneType.Detail,
                         palette.text,
                         Modifier.padding(start = zuneUnits(1f)).hangFrom(33f, ZuneType.Detail).brightenWith(hold),
-                        maxLines = 2,
+                        maxLines = AllLines,
                     )
                 }
             }
@@ -492,7 +495,7 @@ fun ZuneMenuOverlay(state: OverlayState) {
                         ZuneType.Sub,
                         Modifier.padding(bottom = zuneUnits(8f)),
                         color = palette.background.copy(alpha = 0.6f),
-                        maxLines = 2,
+                        maxLines = AllLines,
                     )
                 }
             }

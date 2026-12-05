@@ -1,5 +1,6 @@
 package io.github.xerootg.zunelauncher.home
 
+import io.github.xerootg.zunelauncher.ui.RowPicture
 import io.github.xerootg.zunelauncher.ui.hangFrom
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
@@ -321,21 +322,21 @@ private fun QuickList(app: ZuneApp, onOpenContact: (Contact) -> Unit, onOpenNowP
             ZuneRow(
                 title = "now playing",
                 detail = nowPlayingLine(now),
-                leading = { AlbumArt(now.artwork, 44.dp) },
+                leading = { AlbumArt(now.artwork, zuneUnits(RowPicture)) },
                 onClick = onOpenNowPlaying,
             )
-            Spacer(Modifier.height(28.dp))
+            Spacer(Modifier.height(zuneUnits(18f)))
         }
         // Apps with something new come first, each carrying its own notification.
         val fresh = remember(notes, byOwner) {
             notes.entries.sortedByDescending { it.value.first().time }.mapNotNull { byOwner[it.key] }
         }
         if (fresh.isNotEmpty()) {
-            SectionLabel("new", Modifier.padding(start = zuneUnits(8f), bottom = 6.dp))
+            SectionLabel("new", Modifier.padding(start = zuneUnits(8f), bottom = zuneUnits(4f)))
             for (entry in fresh) AppListRow(app, entry, notes[entry.owner])
-            Spacer(Modifier.height(28.dp))
+            Spacer(Modifier.height(zuneUnits(18f)))
         }
-        SectionLabel("pins", Modifier.padding(start = zuneUnits(8f), bottom = 6.dp))
+        SectionLabel("pins", Modifier.padding(start = zuneUnits(8f), bottom = zuneUnits(4f)))
         if (app.prefs.pins.isEmpty()) {
             ZuneText(
                 "long-press an app or a contact to pin it here",
@@ -366,8 +367,8 @@ private fun QuickList(app: ZuneApp, onOpenContact: (Contact) -> Unit, onOpenNowP
         }
         val recents = app.prefs.recents.mapNotNull { byKey[it] }
         if (recents.isNotEmpty()) {
-            Spacer(Modifier.height(28.dp))
-            SectionLabel("history", Modifier.padding(start = zuneUnits(8f), bottom = 6.dp))
+            Spacer(Modifier.height(zuneUnits(18f)))
+            SectionLabel("history", Modifier.padding(start = zuneUnits(8f), bottom = zuneUnits(4f)))
             for (entry in recents) AppListRow(app, entry, notes[entry.owner])
         }
     }
@@ -375,7 +376,7 @@ private fun QuickList(app: ZuneApp, onOpenContact: (Contact) -> Unit, onOpenNowP
 
 @Composable
 fun InitialTile(name: String) {
-    Box(Modifier.size(44.dp).background(LocalPalette.current.accent), contentAlignment = Alignment.Center) {
+    Box(Modifier.size(zuneUnits(RowPicture)).background(LocalPalette.current.accent), contentAlignment = Alignment.Center) {
         ZuneText(name.trim().take(1).uppercase(), ZuneType.Item, color = Color.White)
     }
 }

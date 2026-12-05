@@ -34,7 +34,6 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
-import androidx.compose.ui.unit.dp
 import io.github.xerootg.zunelauncher.ZuneApp
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.ui.Alignment
@@ -114,7 +113,7 @@ fun AppsScreen(app: ZuneApp) {
                     focus.clearFocus()
                     query = ""
                 }),
-                modifier = Modifier.fillMaxWidth().padding(horizontal = zuneUnits(8f), vertical = 8.dp),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = zuneUnits(8f), vertical = zuneUnits(5f)),
                 decorationBox = { field ->
                     Box {
                         // Drawn over the header's strokes, so it takes the secondary text colour to stay readable.

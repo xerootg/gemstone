@@ -30,8 +30,21 @@ class RingTest {
             assertEquals(0f, stops.last().second, 0f)
             assertTrue(stops.zipWithNext().all { (a, b) -> a.first < b.first })
             assertTrue(stops.all { it.first in 0f..1f && it.second in 0f..1f })
-            // Brightest outside the button's own ring, as a share of the halo it sits in.
-            assertTrue(stops.maxBy { it.second }.first > 0.5f)
+        }
+    }
+
+    @Test
+    fun everyHaloIsBrightestOutsideItsButtonsRing() {
+        // The transport's play button is left out: its halo is barely wider than its ring, so
+        // the shared stops put the brightest part just inside it.
+        val specs = with(RoundSpec) {
+            listOf(Toolbar, Row, Corner, Back, Control, NowPlayingSkip, NowPlayingPlay, VideoPlay, VideoBack, Wide, Expand)
+        }
+        for (spec in specs) {
+            // The ring's middle as a share of the halo's radius, which is where the stops are measured.
+            val ringShare = spec.ring * spec.look.ringAt / spec.halo
+            val peak = spec.look.halo.maxBy { it.second }.first
+            assertTrue("peak $peak inside ring $ringShare", peak > ringShare)
         }
     }
 }

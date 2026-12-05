@@ -74,7 +74,6 @@ fun VideosScreen(app: ZuneApp, requestAccess: () -> Unit, open: (Screen, HeroOri
                             EmptyLine(
                                 "${problem.label}: ${troubleLine(problem.trouble)}",
                                 Modifier.zunePress(highlight = palette.text, onClick = app.sources::retry),
-                                maxLines = 2,
                             )
                         }
                     }
