@@ -35,6 +35,9 @@ import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
 import io.github.xerootg.zunelauncher.apps.AppsScreen
 import io.github.xerootg.zunelauncher.apps.RenameAppScreen
+import io.github.xerootg.zunelauncher.automation.AutomationScreen
+import io.github.xerootg.zunelauncher.automation.HaChooseScreen
+import io.github.xerootg.zunelauncher.automation.WebHookFormScreen
 import io.github.xerootg.zunelauncher.contacts.ContactDetailScreen
 import io.github.xerootg.zunelauncher.contacts.ContactsScreen
 import io.github.xerootg.zunelauncher.data.Contact
@@ -158,6 +161,15 @@ sealed interface Screen {
 
     /** A saved place's form by id, or adding one when [id] is null with its name set to [suggested]. */
     data class PlaceForm(val id: String?, val suggested: String = "") : Screen
+
+    /** Actions on other systems, opened at the action with id [focus] when one is given. */
+    data class Automation(val focus: String? = null) : Screen
+
+    /** Choosing which Home Assistant entities of [domain] the automation page shows. */
+    data class AutomationChoose(val domain: String) : Screen
+
+    /** A web hook's form by id, or adding one when [id] is null. */
+    data class WebHookForm(val id: String?) : Screen
 
     /** The podcasts subscribed to by feed address, and subscribing to more. */
     data object Feeds : Screen
@@ -459,6 +471,9 @@ private fun ZuneRoot(
                         Screen.Feeds -> FeedsScreen(app) { navigator.push(it) }
                         Screen.Navigation -> NavigationScreen(app) { navigator.push(it) }
                         is Screen.PlaceForm -> PlaceScreen(app, screen.id, screen.suggested)
+                        is Screen.Automation -> AutomationScreen(app, screen.focus) { navigator.push(it) }
+                        is Screen.AutomationChoose -> HaChooseScreen(app, screen.domain)
+                        is Screen.WebHookForm -> WebHookFormScreen(app, screen.id)
                         Screen.Marketplace -> MarketScreen(app, open)
                         Screen.MarketMusic -> MarketMusicScreen(app, open)
                         Screen.MarketTopAlbums -> TopAlbumsScreen(app, open)

@@ -6,8 +6,11 @@ import android.os.LocaleList
 import android.util.Log
 import android.util.Xml
 import io.github.xerootg.zunelauncher.data.AppShortcuts
+import io.github.xerootg.zunelauncher.automation.ActionHttp
+import io.github.xerootg.zunelauncher.automation.Automation
 import io.github.xerootg.zunelauncher.data.AppsRepo
 import io.github.xerootg.zunelauncher.data.ContactsRepo
+import io.github.xerootg.zunelauncher.data.Pin
 import io.github.xerootg.zunelauncher.data.Prefs
 import io.github.xerootg.zunelauncher.earbuds.Earbuds
 import io.github.xerootg.zunelauncher.media.ArtistLookups
@@ -50,6 +53,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import java.io.File
 import java.util.concurrent.TimeUnit
@@ -72,6 +76,10 @@ class ZuneApp : Application() {
     lateinit var localMedia: LocalMediaSource
         private set
     lateinit var artwork: Artwork
+        private set
+
+    /** Actions on other systems: a Home Assistant server's scenes and locks, and web hooks. */
+    lateinit var automation: Automation
         private set
 
     /** The phone's music and videos and every signed-in server; see [library]. */
@@ -130,10 +138,17 @@ class ZuneApp : Application() {
         localMedia = LocalMediaSource(this)
         val http = sourceHttpClient()
         // Sign-ins are kept apart from the other settings, so the backup rules can leave them out.
-        val signIns = PreferenceValues(getSharedPreferences("sources", MODE_PRIVATE))
         // One box for every sealed secret: it makes its key on first use, under its own lock.
-        val box = KeystoreSecretBox()
-        val accounts = AccountStore(signIns, box)
+        val secrets = KeystoreSecretBox()
+        val sealedPrefs = PreferenceValues(getSharedPreferences("sources", MODE_PRIVATE))
+        val accounts = AccountStore(sealedPrefs, secrets)
+        // Beside the sign-ins, so the backup rules leave the sealed web hooks out with them.
+        automation = Automation(accounts, sealedPrefs, secrets, ActionHttp(http)) { matches ->
+            // The pins are screen state, changed on the main thread only.
+            withContext(Dispatchers.Main) {
+                prefs.pins.filter { it is Pin.Action && matches(it.id) }.forEach(prefs::unpin)
+            }
+        }
         // Servers are told honestly which app and phone are asking.
         val version = packageManager.getPackageInfo(packageName, 0).versionName ?: "unknown"
         // Subscriptions and places go along when moving to a new phone but never to a cloud
@@ -149,7 +164,7 @@ class ZuneApp : Application() {
         // The ListenBrainz token sits with the servers' sign-ins, outside backups; the listens
         // waiting hold what was played, so they stay out of backups too.
         scrobbling = Scrobbling(
-            ScrobbleSettings(PreferenceValues(getSharedPreferences("scrobbling", MODE_PRIVATE)), signIns, box),
+            ScrobbleSettings(PreferenceValues(getSharedPreferences("scrobbling", MODE_PRIVATE)), sealedPrefs, secrets),
             ListenQueue(FileBlobs(File(noBackupFilesDir, "scrobbling"))),
             http,
             ClientInfo(PLAYER_NAME, version),

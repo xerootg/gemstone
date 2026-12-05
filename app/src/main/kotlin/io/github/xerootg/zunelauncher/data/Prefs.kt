@@ -12,11 +12,11 @@ import kotlinx.coroutines.flow.StateFlow
 import java.net.URLDecoder
 import java.net.URLEncoder
 
-/** A pinned app, contact, saved place or app shortcut on the home quick list. */
+/** A pinned app, contact, saved place, app shortcut or automation action on the home quick list. */
 sealed interface Pin {
     val encoded: String
 
-    /** What makes two pins the same pin, whatever else they carry. */
+    /** What makes two pins the same pin, whatever else they carry; a pin that carries a name to show is the same under any name. */
     val identity: String get() = encoded
 
     data class App(val key: String) : Pin {
@@ -44,6 +44,16 @@ sealed interface Pin {
         override val identity get() = "shortcut|${appKey.substringBefore('/')}#${appKey.substringAfterLast('#')}|${escape(id)}"
     }
 
+    /**
+     * An automation action by its id, with the name it had when pinned to show until its
+     * provider has answered. Whether a tap fires it is decided afresh each time from the action
+     * itself, never from the pin.
+     */
+    data class Action(val id: String, val name: String) : Pin {
+        override val encoded get() = "action|$id|$name"
+        override val identity get() = "action|$id"
+    }
+
     companion object {
         fun decode(text: String): Pin? {
             val parts = text.split('|', limit = 4)
@@ -54,6 +64,8 @@ sealed interface Pin {
                 // The app key has to name its profile, as shortcuts are only ever reached in it.
                 parts[0] == "shortcut" && parts.size == 4 && parts[1].substringAfterLast('#', "").toLongOrNull() != null ->
                     runCatching { Shortcut(parts[1], unescape(parts[2]), unescape(parts[3])) }.getOrNull()?.takeIf { it.id.isNotEmpty() }
+                // Action ids have no '|', so everything after the second one is the name.
+                parts[0] == "action" && parts.size >= 3 -> Action(parts[1], text.substringAfter('|').substringAfter('|'))
                 else -> null
             }
         }

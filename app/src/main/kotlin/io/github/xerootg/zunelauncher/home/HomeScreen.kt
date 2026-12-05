@@ -60,6 +60,11 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import io.github.xerootg.zunelauncher.Screen
 import io.github.xerootg.zunelauncher.ZuneApp
 import io.github.xerootg.zunelauncher.apps.AppListRow
+import io.github.xerootg.zunelauncher.automation.PinTap
+import io.github.xerootg.zunelauncher.automation.Pinned
+import io.github.xerootg.zunelauncher.automation.actionLine
+import io.github.xerootg.zunelauncher.automation.pinTap
+import io.github.xerootg.zunelauncher.automation.pinnedLine
 import io.github.xerootg.zunelauncher.apps.Internet
 import io.github.xerootg.zunelauncher.apps.ShortcutPinRow
 import io.github.xerootg.zunelauncher.apps.rememberPinnedShortcuts
@@ -198,6 +203,7 @@ fun HomeScreen(
                 hold = (browser as? Internet.Browser)?.entry?.let { b -> { overlay.show(b.label, listOf(MenuAction("app info") { app.apps.openInfo(b) })) } },
             ),
             MenuEntry("navigation", "navigation", target = Screen.Navigation),
+            MenuEntry("automation", "automation", target = Screen.Automation()),
             MenuEntry("contacts", "contacts", target = Screen.Contacts),
             MenuEntry("messaging", "messaging", target = Screen.Messaging, detail = messagingLine),
             MenuEntry("phone", "phone", action = { app.contacts.dial(null) }),
@@ -226,6 +232,7 @@ fun HomeScreen(
         ) {
             QuickList(
                 app = app,
+                onOpenScreen = { onOpen(it, HeroOrigin("pin", null)) },
                 onOpenContact = onOpenContact,
                 onOpenNowPlaying = onOpenNowPlaying,
                 onOpenEarbuds = onOpenEarbuds,
@@ -368,6 +375,7 @@ private fun MainMenu(
 @Composable
 private fun QuickList(
     app: ZuneApp,
+    onOpenScreen: (Screen) -> Unit,
     onOpenContact: (Contact) -> Unit,
     onOpenNowPlaying: () -> Unit,
     onOpenEarbuds: () -> Unit,
@@ -387,6 +395,14 @@ private fun QuickList(
     LaunchedEffect(places) {
         if (app.places.unreadable) return@LaunchedEffect
         app.prefs.pins.filter { pin -> pin is Pin.Place && places.none { it.id == pin.id } }.forEach(app.prefs::unpin)
+    }
+    // Followed so the pinned actions are asked again whenever anything about them changes.
+    val automationNow by app.automation.updates.collectAsState()
+    val fired by app.automation.firer.feedback.collectAsState()
+    // A pin for an action that no longer exists goes with it. Each source says Gone only when it
+    // is sure: not before its list is read, and not while its list cannot be read.
+    LaunchedEffect(automationNow) {
+        app.prefs.pins.filter { it is Pin.Action && app.automation.pinned(it) == Pinned.Gone }.forEach(app.prefs::unpin)
     }
     val context = LocalContext.current
     val hidden by app.prefs.hiddenApps.collectAsState()
@@ -431,7 +447,7 @@ private fun QuickList(
         SectionLabel("pins", Modifier.padding(start = zuneUnits(8f), bottom = zuneUnits(4f)))
         if (shown.pins.isEmpty()) {
             ZuneText(
-                "long-press an app, a contact or a place to pin it here",
+                "long-press an app, a contact, a place or an action to pin it here",
                 ZuneType.Detail,
                 Modifier.padding(horizontal = zuneUnits(8f)),
                 color = palette.dim,
@@ -469,6 +485,36 @@ private fun QuickList(
                         leading = { InitialTile(place.name) },
                         onLongClick = unpin,
                         onClick = { maps?.let { startDirections(context, it, place) } },
+                    )
+                }
+                is Pin.Action -> {
+                    val what = app.automation.pinned(pin)
+                    val name = when (what) {
+                        is Pinned.Known -> what.action.name
+                        is Pinned.Opens -> what.name
+                        is Pinned.Unavailable -> what.name
+                        Pinned.Gone -> continue
+                    }
+                    val known = (what as? Pinned.Known)?.action
+                    val line = when (what) {
+                        is Pinned.Known -> actionLine(what.action, fired[pin.id], pinnedLine(what.action))
+                        is Pinned.Opens -> what.line
+                        is Pinned.Unavailable -> what.line
+                        Pinned.Gone -> null
+                    }
+                    ZuneRow(
+                        title = name,
+                        detail = line,
+                        titleColor = if (what is Pinned.Unavailable) palette.faint else Color.Unspecified,
+                        leading = { InitialTile(name) },
+                        onLongClick = { overlay.show(name, listOf(MenuAction("unpin from home") { app.prefs.togglePin(pin) })) },
+                        onClick = {
+                            // Only a plain action fires from here; anything else opens its page.
+                            when (val decided = pinTap(known)) {
+                                is PinTap.Fire -> app.automation.firer.fire(decided.request)
+                                PinTap.OpenPage -> onOpenScreen(Screen.Automation(pin.id))
+                            }
+                        },
                     )
                 }
             }

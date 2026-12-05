@@ -30,6 +30,9 @@ data class Account(val id: String, val kind: String, val address: String, val us
         const val JELLYFIN = "jellyfin"
         const val AUDIOBOOKSHELF = "audiobookshelf"
         const val GPODDER = "gpodder"
+
+        /** A Home Assistant server, for the automation page; it adds nothing to the media library. */
+        const val HOME_ASSISTANT = "homeassistant"
     }
 }
 
