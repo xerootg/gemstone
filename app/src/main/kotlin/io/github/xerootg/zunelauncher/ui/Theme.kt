@@ -25,12 +25,14 @@ data class ZunePalette(
     val faint: Color,
     val accent: Color,
     val isDark: Boolean,
+    /** The accent for marks on a panel in the text colour, such as a menu's title. */
+    val accentOnText: Color = accent,
 )
 
-fun zunePalette(dark: Boolean, accent: Color) = if (dark) {
-    ZunePalette(Color.Black, Color.White, Color(0xFF9A9A9A), Color(0xFF3A3A3A), accent, true)
+fun zunePalette(dark: Boolean, accent: Color, accentOnText: Color = accent) = if (dark) {
+    ZunePalette(Color.Black, Color.White, Color(0xFF9A9A9A), Color(0xFF3A3A3A), accent, true, accentOnText)
 } else {
-    ZunePalette(Color.White, Color.Black, Color(0xFF6A6A6A), Color(0xFFD0D0D0), accent, false)
+    ZunePalette(Color.White, Color.Black, Color(0xFF6A6A6A), Color(0xFFD0D0D0), accent, false, accentOnText)
 }
 
 val ZuneAccents = listOf(
@@ -104,6 +106,16 @@ object ZuneType {
     // The messaging pages: a message's text, and what the owner types.
     val Message = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.SemiBold, fontSize = 26.sp, lineHeight = 32.sp)
     val Entry = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.Medium, fontSize = 26.sp, lineHeight = 32.sp)
+
+    // The settings pages. Row names and the dimmed lines take one size; information pages put
+    // their main facts larger and bold, and paragraphs smaller.
+    val Setting = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.Medium, fontSize = 32.sp).tight()
+    val SettingLine = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.SemiBold, fontSize = 32.sp).tight()
+    val InfoMain = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.Bold, fontSize = 36.sp).tight()
+    val InfoBody = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.SemiBold, fontSize = 26.sp, lineHeight = 32.sp)
+
+    /** A letter marker's letter; each kind of marker sets its own size. */
+    val Marker = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.Medium, fontSize = 44.sp).tight()
 
     // The video player's controls, placed by position on a fitted canvas, so set tight.
     val PlayerTitle = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.Bold, fontSize = 24.sp).tight()

@@ -1,0 +1,37 @@
+package io.github.xerootg.zunelauncher.settings
+
+import io.github.xerootg.zunelauncher.data.AccentPick
+import io.github.xerootg.zunelauncher.data.SettingValues
+
+/** The settings that open a page of their own, by the name their row and header show. */
+enum class SettingPage(val title: String) {
+    HomeScreen("home screen"),
+    Theme("theme"),
+    Accent("accent"),
+    Icons("app icons"),
+    Transport("now playing controls"),
+    Tilt("tilt"),
+    Contacts("contacts access"),
+    Notifications("notifications"),
+    About("about"),
+}
+
+/** One row on a setting's page: what it is called, and what is stored when it is picked. */
+data class Choice<T>(val label: String, val value: T)
+
+val ThemeChoices = listOf(
+    Choice("follows the system", SettingValues.THEME_SYSTEM),
+    Choice("dark", SettingValues.THEME_DARK),
+    Choice("light", SettingValues.THEME_LIGHT),
+)
+
+val IconChoices = listOf(Choice("shown in lists", true), Choice("hidden", false))
+
+val TransportChoices = listOf(Choice("always shown", true), Choice("on touch", false))
+
+val TiltChoices = listOf(Choice("on", true), Choice("off", false))
+
+/** Following the system's accent first, then the fixed colours by [names], in palette order. */
+fun accentChoices(names: List<String>): List<Choice<AccentPick>> =
+    listOf(Choice<AccentPick>("follows the system", AccentPick.System)) +
+        names.mapIndexed { index, name -> Choice(name, AccentPick.Fixed(index)) }

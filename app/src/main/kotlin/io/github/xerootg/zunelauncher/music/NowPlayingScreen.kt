@@ -64,6 +64,7 @@ import io.github.xerootg.zunelauncher.media.MediaSource
 import io.github.xerootg.zunelauncher.media.PlayState
 import io.github.xerootg.zunelauncher.media.Playable
 import io.github.xerootg.zunelauncher.media.Playback
+import io.github.xerootg.zunelauncher.media.PlaybackRules
 import io.github.xerootg.zunelauncher.media.RepeatMode
 import io.github.xerootg.zunelauncher.motion.Accel
 import io.github.xerootg.zunelauncher.motion.Away
@@ -128,6 +129,9 @@ private val BackdropMoves = Moves(
 /** How far the art must be dragged, as a share of the screen, before letting go skips. */
 private const val SkipDrag = 0.25f
 
+// Why shuffle and repeat are greyed over a queue of books or episodes, and how to have them back.
+private const val SpokenOrderLine = "books and podcasts play in order; queue songs to shuffle or repeat"
+
 /**
  * Now playing: artist and album at the top, the cover with the progress line under it, the
  * song title with the next few songs, and shuffle, repeat and the song's rating at the bottom,
@@ -174,7 +178,10 @@ fun NowPlayingScreen(app: ZuneApp, open: (Screen, HeroOrigin?) -> Unit) {
 
     Box(Modifier.fillMaxSize().pointerInput(Unit) { watchHeld { held = it } }) {
         ArtistBackdrop(rememberArtistPicture(app.library, current?.id), Modifier.zuneMotion(BackdropMoves))
-        NowPlayingPage(playback, app.library, app.ratingSaver, app.prefs.transportAlways, open) { transport = true }
+        NowPlayingPage(playback, app.library, app.ratingSaver, app.prefs.transportAlways, app.prefs.spokenSpeed, { speed ->
+            app.prefs.chooseSpokenSpeed(speed)
+            playback.setSpokenSpeed(speed)
+        }, open) { transport = true }
         val item = current
         if (present && item != null) {
             TransportOverlay(
@@ -199,7 +206,9 @@ private suspend fun PointerInputScope.swallowTouches() {
 
 /**
  * The page itself, under the transport; [showTransport] is called when the cover is tapped.
- * With [transportAlways] it carries the row of previous, play and next.
+ * With [transportAlways] it carries the row of previous, play and next. While spoken word plays,
+ * the rating's cell beside shuffle and repeat holds the listening speed, [spokenSpeed], which a
+ * tap moves on through [setSpokenSpeed].
  */
 @Composable
 private fun NowPlayingPage(
@@ -207,6 +216,8 @@ private fun NowPlayingPage(
     library: MediaSource,
     saver: RatingSaver,
     transportAlways: Boolean,
+    spokenSpeed: Float,
+    setSpokenSpeed: (Float) -> Unit,
     open: (Screen, HeroOrigin?) -> Unit,
     showTransport: () -> Unit,
 ) {
@@ -273,13 +284,22 @@ private fun NowPlayingPage(
         // Read after the ratings, which take a new value whenever this answer may change, so a
         // sign-in or sign-out while the page is up shows at once.
         val unratable = remember(ratings, item.id) { library.unratable(item.id) }
+        // Spoken word plays in order and once, so shuffle and repeat stay greyed over a queue of it.
+        val spokenQueue = PlaybackRules.isSpokenQueue(queue)
         // A rating that was not saved says so for a moment, whichever song it was set on, and a
         // song that cannot be rated says why for as long as it plays: one line in the strip at
         // the top of the row, above the rings, ending above the heart. The strip is the room
         // the cells leave over their rings; the type steps down from its usual size until the
         // line fits it, so a large system font never runs it into the icons. A screen reader
-        // says it as it appears, since focus stays on the heart.
-        (notice?.line ?: unratable?.let(::unratableLine))?.let { line ->
+        // says it as it appears, since focus stays on the heart. A book or episode shows the
+        // speed in the heart's cell, so it has no rating to explain; over a queue of them the
+        // line says instead why shuffle and repeat are greyed.
+        val why = when {
+            spokenQueue -> SpokenOrderLine
+            item.spoken -> null
+            else -> unratable?.let(::unratableLine)
+        }
+        (notice?.line ?: why)?.let { line ->
             val strip = (RoundSpec.Control.cellHeight - RoundSpec.Control.ring) / 2
             BasicText(
                 line,
@@ -292,11 +312,14 @@ private fun NowPlayingPage(
                 autoSize = TextAutoSize.StepBased(minFontSize = ZuneType.Tiny.fontSize, maxFontSize = ZuneType.Line.fontSize),
             )
         }
-        // Shuffle at x 0, repeat at x 104 and the rating at x 208, the cells the controls row gives them.
+        // Shuffle at x 0, repeat at x 104 and the rating at x 208, the cells the controls row
+        // gives them. A book or episode keeps no rating here, so its third cell holds the
+        // listening speed instead.
         Row(Modifier.offset(y = zuneUnits(places.controlsTop)).zuneMotion(TextMoves)) {
             RoundButton(
                 ZuneIcon.Shuffle,
                 RoundSpec.Control,
+                enabled = !spokenQueue,
                 iconAlpha = if (shuffle) 1f else 0.25f,
                 ringAlpha = 0.6f,
                 description = if (shuffle) "shuffle is on" else "shuffle is off",
@@ -305,6 +328,7 @@ private fun NowPlayingPage(
             RoundButton(
                 ZuneIcon.Repeat,
                 RoundSpec.Control,
+                enabled = !spokenQueue,
                 iconAlpha = if (repeat == RepeatMode.Off) 0.25f else 1f,
                 ringAlpha = 0.6f,
                 badge = if (repeat == RepeatMode.One) "1" else null,
@@ -315,7 +339,17 @@ private fun NowPlayingPage(
                 },
             ) { playback.setRepeat(nextRepeat(repeat)) }
             Spacer(Modifier.width(zuneUnits(40f)))
-            RatingButton(saver, library.ratings, item.id, unratable)
+            if (item.spoken) {
+                RoundButton(
+                    null,
+                    RoundSpec.Control,
+                    ringAlpha = 0.6f,
+                    caption = speedLabel(spokenSpeed),
+                    description = "playing at ${speedLabel(spokenSpeed)} speed; tap for ${speedLabel(nextSpeed(spokenSpeed))}",
+                ) { setSpokenSpeed(nextSpeed(spokenSpeed)) }
+            } else {
+                RatingButton(saver, library.ratings, item.id, unratable)
+            }
         }
     }
 }

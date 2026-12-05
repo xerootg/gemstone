@@ -31,4 +31,16 @@ class LateAddressTest {
         assertNull(LateAddress.artSourceOf("zuneart:%ZZ"))
         assertNull(LateAddress.artSourceOf("zuneart:nocolon"))
     }
+
+    @Test
+    fun partAddressesNameTheItemAndTheFile() {
+        val id = MediaId("abs-1", MediaId.Kind.Book, "li/odd:key")
+        val part = LateAddress.part(id, 3)
+        assertEquals(id, LateAddress.mediaOf(part))
+        assertEquals(3, LateAddress.partOf(part))
+        assertTrue(LateAddress.isLate(part))
+        // A plain address is its item's first file.
+        assertEquals(0, LateAddress.partOf(LateAddress.media(id)))
+        assertEquals(0, LateAddress.partOf("https://example.org/a.mp3"))
+    }
 }

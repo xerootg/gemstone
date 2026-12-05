@@ -25,11 +25,17 @@ import java.util.concurrent.Executors
 class LateStreamResolver(private val library: MediaSource) : ResolvingDataSource.Resolver {
     override fun resolveDataSpec(dataSpec: DataSpec): DataSpec {
         if (dataSpec.uri.scheme != LateAddress.MEDIA) return dataSpec
-        val id = LateAddress.mediaOf(dataSpec.uri.toString()) ?: throw IOException("not a media address")
+        val address = dataSpec.uri.toString()
+        val id = LateAddress.mediaOf(address) ?: throw IOException("not a media address")
         // Only the kind of trouble goes into the error: the player hands errors to the session.
         val stream = runBlocking { library.stream(id) } ?: throw IOException("this item cannot be played now; its source may be signed out")
-        return dataSpec.withUri(stream.uri.toUri()).withAdditionalHeaders(stream.headers)
+        val uri = partUri(stream, LateAddress.partOf(address)) ?: throw IOException("this part of the item is no longer offered")
+        return dataSpec.withUri(uri.toUri()).withAdditionalHeaders(stream.headers)
     }
+
+    // An item in one file is its own first part.
+    private fun partUri(stream: Stream, index: Int): String? =
+        if (stream.parts.isEmpty()) stream.uri.takeIf { index == 0 } else stream.parts.getOrNull(index)?.uri
 
     // What the player reports as the address it loaded, in events and errors: never the query,
     // which carries the sign-in.

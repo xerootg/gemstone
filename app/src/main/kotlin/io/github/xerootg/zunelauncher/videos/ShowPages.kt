@@ -3,8 +3,6 @@ package io.github.xerootg.zunelauncher.videos
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import io.github.xerootg.zunelauncher.Screen
 import io.github.xerootg.zunelauncher.ZuneApp
@@ -15,9 +13,9 @@ import io.github.xerootg.zunelauncher.music.AlbumArt
 import io.github.xerootg.zunelauncher.music.EmptyLine
 import io.github.xerootg.zunelauncher.music.ListHeading
 import io.github.xerootg.zunelauncher.music.countOf
+import io.github.xerootg.zunelauncher.music.emptyOrTrouble
 import io.github.xerootg.zunelauncher.music.rememberMedia
 import io.github.xerootg.zunelauncher.music.rememberPlace
-import io.github.xerootg.zunelauncher.sources.troubleLine
 import io.github.xerootg.zunelauncher.ui.ToolbarAction
 import io.github.xerootg.zunelauncher.ui.ZuneIcon
 import io.github.xerootg.zunelauncher.ui.ZuneItemPage
@@ -77,14 +75,4 @@ fun SeasonPage(app: ZuneApp, season: Series, show: Series, open: (Screen, HeroOr
             }
         }
     }
-}
-
-/**
- * What an empty list inside one server's item says: why the server cannot be read, when it
- * cannot, since then the list is empty for that reason and not because the item has nothing.
- */
-@Composable
-private fun emptyOrTrouble(app: ZuneApp, source: String, empty: String): String {
-    val troubles by app.library.troubles.collectAsState()
-    return troubles.firstOrNull { it.source == source }?.let { troubleLine(it.trouble) } ?: empty
 }

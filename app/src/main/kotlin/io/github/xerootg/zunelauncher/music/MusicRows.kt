@@ -276,6 +276,45 @@ private fun Modifier.upright(): Modifier = layout { measurable, constraints ->
     }
 }
 
+/**
+ * The album-row look for anything with a picture and no songs to show under it (a film, a show,
+ * a podcast, a book): the picture at the left, cropped square, the name in bold and its [detail]
+ * line. Held, the name glows and the detail brightens. Without a picture the name
+ * stands in a faint square, as an album's does.
+ */
+@Composable
+fun PictureRow(
+    title: String,
+    detail: String,
+    artwork: String?,
+    modifier: Modifier,
+    name: Place? = null,
+    cover: Place? = null,
+    onLongClick: (() -> Unit)? = null,
+    onClick: () -> Unit,
+) {
+    val palette = LocalPalette.current
+    val hold = rememberHold()
+    Row(modifier.fillMaxWidth().height(zuneUnits(132f)).zuneHold(hold, onLongClick, onClick)) {
+        Box(Modifier.padding(top = zuneUnits(2f)).then(if (cover != null) Modifier.trackPlace(cover) else Modifier)) {
+            AlbumArt(artwork, zuneUnits(128f)) {
+                RowText(title, ZuneType.BigLight, palette.text, Modifier.align(Alignment.BottomStart).padding(zuneUnits(6f)), maxLines = 2)
+            }
+        }
+        Column(Modifier.padding(start = zuneUnits(8f), top = zuneUnits(2f))) {
+            RowText(
+                title,
+                ZuneType.NameTight,
+                palette.text,
+                Modifier.heightIn(max = zuneUnits(35f)).clipToBounds().then(if (name != null) Modifier.trackPlace(name) else Modifier),
+                maxLines = 2,
+                glow = hold::level,
+            )
+            RowText(detail, ZuneType.Line, palette.text, Modifier.brightenWith(hold))
+        }
+    }
+}
+
 /** A small heading over a list, such as how many albums follow. */
 @Composable
 fun ListHeading(text: String) {

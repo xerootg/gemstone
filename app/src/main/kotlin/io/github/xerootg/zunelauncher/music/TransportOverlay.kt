@@ -115,25 +115,29 @@ fun TransportOverlay(
             // The skip cells reach into the volume bands at the sides, where the volume icons
             // are not, and are laid over them so a touch there skips. Previous hangs off the
             // left edge with its icon at its inner side; next mirrors it.
+            // In spoken word previous and next jump within the item; see [jumpsOf].
+            val jump = jumpsOf(item.spoken)
             RoundButton(
-                ZuneIcon.Previous,
+                jump?.back ?: ZuneIcon.Previous,
                 RoundSpec.TransportSkip,
                 Modifier.offset(x = zuneUnits(-40f), y = zuneUnits(120f)),
                 glowDelay = TransportGlowDelay,
-                description = "previous song, or the start of this one",
+                caption = jump?.backCaption,
+                description = jump?.backDescription ?: "previous song, or the start of this one",
                 iconAlignment = Alignment.CenterEnd,
             ) {
                 onTouch()
                 playback.previous()
             }
-            val hasNext = upNext.isNotEmpty()
+            val hasNext = jump != null || upNext.isNotEmpty()
             RoundButton(
-                ZuneIcon.Next,
+                jump?.ahead ?: ZuneIcon.Next,
                 RoundSpec.TransportSkip,
                 Modifier.offset(x = zuneUnits(192f), y = zuneUnits(120f)),
                 enabled = hasNext,
                 glowDelay = TransportGlowDelay,
-                description = if (hasNext) "next song" else "next song; this is the last one, turn on repeat to go round",
+                caption = jump?.aheadCaption,
+                description = jump?.aheadDescription ?: if (hasNext) "next song" else "next song; this is the last one, turn on repeat to go round",
                 iconAlignment = Alignment.CenterStart,
             ) {
                 onTouch()

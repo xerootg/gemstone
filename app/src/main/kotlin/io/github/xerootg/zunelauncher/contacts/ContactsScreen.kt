@@ -25,7 +25,8 @@ import io.github.xerootg.zunelauncher.data.Contact
 import io.github.xerootg.zunelauncher.data.ContactMethods
 import io.github.xerootg.zunelauncher.data.Pin
 import io.github.xerootg.zunelauncher.motion.zuneItem
-import io.github.xerootg.zunelauncher.ui.LetterTile
+import io.github.xerootg.zunelauncher.ui.LetterMarker
+import io.github.xerootg.zunelauncher.ui.MarkerShape
 import io.github.xerootg.zunelauncher.ui.LocalOverlay
 import io.github.xerootg.zunelauncher.ui.LocalPalette
 import io.github.xerootg.zunelauncher.ui.MenuAction
@@ -110,7 +111,7 @@ private fun ContactList(app: ZuneApp, contacts: List<Contact>, grouped: Boolean,
             itemsIndexed(rows, key = { _, row -> (row.first ?: "c") + row.second.id }) { index, (header, contact) ->
                 val slot = Modifier.zuneItem { index - listState.firstVisibleItemIndex + 1 }
                 if (header != null) {
-                    LetterTile(header, slot.padding(start = zuneUnits(8f), top = 14.dp, bottom = 6.dp))
+                    LetterMarker(header, MarkerShape.Row, slot)
                 } else {
                     ZuneRow(
                         title = contact.name,

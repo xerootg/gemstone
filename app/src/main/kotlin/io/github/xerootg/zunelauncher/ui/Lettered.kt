@@ -21,11 +21,10 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
 import io.github.xerootg.zunelauncher.motion.zuneItem
 import kotlinx.coroutines.flow.filter
 
-/** A row of an alphabetical list: the letter tile in front of a group, or one item. */
+/** A row of an alphabetical list: the letter marker in front of a group, or one item. */
 sealed interface LetterRow<out T> {
     /** Text, because lazy list keys have to survive being saved with the screen's state. */
     val key: String
@@ -50,7 +49,7 @@ class Lettered<T>(val rows: List<LetterRow<T>>, val complete: Boolean = true) {
 }
 
 /**
- * Groups an alphabetical list under letter tiles. Every letter appears once, in index order,
+ * Groups an alphabetical list under letter markers. Every letter appears once, in index order,
  * even where the sort scattered a letter's names (symbols sort on both sides of the letters);
  * within a group the given order is kept. Keys must be unique, as lazy lists require.
  */
@@ -68,7 +67,7 @@ fun <T> lettered(items: List<T>, name: (T) -> String, complete: Boolean = true, 
 }
 
 /**
- * An alphabetical list with letter tiles between the groups and the index down the right
+ * An alphabetical list with letter markers between the groups and the index down the right
  * edge. A list read a page at a time passes [onNearEnd], which is called whenever the last
  * rows come into view, to read the next page, and [onSeek], which is asked to read on to a
  * letter the index was touched at but the list has not reached; see [LetterIndex].
@@ -92,7 +91,7 @@ fun <T> LetteredList(
             itemsIndexed(list.rows, key = { _, it -> it.key }) { index, entry ->
                 val slot = Modifier.zuneItem { index - state.firstVisibleItemIndex + 1 }
                 when (entry) {
-                    is LetterRow.Header -> LetterTile(entry.letter, slot.padding(start = zuneUnits(8f), top = 14.dp, bottom = 6.dp))
+                    is LetterRow.Header -> LetterMarker(entry.letter, MarkerShape.Row, slot)
                     is LetterRow.Item -> row(entry.item, slot)
                 }
             }

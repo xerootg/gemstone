@@ -17,6 +17,7 @@ class CombinedSourceTest {
         override val shelves: Set<Shelf> = setOf(Shelf.Music),
         private val films: List<String> = emptyList(),
         private val knows: Boolean = false,
+        private val books: List<String> = emptyList(),
     ) : MediaSource {
         val tracks = titles.map {
             val id = MediaId(name, MediaId.Kind.Track, it)
@@ -50,6 +51,9 @@ class CombinedSourceTest {
         }
         override fun knowsArtists(id: MediaId) = knows && id.source == name
         override suspend fun artistInfo(id: MediaId) = ArtistInfo("about $name", emptyList(), emptyList()).takeIf { knowsArtists(id) }
+        override suspend fun bookPage(from: Int, count: Int) =
+            LocalLibrary.pageOf(books.map { Book(MediaId(name, MediaId.Kind.Book, it), it, "author", "", 0, null, "") }, from, count)
+        override suspend fun chapters(item: MediaId) = if (item.source == name) listOf(Chapter("$name chapter", 0, 1)) else emptyList()
         override suspend fun stream(id: MediaId): Stream? {
             streamed = id
             return Stream("https://example.org/$id")
@@ -128,5 +132,15 @@ class CombinedSourceTest {
         assertNull(combined.artistInfo(onPhone))
         // A source no longer listed knows nothing.
         assertEquals(false, combined.knowsArtists(MediaId("gone", MediaId.Kind.Artist, "1")))
+    }
+
+    @Test
+    fun booksMergeInNameOrderAndChaptersGoToTheirSource() = runBlocking {
+        val one = Fake("abs-1", emptyList(), shelves = setOf(Shelf.Audiobooks), books = listOf("Dune", "Persuasion"))
+        val two = Fake("abs-2", emptyList(), shelves = setOf(Shelf.Audiobooks, Shelf.Podcasts), books = listOf("Emma"))
+        val combined = CombinedSource(MutableStateFlow(listOf(LabelledSource(one, "a"), LabelledSource(two, "b"))))
+        settle { Shelf.Podcasts in combined.offered.value && combined.revision.value > 0 }
+        assertEquals(listOf("Dune", "Emma", "Persuasion"), combined.bookPage(0, 10).map { it.title })
+        assertEquals(listOf("abs-2 chapter"), combined.chapters(MediaId("abs-2", MediaId.Kind.Book, "Emma")).map { it.title })
     }
 }

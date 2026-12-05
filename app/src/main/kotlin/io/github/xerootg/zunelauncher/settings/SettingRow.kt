@@ -1,0 +1,134 @@
+package io.github.xerootg.zunelauncher.settings
+
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import io.github.xerootg.zunelauncher.motion.Away
+import io.github.xerootg.zunelauncher.motion.LocalTransition
+import io.github.xerootg.zunelauncher.motion.Move
+import io.github.xerootg.zunelauncher.motion.Moves
+import io.github.xerootg.zunelauncher.motion.Phase
+import io.github.xerootg.zunelauncher.motion.rememberHold
+import io.github.xerootg.zunelauncher.motion.zuneContent
+import io.github.xerootg.zunelauncher.motion.zuneHold
+import io.github.xerootg.zunelauncher.motion.zuneHomeContent
+import io.github.xerootg.zunelauncher.music.RowText
+import io.github.xerootg.zunelauncher.ui.LocalPalette
+import io.github.xerootg.zunelauncher.ui.ZuneText
+import io.github.xerootg.zunelauncher.ui.ZuneType
+import io.github.xerootg.zunelauncher.ui.zuneUnits
+
+/** Where the settings pages' content starts (units), and the room before their first row. */
+const val SettingsTop = 75f
+const val SettingsLead = 16f
+
+/** The empty room after the last row, so it can scroll clear of the bottom (units). */
+const val SettingsTail = 64f
+
+/**
+ * The settings list: it arrives like any list, is gone at once when the user goes deeper (the
+ * header word carries the move), and on a return stays hidden until the page that leaves has
+ * gone, then fades up as home does.
+ */
+fun Modifier.settingsListMotion(): Modifier = composed {
+    when (LocalTransition.current.phase) {
+        Phase.ExitForward -> graphicsLayer { alpha = 0f }
+        Phase.EnterBack -> zuneHomeContent()
+        else -> zuneContent()
+    }
+}
+
+/** A setting's own page neither rises nor sinks: it comes forward from behind, and drops back. */
+val SettingPageMoves = Moves(
+    enterForward = Move(Away(z = 300f)),
+    exitBack = Move(Away(z = 200f)),
+)
+
+/**
+ * A row of the settings pages: one name, 48 units tall, 8 in, and nothing else on it. On a
+ * page of choices [selected] says whether this is the current one: the current choice is at
+ * full brightness and the others dimmed, and a screen reader hears which is selected. A row
+ * that cannot be used ([blocked] says why) stays in place, greyed, with the reason under it.
+ * [leading] stands before the name, as the accent page's swatches do; [nameModifier] lets the
+ * top list follow where a name is, for the header word to grow from. A name wraps to
+ * [nameLines]; the top list keeps one, since its header word grows from a single line.
+ */
+@Composable
+fun SettingRow(
+    name: String,
+    modifier: Modifier = Modifier,
+    selected: Boolean? = null,
+    blocked: String? = null,
+    nameModifier: Modifier = Modifier,
+    nameLines: Int = 2,
+    leading: (@Composable () -> Unit)? = null,
+    onClick: () -> Unit,
+) {
+    val palette = LocalPalette.current
+    val hold = rememberHold()
+    val color = when {
+        blocked != null -> palette.faint
+        selected == false -> palette.text.copy(alpha = 0.6f)
+        else -> palette.text
+    }
+    Column(
+        modifier
+            .fillMaxWidth()
+            .heightIn(min = zuneUnits(48f))
+            .then(if (blocked == null) Modifier.zuneHold(hold, null, onClick) else Modifier)
+            // One control to a screen reader: its name, the reason it is blocked, and its state,
+            // even when a blocked row has no click to merge them.
+            .semantics(mergeDescendants = true) {
+                if (selected != null) {
+                    this.selected = selected
+                    role = Role.RadioButton
+                } else {
+                    role = Role.Button
+                }
+                if (blocked != null) disabled()
+            }
+            .padding(start = zuneUnits(8f), top = zuneUnits(12f), end = zuneUnits(8f)),
+    ) {
+        // At least as tall as the name at the usual type size, taller when the system's is larger.
+        Row(Modifier.heightIn(min = zuneUnits(28f)), verticalAlignment = Alignment.CenterVertically) {
+            if (leading != null) {
+                leading()
+                Spacer(Modifier.width(zuneUnits(8f)))
+            }
+            RowText(name, ZuneType.Setting, color, nameModifier, maxLines = nameLines, glow = { hold.level })
+        }
+        if (blocked != null) SettingHint(blocked, Modifier.padding(top = zuneUnits(4f)), inset = false)
+        Spacer(Modifier.height(zuneUnits(8f)))
+    }
+}
+
+/**
+ * A line that says what a page does, or why a row cannot be used: the paragraph type, dimmed.
+ * Lines under a page's header are [inset] 8 like its rows; under a row it already is.
+ */
+@Composable
+fun SettingHint(text: String, modifier: Modifier = Modifier, inset: Boolean = true) {
+    ZuneText(
+        text,
+        ZuneType.InfoBody,
+        modifier.padding(start = zuneUnits(if (inset) 8f else 0f), end = zuneUnits(8f)),
+        color = LocalPalette.current.text.copy(alpha = 0.6f),
+        // Never cut short: the page scrolls, and a clipped reason says nothing.
+        maxLines = Int.MAX_VALUE,
+    )
+}

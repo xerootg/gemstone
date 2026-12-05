@@ -29,6 +29,7 @@ import io.github.xerootg.zunelauncher.media.Playable
 import io.github.xerootg.zunelauncher.media.Playback
 import io.github.xerootg.zunelauncher.motion.HeroOrigin
 import io.github.xerootg.zunelauncher.motion.ZuneMotion
+import io.github.xerootg.zunelauncher.sources.troubleLine
 import io.github.xerootg.zunelauncher.ui.LocalOverlay
 import io.github.xerootg.zunelauncher.ui.LocalPalette
 import io.github.xerootg.zunelauncher.ui.MenuAction
@@ -195,4 +196,14 @@ fun rememberMusicActions(app: ZuneApp, open: (Screen, HeroOrigin?) -> Unit): Mus
     return remember(app, overlay, scope, open, withMusic) {
         MusicActions(library, app.playback, app.ratingSaver, overlay, scope, open) { library.labelOf(it, withMusic) }
     }
+}
+
+/**
+ * What an empty list inside one server's item says: why the server cannot be read, when it
+ * cannot, since then the list is empty for that reason and not because the item has nothing.
+ */
+@Composable
+fun emptyOrTrouble(app: ZuneApp, source: String, empty: String): String {
+    val troubles by app.library.troubles.collectAsState()
+    return troubles.firstOrNull { it.source == source }?.let { troubleLine(it.trouble) } ?: empty
 }

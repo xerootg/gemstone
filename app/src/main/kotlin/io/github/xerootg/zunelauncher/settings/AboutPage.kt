@@ -1,0 +1,53 @@
+package io.github.xerootg.zunelauncher.settings
+
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import io.github.xerootg.zunelauncher.R
+import io.github.xerootg.zunelauncher.motion.zuneMotion
+import io.github.xerootg.zunelauncher.ui.LocalPalette
+import io.github.xerootg.zunelauncher.ui.ZuneScreen
+import io.github.xerootg.zunelauncher.ui.ZuneText
+import io.github.xerootg.zunelauncher.ui.ZuneType
+import io.github.xerootg.zunelauncher.ui.zuneUnits
+
+/**
+ * An information page: plain lines of text that cannot be tapped. The main fact is large and
+ * bold, the one under it dimmed, then a paragraph. The panel scrolls only so that a short
+ * screen, a phone turned on its side or large system type, can still reach all of it.
+ */
+@Composable
+fun AboutPage() {
+    val context = LocalContext.current
+    val palette = LocalPalette.current
+    val version = remember { context.packageManager.getPackageInfo(context.packageName, 0).versionName }
+    ZuneScreen(SettingPage.About.title, contentMotion = { zuneMotion(SettingPageMoves) }) {
+        Column(
+            Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .navigationBarsPadding()
+                .padding(start = zuneUnits(8f), end = zuneUnits(4f)),
+        ) {
+            ZuneText(stringResource(R.string.app_name).lowercase(), ZuneType.InfoMain)
+            ZuneText("version $version", ZuneType.SettingLine, color = palette.text.copy(alpha = 0.6f))
+            Spacer(Modifier.height(zuneUnits(17f)))
+            ZuneText(
+                "free software under the GNU GPL v3. the Selawik font is used under the SIL Open Font License.",
+                ZuneType.InfoBody,
+                maxLines = Int.MAX_VALUE,
+            )
+            Spacer(Modifier.height(zuneUnits(SettingsTail)))
+        }
+    }
+}

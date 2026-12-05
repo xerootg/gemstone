@@ -2,7 +2,7 @@ package io.github.xerootg.zunelauncher.data
 
 import android.content.Context
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -36,18 +36,24 @@ sealed interface Pin {
 class Prefs(context: Context) {
     private val store = context.getSharedPreferences("zune", Context.MODE_PRIVATE)
 
-    var theme by mutableStateOf(store.getString("theme", "system") ?: "system")
+    private val stored = SettingValues.read(store.all)
+
+    var theme by mutableStateOf(stored.theme)
         private set
-    var accent by mutableIntStateOf(store.getInt("accent", 0))
+    var accent by mutableStateOf(stored.accent)
         private set
-    var showIcons by mutableStateOf(store.getBoolean("showIcons", true))
+    var showIcons by mutableStateOf(stored.showIcons)
         private set
 
     /**
      * Whether now playing shows previous, play and next all the time; otherwise they come up
      * only with a tap on the cover. Shown by default, since a hidden transport is easy to miss.
      */
-    var transportAlways by mutableStateOf(store.getBoolean("transportAlways", true))
+    var transportAlways by mutableStateOf(stored.transportAlways)
+        private set
+
+    /** How fast audiobooks and podcasts play; music and video always play at normal speed. */
+    var spokenSpeed by mutableFloatStateOf(store.getFloat("spokenSpeed", 1f))
         private set
 
     /**
@@ -55,7 +61,7 @@ class Prefs(context: Context) {
      * depths separating a little. On by default; the system's "remove animations" also stops
      * it, without changing this.
      */
-    var tilt by mutableStateOf(store.getBoolean("tilt", true))
+    var tilt by mutableStateOf(stored.tilt)
         private set
 
     /**
@@ -68,33 +74,37 @@ class Prefs(context: Context) {
     val pins = mutableStateListOf<Pin>().apply { addAll(readList("pins").mapNotNull(Pin::decode)) }
     val recents = mutableStateListOf<String>().apply { addAll(readList("recents")) }
 
-    fun cycleTheme() {
-        theme = when (theme) {
-            "system" -> "dark"
-            "dark" -> "light"
-            else -> "system"
+    fun chooseTheme(value: String) {
+        theme = value
+        store.edit { putString(SettingValues.KEY_THEME, value) }
+    }
+
+    fun chooseAccent(pick: AccentPick) {
+        accent = accent.with(pick)
+        store.edit {
+            putInt(SettingValues.KEY_ACCENT, accent.index)
+            putBoolean(SettingValues.KEY_ACCENT_SYSTEM, accent.followsSystem)
         }
-        store.edit { putString("theme", theme) }
     }
 
-    fun cycleAccent(count: Int) {
-        accent = (accent + 1) % count
-        store.edit { putInt("accent", accent) }
+    fun chooseShowIcons(value: Boolean) {
+        showIcons = value
+        store.edit { putBoolean(SettingValues.KEY_SHOW_ICONS, value) }
     }
 
-    fun toggleIcons() {
-        showIcons = !showIcons
-        store.edit { putBoolean("showIcons", showIcons) }
+    fun chooseTransportAlways(value: Boolean) {
+        transportAlways = value
+        store.edit { putBoolean(SettingValues.KEY_TRANSPORT_ALWAYS, value) }
     }
 
-    fun toggleTransportAlways() {
-        transportAlways = !transportAlways
-        store.edit { putBoolean("transportAlways", transportAlways) }
+    fun chooseTilt(value: Boolean) {
+        tilt = value
+        store.edit { putBoolean(SettingValues.KEY_TILT, value) }
     }
 
-    fun toggleTilt() {
-        tilt = !tilt
-        store.edit { putBoolean("tilt", tilt) }
+    fun chooseSpokenSpeed(speed: Float) {
+        spokenSpeed = speed
+        store.edit { putFloat("spokenSpeed", speed) }
     }
 
     fun chooseMessagingApps(owners: Set<String>) {

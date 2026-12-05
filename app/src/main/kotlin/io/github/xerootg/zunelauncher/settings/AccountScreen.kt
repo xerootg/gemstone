@@ -36,8 +36,8 @@ import kotlinx.coroutines.launch
 
 /**
  * Signing in to a server of [kind]: its address, the user name, and a password, or for a
- * Subsonic server such as Navidrome an API key instead. A Jellyfin server takes a password only,
- * exchanged for a token. A new account when [id] is null, otherwise the saved one, whose address
+ * Subsonic server such as Navidrome or an Audiobookshelf server an API key instead. A Jellyfin
+ * server takes a password only, exchanged for a token. A new account when [id] is null, otherwise the saved one, whose address
  * and user name are filled in; the password is always typed afresh, since it was never kept.
  * Signing in proves the sign-in with the server before anything is saved, and the page says in
  * one line why when it does not work. What is typed lives only in this page's memory.
@@ -52,6 +52,7 @@ fun AccountScreen(app: ZuneApp, id: String?, kind: String) {
     var user by remember { mutableStateOf(existing?.user.orEmpty()) }
     var secret by remember { mutableStateOf("") }
     val jellyfin = kind == Account.JELLYFIN
+    val audiobookshelf = kind == Account.AUDIOBOOKSHELF
     var useKey by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var problem by remember { mutableStateOf<String?>(null) }
@@ -71,7 +72,14 @@ fun AccountScreen(app: ZuneApp, id: String?, kind: String) {
             contentPadding = WindowInsets.navigationBars.asPaddingValues(),
         ) {
             item(key = "about") {
-                Note(if (jellyfin) "a jellyfin server, for films and television" else "a server with the subsonic api, such as navidrome", Modifier.zuneItem(0))
+                Note(
+                    when {
+                        jellyfin -> "a jellyfin server, for films and television"
+                        audiobookshelf -> "an audiobookshelf server, for audiobooks and podcasts"
+                        else -> "a server with the subsonic api, such as navidrome"
+                    },
+                    Modifier.zuneItem(0),
+                )
             }
             item(key = "address") {
                 ZuneTextBox(address, { address = it; problem = null }, "server address", Modifier.zuneItem(1), kind = EntryKind.Address)
@@ -98,6 +106,8 @@ fun AccountScreen(app: ZuneApp, id: String?, kind: String) {
                     enabled = !jellyfin,
                     detail = when {
                         jellyfin -> "a password, exchanged for a token and then forgotten; jellyfin signs in no other way here"
+                        audiobookshelf && useKey -> "an api key made on the server under settings, api keys; tap for a password"
+                        audiobookshelf -> "a password, exchanged for a token and then forgotten; tap for an api key"
                         useKey -> "an api key made on the server, for servers that offer them; tap for a password"
                         else -> "a password, exchanged for a token where the server allows it; tap for an api key"
                     },
@@ -117,10 +127,10 @@ fun AccountScreen(app: ZuneApp, id: String?, kind: String) {
                     busy = true
                     problem = null
                     scope.launch {
-                        problem = if (jellyfin) {
-                            app.sources.signInJellyfin(existing?.id, address, user.trim(), secret)
-                        } else {
-                            app.sources.signInSubsonic(existing?.id, address, user.trim(), secret, useKey)
+                        problem = when {
+                            jellyfin -> app.sources.signInJellyfin(existing?.id, address, user.trim(), secret)
+                            audiobookshelf -> app.sources.signInAudiobookshelf(existing?.id, address, user.trim(), secret, useKey)
+                            else -> app.sources.signInSubsonic(existing?.id, address, user.trim(), secret, useKey)
                         }
                         busy = false
                         if (problem == null) {

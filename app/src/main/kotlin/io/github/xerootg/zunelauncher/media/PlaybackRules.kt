@@ -107,8 +107,70 @@ internal object PlaybackRules {
     /** Whether an item is a video, by the media type it was queued with. */
     fun isVideo(mediaType: Int?): Boolean = mediaType == MediaMetadata.MEDIA_TYPE_VIDEO
 
-    /** What the player tells the system it is playing: a film's sound for video, music otherwise. */
-    fun contentType(mediaType: Int?): Int = if (isVideo(mediaType)) C.AUDIO_CONTENT_TYPE_MOVIE else C.AUDIO_CONTENT_TYPE_MUSIC
+    /** Whether an item is spoken word, an audiobook or a podcast episode, by the media type it was queued with. */
+    fun isSpoken(mediaType: Int?): Boolean =
+        mediaType == MediaMetadata.MEDIA_TYPE_AUDIO_BOOK || mediaType == MediaMetadata.MEDIA_TYPE_PODCAST_EPISODE
+
+    /**
+     * What the player tells the system it is playing: a film's sound for video, speech for
+     * spoken word, music otherwise. Speech pauses through a short interruption, such as a
+     * navigation prompt, where music would only play on quieter, so no words are missed.
+     */
+    fun contentType(mediaType: Int?): Int = when {
+        isVideo(mediaType) -> C.AUDIO_CONTENT_TYPE_MOVIE
+        isSpoken(mediaType) -> C.AUDIO_CONTENT_TYPE_SPEECH
+        else -> C.AUDIO_CONTENT_TYPE_MUSIC
+    }
+
+    /**
+     * Whether next is offered whatever the player says: while [spoken] word plays next steps on
+     * within the item, so it works wherever stepping on does ([canSeekForward]), the last item
+     * of a queue and a book queued alone included.
+     */
+    fun offersSpokenNext(spoken: Boolean, canSeekForward: Boolean): Boolean = spoken && canSeekForward
+
+    /**
+     * Whether an item the player just moved to must first be taken to where the owner left it,
+     * as its source knows it now. Only spoken word remembers a place, and only when nobody chose
+     * one: the queue moving on by itself or a skip to an item from its start, or any change of
+     * queue that lands on an item whose start the owner did not name ([placed]): a new queue
+     * played "from where it was left", which starts at a list's copy of the place that may be
+     * older than the source's, or the next item after the current one is taken out. A new queue
+     * that names its start (from the start, from a chapter) is left alone.
+     */
+    fun resumesOnArrival(spoken: Boolean, transitionReason: Int, positionMs: Long, placed: Boolean): Boolean = spoken && when (transitionReason) {
+        Player.MEDIA_ITEM_TRANSITION_REASON_AUTO, Player.MEDIA_ITEM_TRANSITION_REASON_SEEK -> positionMs < UNPLACED_MS
+        Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED -> !placed
+        else -> false
+    }
+
+    /**
+     * Whether the place the source answered with ([resumeMs]) should move the item, which arrived
+     * at [arrivedMs] and is at [positionMs] now: there is an answer (the start is one, for an
+     * item begun again or finished elsewhere since a list was read), it is not where the item
+     * already is, and the owner has neither moved meanwhile nor heard so much that a jump would
+     * surprise them more than help.
+     */
+    fun movesToResume(arrivedMs: Long, positionMs: Long, resumeMs: Long?): Boolean =
+        resumeMs != null && positionMs - arrivedMs in 0 until LATE_RESUME_MS && kotlin.math.abs(resumeMs - positionMs) > SAME_PLACE_MS
+
+    /** How near its start an arrived item must be to count as not placed by anyone. */
+    const val UNPLACED_MS = 3_000L
+
+    /** How long after arriving a place that answered late may still move the item. */
+    const val LATE_RESUME_MS = 15_000L
+
+    /** How near the item already is to the answered place for a jump to be not worth it. */
+    const val SAME_PLACE_MS = 2_000L
+
+    /**
+     * Whether a queue is spoken word only, which plays in order and once: shuffle and repeat
+     * set for music would otherwise jumble a podcast's episodes or loop a book.
+     */
+    fun isSpokenQueue(items: List<Playable>): Boolean = items.isNotEmpty() && items.all(Playable::spoken)
+
+    /** The speed an item plays at: the owner's listening speed for spoken word, normal for anything else. */
+    fun speedFor(mediaType: Int?, spokenSpeed: Float): Float = if (isSpoken(mediaType)) spokenSpeed else 1f
 
     /**
      * Whether a video that is about to play, or playing, must be paused. A video is only seen

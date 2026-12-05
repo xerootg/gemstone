@@ -34,7 +34,7 @@ import androidx.compose.ui.unit.DpSize
 import io.github.xerootg.zunelauncher.motion.ZuneMotion
 import kotlinx.coroutines.delay
 
-enum class ZuneIcon { Play, Pause, Add, Back, Shuffle, Repeat, Previous, Next, Send, VolumeUp, VolumeDown, Heart, HeartFull, HeartBroken }
+enum class ZuneIcon { Play, Pause, Add, Back, Shuffle, Repeat, Previous, Next, Send, VolumeUp, VolumeDown, Heart, HeartFull, HeartBroken, FromStart, JumpBack, JumpAhead }
 
 /**
  * Sizes of one kind of round button, in units: the touch cell, the icon's box, the hairline
@@ -94,11 +94,13 @@ class RoundSpec(val cellWidth: Float, val cellHeight: Float, val icon: Float, va
  * halo around it. The halo lights at the touch (or [glowDelay] frames into it) and fades over
  * seven frames when released. [iconAlpha] and [ringAlpha] carry states such as "off". The icon
  * stands in the middle of its cell unless [iconAlignment] and [iconPadding] place it elsewhere,
- * as in a tall cell whose icon keeps to the side nearer the middle of the screen.
+ * as in a tall cell whose icon keeps to the side nearer the middle of the screen. [caption] is a
+ * few characters in the middle of the ring, over the icon or, with no [icon], alone: the seconds
+ * a jump covers, or the speed spoken word plays at.
  */
 @Composable
 fun RoundButton(
-    icon: ZuneIcon,
+    icon: ZuneIcon?,
     spec: RoundSpec,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
@@ -109,6 +111,7 @@ fun RoundButton(
     description: String? = null,
     iconAlignment: Alignment = Alignment.Center,
     iconPadding: PaddingValues = PaddingValues(),
+    caption: String? = null,
     onClick: () -> Unit,
 ) {
     val palette = LocalPalette.current
@@ -142,6 +145,7 @@ fun RoundButton(
                     color = palette.text.copy(alpha = 0.6f),
                 )
             }
+            if (caption != null) ZuneText(caption, ZuneType.Badge, color = palette.text.copy(alpha = iconAlpha * dim))
         }
     }
 }
@@ -151,7 +155,7 @@ fun RoundButton(
  * where it is placed. Shared by every button that wears the round recipe, whatever its cell.
  */
 @Composable
-fun RoundGlyph(icon: ZuneIcon, spec: RoundSpec, color: Color, glow: () -> Float, iconAlpha: Float = 1f, ringAlpha: Float = 1f) {
+fun RoundGlyph(icon: ZuneIcon?, spec: RoundSpec, color: Color, glow: () -> Float, iconAlpha: Float = 1f, ringAlpha: Float = 1f) {
     val iconSize = zuneUnits(spec.icon)
     val ring = zuneUnits(spec.ring)
     // The halo is larger than the cell it lights; required, or the cell would clamp it.
@@ -170,6 +174,7 @@ fun RoundGlyph(icon: ZuneIcon, spec: RoundSpec, color: Color, glow: () -> Float,
                 style = Stroke(width = (ring.toPx() * 0.04f).coerceAtLeast(1.5f)),
             )
         }
+        if (icon == null) return@Canvas
         val box = iconSize.toPx()
         translate(center.x - box / 2f, center.y - box / 2f) {
             drawIcon(icon, color.copy(alpha = maxOf(iconAlpha, g)), box)
@@ -238,6 +243,39 @@ fun DrawScope.drawIcon(icon: ZuneIcon, color: Color, box: Float) {
             val w = r * 0.3f
             val barLeft = if (way > 0f) c + r * 0.55f else c - r * 0.55f - w
             drawRect(color, Offset(barLeft, c - r), Size(w, r * 2f))
+        }
+        ZuneIcon.FromStart -> {
+            // A bar, then a play triangle: play from the very start.
+            val w = r * 0.3f
+            drawRect(color, Offset(c - r, c - r), Size(w, r * 2f))
+            drawPath(
+                Path().apply {
+                    moveTo(c - r * 0.45f, c - r)
+                    lineTo(c + r, c)
+                    lineTo(c - r * 0.45f, c + r)
+                    close()
+                },
+                color,
+            )
+        }
+        ZuneIcon.JumpBack, ZuneIcon.JumpAhead -> {
+            // Three quarters of a circle round the button's caption, the arrow at its top end
+            // pointing the way the jump goes; back is ahead mirrored.
+            val way = if (icon == ZuneIcon.JumpAhead) 1f else -1f
+            val radius = r * 1.25f
+            drawArc(
+                color,
+                startAngle = if (way > 0f) 0f else 180f,
+                sweepAngle = 270f * way,
+                useCenter = false,
+                topLeft = Offset(c - radius, c - radius),
+                size = Size(radius * 2f, radius * 2f),
+                style = line,
+            )
+            val tip = Offset(c, c - radius)
+            val wing = r * 0.4f
+            drawLine(color, tip, Offset(c - way * wing, c - radius - wing), line.width, StrokeCap.Round)
+            drawLine(color, tip, Offset(c - way * wing, c - radius + wing), line.width, StrokeCap.Round)
         }
         ZuneIcon.Send -> drawPath(
             // A paper dart pointing right, its tail notched.
