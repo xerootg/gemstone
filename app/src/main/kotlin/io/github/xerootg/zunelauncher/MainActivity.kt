@@ -37,6 +37,7 @@ import io.github.xerootg.zunelauncher.home.HomeState
 import io.github.xerootg.zunelauncher.media.Album
 import io.github.xerootg.zunelauncher.media.Artist
 import io.github.xerootg.zunelauncher.media.Genre
+import io.github.xerootg.zunelauncher.media.Series
 import io.github.xerootg.zunelauncher.messaging.AppPickerScreen
 import io.github.xerootg.zunelauncher.messaging.ConversationScreen
 import io.github.xerootg.zunelauncher.messaging.MessagingScreen
@@ -61,6 +62,8 @@ import io.github.xerootg.zunelauncher.ui.OverlayState
 import io.github.xerootg.zunelauncher.ui.ZuneAccents
 import io.github.xerootg.zunelauncher.ui.ZuneMenuOverlay
 import io.github.xerootg.zunelauncher.ui.zunePalette
+import io.github.xerootg.zunelauncher.videos.SeasonPage
+import io.github.xerootg.zunelauncher.videos.ShowPage
 import io.github.xerootg.zunelauncher.videos.VideoPlayerScreen
 import io.github.xerootg.zunelauncher.videos.VideosScreen
 import kotlinx.coroutines.launch
@@ -81,8 +84,8 @@ sealed interface Screen {
     data object Settings : Screen
     data object Sources : Screen
 
-    /** A server's sign-in, by account id; null adds a new server. */
-    data class Account(val id: String?) : Screen
+    /** A server's sign-in, by account id and kind of server; a null id adds a new server. */
+    data class Account(val id: String?, val kind: String) : Screen
     data object Music : Screen
     data class MusicArtist(val artist: Artist) : Screen
     data class MusicAlbum(val album: Album) : Screen
@@ -90,6 +93,8 @@ sealed interface Screen {
     data object NowPlaying : Screen
     data object NowPlayingList : Screen
     data object Videos : Screen
+    data class VideoShow(val show: Series) : Screen
+    data class VideoSeason(val season: Series, val show: Series) : Screen
     data object VideoPlayer : Screen
 }
 
@@ -269,7 +274,7 @@ private fun ZuneRoot(
                     is Screen.Conversation -> ConversationScreen(app, screen)
                     Screen.Settings -> SettingsScreen(app, requestContacts) { navigator.push(Screen.Sources) }
                     Screen.Sources -> SourcesScreen(app, requestMusic) { navigator.push(it) }
-                    is Screen.Account -> AccountScreen(app, screen.id)
+                    is Screen.Account -> AccountScreen(app, screen.id, screen.kind)
                     Screen.Music -> MusicScreen(app, requestMusic, open)
                     is Screen.MusicArtist -> ArtistPage(app, screen.artist, open)
                     is Screen.MusicAlbum -> AlbumPage(app, screen.album, open)
@@ -277,6 +282,8 @@ private fun ZuneRoot(
                     Screen.NowPlaying -> NowPlayingScreen(app, open)
                     Screen.NowPlayingList -> NowPlayingListScreen(app)
                     Screen.Videos -> VideosScreen(app, requestVideo, open)
+                    is Screen.VideoShow -> ShowPage(app, screen.show, open)
+                    is Screen.VideoSeason -> SeasonPage(app, screen.season, screen.show, open)
                     Screen.VideoPlayer -> VideoPlayerScreen(app)
                 }
             }

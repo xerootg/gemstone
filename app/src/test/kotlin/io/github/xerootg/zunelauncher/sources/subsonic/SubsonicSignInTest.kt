@@ -1,6 +1,7 @@
 package io.github.xerootg.zunelauncher.sources.subsonic
 
 import io.github.xerootg.zunelauncher.media.SourceTrouble
+import io.github.xerootg.zunelauncher.sources.ServerAddress
 import io.github.xerootg.zunelauncher.sources.troubleLine
 import kotlinx.coroutines.runBlocking
 import okhttp3.OkHttpClient
@@ -109,7 +110,7 @@ class SubsonicSignInTest {
         // A plain http server reached as https: the handshake fails, and the line says what to try.
         val typed = "${server.hostName}:${server.port}"
         val refused = runBlocking { SubsonicSignIn.signIn(http, typed, "owner", "x", false) } as SignIn.Refused
-        assertEquals(SubsonicSignIn.NO_HTTPS, refused.line)
+        assertEquals(ServerAddress.NO_HTTPS, refused.line)
     }
 
     @Test
@@ -141,10 +142,10 @@ class SubsonicSignInTest {
 
     @Test
     fun onlyPlainHttpWarns() {
-        assertTrue(SubsonicSignIn.isPlain("http://music.example.org"))
-        assertFalse(SubsonicSignIn.isPlain("https://music.example.org"))
-        assertFalse(SubsonicSignIn.isPlain("music.example.org"))
-        assertFalse(SubsonicSignIn.isPlain(""))
+        assertTrue(ServerAddress.isPlain("http://music.example.org"))
+        assertFalse(ServerAddress.isPlain("https://music.example.org"))
+        assertFalse(ServerAddress.isPlain("music.example.org"))
+        assertFalse(ServerAddress.isPlain(""))
     }
 
     @Test

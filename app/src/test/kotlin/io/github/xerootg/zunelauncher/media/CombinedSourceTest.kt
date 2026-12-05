@@ -10,7 +10,13 @@ import org.junit.Test
 
 class CombinedSourceTest {
     /** A source of a few named tracks, all in one album. */
-    private class Fake(override val name: String, titles: List<String>, trouble: SourceTrouble? = null) : MediaSource {
+    private class Fake(
+        override val name: String,
+        titles: List<String>,
+        trouble: SourceTrouble? = null,
+        override val shelves: Set<Shelf> = setOf(Shelf.Music),
+        private val films: List<String> = emptyList(),
+    ) : MediaSource {
         val tracks = titles.map {
             val id = MediaId(name, MediaId.Kind.Track, it)
             Track(id, it, "artist", null, "album", MediaId(name, MediaId.Kind.Album, "1"), null, null, 0, null, LateAddress.media(id))
@@ -24,7 +30,8 @@ class CombinedSourceTest {
         override suspend fun tracks(within: MediaId) = if (within.source == name) tracks else emptyList()
         override suspend fun trackPage(from: Int, count: Int) = LocalLibrary.pageOf(tracks, from, count)
         override suspend fun genres() = emptyList<Genre>()
-        override suspend fun videos() = emptyList<Video>()
+        override suspend fun videoPage(shelf: Shelf, from: Int, count: Int) =
+            if (shelf != Shelf.Films) emptyList() else LocalLibrary.pageOf(films.map { Video(MediaId(name, MediaId.Kind.Video, it), it, 0, null, "", Shelf.Films) }, from, count)
         override suspend fun stream(id: MediaId): Stream? {
             streamed = id
             return Stream("https://example.org/$id")
@@ -56,6 +63,18 @@ class CombinedSourceTest {
         val combined = CombinedSource(MutableStateFlow(listOf(LabelledSource(phone, "this phone"), LabelledSource(server, "navidrome"))))
         settle { combined.troubles.value.isNotEmpty() && combined.withMusic.value.isNotEmpty() }
         assertNull(combined.labelOf(phone.tracks[0].id))
-        assertEquals(listOf("navidrome" to SourceTrouble.Unreachable), combined.troubles.value)
+        assertEquals(listOf(SourceProblem("navidrome", SourceTrouble.Unreachable, setOf(Shelf.Music), "subsonic-1")), combined.troubles.value)
+    }
+
+    @Test
+    fun filmsMergeInNameOrderAndShelvesAreGathered() = runBlocking {
+        val phone = Fake("local", emptyList(), shelves = setOf(Shelf.Music, Shelf.Clips))
+        val server = Fake("jellyfin-1", emptyList(), shelves = setOf(Shelf.Films, Shelf.Television), films = listOf("Alien", "Heat"))
+        val other = Fake("jellyfin-2", emptyList(), shelves = setOf(Shelf.Films), films = listOf("Brazil"))
+        val combined = CombinedSource(MutableStateFlow(listOf(LabelledSource(phone, "this phone"), LabelledSource(server, "a"), LabelledSource(other, "b"))))
+        settle { Shelf.Television in combined.offered.value && combined.revision.value > 0 }
+        assertEquals(setOf(Shelf.Music, Shelf.Clips, Shelf.Films, Shelf.Television), combined.offered.value)
+        assertEquals(listOf("Alien", "Brazil", "Heat"), combined.videoPage(Shelf.Films, 0, 10).map { it.title })
+        assertEquals(emptyList<Video>(), combined.videoPage(Shelf.Clips, 0, 10))
     }
 }

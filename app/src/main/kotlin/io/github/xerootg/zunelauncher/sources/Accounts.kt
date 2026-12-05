@@ -26,6 +26,7 @@ data class Account(val id: String, val kind: String, val address: String, val us
 
     companion object {
         const val SUBSONIC = "subsonic"
+        const val JELLYFIN = "jellyfin"
     }
 }
 

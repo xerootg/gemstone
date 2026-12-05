@@ -9,7 +9,15 @@ package io.github.xerootg.zunelauncher.media
  * anything, so it always comes last.
  */
 data class MediaId(val source: String, val kind: Kind, val key: String) {
-    enum class Kind(val tag: String) { Artist("artist"), Album("album"), Track("track"), Genre("genre"), Video("video") }
+    enum class Kind(val tag: String) {
+        Artist("artist"),
+        Album("album"),
+        Track("track"),
+        Genre("genre"),
+        Video("video"),
+        Show("show"),
+        Season("season"),
+    }
 
     init {
         require(source.isNotEmpty() && ':' !in source) { "bad source name: $source" }

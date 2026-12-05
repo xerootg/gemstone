@@ -4,6 +4,13 @@ import android.util.Log
 import io.github.xerootg.zunelauncher.media.CombinedSource
 import io.github.xerootg.zunelauncher.media.LabelledSource
 import io.github.xerootg.zunelauncher.media.MediaSource
+import io.github.xerootg.zunelauncher.sources.jellyfin.JellyfinAuth
+import io.github.xerootg.zunelauncher.sources.jellyfin.JellyfinClient
+import io.github.xerootg.zunelauncher.sources.jellyfin.JellyfinClientInfo
+import io.github.xerootg.zunelauncher.sources.jellyfin.JellyfinSignIn
+import io.github.xerootg.zunelauncher.sources.jellyfin.JellyfinSignInResult
+import io.github.xerootg.zunelauncher.sources.jellyfin.JellyfinSource
+import io.github.xerootg.zunelauncher.sources.jellyfin.PhoneCodecs
 import io.github.xerootg.zunelauncher.sources.subsonic.SubsonicAuth
 import io.github.xerootg.zunelauncher.sources.subsonic.SubsonicClient
 import io.github.xerootg.zunelauncher.sources.subsonic.SignIn
@@ -20,12 +27,13 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import java.security.SecureRandom
 
 /**
- * Every place music comes from: the phone itself and one source per saved account. Screens
+ * Every place music and video come from: the phone itself and one source per saved account. Screens
  * read [library], which merges them all; settings add and remove accounts here, and each
  * change rebuilds the list of sources, which tells the library to ask again. Each kind of
  * account has one entry in [makers]; nothing else here knows what kind of server it talks to.
@@ -33,12 +41,18 @@ import java.security.SecureRandom
  * Opening a saved sign-in reads the phone's key store, which can be slow, so the servers are
  * built off the main thread: the phone's own music is there at once and the servers join it.
  */
-class Sources(private val local: MediaSource, private val store: AccountStore, private val http: OkHttpClient) {
+class Sources(
+    private val local: MediaSource,
+    private val store: AccountStore,
+    private val http: OkHttpClient,
+    private val clientInfo: JellyfinClientInfo,
+) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     // How to make a source for each kind of account, from the account and its opened sign-in.
     private val makers: Map<String, (Account, String?) -> ServerSource?> = mapOf(
         Account.SUBSONIC to ::subsonic,
+        Account.JELLYFIN to ::jellyfin,
     )
 
     // The account each source was made for, so a changed account gets a new source.
@@ -53,6 +67,14 @@ class Sources(private val local: MediaSource, private val store: AccountStore, p
 
     /** Each saved account's source by account id, for showing how it is doing. */
     val servers: StateFlow<Map<String, ServerSource>> = _servers
+
+    private val _ready = MutableStateFlow(false)
+
+    /**
+     * Whether the saved accounts' sources have been built at least once, so a page laid out by
+     * what the sources list can wait for that rather than change its layout under the owner.
+     */
+    val ready: StateFlow<Boolean> = _ready
 
     /**
      * Goes up when covers may have changed, so remembered ones are dropped: the phone's music
@@ -73,32 +95,57 @@ class Sources(private val local: MediaSource, private val store: AccountStore, p
     suspend fun signInSubsonic(id: String?, address: String, user: String, secret: String, useKey: Boolean): String? {
         return when (val result = SubsonicSignIn.signIn(http, address, user, secret, useKey)) {
             is SignIn.Refused -> result.line
-            is SignIn.Done -> withContext(Dispatchers.IO) {
-                val accountId = id ?: newId(Account.SUBSONIC)
-                // Two servers that call themselves the same need telling apart.
-                val taken = store.accounts.value.any { it.id != accountId && it.label == result.label }
-                val label = if (taken) "${result.label} (${result.address.host})" else result.label
-                val account = Account(accountId, Account.SUBSONIC, result.address.toString(), user, label)
-                try {
-                    store.save(account, SubsonicClient.json.encodeToString(SubsonicAuth.serializer(), result.auth))
-                } catch (e: Exception) {
-                    // The key store can refuse (locked, reset, or broken on some phones).
-                    Log.w(TAG, "cannot seal the sign-in: ${e.javaClass.simpleName}")
-                    return@withContext CANNOT_SAVE
-                }
-                synchronized(built) { built.remove(account.id) }
-                rebuild()
-                null
+            is SignIn.Done -> save(id, Account.SUBSONIC, result.address, user, result.label) {
+                SubsonicClient.json.encodeToString(SubsonicAuth.serializer(), result.auth)
             }
         }
     }
 
+    /**
+     * Signs in to a Jellyfin server and, when that works, saves the account with the access token
+     * the password was exchanged for; the password is not kept anywhere. Signing in again to a
+     * saved account keeps its device id, so the server replaces the old session rather than
+     * listing a second device. Null when it worked, otherwise the one line that says why not.
+     */
+    suspend fun signInJellyfin(id: String?, address: String, user: String, password: String): String? {
+        val deviceId = withContext(Dispatchers.IO) { id?.let { jellyfinAuth(store.secret(it)) }?.deviceId } ?: newDeviceId()
+        return when (val result = JellyfinSignIn.signIn(http, clientInfo, deviceId, address, user, password)) {
+            is JellyfinSignInResult.Refused -> result.line
+            is JellyfinSignInResult.Done -> save(id, Account.JELLYFIN, result.address, user, result.label) {
+                JellyfinClient.json.encodeToString(JellyfinAuth.serializer(), result.auth)
+            }
+        }
+    }
+
+    // Saves a proven sign-in as the account [id] (or a new one) and builds its source again.
+    private suspend fun save(id: String?, kind: String, address: HttpUrl, user: String, named: String, secret: () -> String): String? =
+        withContext(Dispatchers.IO) {
+            val accountId = id ?: newId(kind)
+            // Two servers that call themselves the same need telling apart.
+            val taken = store.accounts.value.any { it.id != accountId && it.label == named }
+            val label = if (taken) "$named (${address.host})" else named
+            val account = Account(accountId, kind, address.toString(), user, label)
+            try {
+                store.save(account, secret())
+            } catch (e: Exception) {
+                // The key store can refuse (locked, reset, or broken on some phones).
+                Log.w(TAG, "cannot seal the sign-in: ${e.javaClass.simpleName}")
+                return@withContext CANNOT_SAVE
+            }
+            synchronized(built) { built.remove(account.id) }
+            rebuild()
+            null
+        }
+
     /** Signs out of the account: forgets it and its sign-in on this phone. */
     fun remove(id: String) {
+        val source = _servers.value[id]
         store.remove(id)
         scope.launch {
             synchronized(built) { built.remove(id) }
             rebuild()
+            // After it is gone from the phone, so a slow server does not hold the list up.
+            source?.signOut()
         }
     }
 
@@ -122,6 +169,7 @@ class Sources(private val local: MediaSource, private val store: AccountStore, p
         }
         _servers.value = built.mapValues { it.value.second }
         entries.value = listOf(LabelledSource(local, LOCAL_LABEL)) + servers
+        _ready.value = true
     }
 
     // A sign-in that cannot be opened leaves the source signed out, not missing.
@@ -139,6 +187,22 @@ class Sources(private val local: MediaSource, private val store: AccountStore, p
         return SubsonicSource(account.id, SubsonicClient(http, base, auth), warn = { Log.w("SubsonicSource", it) })
     }
 
+    private fun jellyfin(account: Account, secret: String?): ServerSource? {
+        val base = account.address.toHttpUrlOrNull() ?: return null
+        val auth = jellyfinAuth(secret)
+        // Signed out, there are no calls to make, so the device id only has to be well formed.
+        val client = JellyfinClient(http, base, clientInfo, auth?.deviceId ?: newDeviceId(), auth)
+        return JellyfinSource(account.id, client, { PhoneCodecs.probed }, warn = { Log.w("JellyfinSource", it) })
+    }
+
+    private fun jellyfinAuth(secret: String?): JellyfinAuth? = secret?.let {
+        try {
+            JellyfinClient.json.decodeFromString(JellyfinAuth.serializer(), it)
+        } catch (e: Exception) {
+            null
+        }
+    }
+
     companion object {
         const val LOCAL_LABEL = "this phone"
         const val CANNOT_SAVE = "the sign-in worked, but this phone could not store it safely: try again"
@@ -147,5 +211,8 @@ class Sources(private val local: MediaSource, private val store: AccountStore, p
         /** A new account's id, which is also its source name: no colons, unique enough for one phone. */
         fun newId(kind: String, random: SecureRandom = SecureRandom()): String =
             kind + "-" + SubsonicAuth.hex(ByteArray(4).also(random::nextBytes))
+
+        /** A device id for a new sign-in: the server ties the token to it. */
+        fun newDeviceId(random: SecureRandom = SecureRandom()): String = SubsonicAuth.hex(ByteArray(16).also(random::nextBytes))
     }
 }

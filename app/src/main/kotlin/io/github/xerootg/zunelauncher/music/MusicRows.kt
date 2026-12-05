@@ -92,8 +92,9 @@ private fun LineOfText(text: String, style: TextStyle, modifier: Modifier, maxLi
 fun Modifier.brightenWith(hold: HoldState): Modifier = graphicsLayer { alpha = lerp(0.6f, 1f, hold.level) }
 
 /**
- * A song: its name and a detail line, 64 units tall. In the song list of now playing the
- * position in the queue stands at the left and [highlight] marks the current song.
+ * A song, or anything else listed the same way: its name and a detail line, 64 units tall. In
+ * the song list of now playing the position in the queue stands at the left and [highlight]
+ * marks the current song. A row with nothing to offer on a hold passes no [onLongClick].
  */
 @Composable
 fun SongRow(
@@ -103,7 +104,7 @@ fun SongRow(
     number: String? = null,
     highlight: Boolean = false,
     style: TextStyle = ZuneType.Song,
-    onLongClick: () -> Unit,
+    onLongClick: (() -> Unit)?,
     onClick: () -> Unit,
 ) {
     val palette = LocalPalette.current

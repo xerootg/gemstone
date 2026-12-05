@@ -21,8 +21,21 @@ fun seekLanded(positionMs: Long, targetMs: Long): Boolean = abs(positionMs - tar
 
 private const val SeekLandedWithinMs = 500L
 
-/** A video row's second line: how long it runs, or nothing when the source does not know. */
+/** How long a video runs, or nothing when the source does not know. */
 fun lengthLine(durationMs: Long): String = if (durationMs > 0) formatTime(durationMs) else ""
+
+/**
+ * A video row's second line: its own detail (a film's year, an episode's number) and how long
+ * it runs, or, once partly watched, where it was left of how long: "2004 · 42:10 of 1:52:03".
+ */
+fun videoLine(line: String, durationMs: Long, resumeMs: Long): String {
+    val length = when {
+        resumeMs > 0 && durationMs > 0 -> "${formatTime(resumeMs)} of ${formatTime(durationMs)}"
+        resumeMs > 0 -> "from ${formatTime(resumeMs)}"
+        else -> lengthLine(durationMs)
+    }
+    return listOf(line, length).filter { it.isNotEmpty() }.joinToString(" · ")
+}
 
 /**
  * Whether the controls go away by themselves. Only while a video is heard and no finger is on
