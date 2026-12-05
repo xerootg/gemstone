@@ -1,9 +1,7 @@
 package io.github.xerootg.zunelauncher.music
 
-import io.github.xerootg.zunelauncher.media.Album
 import io.github.xerootg.zunelauncher.media.Playable
 import io.github.xerootg.zunelauncher.media.RepeatMode
-import io.github.xerootg.zunelauncher.media.Track
 import java.util.Locale
 import kotlin.math.sign
 
@@ -43,15 +41,8 @@ fun nextRepeat(mode: RepeatMode): RepeatMode = when (mode) {
     RepeatMode.One -> RepeatMode.Off
 }
 
-/** The albums that hold at least one of [tracks], in the albums' own order. */
-fun albumsHolding(albums: List<Album>, tracks: List<Track>): List<Album> {
-    val ids = tracks.mapNotNullTo(HashSet()) { it.albumId }
-    return albums.filter { it.id in ids }
-}
-
-/** One cover per album among [tracks], in the order the albums first appear, at most [limit]. */
-fun coversOf(tracks: List<Track>, limit: Int = 10): List<String?> =
-    tracks.distinctBy { it.albumId ?: it.id }.take(limit).map { it.artwork }
+/** [text] with the name of its source after it, when there is one to show. */
+fun withLabel(text: String, label: String?): String = if (label == null) text else "$text · $label"
 
 /** "1 song", "12 songs". */
 fun countOf(count: Int, one: String, many: String): String = "$count ${if (count == 1) one else many}"

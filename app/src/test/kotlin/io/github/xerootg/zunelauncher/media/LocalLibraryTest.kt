@@ -133,4 +133,24 @@ class LocalLibraryTest {
         assertTrue(lib.albums(MediaId("jellyfin", MediaId.Kind.Artist, "1")).isEmpty())
         assertTrue(lib.albums(id(MediaId.Kind.Album, 10)).isEmpty())
     }
+
+    @Test
+    fun genreAlbumsAreThoseHoldingItsSongsByName() {
+        val lib = library(
+            row(1, album = "Zed", albumId = 30, genreId = 7, genre = "Rock"),
+            row(2, album = "Alpha", albumId = 20, genreId = 7, genre = "Rock"),
+            row(3, album = "Other", albumId = 40, genreId = 8, genre = "Jazz"),
+        )
+        assertEquals(listOf("Alpha", "Zed"), lib.albums(id(MediaId.Kind.Genre, 7)).map { it.title })
+        assertEquals(emptyList<Album>(), lib.albums(MediaId("elsewhere", MediaId.Kind.Genre, "7")))
+    }
+
+    @Test
+    fun pagesAreSlicesThatEndShort() {
+        val list = (1..5).toList()
+        assertEquals(listOf(1, 2), LocalLibrary.pageOf(list, 0, 2))
+        assertEquals(listOf(5), LocalLibrary.pageOf(list, 4, 2))
+        assertEquals(emptyList<Int>(), LocalLibrary.pageOf(list, 5, 2))
+        assertEquals(emptyList<Int>(), LocalLibrary.pageOf(list, -1, 2))
+    }
 }

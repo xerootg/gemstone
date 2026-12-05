@@ -158,6 +158,14 @@ internal object PlaybackRules {
     /** The player says "unknown" with a sentinel; screens get zero instead. */
     fun knownTime(ms: Long): Long = if (ms == C.TIME_UNSET || ms < 0) 0 else ms
 
+    /**
+     * Whether moving to a new item means the one before was played to its end: the player
+     * moved on by itself, or started the same item again on repeat. Skips, seeks and new
+     * queues say nothing about how much was heard.
+     */
+    fun finishedBy(transitionReason: Int): Boolean =
+        transitionReason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO || transitionReason == Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT
+
     /** Index checks the player would otherwise answer with an exception. */
     fun validIndex(index: Int, queueSize: Int) = index in 0 until queueSize
 }

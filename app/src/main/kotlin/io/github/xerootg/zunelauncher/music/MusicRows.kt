@@ -139,7 +139,8 @@ fun SongRow(
 
 /**
  * An artist or a genre: a round play button at the left, the name in bold, and under it a
- * strip of tiny covers of its albums. [name] records where the name sits, for the page header
+ * strip of tiny covers of its albums, followed by [label], the name of its source, when the
+ * owner needs to tell sources apart. [name] records where the name sits, for the page header
  * to grow out of.
  */
 @Composable
@@ -148,6 +149,7 @@ fun ArtistRow(
     covers: List<String?>,
     name: Place,
     modifier: Modifier = Modifier,
+    label: String? = null,
     onPlay: () -> Unit,
     onLongClick: () -> Unit,
     onClick: () -> Unit,
@@ -175,6 +177,7 @@ fun ArtistRow(
             horizontalArrangement = Arrangement.spacedBy(zuneUnits(4f)),
         ) {
             for (cover in covers.take(10)) AlbumArt(cover, zuneUnits(16f))
+            if (label != null) RowText(label, ZuneType.Detail, palette.text, Modifier.align(Alignment.CenterVertically))
         }
     }
 }
@@ -230,10 +233,19 @@ fun AlbumRow(
 
 /**
  * An album in the grid: its cover, and beside it a thin strip with the name running up it in
- * tiny type. Without a cover the name stands in a faint square.
+ * tiny type, after the name of its source when there is a [label] to show. Without a cover the
+ * name stands in a faint square.
  */
 @Composable
-fun AlbumTile(album: Album, tile: Dp, cover: Place, modifier: Modifier = Modifier, onLongClick: () -> Unit, onClick: () -> Unit) {
+fun AlbumTile(
+    album: Album,
+    tile: Dp,
+    cover: Place,
+    modifier: Modifier = Modifier,
+    label: String? = null,
+    onLongClick: () -> Unit,
+    onClick: () -> Unit,
+) {
     val palette = LocalPalette.current
     val hold = rememberHold()
     val coverSize = tile * (74f / 91f)
@@ -243,7 +255,7 @@ fun AlbumTile(album: Album, tile: Dp, cover: Place, modifier: Modifier = Modifie
         }
         Box(Modifier.height(coverSize).fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
             RowText(
-                album.title,
+                withLabel(album.title, label),
                 ZuneType.Tiny,
                 palette.text,
                 Modifier.upright().brightenWith(hold),

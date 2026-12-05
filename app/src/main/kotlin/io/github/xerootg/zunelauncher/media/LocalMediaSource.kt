@@ -110,9 +110,16 @@ class LocalMediaSource(private val context: Context) : MediaSource {
     // The first answer of each kind builds its index over the whole library: keep that off main.
     override suspend fun artists() = withContext(Dispatchers.Default) { library().artists() }
 
-    override suspend fun albums(artist: MediaId?) = withContext(Dispatchers.Default) { library().albums(artist) }
+    override suspend fun albums(within: MediaId, limit: Int) = withContext(Dispatchers.Default) { library().albums(within).take(limit) }
 
-    override suspend fun tracks(within: MediaId?) = withContext(Dispatchers.Default) { library().tracks(within) }
+    // The phone's library is read whole anyway; a page is a slice of it.
+    override suspend fun albumPage(from: Int, count: Int) =
+        withContext(Dispatchers.Default) { LocalLibrary.pageOf(library().albums(null), from, count) }
+
+    override suspend fun tracks(within: MediaId) = withContext(Dispatchers.Default) { library().tracks(within) }
+
+    override suspend fun trackPage(from: Int, count: Int) =
+        withContext(Dispatchers.Default) { LocalLibrary.pageOf(library().tracks(null), from, count) }
 
     override suspend fun genres() = withContext(Dispatchers.Default) { library().genres() }
 

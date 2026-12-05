@@ -9,12 +9,18 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import io.github.xerootg.zunelauncher.motion.zuneItem
+import kotlinx.coroutines.flow.filter
 
 /** A row of an alphabetical list: the letter tile in front of a group, or one item. */
 sealed interface LetterRow<out T> {
@@ -55,15 +61,18 @@ fun <T> lettered(items: List<T>, name: (T) -> String, key: (T) -> String): Lette
 
 /**
  * An alphabetical list with letter tiles between the groups and the index down the right
- * edge.
+ * edge. A list read a page at a time passes [onNearEnd], which is called whenever the last
+ * rows come into view, to read the next page.
  */
 @Composable
 fun <T> LetteredList(
     list: Lettered<T>,
     modifier: Modifier = Modifier,
+    onNearEnd: (() -> Unit)? = null,
     row: @Composable (item: T, slot: Modifier) -> Unit,
 ) {
     val state = rememberLazyListState()
+    if (onNearEnd != null) NearEnd(state::lastVisibleIndex, list.rows.size, onNearEnd)
     Box(modifier.fillMaxSize()) {
         LazyColumn(
             state = state,
@@ -84,5 +93,22 @@ fun <T> LetteredList(
                 if (target >= 0) state.requestScrollToItem(target)
             }
         }
+    }
+}
+
+private fun LazyListState.lastVisibleIndex() = layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
+
+/** How many rows from the end a paged list asks for more. */
+private const val NearEndRows = 30
+
+/**
+ * Calls [onNearEnd] whenever the last visible row, read by [lastVisible], comes within a few
+ * rows of the end of [count], and again each time more rows arrive while it still is.
+ */
+@Composable
+fun NearEnd(lastVisible: () -> Int, count: Int, onNearEnd: () -> Unit) {
+    val current by rememberUpdatedState(onNearEnd)
+    LaunchedEffect(count) {
+        snapshotFlow { lastVisible() >= count - NearEndRows }.filter { it }.collect { current() }
     }
 }

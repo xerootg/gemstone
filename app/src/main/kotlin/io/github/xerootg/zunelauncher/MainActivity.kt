@@ -52,7 +52,9 @@ import io.github.xerootg.zunelauncher.music.NowPlayingListScreen
 import io.github.xerootg.zunelauncher.music.NowPlayingScreen
 import io.github.xerootg.zunelauncher.motion.ZuneNavHost
 import io.github.xerootg.zunelauncher.motion.ZuneNavigator
+import io.github.xerootg.zunelauncher.settings.AccountScreen
 import io.github.xerootg.zunelauncher.settings.SettingsScreen
+import io.github.xerootg.zunelauncher.settings.SourcesScreen
 import io.github.xerootg.zunelauncher.ui.LocalOverlay
 import io.github.xerootg.zunelauncher.ui.LocalPalette
 import io.github.xerootg.zunelauncher.ui.OverlayState
@@ -77,6 +79,10 @@ sealed interface Screen {
      */
     data class Conversation(val id: String, val who: String, val owner: String) : Screen
     data object Settings : Screen
+    data object Sources : Screen
+
+    /** A server's sign-in, by account id; null adds a new server. */
+    data class Account(val id: String?) : Screen
     data object Music : Screen
     data class MusicArtist(val artist: Artist) : Screen
     data class MusicAlbum(val album: Album) : Screen
@@ -130,6 +136,7 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         app.contacts.refresh()
         app.localMedia.refresh()
+        app.sources.refresh()
     }
 
     // Music asks for audio only; video is a separate question for the video screens.
@@ -260,7 +267,9 @@ private fun ZuneRoot(
                     Screen.Messaging -> MessagingScreen(app, open)
                     Screen.MessagingApps -> AppPickerScreen(app)
                     is Screen.Conversation -> ConversationScreen(app, screen)
-                    Screen.Settings -> SettingsScreen(app, requestContacts)
+                    Screen.Settings -> SettingsScreen(app, requestContacts) { navigator.push(Screen.Sources) }
+                    Screen.Sources -> SourcesScreen(app, requestMusic) { navigator.push(it) }
+                    is Screen.Account -> AccountScreen(app, screen.id)
                     Screen.Music -> MusicScreen(app, requestMusic, open)
                     is Screen.MusicArtist -> ArtistPage(app, screen.artist, open)
                     is Screen.MusicAlbum -> AlbumPage(app, screen.album, open)

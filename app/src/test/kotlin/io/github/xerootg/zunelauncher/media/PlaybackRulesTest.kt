@@ -186,4 +186,12 @@ class PlaybackRulesTest {
         assertEquals(0f, PlaybackRules.aspectOf(0, 0, 1f), 0f)
         assertEquals(0f, PlaybackRules.aspectOf(1920, 1080, 0f), 0f)
     }
+
+    @Test
+    fun onlyPlayingThroughCountsAsFinished() {
+        assertTrue(PlaybackRules.finishedBy(Player.MEDIA_ITEM_TRANSITION_REASON_AUTO))
+        assertTrue(PlaybackRules.finishedBy(Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT))
+        assertFalse(PlaybackRules.finishedBy(Player.MEDIA_ITEM_TRANSITION_REASON_SEEK))
+        assertFalse(PlaybackRules.finishedBy(Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED))
+    }
 }

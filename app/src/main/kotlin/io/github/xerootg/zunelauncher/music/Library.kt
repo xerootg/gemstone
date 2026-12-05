@@ -7,9 +7,13 @@ import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -36,6 +40,7 @@ import io.github.xerootg.zunelauncher.ui.ZuneType
 import io.github.xerootg.zunelauncher.ui.zuneUnits
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -105,8 +110,59 @@ fun EmptyLine(text: String, modifier: Modifier = Modifier, maxLines: Int = 3) {
 }
 
 /**
+ * A long list read a page at a time: the first page as soon as it is shown, the next whenever
+ * [more] is called, as a list does when it nears its end. When the source's content changes
+ * the list starts over from the first page, keeping what it showed until that page arrives.
+ */
+@Stable
+class Pages<T> internal constructor(private val scope: CoroutineScope, private val fetch: suspend (from: Int, count: Int) -> List<T>) {
+    /** What has been read so far; null until the first page arrives. */
+    var items by mutableStateOf<List<T>?>(null)
+        private set
+
+    /** Whether the last page has been read. */
+    var done by mutableStateOf(false)
+        private set
+
+    private var job: Job? = null
+
+    fun more() {
+        if (done || job?.isActive == true) return
+        val have = items ?: return restart()
+        job = scope.launch {
+            val page = withContext(Dispatchers.Default) { fetch(have.size, PAGE) }
+            items = have + page
+            done = page.size < PAGE
+        }
+    }
+
+    internal fun restart() {
+        job?.cancel()
+        job = scope.launch {
+            val page = withContext(Dispatchers.Default) { fetch(0, PAGE) }
+            items = page
+            done = page.size < PAGE
+        }
+    }
+
+    private companion object {
+        const val PAGE = 200
+    }
+}
+
+@Composable
+fun <T> rememberPages(source: MediaSource, fetch: suspend MediaSource.(from: Int, count: Int) -> List<T>): Pages<T> {
+    val revision by source.revision.collectAsState()
+    val scope = rememberCoroutineScope()
+    val pages = remember(source, scope) { Pages(scope) { from, count -> source.fetch(from, count) } }
+    LaunchedEffect(pages, revision) { pages.restart() }
+    return pages
+}
+
+/**
  * What library rows can do: play, queue, and open deeper pages. Playing something from the
- * library also opens now playing, so the owner sees it start.
+ * library also opens now playing, so the owner sees it start. [labelOf] names an item's
+ * source where the owner needs telling apart, and is null otherwise.
  */
 class MusicActions(
     val source: MediaSource,
@@ -114,6 +170,7 @@ class MusicActions(
     private val overlay: OverlayState,
     private val scope: CoroutineScope,
     val open: (Screen, HeroOrigin?) -> Unit,
+    val labelOf: (MediaId) -> String? = { null },
 ) {
     fun play(items: List<Playable>, index: Int = 0) {
         if (items.isEmpty()) return
@@ -150,5 +207,9 @@ class MusicActions(
 fun rememberMusicActions(app: ZuneApp, open: (Screen, HeroOrigin?) -> Unit): MusicActions {
     val overlay = LocalOverlay.current
     val scope = rememberCoroutineScope()
-    return remember(app, overlay, scope, open) { MusicActions(app.localMedia, app.playback, overlay, scope, open) }
+    val library = app.library
+    val withMusic by library.withMusic.collectAsState()
+    return remember(app, overlay, scope, open, withMusic) {
+        MusicActions(library, app.playback, overlay, scope, open) { library.labelOf(it, withMusic) }
+    }
 }

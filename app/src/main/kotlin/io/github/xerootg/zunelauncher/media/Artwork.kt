@@ -24,17 +24,27 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import okhttp3.OkHttpClient
+import okhttp3.Request
 import java.io.FileNotFoundException
+import java.io.IOException
 
 /**
  * Album art for the screens, decoded off the main thread at about the size it is shown and
  * kept in a small memory cache. Sizes are rounded up to a few steps so the same cover shown at
  * nearly the same size is decoded once, and a larger copy already in memory serves a smaller
- * wish. Only `content://` artwork is read for now; a server source will bring its own fetching.
- * Everything remembered is dropped whenever [changes] moves, since a rescan can add, replace
- * or remove covers.
+ * wish. `content://` artwork is read from the phone; a [LateAddress] is handed to [resolve],
+ * which asks its source for the real address, and fetched with [http] into the same cache.
+ * Everything remembered is dropped whenever [changes] moves, since a rescan or a sign-in can
+ * add, replace or remove covers.
  */
-class Artwork(private val context: Context, changes: StateFlow<Int>) {
+class Artwork(
+    private val context: Context,
+    changes: StateFlow<Int>,
+    private val resolve: suspend (artwork: String, sizePx: Int) -> Stream?,
+    private val http: OkHttpClient,
+) {
     private val resolver = context.contentResolver
     // A few decodes at a time: a fling through a long list asks for covers faster than they
     // decode, and the whole IO pool working on rows already gone would starve the rows in view.
@@ -84,7 +94,8 @@ class Artwork(private val context: Context, changes: StateFlow<Int>) {
                 scope.async(start = CoroutineStart.LAZY) {
                     try {
                         val bitmap = try {
-                            decode(artwork.toUri(), step)?.asImageBitmap()
+                            val picture = if (LateAddress.isLate(artwork)) fetch(artwork, step) else decode(artwork.toUri(), step)
+                            picture?.asImageBitmap()
                         } catch (e: CancellationException) {
                             throw e
                         } catch (t: Throwable) {
@@ -118,6 +129,38 @@ class Artwork(private val context: Context, changes: StateFlow<Int>) {
             inFlight.clear()
             _generation.value += 1
         }
+    }
+
+    /**
+     * A server's cover, fetched off the main thread and decoded at about [size]. Null, and
+     * remembered as missing, when the source has none to give; an answer that is not a picture
+     * counts as none, since this API answers a missing cover with an error message. A network
+     * failure throws, so the cover is tried again next time rather than remembered as missing.
+     * What is thrown names the failure only: the address it went to carries a sign-in.
+     */
+    private suspend fun fetch(artwork: String, size: Int): Bitmap? {
+        val stream = resolve(artwork, size) ?: return null
+        val request = Request.Builder().url(stream.uri).apply { stream.headers.forEach { (k, v) -> header(k, v) } }.build()
+        val bytes = withContext(Dispatchers.IO) {
+            try {
+                http.newCall(request).execute().use { reply ->
+                    when {
+                        reply.code == 404 -> null
+                        !reply.isSuccessful -> throw IOException("cover answered ${reply.code}")
+                        reply.body?.contentType()?.type != "image" -> null
+                        (reply.body?.contentLength() ?: 0) > MAX_COVER_BYTES -> null
+                        else -> reply.body?.bytes()
+                    }
+                }
+            } catch (e: IOException) {
+                throw IOException("cover fetch failed: ${e.javaClass.simpleName}")
+            }
+        } ?: return null
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+        val options = BitmapFactory.Options().apply { inSampleSize = sampleSize(bounds.outWidth, bounds.outHeight, size) }
+        return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
     }
 
     private fun decode(uri: Uri, size: Int): Bitmap? {
@@ -174,6 +217,7 @@ class Artwork(private val context: Context, changes: StateFlow<Int>) {
         private const val MISSING_ENTRIES = 512
         private const val DECODES = 4
         private const val MAX_STEP = 1024
+        private const val MAX_COVER_BYTES = 16L shl 20
         private val CACHE_BYTES = (Runtime.getRuntime().maxMemory() / 16).coerceAtMost(48L shl 20).toInt()
 
         /** The decode size for a wanted size: the next power of two from 64 up to 1024. */

@@ -2,6 +2,7 @@ package io.github.xerootg.zunelauncher.music
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
@@ -16,6 +17,7 @@ import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -27,27 +29,40 @@ import io.github.xerootg.zunelauncher.media.Genre
 import io.github.xerootg.zunelauncher.motion.HeroOrigin
 import io.github.xerootg.zunelauncher.motion.HoldTiming
 import io.github.xerootg.zunelauncher.motion.zuneItem
+import io.github.xerootg.zunelauncher.sources.troubleLine
 import io.github.xerootg.zunelauncher.ui.AlphabetScrubber
 import io.github.xerootg.zunelauncher.ui.LetterRow
 import io.github.xerootg.zunelauncher.ui.LetterTile
 import io.github.xerootg.zunelauncher.ui.Lettered
 import io.github.xerootg.zunelauncher.ui.LetteredList
+import io.github.xerootg.zunelauncher.ui.NearEnd
 import io.github.xerootg.zunelauncher.ui.ScrubberWidth
 import io.github.xerootg.zunelauncher.ui.ZunePivot
 import io.github.xerootg.zunelauncher.ui.ZuneRow
 import io.github.xerootg.zunelauncher.ui.ZuneScreen
 import io.github.xerootg.zunelauncher.ui.lettered
 import io.github.xerootg.zunelauncher.ui.zuneUnits
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 private const val NoMusic = "no music on this phone yet"
+private const val NoMusicAnywhere = "no music on this phone or your servers yet"
 
-/** The music library: artists, albums, songs and genres as a twist page. */
+/**
+ * The music library: artists, albums, songs and genres as a twist page, from the phone and
+ * every signed-in server together. Albums and songs are read a page at a time as the list
+ * nears its end. Over each section, one line for each server that cannot be read right now,
+ * and a row asking for the phone's music when only servers can be listed.
+ */
 @Composable
 fun MusicScreen(app: ZuneApp, requestAccess: () -> Unit, open: (Screen, HeroOrigin?) -> Unit) {
-    val access by app.localMedia.access.collectAsState()
+    val local by app.localMedia.access.collectAsState()
+    val accounts by app.sources.accounts.collectAsState()
+    val troubles by app.library.troubles.collectAsState()
     val actions = rememberMusicActions(app, open)
     ZuneScreen("music", contentTop = 65f) {
-        if (!access.audio) {
+        // With no server the page is the phone's library alone, and asks for it first.
+        if (!local.audio && accounts.isEmpty()) {
             ZuneRow(
                 title = "allow music access",
                 detail = "needed to list the music on this phone",
@@ -56,30 +71,49 @@ fun MusicScreen(app: ZuneApp, requestAccess: () -> Unit, open: (Screen, HeroOrig
             )
             return@ZuneScreen
         }
+        val empty = if (accounts.isEmpty()) NoMusic else NoMusicAnywhere
         HoldTiming {
             ZunePivot(listOf("artists", "albums", "songs", "genres")) { page ->
-                when (page) {
-                    0 -> Artists(actions)
-                    1 -> Albums(actions)
-                    2 -> Songs(actions)
-                    else -> Genres(actions)
+                Column(Modifier.fillMaxSize()) {
+                    if (!local.audio) {
+                        ZuneRow(title = "allow music access", detail = "to list the music on this phone too", onClick = requestAccess)
+                    }
+                    for ((label, trouble) in troubles) EmptyLine("$label: ${troubleLine(trouble)}", maxLines = 2)
+                    Box(Modifier.weight(1f)) {
+                        when (page) {
+                            0 -> Artists(actions, empty)
+                            1 -> Albums(actions, empty)
+                            2 -> Songs(actions, empty)
+                            else -> Genres(actions, empty)
+                        }
+                    }
                 }
             }
         }
     }
 }
 
+/** A paged list cut into letter groups off the main thread; null until the first page is in. */
 @Composable
-private fun Artists(actions: MusicActions) {
+private fun <T> letteredPages(pages: Pages<T>, name: (T) -> String, key: (T) -> String): Lettered<T>? {
+    val items = pages.items
+    return produceState<Lettered<T>?>(null, items) {
+        if (items != null) value = withContext(Dispatchers.Default) { lettered(items, name, key) }
+    }.value
+}
+
+@Composable
+private fun Artists(actions: MusicActions, empty: String) {
     val list = rememberMedia(actions.source) { lettered(artists(), Artist::name) { it.id.encoded } } ?: return
-    if (list.ordered.isEmpty()) return EmptyLine(NoMusic)
+    if (list.ordered.isEmpty()) return EmptyLine(empty)
     LetteredList(list) { artist, slot ->
-        val covers = rememberMedia(actions.source, artist.id) { albums(artist.id).map(Album::artwork) }.orEmpty()
+        val covers = rememberMedia(actions.source, artist.id) { albums(artist.id, COVERS).map(Album::artwork) }.orEmpty()
         val name = rememberPlace()
         ArtistRow(
             title = artist.name,
             covers = covers,
             name = name,
+            label = actions.labelOf(artist.id),
             modifier = slot,
             onPlay = { actions.playAll(artist.id) },
             onLongClick = { actions.menuFor(artist.name, artist.id) },
@@ -89,13 +123,14 @@ private fun Artists(actions: MusicActions) {
 }
 
 @Composable
-private fun Songs(actions: MusicActions) {
-    val list = rememberMedia(actions.source) { lettered(tracks(), { it.title }) { it.id.encoded } } ?: return
-    if (list.ordered.isEmpty()) return EmptyLine(NoMusic)
-    LetteredList(list) { track, slot ->
+private fun Songs(actions: MusicActions, empty: String) {
+    val pages = rememberPages(actions.source) { from, count -> trackPage(from, count) }
+    val list = letteredPages(pages, { it.title }) { it.id.encoded } ?: return
+    if (list.ordered.isEmpty() && pages.done) return EmptyLine(empty)
+    LetteredList(list, onNearEnd = pages::more) { track, slot ->
         SongRow(
             title = track.title,
-            detail = track.artist,
+            detail = withLabel(track.artist, actions.labelOf(track.id)),
             modifier = slot,
             onLongClick = { actions.menu(track.title, listOf(track)) },
             onClick = { actions.play(list.ordered, list.ordered.indexOf(track)) },
@@ -104,21 +139,22 @@ private fun Songs(actions: MusicActions) {
 }
 
 @Composable
-private fun Genres(actions: MusicActions) {
+private fun Genres(actions: MusicActions, empty: String) {
     // Whether there is any music at all, so an empty library reads the same here as on the
     // other pages and the genre line is kept for music that is only missing its tags.
     val (list, anyMusic) = rememberMedia(actions.source) {
         val genres = genres()
-        lettered(genres, Genre::name) { it.id.encoded } to (genres.isNotEmpty() || tracks().isNotEmpty())
+        lettered(genres, Genre::name) { it.id.encoded } to (genres.isNotEmpty() || trackPage(0, 1).isNotEmpty())
     } ?: return
-    if (list.ordered.isEmpty()) return EmptyLine(if (anyMusic) "none of your music is tagged with a genre" else NoMusic)
+    if (list.ordered.isEmpty()) return EmptyLine(if (anyMusic) "none of your music is tagged with a genre" else empty)
     LetteredList(list) { genre, slot ->
-        val covers = rememberMedia(actions.source, genre.id) { coversOf(tracks(genre.id)) }.orEmpty()
+        val covers = rememberMedia(actions.source, genre.id) { albums(genre.id, COVERS).map(Album::artwork) }.orEmpty()
         val name = rememberPlace()
         ArtistRow(
             title = genre.name,
             covers = covers,
             name = name,
+            label = actions.labelOf(genre.id),
             modifier = slot,
             onPlay = { actions.playAll(genre.id) },
             onLongClick = { actions.menuFor(genre.name, genre.id) },
@@ -128,19 +164,24 @@ private fun Genres(actions: MusicActions) {
 }
 
 @Composable
-private fun Albums(actions: MusicActions) {
-    val list = rememberMedia(actions.source) { lettered(albums(), Album::title) { it.id.encoded } } ?: return
-    if (list.ordered.isEmpty()) return EmptyLine(NoMusic)
-    AlbumGrid(list, actions)
+private fun Albums(actions: MusicActions, empty: String) {
+    val pages = rememberPages(actions.source) { from, count -> albumPage(from, count) }
+    val list = letteredPages(pages, Album::title) { it.id.encoded } ?: return
+    if (list.ordered.isEmpty() && pages.done) return EmptyLine(empty)
+    AlbumGrid(list, actions, pages::more)
 }
+
+/** How many tiny covers an artist or genre row shows. */
+private const val COVERS = 10
 
 /**
  * Albums three across, with letter tiles across the full width between the groups. Opening
  * one grows its cover into the album page's header picture.
  */
 @Composable
-private fun AlbumGrid(list: Lettered<Album>, actions: MusicActions) {
+private fun AlbumGrid(list: Lettered<Album>, actions: MusicActions, onNearEnd: () -> Unit) {
     val state = rememberLazyGridState()
+    NearEnd({ state.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0 }, list.rows.size, onNearEnd)
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val tile = (maxWidth - ScrubberWidth) / 3
         LazyVerticalGrid(
@@ -164,6 +205,7 @@ private fun AlbumGrid(list: Lettered<Album>, actions: MusicActions) {
                         val cover = rememberPlace()
                         AlbumTile(
                             album = album,
+                            label = actions.labelOf(album.id),
                             tile = tile,
                             cover = cover,
                             modifier = slot,

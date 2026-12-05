@@ -29,14 +29,33 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import io.github.xerootg.zunelauncher.motion.ZuneMotion
+
+/** What a box is for, which decides its keyboard and whether it shows what is typed. */
+enum class EntryKind(val options: KeyboardOptions, val oneLine: Boolean) {
+    /** Words to someone: sentences, several lines. */
+    Prose(KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Default), oneLine = false),
+
+    /** A web address: its own keyboard, nothing corrected or capitalised. */
+    Address(KeyboardOptions(autoCorrectEnabled = false, keyboardType = KeyboardType.Uri, imeAction = ImeAction.Next), oneLine = true),
+
+    /** A user name, typed as it is. */
+    Name(KeyboardOptions(autoCorrectEnabled = false, keyboardType = KeyboardType.Ascii, imeAction = ImeAction.Next), oneLine = true),
+
+    /** A password or key: shown as dots, kept out of the keyboard's suggestions, and never glowing. */
+    Secret(KeyboardOptions(autoCorrectEnabled = false, keyboardType = KeyboardType.Password, imeAction = ImeAction.Done), oneLine = true),
+}
 
 /**
  * A box to type into: a rounded box in the text colour at 0.4, inset 8 units from each side,
  * with the text 8 units inside it. At the touch it brightens and what is typed gains a soft
- * glow; both settle back over eight frames. It wraps onto as many lines as it needs, and the enter key starts a new line: it
- * never acts on what was typed, so nothing is sent by a stray press of enter.
+ * glow; both settle back over eight frames. Prose wraps onto as many lines as it needs, and
+ * the enter key starts a new line: it never acts on what was typed, so nothing is sent by a
+ * stray press of enter. The other [kind]s are one line, for a form.
  */
 @Composable
 fun ZuneTextBox(
@@ -45,7 +64,10 @@ fun ZuneTextBox(
     prompt: String,
     modifier: Modifier = Modifier,
     minLines: Int = 3,
+    kind: EntryKind = EntryKind.Prose,
 ) {
+    val lines = if (kind.oneLine) 1 else minLines
+    val secret = kind == EntryKind.Secret
     val palette = LocalPalette.current
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsPressedAsState()
@@ -62,8 +84,10 @@ fun ZuneTextBox(
         onValueChange = onValueChange,
         textStyle = style,
         cursorBrush = SolidColor(palette.accent),
-        minLines = minLines,
-        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Default),
+        minLines = lines,
+        singleLine = kind.oneLine,
+        visualTransformation = if (secret) PasswordVisualTransformation() else VisualTransformation.None,
+        keyboardOptions = kind.options,
         interactionSource = source,
         modifier = modifier.fillMaxWidth().padding(horizontal = inset),
         decorationBox = { field ->
@@ -78,14 +102,16 @@ fun ZuneTextBox(
                     }
                     .padding(inset),
             ) {
-                if (value.isEmpty()) ZuneText(prompt, ZuneType.Entry, color = palette.text.copy(alpha = 0.6f), maxLines = minLines)
+                if (value.isEmpty()) ZuneText(prompt, ZuneType.Entry, color = palette.text.copy(alpha = 0.6f), maxLines = lines)
                 // A blurred copy of the text under the field, faded while drawing so a press does
                 // not recompose the box; it lines up because it has the same style and width.
-                if (lit && value.isNotEmpty()) {
+                if (lit && value.isNotEmpty() && !secret) {
                     BasicText(
                         value,
                         Modifier.fillMaxWidth().graphicsLayer { alpha = glow.value },
                         style.copy(shadow = Shadow(palette.text.copy(alpha = 0.8f), blurRadius = 24f)),
+                        softWrap = !kind.oneLine,
+                        maxLines = if (kind.oneLine) 1 else Int.MAX_VALUE,
                     )
                 }
                 field()

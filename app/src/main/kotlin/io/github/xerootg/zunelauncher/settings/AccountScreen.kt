@@ -1,0 +1,124 @@
+package io.github.xerootg.zunelauncher.settings
+
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import io.github.xerootg.zunelauncher.ZuneApp
+import io.github.xerootg.zunelauncher.motion.LocalBack
+import io.github.xerootg.zunelauncher.sources.subsonic.SubsonicSignIn
+import io.github.xerootg.zunelauncher.ui.EntryKind
+import io.github.xerootg.zunelauncher.ui.LocalPalette
+import io.github.xerootg.zunelauncher.ui.ZuneIcon
+import io.github.xerootg.zunelauncher.ui.ZuneRow
+import io.github.xerootg.zunelauncher.ui.ZuneScreen
+import io.github.xerootg.zunelauncher.ui.ZuneText
+import io.github.xerootg.zunelauncher.ui.ZuneTextBox
+import io.github.xerootg.zunelauncher.ui.ZuneType
+import io.github.xerootg.zunelauncher.ui.ZuneWideButton
+import io.github.xerootg.zunelauncher.ui.zuneUnits
+import kotlinx.coroutines.launch
+
+/**
+ * Signing in to a Subsonic server, such as Navidrome: its address, the user name, and a
+ * password or an API key. A new account when [id] is null, otherwise the saved one, whose
+ * address and user name are filled in; the password is always typed afresh, since it was never
+ * kept. Signing in proves the sign-in with the server before anything is saved, and the page
+ * says in one line why when it does not work. What is typed lives only in this page's memory.
+ */
+@Composable
+fun AccountScreen(app: ZuneApp, id: String?) {
+    val accounts by app.sources.accounts.collectAsState()
+    val existing = remember(id) { accounts.firstOrNull { it.id == id } }
+    val back = LocalBack.current
+    val scope = rememberCoroutineScope()
+    var address by remember { mutableStateOf(existing?.address.orEmpty()) }
+    var user by remember { mutableStateOf(existing?.user.orEmpty()) }
+    var secret by remember { mutableStateOf("") }
+    var useKey by remember { mutableStateOf(false) }
+    var busy by remember { mutableStateOf(false) }
+    var problem by remember { mutableStateOf<String?>(null) }
+    val ready = !busy && address.isNotBlank() && secret.isNotEmpty() && (useKey || user.isNotBlank())
+
+    ZuneScreen(existing?.label ?: "add a server") {
+        LazyColumn(
+            Modifier.fillMaxSize().imePadding(),
+            contentPadding = WindowInsets.navigationBars.asPaddingValues(),
+        ) {
+            item(key = "about") { Note("a server with the subsonic api, such as navidrome") }
+            item(key = "address") {
+                ZuneTextBox(address, { address = it; problem = null }, "server address", kind = EntryKind.Address)
+            }
+            item(key = "plain") {
+                // Always present, so the boxes below do not jump as the address is typed.
+                Note(if (SubsonicSignIn.isPlain(address)) "not https: the sign-in and your music cross the network unencrypted" else "")
+            }
+            item(key = "user") {
+                ZuneTextBox(
+                    user,
+                    { user = it; problem = null },
+                    if (useKey) "user name, only to show beside the server" else "user name",
+                    kind = EntryKind.Name,
+                )
+            }
+            item(key = "way") {
+                ZuneRow(
+                    "sign in with",
+                    detail = if (useKey) "an api key made on the server, for servers that offer them; tap for a password"
+                    else "a password, exchanged for a token where the server allows it; tap for an api key",
+                ) { useKey = !useKey; problem = null }
+            }
+            item(key = "secret") {
+                ZuneTextBox(secret, { secret = it; problem = null }, if (useKey) "api key" else "password", kind = EntryKind.Secret)
+            }
+            item(key = "go") {
+                Spacer(Modifier.height(zuneUnits(8f)))
+                ZuneWideButton(ZuneIcon.Add, if (busy) "signing in…" else "sign in", enabled = ready) {
+                    busy = true
+                    problem = null
+                    scope.launch {
+                        problem = app.sources.signInSubsonic(existing?.id, address, user.trim(), secret, useKey)
+                        busy = false
+                        if (problem == null) {
+                            secret = ""
+                            back()
+                        }
+                    }
+                }
+            }
+            problem?.let { line -> item(key = "problem") { Note(line) } }
+            if (existing != null) {
+                item(key = "out") {
+                    ZuneRow("sign out", detail = "forgets this server and its sign-in on this phone") {
+                        app.sources.remove(existing.id)
+                        back()
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Note(text: String) {
+    ZuneText(
+        text,
+        ZuneType.Detail,
+        Modifier.padding(horizontal = zuneUnits(8f), vertical = zuneUnits(8f)),
+        color = LocalPalette.current.dim,
+        maxLines = 3,
+    )
+}

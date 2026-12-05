@@ -88,7 +88,7 @@ fun AlbumPage(app: ZuneApp, album: Album, open: (Screen, HeroOrigin?) -> Unit) {
 @Composable
 fun GenrePage(app: ZuneApp, genre: Genre, open: (Screen, HeroOrigin?) -> Unit) {
     val actions = rememberMusicActions(app, open)
-    val albums = rememberMedia(actions.source, genre.id) { albumsHolding(albums(), tracks(genre.id)) }
+    val albums = rememberMedia(actions.source, genre.id) { albums(genre.id) }
     HoldTiming {
         ZuneItemPage(
             header = genre.name.lowercase(),
