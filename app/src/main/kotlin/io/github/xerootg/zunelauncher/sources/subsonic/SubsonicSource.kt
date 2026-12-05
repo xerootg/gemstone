@@ -79,7 +79,8 @@ class SubsonicSource internal constructor(
     private val songPlaces = TreeMap<Int, Int>()
 
     // Reads of one artist's information wait on each other rather than each going out: the
-    // related tiles all ask at once when the kept answer has run out. A few bytes per artist.
+    // related tiles all ask at once when the kept answer has run out. A read that failed fails
+    // the ones queued behind it at once (see [ServerCalls.SIDE_FAIL_MS]). A few bytes per artist.
     private val infoReads = ConcurrentHashMap<String, Mutex>()
 
     // Asked afresh, the server shows whether it is still in trouble, for ratings as well.

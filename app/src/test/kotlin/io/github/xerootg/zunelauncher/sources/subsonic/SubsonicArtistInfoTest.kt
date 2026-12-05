@@ -187,6 +187,25 @@ class SubsonicArtistInfoTest {
     }
 
     @Test
+    fun picturesQueuedBehindAFailedReadFailWithIt() = runBlocking {
+        answer(Canned.artistInfo)
+        answer(Canned.artistsWithSimilar)
+        var now = 1_000_000L
+        val quick = http.newBuilder().callTimeout(300, TimeUnit.MILLISECONDS).build()
+        val source = source(client = quick, clock = { now })
+        val info = source.artistInfo(air)!!
+        // The kept answer has run out and the server no longer answers: one read waits it out,
+        // and the tiles queued behind it fail with it rather than each trying in turn.
+        now += ServerCalls.RECENT_MS
+        server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.NO_RESPONSE))
+        val pictures = listOf(info.pictures[0], info.related[1].picture!!, info.related[2].picture!!)
+        val failed = coroutineScope { pictures.map { async { runCatching { source.cover(it, 300) }.isFailure } }.awaitAll() }
+        assertTrue(failed.all { it })
+        assertEquals(3, server.requestCount)
+        assertNull(source.access.value.trouble)
+    }
+
+    @Test
     fun signedOutAsksNothing() = runBlocking {
         assertNull(source(signedIn = false).artistInfo(air))
         assertFalse(source().knowsArtists(MediaId("local", MediaId.Kind.Artist, "1")))

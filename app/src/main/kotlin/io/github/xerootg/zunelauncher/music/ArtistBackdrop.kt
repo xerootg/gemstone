@@ -22,23 +22,27 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.util.lerp
 import io.github.xerootg.zunelauncher.media.Artwork
 import io.github.xerootg.zunelauncher.media.MediaId
 import io.github.xerootg.zunelauncher.media.MediaSource
 import io.github.xerootg.zunelauncher.motion.ZuneMotion
 import io.github.xerootg.zunelauncher.ui.LocalPalette
 import io.github.xerootg.zunelauncher.ui.zuneUnits
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.withContext
 import kotlin.math.hypot
 
 /**
  * One picture in the backdrop, fading in over those before it, with the size it was loaded for
- * and the loader's [generation] then, so a resize or a rescan loads it afresh.
+ * and the loader's [generation] then, so a resize or a rescan loads it afresh, and its [tones],
+ * which set how deep the scrim over it must be.
  */
-private class Layer(val picture: String, val px: Int, val generation: Int, val image: ImageBitmap) {
+private class Layer(val picture: String, val px: Int, val generation: Int, val image: ImageBitmap, val tones: Tones) {
     val alpha = Animatable(0f)
 }
 
@@ -52,7 +56,9 @@ private const val DropFrames = 33
  * wider than the screen and a little taller, cropped to fill, under a scrim of the page's own
  * background colour, lighter in the middle and heavier toward the corners: dark over the
  * picture on a dark page and light on a light one, so the page's text keeps its contrast. A
- * light page's scrim is heavier, since dark text loses more against a photo than light text.
+ * light page's scrim is heavier, since dark text loses more against a photo than light text,
+ * and a picture with parts near the text's colour gets a deeper middle (see [BackdropScrim]);
+ * while one picture fades over another the scrim moves between theirs with it.
  *
  * A new picture fades in over the old, which stays put until it is covered; with [picture]
  * null whatever shows fades out, and with nothing ever shown nothing is drawn, so a page
@@ -90,7 +96,8 @@ fun ArtistBackdrop(
                 if (picture == null) return@LaunchedEffect
                 image = retried(loader, picture, px) ?: return@LaunchedEffect
             }
-            val layer = Layer(picture, px, generation, image)
+            val shown = image
+            val layer = Layer(picture, px, generation, shown, withContext(Dispatchers.Default) { Tones.of(shown) })
             layers += layer
             layer.alpha.animateTo(1f, fade())
             delay(ZuneMotion.frames(DropFrames - FadeFrames).toLong())
@@ -106,8 +113,11 @@ fun ArtistBackdrop(
                     contentScale = ContentScale.Crop,
                 )
             }
-            val (middle, corners) = if (palette.isDark) 0.4f to 0.8f else 0.6f to 0.85f
             Canvas(Modifier.fillMaxSize().graphicsLayer { alpha = scrimAlpha() }) {
+                // Each picture's scrim, weighed as the pictures are shown over each other.
+                var middle = if (palette.isDark) BackdropScrim.DARK_MIDDLE else BackdropScrim.LIGHT_MIDDLE
+                for (layer in layers) middle = lerp(middle, BackdropScrim.middleFor(layer.tones, palette.isDark), layer.alpha.value)
+                val corners = if (palette.isDark) BackdropScrim.DARK_CORNERS else BackdropScrim.LIGHT_CORNERS
                 drawRect(
                     Brush.radialGradient(
                         listOf(palette.background.copy(alpha = middle), palette.background.copy(alpha = corners)),

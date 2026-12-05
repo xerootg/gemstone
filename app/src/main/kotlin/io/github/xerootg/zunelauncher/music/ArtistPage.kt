@@ -19,10 +19,20 @@ import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.util.lerp
 import io.github.xerootg.zunelauncher.Screen
 import io.github.xerootg.zunelauncher.ZuneApp
 import io.github.xerootg.zunelauncher.media.Artist
@@ -38,6 +48,7 @@ import io.github.xerootg.zunelauncher.motion.Settle
 import io.github.xerootg.zunelauncher.motion.TransitionScope
 import io.github.xerootg.zunelauncher.motion.rememberHold
 import io.github.xerootg.zunelauncher.motion.zuneHold
+import io.github.xerootg.zunelauncher.motion.zunePress
 import io.github.xerootg.zunelauncher.sources.troubleLine
 import io.github.xerootg.zunelauncher.ui.LocalPalette
 import io.github.xerootg.zunelauncher.ui.ZunePivot
@@ -49,8 +60,8 @@ import io.github.xerootg.zunelauncher.ui.zuneUnits
 
 private val Sections = listOf("albums", "songs", "about", "pictures", "related")
 
-private const val KeepsNone = "this artist's source keeps none of this"
-private const val CannotRead = "cannot read this from the server right now"
+private const val KeepsNone = "needs a music server; add one in settings"
+private const val CannotRead = "cannot read this from the server right now; tap to try again"
 
 /** An answer that may be null, told apart from no answer yet. */
 private class Answer(val info: ArtistInfo?)
@@ -59,7 +70,8 @@ private class Answer(val info: ArtistInfo?)
  * One artist as a twist page: their albums and songs, and what their source knows of them:
  * the biography, pictures, and artists like them. Their picture, where there is one, lies dim
  * behind the whole page. A source that keeps no such thing (the phone's own music) still shows
- * those sections, each with one greyed line saying why it is empty.
+ * those sections, each with one greyed line saying how to get them. A read that failed says so
+ * in one line, and tapping it asks again.
  *
  * The picture fades in late as the page arrives, under a scrim that comes early, so it never
  * shows undimmed; leaving, the two fade the other way about.
@@ -73,10 +85,14 @@ fun ArtistPage(app: ZuneApp, artist: Artist, open: (Screen, HeroOrigin?) -> Unit
     // Read again when the sources change, as the lists are: one may be removed or added while open.
     val revision by source.revision.collectAsState()
     val knows = remember(source, artist.id, revision) { source.knowsArtists(artist.id) }
-    val info = rememberMedia(source, artist.id, knows) { Answer(if (knows) artistInfo(artist.id) else null) }
+    var attempt by remember { mutableIntStateOf(0) }
+    val info = rememberMedia(source, artist.id, knows, attempt) { Answer(if (knows) artistInfo(artist.id) else null) }
     val troubles by app.library.troubles.collectAsState()
     val trouble = troubles.firstOrNull { it.source == artist.id.source }?.trouble
-    val about = InfoState(knows, info, trouble)
+    val about = InfoState(knows, info, trouble) {
+        app.sources.retry()
+        attempt++
+    }
     val transition = LocalTransition.current
     Box(Modifier.fillMaxSize()) {
         ArtistBackdrop(
@@ -129,15 +145,16 @@ private fun Listing(content: LazyListScope.() -> Unit) {
  * Whether the sections about the artist have anything to show: the source keeps nothing of the
  * kind, it is still being asked, or it could not answer; each of those is one line instead.
  */
-private class InfoState(val knows: Boolean, val answer: Answer?, val trouble: SourceTrouble?) {
+private class InfoState(val knows: Boolean, val answer: Answer?, val trouble: SourceTrouble?, val retry: () -> Unit) {
     /** The section's [content], or the one line that stands in for it, [emptyLine] when [isEmpty]. */
     @Composable
     fun Show(isEmpty: (ArtistInfo) -> Boolean, emptyLine: String, content: @Composable (ArtistInfo) -> Unit) {
         val info = answer?.info
+        val palette = LocalPalette.current
         when {
-            !knows -> EmptyLine(KeepsNone, color = LocalPalette.current.text.copy(alpha = 0.4f))
+            !knows -> EmptyLine(KeepsNone, color = palette.text.copy(alpha = 0.4f))
             answer == null -> LoadingLine()
-            info == null -> EmptyLine(trouble?.let(::troubleLine) ?: CannotRead)
+            info == null -> EmptyLine(trouble?.let(::troubleLine) ?: CannotRead, Modifier.zunePress(highlight = palette.text, onClick = retry))
             isEmpty(info) -> EmptyLine(emptyLine)
             else -> content(info)
         }
@@ -181,7 +198,7 @@ private fun Pictures(name: String, pictures: List<String>) {
                 for (picture in pair) {
                     Box(Modifier.size(zuneUnits(136f), zuneUnits(100f)), contentAlignment = Alignment.Center) {
                         CroppedArt(picture, zuneUnits(132f), zuneUnits(96f))
-                        Box(Modifier.size(zuneUnits(132f), zuneUnits(96f)).background(palette.background.copy(alpha = 0.3f)))
+                        Box(Modifier.size(zuneUnits(132f), zuneUnits(96f)).labelWash(palette.background, 0.3f, deepFrom = 0.7f))
                         RowText(
                             name,
                             ZuneType.Second,
@@ -207,6 +224,10 @@ private fun Related(actions: MusicActions, related: List<RelatedArtist>) {
     }
 }
 
+/**
+ * One related artist. Held, a thin frame and a highlight light over the picture, and the faint
+ * box standing in for a missing picture brightens with them.
+ */
 @Composable
 private fun RelatedTile(actions: MusicActions, related: RelatedArtist) {
     val palette = LocalPalette.current
@@ -214,6 +235,7 @@ private fun RelatedTile(actions: MusicActions, related: RelatedArtist) {
     val artist = related.artist
     val name = rememberPlace()
     val tile = Modifier.fillMaxWidth().height(zuneUnits(128f))
+    val photo = Modifier.size(zuneUnits(256f), zuneUnits(120f))
     Box(
         if (artist == null) {
             tile
@@ -223,8 +245,21 @@ private fun RelatedTile(actions: MusicActions, related: RelatedArtist) {
             }
         }.padding(horizontal = zuneUnits(8f), vertical = zuneUnits(4f)).clipToBounds(),
     ) {
-        CroppedArt(related.picture, zuneUnits(256f), zuneUnits(120f))
-        Box(Modifier.size(zuneUnits(256f), zuneUnits(120f)).background(palette.background.copy(alpha = 0.4f)))
+        // The stand-in lies under the picture, which covers it once loaded.
+        Box(photo.drawBehind { drawRect(palette.text, alpha = 0.5f * lerp(0.4f, 1f, hold.level)) })
+        CroppedArt(related.picture, zuneUnits(256f), zuneUnits(120f), placeholder = false)
+        Box(photo.labelWash(palette.background, 0.4f, deepFrom = 0.55f))
+        Box(
+            photo.drawWithContent {
+                val level = hold.level
+                if (level > 0f) {
+                    drawRect(palette.text, alpha = 0.16f * level)
+                    // Inside the edge, since the tile clips anything past it.
+                    val w = FrameUnits * size.width / 256f
+                    drawRect(palette.text, Offset(w / 2f, w / 2f), Size(size.width - w, size.height - w), level, Stroke(w))
+                }
+            },
+        )
         Column(Modifier.align(Alignment.BottomStart).padding(start = zuneUnits(8f), bottom = zuneUnits(6f))) {
             RowText(
                 related.name,
@@ -237,3 +272,22 @@ private fun RelatedTile(actions: MusicActions, related: RelatedArtist) {
         }
     }
 }
+
+// The frame a held tile shows, in units.
+private const val FrameUnits = 1f
+
+/**
+ * A wash of the page's [colour] over a picture: [light] over the upper part, so the picture shows,
+ * deepening from [deepFrom] down (a fraction of the height) to one strong enough that the label
+ * written there keeps its contrast over any picture, even a white one.
+ */
+private fun Modifier.labelWash(colour: Color, light: Float, deepFrom: Float): Modifier = background(
+    Brush.verticalGradient(
+        0f to colour.copy(alpha = light),
+        (deepFrom - 0.25f) to colour.copy(alpha = light),
+        deepFrom to colour.copy(alpha = DeepWash),
+        1f to colour.copy(alpha = DeepWash),
+    ),
+)
+
+private const val DeepWash = 0.75f

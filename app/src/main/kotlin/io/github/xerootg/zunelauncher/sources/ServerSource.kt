@@ -10,7 +10,7 @@ interface ServerSource : MediaSource {
      */
     fun refresh()
 
-    /** Asks the server again at once if it is in trouble: the owner asked to try again. */
+    /** Asks the server again at once if it is in trouble, and lets failed reads go out again: the owner asked to try again. */
     fun retry()
 
     /**
