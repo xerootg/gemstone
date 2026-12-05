@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
@@ -23,7 +22,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
 import io.github.xerootg.zunelauncher.Screen
 import io.github.xerootg.zunelauncher.ZuneApp
 import io.github.xerootg.zunelauncher.media.Album
@@ -37,7 +35,8 @@ import io.github.xerootg.zunelauncher.motion.zunePress
 import io.github.xerootg.zunelauncher.sources.troubleLine
 import io.github.xerootg.zunelauncher.ui.LetterIndex
 import io.github.xerootg.zunelauncher.ui.LetterRow
-import io.github.xerootg.zunelauncher.ui.LetterTile
+import io.github.xerootg.zunelauncher.ui.LetterMarker
+import io.github.xerootg.zunelauncher.ui.MarkerShape
 import io.github.xerootg.zunelauncher.ui.LocalPalette
 import io.github.xerootg.zunelauncher.ui.Lettered
 import io.github.xerootg.zunelauncher.ui.LetteredList
@@ -48,7 +47,6 @@ import io.github.xerootg.zunelauncher.ui.ZuneRow
 import io.github.xerootg.zunelauncher.ui.ZuneScreen
 import io.github.xerootg.zunelauncher.ui.groupLetter
 import io.github.xerootg.zunelauncher.ui.lettered
-import io.github.xerootg.zunelauncher.ui.zuneUnits
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -206,7 +204,7 @@ private const val COVERS = 10
 private const val QUEUE_LIMIT = 5000
 
 /**
- * Albums three across, with letter tiles across the full width between the groups. Opening
+ * Albums three across, each letter group headed by a marker in a tile of its own. Opening
  * one grows its cover into the album page's header picture.
  */
 @Composable
@@ -224,13 +222,11 @@ private fun AlbumGrid(list: Lettered<Album>, actions: MusicActions, onNearEnd: (
             itemsIndexed(
                 list.rows,
                 key = { _, row -> row.key },
-                span = { _, row -> GridItemSpan(if (row is LetterRow.Header) maxLineSpan else 1) },
             ) { index, row ->
                 val slot = Modifier.zuneItem { (index - state.firstVisibleItemIndex) / 3 + 1 }
                 when (row) {
-                    is LetterRow.Header -> Box {
-                        LetterTile(row.letter, slot.padding(start = zuneUnits(8f), top = 14.dp, bottom = 6.dp))
-                    }
+                    // A marker takes one tile, its square where a cover would be.
+                    is LetterRow.Header -> LetterMarker(row.letter, MarkerShape.Grid, slot, unit = tile / 91f)
                     is LetterRow.Item -> {
                         val album = row.item
                         val cover = rememberPlace()

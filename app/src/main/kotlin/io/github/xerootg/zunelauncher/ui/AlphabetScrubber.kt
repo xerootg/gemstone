@@ -50,7 +50,7 @@ val ScrubberWidth = 36.dp
 
 /**
  * The index down the right edge of a list. Touch it and drag: the list follows the letter
- * under the finger, and a tile beside the finger shows which letter that is. Letters with
+ * under the finger, and a marker beside the finger shows which letter that is. Letters with
  * nothing filed under them are dimmed and resolve to the next one that has something.
  */
 @Composable
@@ -111,13 +111,14 @@ fun AlphabetScrubber(present: Set<String>, modifier: Modifier = Modifier, onLett
             }
         }
         active?.let { letter ->
-            val tile = zuneUnits(64f)
-            LetterTile(
+            // The same marker as the list's, so it is no larger than the one it points at.
+            val slot = zuneUnits(MarkerShape.Row.slotHeight)
+            LetterMarker(
                 letter,
+                MarkerShape.Row,
                 Modifier
                     .align(Alignment.TopEnd)
-                    .offset { IntOffset(-52.dp.roundToPx(), (fingerY - tile.toPx() / 2).toInt().coerceAtLeast(0)) },
-                size = tile,
+                    .offset { IntOffset(-52.dp.roundToPx(), (fingerY - slot.toPx() / 2).toInt().coerceAtLeast(0)) },
             )
         }
     }

@@ -9,7 +9,7 @@ with Jetpack Compose. Licensed under the GNU GPL v3.
 - **Home**: the main menu, with the quick list (pins and history) shrunk at the left edge.
   Swipe right or tap it to bring it forward. Pull the menu down to open notifications.
 - **Apps**: every launchable app across profiles, grouped by letter. Drag along the index on
-  the right edge to run through the alphabet, tap a letter tile for the letter picker, type
+  the right edge to run through the alphabet, tap a letter marker for the letter picker, type
   in the search row to filter, long-press for pin, app info and uninstall.
 - **Notifications**: with notification access allowed, each app's row carries its own newest
   notification, and apps with something new are listed first on the quick list. Tapping
@@ -64,8 +64,13 @@ with Jetpack Compose. Licensed under the GNU GPL v3.
   kept and the password not. Its videos play the file itself when the phone can decode it and
   the server's transcoded stream when it cannot, and the server is told when a video starts, how
   far it has got and where it stopped, so "continue watching" on its other apps is right.
-- **Settings**: default home, theme (follows the system, dark, light), accent colour, icons,
-  now playing controls (always shown, or on touch), tilt (on or off), media sources.
+- **Settings**: a plain list of setting names, each opening its own page: home screen, theme
+  (follows the system, dark, light), accent colour (follows the system's wallpaper accent on
+  Android 12 and later, or one of six fixed colours), app icons, now playing controls (always
+  shown, or on touch), tilt (on or off), contacts access, notifications, media sources and
+  about. A page of choices marks the current one by showing it at full brightness and the
+  others dimmed; picking one applies it at once. Contacts access, notifications and home
+  screen say in a line what they do, with one row that asks or opens the system screen.
 
 Podcasts are on the menu but greyed out until they are built. The plan is
 built-in players for local files, plus Audiobookshelf and gpodder sync as further sources.

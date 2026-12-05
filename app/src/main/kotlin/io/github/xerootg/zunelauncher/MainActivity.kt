@@ -27,12 +27,15 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
 import io.github.xerootg.zunelauncher.apps.AppsScreen
 import io.github.xerootg.zunelauncher.contacts.ContactDetailScreen
 import io.github.xerootg.zunelauncher.contacts.ContactsScreen
 import io.github.xerootg.zunelauncher.data.Contact
+import io.github.xerootg.zunelauncher.data.SettingValues
 import io.github.xerootg.zunelauncher.home.HomeScreen
 import io.github.xerootg.zunelauncher.home.HomeState
 import io.github.xerootg.zunelauncher.media.Album
@@ -57,6 +60,8 @@ import io.github.xerootg.zunelauncher.music.NowPlayingScreen
 import io.github.xerootg.zunelauncher.motion.ZuneNavHost
 import io.github.xerootg.zunelauncher.motion.ZuneNavigator
 import io.github.xerootg.zunelauncher.settings.AccountScreen
+import io.github.xerootg.zunelauncher.settings.SettingPage
+import io.github.xerootg.zunelauncher.settings.SettingPageScreen
 import io.github.xerootg.zunelauncher.settings.SettingsScreen
 import io.github.xerootg.zunelauncher.settings.SourcesScreen
 import io.github.xerootg.zunelauncher.ui.LocalOverlay
@@ -64,6 +69,8 @@ import io.github.xerootg.zunelauncher.ui.LocalPalette
 import io.github.xerootg.zunelauncher.ui.OverlayState
 import io.github.xerootg.zunelauncher.ui.ZuneAccents
 import io.github.xerootg.zunelauncher.ui.ZuneMenuOverlay
+import io.github.xerootg.zunelauncher.ui.resolveAccent
+import io.github.xerootg.zunelauncher.ui.systemAccent
 import io.github.xerootg.zunelauncher.ui.zunePalette
 import io.github.xerootg.zunelauncher.videos.SeasonPage
 import io.github.xerootg.zunelauncher.videos.ShowPage
@@ -85,6 +92,9 @@ sealed interface Screen {
      */
     data class Conversation(val id: String, val who: String, val owner: String) : Screen
     data object Settings : Screen
+
+    /** One setting's own page. */
+    data class Setting(val page: SettingPage) : Screen
     data object Sources : Screen
 
     /** A server's sign-in, by account id and kind of server; a null id adds a new server. */
@@ -228,11 +238,14 @@ private fun ZuneRoot(
 ) {
     val prefs = app.prefs
     val dark = when (prefs.theme) {
-        "dark" -> true
-        "light" -> false
+        SettingValues.THEME_DARK -> true
+        SettingValues.THEME_LIGHT -> false
         else -> isSystemInDarkTheme()
     }
-    val palette = zunePalette(dark, ZuneAccents[prefs.accent % ZuneAccents.size].second)
+    // Read again when the configuration changes, as it does when the wallpaper's colours do.
+    val context = LocalContext.current
+    val system = remember(LocalConfiguration.current) { systemAccent(context) }
+    val palette = zunePalette(dark, resolveAccent(prefs.accent, ZuneAccents.map { it.second }, system, dark))
     SideEffect { applyBars(dark, palette.background.toArgb()) }
     LaunchedEffect(prefs.tilt) { app.tilt.wanted = prefs.tilt }
 
@@ -242,6 +255,8 @@ private fun ZuneRoot(
             when (it) {
                 Screen.NowPlaying, Screen.NowPlayingList -> NavTiming.NowPlaying
                 Screen.Messaging -> NavTiming.Social
+                // The settings list fades up late on a return, as home does.
+                Screen.Settings -> NavTiming.FadeUpOnReturn
                 // The player turns over like a card rather than moving in depth.
                 Screen.VideoPlayer -> NavTiming.Flip
                 else -> NavTiming.Page
@@ -294,7 +309,8 @@ private fun ZuneRoot(
                         Screen.Messaging -> MessagingScreen(app, open)
                         Screen.MessagingApps -> AppPickerScreen(app)
                         is Screen.Conversation -> ConversationScreen(app, screen)
-                        Screen.Settings -> SettingsScreen(app, requestContacts) { navigator.push(Screen.Sources) }
+                        Screen.Settings -> SettingsScreen(open)
+                        is Screen.Setting -> SettingPageScreen(app, screen.page, requestContacts)
                         Screen.Sources -> SourcesScreen(app, requestMusic) { navigator.push(it) }
                         is Screen.Account -> AccountScreen(app, screen.id, screen.kind)
                         Screen.Music -> MusicScreen(app, requestMusic, open)

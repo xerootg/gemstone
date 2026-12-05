@@ -1,135 +1,52 @@
 package io.github.xerootg.zunelauncher.settings
 
-import android.app.role.RoleManager
-import android.content.Context
-import android.content.Intent
-import android.os.Build
-import android.provider.Settings
-import androidx.compose.foundation.background
-import androidx.core.app.NotificationManagerCompat
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.navigationBars
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.unit.dp
-import io.github.xerootg.zunelauncher.ZuneApp
-import io.github.xerootg.zunelauncher.messaging.countWord
-import io.github.xerootg.zunelauncher.motion.zuneItem
-import io.github.xerootg.zunelauncher.ui.LocalPalette
-import io.github.xerootg.zunelauncher.ui.ZuneAccents
-import io.github.xerootg.zunelauncher.ui.ZuneRow
+import androidx.compose.ui.graphics.graphicsLayer
+import io.github.xerootg.zunelauncher.Screen
+import io.github.xerootg.zunelauncher.motion.HeroOrigin
+import io.github.xerootg.zunelauncher.motion.LocalTransition
+import io.github.xerootg.zunelauncher.motion.Phase
+import io.github.xerootg.zunelauncher.music.rememberPlace
+import io.github.xerootg.zunelauncher.music.trackPlace
 import io.github.xerootg.zunelauncher.ui.ZuneScreen
+import io.github.xerootg.zunelauncher.ui.zuneUnits
 
-private fun isDefaultHome(context: Context): Boolean =
-    Build.VERSION.SDK_INT >= 29 && context.getSystemService(RoleManager::class.java).isRoleHeld(RoleManager.ROLE_HOME)
+/** One entry of the settings list: its name, and the page it opens. */
+private class Entry(val name: String, val screen: Screen)
 
+private val Entries = SettingPage.entries.filter { it != SettingPage.About }.map { Entry(it.title, Screen.Setting(it)) } +
+    Entry("media sources", Screen.Sources) +
+    Entry(SettingPage.About.title, Screen.Setting(SettingPage.About))
+
+/**
+ * The settings list: the names of the settings only, one to a row. Each opens its own page,
+ * its name growing into that page's header word, and the current values are seen there.
+ */
 @Composable
-fun SettingsScreen(app: ZuneApp, requestContacts: () -> Unit, openSources: () -> Unit) {
-    val context = LocalContext.current
-    val prefs = app.prefs
-    val palette = LocalPalette.current
-    val contactsGranted by app.contacts.granted.collectAsState()
-    val accounts by app.sources.accounts.collectAsState()
-    val version = context.packageManager.getPackageInfo(context.packageName, 0).versionName
-    ZuneScreen("settings") {
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = WindowInsets.navigationBars.asPaddingValues()) {
-            item {
-                ZuneRow(
-                    "home screen",
-                    Modifier.zuneItem(0),
-                    detail = if (isDefaultHome(context)) "this is your home screen" else "tap to choose this as your home screen",
-                ) {
-                    context.startActivity(Intent(Settings.ACTION_HOME_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                }
-            }
-            item {
-                ZuneRow(
-                    "theme",
-                    Modifier.zuneItem(1),
-                    detail = when (prefs.theme) {
-                        "dark" -> "dark"
-                        "light" -> "light"
-                        else -> "follows the system"
+fun SettingsScreen(open: (Screen, HeroOrigin?) -> Unit) {
+    val transition = LocalTransition.current
+    ZuneScreen("settings", contentTop = SettingsTop, contentMotion = { settingsListMotion() }) {
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).navigationBarsPadding()) {
+            Spacer(Modifier.height(zuneUnits(SettingsLead)))
+            for (entry in Entries) {
+                val place = rememberPlace()
+                SettingRow(
+                    entry.name,
+                    // The header word stands in for the tapped name until the move is over.
+                    nameModifier = Modifier.trackPlace(place).graphicsLayer {
+                        alpha = if (transition.phase != Phase.Idle && transition.hiddenHeroKey == entry.name) 0f else 1f
                     },
-                ) { prefs.cycleTheme() }
+                ) { open(entry.screen, HeroOrigin(entry.name, place.rect)) }
             }
-            item {
-                ZuneRow(
-                    "accent",
-                    Modifier.zuneItem(2),
-                    detail = ZuneAccents[prefs.accent % ZuneAccents.size].first,
-                    leading = { Box(Modifier.size(44.dp).background(palette.accent)) },
-                ) { prefs.cycleAccent(ZuneAccents.size) }
-            }
-            item {
-                ZuneRow("app icons", Modifier.zuneItem(3), detail = if (prefs.showIcons) "shown in lists" else "hidden") {
-                    prefs.toggleIcons()
-                }
-            }
-            item {
-                ZuneRow(
-                    "now playing controls",
-                    Modifier.zuneItem(4),
-                    detail = if (prefs.transportAlways) "always shown" else "on touch: tap the cover to show them",
-                ) { prefs.toggleTransportAlways() }
-            }
-            item {
-                ZuneRow(
-                    "tilt",
-                    Modifier.zuneItem(5),
-                    detail = when {
-                        !prefs.tilt -> "off"
-                        app.tilt.animationsRemoved -> "off while animations are removed in system settings"
-                        else -> "on"
-                    },
-                ) { prefs.toggleTilt() }
-            }
-            item {
-                ZuneRow(
-                    "contacts access",
-                    Modifier.zuneItem(6),
-                    detail = if (contactsGranted) "allowed" else "tap to allow",
-                    onClick = if (contactsGranted) ({}) else requestContacts,
-                )
-            }
-            item {
-                // Read on every recomposition; returning from the system screen recomposes.
-                val allowed = NotificationManagerCompat.getEnabledListenerPackages(context).contains(context.packageName)
-                ZuneRow(
-                    "notifications",
-                    Modifier.zuneItem(7),
-                    detail = if (allowed) "shown under each app; tap to change" else "tap to allow, then each app shows its own",
-                ) {
-                    context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                }
-            }
-            item {
-                ZuneRow(
-                    "media sources",
-                    Modifier.zuneItem(8),
-                    detail = when (accounts.size) {
-                        0 -> "this phone; tap to add a music server such as navidrome, or a jellyfin server"
-                        1 -> "this phone and one server"
-                        else -> "this phone and ${countWord(accounts.size)} servers"
-                    },
-                    onClick = openSources,
-                )
-            }
-            item {
-                ZuneRow(
-                    "about",
-                    Modifier.zuneItem(9),
-                    detail = "version $version · GPL v3 · Selawik font under the SIL Open Font License",
-                ) {}
-            }
+            Spacer(Modifier.height(zuneUnits(SettingsTail)))
         }
     }
 }

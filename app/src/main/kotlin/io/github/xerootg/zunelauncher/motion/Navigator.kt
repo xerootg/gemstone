@@ -32,15 +32,24 @@ class NavEntry<S>(val id: Int, val screen: S, val hero: HeroOrigin?)
 /**
  * How long transitions into and out of a screen run. Between two screens the longer one wins,
  * and a screen that [flips] makes every transition into or out of it a page flip. [leave] is
- * how long going forward from this screen takes, when that differs from arriving at it.
+ * how long going forward from this screen takes, when that differs from arriving at it. A
+ * screen that [fadesUpOnReturn] comes back as home does: hidden while the leaving screen goes,
+ * then fading up.
  */
-class NavTiming(val forward: Int, val back: Int, val flips: Boolean = false, val leave: Int = forward) {
+class NavTiming(
+    val forward: Int,
+    val back: Int,
+    val flips: Boolean = false,
+    val leave: Int = forward,
+    val fadesUpOnReturn: Boolean = false,
+) {
     companion object {
         val Page = NavTiming(ZuneMotion.Forward, ZuneMotion.Back)
 
         /** The messaging page: a slow arrival, but going deeper from it is an ordinary page's. */
         val Social = NavTiming(ZuneMotion.SocialForward, ZuneMotion.Back, leave = ZuneMotion.Forward)
         val NowPlaying = NavTiming(ZuneMotion.NowPlayingForward, ZuneMotion.NowPlayingBack)
+        val FadeUpOnReturn = NavTiming(ZuneMotion.Forward, ZuneMotion.Back, fadesUpOnReturn = true)
         val Flip = NavTiming(ZuneMotion.frames(PageFlip.Frames), ZuneMotion.frames(PageFlip.Frames), flips = true)
     }
 }
@@ -61,7 +70,8 @@ class ZuneNavigator<S>(
         val from: NavEntry<S>,
         val to: NavEntry<S>,
         val forward: Boolean,
-        toRoot: Boolean,
+        /** Going back to the root, or to another screen that fades up once the leaving one has gone. */
+        fadeUp: Boolean,
         millis: Int,
         /** The pages turn over as wholes; their parts stay still. */
         val flip: Boolean = false,
@@ -72,7 +82,7 @@ class ZuneNavigator<S>(
         val totalMillis: Int
 
         init {
-            if (!forward && toRoot && !flip) {
+            if (!forward && fadeUp && !flip) {
                 // Home stays dark until the header word has flown back, then fades up.
                 totalMillis = millis + ZuneMotion.HomeFadeIn
                 leaveEnd = millis.toFloat() / totalMillis
@@ -99,13 +109,13 @@ class ZuneNavigator<S>(
         val from = top
         val to = NavEntry(nextId++, screen, hero)
         stack.add(to)
-        start(Running(from, to, forward = true, toRoot = false, millis = millis(from, to, forward = true), flip = flips(from, to)))
+        start(Running(from, to, forward = true, fadeUp = false, millis = millis(from, to, forward = true), flip = flips(from, to)))
     }
 
     fun pop(): Boolean {
         if (stack.size <= 1) return false
         val from = stack.removeAt(stack.lastIndex)
-        start(Running(from, top, forward = false, toRoot = stack.size == 1, millis = millis(from, top, forward = false), flip = flips(from, top)))
+        start(Running(from, top, forward = false, fadeUp = fadesUp(top), millis = millis(from, top, forward = false), flip = flips(from, top)))
         return true
     }
 
@@ -114,7 +124,7 @@ class ZuneNavigator<S>(
         val from = top
         while (stack.size > 1) stack.removeAt(stack.lastIndex)
         // Only a screen that sits directly on the root can hand its header back to the menu.
-        start(Running(from, top, forward = false, toRoot = stack.size == 1, millis = millis(from, top, forward = false), flip = flips(from, top)))
+        start(Running(from, top, forward = false, fadeUp = fadesUp(top), millis = millis(from, top, forward = false), flip = flips(from, top)))
     }
 
     private fun millis(from: NavEntry<S>, to: NavEntry<S>, forward: Boolean): Int {
@@ -122,6 +132,8 @@ class ZuneNavigator<S>(
         val b = timing(to.screen)
         return if (forward) maxOf(a.leave, b.forward) else maxOf(a.back, b.back)
     }
+
+    private fun fadesUp(to: NavEntry<S>) = stack.size == 1 || timing(to.screen).fadesUpOnReturn
 
     private fun flips(from: NavEntry<S>, to: NavEntry<S>) = timing(from.screen).flips || timing(to.screen).flips
 
@@ -198,7 +210,9 @@ fun <S> ZuneNavHost(navigator: ZuneNavigator<S>, modifier: Modifier = Modifier, 
                         },
                         hero = if (run.forward) run.to.hero else null,
                         hiddenHeroKey = if (run.forward) null else run.from.hero?.key,
-                        heroProgress = { navigator.clock.value },
+                        // The header keeps the leaving screen's time, so on a return that fades
+                        // up late it still comes back together with the leaving page.
+                        heroProgress = { (navigator.clock.value / run.leaveEnd).coerceIn(0f, 1f) },
                         screenWidthPx = widthPx,
                         screenHeightPx = heightPx,
                         phaseMillis = (run.totalMillis * (1f - run.arriveStart)).toInt(),

@@ -96,6 +96,16 @@ object ZuneType {
     val Message = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.SemiBold, fontSize = 26.sp, lineHeight = 32.sp)
     val Entry = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.Medium, fontSize = 26.sp, lineHeight = 32.sp)
 
+    // The settings pages. Row names and the dimmed lines take one size; information pages put
+    // their main facts larger and bold, and paragraphs smaller.
+    val Setting = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.Medium, fontSize = 32.sp).tight()
+    val SettingLine = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.SemiBold, fontSize = 32.sp).tight()
+    val InfoMain = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.Bold, fontSize = 36.sp).tight()
+    val InfoBody = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.SemiBold, fontSize = 26.sp, lineHeight = 32.sp)
+
+    /** A letter marker's letter; each kind of marker sets its own size. */
+    val Marker = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.Medium, fontSize = 44.sp).tight()
+
     // The video player's controls, placed by position on a fitted canvas, so set tight.
     val PlayerTitle = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.Bold, fontSize = 24.sp).tight()
     val PlayerLine = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.Medium, fontSize = 24.sp).tight()

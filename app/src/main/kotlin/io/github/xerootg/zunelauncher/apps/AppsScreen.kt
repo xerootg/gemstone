@@ -4,7 +4,6 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -45,8 +44,8 @@ import io.github.xerootg.zunelauncher.ui.IndexLetters
 import io.github.xerootg.zunelauncher.ui.groupLetter
 import io.github.xerootg.zunelauncher.motion.rememberArrival
 import io.github.xerootg.zunelauncher.motion.zuneItem
-import io.github.xerootg.zunelauncher.motion.zunePress
-import io.github.xerootg.zunelauncher.ui.LetterTile
+import io.github.xerootg.zunelauncher.ui.LetterMarker
+import io.github.xerootg.zunelauncher.ui.MarkerShape
 import io.github.xerootg.zunelauncher.ui.LocalPalette
 import io.github.xerootg.zunelauncher.ui.ScrimOvershoot
 import io.github.xerootg.zunelauncher.ui.ZuneScreen
@@ -138,10 +137,7 @@ fun AppsScreen(app: ZuneApp) {
                     itemsIndexed(rows, key = { _, row -> row.key }) { index, row ->
                         val slot = Modifier.zuneItem { index - listState.firstVisibleItemIndex + 1 }
                         when (row) {
-                            is AppRow.Header -> LetterTile(
-                                row.letter,
-                                slot.padding(start = zuneUnits(8f), top = 14.dp, bottom = 6.dp).zunePress { jumping = true },
-                            )
+                            is AppRow.Header -> LetterMarker(row.letter, MarkerShape.Row, slot) { jumping = true }
                             is AppRow.App -> AppListRow(app, row.entry, notes[row.entry.owner], slot)
                         }
                     }
@@ -180,8 +176,6 @@ fun JumpList(present: Set<String>, onDismiss: () -> Unit, onPick: (String) -> Un
     val palette = LocalPalette.current
     val arrival = rememberArrival()
     val rise = zuneUnits(100f)
-    val tile = zuneUnits(60f)
-    val gap = zuneUnits(4f)
     Box(
         Modifier
             .fillMaxSize()
@@ -203,14 +197,14 @@ fun JumpList(present: Set<String>, onDismiss: () -> Unit, onPick: (String) -> Un
                 translationY = rise.toPx() * (1f - e)
                 alpha = e
             },
-        verticalArrangement = Arrangement.spacedBy(gap),
     ) {
         IndexLetters.chunked(4).forEach { letters ->
-            Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
+            // Each tile's outline is smaller than its slot, which leaves the gaps between them.
+            Row {
                 for (char in letters) {
                     val letter = char.toString()
                     val active = letter in present
-                    LetterTile(letter, Modifier.zunePress(enabled = active) { onPick(letter) }, active = active, size = tile)
+                    LetterMarker(letter, MarkerShape.Picker, active = active) { onPick(letter) }
                 }
             }
         }
