@@ -122,8 +122,8 @@ fun ArtistPage(app: ZuneApp, artist: Artist, open: (Screen, HeroOrigin?) -> Unit
     }
 }
 
-// How far the page has arrived, 0..1, through [curve]: running up as it arrives and down as it leaves.
-private fun arrived(transition: TransitionScope, curve: (Float) -> Float): Float {
+/** How far the page has arrived, 0..1, through [curve]: running up as it arrives and down as it leaves. */
+internal fun arrived(transition: TransitionScope, curve: (Float) -> Float): Float {
     val p = transition.progress()
     return when (transition.phase) {
         Phase.Idle -> 1f

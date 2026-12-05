@@ -108,8 +108,13 @@ internal class GenreEntry(val value: String = "")
 @Serializable
 internal class SongList(val song: List<SongEntry> = emptyList())
 
+/** Search answers; listing every song asks for songs alone, so the other two are empty then. */
 @Serializable
-internal class SearchResult(val song: List<SongEntry> = emptyList())
+internal class SearchResult(
+    val song: List<SongEntry> = emptyList(),
+    val album: List<AlbumEntry> = emptyList(),
+    val artist: List<ArtistEntry> = emptyList(),
+)
 
 @Serializable
 internal class SongEntry(

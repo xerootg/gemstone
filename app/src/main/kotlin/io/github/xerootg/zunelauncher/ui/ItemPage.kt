@@ -84,7 +84,7 @@ fun ZuneItemPage(
     val palette = LocalPalette.current
     val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     Box(Modifier.fillMaxSize()) {
-        if (picture != null) HeaderPicture(picture)
+        if (picture != null) HeaderPicture(content = picture)
         PageHeader(header)
         if (look == ItemTitle.Show) {
             ZuneText(title, ZuneType.Big.tight(), Modifier.padding(start = zuneUnits(8f), top = zuneUnits(look.top), end = zuneUnits(8f)).zuneMotion(TitleMoves))
@@ -139,11 +139,11 @@ private const val PictureDeepRise = 148f
 /**
  * The large faint picture behind an item page's header: a square wider than the screen whose
  * bottom edge shows under the top of the screen. It grows out of the tapped picture (or, when
- * none was tapped, a small square at the middle left), and when the user goes deeper it keeps
+ * none was tapped, a small square at the middle left, [startLeft] units in), and when the user goes deeper it keeps
  * growing, rises out of the top and fades.
  */
 @Composable
-fun HeaderPicture(content: @Composable () -> Unit) {
+fun HeaderPicture(startLeft: Float = 40f, content: @Composable () -> Unit) {
     val transition = LocalTransition.current
     val rest = remember { RestHolder() }
     Box(
@@ -164,7 +164,7 @@ fun HeaderPicture(content: @Composable () -> Unit) {
                             return@graphicsLayer
                         }
                         val from = transition.hero?.picture
-                            ?: Rect(Offset(units(40f, width), units(200f, width)), Size(units(80f, width), units(80f, width)))
+                            ?: Rect(Offset(units(startLeft, width), units(200f, width)), Size(units(80f, width), units(80f, width)))
                         // 0 at the tapped picture, 1 at rest.
                         val e = if (transition.phase == Phase.EnterForward) {
                             Settle.Soft.transform(transition.heroProgress())

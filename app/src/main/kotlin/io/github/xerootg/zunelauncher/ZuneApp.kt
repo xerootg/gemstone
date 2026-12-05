@@ -10,6 +10,7 @@ import io.github.xerootg.zunelauncher.data.Prefs
 import io.github.xerootg.zunelauncher.media.Artwork
 import io.github.xerootg.zunelauncher.media.CombinedSource
 import io.github.xerootg.zunelauncher.media.LocalMediaSource
+import io.github.xerootg.zunelauncher.media.MarketProvider
 import io.github.xerootg.zunelauncher.media.Playback
 import io.github.xerootg.zunelauncher.motion.TiltSensor
 import io.github.xerootg.zunelauncher.music.RatingSaver
@@ -27,6 +28,7 @@ import io.github.xerootg.zunelauncher.sources.sourceHttpClient
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.StateFlow
 import java.io.File
 
 class ZuneApp : Application() {
@@ -47,6 +49,12 @@ class ZuneApp : Application() {
 
     /** Every source as one: what the music and video screens and the player read. */
     val library: CombinedSource get() = sources.library
+
+    /**
+     * Every catalogue the marketplace shows, in order: for now what the signed-in servers offer.
+     * A catalogue of another kind joins this list, and the marketplace screens take it as it is.
+     */
+    val market: StateFlow<List<MarketProvider>> get() = sources.market
 
     /** Listens only while the activity is in front and asks for it. */
     lateinit var tilt: TiltSensor

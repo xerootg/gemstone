@@ -1,5 +1,6 @@
 package io.github.xerootg.zunelauncher.sources
 
+import io.github.xerootg.zunelauncher.media.MarketProvider
 import io.github.xerootg.zunelauncher.media.MediaSource
 
 /** A source on a server, reached through one saved account. */
@@ -12,6 +13,12 @@ interface ServerSource : MediaSource {
 
     /** Asks the server again at once if it is in trouble, and lets failed reads go out again: the owner asked to try again. */
     fun retry()
+
+    /**
+     * What this server offers the marketplace, shown under [label], the name the owner knows the
+     * account by; null for a server with nothing to offer there.
+     */
+    fun market(label: String): MarketProvider? = null
 
     /**
      * Tells the server this phone is signing out, where its sign-in is a token the server can

@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -46,6 +47,9 @@ enum class EntryKind(val options: KeyboardOptions, val oneLine: Boolean) {
     /** A user name, typed as it is. */
     Name(KeyboardOptions(autoCorrectEnabled = false, keyboardType = KeyboardType.Ascii, imeAction = ImeAction.Next), oneLine = true),
 
+    /** Words to look for: one line, and the keyboard's search key acts on them. */
+    Search(KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Search), oneLine = true),
+
     /** A password or key: shown as dots, kept out of the keyboard's suggestions, and never glowing. */
     Secret(KeyboardOptions(autoCorrectEnabled = false, keyboardType = KeyboardType.Password, imeAction = ImeAction.Done), oneLine = true),
 }
@@ -55,7 +59,8 @@ enum class EntryKind(val options: KeyboardOptions, val oneLine: Boolean) {
  * with the text 8 units inside it. At the touch it brightens and what is typed gains a soft
  * glow; both settle back over eight frames. Prose wraps onto as many lines as it needs, and
  * the enter key starts a new line: it never acts on what was typed, so nothing is sent by a
- * stray press of enter. The other [kind]s are one line, for a form.
+ * stray press of enter. The other [kind]s are one line, for a form; a [EntryKind.Search] box
+ * hands what was typed to [onSearch] when the keyboard's search key is pressed.
  */
 @Composable
 fun ZuneTextBox(
@@ -65,6 +70,7 @@ fun ZuneTextBox(
     modifier: Modifier = Modifier,
     minLines: Int = 3,
     kind: EntryKind = EntryKind.Prose,
+    onSearch: () -> Unit = {},
 ) {
     val lines = if (kind.oneLine) 1 else minLines
     val secret = kind == EntryKind.Secret
@@ -88,6 +94,7 @@ fun ZuneTextBox(
         singleLine = kind.oneLine,
         visualTransformation = if (secret) PasswordVisualTransformation() else VisualTransformation.None,
         keyboardOptions = kind.options,
+        keyboardActions = KeyboardActions(onSearch = { onSearch() }),
         interactionSource = source,
         modifier = modifier.fillMaxWidth().padding(horizontal = inset),
         decorationBox = { field ->

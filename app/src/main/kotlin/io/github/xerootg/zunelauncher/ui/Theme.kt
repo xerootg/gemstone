@@ -107,6 +107,12 @@ object ZuneType {
     val Message = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.SemiBold, fontSize = 26.sp, lineHeight = 32.sp)
     val Entry = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.Medium, fontSize = 26.sp, lineHeight = 32.sp)
 
+    // The marketplace: its landing words, a status line under a toolbar, and the artist on a
+    // song's page.
+    val StoreWord = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.Medium, fontSize = 72.sp).tight()
+    val Status = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.SemiBold, fontSize = 24.sp, lineHeight = 28.sp)
+    val StoreArtist = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.Bold, fontSize = 36.sp).tight()
+
     // The settings pages. Row names and the dimmed lines take one size; information pages put
     // their main facts larger and bold, and paragraphs smaller.
     val Setting = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.Medium, fontSize = 32.sp).tight()

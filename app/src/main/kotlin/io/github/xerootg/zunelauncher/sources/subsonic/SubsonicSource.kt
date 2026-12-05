@@ -5,6 +5,7 @@ import io.github.xerootg.zunelauncher.media.ArtistInfo
 import io.github.xerootg.zunelauncher.media.Genre
 import io.github.xerootg.zunelauncher.media.LateAddress
 import io.github.xerootg.zunelauncher.media.LocalLibrary
+import io.github.xerootg.zunelauncher.media.MarketProvider
 import io.github.xerootg.zunelauncher.media.MediaId
 import io.github.xerootg.zunelauncher.media.MediaSource
 import io.github.xerootg.zunelauncher.media.Rating
@@ -57,8 +58,8 @@ class SubsonicSource internal constructor(
     private val warn: (String) -> Unit,
     private val clock: () -> Long = System::currentTimeMillis,
 ) : ServerSource {
-    private val map = SubsonicMapping(name)
-    private val signedIn = client.auth != null
+    internal val map = SubsonicMapping(name)
+    internal val signedIn = client.auth != null
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val ratingBook = SubsonicRatings(name, client, warn) { e ->
         ratingFailure = e?.takeIf { it.aboutServer }?.let { Failure(clock(), it) }
@@ -94,6 +95,8 @@ class SubsonicSource internal constructor(
     override val revision: StateFlow<Int> = calls.revision
 
     override fun refresh() = calls.refresh()
+
+    override fun market(label: String): MarketProvider = SubsonicMarket(this, label)
 
     /** Also lets the ratings be tried again at once: the owner tapped a trouble line or "try again". */
     override fun retry() {
@@ -299,7 +302,8 @@ class SubsonicSource internal constructor(
 
     private class Paged<T>(var end: Int) : ArrayList<T>()
 
-    private suspend fun call(endpoint: String, vararg params: Pair<String, String>, side: Boolean = false): Response =
+    // Open to the marketplace's provider for this server, which reads through the same kept answers and trouble.
+    internal suspend fun call(endpoint: String, vararg params: Pair<String, String>, side: Boolean = false): Response =
         calls.call(endpoint + params.joinToString("&", "?") { "${it.first}=${it.second}" }, side) { client.get(endpoint, params.toList()) }
 
     private suspend fun <T> guard(empty: T, block: suspend () -> T): T = calls.guard(empty, warn, block)

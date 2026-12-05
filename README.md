@@ -84,6 +84,18 @@ with Jetpack Compose. Licensed under the GNU GPL v3.
   the page opens or is pulled, shortly after any change here, and when the app comes back after a
   while. Changes made while the server cannot be reached are kept and sent on the next try.
   Downloading for listening offline, and reading feeds in the background, are not built.
+- **Marketplace**: a place to discover music and apps, fed by catalogues. Its front page has
+  music, apps and a box to search in. Music is a twist of new releases (a grid of covers),
+  picks (wide tiles) and charts: top albums and top songs, each with a list of genres to narrow
+  it to one. Albums and songs have pages of their own with play and add to queue; a song's
+  artist opens their library page. Search finds albums, artists and songs. Where several
+  catalogues offer the same shelf, each shows under its own name, one after another; each
+  reads on a page at a time under a button, and one that cannot answer says why in one line.
+  The first catalogue is your signed-in Subsonic-compatible servers: new releases are the
+  albums added last, picks a random handful, top albums the most played, and their genres and
+  search; their API keeps no chart of songs across the library, so top songs say they are not
+  offered. Playing from here is playing from the library. Apps stays greyed, saying why, until
+  an app catalogue is set up. Nothing is bought: there is no cart and no prices.
 - **Phone**: opens the dialer.
 - **Media sources**: under settings, the phone itself, the podcast feeds subscribed to on it, any
   server that speaks the Subsonic API, such as Navidrome, Jellyfin servers for films and

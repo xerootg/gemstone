@@ -1,0 +1,182 @@
+package io.github.xerootg.zunelauncher.market
+
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.Modifier
+import io.github.xerootg.zunelauncher.ZuneApp
+import io.github.xerootg.zunelauncher.media.MarketProvider
+import io.github.xerootg.zunelauncher.media.MarketResult
+import io.github.xerootg.zunelauncher.media.MarketShelf
+import io.github.xerootg.zunelauncher.media.MarketTrouble
+import io.github.xerootg.zunelauncher.media.PageAsk
+import io.github.xerootg.zunelauncher.media.ShelfAsk
+import io.github.xerootg.zunelauncher.media.ShelfPart
+import io.github.xerootg.zunelauncher.media.marketCall
+import io.github.xerootg.zunelauncher.media.retryable
+import io.github.xerootg.zunelauncher.motion.Accel
+import io.github.xerootg.zunelauncher.motion.Away
+import io.github.xerootg.zunelauncher.motion.LocalTransition
+import io.github.xerootg.zunelauncher.motion.Move
+import io.github.xerootg.zunelauncher.motion.Moves
+import io.github.xerootg.zunelauncher.motion.Settle
+import io.github.xerootg.zunelauncher.motion.zunePress
+import io.github.xerootg.zunelauncher.music.ArtistBackdrop
+import io.github.xerootg.zunelauncher.music.EmptyLine
+import io.github.xerootg.zunelauncher.music.ListHeading
+import io.github.xerootg.zunelauncher.music.LoadingLine
+import io.github.xerootg.zunelauncher.music.arrived
+import io.github.xerootg.zunelauncher.ui.LocalPalette
+import io.github.xerootg.zunelauncher.ui.RoundButton
+import io.github.xerootg.zunelauncher.ui.RoundSpec
+import io.github.xerootg.zunelauncher.ui.ZuneIcon
+import io.github.xerootg.zunelauncher.ui.zuneUnits
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+// The strip leaving on back, as on every strip page: back and down a little, gone quickly.
+private val StripExitBack = Move(Away(y = 10f, z = 400f), Settle(70), frames = 11)
+
+/** The store's strip pages: the strip waits, then grows in from small, right of centre and below. */
+internal val StoreStripMoves = Moves(
+    enterForward = Move(Away(x = 87f, y = 95f, scale = 0.2f), Settle.Standard, delay = 13, frames = 16),
+    exitBack = StripExitBack,
+)
+
+/** The charts and the app list grow their strip in from a nearer start, near the left. */
+internal val ChartStripMoves = Moves(
+    enterForward = Move(Away(x = 27f, y = 95f, scale = 0.4f), Settle.Standard, delay = 13, frames = 16),
+    exitBack = StripExitBack,
+)
+
+/** The catalogues the marketplace shows, following accounts being added and removed. */
+@Composable
+internal fun rememberProviders(app: ZuneApp): List<MarketProvider> = app.market.collectAsState().value
+
+/** The provider named [id], while it is still there. */
+@Composable
+internal fun rememberProvider(app: ZuneApp, id: String): MarketProvider? = rememberProviders(app).firstOrNull { it.id == id }
+
+/** A shelf as a screen holds it: its parts, null until the first read is in, and how to read on. */
+@Stable
+internal class Shelf<T>(val parts: List<ShelfPart<T>>?, val more: (String) -> Unit)
+
+/**
+ * A shelf of every provider in [providers] that has it, read off the main thread when it is first
+ * shown and again whenever the providers or [keys] change.
+ */
+@Composable
+internal fun <T> rememberShelf(providers: List<MarketProvider>, vararg keys: Any?, ask: ShelfAsk<T>): Shelf<T> {
+    val scope = rememberCoroutineScope()
+    val shelf = remember(providers, *keys) { MarketShelf(providers, ask = ask) }
+    LaunchedEffect(shelf) { withContext(Dispatchers.Default) { shelf.load() } }
+    val parts by shelf.parts.collectAsState()
+    return remember(shelf, parts) { Shelf(parts) { id -> scope.launch(Dispatchers.Default) { shelf.more(id) } } }
+}
+
+/**
+ * One answer from one provider, asked off the main thread once per [keys]: null while asking.
+ * A provider without the capability answers that it does not offer it.
+ */
+@Composable
+internal fun <T> rememberAnswer(vararg keys: Any?, ask: suspend () -> MarketResult<T>?): MarketResult<T>? =
+    produceState<MarketResult<T>?>(null, *keys) {
+        value = withContext(Dispatchers.Default) { marketCall { ask() ?: MarketResult.Refused(MarketTrouble.NotOffered) } }
+    }.value
+
+/**
+ * Every part of a shelf, one after another, each under its provider's name: [body] lists its
+ * items, and under them comes one line, whichever fits: why the last read failed (tap to ask
+ * again where that can help), [empty] for a provider with nothing, the loading line while a read
+ * is out, or the expand button that reads the next page. [none] stands for the whole shelf when
+ * no provider has it.
+ */
+internal fun <T> LazyListScope.shelfParts(
+    shelf: Shelf<T>,
+    empty: String,
+    none: String,
+    retry: () -> Unit,
+    body: LazyListScope.(ShelfPart<T>) -> Unit,
+) {
+    val parts = shelf.parts ?: return item { LoadingLine() }
+    if (parts.isEmpty()) return item { EmptyLine(none) }
+    for (part in parts) {
+        item(key = "heading-${part.provider.id}") { PartHeading(part.provider.name) }
+        body(part)
+        item(key = "end-${part.provider.id}") { PartEnd(part, empty, retry = { retry(); shelf.more(part.provider.id) }, more = { shelf.more(part.provider.id) }) }
+    }
+}
+
+/** A provider's name over its part of a shelf. */
+@Composable
+internal fun PartHeading(name: String) {
+    Column {
+        Box(Modifier.height(zuneUnits(16f)))
+        ListHeading(name)
+    }
+}
+
+@Composable
+private fun PartEnd(part: ShelfPart<*>, empty: String, retry: () -> Unit, more: () -> Unit) {
+    val trouble = part.trouble
+    when {
+        part.loading -> LoadingLine()
+        trouble != null -> TroubleLine(trouble, retry)
+        part.items.isEmpty() && !part.more -> EmptyLine(empty)
+        part.more -> RoundButton(ZuneIcon.More, RoundSpec.Expand, description = "more from ${part.provider.name}", onClick = more)
+    }
+}
+
+/** The one line for [trouble]; tapping it asks again, where asking again can help. */
+@Composable
+internal fun TroubleLine(trouble: MarketTrouble, retry: () -> Unit) {
+    val palette = LocalPalette.current
+    EmptyLine(trouble.line, if (trouble.retryable) Modifier.zunePress(highlight = palette.text, onClick = retry) else Modifier, maxLines = 2)
+}
+
+/** A list filling its section, clear of the navigation bar. */
+@Composable
+internal fun Listing(content: LazyListScope.() -> Unit) {
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = WindowInsets.navigationBars.asPaddingValues(), content = content)
+}
+
+/**
+ * The store's backdrop: [picture] dim behind the whole page, fading in late as the page arrives
+ * under a scrim that comes early, and the other way about as it leaves.
+ */
+@Composable
+internal fun MarketBackdrop(picture: String?) {
+    val transition = LocalTransition.current
+    ArtistBackdrop(
+        picture,
+        pictureAlpha = { arrived(transition, Accel.Firm::transform) },
+        scrimAlpha = { arrived(transition, Settle.Firm::transform) },
+    )
+}
+
+/**
+ * The picture behind the store's pages: the cover of the newest album of the first catalogue with
+ * music, asked as the new releases shelf asks, so the answer kept for one serves the other. Null
+ * while asking and when there is none.
+ */
+@Composable
+internal fun rememberBackdropPicture(providers: List<MarketProvider>): String? {
+    val first = providers.firstOrNull { it.music != null }
+    val answer = rememberAnswer(first) { first?.music?.newReleases(PageAsk()) }
+    return ((answer as? MarketResult.Found)?.value?.items)?.firstNotNullOfOrNull { it.artwork }
+}
