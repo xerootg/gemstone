@@ -11,11 +11,16 @@ in this app's own style and cut down to what it uses:
   and in-ear bits, and the per-model differences for the AirPods Max;
 - the table of models, by the model bytes in the broadcast and by the model numbers a set gives
   for itself, with the features each one has;
-- the few messages of Apple's accessory protocol used for noise control: opening the session,
+- the messages of Apple's accessory protocol used over the direct connection: opening the session,
   asking for notifications, the extended setup message that turns on the newer sets' further
-  features, setting and reading the listening mode, the "allow off" setting,
-  ear detection, and where the model number sits in the information message.
+  features, the request for the set's keys and the layout of its answer, setting and reading the
+  listening mode and every other setting the launcher offers (with each one's value encoding, and
+  which settings each model takes), ear detection, and where the model number sits in the
+  information message;
+- how a set's keys are used: resolving its changing broadcast address with its identity key, and
+  opening the private part of its broadcast with its other key to read each battery to the percent.
 
-The tests in app/src/test/kotlin/io/github/xerootg/zunelauncher/earbuds/capod/ use broadcasts
-from CAPod's own test suite (several of which CAPod credits to its users' reports and to
-OpenPods' issue tracker) and check them against the values CAPod's tests expect.
+The tests in app/src/test/kotlin/io/github/xerootg/zunelauncher/earbuds/capod/ use broadcasts,
+keys and frames from CAPod's own test suite (several of which CAPod credits to its users' reports
+and to OpenPods' issue tracker) and check them against the values CAPod's tests expect, and the
+setting messages against the bytes CAPod's encoder builds.

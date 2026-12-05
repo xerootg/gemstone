@@ -72,7 +72,8 @@ val SettingPageMoves = Moves(
  * [nameLines]; the top list keeps one, since its header word grows from a single line.
  * [clickLabel] tells a screen reader what a tap does where the name alone does not. Where the
  * name alone does not say what the row is for (an "on" among several), [spoken] is what a
- * screen reader says for it instead.
+ * screen reader says for it instead. A row that is one of several that may be on at once is a
+ * [checkbox] to a screen reader, rather than one choice of many.
  */
 @Composable
 fun SettingRow(
@@ -85,6 +86,7 @@ fun SettingRow(
     leading: (@Composable () -> Unit)? = null,
     clickLabel: String? = null,
     spoken: String? = null,
+    checkbox: Boolean = false,
     onClick: () -> Unit,
 ) {
     val palette = LocalPalette.current
@@ -104,7 +106,7 @@ fun SettingRow(
             .semantics(mergeDescendants = true) {
                 if (selected != null) {
                     this.selected = selected
-                    role = Role.RadioButton
+                    role = if (checkbox) Role.Checkbox else Role.RadioButton
                 } else {
                     role = Role.Button
                 }

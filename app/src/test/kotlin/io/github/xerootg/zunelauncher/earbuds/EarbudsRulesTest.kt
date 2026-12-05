@@ -74,6 +74,17 @@ class EarbudsRulesTest {
     }
 
     @Test
+    fun theSetsOwnBroadcastWinsOverAnyNeighbourHoweverFaint() {
+        val ours = Broadcast(EarbudModel.AirPodsPro2, left = Battery(57, false))
+        val neighbour = Broadcast(EarbudModel.AirPodsPro2, left = Battery(90, false))
+        val heard = listOf(Heard("b", neighbour, -40, 1_000), Heard("a", ours, MinRssi - 10, 1_200, own = true), Heard("b", neighbour, -40, 1_500))
+        // Even with the neighbour already chosen.
+        assertEquals(ours, pick(heard, EarbudModel.AirPodsPro2, "b", 2_000)?.broadcast)
+        // Once it is no longer fresh, the usual rule comes back.
+        assertEquals(neighbour, pick(heard, EarbudModel.AirPodsPro2, "b", 1_200 + FreshMs + 1)?.broadcast)
+    }
+
+    @Test
     fun aWronglyRememberedModelGivesWay() {
         val other = Broadcast(EarbudModel.AirPods3)
         assertEquals(other, pick(listOf(Heard("a", other, -50, 0)), EarbudModel.AirPodsPro2, null, 0)?.broadcast)

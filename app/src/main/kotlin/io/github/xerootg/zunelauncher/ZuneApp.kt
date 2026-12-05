@@ -13,6 +13,7 @@ import io.github.xerootg.zunelauncher.data.ContactsRepo
 import io.github.xerootg.zunelauncher.data.Pin
 import io.github.xerootg.zunelauncher.data.Prefs
 import io.github.xerootg.zunelauncher.earbuds.Earbuds
+import io.github.xerootg.zunelauncher.earbuds.EarbudsKeys
 import io.github.xerootg.zunelauncher.media.ArtistLookups
 import io.github.xerootg.zunelauncher.media.Artwork
 import io.github.xerootg.zunelauncher.media.CombinedSource
@@ -199,7 +200,9 @@ class ZuneApp : Application() {
         fdroid = fdroidMarket(http)
         market = sources.market.map { it + fdroid }.stateIn(CoroutineScope(SupervisorJob() + Dispatchers.Default), SharingStarted.Eagerly, sources.market.value + fdroid)
         playback = Playback(this)
-        earbuds = Earbuds(this, playback, prefs).also { it.start() }
+        // Earbuds' keys go in a file of their own, so the backup rules can leave them out.
+        val earbudsKeys = EarbudsKeys(PreferenceValues(getSharedPreferences("earbuds_keys", MODE_PRIVATE)), KeystoreSecretBox())
+        earbuds = Earbuds(this, playback, prefs, earbudsKeys).also { it.start() }
         tilt = TiltSensor(this)
         apps.refresh()
         contacts.refresh()

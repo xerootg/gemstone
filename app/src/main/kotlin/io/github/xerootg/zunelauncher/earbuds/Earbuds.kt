@@ -30,9 +30,11 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.core.content.ContextCompat
 import io.github.xerootg.zunelauncher.data.Prefs
 import io.github.xerootg.zunelauncher.earbuds.capod.Broadcast
+import io.github.xerootg.zunelauncher.earbuds.capod.BudSetting
 import io.github.xerootg.zunelauncher.earbuds.capod.EarbudModel
 import io.github.xerootg.zunelauncher.earbuds.capod.ListeningMode
 import io.github.xerootg.zunelauncher.earbuds.capod.Proximity
+import io.github.xerootg.zunelauncher.earbuds.capod.ProximityKeys
 import io.github.xerootg.zunelauncher.media.PlayState
 import io.github.xerootg.zunelauncher.media.Playback
 import kotlinx.coroutines.CoroutineScope
@@ -52,9 +54,10 @@ import kotlinx.coroutines.launch
  * last minute, while its case closes). It then listens, in the low-power mode and only for these
  * broadcasts, while the launcher is in front or pause-when-out has the launcher's own playback to
  * watch, and stops otherwise; with no such set connected nothing listens and nothing is shown.
- * What it hears stays in memory: the one thing kept is the model's name. It never logs.
+ * What it hears stays in memory: the model's name is kept in plain, and the keys a set hands over
+ * only sealed in [keyStore]. It never logs.
  */
-class Earbuds(private val context: Context, private val playback: Playback, private val prefs: Prefs) {
+class Earbuds(private val context: Context, private val playback: Playback, private val prefs: Prefs, private val keyStore: EarbudsKeys) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val main = Handler(Looper.getMainLooper())
     private val adapter: BluetoothAdapter? = context.getSystemService(BluetoothManager::class.java)?.adapter
@@ -94,8 +97,16 @@ class Earbuds(private val context: Context, private val playback: Playback, priv
     /** The set's model as last known, kept across starts; null until one has been heard. */
     val model: StateFlow<EarbudModel?> = _model
 
-    /** The direct connection for noise control, opened by the earbuds page. */
+    /** The direct connection for the set's settings, opened by the earbuds page. */
     val link = AapLink(scope)
+
+    private val _keysKept = MutableStateFlow(false)
+
+    /** Whether keys are kept for the connected set, so it is told from others nearby and read to the percent. */
+    val keysKept: StateFlow<Boolean> = _keysKept
+
+    // The connected set's keys, opened from the store while it is connected and dropped after.
+    @Volatile private var keys: SetKeys? = null
 
     // The connected set itself, held only in memory, for the direct connection.
     private var device: BluetoothDevice? = null
@@ -241,7 +252,7 @@ class Earbuds(private val context: Context, private val playback: Playback, priv
     // the page is up then gets one of its own.
     private var linkWanted = false
 
-    /** Opens the direct connection while the earbuds page is up, when a connected set may take noise control. */
+    /** Opens the direct connection to the connected set while the earbuds page is up. */
     fun openLink() {
         linkWanted = true
         openLinkNow()
@@ -257,19 +268,58 @@ class Earbuds(private val context: Context, private val playback: Playback, priv
         // cannot, so nothing is tried.
         if (Build.VERSION.SDK_INT < ChannelSdk) return
         val set = device ?: return
-        if (_model.value?.noise == EarbudModel.Noise.None) return
-        link.open(set) { number ->
-            scope.launch {
-                EarbudModel.forModelNumber(number)?.let { model ->
-                    if (device != set) return@let
-                    modelFromLink = true
-                    remember(model)
+        link.open({ aapChannel(set) }, object : LinkListener {
+            override fun onModelNumber(number: String) {
+                scope.launch {
+                    EarbudModel.forModelNumber(number)?.let { model ->
+                        if (device != set) return@let
+                        modelFromLink = true
+                        remember(model)
+                    }
                 }
             }
-        }
+
+            override fun onKeys(identity: ByteArray?, encryption: ByteArray?) {
+                val address = safely { set.address } ?: return
+                // Sealed and written away from the main thread; used at once while the set is still the one connected.
+                scope.launch(Dispatchers.IO) {
+                    keyStore.save(address, identity, encryption)
+                    val kept = keyStore.keys(address)
+                    scope.launch { if (device == set) useKeys(kept) }
+                }
+            }
+        })
     }
 
     fun setMode(mode: ListeningMode) = link.setMode(mode)
+
+    /** Asks the set to change one of its settings; see [AapLink.set]. */
+    fun set(setting: BudSetting, value: Int) = link.set(setting, value)
+
+    /**
+     * Deletes the connected set's keys. Its broadcasts are then read as any set's again, until the
+     * earbuds page next connects and the set hands them over anew.
+     */
+    fun forgetKeys() {
+        val set = device ?: return
+        val address = safely { set.address } ?: return
+        useKeys(null)
+        scope.launch(Dispatchers.IO) { keyStore.forget(address) }
+    }
+
+    private fun useKeys(kept: SetKeys?) {
+        keys = kept
+        _keysKept.value = kept != null
+    }
+
+    // Opens the newly connected set's keys away from the main thread, unless another set has taken its place meanwhile.
+    private fun loadKeys(set: BluetoothDevice) {
+        val address = safely { set.address } ?: return
+        scope.launch(Dispatchers.IO) {
+            val kept = keyStore.keys(address)
+            scope.launch { if (device == set) useKeys(kept) }
+        }
+    }
 
     private fun evaluate() {
         if (Looper.myLooper() != Looper.getMainLooper()) {
@@ -296,8 +346,10 @@ class Earbuds(private val context: Context, private val playback: Playback, priv
             modelFromLink = false
             // A pause waiting for one set's bud is not the next set's to resume.
             earPause.forget()
+            useKeys(null)
         }
         device = set
+        if (changed && set != null) loadKeys(set)
         if (changed && set != null && linkWanted) openLinkNow()
         _present.value = set != null
         val watching = prefs.earbudsPause && earPauseBlocked(_model.value) == null && ownPlaying()
@@ -379,10 +431,14 @@ class Earbuds(private val context: Context, private val playback: Playback, priv
         }
         if (!_connected.value) return
         val bytes = result.scanRecord?.getManufacturerSpecificData(Proximity.APPLE_COMPANY_ID) ?: return
-        val decoded = Proximity.decode(bytes) ?: return
-        val now = SystemClock.elapsedRealtime()
         val sender = safely { result.device?.address } ?: return
-        heard.addLast(Heard(sender, decoded, result.rssi, now))
+        // With the set's keys, a sender whose address its identity key made is the set itself,
+        // and only its broadcasts are opened with the other key.
+        val kept = keys
+        val own = kept?.identity?.let { ProximityKeys.resolves(sender, it) } == true
+        val decoded = Proximity.decode(bytes, kept?.encryption?.takeIf { own }) ?: return
+        val now = SystemClock.elapsedRealtime()
+        heard.addLast(Heard(sender, decoded, result.rssi, now, own))
         while (heard.isNotEmpty() && now - heard.first().atMs > FreshMs) heard.removeFirst()
         val picked = pick(heard, _model.value, chosen, now) ?: return
         chosen = picked.source

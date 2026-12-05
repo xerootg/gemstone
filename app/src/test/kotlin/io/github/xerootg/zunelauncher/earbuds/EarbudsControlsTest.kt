@@ -3,6 +3,7 @@ package io.github.xerootg.zunelauncher.earbuds
 import androidx.compose.ui.graphics.Color
 import io.github.xerootg.zunelauncher.earbuds.capod.Battery
 import io.github.xerootg.zunelauncher.earbuds.capod.Broadcast
+import io.github.xerootg.zunelauncher.earbuds.capod.BudSetting
 import io.github.xerootg.zunelauncher.earbuds.capod.EarbudModel
 import io.github.xerootg.zunelauncher.earbuds.capod.ListeningMode
 import org.junit.Assert.assertEquals
@@ -14,7 +15,7 @@ import org.junit.Test
 class EarbudsControlsTest {
     private val granted = EarbudsAccess.Granted
     private val sdk = ChannelSdk
-    private val ready = LinkState.Open(mode = ListeningMode.NoiseCancelling, allowOff = true, anyInEar = true)
+    private val ready = LinkState.Open(mode = ListeningMode.NoiseCancelling, settings = mapOf(BudSetting.AllowOff to 1), anyInEar = true)
 
     private fun rows(model: EarbudModel?, link: LinkState = ready, connected: Boolean = true, access: EarbudsAccess = granted) =
         modeRows(model, access, connected, link, sdk).associateBy { it.mode }
@@ -98,7 +99,7 @@ class EarbudsControlsTest {
 
     @Test
     fun offIsGreyedWhenTheSetLeavesItOut() {
-        val r = rows(EarbudModel.AirPodsPro2, ready.copy(allowOff = false))
+        val r = rows(EarbudModel.AirPodsPro2, ready.copy(settings = mapOf(BudSetting.AllowOff to 0)))
         assertNotNull(r.getValue(ListeningMode.Off).blocked)
         assertNull(r.getValue(ListeningMode.Transparency).blocked)
     }

@@ -3,10 +3,12 @@
      The phone's own ratings stay on the phone, and are keyed by ids that mean nothing on another one.
      The YouTube Music session is sealed in sources.xml too; what the sign-in's browser view keeps (app_webview) is wiped
      once the session is taken, and left out in case a backup runs before that.
-     Podcast feed addresses can be private ones that work as passwords: left out too. -->
+     Podcast feed addresses can be private ones that work as passwords: left out too.
+     Earbuds' keys are sealed the same way as the sign-ins, and are secrets of their own: left out. -->
 <full-backup-content>
     <exclude domain="sharedpref" path="sources.xml" />
     <exclude domain="sharedpref" path="ratings.xml" />
     <exclude domain="root" path="app_webview" />
+    <exclude domain="sharedpref" path="earbuds_keys.xml" />
     <exclude domain="file" path="feeds" />
 </full-backup-content>

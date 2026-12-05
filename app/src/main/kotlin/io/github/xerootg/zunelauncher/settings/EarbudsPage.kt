@@ -19,18 +19,22 @@ import androidx.compose.ui.semantics.semantics
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.LifecycleStartEffect
 import io.github.xerootg.zunelauncher.ZuneApp
+import io.github.xerootg.zunelauncher.earbuds.Earbuds
 import io.github.xerootg.zunelauncher.earbuds.EarbudsAccess
 import io.github.xerootg.zunelauncher.earbuds.LinkState
 import io.github.xerootg.zunelauncher.earbuds.Part
 import io.github.xerootg.zunelauncher.earbuds.PartLine
+import io.github.xerootg.zunelauncher.earbuds.SettingGroup
+import io.github.xerootg.zunelauncher.earbuds.betweenLine
+import io.github.xerootg.zunelauncher.earbuds.capod.BudSetting
 import io.github.xerootg.zunelauncher.earbuds.capod.Broadcast
-import io.github.xerootg.zunelauncher.earbuds.capod.EarbudModel
 import io.github.xerootg.zunelauncher.earbuds.capod.ListeningMode
 import io.github.xerootg.zunelauncher.earbuds.earPauseRowBlocked
 import io.github.xerootg.zunelauncher.earbuds.earbudsName
 import io.github.xerootg.zunelauncher.earbuds.modeLabel
 import io.github.xerootg.zunelauncher.earbuds.modeRows
 import io.github.xerootg.zunelauncher.earbuds.partLines
+import io.github.xerootg.zunelauncher.earbuds.settingGroups
 import io.github.xerootg.zunelauncher.ui.AllLines
 import io.github.xerootg.zunelauncher.ui.LocalPalette
 import io.github.xerootg.zunelauncher.ui.ZuneText
@@ -43,10 +47,10 @@ private const val ModeAnswerMs = 5_000L
 
 /**
  * The earbuds page: what is needed first if anything is, the set's name, each part's battery and
- * whether each bud is in the ear, then noise control and the pause-when-out choice. Every row
- * stays in place, greyed with the reason, when it cannot be used. The direct connection noise
- * control needs is open only while this page is up with the launcher in front, and only with a
- * set connected whose model takes noise control.
+ * whether each bud is in the ear, then noise control, the set's other settings, its keys and the
+ * pause-when-out choice. Every row stays in place, greyed with the reason, when it cannot be used.
+ * The direct connection these need is open only while this page is up with the launcher in front,
+ * and only with a set connected.
  */
 @Composable
 internal fun EarbudsPage(app: ZuneApp, requestAccess: () -> Unit) {
@@ -58,16 +62,14 @@ internal fun EarbudsPage(app: ZuneApp, requestAccess: () -> Unit) {
     val broadcast by earbuds.broadcast.collectAsState()
     val model by earbuds.model.collectAsState()
     val link by earbuds.link.state.collectAsState()
+    val keysKept by earbuds.keysKept.collectAsState()
     // The permissions and Bluetooth can change in system screens while the launcher is away.
     LifecycleResumeEffect(Unit) {
         earbuds.refresh()
         onPauseOrDispose {}
     }
-    // Keyed on whether the model takes noise control too: once the first broadcast names a model
-    // that does, after one remembered that does not, the connection opens.
-    val takesNoise = model?.noise != EarbudModel.Noise.None
-    LifecycleStartEffect(present, access, takesNoise) {
-        if (present && access == EarbudsAccess.Granted && takesNoise) earbuds.openLink()
+    LifecycleStartEffect(present, access) {
+        if (present && access == EarbudsAccess.Granted) earbuds.openLink()
         onStopOrDispose { earbuds.closeLink() }
     }
 
@@ -164,6 +166,15 @@ internal fun EarbudsPage(app: ZuneApp, requestAccess: () -> Unit) {
     }
     Spacer(Modifier.height(zuneUnits(24f)))
 
+    BudSettings(earbuds, settingGroups(model, access, present, link, sdk), link)
+    if (model == null) {
+        SettingHint("the earbuds' other settings show here once they have been recognised.")
+        Spacer(Modifier.height(zuneUnits(24f)))
+    }
+
+    KeysSection(earbuds, present, keysKept, link)
+    Spacer(Modifier.height(zuneUnits(24f)))
+
     SettingHint("pause this launcher's music when an earbud comes out of the ear, and play it again when it goes back in.")
     val pauseBlocked = earPauseRowBlocked(model, access, sdk)
     ChoiceGroup {
@@ -174,6 +185,54 @@ internal fun EarbudsPage(app: ZuneApp, requestAccess: () -> Unit) {
     if (pauseBlocked == null && model == null) {
         SettingHint("until these earbuds have been recognised, nothing can tell when one comes out.")
     }
+}
+
+/**
+ * The set's settings besides noise control, each as a line saying what it does and its choices. A
+ * tap on a choice the set is not at sends it once; the set's own report then stands.
+ */
+@Composable
+private fun BudSettings(earbuds: Earbuds, groups: List<SettingGroup>, link: LinkState) {
+    val reported = (link as? LinkState.Open)?.settings.orEmpty()
+    for (group in groups) {
+        SettingHint(group.about)
+        val multiple = group.setting == BudSetting.ModeCycle
+        ChoiceGroup {
+            for (row in group.rows) {
+                SettingRow(row.label, selected = row.current, blocked = row.blocked, checkbox = multiple) {
+                    if (multiple || row.current != true) earbuds.set(group.setting, row.value)
+                }
+            }
+        }
+        betweenLine(group, reported[group.setting])?.let { SettingHint(it) }
+        Spacer(Modifier.height(zuneUnits(24f)))
+    }
+}
+
+/**
+ * The set's keys: whether they are kept and what they give, and a row that deletes them. They are
+ * asked for each time this page connects, so a set that hands them over has them kept again then.
+ */
+@Composable
+private fun KeysSection(earbuds: Earbuds, present: Boolean, kept: Boolean, link: LinkState) {
+    SettingHint("your earbuds' keys")
+    SettingHint(
+        when {
+            kept -> "kept, sealed on this phone and never backed up. with them the launcher knows your earbuds from others nearby and shows each battery to the percent."
+            link is LinkState.Open -> "the earbuds have not handed over their keys so far, so batteries show in tens and a set of the same model nearby can be taken for yours."
+            else -> "while this page is connected to your earbuds it asks for their keys. with them the launcher knows your earbuds from others nearby and shows each battery to the percent."
+        },
+    )
+    SettingRow(
+        "forget these earbuds",
+        blocked = when {
+            !present -> "connect the earbuds to forget their keys."
+            !kept -> "no keys are kept for these earbuds."
+            else -> null
+        },
+        clickLabel = "delete their keys",
+    ) { earbuds.forgetKeys() }
+    if (kept) SettingHint("they are asked for again the next time this page connects to the earbuds.")
 }
 
 /** One part's battery as a line: "left 80%", "left 80%, charging", or "case, no reading". */

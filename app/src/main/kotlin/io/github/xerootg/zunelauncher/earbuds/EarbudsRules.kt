@@ -97,21 +97,26 @@ class ScanGate {
 
 /**
  * One broadcast as heard: who sent it ([source], the sender's address, held in memory only to
- * tell senders apart), what it said, how strong it was, and when (milliseconds). [heard] lists
- * are in the order heard.
+ * tell senders apart), what it said, how strong it was, when (milliseconds), and whether it is
+ * [own]: the set's identity key made the sender's address, so it is the connected set itself.
+ * [heard] lists are in the order heard.
  */
-class Heard(val source: String, val broadcast: Broadcast, val rssi: Int, val atMs: Long)
+class Heard(val source: String, val broadcast: Broadcast, val rssi: Int, val atMs: Long, val own: Boolean = false)
 
 /**
- * The reading that stands for the connected set. Among those heard in the last [FreshMs] and
- * strong enough, those of the [known] model when one is heard, else any, so a model remembered
- * wrongly gives way. The [current] sender is kept while it is still heard among them, so a
- * neighbour's set that is louder for a moment does not take over the figures or the pause;
- * otherwise the strongest is chosen. That sender's newest broadcast is taken, so the reading
- * follows the set at once rather than an older, louder one. Null when none is near.
+ * The reading that stands for the connected set. The set's [Heard.own] broadcasts in the last
+ * [FreshMs] are it for certain, however faint, and the newest of them is taken. Without them, among
+ * those heard in the last [FreshMs] and strong enough, those of the [known] model when one is
+ * heard, else any, so a model remembered wrongly gives way. The [current] sender is kept while it
+ * is still heard among them, so a neighbour's set that is louder for a moment does not take over
+ * the figures or the pause; otherwise the strongest is chosen. That sender's newest broadcast is
+ * taken, so the reading follows the set at once rather than an older, louder one. Null when none
+ * is near.
  */
 fun pick(heard: List<Heard>, known: EarbudModel?, current: String?, nowMs: Long): Heard? {
-    val near = heard.filter { nowMs - it.atMs in 0..FreshMs && it.rssi >= MinRssi }
+    val fresh = heard.filter { nowMs - it.atMs in 0..FreshMs }
+    fresh.lastOrNull { it.own }?.let { return it }
+    val near = fresh.filter { it.rssi >= MinRssi }
     val same = near.filter { known != null && it.broadcast.model == known }
     val pool = same.ifEmpty { near }
     val source = current?.takeIf { kept -> pool.any { it.source == kept } } ?: pool.maxByOrNull { it.rssi }?.source ?: return null
