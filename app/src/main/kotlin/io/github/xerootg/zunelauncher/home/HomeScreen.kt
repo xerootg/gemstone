@@ -55,7 +55,9 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import io.github.xerootg.zunelauncher.Screen
 import io.github.xerootg.zunelauncher.ZuneApp
 import io.github.xerootg.zunelauncher.apps.AppListRow
+import io.github.xerootg.zunelauncher.apps.Internet
 import io.github.xerootg.zunelauncher.apps.defaultBrowser
+import io.github.xerootg.zunelauncher.apps.openWebChooser
 import io.github.xerootg.zunelauncher.apps.launchApp
 import io.github.xerootg.zunelauncher.data.NotificationService
 import io.github.xerootg.zunelauncher.data.Contact
@@ -162,9 +164,16 @@ fun HomeScreen(
                 // The apps list arrives a moment after start; until then nothing is known to be
                 // missing, so the entry is not greyed and a tap simply does nothing yet.
                 blocked = if (browser == null && appsLoaded) "no web browser is installed" else null,
-                // The browser's own launch screen, so it opens where it was left.
-                action = { browser?.let { launchApp(app, it) } },
-                hold = browser?.let { b -> { overlay.show(b.label, listOf(MenuAction("app info") { app.apps.openInfo(b) })) } },
+                // The browser's own launch screen, so it opens where it was left. With several
+                // browsers and no default, the system's chooser, so the owner picks.
+                action = {
+                    when (browser) {
+                        is Internet.Browser -> launchApp(app, browser.entry)
+                        Internet.Chooser -> openWebChooser(context)
+                        null -> Unit
+                    }
+                },
+                hold = (browser as? Internet.Browser)?.entry?.let { b -> { overlay.show(b.label, listOf(MenuAction("app info") { app.apps.openInfo(b) })) } },
             ),
             MenuEntry("contacts", "contacts", target = Screen.Contacts),
             MenuEntry("messaging", "messaging", target = Screen.Messaging, detail = messagingLine),
