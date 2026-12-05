@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
+import android.os.Process
 import android.provider.Settings
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -33,6 +34,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.core.app.NotificationManagerCompat
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import io.github.xerootg.zunelauncher.ZuneApp
+import io.github.xerootg.zunelauncher.apps.AppIcon
 import io.github.xerootg.zunelauncher.data.AccentPick
 import io.github.xerootg.zunelauncher.data.Prefs
 import io.github.xerootg.zunelauncher.motion.zuneMotion
@@ -88,6 +90,7 @@ fun SettingPageScreen(app: ZuneApp, page: SettingPage, requestContacts: () -> Un
             SettingPage.Theme -> Choices(ThemeChoices, prefs.theme, prefs::chooseTheme)
             SettingPage.Accent -> AccentChoices(prefs)
             SettingPage.Icons -> Choices(IconChoices, prefs.showIcons, prefs::chooseShowIcons)
+            SettingPage.HiddenApps -> HiddenApps(app)
             SettingPage.Transport -> {
                 SettingHint("previous, play and next on now playing. on touch, a tap on the cover shows them.")
                 Choices(TransportChoices, prefs.transportAlways, prefs::chooseTransportAlways)
@@ -153,6 +156,32 @@ private fun <T> Choices(choices: List<Choice<T>>, current: T, choose: (T) -> Uni
 @Composable
 private fun ChoiceGroup(content: @Composable ColumnScope.() -> Unit) {
     Column(Modifier.semantics { selectableGroup() }, content = content)
+}
+
+/**
+ * The hidden apps by the launcher's names for them, each shown in the lists again with a tap.
+ * Hidden apps stay installed and keep their notifications.
+ */
+@Composable
+private fun HiddenApps(app: ZuneApp) {
+    val apps by app.apps.apps.collectAsState()
+    val hidden by app.prefs.hiddenApps.collectAsState()
+    val shown = apps.filter { it.key in hidden }
+    if (shown.isEmpty()) {
+        SettingHint("no apps are hidden. hold an app and choose hide to keep it out of the apps list, search and history.")
+        return
+    }
+    SettingHint("hidden apps stay installed and keep their notifications. tap one to show it in your lists again. a paused work profile's apps are listed once it is back.")
+    // Two profiles' copies of one app are told apart by the icon's work badge, or with icons
+    // off, by a word after the name.
+    val me = remember { Process.myUserHandle() }
+    for (entry in shown) {
+        SettingRow(
+            if (app.prefs.showIcons || entry.user == me) entry.label else "${entry.label} (work)",
+            clickLabel = "show again",
+            leading = if (app.prefs.showIcons) ({ AppIcon(app.apps, entry) }) else null,
+        ) { app.prefs.hideApp(entry.key, false) }
+    }
 }
 
 /** The accent's choices, each with a swatch of its colour before its name. */

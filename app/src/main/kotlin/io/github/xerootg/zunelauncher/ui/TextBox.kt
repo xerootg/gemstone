@@ -56,6 +56,9 @@ enum class EntryKind(val options: KeyboardOptions, val oneLine: Boolean) {
      */
     Location(KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Done), oneLine = true),
 
+    /** A name in words, such as an app's: one line, typed as it is in any script. */
+    Label(KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Done), oneLine = true),
+
     /** Words to look for: one line, and the keyboard's search key acts on them. */
     Search(KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Search), oneLine = true),
 

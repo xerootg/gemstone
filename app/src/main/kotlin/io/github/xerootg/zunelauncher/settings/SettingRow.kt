@@ -69,6 +69,7 @@ val SettingPageMoves = Moves(
  * [leading] stands before the name, as the accent page's swatches do; [nameModifier] lets the
  * top list follow where a name is, for the header word to grow from. A name wraps to
  * [nameLines]; the top list keeps one, since its header word grows from a single line.
+ * [clickLabel] tells a screen reader what a tap does where the name alone does not.
  */
 @Composable
 fun SettingRow(
@@ -79,6 +80,7 @@ fun SettingRow(
     nameModifier: Modifier = Modifier,
     nameLines: Int = 2,
     leading: (@Composable () -> Unit)? = null,
+    clickLabel: String? = null,
     onClick: () -> Unit,
 ) {
     val palette = LocalPalette.current
@@ -92,7 +94,7 @@ fun SettingRow(
         modifier
             .fillMaxWidth()
             .heightIn(min = zuneUnits(48f))
-            .then(if (blocked == null) Modifier.zuneHold(hold, null, onClick) else Modifier)
+            .then(if (blocked == null) Modifier.zuneHold(hold, null, onClick, onClickLabel = clickLabel) else Modifier)
             // One control to a screen reader: its name, the reason it is blocked, and its state,
             // even when a blocked row has no click to merge them.
             .semantics(mergeDescendants = true) {

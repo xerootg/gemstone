@@ -38,6 +38,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -60,6 +61,9 @@ import io.github.xerootg.zunelauncher.Screen
 import io.github.xerootg.zunelauncher.ZuneApp
 import io.github.xerootg.zunelauncher.apps.AppListRow
 import io.github.xerootg.zunelauncher.apps.Internet
+import io.github.xerootg.zunelauncher.apps.ShortcutPinRow
+import io.github.xerootg.zunelauncher.apps.rememberPinnedShortcuts
+import io.github.xerootg.zunelauncher.apps.quickList
 import io.github.xerootg.zunelauncher.apps.defaultBrowser
 import io.github.xerootg.zunelauncher.apps.openWebChooser
 import io.github.xerootg.zunelauncher.apps.launchApp
@@ -376,7 +380,10 @@ private fun QuickList(app: ZuneApp, onOpenContact: (Contact) -> Unit, onOpenNowP
         app.prefs.pins.filter { pin -> pin is Pin.Place && places.none { it.id == pin.id } }.forEach(app.prefs::unpin)
     }
     val context = LocalContext.current
+    val hidden by app.prefs.hiddenApps.collectAsState()
+    val shortcuts = rememberPinnedShortcuts(app, app.prefs.pins.filterIsInstance<Pin.Shortcut>())
     val byKey = remember(apps) { apps.associateBy { it.key } }
+    val shown = quickList(app.prefs.pins, app.prefs.recents, hidden)
     // A package can have several launcher activities; the first stands for it.
     val byOwner = remember(apps) { apps.asReversed().associateBy { it.owner } }
     Column(
@@ -407,7 +414,7 @@ private fun QuickList(app: ZuneApp, onOpenContact: (Contact) -> Unit, onOpenNowP
             Spacer(Modifier.height(zuneUnits(18f)))
         }
         SectionLabel("pins", Modifier.padding(start = zuneUnits(8f), bottom = zuneUnits(4f)))
-        if (app.prefs.pins.isEmpty()) {
+        if (shown.pins.isEmpty()) {
             ZuneText(
                 "long-press an app, a contact or a place to pin it here",
                 ZuneType.Detail,
@@ -416,12 +423,14 @@ private fun QuickList(app: ZuneApp, onOpenContact: (Contact) -> Unit, onOpenNowP
                 maxLines = 3,
             )
         }
-        for (pin in app.prefs.pins) {
+        // Each pin keeps its own state, so removing one never hands its icon to the next.
+        for (pin in shown.pins) key(pin.identity) {
             when (pin) {
                 is Pin.App -> {
                     val entry = byKey[pin.key] ?: continue
                     AppListRow(app, entry, notes[entry.owner])
                 }
+                is Pin.Shortcut -> ShortcutPinRow(app, pin, byKey[pin.appKey], shortcuts)
                 is Pin.Contact -> {
                     val contact = Contact(pin.id, pin.lookup, pin.name, starred = false)
                     ZuneRow(
@@ -449,7 +458,7 @@ private fun QuickList(app: ZuneApp, onOpenContact: (Contact) -> Unit, onOpenNowP
                 }
             }
         }
-        val recents = app.prefs.recents.mapNotNull { byKey[it] }
+        val recents = shown.history.mapNotNull { byKey[it] }
         if (recents.isNotEmpty()) {
             Spacer(Modifier.height(zuneUnits(18f)))
             SectionLabel("history", Modifier.padding(start = zuneUnits(8f), bottom = zuneUnits(4f)))

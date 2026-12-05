@@ -9,6 +9,7 @@ enum class SettingPage(val title: String) {
     Theme("theme"),
     Accent("accent"),
     Icons("app icons"),
+    HiddenApps("hidden apps"),
     Transport("now playing controls"),
     Tilt("tilt"),
     Contacts("contacts access"),

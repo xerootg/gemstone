@@ -14,7 +14,15 @@ with Jetpack Compose. Licensed under the GNU GPL v3.
   lands on the menu.
 - **Apps**: every launchable app across profiles, grouped by letter. Drag along the index on
   the right edge to run through the alphabet, tap a letter marker for the letter picker, type
-  in the search row to filter, long-press for pin, app info and uninstall.
+  in the search row to filter, long-press for pin, rename, hide, app info and uninstall.
+  A new name is the launcher's own label for the app, kept per app and profile and used
+  wherever the launcher shows it; saving an empty name gives back the app's own, and
+  uninstalling the app forgets it. A hidden app leaves the apps list, search and history
+  but stays installed, keeps its notifications and stays pinned if it was; typing its whole name in search still finds it, greyed, and settings, hidden apps,
+  lists them to show again. The launcher and the phone's settings cannot be hidden. While the
+  launcher is the home app, the menu also lists the app's own shortcuts, which start with a
+  tap and pin to home from a further hold; a pinned shortcut the app stops offering stays,
+  greyed, until removed.
 - **Notifications**: with notification access allowed, each app's row carries its own newest
   notification, and apps with something new are listed first on the quick list. Tapping
   opens the notification; long-press can clear them.
@@ -194,10 +202,10 @@ with Jetpack Compose. Licensed under the GNU GPL v3.
   pulled down, so ratings made in other apps show up.
 - **Settings**: a plain list of setting names, each opening its own page: home screen, theme
   (follows the system, dark, light), accent colour (follows the system's wallpaper accent on
-  Android 12 and later, or one of six fixed colours), app icons, now playing controls (always
-  shown, or on touch), tilt (on or off), contacts access, notifications, youtube music (on or
-  off), media sources and about. A page of choices marks the current one by showing it at full
-  brightness and the others dimmed; picking one applies it at once. Contacts access,
+  Android 12 and later, or one of six fixed colours), app icons, hidden apps, now playing
+  controls (always shown, or on touch), tilt (on or off), contacts access, notifications,
+  youtube music (on or off), media sources and about. A page of choices marks the current one
+  by showing it at full brightness and the others dimmed; picking one applies it at once. Contacts access,
   notifications and home screen say in a line what they do, with one row that asks or opens the
   system screen.
 

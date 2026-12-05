@@ -245,6 +245,7 @@ fun Modifier.zunePress(
     highlight: Color = Color.Unspecified,
     role: Role? = null,
     onLongClick: (() -> Unit)? = null,
+    onLongClickLabel: String? = null,
     onClick: () -> Unit,
 ): Modifier = composed {
     val source = remember { MutableInteractionSource() }
@@ -262,6 +263,7 @@ fun Modifier.zunePress(
             indication = null,
             enabled = enabled,
             role = role,
+            onLongClickLabel = onLongClickLabel,
             onLongClick = onLongClick,
             onClick = onClick,
         )
