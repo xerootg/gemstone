@@ -1,8 +1,8 @@
 package io.github.xerootg.zunelauncher.music
 
-import android.graphics.Bitmap
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.core.graphics.scale
 import kotlin.math.pow
 
 /**
@@ -49,7 +49,7 @@ class Tones(val darkest: Float, val brightest: Float) {
 
         /** Measured from [image], shrunk first, as only the spread of tones matters; off the main thread. */
         fun of(image: ImageBitmap): Tones {
-            val small = Bitmap.createScaledBitmap(image.asAndroidBitmap(), SAMPLE, SAMPLE, true)
+            val small = image.asAndroidBitmap().scale(SAMPLE, SAMPLE)
             val pixels = IntArray(SAMPLE * SAMPLE)
             small.getPixels(pixels, 0, SAMPLE, 0, 0, SAMPLE, SAMPLE)
             return of(pixels)
