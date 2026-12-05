@@ -25,11 +25,15 @@ import kotlinx.coroutines.launch
 
 class NavEntry<S>(val id: Int, val screen: S, val hero: HeroOrigin?)
 
-/** How long transitions into and out of a screen run. Between two screens the longer one wins. */
-class NavTiming(val forward: Int, val back: Int) {
+/**
+ * How long transitions into and out of a screen run. Between two screens the longer one wins,
+ * and a screen that [flips] makes every transition into or out of it a page flip.
+ */
+class NavTiming(val forward: Int, val back: Int, val flips: Boolean = false) {
     companion object {
         val Page = NavTiming(ZuneMotion.Forward, ZuneMotion.Back)
         val NowPlaying = NavTiming(ZuneMotion.NowPlayingForward, ZuneMotion.NowPlayingBack)
+        val Flip = NavTiming(ZuneMotion.frames(PageFlip.Frames), ZuneMotion.frames(PageFlip.Frames), flips = true)
     }
 }
 
@@ -45,14 +49,22 @@ class ZuneNavigator<S>(
     private var nextId = 1
     val stack = mutableStateListOf(NavEntry(0, root, null))
 
-    class Running<S>(val from: NavEntry<S>, val to: NavEntry<S>, val forward: Boolean, toRoot: Boolean, millis: Int) {
+    class Running<S>(
+        val from: NavEntry<S>,
+        val to: NavEntry<S>,
+        val forward: Boolean,
+        toRoot: Boolean,
+        millis: Int,
+        /** The pages turn over as wholes; their parts stay still. */
+        val flip: Boolean = false,
+    ) {
         /** Share of the clock the leaving screen uses, and the point where the arriving one starts. */
         val leaveEnd: Float
         val arriveStart: Float
         val totalMillis: Int
 
         init {
-            if (!forward && toRoot) {
+            if (!forward && toRoot && !flip) {
                 // Home stays dark until the header word has flown back, then fades up.
                 totalMillis = millis + ZuneMotion.HomeFadeIn
                 leaveEnd = millis.toFloat() / totalMillis
@@ -79,13 +91,13 @@ class ZuneNavigator<S>(
         val from = top
         val to = NavEntry(nextId++, screen, hero)
         stack.add(to)
-        start(Running(from, to, forward = true, toRoot = false, millis = millis(from, to, forward = true)))
+        start(Running(from, to, forward = true, toRoot = false, millis = millis(from, to, forward = true), flip = flips(from, to)))
     }
 
     fun pop(): Boolean {
         if (stack.size <= 1) return false
         val from = stack.removeAt(stack.lastIndex)
-        start(Running(from, top, forward = false, toRoot = stack.size == 1, millis = millis(from, top, forward = false)))
+        start(Running(from, top, forward = false, toRoot = stack.size == 1, millis = millis(from, top, forward = false), flip = flips(from, top)))
         return true
     }
 
@@ -94,7 +106,7 @@ class ZuneNavigator<S>(
         val from = top
         while (stack.size > 1) stack.removeAt(stack.lastIndex)
         // Only a screen that sits directly on the root can hand its header back to the menu.
-        start(Running(from, top, forward = false, toRoot = stack.size == 1, millis = millis(from, top, forward = false)))
+        start(Running(from, top, forward = false, toRoot = stack.size == 1, millis = millis(from, top, forward = false), flip = flips(from, top)))
     }
 
     private fun millis(from: NavEntry<S>, to: NavEntry<S>, forward: Boolean): Int {
@@ -102,6 +114,8 @@ class ZuneNavigator<S>(
         val b = timing(to.screen)
         return if (forward) maxOf(a.forward, b.forward) else maxOf(a.back, b.back)
     }
+
+    private fun flips(from: NavEntry<S>, to: NavEntry<S>) = timing(from.screen).flips || timing(to.screen).flips
 
     private fun start(next: Running<S>) {
         job?.cancel()
@@ -141,6 +155,14 @@ fun <S> ZuneNavHost(navigator: ZuneNavigator<S>, modifier: Modifier = Modifier, 
             key(entry.id) {
                 val scope = when {
                     run == null -> TransitionScope(Phase.Idle, { 1f }, screenWidthPx = widthPx, screenHeightPx = heightPx)
+                    // A flip turns the page as a whole, so its parts hold still as if idle.
+                    run.flip -> TransitionScope(
+                        Phase.Idle,
+                        { 1f },
+                        screenWidthPx = widthPx,
+                        screenHeightPx = heightPx,
+                        departing = entry === run.from,
+                    )
                     entry === run.from -> {
                         val leaving = { (navigator.clock.value / run.leaveEnd).coerceIn(0f, 1f) }
                         TransitionScope(
@@ -152,6 +174,7 @@ fun <S> ZuneNavHost(navigator: ZuneNavigator<S>, modifier: Modifier = Modifier, 
                             screenWidthPx = widthPx,
                             screenHeightPx = heightPx,
                             phaseMillis = (run.totalMillis * run.leaveEnd).toInt(),
+                            departing = true,
                         )
                     }
                     else -> TransitionScope(
@@ -168,9 +191,14 @@ fun <S> ZuneNavHost(navigator: ZuneNavigator<S>, modifier: Modifier = Modifier, 
                     )
                 }
                 val leaving = run != null && entry === run.from
+                val turn = if (run != null && run.flip) {
+                    Modifier.flipping({ navigator.clock.value }, leaving, run.forward)
+                } else {
+                    Modifier
+                }
                 CompositionLocalProvider(LocalTransition provides scope) {
                     holder.SaveableStateProvider(entry.id) {
-                        Box(Modifier.fillMaxSize().then(if (leaving) Modifier.ignoreTouches() else Modifier)) {
+                        Box(Modifier.fillMaxSize().then(turn).then(if (leaving) Modifier.ignoreTouches() else Modifier)) {
                             content(entry.screen)
                         }
                     }

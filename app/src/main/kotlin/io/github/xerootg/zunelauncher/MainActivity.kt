@@ -56,6 +56,8 @@ import io.github.xerootg.zunelauncher.ui.OverlayState
 import io.github.xerootg.zunelauncher.ui.ZuneAccents
 import io.github.xerootg.zunelauncher.ui.ZuneMenuOverlay
 import io.github.xerootg.zunelauncher.ui.zunePalette
+import io.github.xerootg.zunelauncher.videos.VideoPlayerScreen
+import io.github.xerootg.zunelauncher.videos.VideosScreen
 import kotlinx.coroutines.launch
 
 sealed interface Screen {
@@ -70,6 +72,8 @@ sealed interface Screen {
     data class MusicGenre(val genre: Genre) : Screen
     data object NowPlaying : Screen
     data object NowPlayingList : Screen
+    data object Videos : Screen
+    data object VideoPlayer : Screen
 }
 
 class MainActivity : ComponentActivity() {
@@ -84,6 +88,11 @@ class MainActivity : ComponentActivity() {
         app.localMedia.refresh()
     }
 
+    // Forced: picking a different few videos changes what can be read but not the permissions.
+    private val videoPermission = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        app.localMedia.refresh(force = true)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
@@ -93,6 +102,7 @@ class MainActivity : ComponentActivity() {
                 homePresses = homePresses.intValue,
                 requestContacts = { contactsPermission.launch(Manifest.permission.READ_CONTACTS) },
                 requestMusic = ::requestMusic,
+                requestVideo = ::requestVideo,
                 expandNotifications = ::expandNotifications,
                 applyBars = ::applyBars,
             )
@@ -121,6 +131,20 @@ class MainActivity : ComponentActivity() {
         } else {
             app.prefs.noteAsked(permission)
             musicPermission.launch(permission)
+        }
+    }
+
+    // Video asks for itself, and on Android 14 and later also offers sharing only some videos.
+    private fun requestVideo() {
+        val permissions = app.localMedia.videoPermissions
+        val main = permissions.first()
+        // With only some videos shared the system always shows its question again, to pick others.
+        val limited = app.localMedia.access.value.videoLimited
+        if (!limited && app.prefs.hasAsked(main) && !shouldShowRequestPermissionRationale(main)) {
+            openAppSettings()
+        } else {
+            app.prefs.noteAsked(main)
+            videoPermission.launch(permissions.toTypedArray())
         }
     }
 
@@ -158,6 +182,7 @@ private fun ZuneRoot(
     homePresses: Int,
     requestContacts: () -> Unit,
     requestMusic: () -> Unit,
+    requestVideo: () -> Unit,
     expandNotifications: () -> Unit,
     applyBars: (Boolean, Int) -> Unit,
 ) {
@@ -173,7 +198,12 @@ private fun ZuneRoot(
     val scope = rememberCoroutineScope()
     val navigator = remember {
         ZuneNavigator<Screen>(scope, Screen.Home) {
-            if (it == Screen.NowPlaying || it == Screen.NowPlayingList) NavTiming.NowPlaying else NavTiming.Page
+            when (it) {
+                Screen.NowPlaying, Screen.NowPlayingList -> NavTiming.NowPlaying
+                // The player turns over like a card rather than moving in depth.
+                Screen.VideoPlayer -> NavTiming.Flip
+                else -> NavTiming.Page
+            }
         }
     }
     val open: (Screen, HeroOrigin?) -> Unit = { target, hero -> navigator.push(target, hero) }
@@ -222,6 +252,8 @@ private fun ZuneRoot(
                     is Screen.MusicGenre -> GenrePage(app, screen.genre, open)
                     Screen.NowPlaying -> NowPlayingScreen(app, open)
                     Screen.NowPlayingList -> NowPlayingListScreen(app)
+                    Screen.Videos -> VideosScreen(app, requestVideo, open)
+                    Screen.VideoPlayer -> VideoPlayerScreen(app)
                 }
             }
             ZuneMenuOverlay(overlay)

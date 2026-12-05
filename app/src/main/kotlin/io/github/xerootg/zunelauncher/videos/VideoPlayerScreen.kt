@@ -1,0 +1,154 @@
+package io.github.xerootg.zunelauncher.videos
+
+import android.content.pm.ActivityInfo
+import androidx.activity.compose.LocalActivity
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.AndroidEmbeddedExternalSurface
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalView
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
+import io.github.xerootg.zunelauncher.ZuneApp
+import io.github.xerootg.zunelauncher.media.PlayState
+import io.github.xerootg.zunelauncher.media.Playback
+import io.github.xerootg.zunelauncher.motion.LocalTransition
+import io.github.xerootg.zunelauncher.motion.Settle
+import io.github.xerootg.zunelauncher.motion.ZuneMotion
+import io.github.xerootg.zunelauncher.ui.LocalPalette
+import kotlinx.coroutines.delay
+
+/**
+ * The video player: the picture fitted to the screen, and over it controls that a tap shows
+ * and hides and that go away by themselves while a video plays. It plays through the same
+ * player and media session as music. Video never plays on behind the screen: leaving the
+ * player or the launcher pauses it, and once the player has gone the music queue that videos
+ * replaced comes back, paused where it was.
+ */
+@Composable
+fun VideoPlayerScreen(app: ZuneApp) {
+    val playback = app.playback
+    val current by playback.current.collectAsState()
+    val state by playback.state.collectAsState()
+    val starting by playback.starting.collectAsState()
+    val upNext by playback.upNext.collectAsState()
+    val aspect by playback.videoAspect.collectAsState()
+    val palette = LocalPalette.current
+
+    PlayerWindow(keepScreenOn = state == PlayState.Playing)
+    val departing = LocalTransition.current.departing
+    LaunchedEffect(departing) { if (departing) playback.pause() }
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { playback.pause() }
+    DisposableEffect(playback) { onDispose { playback.closeVideo() } }
+
+    var shown by remember { mutableStateOf(true) }
+    // Goes up with every press on the controls, so the wait before they hide starts again.
+    var touches by remember { mutableIntStateOf(0) }
+    var scrubbing by remember { mutableStateOf(false) }
+    LaunchedEffect(shown, touches, state, scrubbing) {
+        if (shown && controlsHideThemselves(state, scrubbing)) {
+            delay(ControlsHideMs)
+            shown = false
+        }
+    }
+    val controls by animateFloatAsState(
+        if (shown) 1f else 0f,
+        tween(ZuneMotion.Overlay, easing = Settle.Standard),
+        label = "controls",
+    )
+
+    Box(Modifier.fillMaxSize().background(palette.background)) {
+        VideoPicture(playback, aspect)
+        Box(
+            Modifier.fillMaxSize().clickable(
+                remember { MutableInteractionSource() },
+                indication = null,
+                onClickLabel = if (shown) "hide the controls" else "show the controls",
+            ) { shown = !shown },
+        )
+        if (shown || controls > 0f) {
+            VideoControls(
+                playback = playback,
+                item = current,
+                state = state,
+                starting = starting,
+                hasNext = upNext.isNotEmpty(),
+                onTouch = { touches++ },
+                onScrub = { scrubbing = it },
+                modifier = Modifier.graphicsLayer { alpha = controls },
+            )
+        }
+    }
+}
+
+/**
+ * The picture, as large as fits the screen in its own proportions, centred. A texture rather
+ * than a separate window, so it turns with the page when the player flips in and out.
+ */
+@Composable
+private fun VideoPicture(playback: Playback, aspect: Float) {
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        AndroidEmbeddedExternalSurface(
+            // Until the size is known it fills the screen; the first frame brings the size.
+            if (aspect > 0f) Modifier.aspectRatio(aspect) else Modifier.fillMaxSize(),
+            // Transparent until the first frame, so nothing but the theme shows meanwhile.
+            isOpaque = false,
+        ) {
+            onSurface { surface, _, _ ->
+                playback.setVideoSurface(surface)
+                surface.onDestroyed { playback.clearVideoSurface(this) }
+            }
+        }
+    }
+}
+
+/**
+ * While the player is up: the system bars hide (a swipe in from the edge shows them for a
+ * moment), the phone may turn to landscape, which the controls are laid out for, and the
+ * screen stays on while a video plays. Each is put back as it was when the player goes.
+ */
+@Composable
+private fun PlayerWindow(keepScreenOn: Boolean) {
+    val activity = LocalActivity.current
+    val view = LocalView.current
+    DisposableEffect(activity) {
+        val window = activity?.window ?: return@DisposableEffect onDispose {}
+        val bars = WindowCompat.getInsetsController(window, window.decorView)
+        val behavior = bars.systemBarsBehavior
+        val orientation = activity.requestedOrientation
+        bars.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        bars.hide(WindowInsetsCompat.Type.systemBars())
+        // Follows the owner's rotation lock: turning the phone turns the player only when the
+        // system would turn anything else.
+        activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_FULL_USER
+        onDispose {
+            bars.show(WindowInsetsCompat.Type.systemBars())
+            bars.systemBarsBehavior = behavior
+            activity.requestedOrientation = orientation
+        }
+    }
+    DisposableEffect(view, keepScreenOn) {
+        view.keepScreenOn = keepScreenOn
+        onDispose { view.keepScreenOn = false }
+    }
+}

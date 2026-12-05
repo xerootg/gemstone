@@ -4,7 +4,9 @@ import android.content.ComponentName
 import android.content.Context
 import android.os.Looper
 import android.util.Log
+import android.view.Surface
 import androidx.core.content.ContextCompat
+import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
@@ -74,6 +76,14 @@ class Playback(private val context: Context) {
     private val _repeat = MutableStateFlow(RepeatMode.Off)
     val repeat: StateFlow<RepeatMode> = _repeat
 
+    /** Width over height of the video playing, or zero when none is or its size is not known yet. */
+    private val _videoAspect = MutableStateFlow(0f)
+    val videoAspect: StateFlow<Float> = _videoAspect
+
+    // What videos replaced, to be put back when they stop. Lives here rather than in the service
+    // because only this app's video screen starts and stops videos.
+    private var setAside: SetAside? = null
+
     private val listener = object : Player.Listener {
         override fun onEvents(player: Player, events: Player.Events) =
             sync(player, events.contains(Player.EVENT_TIMELINE_CHANGED))
@@ -109,6 +119,52 @@ class Playback(private val context: Context) {
             it.play()
         }
     }
+
+    /**
+     * Plays [items] from [startIndex] as videos, in order, with shuffle and repeat off. Whatever
+     * music was queued is put aside with its place and its shuffle and repeat, for [closeVideo]
+     * to put back. Playing more videos while videos play keeps the music that was put aside first.
+     */
+    fun playVideos(items: List<Video>, startIndex: Int = 0) {
+        if (items.isEmpty()) return
+        command {
+            if (setAside == null) setAside = setAsideFrom(it)
+            it.shuffleModeEnabled = false
+            it.repeatMode = Player.REPEAT_MODE_OFF
+        }
+        play(items, startIndex)
+    }
+
+    /**
+     * Stops the video and puts back what [playVideos] put aside: the music queue returns paused
+     * where it was left, or the queue is emptied when there was no music. Does nothing to a
+     * queue that is not playing a video.
+     */
+    fun closeVideo() = command {
+        val saved = setAside
+        setAside = null
+        if (!PlaybackRules.isVideo(it.currentMediaItem?.mediaMetadata?.mediaType)) return@command
+        it.pause()
+        if (saved != null && saved.items.isNotEmpty()) {
+            it.setMediaItems(saved.items, saved.index, saved.positionMs)
+            it.prepare()
+        } else {
+            it.stop()
+            it.clearMediaItems()
+        }
+        if (saved != null) {
+            it.shuffleModeEnabled = saved.shuffle
+            it.repeatMode = saved.repeat
+        }
+    }
+
+    /** Shows the playing video on [surface]. The screen that owns the surface calls this. */
+    fun setVideoSurface(surface: Surface) = command { it.setVideoSurface(surface) }
+
+    /** Lets go of [surface] if it is still the one in use, before it is destroyed. */
+    fun clearVideoSurface(surface: Surface) = command { it.clearVideoSurface(surface) }
+
+    fun pause() = command { it.pause() }
 
     fun playPause() = command {
         when (PlaybackRules.playPauseAction(it.playbackState, it.playWhenReady, it.mediaItemCount)) {
@@ -220,7 +276,20 @@ class Playback(private val context: Context) {
         _shuffle.value = player.shuffleModeEnabled
         _repeat.value = PlaybackRules.repeatMode(player.repeatMode)
         _upNext.value = upNextOf(player)
+        _videoAspect.value = player.videoSize.let { PlaybackRules.aspectOf(it.width, it.height, it.pixelWidthHeightRatio) }
         tick(player.isPlaying)
+    }
+
+    private fun setAsideFrom(player: Player): SetAside {
+        val items = (0 until player.mediaItemCount).map(player::getMediaItemAt)
+        val music = PlaybackRules.isMusicQueue(items.map { it.mediaMetadata.mediaType })
+        return SetAside(
+            items = if (music) items else emptyList(),
+            index = player.currentMediaItemIndex,
+            positionMs = PlaybackRules.knownTime(player.currentPosition),
+            shuffle = player.shuffleModeEnabled,
+            repeat = player.repeatMode,
+        )
     }
 
     // The timeline carries the player's shuffle order, so walking it gives the real order.
@@ -267,6 +336,8 @@ class Playback(private val context: Context) {
         _currentIndex.value = -1
         _shuffle.value = false
         _repeat.value = RepeatMode.Off
+        _videoAspect.value = 0f
+        setAside = null
     }
 
     /** True when already on the main thread; otherwise posts [again] there and returns false. */
@@ -275,6 +346,9 @@ class Playback(private val context: Context) {
         main.execute { again() }
         return false
     }
+
+    /** A queue, its place and its modes, as they were before videos replaced them. */
+    private class SetAside(val items: List<MediaItem>, val index: Int, val positionMs: Long, val shuffle: Boolean, val repeat: Int)
 
     private companion object {
         const val TAG = "Playback"

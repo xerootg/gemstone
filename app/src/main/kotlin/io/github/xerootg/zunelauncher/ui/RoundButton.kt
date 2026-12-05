@@ -32,11 +32,11 @@ import androidx.compose.ui.unit.DpSize
 import io.github.xerootg.zunelauncher.motion.ZuneMotion
 import kotlinx.coroutines.delay
 
-enum class ZuneIcon { Play, Pause, Add, Back, Shuffle, Repeat }
+enum class ZuneIcon { Play, Pause, Add, Back, Shuffle, Repeat, Previous, Next }
 
 /**
  * Sizes of one kind of round button, in units: the touch cell, the icon's box, the hairline
- * ring inside it and the halo that lights up on press.
+ * ring inside it and the halo that lights up on press. A ring of zero draws none.
  */
 class RoundSpec(val cellWidth: Float, val cellHeight: Float, val icon: Float, val ring: Float, val halo: Float) {
     companion object {
@@ -57,6 +57,15 @@ class RoundSpec(val cellWidth: Float, val cellHeight: Float, val icon: Float, va
 
         /** Shuffle and repeat under now playing. */
         val Control = RoundSpec(64f, 64f, 44f, 36f, 68f)
+
+        /** The video player's play and pause, between previous and next. */
+        val VideoPlay = RoundSpec(152f, 64f, 64f, 56f, 80f)
+
+        /** The video player's previous and next: tall cells, the icon without a ring. */
+        val VideoSkip = RoundSpec(80f, 120f, 64f, 0f, 80f)
+
+        /** The video player's back button. */
+        val VideoBack = RoundSpec(88f, 88f, 80f, 80f, 112f)
     }
 }
 
@@ -110,11 +119,13 @@ fun RoundButton(
                     radius = size.minDimension / 2f,
                 )
             }
-            drawCircle(
-                palette.text.copy(alpha = maxOf(ringAlpha * dim, g)),
-                radius = ring.toPx() / 2f * 0.88f,
-                style = Stroke(width = (ring.toPx() * 0.04f).coerceAtLeast(1.5f)),
-            )
+            if (spec.ring > 0f) {
+                drawCircle(
+                    palette.text.copy(alpha = maxOf(ringAlpha * dim, g)),
+                    radius = ring.toPx() / 2f * 0.88f,
+                    style = Stroke(width = (ring.toPx() * 0.04f).coerceAtLeast(1.5f)),
+                )
+            }
             val box = iconSize.toPx()
             translate(center.x - box / 2f, center.y - box / 2f) {
                 drawIcon(icon, palette.text.copy(alpha = maxOf(iconAlpha * dim, g)), box)
@@ -176,6 +187,22 @@ fun DrawScope.drawIcon(icon: ZuneIcon, color: Color, box: Float) {
                 drawLine(color, Offset(c + r, y), Offset(c + r * 0.6f, y - r * 0.35f), line.width, StrokeCap.Round)
                 drawLine(color, Offset(c + r, y), Offset(c + r * 0.6f, y + r * 0.35f), line.width, StrokeCap.Round)
             }
+        }
+        ZuneIcon.Previous, ZuneIcon.Next -> {
+            // A bar and a triangle pointing away from the middle; previous is next mirrored.
+            val way = if (icon == ZuneIcon.Next) 1f else -1f
+            drawPath(
+                Path().apply {
+                    moveTo(c - way * r * 0.7f, c - r)
+                    lineTo(c + way * r * 0.5f, c)
+                    lineTo(c - way * r * 0.7f, c + r)
+                    close()
+                },
+                color,
+            )
+            val w = r * 0.3f
+            val barLeft = if (way > 0f) c + r * 0.55f else c - r * 0.55f - w
+            drawRect(color, Offset(barLeft, c - r), Size(w, r * 2f))
         }
         ZuneIcon.Repeat -> {
             val top = c - r * 0.6f

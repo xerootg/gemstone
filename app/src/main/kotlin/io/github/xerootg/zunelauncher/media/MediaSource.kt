@@ -34,7 +34,11 @@ interface MediaSource {
     suspend fun videos(): List<Video>
 }
 
-data class SourceAccess(val audio: Boolean, val video: Boolean)
+/**
+ * [videoLimited] means video can be read, but only the videos the owner picked: Android 14
+ * and later let them hand over a chosen few instead of the whole library.
+ */
+data class SourceAccess(val audio: Boolean, val video: Boolean, val videoLimited: Boolean = false)
 
 /** Anything the player can play, from any source. */
 interface Playable {

@@ -1,6 +1,7 @@
 package io.github.xerootg.zunelauncher.media
 
 import androidx.media3.common.C
+import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -111,5 +112,34 @@ class PlaybackRulesTest {
         assertEquals(Player.REPEAT_MODE_OFF, PlaybackRules.lookAheadRepeatMode(Player.REPEAT_MODE_ONE))
         assertEquals(Player.REPEAT_MODE_ALL, PlaybackRules.lookAheadRepeatMode(Player.REPEAT_MODE_ALL))
         assertEquals(Player.REPEAT_MODE_OFF, PlaybackRules.lookAheadRepeatMode(Player.REPEAT_MODE_OFF))
+    }
+
+    @Test
+    fun videoItemsDeclareFilmSound() {
+        assertEquals(C.AUDIO_CONTENT_TYPE_MOVIE, PlaybackRules.contentType(MediaMetadata.MEDIA_TYPE_VIDEO))
+        assertEquals(C.AUDIO_CONTENT_TYPE_MUSIC, PlaybackRules.contentType(MediaMetadata.MEDIA_TYPE_MUSIC))
+        // Nothing playing, or an item queued without a type, is treated as music.
+        assertEquals(C.AUDIO_CONTENT_TYPE_MUSIC, PlaybackRules.contentType(null))
+    }
+
+    @Test
+    fun onlyAMusicQueueIsPutBackAfterVideos() {
+        val music = MediaMetadata.MEDIA_TYPE_MUSIC
+        val video = MediaMetadata.MEDIA_TYPE_VIDEO
+        assertTrue(PlaybackRules.isMusicQueue(listOf(music, music)))
+        assertTrue(PlaybackRules.isMusicQueue(listOf(null)))
+        assertFalse(PlaybackRules.isMusicQueue(emptyList()))
+        // Videos still queued from an earlier visit to the player are not music to keep.
+        assertFalse(PlaybackRules.isMusicQueue(listOf(video)))
+        assertFalse(PlaybackRules.isMusicQueue(listOf(music, video)))
+    }
+
+    @Test
+    fun aspectAllowsForNonSquarePixels() {
+        assertEquals(16f / 9f, PlaybackRules.aspectOf(1920, 1080, 1f), 0.001f)
+        // Anamorphic: 720 stored columns shown 1.5 times as wide.
+        assertEquals(720f * 1.5f / 480f, PlaybackRules.aspectOf(720, 480, 1.5f), 0.001f)
+        assertEquals(0f, PlaybackRules.aspectOf(0, 0, 1f), 0f)
+        assertEquals(0f, PlaybackRules.aspectOf(1920, 1080, 0f), 0f)
     }
 }

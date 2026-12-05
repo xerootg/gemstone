@@ -23,17 +23,26 @@ with Jetpack Compose. Licensed under the GNU GPL v3.
 - **Now playing**: cover, progress line (drag it to seek), the next few songs, shuffle and
   repeat. Tap the cover to play or pause, swipe it to skip, tap the title for the song list,
   where long-press moves a song or takes it out of the queue.
+- **Videos**: the phone's own videos by name, each with its picture and length. Tapping one
+  plays the list from it in the player. On Android 14 and later you can share only the videos
+  you pick; the page then says so and lets you pick again.
+- **Video player**: the picture fitted to the screen, turned to landscape if you turn the
+  phone. A tap shows or hides the controls (back, previous, play or pause, next, and a line
+  you drag to move through the video); they hide by themselves while a video plays. The
+  screen stays on while playing and the system bars hide. Video never plays on in the
+  background: leaving the player or the launcher pauses it, and whatever music was queued
+  comes back, paused where you left it.
 - **Phone**: opens the dialer.
 - **Settings**: default home, theme (follows the system, dark, light), accent colour, icons.
 
-Videos and podcasts are on the menu but greyed out until they are built. The plan is
+Podcasts are on the menu but greyed out until they are built. The plan is
 built-in players for local files, plus Navidrome (Subsonic API), Audiobookshelf, gpodder
 sync, and Jellyfin for films and television as sources.
 
 ## Media engine
 
 Playback, queue and library live in `media/`; the music screens in `music/` only read from
-it, and so will the video screens. Every place media comes from implements one small interface,
+it, and so do the video screens in `videos/`. Every place media comes from implements one small interface,
 `MediaSource`: list artists, albums (all or by artist), tracks (all, or within an artist,
 album or genre), genres and videos, plus whether access is granted and a revision number that
 goes up when the content changes. Every item carries a `MediaId` of source, kind and key, so
@@ -46,7 +55,10 @@ the interface to grow paging or limits when the first server source lands.
 `Playback` is the one object screens use to play things: it exposes the current item, play
 state, position, duration, queue, shuffle and repeat as `StateFlow`s and sends commands to a
 Media3 `MediaSessionService`, which keeps music going in the background with the system media
-controls, headset buttons, audio focus and pausing when headphones are pulled out.
+controls, headset buttons, audio focus and pausing when headphones are pulled out. Video plays
+through the same player and session: the video screen hands `Playback` its surface, starting
+videos puts the music queue aside, and closing the player puts it back. The service tells the
+system it is playing a film's sound rather than music whenever the current item is a video.
 
 ## The motion framework
 
@@ -58,7 +70,9 @@ toward you), not sideways.
 
 - `ZuneMotion` / `Settle`: the frame counts and the fast-start, long-settle easing.
 - `ZuneNavigator` / `ZuneNavHost`: a back stack driven by one clock. Forward takes 29 frames,
-  back 19; both screens stay on screen and each element animates itself.
+  back 19; both screens stay on screen and each element animates itself. A screen whose
+  `NavTiming` flips (the video player) instead turns over like a card with the page it
+  replaces, 40 frames each way (`PageFlip`).
 - `GiantHeader`: the tapped menu word, grown to 3.75 times its size, dimmed, behind the top of
   the page and cropped by the screen. It flies from the word's place and back, and grows on
   and fades out when you go a level deeper.
@@ -68,6 +82,8 @@ toward you), not sideways.
 - `Modifier.zuneMotion(Moves)`: one part's own move in depth for each kind of transition, with
   its delay and length in frames, for screens whose parts move separately (item pages, now
   playing). `NavTiming` lets a screen take longer transitions than an ordinary page.
+- `ZuneCanvas`: a fixed layout fitted to whatever room the screen has, upright (now playing,
+  272 units wide) or turned (the video controls, 480 wide), with type shrunk to match.
 - `ZuneItemPage`, `HeaderPicture`, `ZuneToolbar`, `RoundButton`: the page about one thing, the
   faint picture behind its header, and the round icon buttons.
 - `rememberHold` / `zuneHold`: library rows light up when held, then open their menu.

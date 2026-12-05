@@ -1,6 +1,7 @@
 package io.github.xerootg.zunelauncher.media
 
 import androidx.media3.common.C
+import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
 
 enum class PlayState { Idle, Buffering, Playing, Paused, Ended }
@@ -90,6 +91,19 @@ internal object PlaybackRules {
      */
     fun lookAheadRepeatMode(playerMode: Int): Int =
         if (playerMode == Player.REPEAT_MODE_ONE) Player.REPEAT_MODE_OFF else playerMode
+
+    /** Whether an item is a video, by the media type it was queued with. */
+    fun isVideo(mediaType: Int?): Boolean = mediaType == MediaMetadata.MEDIA_TYPE_VIDEO
+
+    /** What the player tells the system it is playing: a film's sound for video, music otherwise. */
+    fun contentType(mediaType: Int?): Int = if (isVideo(mediaType)) C.AUDIO_CONTENT_TYPE_MOVIE else C.AUDIO_CONTENT_TYPE_MUSIC
+
+    /** Whether a queue is music worth putting back after videos: something queued, none of it video. */
+    fun isMusicQueue(mediaTypes: List<Int?>): Boolean = mediaTypes.isNotEmpty() && mediaTypes.none(::isVideo)
+
+    /** Width over height as the picture is shown, or zero while its size is not known. */
+    fun aspectOf(width: Int, height: Int, pixelRatio: Float): Float =
+        if (width <= 0 || height <= 0 || pixelRatio <= 0f) 0f else width * pixelRatio / height
 
     /** The player says "unknown" with a sentinel; screens get zero instead. */
     fun knownTime(ms: Long): Long = if (ms == C.TIME_UNSET || ms < 0) 0 else ms

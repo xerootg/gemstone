@@ -6,6 +6,7 @@ import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
+import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.session.MediaSession
@@ -24,15 +25,9 @@ class PlaybackService : MediaSessionService() {
 
     override fun onCreate() {
         super.onCreate()
-        // Music for every item, videos included: the player holds one set of attributes. The
-        // video player should switch to movie content when it starts a video.
-        val attributes = AudioAttributes.Builder()
-            .setUsage(C.USAGE_MEDIA)
-            .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
-            .build()
         val player = ExoPlayer.Builder(this)
             // True hands audio focus to the player: it ducks, pauses for calls and resumes after.
-            .setAudioAttributes(attributes, true)
+            .setAudioAttributes(attributesFor(null), true)
             // Pause when headphones are pulled out instead of playing out of the speaker.
             .setHandleAudioBecomingNoisy(true)
             .setWakeMode(C.WAKE_MODE_LOCAL)
@@ -43,11 +38,24 @@ class PlaybackService : MediaSessionService() {
             Intent(this, MainActivity::class.java),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
+        // The player holds one set of attributes for whatever plays; follow the current item,
+        // so a video declares a film's sound and the system treats it as one.
+        player.addListener(object : Player.Listener {
+            override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                val wanted = attributesFor(mediaItem)
+                if (wanted != player.audioAttributes) player.setAudioAttributes(wanted, true)
+            }
+        })
         session = MediaSession.Builder(this, player)
             .setSessionActivity(openApp)
             .setCallback(SessionCallback())
             .build()
     }
+
+    private fun attributesFor(item: MediaItem?): AudioAttributes = AudioAttributes.Builder()
+        .setUsage(C.USAGE_MEDIA)
+        .setContentType(PlaybackRules.contentType(item?.mediaMetadata?.mediaType))
+        .build()
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = session
 
