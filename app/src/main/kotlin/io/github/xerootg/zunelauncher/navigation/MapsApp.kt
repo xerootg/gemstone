@@ -52,7 +52,9 @@ fun defaultMaps(context: Context, apps: List<AppEntry>): Maps? {
 
 /**
  * Opens the system's chooser for a map address, naming no app, so the owner picks one and can set
- * it as the default.
+ * it as the default. Until a default is set, "open maps" lands here: the app picked shows a point
+ * rather than its own launch screen. That is the one way through which the chooser offers to keep
+ * the pick, and once kept, "open maps" opens that app where it was left.
  */
 fun openMapsChooser(context: Context) {
     start(context, viewIntent(MAP_ADDRESS))

@@ -5,11 +5,13 @@ sealed interface Destination {
     /** Words for the maps app to find, such as a street address. */
     data class Address(val text: String) : Destination
 
-    /** A latitude and longitude, kept as typed (less any leading plus) so no digits change. */
+    /** A latitude and longitude, with the digits as typed so no precision is lost. */
     data class Point(val lat: String, val lng: String) : Destination
 }
 
-private val coordinates = Regex("""^\s*\+?(-?\d{1,2}(?:\.\d+)?)\s*(?:,\s*|\s+)\+?(-?\d{1,3}(?:\.\d+)?)\s*$""")
+// One sign at most, then digits with or without a decimal part, or a decimal part alone.
+private const val NUMBER = """[+-]?(?:\d+(?:\.\d*)?|\.\d+)"""
+private val coordinates = Regex("""^\s*($NUMBER)\s*(?:,\s*|\s+)($NUMBER)\s*$""")
 
 /**
  * [typed] as a destination: two numbers in range for a latitude and a longitude, apart by a
@@ -19,9 +21,20 @@ fun destinationOf(typed: String): Destination {
     val match = coordinates.matchEntire(typed)
     if (match != null) {
         val (lat, lng) = match.destructured
-        if (lat.toDouble() in -90.0..90.0 && lng.toDouble() in -180.0..180.0) return Destination.Point(lat, lng)
+        if (lat.toDouble() in -90.0..90.0 && lng.toDouble() in -180.0..180.0) return Destination.Point(plain(lat), plain(lng))
     }
     return Destination.Address(typed.trim())
+}
+
+/**
+ * [number] in the spelling every maps app reads: no plus, a zero before a bare decimal point and
+ * no point left dangling at the end. The digits themselves are kept, so nothing is rounded.
+ */
+private fun plain(number: String): String {
+    val minus = number.startsWith('-')
+    var digits = number.trimStart('+', '-').removeSuffix(".")
+    if (digits.startsWith('.')) digits = "0$digits"
+    return if (minus) "-$digits" else digits
 }
 
 /**
