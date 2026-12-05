@@ -70,11 +70,11 @@ class HomePressTest {
 
     @Test
     fun theQueueIsReadAsHomeShowsIt() {
-        assertEquals(Queued.Nothing, queued(null, emptyList()))
-        assertEquals(Queued.Nothing, queued(null, listOf(song)))
+        assertEquals(Queued.Nothing, queuedKind(null, emptyList()))
+        assertEquals(Queued.Nothing, queuedKind(null, listOf(song)))
         // A current item left over after the queue was cleared is not something queued.
-        assertEquals(Queued.Nothing, queued(song, emptyList()))
-        assertEquals(Queued.Audio, queued(song, listOf(song)))
-        assertEquals(Queued.Video, queued(film, listOf(film)))
+        assertEquals(Queued.Nothing, queuedKind(song, emptyList()))
+        assertEquals(Queued.Audio, queuedKind(song, listOf(song)))
+        assertEquals(Queued.Video, queuedKind(film, listOf(film)))
     }
 }

@@ -89,8 +89,12 @@ import kotlinx.coroutines.launch
 class HomeState {
     val reveal = Animatable(0f)
 
-    /** Open, opening or held part way by a drag: anything but settled behind the menu. */
-    val quickListOpen: Boolean get() = reveal.targetValue > 0f
+    /**
+     * Open, opening, closing or held part way by a drag: anything but settled behind the menu.
+     * A close cut short leaves the target at 0 with the list still part way, and that must read
+     * as open so the next press finishes the close.
+     */
+    val quickListOpen: Boolean get() = reveal.value > 0f || reveal.targetValue > 0f
 
     suspend fun open() {
         reveal.animateTo(1f, tween(ZuneMotion.HomeSwitch, easing = Settle.Firm))

@@ -22,7 +22,7 @@ enum class HomePressAction {
 }
 
 /** Reads the player's state the way home's "now playing" row does: something current in a queue. */
-fun queued(current: Playable?, queue: List<Playable>): Queued = when {
+fun queuedKind(current: Playable?, queue: List<Playable>): Queued = when {
     current == null || queue.isEmpty() -> Queued.Nothing
     current.id.kind == MediaId.Kind.Video -> Queued.Video
     else -> Queued.Audio

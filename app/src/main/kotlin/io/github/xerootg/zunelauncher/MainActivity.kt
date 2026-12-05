@@ -40,7 +40,7 @@ import io.github.xerootg.zunelauncher.home.HomeScreen
 import io.github.xerootg.zunelauncher.home.HomePressAction
 import io.github.xerootg.zunelauncher.home.HomeState
 import io.github.xerootg.zunelauncher.home.homePress
-import io.github.xerootg.zunelauncher.home.queued
+import io.github.xerootg.zunelauncher.home.queuedKind
 import io.github.xerootg.zunelauncher.media.Album
 import io.github.xerootg.zunelauncher.media.Artist
 import io.github.xerootg.zunelauncher.media.Book
@@ -336,10 +336,12 @@ private fun ZuneRoot(
     LaunchedEffect(homeKey) {
         val press = homeKey ?: return@LaunchedEffect
         overlay.dismiss()
-        val queue = queued(app.playback.current.value, app.playback.queue.value)
+        val queue = queuedKind(app.playback.current.value, app.playback.queue.value)
         when (homePress(navigator.atRoot, home.quickListOpen, queue, press.wasInFront)) {
             HomePressAction.PopToMenu -> navigator.popToRoot()
-            HomePressAction.CloseQuickList -> home.close()
+            // In the root scope, as back does: a second press restarts this effect and would
+            // otherwise cut the close short with home left part way.
+            HomePressAction.CloseQuickList -> scope.launch { home.close() }
             HomePressAction.OpenNowPlaying -> navigator.push(Screen.NowPlaying)
             HomePressAction.Stay -> Unit
         }
