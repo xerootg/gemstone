@@ -22,6 +22,9 @@ internal sealed interface JellyfinSignInResult {
 internal object JellyfinSignIn {
     const val NOT_JELLYFIN = "the server answered, but not as a jellyfin server"
 
+    /** The product name a Jellyfin server gives in its public information. */
+    const val PRODUCT = "Jellyfin Server"
+
     suspend fun signIn(
         http: OkHttpClient,
         info: JellyfinClientInfo,
@@ -34,7 +37,11 @@ internal object JellyfinSignIn {
         val client = JellyfinClient(http, base, info, deviceId, null)
         return try {
             val server = client.get("System/Info/Public", emptyList(), PublicInfo.serializer())
-            if (server.id.isNullOrBlank()) return JellyfinSignInResult.Refused(NOT_JELLYFIN)
+            // An id alone could come from anything, a server of a related make included; the
+            // product name is what Jellyfin calls itself.
+            if (server.id.isNullOrBlank() || !server.productName.equals(PRODUCT, ignoreCase = true)) {
+                return JellyfinSignInResult.Refused(NOT_JELLYFIN)
+            }
             val body = buildJsonObject {
                 put("Username", user)
                 put("Pw", password)

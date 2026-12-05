@@ -82,6 +82,16 @@ class JellyfinSignInTest {
     }
 
     @Test
+    fun anAnswerWithAnIdButNotJellyfinsNameIsNotSentThePassword() {
+        answer("""{"Id":"x","ServerName":"other","ProductName":"Some Other Server"}""")
+        assertEquals(JellyfinSignIn.NOT_JELLYFIN, (signIn() as JellyfinSignInResult.Refused).line)
+        answer("""{"Id":"x"}""")
+        assertEquals(JellyfinSignIn.NOT_JELLYFIN, (signIn() as JellyfinSignInResult.Refused).line)
+        // One public-information read for each try, and no sign-in call.
+        assertEquals(2, server.requestCount)
+    }
+
+    @Test
     fun aServerErrorIsOneLine() {
         answer("oops", code = 500)
         assertEquals(troubleLine(SourceTrouble.Failed), (signIn() as JellyfinSignInResult.Refused).line)
