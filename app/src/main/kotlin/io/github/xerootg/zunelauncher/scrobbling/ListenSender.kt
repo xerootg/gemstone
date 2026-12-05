@@ -98,9 +98,17 @@ class ListenSender(
             if (batch.isEmpty()) return
             // Held to the call's own time limit, so a service going away waits for it at most that long.
             val sent = withContext(NonCancellable) {
-                val answer = client.submit(token, batch)
-                queue.settle(gone = answer == Sent.Accepted || answer == Sent.MaybeSent || (answer == Sent.Rejected && batch.size == 1))
-                answer
+                var settled = false
+                try {
+                    val answer = client.submit(token, batch)
+                    settled = true
+                    queue.settle(gone = answer == Sent.Accepted || answer == Sent.MaybeSent || (answer == Sent.Rejected && batch.size == 1))
+                    answer
+                } finally {
+                    // A failure nobody foresaw on the way: the batch may have gone, so it is
+                    // settled as gone rather than left out for something later to guess about.
+                    if (!settled) queue.settle(gone = true)
+                }
             }
             when (sent) {
                 Sent.Accepted -> dropped = 0

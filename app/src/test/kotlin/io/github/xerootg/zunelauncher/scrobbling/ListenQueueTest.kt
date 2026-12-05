@@ -80,12 +80,42 @@ class ListenQueueTest {
     }
 
     @Test
-    fun aBatchNeverSettledIsDroppedBeforeTheNextGoesOut() {
+    fun nothingMoreGoesOutWhileABatchIsOnItsWay() {
         val queue = ListenQueue(MemoryBlobs())
         (1..5).forEach { queue.add(listen(it)) }
         queue.out(2)
-        // A failure nobody foresaw left it unsettled; the next send must not carry it again.
+        // Not settled yet: giving those again, or the next ones, would put a listen on its way twice.
+        assertEquals(emptyList<Listen>(), queue.out(10))
+        queue.settle(gone = true)
         assertEquals((3..5).map(::listen), queue.out(10))
+    }
+
+    @Test
+    fun readingTheQueueWhileABatchIsOnItsWayKeepsIt() {
+        val queue = ListenQueue(MemoryBlobs())
+        (1..60).forEach { queue.add(listen(it)) }
+        assertEquals(50, queue.out(50).size)
+        // The scrobbling page opens, or a playback service starts, during the send.
+        queue.load()
+        assertEquals(60, queue.count.value)
+        // The service said it did not take them.
+        queue.settle(gone = false)
+        assertEquals(60, queue.count.value)
+        assertEquals((1..50).map(::listen), queue.out(50))
+    }
+
+    @Test
+    fun aBatchLeftOutIsDroppedFromTheFileAsSoonAsItIsRead() {
+        val blobs = MemoryBlobs()
+        val before = ListenQueue(blobs)
+        (1..60).forEach { before.add(listen(it)) }
+        before.out(50)
+        val again = ListenQueue(blobs)
+        again.load()
+        assertEquals(10, again.count.value)
+        // Written back without them, so the file no longer says anything is out.
+        assertEquals(10, ListenQueue(blobs).also { it.load() }.count.value)
+        assertFalse(blobs.texts.values.single().contains("\"out\""))
     }
 
     @Test

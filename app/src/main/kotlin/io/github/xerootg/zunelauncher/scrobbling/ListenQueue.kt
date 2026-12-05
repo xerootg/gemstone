@@ -12,10 +12,12 @@ import kotlinx.serialization.json.Json
  * once, so it is on the phone before any attempt to send it.
  *
  * Sending goes in two steps: [out] writes down that the oldest few are going out before they
- * do, and [settle] says what became of them. A batch written down as out and never settled (the
- * process killed while it was on its way, or a failure nobody foresaw) is taken to have arrived
- * and dropped the next time the queue is read or sent from: it may have reached the service, and
- * a listen counted twice stays on the owner's profile while one lost goes unnoticed.
+ * do, and [settle] says what became of them. A batch the file says is out when it is first read
+ * was left by a process killed while it was on its way, and is taken to have arrived and dropped:
+ * it may have reached the service, and a listen counted twice stays on the owner's profile while
+ * one lost goes unnoticed. A batch this process gave out is never dropped that way, however often
+ * the queue is read meanwhile; only its own [settle] says what became of it, and until then [out]
+ * gives nothing more, so no listen is ever on its way twice.
  *
  * At most [cap] are kept, and the oldest goes when a new one comes in full: a phone offline for
  * weeks keeps the latest of what was heard rather than refusing new listens. The file holds the
@@ -26,15 +28,19 @@ import kotlinx.serialization.json.Json
 class ListenQueue(private val blobs: Blobs, private val cap: Int = CAP) {
     private var held: Held? = null
 
+    // Whether a batch [out] gave is still on its way in this process, waiting for its [settle].
+    // Kept only in memory: after a restart nothing is on its way, whatever the file says.
+    private var inFlight = false
+
     private val _count = MutableStateFlow(0)
 
     /** How many wait, those out included; zero until the file is first read. */
     val count: StateFlow<Int> = _count
 
-    /** Reads the file, if not yet read. */
+    /** Reads the file, if not yet read. Leaves alone a batch that is on its way. */
     @Synchronized
     fun load() {
-        settled()
+        held()
     }
 
     /**
@@ -56,13 +62,18 @@ class ListenQueue(private val blobs: Blobs, private val cap: Int = CAP) {
     /**
      * The oldest [most] waiting, in the order they were heard, written down as out before they
      * are given: if that cannot be written they are not given, so nothing goes out that the
-     * phone could send again after a restart.
+     * phone could send again after a restart. Nothing while an earlier batch is still on its
+     * way, as that one has not been settled yet.
      */
     @Synchronized
     fun out(most: Int): List<Listen> {
-        val now = settled()
+        if (inFlight) return emptyList()
+        val now = held()
         val batch = now.listens.take(most)
-        if (batch.isNotEmpty()) publish(now.copy(out = batch.size))
+        if (batch.isNotEmpty()) {
+            publish(now.copy(out = batch.size))
+            inFlight = true
+        }
         return batch
     }
 
@@ -78,6 +89,7 @@ class ListenQueue(private val blobs: Blobs, private val cap: Int = CAP) {
         val now = held()
         val after = Held(if (gone) now.listens.drop(now.out) else now.listens)
         held = after
+        inFlight = false
         _count.value = after.listens.size
         write(after)
     }
@@ -93,15 +105,15 @@ class ListenQueue(private val blobs: Blobs, private val cap: Int = CAP) {
     @Synchronized
     fun oldest(most: Int): List<Listen> = held().let { it.listens.drop(it.out).take(most) }
 
-    // What is held, with a batch left out by an earlier run (or an earlier failure) dropped.
-    private fun settled(): Held {
-        if (held().out > 0) settle(gone = true)
-        return held()
-    }
-
-    private fun held(): Held = held ?: read().also {
-        held = it
-        _count.value = it.listens.size
+    // What is held, read from the file on first use. A batch the file says is out was left by an
+    // earlier run, so it is dropped there and then, and the file rewritten without it; nothing
+    // read later can drop a batch this run gave out.
+    private fun held(): Held = held ?: read().let { stored ->
+        val now = if (stored.out > 0) Held(stored.listens.drop(stored.out)) else stored
+        held = now
+        _count.value = now.listens.size
+        if (now !== stored) write(now)
+        now
     }
 
     private fun publish(next: Held) {

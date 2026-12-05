@@ -282,4 +282,36 @@ class ListenSenderTest {
             newer.shutdown()
         }
     }
+
+    @Test
+    fun readingTheQueueDuringASendTheServiceTurnsAwayLosesNothing() = runBlocking {
+        (1..60).forEach { queue.add(listen(it)) }
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                // The scrobbling page opens while the batch is on its way.
+                queue.load()
+                return MockResponse().setResponseCode(503)
+            }
+        }
+        sender(settings, queue).flush()
+        assertEquals(1, server.requestCount)
+        assertEquals(60, queue.count.value)
+        assertEquals((1..50).map(::listen), queue.out(50))
+    }
+
+    @Test
+    fun aSecondSenderDuringASendSendsNothingAndLosesNothing() = runBlocking {
+        (1..60).forEach { queue.add(listen(it)) }
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                // Something else sends from the same queue while the first batch is out: it must
+                // neither carry that batch again nor drop it.
+                if (server.requestCount == 1) runBlocking { sender(settings, queue).flush() }
+                return MockResponse().setResponseCode(429)
+            }
+        }
+        sender(settings, queue).flush()
+        assertEquals(1, server.requestCount)
+        assertEquals(60, queue.count.value)
+    }
 }
