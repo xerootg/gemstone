@@ -9,7 +9,9 @@ import java.io.Reader
  * Reads F-Droid's index (format version 2) as a stream, one app at a time, never holding the
  * whole index: each app is handed to [found] as soon as it has been read and is then let go.
  * Only what the pages show is kept, in the owner's language where the index has it, and of each
- * app's versions only the newest that suits [device] and is not a beta.
+ * app's versions only the newest that suits [device] and is not a beta. Where an app names the key
+ * it is preferably signed with, the newest such version is kept even if one signed otherwise is
+ * newer, so an update offered is one the copies installed from this catalogue can take.
  *
  * Gives back the head, made of the repository's own part, which the index may put before or after
  * the apps. Anything malformed throws, and the copy being made is then thrown away whole.
@@ -61,21 +63,27 @@ class IndexParser(private val device: Device) {
 
     private fun app(json: JsonReader, id: String): CatalogueApp {
         var app = CatalogueApp(id, id)
-        var version: CatalogueVersion? = null
+        var preferred: String? = null
+        // The suitable versions of this one app, held only until it is read, since the preferred
+        // key may come after them.
+        val candidates = ArrayList<Signed>()
         json.obj { name ->
             when (name) {
-                "metadata" -> app = metadata(json, id)
-                "versions" -> json.obj { _ -> version(json)?.let { if (version == null || it.code > version!!.code) version = it } }
+                "metadata" -> app = metadata(json, id) { preferred = it }
+                "versions" -> json.obj { _ -> version(json)?.let(candidates::add) }
                 else -> json.skipValue()
             }
         }
+        val signedAsPreferred = candidates.filter { candidate -> candidate.signers.any { it.equals(preferred, ignoreCase = true) } }
+        val version = signedAsPreferred.ifEmpty { candidates }.maxByOrNull { it.version.code }?.version
         return app.copy(version = version)
     }
 
-    private fun metadata(json: JsonReader, id: String): CatalogueApp {
+    private fun metadata(json: JsonReader, id: String, preferredSigner: (String) -> Unit): CatalogueApp {
         var app = CatalogueApp(id, id)
         json.obj { name ->
             app = when (name) {
+                "preferredSigner" -> app.also { json.stringOrNull()?.let(preferredSigner) }
                 "name" -> app.copy(name = pick(localized(json))?.trim()?.ifEmpty { null } ?: id)
                 "summary" -> app.copy(summary = pick(localized(json))?.trim().orEmpty())
                 "description" -> app.copy(description = pick(localized(json))?.let { plainText(it).take(DESCRIPTION_LIMIT) }.orEmpty())
@@ -93,7 +101,7 @@ class IndexParser(private val device: Device) {
     }
 
     // One version, or null when it does not suit this phone, is a beta, or lacks its file.
-    private fun version(json: JsonReader): CatalogueVersion? {
+    private fun version(json: JsonReader): Signed? {
         var file: Triple<String, String, Long>? = null
         var versionName = ""
         var code = -1L
@@ -103,6 +111,7 @@ class IndexParser(private val device: Device) {
         val permissions = ArrayList<String>()
         val warnings = ArrayList<Warning>()
         var beta = false
+        var signers = emptyList<String>()
         json.obj { name ->
             when (name) {
                 "file" -> file = fileOf(json)
@@ -114,6 +123,7 @@ class IndexParser(private val device: Device) {
                         "maxSdkVersion" -> maxSdk = json.nextInt()
                         "nativecode" -> native = strings(json)
                         "usesPermission", "usesPermissionSdk23" -> permissions += permissions(json)
+                        "signer" -> json.obj { field -> if (field == "sha256") signers = strings(json) else json.skipValue() }
                         else -> json.skipValue()
                     }
                 }
@@ -125,8 +135,11 @@ class IndexParser(private val device: Device) {
         val (path, sha256, size) = file ?: return null
         val suits = device.sdk in minSdk..maxSdk && (native.isEmpty() || native.any { it in device.abis })
         if (!suits || beta || code < 0) return null
-        return CatalogueVersion(versionName, code, path, sha256, size, permissions.distinct(), warnings)
+        return Signed(CatalogueVersion(versionName, code, path, sha256, size, permissions.distinct(), warnings), signers)
     }
+
+    // A version with the fingerprints of the keys its APK is signed with.
+    private class Signed(val version: CatalogueVersion, val signers: List<String>)
 
     private fun fileOf(json: JsonReader): Triple<String, String, Long>? {
         var path: String? = null

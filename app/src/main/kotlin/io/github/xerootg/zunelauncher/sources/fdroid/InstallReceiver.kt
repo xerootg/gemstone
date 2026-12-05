@@ -13,6 +13,6 @@ class InstallReceiver : BroadcastReceiver() {
         val app = context.applicationContext as? ZuneApp ?: return
         val session = intent.getIntExtra(PackageInstaller.EXTRA_SESSION_ID, -1)
         val status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)
-        app.fdroid.installer.answer(session, status, IntentCompat.getParcelableExtra(intent, Intent.EXTRA_INTENT, Intent::class.java))
+        app.apkInstaller.answer(session, status, IntentCompat.getParcelableExtra(intent, Intent.EXTRA_INTENT, Intent::class.java))
     }
 }

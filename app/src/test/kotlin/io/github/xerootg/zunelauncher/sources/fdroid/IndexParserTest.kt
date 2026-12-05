@@ -89,4 +89,25 @@ class IndexParserTest {
         assertEquals("fr", pickLocale(mapOf("fr" to "fr"), listOf("ja")))
         assertNull(pickLocale(emptyMap<String, String>(), listOf("ja")))
     }
+
+    @Test
+    fun theNewestVersionFromThePreferredSignerIsKeptEvenWhereAnotherIsNewer() {
+        fun version(code: Int, signer: String) =
+            """"$signer$code": {"file": {"name": "/a_${code}_$signer.apk", "sha256": "$signer$code", "size": 1},
+              "manifest": {"versionCode": $code, "versionName": "$code", "signer": {"sha256": ["$signer"]}}}"""
+        fun parse(metadata: String, versions: List<String>): CatalogueVersion? {
+            val index = """{"packages": {"a": {"metadata": {$metadata}, "versions": {${versions.joinToString()}}}}}"""
+            var found: CatalogueApp? = null
+            IndexParser(FdroidCanned.phone).parse(index.reader()) { found = it }
+            return found!!.version
+        }
+        val versions = listOf(version(3, "bb"), version(2, "aa"), version(2, "bb"))
+        assertEquals("/a_2_aa.apk", parse(""""preferredSigner": "aa"""", versions)!!.file)
+        // On a tie, too, the preferred one wins whichever comes first.
+        assertEquals("/a_3_bb.apk", parse(""""preferredSigner": "bb"""", versions)!!.file)
+        assertEquals("/a_2_aa.apk", parse(""""preferredSigner": "aa"""", listOf(version(2, "bb"), version(2, "aa")))!!.file)
+        // Without a preferred signer, or with none of its versions suiting, the newest of all.
+        assertEquals("/a_3_bb.apk", parse("", versions)!!.file)
+        assertEquals("/a_3_bb.apk", parse(""""preferredSigner": "cc"""", versions)!!.file)
+    }
 }

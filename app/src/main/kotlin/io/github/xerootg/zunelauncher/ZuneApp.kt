@@ -67,6 +67,10 @@ class ZuneApp : Application() {
     lateinit var fdroid: FdroidMarket
         private set
 
+    /** What hands F-Droid's apps to the phone's installer, and hears its answers. */
+    lateinit var apkInstaller: ApkInstaller
+        private set
+
     /**
      * Every catalogue the marketplace shows, in order: what the signed-in servers offer, then
      * F-Droid. The marketplace screens take each as it is.
@@ -117,8 +121,9 @@ class ZuneApp : Application() {
 
     // Its catalogue is kept outside backups, as it can always be read again, and downloads go to
     // the cache. Downloads get longer than a server call's twenty seconds: the catalogue is large.
+    // They stay on https: a redirect to plain http is not followed.
     private fun fdroidMarket(http: OkHttpClient): FdroidMarket {
-        val downloads = http.newBuilder().callTimeout(0, TimeUnit.SECONDS).readTimeout(30, TimeUnit.SECONDS).build()
+        val downloads = http.newBuilder().callTimeout(0, TimeUnit.SECONDS).readTimeout(30, TimeUnit.SECONDS).followSslRedirects(false).build()
         val store = CatalogueStore(File(noBackupFilesDir, "fdroid"))
         val locales = LocaleList.getDefault().let { list -> (0 until list.size()).map { list[it].toLanguageTag() } }
         val parser = IndexParser(Device(Build.VERSION.SDK_INT, Build.SUPPORTED_ABIS.toList(), locales))
@@ -126,7 +131,7 @@ class ZuneApp : Application() {
             store,
             CatalogueFetcher(downloads, File(cacheDir, "fdroid"), store, parser),
             PhoneApps(packageManager),
-            ApkInstaller(this, downloads),
+            ApkInstaller(this, downloads).also { apkInstaller = it },
             CoroutineScope(SupervisorJob() + Dispatchers.IO),
         )
     }

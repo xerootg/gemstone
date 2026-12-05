@@ -1,5 +1,6 @@
 package io.github.xerootg.zunelauncher.market
 
+import android.content.Intent
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -14,13 +15,17 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -51,6 +56,10 @@ import io.github.xerootg.zunelauncher.ui.ZuneToolbar
 import io.github.xerootg.zunelauncher.ui.ZuneType
 import io.github.xerootg.zunelauncher.ui.zuneUnits
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -91,19 +100,19 @@ private fun Details(app: ZuneApp, provider: MarketProvider, shelves: AppShelves,
     val context = LocalContext.current
     val recovery = rememberRecovery(app, open)
     val scope = rememberCoroutineScope()
-    val revision by shelves.revision.collectAsState()
-    val phoneApps by app.apps.apps.collectAsState()
     val step by shelves.installing(entry.key).collectAsState()
     var attempt by remember { mutableIntStateOf(0) }
-    val answer = rememberAnswer(provider, entry.key, attempt, revision, phoneApps, step == InstallStep.Done) { shelves.app(entry.key) }
+    val shown = rememberShownDetails(app, shelves, entry.key, attempt)
+    val answer = shown?.answer
     val details = (answer as? MarketResult.Found)?.value
+    val launch = shown?.launch
     // The install permission is changed in system settings, so it is read again on every return.
     var resumes by remember { mutableIntStateOf(0) }
     LifecycleResumeEffect(Unit) {
         resumes++
         onPauseOrDispose { }
     }
-    val allowed = remember(resumes) { InstallPermission.allowed(context) }
+    val allowed by produceState(true, resumes) { value = withContext(Dispatchers.Default) { InstallPermission.allowed(context) } }
     var askedToAllow by remember { mutableStateOf(false) }
     var refused by remember { mutableStateOf<MarketTrouble?>(null) }
     val install: () -> Unit = {
@@ -118,7 +127,6 @@ private fun Details(app: ZuneApp, provider: MarketProvider, shelves: AppShelves,
             }
         }
     }
-    val launch = remember(details?.packageName, phoneApps) { details?.packageName?.let { context.packageManager.getLaunchIntentForPackage(it) } }
     Listing {
         item {
             ZuneToolbar(actions(details, step, launch != null, install) { launch?.let(context::startActivity) }, Modifier.padding(top = zuneUnits(16f)), gap = 20f)
@@ -134,6 +142,31 @@ private fun Details(app: ZuneApp, provider: MarketProvider, shelves: AppShelves,
         }
         if (details != null) facts(details)
     }
+}
+
+/** The app's details as last read, and what opens it when it is on the phone. */
+private class ShownDetails(val answer: MarketResult<MarketAppDetails>, val launch: Intent?)
+
+/**
+ * The app's details, asked off the main thread: null while first asking and while asking again
+ * after a failure was tapped. They are read again when the catalogue's copy changes, when apps on
+ * the phone come or go, and when an install finishes; the last answer stays meanwhile, so the
+ * toolbar does not flicker between open and a greyed install.
+ */
+@Composable
+private fun rememberShownDetails(app: ZuneApp, shelves: AppShelves, key: String, attempt: Int): ShownDetails? {
+    val context = LocalContext.current
+    return produceState<ShownDetails?>(null, shelves, key, attempt) {
+        value = null
+        val finished = shelves.installing(key).map { it == InstallStep.Done }.distinctUntilChanged()
+        combine(shelves.revision, app.apps.apps, finished) { _, _, _ -> }.collectLatest {
+            value = withContext(Dispatchers.Default) {
+                val answer = marketCall { shelves.app(key) }
+                val launch = (answer as? MarketResult.Found)?.value?.packageName?.let { context.packageManager.getLaunchIntentForPackage(it) }
+                ShownDetails(answer, launch)
+            }
+        }
+    }.value
 }
 
 /** Install, or open and update, by what is on the phone; greyed while there is nothing to act on. */
@@ -172,7 +205,8 @@ private fun LazyListScope.stepLine(step: InstallStep, installed: Boolean?, insta
     item {
         val palette = LocalPalette.current
         val tap = if (step is InstallStep.Failed) Modifier.zunePress(highlight = palette.text, role = Role.Button, onClick = install) else Modifier
-        EmptyLine(line, tap)
+        // Read out as it changes, so how the install goes is heard without looking for it.
+        EmptyLine(line, tap.semantics { liveRegion = LiveRegionMode.Polite }, maxLines = 4)
     }
 }
 

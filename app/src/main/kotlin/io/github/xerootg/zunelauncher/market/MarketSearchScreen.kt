@@ -62,6 +62,7 @@ fun MarketSearchScreen(app: ZuneApp, query: String, open: (Screen, HeroOrigin?) 
     }
 }
 
+// With F-Droid always searching apps this is not reached today; it stays for when catalogues can be switched off.
 @Composable
 private fun NothingSearchable(open: (Screen, HeroOrigin?) -> Unit) {
     Column {

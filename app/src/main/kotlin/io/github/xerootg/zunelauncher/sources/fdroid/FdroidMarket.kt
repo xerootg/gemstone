@@ -38,7 +38,7 @@ class FdroidMarket(
     private val store: CatalogueStore,
     private val fetcher: CatalogueFetcher,
     private val installed: InstalledApps,
-    val installer: ApkInstaller,
+    private val installer: Installs,
     private val scope: CoroutineScope,
     private val clock: () -> Long = System::currentTimeMillis,
 ) : MarketProvider, AppShelves {
@@ -133,7 +133,15 @@ class FdroidMarket(
             step.value = InstallStep.Downloading(0)
         }
         scope.launch {
-            installer.install(app.id, version, updating = installed.version(app.id) != null) { step.value = it }
+            // Nothing that goes wrong may leave the step busy, nor reach a scope that would end the launcher over it.
+            try {
+                installer.install(app.id, version, updating = installed.version(app.id) != null) { step.value = it }
+            } catch (e: CancellationException) {
+                step.value = InstallStep.Idle
+                throw e
+            } catch (e: Exception) {
+                step.value = InstallStep.Failed("it could not be installed; tap to try again")
+            }
         }
         return MarketResult.Found(Unit)
     }
@@ -162,7 +170,11 @@ class FdroidMarket(
     private suspend fun read(force: Boolean) {
         val kept = copy()
         val checked = withContext(Dispatchers.IO) { store.checkedAt() }
-        if (!force && kept != null && checked != null && clock() - checked in 0 until DAY_MS) return
+        if (!force && kept != null && checked != null && clock() - checked in 0 until DAY_MS) {
+            // A forced read that failed leaves nothing to warn of while the copy is still current.
+            if (_status.value?.failed == true) _status.value = null
+            return
+        }
         try {
             val changed = withContext(Dispatchers.IO) {
                 fetcher.fetch(kept?.head?.timestamp) { step -> _status.value = CatalogueStatus(lineFor(step)) }.also {
@@ -214,6 +226,11 @@ class FdroidMarket(
             return listOfNotNull(known?.name ?: warning.id, text).joinToString(": ")
         }
     }
+}
+
+/** Puts [CatalogueVersion]s on the phone, telling a step how each goes; on the phone, [ApkInstaller]. */
+fun interface Installs {
+    suspend fun install(packageName: String, version: CatalogueVersion, updating: Boolean, step: (InstallStep) -> Unit)
 }
 
 /** Page [page] of this list, with whether more follows. */

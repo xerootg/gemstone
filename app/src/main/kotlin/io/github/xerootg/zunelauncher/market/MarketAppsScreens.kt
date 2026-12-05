@@ -12,7 +12,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import io.github.xerootg.zunelauncher.Screen
 import io.github.xerootg.zunelauncher.ZuneApp
 import io.github.xerootg.zunelauncher.media.CatalogueStatus
@@ -69,12 +72,14 @@ fun MarketAppsScreen(app: ZuneApp, open: (Screen, HeroOrigin?) -> Unit) {
     // Asking again counts up here, kept with the page too, so a retry reads every catalogue afresh.
     val attempts = keep.keep("lists-attempts", emptyList()) { MutableStateFlow(0) }
     val attempt by attempts.collectAsState()
-    val read = keep.keep("lists", listOf(withApps, attempt, revision)) {
-        MutableStateFlow<List<Lists>?>(null).also { flow ->
-            launch { flow.value = withApps.map { provider -> listsOf(provider) } }
-        }
+    // The lists last read stay shown while they are read again, so the twist never leaves the
+    // screen and keeps its section and scroll. Their names do not hang on the catalogues' copies
+    // (the shelves under them are read again when those change), so a new copy does not reread them.
+    val shown = keep.keep("lists-shown", emptyList()) { MutableStateFlow<List<Lists>?>(null) }
+    keep.keep("lists", listOf(withApps, attempt)) {
+        launch { shown.value = withApps.map { provider -> listsOf(provider) } }
     }
-    val all = read.collectAsState().value
+    val all = shown.collectAsState().value
     val recovery = rememberRecovery(app, open)
     val retry: () -> Unit = {
         recovery.retry()
@@ -140,7 +145,8 @@ internal fun CatalogueLines(providers: List<MarketProvider>) {
     for ((provider, note) in notes) {
         if (note == null) continue
         val tap = if (note.failed) Modifier.zunePress(highlight = palette.text, role = Role.Button) { provider.apps?.freshen(force = true) } else Modifier
-        EmptyLine("${provider.name}: ${note.line}", tap, maxLines = 2)
+        // Read out as it changes, as a read's progress and failure are otherwise only seen.
+        EmptyLine("${provider.name}: ${note.line}", tap.semantics { liveRegion = LiveRegionMode.Polite }, maxLines = 3)
     }
 }
 
