@@ -9,6 +9,12 @@ const val LingerMs = 60_000L
 /** How old a broadcast may be and still describe the set now. */
 const val FreshMs = 10_000L
 
+/** How old the last reading may be when listening starts again before it is dropped rather than shown as now. */
+const val StaleMs = 180_000L
+
+/** How long a pause made by a bud coming out waits for it to go back in before it is let go. */
+const val ResumeMs = 300_000L
+
 /**
  * The weakest signal taken for the connected set. Without the set's own key a broadcast cannot
  * be tied to it, so the strongest nearby is taken, and one this faint is someone else's.
@@ -28,18 +34,26 @@ fun counted(connected: Boolean, lastConnectedMs: Long?, nowMs: Long): Boolean =
 fun shouldScan(granted: Boolean, bluetoothOn: Boolean, counted: Boolean, inFront: Boolean, audioPlaying: Boolean, resumePending: Boolean): Boolean =
     granted && bluetoothOn && counted && (inFront || audioPlaying || resumePending)
 
-/** One broadcast as heard: what it said, how strong it was, and when (milliseconds). */
-class Heard(val broadcast: Broadcast, val rssi: Int, val atMs: Long)
+/**
+ * One broadcast as heard: who sent it ([source], the sender's address, held in memory only to
+ * tell senders apart), what it said, how strong it was, and when (milliseconds). [heard] lists
+ * are in the order heard.
+ */
+class Heard(val source: String, val broadcast: Broadcast, val rssi: Int, val atMs: Long)
 
 /**
- * The broadcast that stands for the connected set: among those heard in the last [FreshMs] and
- * strong enough, the strongest of the [known] model when one is heard, else the strongest of
- * any, so a model remembered wrongly gives way. Null when none is near.
+ * The broadcast that stands for the connected set. Among those heard in the last [FreshMs] and
+ * strong enough, the sender is chosen by signal: the strongest of the [known] model when one is
+ * heard, else the strongest of any, so a model remembered wrongly gives way. That sender's
+ * newest broadcast is taken, so the reading follows the set at once rather than an older,
+ * louder one. Null when none is near.
  */
 fun pick(heard: List<Heard>, known: EarbudModel?, nowMs: Long): Broadcast? {
     val near = heard.filter { nowMs - it.atMs in 0..FreshMs && it.rssi >= MinRssi }
     val same = near.filter { known != null && it.broadcast.model == known }
-    return same.ifEmpty { near }.maxByOrNull { it.rssi }?.broadcast
+    val pool = same.ifEmpty { near }
+    val source = pool.maxByOrNull { it.rssi }?.source ?: return null
+    return pool.last { it.source == source }.broadcast
 }
 
 /**
@@ -65,24 +79,37 @@ enum class EarAction { Nothing, Pause, Resume }
 
 /**
  * Pause when a bud comes out of the ear, resume when it is back: only what this rule paused
- * itself is ever resumed, and only while nothing else has changed it. A reading counts once it
- * has been heard twice in a row, so a single stray broadcast neither pauses nor resumes.
+ * itself is ever resumed, only while nothing else has changed it, and only within [ResumeMs],
+ * so a bud put back much later does not start the music again. A reading counts once it has
+ * been heard twice in a row, so a single stray broadcast neither pauses nor resumes. It acts
+ * only while the set is actually connected: during the minute a set still counts after it
+ * disconnects, the buds being worn again (or another set of the same model nearby) must not
+ * start playback through the phone's speaker.
  */
 class EarPause {
     private var steady: Set<Part>? = null
     private var candidate: Set<Part>? = null
     private var pausedFor: Set<Part>? = null
+    private var pausedAtMs = 0L
     private var wasPlaying = false
 
-    /** Whether this rule paused playback and waits for the bud to go back in. */
-    val resumePending: Boolean get() = pausedFor != null
+    /** Whether this rule paused playback and still waits, at [nowMs], for the bud to go back in. */
+    fun resumePending(nowMs: Long): Boolean = pausedFor != null && nowMs - pausedAtMs in 0 until ResumeMs
 
-    /** Hears what is in the ear now, [worn] (null when not known), and says what to do. */
-    fun onWorn(worn: Set<Part>?, playing: Boolean, enabled: Boolean): EarAction {
-        if (!enabled) {
+    /** When a pending resume is let go, or null when none is pending. */
+    fun resumeUntilMs(): Long? = pausedFor?.let { pausedAtMs + ResumeMs }
+
+    /**
+     * Hears what is in the ear now, [worn] (null when not known), at [nowMs], and says what to
+     * do. With the set not [attached] (disconnected, though it still counts) everything is
+     * forgotten and nothing is done.
+     */
+    fun onWorn(worn: Set<Part>?, playing: Boolean, enabled: Boolean, attached: Boolean, nowMs: Long): EarAction {
+        if (!enabled || !attached) {
             forget()
             return EarAction.Nothing
         }
+        if (pausedFor != null && !resumePending(nowMs)) pausedFor = null
         if (worn == null) return EarAction.Nothing
         if (worn != candidate) {
             candidate = worn
@@ -99,6 +126,7 @@ class EarPause {
             }
             paused == null && playing && !worn.containsAll(before) -> {
                 pausedFor = before
+                pausedAtMs = nowMs
                 EarAction.Pause
             }
             else -> EarAction.Nothing

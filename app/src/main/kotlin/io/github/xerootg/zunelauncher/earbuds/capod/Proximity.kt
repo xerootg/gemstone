@@ -2,6 +2,7 @@
  * Derived from CAPod (https://github.com/d4rken-org/capod)
  * Copyright (C) Matthias Urhahn (d4rken) and contributors.
  * Licensed under the GNU General Public License, version 3. See third_party/capod/NOTICE.
+ * Rewritten and cut down for this project, 2026.
  */
 package io.github.xerootg.zunelauncher.earbuds.capod
 

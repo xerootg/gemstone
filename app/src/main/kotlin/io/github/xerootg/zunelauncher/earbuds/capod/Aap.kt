@@ -2,6 +2,7 @@
  * Derived from CAPod (https://github.com/d4rken-org/capod)
  * Copyright (C) Matthias Urhahn (d4rken) and contributors.
  * Licensed under the GNU General Public License, version 3. See third_party/capod/NOTICE.
+ * Rewritten and cut down for this project, 2026.
  */
 package io.github.xerootg.zunelauncher.earbuds.capod
 
@@ -44,6 +45,12 @@ object Aap {
         bytes(0x04, 0x00, 0x04, 0x00, 0x0F, 0x00, 0xFF, 0xFF, 0xEF, 0xFF),
         bytes(0x04, 0x00, 0x04, 0x00, 0x0F, 0x00, 0xFF, 0xFF, 0xFF, 0xFF),
     )
+
+    /**
+     * Turns on the newer sets' further features, adaptive among them; sent after [notify].
+     * Older sets pass it over.
+     */
+    val initExt: ByteArray = bytes(0x04, 0x00, 0x04, 0x00, 0x4D, 0x00, 0xD7, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00)
 
     /** Asks the set to change its noise control to [mode]. */
     fun setMode(mode: ListeningMode): ByteArray = controlFrame(LISTEN_MODE, modeWire(mode))

@@ -59,11 +59,14 @@ class AapLink(private val scope: CoroutineScope) {
                 sock.connect()
                 sock.outputStream.write(Aap.open)
                 for (frame in Aap.notify) sock.outputStream.write(frame)
+                sock.outputStream.write(Aap.initExt)
                 val buffer = ByteArray(1024)
                 while (isActive) {
                     // Each read is one whole frame, as the channel keeps them apart.
                     val length = sock.inputStream.read(buffer)
                     if (length < 0) break
+                    // A frame still arriving on a socket just closed must not move a newer session on.
+                    if (socket !== sock) break
                     hear(Aap.read(buffer.copyOf(length)), onModel)
                     if (_state.value is LinkState.Failed) break
                 }

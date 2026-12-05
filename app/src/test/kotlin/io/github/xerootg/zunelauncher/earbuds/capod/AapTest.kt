@@ -1,3 +1,9 @@
+/*
+ * Derived from CAPod (https://github.com/d4rken-org/capod)
+ * Copyright (C) Matthias Urhahn (d4rken) and contributors.
+ * Licensed under the GNU General Public License, version 3. See third_party/capod/NOTICE.
+ * Rewritten and cut down for this project, 2026.
+ */
 package io.github.xerootg.zunelauncher.earbuds.capod
 
 import org.junit.Assert.assertArrayEquals
@@ -15,6 +21,11 @@ class AapTest {
         assertArrayEquals(hex("04 00 04 00 09 00 0D 02 00 00 00"), Aap.setMode(ListeningMode.NoiseCancelling))
         assertArrayEquals(hex("04 00 04 00 09 00 0D 03 00 00 00"), Aap.setMode(ListeningMode.Transparency))
         assertArrayEquals(hex("04 00 04 00 09 00 0D 04 00 00 00"), Aap.setMode(ListeningMode.Adaptive))
+    }
+
+    @Test
+    fun theExtendedSetupMessage() {
+        assertArrayEquals(hex("04 00 04 00 4D 00 D7 00 00 00 00 00 00 00"), Aap.initExt)
     }
 
     @Test

@@ -49,23 +49,31 @@ class EarbudsRulesTest {
     fun theStrongestFreshBroadcastOfTheKnownModelIsPicked() {
         val ours = Broadcast(EarbudModel.AirPodsPro2, left = Battery(50, false))
         val louder = Broadcast(EarbudModel.AirPods3, left = Battery(90, false))
-        val heard = listOf(Heard(ours, -60, 1_000), Heard(louder, -40, 1_000))
+        val heard = listOf(Heard("a", ours, -60, 1_000), Heard("b", louder, -40, 1_000))
         assertEquals(ours, pick(heard, EarbudModel.AirPodsPro2, 2_000))
         // With no model known yet, the strongest.
         assertEquals(louder, pick(heard, null, 2_000))
     }
 
     @Test
+    fun theChosenSendersNewestBroadcastIsTakenOverItsOlderStrongerOne() {
+        val before = Broadcast(EarbudModel.AirPodsPro2, leftInEar = true, rightInEar = true)
+        val now = Broadcast(EarbudModel.AirPodsPro2, leftInEar = true, rightInEar = false)
+        val heard = listOf(Heard("a", before, -45, 1_000), Heard("a", now, -60, 3_000))
+        assertEquals(now, pick(heard, EarbudModel.AirPodsPro2, 4_000))
+    }
+
+    @Test
     fun aWronglyRememberedModelGivesWay() {
         val other = Broadcast(EarbudModel.AirPods3)
-        assertEquals(other, pick(listOf(Heard(other, -50, 0)), EarbudModel.AirPodsPro2, 0))
+        assertEquals(other, pick(listOf(Heard("a", other, -50, 0)), EarbudModel.AirPodsPro2, 0))
     }
 
     @Test
     fun staleAndFaintBroadcastsAreNotPicked() {
         val b = Broadcast(EarbudModel.AirPodsPro2)
-        assertNull(pick(listOf(Heard(b, -50, 0)), null, FreshMs + 1))
-        assertNull(pick(listOf(Heard(b, MinRssi - 1, 0)), null, 0))
+        assertNull(pick(listOf(Heard("a", b, -50, 0)), null, FreshMs + 1))
+        assertNull(pick(listOf(Heard("a", b, MinRssi - 1, 0)), null, 0))
     }
 
     @Test
@@ -83,29 +91,31 @@ class EarbudsRulesTest {
         assertNull(worn(Broadcast(null)))
     }
 
-    /** Hears [worn] twice in a row, as a reading needs before it counts, and gives the last answer. */
-    private fun EarPause.steady(worn: Set<Part>, playing: Boolean, enabled: Boolean = true): EarAction {
-        onWorn(worn, playing, enabled)
-        return onWorn(worn, playing, enabled)
+    /** Hears [worn] twice in a row at [nowMs], as a reading needs before it counts, and gives the last answer. */
+    private fun EarPause.steady(worn: Set<Part>, playing: Boolean, enabled: Boolean = true, attached: Boolean = true, nowMs: Long = 0): EarAction {
+        onWorn(worn, playing, enabled, attached, nowMs)
+        return onWorn(worn, playing, enabled, attached, nowMs)
     }
+
+    private fun EarPause.once(worn: Set<Part>?, playing: Boolean) = onWorn(worn, playing, enabled = true, attached = true, nowMs = 0)
 
     @Test
     fun aBudComingOutPausesAndGoingBackResumes() {
         val rule = EarPause()
         assertEquals(EarAction.Nothing, rule.steady(both, playing = true))
         assertEquals(EarAction.Pause, rule.steady(left, playing = true))
-        assertTrue(rule.resumePending)
+        assertTrue(rule.resumePending(0))
         assertEquals(EarAction.Resume, rule.steady(both, playing = false))
-        assertFalse(rule.resumePending)
+        assertFalse(rule.resumePending(0))
     }
 
     @Test
     fun aSingleStrayReadingDoesNothing() {
         val rule = EarPause()
         rule.steady(both, playing = true)
-        assertEquals(EarAction.Nothing, rule.onWorn(left, playing = true, enabled = true))
-        assertEquals(EarAction.Nothing, rule.onWorn(both, playing = true, enabled = true))
-        assertEquals(EarAction.Nothing, rule.onWorn(both, playing = true, enabled = true))
+        assertEquals(EarAction.Nothing, rule.once(left, playing = true))
+        assertEquals(EarAction.Nothing, rule.once(both, playing = true))
+        assertEquals(EarAction.Nothing, rule.once(both, playing = true))
     }
 
     @Test
@@ -132,7 +142,7 @@ class EarbudsRulesTest {
         rule.onPlaying(false)
         // The owner starts it again by hand before putting the bud back.
         rule.onPlaying(true)
-        assertFalse(rule.resumePending)
+        assertFalse(rule.resumePending(0))
         assertEquals(EarAction.Nothing, rule.steady(both, playing = false))
     }
 
@@ -159,7 +169,28 @@ class EarbudsRulesTest {
     fun anUnknownReadingChangesNothing() {
         val rule = EarPause()
         rule.steady(both, playing = true)
-        assertEquals(EarAction.Nothing, rule.onWorn(null, playing = true, enabled = true))
-        assertEquals(EarAction.Nothing, rule.onWorn(null, playing = true, enabled = true))
+        assertEquals(EarAction.Nothing, rule.once(null, playing = true))
+        assertEquals(EarAction.Nothing, rule.once(null, playing = true))
+    }
+
+    @Test
+    fun nothingResumesOnceTheSetHasDisconnected() {
+        val rule = EarPause()
+        rule.steady(both, playing = true)
+        assertEquals(EarAction.Pause, rule.steady(left, playing = true))
+        // Disconnected but still counted: buds seen in the ear again must not play through the speaker.
+        assertEquals(EarAction.Nothing, rule.steady(both, playing = false, attached = false))
+        assertFalse(rule.resumePending(0))
+        assertEquals(EarAction.Nothing, rule.steady(both, playing = false))
+    }
+
+    @Test
+    fun aPauseIsLetGoAfterAWhile() {
+        val rule = EarPause()
+        rule.steady(both, playing = true)
+        assertEquals(EarAction.Pause, rule.steady(left, playing = true, nowMs = 1_000))
+        assertTrue(rule.resumePending(1_000 + ResumeMs - 1))
+        assertFalse(rule.resumePending(1_000 + ResumeMs))
+        assertEquals(EarAction.Nothing, rule.steady(both, playing = false, nowMs = 1_000 + ResumeMs))
     }
 }

@@ -94,6 +94,8 @@ class Earbuds(private val context: Context, private val playback: Playback, priv
     private var device: BluetoothDevice? = null
     private var lastConnectedMs: Long? = null
     private var lingerJob: Job? = null
+    private var resumeJob: Job? = null
+    private var broadcastAtMs = 0L
     private var inFront = false
     private var audioPlaying = false
     private var scanning = false
@@ -116,6 +118,12 @@ class Earbuds(private val context: Context, private val playback: Playback, priv
     private val scanCallback = object : ScanCallback() {
         override fun onScanResult(callbackType: Int, result: ScanResult) = heardResult(result)
         override fun onBatchScanResults(results: MutableList<ScanResult>) = results.forEach(::heardResult)
+
+        // A start refused (too many in a short time, or no room to register) leaves nothing
+        // listening; the next evaluate tries again.
+        override fun onScanFailed(errorCode: Int) {
+            main.post { scanning = false }
+        }
     }
 
     /** Starts following connections, Bluetooth and audio; cheap, and nothing is scanned until a set connects. */
@@ -125,7 +133,10 @@ class Earbuds(private val context: Context, private val playback: Playback, priv
             addAction(BluetoothA2dp.ACTION_CONNECTION_STATE_CHANGED)
             addAction(BluetoothHeadset.ACTION_CONNECTION_STATE_CHANGED)
         }
-        ContextCompat.registerReceiver(context, receiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
+        // Exported: the connection changes are sent by the Bluetooth app, not the system, and a
+        // receiver not exported never hears them. All three are protected broadcasts, which
+        // only the system and Bluetooth may send.
+        ContextCompat.registerReceiver(context, receiver, filter, ContextCompat.RECEIVER_EXPORTED)
         audio?.registerAudioPlaybackCallback(audioCallback, main)
         audioPlaying = audio?.activePlaybackConfigurations?.isNotEmpty() == true
         val listener = object : BluetoothProfile.ServiceListener {
@@ -178,7 +189,11 @@ class Earbuds(private val context: Context, private val playback: Playback, priv
         _access.value = access
         val set = if (access == EarbudsAccess.Granted) connectedSet() else null
         val now = SystemClock.elapsedRealtime()
-        if (set == null && device != null) lastConnectedMs = now
+        if (set == null && device != null) {
+            lastConnectedMs = now
+            // A resume waiting for the bud dies with the connection.
+            earPause.forget()
+        }
         if (set != null) lastConnectedMs = null
         if (set != device) link.close()
         device = set
@@ -197,7 +212,22 @@ class Earbuds(private val context: Context, private val playback: Playback, priv
             heard.clear()
             earPause.forget()
         }
-        val want = shouldScan(access == EarbudsAccess.Granted, access != EarbudsAccess.BluetoothOff, counts, inFront, audioPlaying, earPause.resumePending)
+        val pending = earPause.resumePending(now)
+        resumeJob?.cancel()
+        val until = earPause.resumeUntilMs()
+        if (pending && until != null) {
+            // Listening for the bud stops once the pause is let go.
+            resumeJob = scope.launch {
+                delay(until - now)
+                evaluate()
+            }
+        }
+        val want = shouldScan(access == EarbudsAccess.Granted, access != EarbudsAccess.BluetoothOff, counts, inFront, audioPlaying, pending)
+        if (want && !scanning && now - broadcastAtMs > StaleMs) {
+            // A reading from long ago, as after hours in another app, is not shown as now.
+            _broadcast.value = null
+            heard.clear()
+        }
         if (want != scanning) if (want) startScan() else stopScan()
     }
 
@@ -236,16 +266,23 @@ class Earbuds(private val context: Context, private val playback: Playback, priv
         val bytes = result.scanRecord?.getManufacturerSpecificData(Proximity.APPLE_COMPANY_ID) ?: return
         val decoded = Proximity.decode(bytes) ?: return
         val now = SystemClock.elapsedRealtime()
-        heard.addLast(Heard(decoded, result.rssi, now))
+        val source = safely { result.device?.address } ?: return
+        heard.addLast(Heard(source, decoded, result.rssi, now))
         while (heard.isNotEmpty() && now - heard.first().atMs > FreshMs) heard.removeFirst()
         val picked = pick(heard, _model.value, now) ?: return
         val next = keepCase(_broadcast.value, picked)
         _broadcast.value = next
+        broadcastAtMs = now
         next.model?.let(::remember)
         val model = next.model ?: _model.value
         val playing = playback.state.value.let { it == PlayState.Playing || it == PlayState.Buffering }
-        when (earPause.onWorn(worn(next), playing, prefs.earbudsPause && earPauseBlocked(model) == null)) {
-            EarAction.Pause -> playback.pause()
+        val enabled = prefs.earbudsPause && earPauseBlocked(model) == null
+        when (earPause.onWorn(worn(next), playing, enabled, attached = device != null, nowMs = now)) {
+            EarAction.Pause -> {
+                playback.pause()
+                // Keeps listening for the bud, for as long as the pause waits for it.
+                evaluate()
+            }
             EarAction.Resume -> if (playback.state.value == PlayState.Paused) playback.playPause()
             EarAction.Nothing -> Unit
         }

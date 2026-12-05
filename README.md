@@ -168,16 +168,19 @@ with Jetpack Compose. Licensed under the GNU GPL v3.
   cancelling, transparency, and adaptive where the model has it) and one choice: pause this
   launcher's own music when a bud comes out of the ear and play it again when it goes back in, off
   by default. It acts only on the launcher's own player, so it never starts another app's audio,
-  and it resumes only what it paused itself. A row that cannot be used stays in place, greyed,
+  and it resumes only what it paused itself, only while the set is still connected and within five
+  minutes of the pause. A row that cannot be used stays in place, greyed,
   saying why. Status comes from the broadcasts these sets send to every phone nearby: only their
   plain part, so batteries are in steps of ten and a nearby set of the same model can be mistaken
   for yours, as the part that would tell them apart is encrypted with a key only your Apple devices
   hold. The launcher listens for them in the low-power mode, filtered to these broadcasts, only
-  while such a set counts as connected and the launcher is in front or audio is playing; with none
-  connected nothing listens. Noise control uses a direct Bluetooth connection, open only while the
+  while such a set counts as connected and the launcher is in front or audio is playing (any app's,
+  on any output); with none connected nothing listens. Noise control uses a direct Bluetooth connection, open only while the
   earbuds page is, which Android allows apps from Android 17; on earlier versions those rows say
-  so. It needs the nearby devices permissions (on Android 9 to 11, location instead), asked for
-  only from the earbuds page; on Android 12 and later the scan is declared as not used for
+  so. It needs the nearby devices permissions (on Android 9 to 11, location instead; on Android 10
+  and 11 listening from behind another app would also need background location, which is not
+  asked for, so there pausing when a bud comes out works only with the launcher in front), asked
+  for only from the earbuds page; on Android 12 and later the scan is declared as not used for
   location. Nothing about the earbuds is logged or stored except the model's name.
 - **Media sources**: under settings, the phone itself, the podcast feeds subscribed to on it, any
   server that speaks the Subsonic API, such as Navidrome, Jellyfin servers for films and

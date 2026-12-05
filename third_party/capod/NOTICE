@@ -12,7 +12,8 @@ in this app's own style and cut down to what it uses:
 - the table of models, by the model bytes in the broadcast and by the model numbers a set gives
   for itself, with the features each one has;
 - the few messages of Apple's accessory protocol used for noise control: opening the session,
-  asking for notifications, setting and reading the listening mode, the "allow off" setting,
+  asking for notifications, the extended setup message that turns on the newer sets' further
+  features, setting and reading the listening mode, the "allow off" setting,
   ear detection, and where the model number sits in the information message.
 
 The tests in app/src/test/kotlin/io/github/xerootg/zunelauncher/earbuds/capod/ use broadcasts
