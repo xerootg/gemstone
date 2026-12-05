@@ -22,6 +22,7 @@ import io.github.xerootg.zunelauncher.ZuneApp
 import io.github.xerootg.zunelauncher.media.MarketGenre
 import io.github.xerootg.zunelauncher.media.MarketProvider
 import io.github.xerootg.zunelauncher.media.MarketSong
+import io.github.xerootg.zunelauncher.media.MusicShelves
 import io.github.xerootg.zunelauncher.media.ShelfPart
 import io.github.xerootg.zunelauncher.motion.HeroOrigin
 import io.github.xerootg.zunelauncher.motion.HoldTiming
@@ -85,7 +86,7 @@ fun TopAlbumsScreen(app: ZuneApp, open: (Screen, HeroOrigin?) -> Unit) {
 @Composable
 fun TopSongsScreen(app: ZuneApp, open: (Screen, HeroOrigin?) -> Unit) {
     val actions = rememberMarketActions(app, open)
-    ChartPage(app, "top songs", open) { providers, choice ->
+    ChartPage(app, "top songs", open, genresFrom = { it.offersGenreSongs }) { providers, choice ->
         val shelf = rememberShelf("chart", providers, choice?.genre) { provider, page ->
             if (choice == null) provider.music?.topSongs(page) else provider.music?.genreSongs(choice.genre, page)
         }
@@ -115,16 +116,24 @@ fun TopSongsScreen(app: ZuneApp, open: (Screen, HeroOrigin?) -> Unit) {
 
 /**
  * A chart's page: the backdrop, the strip of the chart and its genres, and which genre the chart
- * shows, if one was picked. The chart holds still as a page opened from it arrives; the genres
- * move as content does.
+ * shows, if one was picked. Only the catalogues [genresFrom] accepts list their genres, the ones
+ * that can fill the chart for a genre. The chart holds still as a page opened from it arrives;
+ * the genres move as content does.
  */
 @Composable
-private fun ChartPage(app: ZuneApp, title: String, open: (Screen, HeroOrigin?) -> Unit, chart: @Composable (List<MarketProvider>, GenreChoice?) -> Unit) {
+private fun ChartPage(
+    app: ZuneApp,
+    title: String,
+    open: (Screen, HeroOrigin?) -> Unit,
+    genresFrom: (MusicShelves) -> Boolean = { true },
+    chart: @Composable (List<MarketProvider>, GenreChoice?) -> Unit,
+) {
     val providers = rememberProviders(app)
     val withMusic = providers.filter { it.music != null }
+    val withGenres = withMusic.filter { provider -> provider.music?.let(genresFrom) == true }
     var picked by rememberSaveable(stateSaver = GenrePickSaver) { mutableStateOf<GenrePick?>(null) }
     // A catalogue that went away takes its genre with it.
-    val chosen = picked?.let { pick -> withMusic.firstOrNull { it.id == pick.providerId }?.let { GenreChoice(it, pick.genre) } }
+    val chosen = picked?.let { pick -> withGenres.firstOrNull { it.id == pick.providerId }?.let { GenreChoice(it, pick.genre) } }
     val pager = rememberPagerState { 2 }
     val scope = rememberCoroutineScope()
     val pick: (GenreChoice?) -> Unit = {
@@ -139,7 +148,7 @@ private fun ChartPage(app: ZuneApp, title: String, open: (Screen, HeroOrigin?) -
                     if (page == 0) {
                         chart(chosen?.let { listOf(it.provider) } ?: withMusic, chosen)
                     } else {
-                        Genres(app, withMusic, chosen, open, pick)
+                        Genres(app, withGenres, chosen, open, pick)
                     }
                 }
             }

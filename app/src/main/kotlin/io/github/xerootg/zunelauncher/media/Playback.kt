@@ -2,6 +2,7 @@ package io.github.xerootg.zunelauncher.media
 
 import android.content.ComponentName
 import android.content.Context
+import android.os.Bundle
 import android.os.Looper
 import android.util.Log
 import android.view.Surface
@@ -61,6 +62,17 @@ class Playback(private val context: Context) {
     /** Whether the player gave up on the current item, as on a file it cannot decode. */
     private val _failed = MutableStateFlow(false)
     val failed: StateFlow<Boolean> = _failed
+
+    /**
+     * The title of a song just passed over because it cannot be played right now, while the item
+     * the player moved on to is current; null otherwise.
+     */
+    private val _passedOver = MutableStateFlow<String?>(null)
+    val passedOver: StateFlow<String?> = _passedOver
+
+    // The last song passed over and the item that was current right after, as the service said,
+    // until it says the line no longer applies.
+    private var passed: Pair<String, String>? = null
 
     private val _position = MutableStateFlow(0L)
     val positionMs: StateFlow<Long> = _position
@@ -130,6 +142,11 @@ class Playback(private val context: Context) {
         val future = MediaController.Builder(context, token)
             .setListener(object : MediaController.Listener {
                 override fun onDisconnected(controller: MediaController) = drop(keepVideo = true)
+
+                override fun onExtrasChanged(controller: MediaController, extras: Bundle) {
+                    heardPassedOver(extras)
+                    sync(controller, timelineChanged = false)
+                }
             })
             .buildAsync()
         connecting = future
@@ -150,6 +167,8 @@ class Playback(private val context: Context) {
         val start = startIndex.coerceIn(items.indices)
         val queued = items.mapIndexed { at, item -> item.toMediaItem(placed = !resume && at == start) }
         command {
+            // A new queue starts with nothing passed over, even should it begin with the same song.
+            passed = null
             if (spoken) {
                 it.shuffleModeEnabled = false
                 it.repeatMode = Player.REPEAT_MODE_OFF
@@ -355,6 +374,7 @@ class Playback(private val context: Context) {
             return
         }
         controller = ready
+        heardPassedOver(ready.sessionExtras)
         ready.addListener(listener)
         videoSurface?.let(ready::setVideoSurface)
         holdVideoBack(ready)
@@ -376,6 +396,7 @@ class Playback(private val context: Context) {
         _state.value = PlaybackRules.playState(player.playbackState, player.playWhenReady, player.isPlaying)
         _ongoing.value = PlaybackRules.isOngoing(player.playbackState, player.playWhenReady, player.mediaItemCount)
         _failed.value = player.playerError != null
+        _passedOver.value = passed?.takeIf { it.second == player.currentMediaItem?.mediaId }?.first
         _position.value = PlaybackRules.knownTime(player.currentPosition)
         _duration.value = PlaybackRules.knownTime(player.duration).takeIf { it > 0 } ?: current?.durationMs ?: 0
         _shuffle.value = player.shuffleModeEnabled
@@ -449,6 +470,7 @@ class Playback(private val context: Context) {
         _state.value = PlayState.Idle
         _ongoing.value = false
         _failed.value = false
+        _passedOver.value = null
         _position.value = 0
         _duration.value = 0
         _queue.value = emptyList()
@@ -463,6 +485,13 @@ class Playback(private val context: Context) {
             videoInFront = false
             videoSurface = null
         }
+    }
+
+    private fun heardPassedOver(extras: Bundle) {
+        val title = extras.getString(PassedOver.TITLE)
+        val at = extras.getString(PassedOver.AT)
+        // The service empties its extras once the line no longer applies.
+        passed = if (title != null && at != null) title to at else null
     }
 
     /** True when already on the main thread; otherwise posts [again] there and returns false. */

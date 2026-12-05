@@ -43,7 +43,8 @@ fun AboutPage() {
             ZuneText("version $version", ZuneType.SettingLine, color = palette.text.copy(alpha = 0.6f))
             Spacer(Modifier.height(zuneUnits(17f)))
             ZuneText(
-                "free software under the GNU GPL v3. the Selawik font is used under the SIL Open Font License.",
+                "free software under the GNU GPL v3. the Selawik font is used under the SIL Open Font License. " +
+                    "YouTube Music songs are played with NewPipe Extractor (GPL v3), and its client follows InnerTune (GPL v3).",
                 ZuneType.InfoBody,
                 maxLines = Int.MAX_VALUE,
             )

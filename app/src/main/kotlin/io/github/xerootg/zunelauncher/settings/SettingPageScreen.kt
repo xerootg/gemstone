@@ -113,10 +113,19 @@ fun SettingPageScreen(app: ZuneApp, page: SettingPage, requestContacts: () -> Un
                 )
                 SettingRow("open notification access") { context.openSystem(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS) }
             }
+            SettingPage.YtMusic -> {
+                SettingHint(YtMusicHint)
+                val on by prefs.ytMusic.collectAsState()
+                Choices(YtMusicChoices, on, prefs::chooseYtMusic)
+            }
             SettingPage.About -> Unit
         }
     }
 }
+
+/** What turning on the YouTube Music catalogue means, in two plain sentences. */
+private const val YtMusicHint = "youtube music in the marketplace uses the service's unofficial interface, so it can stop working " +
+    "whenever the service changes. using it this way is outside the service's terms of service."
 
 /** The page under the header: a line saying what it does if it needs one, then its rows, scrolling if they run long. */
 @Composable

@@ -48,7 +48,8 @@ import java.security.SecureRandom
 
 /**
  * Every place music and video come from: the phone itself, the podcasts subscribed to by feed
- * address ([feeds]), and one source per saved account. Screens
+ * address ([feeds]), one source per saved account, and the catalogues switched on in settings
+ * ([switched]), which join the marketplace after the accounts. Screens
  * read [library], which merges them all; settings add and remove accounts here, and each
  * change rebuilds the list of sources, which tells the library to ask again. Each kind of
  * account has one entry in [makers]; nothing else here knows what kind of server it talks to.
@@ -62,6 +63,7 @@ class Sources(
     private val store: AccountStore,
     private val http: OkHttpClient,
     private val clientInfo: JellyfinClientInfo,
+    private val switched: StateFlow<List<SwitchedCatalogue>> = MutableStateFlow(emptyList()),
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
@@ -88,7 +90,7 @@ class Sources(
 
     private val _market = MutableStateFlow<List<MarketProvider>>(emptyList())
 
-    /** What each saved account offers the marketplace, in the accounts' order, under its label. */
+    /** What each saved account offers the marketplace, in the accounts' order, under its label, then each switched catalogue. */
     val market: StateFlow<List<MarketProvider>> = _market
 
     private val _ready = MutableStateFlow(false)
@@ -101,16 +103,19 @@ class Sources(
 
     /**
      * Goes up when covers may have changed, so remembered ones are dropped: the phone's music
-     * changing, or an account signing in or out. A server recovering does not count, nor a
-     * place in an episode changing.
+     * changing, an account signing in or out, or a source joining or leaving the library (a
+     * catalogue switched on, whose covers were missing while it was off). A server recovering
+     * does not count, nor a place in an episode changing.
      */
-    val coversChanged: Flow<Unit> = merge(local.revision.drop(1), store.accounts.drop(1)).map { }
+    val coversChanged: Flow<Unit> = merge(local.revision.drop(1), store.accounts.drop(1), library.names.drop(1)).map { }
 
     /** The covers that changed one by one, by artwork, so only those remembered are dropped: a podcast feed giving a show or an episode a new picture. */
     val coversReplaced: Flow<Set<String>> = feeds.pictureChanges
 
     init {
-        scope.launch { rebuild() }
+        // Built once at the start, and again whenever a catalogue is switched on or off, so it
+        // joins or leaves the library and the marketplace at once.
+        scope.launch { switched.collect { rebuild() } }
     }
 
     /**
@@ -237,8 +242,9 @@ class Sources(
             (kept ?: create(account))?.also { built[account.id] = account to it }?.let { LabelledSource(it, account.label) }
         }
         _servers.value = built.mapValues { it.value.second }
-        _market.value = accounts.mapNotNull { account -> built[account.id]?.second?.market(account.label) }
-        entries.value = phone() + servers
+        val catalogues = switched.value
+        _market.value = accounts.mapNotNull { account -> built[account.id]?.second?.market(account.label) } + catalogues.map { it.provider }
+        entries.value = phone() + servers + catalogues.map { LabelledSource(it.source, it.label) }
         _ready.value = true
     }
 

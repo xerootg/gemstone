@@ -1,0 +1,179 @@
+package io.github.xerootg.zunelauncher.sources.ytmusic
+
+import io.github.xerootg.zunelauncher.media.Album
+import io.github.xerootg.zunelauncher.media.Artist
+import io.github.xerootg.zunelauncher.media.CombinedSource
+import io.github.xerootg.zunelauncher.media.Genre
+import io.github.xerootg.zunelauncher.media.LabelledSource
+import io.github.xerootg.zunelauncher.media.LateAddress
+import io.github.xerootg.zunelauncher.media.MarketResult
+import io.github.xerootg.zunelauncher.media.MarketTrouble
+import io.github.xerootg.zunelauncher.media.MediaId
+import io.github.xerootg.zunelauncher.media.MediaSource
+import io.github.xerootg.zunelauncher.media.PageAsk
+import io.github.xerootg.zunelauncher.media.Shelf
+import io.github.xerootg.zunelauncher.media.SourceAccess
+import io.github.xerootg.zunelauncher.media.Track
+import io.github.xerootg.zunelauncher.sources.AccountStore
+import io.github.xerootg.zunelauncher.sources.CatalogueSwitch
+import io.github.xerootg.zunelauncher.sources.KeyValues
+import io.github.xerootg.zunelauncher.sources.SecretBox
+import io.github.xerootg.zunelauncher.sources.Sources
+import io.github.xerootg.zunelauncher.sources.SwitchedCatalogue
+import io.github.xerootg.zunelauncher.sources.feeds.FeedCanned
+import io.github.xerootg.zunelauncher.sources.feeds.FeedFetcher
+import io.github.xerootg.zunelauncher.sources.feeds.FeedSource
+import io.github.xerootg.zunelauncher.sources.feeds.FeedStore
+import io.github.xerootg.zunelauncher.sources.feeds.MemoryBlobs
+import io.github.xerootg.zunelauncher.sources.jellyfin.JellyfinClientInfo
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import okhttp3.OkHttpClient
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import java.io.IOException
+import java.util.Locale
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.TimeUnit
+
+private class MapValues : KeyValues {
+    private val map = HashMap<String, String>()
+    override fun get(key: String) = map[key]
+    override fun put(key: String, value: String?) {
+        if (value == null) map.remove(key) else map[key] = value
+    }
+}
+
+// No account is ever saved here, so nothing is ever sealed.
+private object PlainBox : SecretBox {
+    override fun seal(plain: String) = plain
+    override fun open(sealed: String) = sealed
+}
+
+// The phone's own music, of which there is none.
+private object NoMedia : MediaSource {
+    override val name = "phone"
+    override val shelves = emptySet<Shelf>()
+    override val access = MutableStateFlow(SourceAccess(audio = true, video = false))
+    override val revision = MutableStateFlow(0)
+    override suspend fun artists() = emptyList<Artist>()
+    override suspend fun albums(within: MediaId, limit: Int) = emptyList<Album>()
+    override suspend fun albumPage(from: Int, count: Int) = emptyList<Album>()
+    override suspend fun tracks(within: MediaId) = emptyList<Track>()
+    override suspend fun trackPage(from: Int, count: Int) = emptyList<Track>()
+    override suspend fun genres() = emptyList<Genre>()
+}
+
+/** With the catalogue switched off it does not exist, and nothing ever reaches the service. */
+class YtMusicOffTest {
+    private lateinit var server: MockWebServer
+    private val http = OkHttpClient.Builder().callTimeout(5, TimeUnit.SECONDS).build()
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private var made = 0
+
+    @Before
+    fun start() {
+        server = MockWebServer().apply { start() }
+        // Whatever is asked answers, so a request that got out would be counted, not hang.
+        repeat(8) { server.enqueue(MockResponse().setBody(YtCanned.newReleases)) }
+    }
+
+    @After
+    fun stop() {
+        scope.cancel()
+        server.shutdown()
+    }
+
+    // Everything the catalogue would reach goes to the mock server: its catalogue calls and, in
+    // place of the extractor, a stream lookup made through the same client.
+    // The stand-in refuses once switched off, as the extractor's downloader does.
+    private fun catalogue(): SwitchedCatalogue {
+        made++
+        val off = AtomicBoolean(false)
+        val streams = AudioStreams { videoId ->
+            if (off.get()) throw IOException("switched off")
+            http.newCall(okhttp3.Request.Builder().url(server.url("/stream/$videoId")).build()).execute().close()
+            emptyList()
+        }
+        return switchedCatalogue(off, YtMusicSource(streams), YtMusicClient(http, server.url("/youtubei/v1/"), Locale.UK, off = off))
+    }
+
+    @Test
+    fun switchedOffNothingIsMadeAndTheServiceHearsNothing() = runBlocking {
+        val on = MutableStateFlow(false)
+        val switch = CatalogueSwitch(on, scope, ::catalogue)
+        val entries = MutableStateFlow(switch.catalogues.value.map { LabelledSource(it.source, it.label) })
+        val library = CombinedSource(entries)
+        assertTrue(switch.catalogues.value.isEmpty())
+        // A song and a cover left in the queue from when it was on find no source to ask.
+        val song = MediaId(YtMusicSource.NAME, MediaId.Kind.Track, "v-1")
+        assertNull(library.stream(song))
+        assertNull(library.cover(LateAddress.art(YtMusicSource.NAME, "https://lh3.googleusercontent.com/x=w60-h60"), 256))
+        assertEquals(false, library.passesOver(song))
+        assertEquals(false, library.forgetStream(song))
+        delay(100)
+        assertEquals(0, made)
+        assertEquals(0, server.requestCount)
+    }
+
+    // The app's own wiring: the switch's catalogues handed to the sources, as the app does.
+    private fun sources(on: MutableStateFlow<Boolean>): Sources {
+        val feeds = FeedSource(FeedStore(MemoryBlobs(), MemoryBlobs()) { 0 }, FeedFetcher(http, FeedCanned.parser()), {})
+        val store = AccountStore(MapValues(), PlainBox)
+        return Sources(NoMedia, feeds, store, http, JellyfinClientInfo("1", "test"), CatalogueSwitch(on, scope, ::catalogue).catalogues)
+    }
+
+    @Test
+    fun theSourcesHaveNoCatalogueWhileOffAndGainAndLoseItWithTheSwitch() = runBlocking {
+        val on = MutableStateFlow(false)
+        val sources = sources(on)
+        withTimeout(2_000) { while (!sources.ready.value) delay(10) }
+        val song = MediaId(YtMusicSource.NAME, MediaId.Kind.Track, "v-1")
+        assertTrue(sources.market.value.isEmpty())
+        assertTrue(YtMusicSource.NAME !in sources.library.names.value)
+        assertNull(sources.library.stream(song))
+        assertEquals(0, made)
+        on.value = true
+        withTimeout(2_000) { while (sources.market.value.isEmpty()) delay(10) }
+        assertEquals(listOf(YtMusicMarket.NAME), sources.market.value.map { it.name })
+        withTimeout(2_000) { while (YtMusicSource.NAME !in sources.library.names.value) delay(10) }
+        assertTrue(sources.library.passesOver(song))
+        on.value = false
+        withTimeout(2_000) { while (sources.market.value.isNotEmpty()) delay(10) }
+        withTimeout(2_000) { while (YtMusicSource.NAME in sources.library.names.value) delay(10) }
+        assertNull(sources.library.stream(song))
+        assertEquals(0, server.requestCount)
+    }
+
+    @Test
+    fun switchedOnItAsksAndSwitchedOffAgainItIsGone() = runBlocking {
+        val on = MutableStateFlow(false)
+        val switch = CatalogueSwitch(on, scope, ::catalogue)
+        on.value = true
+        withTimeout(2_000) { while (switch.catalogues.value.isEmpty()) delay(10) }
+        // Being made asks nothing; only a page asking does.
+        assertEquals(0, server.requestCount)
+        switch.catalogues.value.single().provider.music!!.newReleases(PageAsk())
+        assertEquals(1, server.requestCount)
+        val old = switch.catalogues.value.single()
+        on.value = false
+        withTimeout(2_000) { while (switch.catalogues.value.isNotEmpty()) delay(10) }
+        // A screen or the player still holding the old catalogue gets nothing from the service.
+        assertEquals(MarketResult.Refused(MarketTrouble.Unreachable), old.provider.music!!.picks(PageAsk()))
+        assertNull(old.source.stream(MediaId(YtMusicSource.NAME, MediaId.Kind.Track, "v-2")))
+        assertEquals(1, made)
+        assertEquals(1, server.requestCount)
+    }
+}

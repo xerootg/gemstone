@@ -85,17 +85,37 @@ with Jetpack Compose. Licensed under the GNU GPL v3.
   while. Changes made while the server cannot be reached are kept and sent on the next try.
   Downloading for listening offline, and reading feeds in the background, are not built.
 - **Marketplace**: a place to discover music and apps, fed by catalogues. Its front page has
-  music, apps and a box to search in. Music is a twist of new releases (a grid of covers),
-  picks (wide tiles) and charts: top albums and top songs, each with a list of genres to narrow
-  it to one. Albums and songs have pages of their own with play and add to queue; a song's
-  artist opens their library page. Search finds albums, artists and songs. Where several
-  catalogues offer the same shelf, each shows under its own name, one after another; each
-  reads on a page at a time under a button, and one that cannot answer says why in one line.
-  The first catalogue is your signed-in Subsonic-compatible servers: new releases are the
-  albums added last, picks a random handful, top albums the most played, and their genres and
-  search; their API keeps no chart of songs across the library, so top songs say they are not
-  offered. Playing from here is playing from the library. Nothing is bought: there is no cart
-  and no prices.
+  music, apps and a box to search in. Music is a twist of new releases (a grid of covers), picks
+  (wide tiles), playlists (a grid of covers, where some catalogue has them) and charts: top
+  albums and top songs, each with a list of genres to narrow it to one. Albums and songs have
+  pages of their own with play and add to queue; a song's artist opens their library page.
+  Search finds albums, artists and songs. Where several catalogues offer the same shelf, each
+  shows under its own name, one after another; each reads on a page at a time under a button,
+  and one that cannot answer says why in one line. The first catalogue is your signed-in
+  Subsonic-compatible servers: new releases are the albums added last, picks a random handful,
+  top albums the most played, and their genres and search; their API keeps no chart of songs
+  across the library, so top songs say they are not offered. Playing from here is playing from
+  the library. Nothing is bought: there is no cart and no prices.
+- **YouTube Music in the marketplace** (off by default): settings, youtube music, turns it on,
+  on a page that says plainly what it is. YouTube Music offers no public interface for other
+  players, so this uses the unofficial one its web client uses, as several open-source players
+  do: it can stop working whenever the service changes, and using it is outside the service's
+  terms. While it is off it does not exist, and nothing is ever asked of the service. On, it is
+  used anonymously (no account, no cookies): new releases are its new albums, picks the albums
+  and playlists on the first shelf of its home page, playlists (a section of their own) the
+  playlists on its other home shelves, top songs its charts for the phone's country, and the
+  genres of top albums its moods and genres, each listing the albums and playlists on its page
+  (top songs lists no genres from it, as it has no songs by genre to show); search finds its
+  songs, albums, artists and playlists. Albums and playlists open as album pages that play or
+  queue them whole. A song's stream is found only as it starts to play, inside the player, with
+  NewPipe Extractor, and kept in memory only until shortly before it runs out; a song that
+  cannot be played right now says so in one line on now playing and the queue moves on to the
+  next. When the service's answers stop looking as expected, its part of each shelf says it
+  needs an update rather than showing an error. Switching it off while one of its songs plays
+  stops the player, and its songs leave the queue, so none that was loading ahead goes on to
+  play. Nothing about what is browsed or played is logged or stored; the last few answers are
+  kept in memory for a few minutes. Signing in, and saving its playlists to your own servers,
+  are not built.
 - **Apps in the marketplace**: F-Droid's official repository is the app catalogue. The apps
   section is a twist of recently updated, newly added and categories (each category opens a
   page of its apps), and search lists the apps it finds beside music. An app's page has install
@@ -142,10 +162,11 @@ with Jetpack Compose. Licensed under the GNU GPL v3.
 - **Settings**: a plain list of setting names, each opening its own page: home screen, theme
   (follows the system, dark, light), accent colour (follows the system's wallpaper accent on
   Android 12 and later, or one of six fixed colours), app icons, now playing controls (always
-  shown, or on touch), tilt (on or off), contacts access, notifications, media sources and
-  about. A page of choices marks the current one by showing it at full brightness and the
-  others dimmed; picking one applies it at once. Contacts access, notifications and home
-  screen say in a line what they do, with one row that asks or opens the system screen.
+  shown, or on touch), tilt (on or off), contacts access, notifications, youtube music (on or
+  off), media sources and about. A page of choices marks the current one by showing it at full
+  brightness and the others dimmed; picking one applies it at once. Contacts access,
+  notifications and home screen say in a line what they do, with one row that asks or opens the
+  system screen.
 
 Podcasts and audiobooks stored on the phone itself are not built yet; the plan is to add them
 as a further source.
@@ -179,7 +200,11 @@ audiobook often is, is played as those files joined into one item, so its positi
 run across the whole book; each file is again asked of the source only as it loads. Spoken word
 is queued as such, so the service plays it at the owner's listening speed, tells the system it
 is speech, and turns previous and next into short jumps. The service tells each item's source when
-it starts, how it goes and where it stops, for servers that remember where things were left.
+it starts, how it goes and where it stops, for servers that remember where things were left. A
+source whose songs can fail one at a time while the rest still play (the YouTube Music catalogue)
+asks for a failed song to be passed over: the player loads it once more if the source let go of
+an address that may have run out, then moves on to the next, at most a few in a row, and now
+playing says in one line which song could not be played.
 Podcasts subscribed to by feed address are a source of their own (`sources/feeds/`), always
 present beside the phone's: feeds are read with a streaming pull parser that refuses document
 type declarations, and with limits on size and time; ids name feeds and episodes by a hash of
@@ -285,5 +310,12 @@ Needs the Android SDK with platform 36; put its path in `local.properties` as `s
   Font License 1.1 (`third_party/selawik/LICENSE.txt`).
 - Launcher plumbing (profile-aware app listing, package visibility, opening the notification
   shade) follows the approach of [Olauncher](https://github.com/tanujnotes/Olauncher), GPL v3.
+- The YouTube Music client follows how [InnerTune](https://github.com/z-huang/InnerTune) (GPL v3,
+  itself derived from [ViMusic](https://github.com/vfsfitvnm/ViMusic), GPL v3) calls the web
+  client's interface and reads its answers (`third_party/innertune/NOTICE`).
+- Songs from YouTube Music are played with streams found by
+  [NewPipe Extractor](https://github.com/TeamNewPipe/NewPipeExtractor), GPL v3 or later, used as a
+  library with its own dependencies (`third_party/newpipe-extractor/NOTICE`).
 
-This project is not affiliated with Microsoft. Zune is a trademark of Microsoft.
+This project is not affiliated with Microsoft. Zune is a trademark of Microsoft. It is not
+affiliated with or endorsed by Google or YouTube; YouTube Music is a trademark of Google.

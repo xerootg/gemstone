@@ -60,6 +60,8 @@ internal class SubsonicMarket(private val source: SubsonicSource, override val n
 
     override suspend fun genreAlbums(genre: MarketGenre, page: PageAsk) = albumList("byGenre", page, "genre" to genre.key)
 
+    override val offersGenreSongs = true
+
     override suspend fun genreSongs(genre: MarketGenre, page: PageAsk) = asked {
         val size = size(page)
         val found = source.call("getSongsByGenre", "genre" to genre.key, "count" to "$size", "offset" to "${page.from}").songsByGenre?.song.orEmpty()

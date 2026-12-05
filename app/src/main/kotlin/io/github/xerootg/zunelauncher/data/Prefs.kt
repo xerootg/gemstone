@@ -7,6 +7,8 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.content.edit
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 
 /** A pinned app or contact on the home quick list. */
 sealed interface Pin {
@@ -64,6 +66,15 @@ class Prefs(context: Context) {
     var tilt by mutableStateOf(stored.tilt)
         private set
 
+    private val _ytMusic = MutableStateFlow(stored.ytMusic)
+
+    /**
+     * Whether the YouTube Music catalogue is in the marketplace. Off by default: it uses the
+     * service's unofficial interface, and while off it is not made at all. A flow, as the
+     * marketplace's catalogues follow it outside any screen.
+     */
+    val ytMusic: StateFlow<Boolean> = _ytMusic
+
     /**
      * The apps (owner keys) whose conversations the messaging page shows, or null until the
      * owner has chosen; until then the page uses its suggestions.
@@ -100,6 +111,11 @@ class Prefs(context: Context) {
     fun chooseTilt(value: Boolean) {
         tilt = value
         store.edit { putBoolean(SettingValues.KEY_TILT, value) }
+    }
+
+    fun chooseYtMusic(value: Boolean) {
+        _ytMusic.value = value
+        store.edit { putBoolean(SettingValues.KEY_YT_MUSIC, value) }
     }
 
     fun chooseSpokenSpeed(speed: Float) {

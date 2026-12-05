@@ -11,7 +11,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import io.github.xerootg.zunelauncher.Screen
 import io.github.xerootg.zunelauncher.ZuneApp
+import io.github.xerootg.zunelauncher.media.MarketAlbum
 import io.github.xerootg.zunelauncher.media.MarketProvider
+import io.github.xerootg.zunelauncher.media.ShelfAsk
 import io.github.xerootg.zunelauncher.motion.HeroOrigin
 import io.github.xerootg.zunelauncher.motion.HoldTiming
 import io.github.xerootg.zunelauncher.motion.zuneContent
@@ -31,7 +33,8 @@ private const val NothingFound = "nothing found"
 
 /**
  * What every catalogue that can be searched found for [query]: a twist of albums, artists and
- * songs where some catalogue searches music, and apps where some catalogue searches apps, each
+ * songs where some catalogue searches music, playlists where some catalogue searches them, and
+ * apps where some catalogue searches apps, each
  * catalogue's results one after another under its name, with the words searched for under the
  * strip. An artist in the library opens their page; one that is not stays in its place, greyed,
  * saying so. The albums hold still as a page opened from them arrives; the other sections move as
@@ -42,8 +45,11 @@ private const val NothingFound = "nothing found"
 fun MarketSearchScreen(app: ZuneApp, query: String, open: (Screen, HeroOrigin?) -> Unit) {
     val providers = rememberProviders(app)
     val searchable = providers.filter { it.search != null }
+    val playlistSearchable = searchable.filter { it.search?.searchesPlaylists == true }
     val appSearchable = providers.filter { it.apps != null }
-    val sections = (if (searchable.isEmpty()) emptyList() else listOf("albums", "artists", "songs")) + (if (appSearchable.isEmpty()) emptyList() else listOf("apps"))
+    val sections = (if (searchable.isEmpty()) emptyList() else listOf("albums", "artists", "songs")) +
+        (if (playlistSearchable.isEmpty()) emptyList() else listOf("playlists")) +
+        (if (appSearchable.isEmpty()) emptyList() else listOf("apps"))
     val actions = rememberMarketActions(app, open)
     val ready = rememberSourcesReady(app)
     val pager = rememberPagerState { sections.size }
@@ -54,7 +60,8 @@ fun MarketSearchScreen(app: ZuneApp, query: String, open: (Screen, HeroOrigin?) 
             HoldTiming {
                 ZunePivot(sections, stripMoves = StoreStripMoves, caption = query, pager = pager) { page ->
                     when (sections[page]) {
-                        "albums" -> Albums(app, searchable, query, actions)
+                        "albums" -> Albums(app, "albums", searchable, query, actions) { provider, page -> provider.search?.albums(query, page) }
+                        "playlists" -> Albums(app, "playlists", playlistSearchable, query, actions) { provider, page -> provider.search?.playlists(query, page) }
                         "artists" -> Artists(app, searchable, query, open)
                         "songs" -> Songs(app, searchable, query, actions)
                         else -> Apps(app, appSearchable, query, open)
@@ -76,9 +83,10 @@ private fun NothingSearchable(open: (Screen, HeroOrigin?) -> Unit) {
     }
 }
 
+/** Albums found, or playlists, which are listed as albums: a row each, opening its page. */
 @Composable
-private fun Albums(app: ZuneApp, providers: List<MarketProvider>, query: String, actions: MarketActions) {
-    val shelf = rememberShelf("albums", providers, query) { provider, page -> provider.search?.albums(query, page) }
+private fun Albums(app: ZuneApp, name: String, providers: List<MarketProvider>, query: String, actions: MarketActions, ask: ShelfAsk<MarketAlbum>) {
+    val shelf = rememberShelf(name, providers, query, ask = ask)
     val recovery = rememberRecovery(app, actions.open)
     Listing {
         shelfParts(shelf, empty = NothingFound, none = NoSearch, recovery = recovery) { part ->

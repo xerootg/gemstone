@@ -97,7 +97,8 @@ private class LateMediaSource(
         asking = worker.submit {
             val shape = try {
                 Result.success(shapeOf())
-            } catch (e: Exception) {
+            } catch (e: Throwable) {
+                // Anything at all, errors included, or the item would wait for an answer for ever.
                 // Only the kind of failure: the player hands errors on to the session.
                 Result.failure(IOException("cannot ask what kind of stream this is: ${e.javaClass.simpleName}"))
             }

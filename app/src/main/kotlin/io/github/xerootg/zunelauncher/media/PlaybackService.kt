@@ -6,6 +6,7 @@ import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
@@ -20,6 +21,7 @@ import androidx.media3.datasource.ResolvingDataSource
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import io.github.xerootg.zunelauncher.MainActivity
 import io.github.xerootg.zunelauncher.ZuneApp
+import android.os.Bundle
 import android.os.SystemClock
 import android.util.Log
 import kotlinx.coroutines.CoroutineScope
@@ -44,8 +46,9 @@ class PlaybackService : MediaSessionService() {
     private var artworkLoader: LateArtworkLoader? = null
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
-    // Asks sources what kind of stream a late item is, one at a time, off the player's thread.
-    private val streamTypes = Executors.newSingleThreadExecutor()
+    // Asks sources what kind of stream a late item is, off the player's thread. Each ask has a
+    // thread of its own, so a slow catalogue lookup does not hold up a server item loading next.
+    private val streamTypes = Executors.newCachedThreadPool()
     private var reports: PlayReports? = null
 
     // Reports go out one at a time in the order they were made: a pause and the stop that
@@ -65,8 +68,9 @@ class PlaybackService : MediaSessionService() {
         // Redirects between http and https are followed, as the API calls follow them: a
         // server typed as http behind a proxy that moves it to https must play as it lists.
         // A stream's headers (a server's bearer token, say) go with the redirected request too;
-        // sources give headers only for files on their own server, and the servers used here do
-        // not send their own files elsewhere.
+        // sources give sign-in headers only for files on their own server, and the servers used
+        // here do not send their own files elsewhere. A catalogue's stream carries no sign-in, only
+        // the agent its host expects.
         val http = DefaultHttpDataSource.Factory()
             .setAllowCrossProtocolRedirects(true)
             .setConnectTimeoutMs(NETWORK_TIMEOUT_MS)
@@ -134,6 +138,8 @@ class PlaybackService : MediaSessionService() {
                 scope.launch { app.library.played(id) }
             }
         })
+        player.addListener(PassingOver(player, app.library))
+        stopWhenSourceLeaves(player, app.library)
         watchProgress(player, app.library)
         val pictures = LateArtworkLoader(DataSourceBitmapLoader.Builder(this).build(), app.artwork)
         artworkLoader = pictures
@@ -185,6 +191,99 @@ class PlaybackService : MediaSessionService() {
                 delay(PROGRESS_LOOK_MS)
                 if (player.isPlaying) look()
             }
+        }
+    }
+
+    /**
+     * Lets go of everything from a source that leaves the library, as a catalogue switched off or
+     * an account removed does, so nothing more is read from it. The player is stopped if it is on
+     * such an item, and the source's other items leave the queue: the player opens the next item
+     * well before the current one ends, and a stream it already opened would otherwise go on
+     * reading and then play. Only a source that was there and went counts; servers still joining
+     * as the app starts have not left.
+     */
+    private fun stopWhenSourceLeaves(player: Player, library: CombinedSource) {
+        var before = library.names.value
+        scope.launch(Dispatchers.Main) {
+            library.names.collect { now ->
+                val gone = before - now
+                before = now
+                if (gone.isEmpty()) return@collect
+                val sources = List(player.mediaItemCount) { MediaId.decode(player.getMediaItemAt(it).mediaId)?.source }
+                val current = player.currentMediaItemIndex
+                if (sources.getOrNull(current) in gone) player.stop()
+                for (place in PlaybackRules.placesOfGone(sources, gone, current)) player.removeMediaItem(place)
+            }
+        }
+    }
+
+    /**
+     * Moves on past a song its source cannot play now, for sources that ask for it: the song is
+     * loaded once more if its source let go of an address that may have run out, then passed over
+     * for the next, and the screens are told in the session's extras so now playing can say so.
+     * Every other item that fails stays where it failed, as before.
+     */
+    private inner class PassingOver(private val player: Player, private val library: MediaSource) : Player.Listener {
+        // The item last loaded again, so it is loaded again only once while it is current, and how
+        // many were passed over one after another without anything playing between.
+        private var retried: String? = null
+        private var passedInARow = 0
+
+        // The item the screens' line is shown with, and whether that is the failed song itself (no
+        // next to move on to) rather than the one after it. The line goes once that item is left,
+        // or once the failed song itself plays after all.
+        private var toldAt: String? = null
+        private var toldOnItself = false
+
+        override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+            if (mediaItem?.mediaId != retried) retried = null
+            if (toldAt != null && mediaItem?.mediaId != toldAt) untell()
+        }
+
+        override fun onIsPlayingChanged(isPlaying: Boolean) {
+            if (!isPlaying) return
+            passedInARow = 0
+            if (toldOnItself) untell()
+        }
+
+        override fun onPlayerError(error: PlaybackException) {
+            val item = player.currentMediaItem ?: return
+            val id = MediaId.decode(item.mediaId) ?: return
+            val index = player.currentMediaItemIndex
+            val timeline = player.currentTimeline
+            val next = if (timeline.isEmpty) C.INDEX_UNSET else timeline.getNextWindowIndex(index, PlaybackRules.repeatForNext(player.repeatMode), player.shuffleModeEnabled)
+            val passesOver = library.passesOver(id)
+            when (PlaybackRules.onFailure(passesOver, retried == item.mediaId, { library.forgetStream(id) }, passedInARow, next != C.INDEX_UNSET)) {
+                OnFailure.Retry -> {
+                    retried = item.mediaId
+                    player.prepare()
+                }
+                OnFailure.Next -> {
+                    passedInARow++
+                    tell(item, player.getMediaItemAt(next).mediaId)
+                    player.seekTo(next, 0)
+                    player.prepare()
+                }
+                // Nothing more to move on to: the line stays on the song itself.
+                OnFailure.Stay -> if (passesOver) tell(item, item.mediaId)
+            }
+        }
+
+        private fun tell(item: MediaItem, at: String) {
+            toldAt = at
+            toldOnItself = at == item.mediaId
+            session?.setSessionExtras(
+                Bundle().apply {
+                    putString(PassedOver.TITLE, item.mediaMetadata.title?.toString().orEmpty())
+                    putString(PassedOver.AT, at)
+                },
+            )
+        }
+
+        private fun untell() {
+            toldAt = null
+            toldOnItself = false
+            session?.setSessionExtras(Bundle())
         }
     }
 

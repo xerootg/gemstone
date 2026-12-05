@@ -16,6 +16,7 @@ import io.github.xerootg.zunelauncher.media.Playback
 import io.github.xerootg.zunelauncher.motion.TiltSensor
 import io.github.xerootg.zunelauncher.music.RatingSaver
 import io.github.xerootg.zunelauncher.sources.AccountStore
+import io.github.xerootg.zunelauncher.sources.CatalogueSwitch
 import io.github.xerootg.zunelauncher.sources.KeystoreSecretBox
 import io.github.xerootg.zunelauncher.sources.PreferenceValues
 import io.github.xerootg.zunelauncher.sources.Sources
@@ -33,6 +34,7 @@ import io.github.xerootg.zunelauncher.sources.fdroid.IndexParser
 import io.github.xerootg.zunelauncher.sources.fdroid.PhoneApps
 import io.github.xerootg.zunelauncher.sources.jellyfin.JellyfinClientInfo
 import io.github.xerootg.zunelauncher.sources.sourceHttpClient
+import io.github.xerootg.zunelauncher.sources.ytmusic.ytMusicCatalogue
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -72,8 +74,8 @@ class ZuneApp : Application() {
         private set
 
     /**
-     * Every catalogue the marketplace shows, in order: what the signed-in servers offer, then
-     * F-Droid. The marketplace screens take each as it is.
+     * Every catalogue the marketplace shows, in order: what the signed-in servers offer, the
+     * catalogues switched on in settings, then F-Droid. The marketplace screens take each as it is.
      */
     lateinit var market: StateFlow<List<MarketProvider>>
         private set
@@ -108,7 +110,9 @@ class ZuneApp : Application() {
         // the half-written copies a safe write leaves behind hold the same addresses.
         val feedStore = FeedStore(FileBlobs(File(filesDir, "feeds")), FileBlobs(File(noBackupFilesDir, "feeds")), System::currentTimeMillis)
         val feeds = FeedSource(feedStore, FeedFetcher(http, FeedParser(Xml::newPullParser)), warn = { Log.w("FeedSource", it) })
-        sources = Sources(localMedia, feeds, accounts, http, JellyfinClientInfo(version, Build.MODEL))
+        // Made only while switched on in settings, so while off nothing is ever asked of the service.
+        val ytMusic = CatalogueSwitch(prefs.ytMusic, CoroutineScope(SupervisorJob() + Dispatchers.Default)) { ytMusicCatalogue(http) }
+        sources = Sources(localMedia, feeds, accounts, http, JellyfinClientInfo(version, Build.MODEL), ytMusic.catalogues)
         ratingSaver = RatingSaver(library, CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate), retry = sources::retry)
         artwork = Artwork(this, sources.coversChanged, sources.coversReplaced, library::cover, http)
         fdroid = fdroidMarket(http)

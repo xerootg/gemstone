@@ -5,11 +5,21 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.pager.PagerState
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import io.github.xerootg.zunelauncher.Screen
 import io.github.xerootg.zunelauncher.ZuneApp
+import io.github.xerootg.zunelauncher.media.MarketAlbum
 import io.github.xerootg.zunelauncher.media.MarketProvider
+import io.github.xerootg.zunelauncher.media.ShelfAsk
 import io.github.xerootg.zunelauncher.motion.HeroOrigin
 import io.github.xerootg.zunelauncher.motion.HoldTiming
 import io.github.xerootg.zunelauncher.motion.zuneItem
@@ -24,17 +34,21 @@ import io.github.xerootg.zunelauncher.ui.ZuneScreen
 internal const val NoMusicCatalogue = "music here comes from your music servers: add one to see what is new on it"
 
 /**
- * The music section: a twist of new releases as a grid of covers, picks as wide tiles, and the
- * two charts, each a row that opens its own page. Every catalogue with music has its part of
- * each shelf, one after another under its name. With none, one line says what to add, over a row
- * that leads to the page where servers are added.
+ * The music section: a twist of new releases as a grid of covers, picks as wide tiles, playlists
+ * as a grid of covers where some catalogue has them, and the two charts, each a row that opens its
+ * own page. Every catalogue with music has its part of each shelf, one after another under its
+ * name. With none, one line says what to add, over a row that leads to the page where servers are
+ * added.
  */
 @Composable
 fun MarketMusicScreen(app: ZuneApp, open: (Screen, HeroOrigin?) -> Unit) {
     val providers = rememberProviders(app)
     val withMusic = providers.filter { it.music != null }
+    val withPlaylists = withMusic.filter { it.music?.offersPlaylists == true }
+    val sections = listOf("new releases", "picks") + (if (withPlaylists.isEmpty()) emptyList() else listOf("playlists")) + "charts"
     val actions = rememberMarketActions(app, open)
     val ready = rememberSourcesReady(app)
+    val pager = rememberSectionPager(sections)
     Box(Modifier.fillMaxSize()) {
         MarketBackdrop(rememberBackdropPicture(providers))
         ZuneScreen("music", contentTop = 65f, contentRise = 0f) {
@@ -49,10 +63,11 @@ fun MarketMusicScreen(app: ZuneApp, open: (Screen, HeroOrigin?) -> Unit) {
                 return@ZuneScreen
             }
             HoldTiming {
-                ZunePivot(listOf("new releases", "picks", "charts"), stripMoves = StoreStripMoves) { page ->
-                    when (page) {
-                        0 -> NewReleases(app, withMusic, actions)
-                        1 -> Picks(app, withMusic, actions)
+                ZunePivot(sections, stripMoves = StoreStripMoves, pager = pager) { page ->
+                    when (sections[page]) {
+                        "new releases" -> CoverGrid(app, "new releases", "nothing new here", withMusic, actions) { provider, ask -> provider.music?.newReleases(ask) }
+                        "picks" -> Picks(app, withMusic, actions)
+                        "playlists" -> CoverGrid(app, "playlists", "no playlists here", withPlaylists, actions) { provider, ask -> provider.music?.playlists(ask) }
                         else -> Charts(open)
                     }
                 }
@@ -61,12 +76,31 @@ fun MarketMusicScreen(app: ZuneApp, open: (Screen, HeroOrigin?) -> Unit) {
     }
 }
 
+/**
+ * The pager for [sections], holding its place by section name: the playlists section appearing or
+ * going while the page is kept would otherwise leave the page in view on its neighbour.
+ */
 @Composable
-private fun NewReleases(app: ZuneApp, providers: List<MarketProvider>, actions: MarketActions) {
-    val shelf = rememberShelf("new releases", providers) { provider, page -> provider.music?.newReleases(page) }
+private fun rememberSectionPager(sections: List<String>): PagerState {
+    val pager = rememberPagerState { sections.size }
+    var shown by rememberSaveable { mutableStateOf(sections.first()) }
+    // Back on the named section first, then following the pager by this list's names; started
+    // afresh for each new list, so a page number is never read against the wrong one.
+    LaunchedEffect(sections) {
+        val at = sections.indexOf(shown)
+        if (at >= 0 && at != pager.currentPage) pager.scrollToPage(at)
+        snapshotFlow { pager.currentPage }.collect { page -> sections.getOrNull(page)?.let { shown = it } }
+    }
+    return pager
+}
+
+/** A shelf of albums as a grid of covers, two across: the new releases, and the playlists. */
+@Composable
+private fun CoverGrid(app: ZuneApp, name: String, empty: String, providers: List<MarketProvider>, actions: MarketActions, ask: ShelfAsk<MarketAlbum>) {
+    val shelf = rememberShelf(name, providers, ask = ask)
     val recovery = rememberRecovery(app, actions.open)
     Listing {
-        shelfParts(shelf, empty = "nothing new here", none = NoMusicCatalogue, recovery = recovery) { part ->
+        shelfParts(shelf, empty = empty, none = NoMusicCatalogue, recovery = recovery) { part ->
             items(part.items.chunked(2)) { pair ->
                 Row {
                     for (album in pair) {

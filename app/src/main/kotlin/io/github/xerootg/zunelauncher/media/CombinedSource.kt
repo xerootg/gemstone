@@ -9,11 +9,13 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -48,6 +50,9 @@ class CombinedSource(private val entries: StateFlow<List<LabelledSource>>) : Med
     override val shelves: Set<Shelf> get() = entries.value.flatMapTo(HashSet()) { it.source.shelves }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
+    /** The names of the sources there are now; follows sources being added and removed. */
+    val names: StateFlow<Set<String>> = entries.map(::namesOf).stateIn(scope, SharingStarted.Eagerly, namesOf(entries.value))
 
     private val _revision = MutableStateFlow(0)
     override val revision: StateFlow<Int> = _revision
@@ -155,6 +160,8 @@ class CombinedSource(private val entries: StateFlow<List<LabelledSource>>) : Med
     fun labelOf(id: MediaId, withMusic: Set<String> = _withMusic.value): String? =
         if (withMusic.size < 2) null else entries.value.firstOrNull { it.source.name == id.source }?.label
 
+    private fun namesOf(list: List<LabelledSource>): Set<String> = list.mapTo(HashSet()) { it.source.name }
+
     private fun sourceOf(name: String): MediaSource? = entries.value.firstOrNull { it.source.name == name }?.source
 
     private suspend fun <T> fromAll(ask: suspend MediaSource.() -> List<T>): List<T> = coroutineScope {
@@ -192,6 +199,10 @@ class CombinedSource(private val entries: StateFlow<List<LabelledSource>>) : Med
     override suspend fun chapters(item: MediaId) = sourceOf(item.source)?.chapters(item).orEmpty()
 
     override suspend fun stream(id: MediaId) = sourceOf(id.source)?.stream(id)
+
+    override fun passesOver(id: MediaId) = sourceOf(id.source)?.passesOver(id) == true
+
+    override fun forgetStream(id: MediaId) = sourceOf(id.source)?.forgetStream(id) == true
 
     override suspend fun cover(artwork: String, sizePx: Int) =
         LateAddress.artSourceOf(artwork)?.let(::sourceOf)?.cover(artwork, sizePx)

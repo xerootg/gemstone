@@ -1,0 +1,15 @@
+InnerTune
+https://github.com/z-huang/InnerTune
+Copyright (C) Zion Huang and contributors.
+Licensed under the GNU General Public License, version 3 (see LICENSE at the root of this
+repository for the full text).
+
+InnerTune's own YouTube Music client says it is modified from ViMusic
+(https://github.com/vfsfitvnm/ViMusic), Copyright (C) vfsfitvnm and contributors, also under
+the GNU General Public License, version 3.
+
+Used here: the YouTube Music client in app/src/main/kotlin/io/github/xerootg/zunelauncher/
+sources/ytmusic/ follows InnerTune's way of calling the YouTube Music web client's interface:
+the client name, version, key and headers it identifies with, the browse ids of the public
+pages, the search filter values, and the paths it reads in the answers. The code itself is
+written for this app.

@@ -1,0 +1,209 @@
+package io.github.xerootg.zunelauncher.sources.ytmusic
+
+import io.github.xerootg.zunelauncher.media.LateAddress
+import io.github.xerootg.zunelauncher.media.LocalLibrary
+import io.github.xerootg.zunelauncher.media.MarketAlbum
+import io.github.xerootg.zunelauncher.media.MarketAlbumDetails
+import io.github.xerootg.zunelauncher.media.MarketArtist
+import io.github.xerootg.zunelauncher.media.MarketGenre
+import io.github.xerootg.zunelauncher.media.MarketPage
+import io.github.xerootg.zunelauncher.media.MarketProvider
+import io.github.xerootg.zunelauncher.media.MarketResult
+import io.github.xerootg.zunelauncher.media.MarketSong
+import io.github.xerootg.zunelauncher.media.MarketTrouble
+import io.github.xerootg.zunelauncher.media.MediaId
+import io.github.xerootg.zunelauncher.media.MediaSource
+import io.github.xerootg.zunelauncher.media.MusicDetails
+import io.github.xerootg.zunelauncher.media.MusicSearch
+import io.github.xerootg.zunelauncher.media.MusicShelves
+import io.github.xerootg.zunelauncher.media.PageAsk
+import io.github.xerootg.zunelauncher.media.Track
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+
+/**
+ * YouTube Music's public catalogue as a marketplace provider, used anonymously. New releases are
+ * its new albums; picks are the albums and playlists of its home page's first shelf, its own pick,
+ * and playlists the playlists on the shelves after it; top songs are its charts for the phone's
+ * country. Its genres are its moods and genres, each of which
+ * lists the albums and playlists on its page. It keeps no chart of albums, so top albums say they
+ * are not offered, and a genre lists no songs of its own. Search finds songs, albums, artists and
+ * playlists; an artist is never in the owner's library, so their row stays greyed.
+ *
+ * Every shelf is one answer from the service, cut into pages here; search reads on with the
+ * tokens the service hands out. An answer that does not look as expected says the provider needs
+ * an update, rather than that something went wrong.
+ */
+internal class YtMusicMarket(
+    private val client: YtMusicClient,
+    private val clock: () -> Long = System::currentTimeMillis,
+) : MarketProvider, MusicShelves, MusicDetails, MusicSearch {
+    override val id = YtMusicSource.NAME
+    override val name = NAME
+    override val music: MusicShelves get() = this
+    override val details: MusicDetails get() = this
+    override val search: MusicSearch get() = this
+    override val offersPlaylists = true
+    override val searchesPlaylists = true
+
+    override suspend fun newReleases(page: PageAsk) = asked {
+        cut(YtMusicParser.newReleases(client.browse(YtMusicInterface.NEW_RELEASES)).map(::albumOf), page)
+    }
+
+    override suspend fun picks(page: PageAsk) = asked {
+        cut(openable(home().firstOrNull { shelf -> openable(shelf).isNotEmpty() }.orEmpty()).map(::albumOf), page)
+    }
+
+    override suspend fun playlists(page: PageAsk) = asked {
+        val shelves = home()
+        val first = shelves.indexOfFirst { shelf -> openable(shelf).isNotEmpty() }
+        val rest = shelves.filterIndexed { index, _ -> index != first }.flatten()
+        cut(openable(rest).filter { it.kind == YtCollection.Kind.Playlist }.map(::albumOf), page)
+    }
+
+    override suspend fun topSongs(page: PageAsk) = asked {
+        cut(YtMusicParser.charts(client.browse(YtMusicInterface.CHARTS)).map(::songOf), page)
+    }
+
+    override suspend fun genres(page: PageAsk) = asked {
+        val all = YtMusicParser.genres(client.browse(YtMusicInterface.MOODS_AND_GENRES)).distinctBy { it.browseId to it.params }
+        cut(all.map { MarketGenre(genreKey(it.browseId, it.params), it.name) }, page)
+    }
+
+    override suspend fun genreAlbums(genre: MarketGenre, page: PageAsk) = asked {
+        val (browseId, params) = genreParts(genre.key)
+        val found = YtMusicParser.shelfItems(client.browse(browseId, params)).filterIsInstance<YtCollection>()
+        cut(found.filter { it.kind != YtCollection.Kind.Artist }.distinctBy { it.browseId }.map(::albumOf), page)
+    }
+
+    override suspend fun album(key: String) = asked {
+        val page = YtMusicParser.collection(client.browse(key), key)
+        val songs = page.songs.items.toMutableList()
+        var token = page.songs.more
+        val album = if (page.collection.kind == YtCollection.Kind.Album) page.collection.title else ""
+        // A long playlist comes in pieces; it is read on as far as one list inside a thing goes anywhere.
+        while (token != null && songs.size < MediaSource.WITHIN_LIMIT) {
+            val more = YtMusicParser.collectionMore(client.browseMore(token), page.collection.credit, album)
+            songs += more.items
+            token = more.more.takeIf { more.items.isNotEmpty() }
+        }
+        val listed = songs.distinctBy { it.videoId }.take(MediaSource.WITHIN_LIMIT)
+        MarketAlbumDetails(albumOf(page.collection, listed.size), listed.map(::songOf))
+    }
+
+    override suspend fun song(key: String) = asked { songOf(YtMusicParser.song(client.next(key), key)) }
+
+    override suspend fun albums(query: String, page: PageAsk) =
+        searched(query, YtMusicInterface.SEARCH_ALBUMS, page) { (it as? YtCollection)?.takeIf { c -> c.kind == YtCollection.Kind.Album }?.let(::albumOf) }
+
+    override suspend fun artists(query: String, page: PageAsk) =
+        searched(query, YtMusicInterface.SEARCH_ARTISTS, page) { item ->
+            (item as? YtCollection)?.takeIf { it.kind == YtCollection.Kind.Artist }?.let { MarketArtist(it.browseId, it.title, art(it.thumbnail)) }
+        }
+
+    override suspend fun songs(query: String, page: PageAsk) =
+        searched(query, YtMusicInterface.SEARCH_SONGS, page) { (it as? YtSong)?.let(::songOf) }
+
+    override suspend fun playlists(query: String, page: PageAsk) =
+        searched(query, YtMusicInterface.SEARCH_PLAYLISTS, page) { (it as? YtCollection)?.takeIf { c -> c.kind == YtCollection.Kind.Playlist }?.let(::albumOf) }
+
+    private suspend fun home(): List<List<YtItem>> = YtMusicParser.shelves(client.browse(YtMusicInterface.HOME))
+
+    // The albums and playlists among [items], each once: what opens as an album page.
+    private fun openable(items: List<YtItem>): List<YtCollection> =
+        items.filterIsInstance<YtCollection>().filter { it.kind != YtCollection.Kind.Artist }.distinctBy { it.browseId }
+
+    // What one search has read so far and the token for the rest, kept in memory only and for as
+    // long as an answer is, so reading on asks for the next piece rather than starting again.
+    private class Searched(val at: Long, val items: MutableList<YtItem>, var more: String?)
+
+    // Least used dropped first. Guarded by itself; each search is read on under its own lock.
+    private val searches = object : LinkedHashMap<String, Searched>(8, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Searched>) = size > SEARCHES
+    }
+
+    // A search holds the lock its key falls on while it reads, so asks for the same search wait
+    // for one another while the sections of one search page (songs, albums, ...) read side by side.
+    private val searching = Array(SEARCHES) { Mutex() }
+
+    // The items of one kind found for [query] from place [page.from], reading on from the service
+    // as far as the page needs. Items of other kinds the service mixed in are dropped, so the
+    // places are in the service's count and each page says where the next starts.
+    private suspend fun <T> searched(query: String, params: String, page: PageAsk, shown: (YtItem) -> T?) = asked {
+        val key = "$params\n$query"
+        searching[Math.floorMod(key.hashCode(), SEARCHES)].withLock {
+            val found = synchronized(searches) { searches[key]?.takeIf { clock() - it.at < YtMusicClient.KEEP_MS } }
+                ?: YtMusicParser.search(client.search(query, params), more = false)
+                    .let { Searched(clock(), it.items.toMutableList(), it.more) }.also { synchronized(searches) { searches[key] = it } }
+            var reads = 0
+            while (found.items.size < page.from + page.count && reads++ < MORE_READS) {
+                val token = found.more ?: break
+                val more = YtMusicParser.search(client.searchMore(token), more = true)
+                found.items += more.items
+                found.more = more.more.takeIf { more.items.isNotEmpty() }
+            }
+            val window = found.items.drop(page.from).take(page.count)
+            MarketPage(window.mapNotNull(shown), more = found.items.size > page.from + page.count || found.more != null, next = page.from + window.size)
+        }
+    }
+
+    private fun <T> cut(all: List<T>, page: PageAsk) = MarketPage(all.drop(page.from).take(page.count), more = all.size > page.from + page.count)
+
+    private fun albumOf(item: YtCollection, songCount: Int = 0) = MarketAlbum(
+        key = item.browseId,
+        title = LocalLibrary.clean(item.title) ?: LocalLibrary.UNKNOWN,
+        artist = LocalLibrary.clean(item.credit) ?: "",
+        artwork = art(item.thumbnail),
+        year = item.year,
+        songCount = songCount,
+    )
+
+    private fun songOf(song: YtSong): MarketSong {
+        val id = MediaId(YtMusicSource.NAME, MediaId.Kind.Track, song.videoId)
+        val title = LocalLibrary.clean(song.title) ?: LocalLibrary.UNKNOWN
+        val artist = LocalLibrary.clean(song.artist) ?: LocalLibrary.UNKNOWN
+        val artwork = art(song.thumbnail)
+        val track = Track(
+            id = id,
+            title = title,
+            artist = artist,
+            artistId = null,
+            album = song.album,
+            albumId = null,
+            disc = null,
+            trackNumber = null,
+            durationMs = song.durationMs,
+            artwork = artwork,
+            uri = LateAddress.media(id),
+        )
+        return MarketSong(song.videoId, title, artist, song.album, artwork, albumKey = song.albumId, track = track)
+    }
+
+    // Pictures go through the source, so nothing is fetched from the service once it is switched off.
+    private fun art(url: String?): String? = url?.let { LateAddress.art(YtMusicSource.NAME, it) }
+
+    // Every call answers with what it found or the one line why not.
+    private suspend fun <T> asked(block: suspend () -> T): MarketResult<T> = try {
+        MarketResult.Found(block())
+    } catch (e: YtMusicException) {
+        MarketResult.Refused(
+            when (e.kind) {
+                YtMusicException.Kind.Unreachable -> MarketTrouble.Unreachable
+                YtMusicException.Kind.Refused -> MarketTrouble.Failed
+                YtMusicException.Kind.Changed -> MarketTrouble.NeedsUpdate
+            },
+        )
+    }
+
+    companion object {
+        const val NAME = "YouTube Music"
+
+        private const val SEARCHES = 8
+        private const val MORE_READS = 4
+
+        // A genre is browsed by an id and its parameters; its key carries both. Neither holds a newline.
+        fun genreKey(browseId: String, params: String?) = if (params == null) browseId else "$browseId\n$params"
+
+        fun genreParts(key: String): Pair<String, String?> = key.substringBefore('\n') to key.substringAfter('\n', "").ifEmpty { null }
+    }
+}

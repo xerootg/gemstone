@@ -47,6 +47,9 @@ android {
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
+        // The stream extractor calls Java library methods that phones only have from Android 13;
+        // below that they come from the desugaring library, or the extractor fails at its first call.
+        isCoreLibraryDesugaringEnabled = true
     }
     kotlinOptions { jvmTarget = "17" }
     sourceSets["main"].java.srcDirs("src/main/kotlin")
@@ -72,6 +75,12 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.9.0")
     // A streaming JSON reader, so the app catalogue's large index is read one app at a time. Apache 2.0.
     implementation("com.google.code.gson:gson:2.13.1")
+    // Finds a playable audio stream for a song from the optional YouTube Music catalogue, as the
+    // well-known open-source players do. GPL v3 or later.
+    implementation("com.github.TeamNewPipe:NewPipeExtractor:v0.27.1")
+    // The newer Java library parts the extractor needs, for phones before Android 13. GPL v2 with
+    // the Classpath Exception, so it may be linked into a program under any licence.
+    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs_nio:2.1.5")
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("com.squareup.okhttp3:mockwebserver:4.12.0")

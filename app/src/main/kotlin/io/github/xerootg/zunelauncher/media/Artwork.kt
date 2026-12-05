@@ -20,6 +20,8 @@ import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -120,7 +122,8 @@ class Artwork(
                             // Rethrown, this would reach the screen awaiting the cover and crash the
                             // app (running out of memory on a huge picture, say). Show nothing, and
                             // do not remember it as missing: the next try may succeed.
-                            Log.w(TAG, "cannot load $artwork", t)
+                            // Only the kind of failure: a cover's address can say what was browsed or played.
+                            Log.w(TAG, "cannot load a cover: ${t.javaClass.simpleName}")
                             return@async null
                         }
                         synchronized(inFlight) {
@@ -137,13 +140,23 @@ class Artwork(
             }
         }
         job.start()
-        return job.await()
+        return try {
+            job.await()
+        } catch (e: CancellationException) {
+            // The shared load was called off by everything being dropped, not this caller: show
+            // nothing now; the generation going up has the screens ask again.
+            currentCoroutineContext().ensureActive()
+            null
+        }
     }
 
     private fun clear() {
         synchronized(inFlight) {
             cache.evictAll()
             missing.evictAll()
+            // No later load can join these once the generation goes up, so call them off, and a
+            // cover being fetched from a source that just left stops being read from it.
+            inFlight.values.forEach { it.cancel() }
             inFlight.clear()
             _versions.value = emptyMap()
             _generation.value += 1

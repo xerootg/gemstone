@@ -23,6 +23,28 @@ internal enum class AfterVideo {
 /** What a play/pause press should do. */
 internal enum class PlayPauseAction { Pause, Play, Nothing }
 
+/** What the player does when the item it is on cannot be played. */
+internal enum class OnFailure {
+    /** Stay on it, stopped, as for any item whose source does not pass failures over. */
+    Stay,
+
+    /** Load it again where it was, its source having let go of an address that may have run out. */
+    Retry,
+
+    /** Pass it over for the next. */
+    Next,
+}
+
+/**
+ * How the service tells the screens that a song was passed over: in its session extras, the
+ * song's title and the id of the item that was current right after, so the line shows only
+ * while that item is.
+ */
+internal object PassedOver {
+    const val TITLE = "zune.passedOver.title"
+    const val AT = "zune.passedOver.at"
+}
+
 /** The small decisions between the player's numbers and what screens show, kept testable. */
 internal object PlaybackRules {
     /**
@@ -227,6 +249,38 @@ internal object PlaybackRules {
      */
     fun finishedBy(transitionReason: Int): Boolean =
         transitionReason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO || transitionReason == Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT
+
+    /** At most this many songs are passed over one after another before the player stops. */
+    const val MOST_PASSED_OVER = 5
+
+    /**
+     * What to do when the current item fails. An item whose source does not [pass failures
+     * over][MediaSource.passesOver] stays where it failed, as it always has. One whose source
+     * does is loaded once more when it has not been yet and its source let go of an address
+     * ([forget], asked only then), else passed over for the next, when there is one and fewer than
+     * [MOST_PASSED_OVER] were passed over in a row without anything playing between: a queue with
+     * nothing playable in it stops rather than running through itself for ever.
+     */
+    fun onFailure(passesOver: Boolean, retried: Boolean, forget: () -> Boolean, passedInARow: Int, hasNext: Boolean): OnFailure = when {
+        !passesOver -> OnFailure.Stay
+        !retried && forget() -> OnFailure.Retry
+        hasNext && passedInARow < MOST_PASSED_OVER -> OnFailure.Next
+        else -> OnFailure.Stay
+    }
+
+    /**
+     * The repeat mode to find the item after a failed one with: repeating one song would only
+     * find the same song again, so it counts as off, as it does for a skip.
+     */
+    fun repeatForNext(playerMode: Int): Int = if (playerMode == Player.REPEAT_MODE_ONE) Player.REPEAT_MODE_OFF else playerMode
+
+    /**
+     * The places in the queue to take out when the sources in [gone] leave, highest first so each
+     * removal leaves the places still to come where they were. The item at [current] stays: the
+     * player is stopped on it instead, so what was playing does not change under the owner.
+     */
+    fun placesOfGone(sources: List<String?>, gone: Set<String>, current: Int): List<Int> =
+        sources.indices.filter { it != current && sources[it] in gone }.sortedDescending()
 
     /** Index checks the player would otherwise answer with an exception. */
     fun validIndex(index: Int, queueSize: Int) = index in 0 until queueSize
