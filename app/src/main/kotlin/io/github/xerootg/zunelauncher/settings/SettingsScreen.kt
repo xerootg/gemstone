@@ -21,6 +21,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import io.github.xerootg.zunelauncher.ZuneApp
+import io.github.xerootg.zunelauncher.messaging.countWord
 import io.github.xerootg.zunelauncher.motion.zuneItem
 import io.github.xerootg.zunelauncher.ui.LocalPalette
 import io.github.xerootg.zunelauncher.ui.ZuneAccents
@@ -31,11 +32,12 @@ private fun isDefaultHome(context: Context): Boolean =
     Build.VERSION.SDK_INT >= 29 && context.getSystemService(RoleManager::class.java).isRoleHeld(RoleManager.ROLE_HOME)
 
 @Composable
-fun SettingsScreen(app: ZuneApp, requestContacts: () -> Unit) {
+fun SettingsScreen(app: ZuneApp, requestContacts: () -> Unit, openSources: () -> Unit) {
     val context = LocalContext.current
     val prefs = app.prefs
     val palette = LocalPalette.current
     val contactsGranted by app.contacts.granted.collectAsState()
+    val accounts by app.sources.accounts.collectAsState()
     val version = context.packageManager.getPackageInfo(context.packageName, 0).versionName
     ZuneScreen("settings") {
         LazyColumn(Modifier.fillMaxSize(), contentPadding = WindowInsets.navigationBars.asPaddingValues()) {
@@ -100,8 +102,20 @@ fun SettingsScreen(app: ZuneApp, requestContacts: () -> Unit) {
             }
             item {
                 ZuneRow(
-                    "about",
+                    "music sources",
                     Modifier.zuneItem(7),
+                    detail = when (accounts.size) {
+                        0 -> "this phone; tap to add a navidrome or other subsonic server"
+                        1 -> "this phone and one server"
+                        else -> "this phone and ${countWord(accounts.size)} servers"
+                    },
+                    onClick = openSources,
+                )
+            }
+            item {
+                ZuneRow(
+                    "about",
+                    Modifier.zuneItem(8),
                     detail = "version $version · GPL v3 · Selawik font under the SIL Open Font License",
                 ) {}
             }

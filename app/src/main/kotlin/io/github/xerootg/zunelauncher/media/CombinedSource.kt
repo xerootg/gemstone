@@ -1,0 +1,126 @@
+package io.github.xerootg.zunelauncher.media
+
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
+
+/** One source as the combined library knows it, with the name the owner sees for it. */
+class LabelledSource(val source: MediaSource, val label: String)
+
+/**
+ * Every source at once, as one [MediaSource]: the phone's own music and every signed-in
+ * server. Lists of everything are merged in name order; anything asked about one item goes to
+ * the source named in its id, so screens and the player never need to know where an item
+ * came from.
+ *
+ * It is a source itself so that screens that worked with the phone's library alone work
+ * unchanged with all of them.
+ */
+@OptIn(ExperimentalCoroutinesApi::class)
+class CombinedSource(private val entries: StateFlow<List<LabelledSource>>) : MediaSource {
+    override val name = "all"
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
+    private val _revision = MutableStateFlow(0)
+    override val revision: StateFlow<Int> = _revision
+
+    private val _access = MutableStateFlow(SourceAccess(audio = false, video = false))
+
+    /** Music can be read when any source has it; [SourceAccess.trouble] is left to [troubles]. */
+    override val access: StateFlow<SourceAccess> = _access
+
+    private val _troubles = MutableStateFlow<List<Pair<String, SourceTrouble>>>(emptyList())
+
+    /** Each source that cannot give its content now, by the name the owner knows it by. */
+    val troubles: StateFlow<List<Pair<String, SourceTrouble>>> = _troubles
+
+    private val _withMusic = MutableStateFlow<Set<String>>(emptySet())
+
+    /** The names of the sources that have any music; see [labelOf]. */
+    val withMusic: StateFlow<Set<String>> = _withMusic
+
+    @Volatile
+    private var albumPages = MergedPages<Album>(emptyList(), Album::title)
+
+    @Volatile
+    private var trackPages = MergedPages<Track>(emptyList(), Track::title)
+
+    init {
+        scope.launch {
+            // Any source's content changing starts the merged lists over. Which sources have
+            // music is asked again each time; a newer change drops an older question unanswered,
+            // so answers cannot land out of order.
+            var asking: Job? = null
+            entries.flatMapLatest { list ->
+                if (list.isEmpty()) flowOf(list) else combine(list.map { it.source.revision }) { list }
+            }.collect { list ->
+                albumPages = MergedPages(list.map { e -> { from: Int, count: Int -> e.source.albumPage(from, count) } }, Album::title)
+                trackPages = MergedPages(list.map { e -> { from: Int, count: Int -> e.source.trackPage(from, count) } }, Track::title)
+                _revision.value += 1
+                asking?.cancel()
+                asking = launch { _withMusic.value = list.filter { it.source.trackPage(0, 1).isNotEmpty() }.mapTo(HashSet()) { it.source.name } }
+            }
+        }
+        scope.launch {
+            entries.flatMapLatest { list ->
+                if (list.isEmpty()) flowOf(emptyList()) else combine(list.map { e -> e.source.access.map { e to it } }) { it.toList() }
+            }.collect { states ->
+                _access.value = SourceAccess(
+                    audio = states.any { it.second.audio },
+                    video = states.any { it.second.video },
+                    videoLimited = states.any { it.second.videoLimited },
+                )
+                _troubles.value = states.mapNotNull { (entry, access) -> access.trouble?.let { entry.label to it } }
+            }
+        }
+    }
+
+    /**
+     * What to call the source of [id] beside the item, or null when there is no need: only
+     * once two or more sources have music is there anything to tell apart.
+     */
+    fun labelOf(id: MediaId, withMusic: Set<String> = _withMusic.value): String? =
+        if (withMusic.size < 2) null else entries.value.firstOrNull { it.source.name == id.source }?.label
+
+    private fun sourceOf(name: String): MediaSource? = entries.value.firstOrNull { it.source.name == name }?.source
+
+    private suspend fun <T> fromAll(ask: suspend MediaSource.() -> List<T>): List<T> = coroutineScope {
+        entries.value.map { async { it.source.ask() } }.awaitAll().flatten()
+    }
+
+    override suspend fun artists() = fromAll { artists() }.sortedBy { LocalLibrary.sortKey(it.name) }
+
+    override suspend fun albums(within: MediaId, limit: Int) = sourceOf(within.source)?.albums(within, limit).orEmpty()
+
+    override suspend fun albumPage(from: Int, count: Int) = albumPages.get(from, count)
+
+    override suspend fun tracks(within: MediaId) = sourceOf(within.source)?.tracks(within).orEmpty()
+
+    override suspend fun trackPage(from: Int, count: Int) = trackPages.get(from, count)
+
+    override suspend fun genres() = fromAll { genres() }.sortedBy { LocalLibrary.sortKey(it.name) }
+
+    override suspend fun videos() = fromAll { videos() }.sortedBy { LocalLibrary.sortKey(it.title) }
+
+    override suspend fun stream(id: MediaId) = sourceOf(id.source)?.stream(id)
+
+    override suspend fun cover(artwork: String, sizePx: Int) =
+        LateAddress.artSourceOf(artwork)?.let(::sourceOf)?.cover(artwork, sizePx)
+
+    override suspend fun played(id: MediaId) {
+        sourceOf(id.source)?.played(id)
+    }
+}

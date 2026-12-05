@@ -20,24 +20,42 @@ import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
+import io.github.xerootg.zunelauncher.sources.fetch
+import okhttp3.Dispatcher
+import okhttp3.OkHttpClient
+import okhttp3.Request
 import java.io.FileNotFoundException
+import java.io.IOException
 
 /**
  * Album art for the screens, decoded off the main thread at about the size it is shown and
  * kept in a small memory cache. Sizes are rounded up to a few steps so the same cover shown at
  * nearly the same size is decoded once, and a larger copy already in memory serves a smaller
- * wish. Only `content://` artwork is read for now; a server source will bring its own fetching.
- * Everything remembered is dropped whenever [changes] moves, since a rescan can add, replace
- * or remove covers.
+ * wish. `content://` artwork is read from the phone; a [LateAddress] is handed to [resolve],
+ * which asks its source for the real address, and fetched with [http] into the same cache.
+ * Everything remembered is dropped whenever [changes] emits, since a rescan or a sign-in can
+ * add, replace or remove covers.
  */
-class Artwork(private val context: Context, changes: StateFlow<Int>) {
+class Artwork(
+    private val context: Context,
+    changes: Flow<Unit>,
+    private val resolve: suspend (artwork: String, sizePx: Int) -> Stream?,
+    http: OkHttpClient,
+) {
+    // Covers wait their turn in a queue of their own: a fling asks for hundreds, and in the
+    // shared client's queue they would hold up the next page of the list behind them. The
+    // connections and timeouts are still the shared client's.
+    private val http = http.newBuilder().dispatcher(Dispatcher()).build()
+
     private val resolver = context.contentResolver
     // A few decodes at a time: a fling through a long list asks for covers faster than they
     // decode, and the whole IO pool working on rows already gone would starve the rows in view.
+    // A server cover waiting on the network holds no place here; the HTTP client's own limit
+    // of a few requests to one server bounds those.
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(DECODES))
 
     private val cache = object : LruCache<String, ImageBitmap>(CACHE_BYTES) {
@@ -59,7 +77,7 @@ class Artwork(private val context: Context, changes: StateFlow<Int>) {
     val generation: StateFlow<Int> = _generation
 
     init {
-        scope.launch { changes.drop(1).collect { clear() } }
+        scope.launch { changes.collect { clear() } }
     }
 
     fun cached(artwork: String, sizePx: Int): ImageBitmap? {
@@ -84,7 +102,8 @@ class Artwork(private val context: Context, changes: StateFlow<Int>) {
                 scope.async(start = CoroutineStart.LAZY) {
                     try {
                         val bitmap = try {
-                            decode(artwork.toUri(), step)?.asImageBitmap()
+                            val picture = if (LateAddress.isLate(artwork)) fetch(artwork, step) else decode(artwork.toUri(), step)
+                            picture?.asImageBitmap()
                         } catch (e: CancellationException) {
                             throw e
                         } catch (t: Throwable) {
@@ -118,6 +137,41 @@ class Artwork(private val context: Context, changes: StateFlow<Int>) {
             inFlight.clear()
             _generation.value += 1
         }
+    }
+
+    /**
+     * A server's cover, fetched off the main thread and decoded at about [size]. Null, and
+     * remembered as missing, when the source has none to give; an answer that is not a picture
+     * counts as none, since this API answers a missing cover with an error message. A network
+     * failure throws, so the cover is tried again next time rather than remembered as missing.
+     * What is thrown names the failure only: the address it went to carries a sign-in.
+     */
+    private suspend fun fetch(artwork: String, size: Int): Bitmap? {
+        val stream = resolve(artwork, size) ?: return null
+        val request = Request.Builder().url(stream.uri).apply { stream.headers.forEach { (k, v) -> header(k, v) } }.build()
+        val bytes = try {
+            http.fetch(request) { reply ->
+                val body = reply.body
+                when {
+                    reply.code == 404 -> null
+                    !reply.isSuccessful -> throw IOException("cover answered ${reply.code}")
+                    body == null -> null
+                    // No type said is tried as a picture; the decode below tells.
+                    body.contentType()?.let { it.type != "image" } == true -> null
+                    body.contentLength() > MAX_COVER_BYTES -> null
+                    // An answer of unknown length is read only as far as the limit.
+                    body.source().request(MAX_COVER_BYTES + 1) -> null
+                    else -> body.source().readByteArray()
+                }
+            }
+        } catch (e: IOException) {
+            throw IOException("cover fetch failed: ${e.javaClass.simpleName}")
+        } ?: return null
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+        val options = BitmapFactory.Options().apply { inSampleSize = sampleSize(bounds.outWidth, bounds.outHeight, size) }
+        return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
     }
 
     private fun decode(uri: Uri, size: Int): Bitmap? {
@@ -174,6 +228,7 @@ class Artwork(private val context: Context, changes: StateFlow<Int>) {
         private const val MISSING_ENTRIES = 512
         private const val DECODES = 4
         private const val MAX_STEP = 1024
+        private const val MAX_COVER_BYTES = 16L shl 20
         private val CACHE_BYTES = (Runtime.getRuntime().maxMemory() / 16).coerceAtMost(48L shl 20).toInt()
 
         /** The decode size for a wanted size: the next power of two from 64 up to 1024. */

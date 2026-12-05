@@ -35,6 +35,16 @@ fun groupLetter(name: String): String {
     return if (first.isLetter()) first.uppercaseChar().toString() else "#"
 }
 
+/**
+ * The letter a touch at [letter] resolves to among [present]: itself, else the next one that
+ * has entries, else the one before. Null when nothing is present.
+ */
+fun nearestLetter(letter: String, present: Set<String>): String? {
+    val index = IndexLetters.indexOf(letter).coerceAtLeast(0)
+    return (index..IndexLetters.lastIndex).map { IndexLetters[it].toString() }.firstOrNull { it in present }
+        ?: (index downTo 0).map { IndexLetters[it].toString() }.firstOrNull { it in present }
+}
+
 /** How wide the index is; lists leave this much room at their right edge for it. */
 val ScrubberWidth = 36.dp
 
@@ -62,10 +72,7 @@ fun AlphabetScrubber(present: Set<String>, modifier: Modifier = Modifier, onLett
                     fun pick(y: Float) {
                         fingerY = y
                         val index = (y / size.height * IndexLetters.length).toInt().coerceIn(0, IndexLetters.lastIndex)
-                        // Fall forward to the next letter that has entries, then backward.
-                        val letter = (index..IndexLetters.lastIndex).map { IndexLetters[it].toString() }.firstOrNull { it in currentPresent }
-                            ?: (index downTo 0).map { IndexLetters[it].toString() }.firstOrNull { it in currentPresent }
-                            ?: return
+                        val letter = nearestLetter(IndexLetters[index].toString(), currentPresent) ?: return
                         if (letter != active) {
                             active = letter
                             haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)

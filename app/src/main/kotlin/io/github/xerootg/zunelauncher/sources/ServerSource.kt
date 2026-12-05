@@ -1,0 +1,15 @@
+package io.github.xerootg.zunelauncher.sources
+
+import io.github.xerootg.zunelauncher.media.MediaSource
+
+/** A source on a server, reached through one saved account. */
+interface ServerSource : MediaSource {
+    /**
+     * Asks the server again if it was in trouble or has not been asked for a while; called
+     * when the app comes back, which is when the owner may have fixed it or added music.
+     */
+    fun refresh()
+
+    /** Asks the server again at once if it is in trouble: the owner asked to try again. */
+    fun retry()
+}

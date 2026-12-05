@@ -5,8 +5,14 @@ import io.github.xerootg.zunelauncher.data.AppsRepo
 import io.github.xerootg.zunelauncher.data.ContactsRepo
 import io.github.xerootg.zunelauncher.data.Prefs
 import io.github.xerootg.zunelauncher.media.Artwork
+import io.github.xerootg.zunelauncher.media.CombinedSource
 import io.github.xerootg.zunelauncher.media.LocalMediaSource
 import io.github.xerootg.zunelauncher.media.Playback
+import io.github.xerootg.zunelauncher.sources.AccountStore
+import io.github.xerootg.zunelauncher.sources.KeystoreSecretBox
+import io.github.xerootg.zunelauncher.sources.PreferenceValues
+import io.github.xerootg.zunelauncher.sources.Sources
+import io.github.xerootg.zunelauncher.sources.sourceHttpClient
 
 class ZuneApp : Application() {
     lateinit var prefs: Prefs
@@ -20,6 +26,13 @@ class ZuneApp : Application() {
     lateinit var artwork: Artwork
         private set
 
+    /** The phone's music and every signed-in server; see [library]. */
+    lateinit var sources: Sources
+        private set
+
+    /** Every source as one: what the music screens and the player read. */
+    val library: CombinedSource get() = sources.library
+
     /** Connects to the playback service on first use, not at startup. */
     lateinit var playback: Playback
         private set
@@ -30,7 +43,11 @@ class ZuneApp : Application() {
         apps = AppsRepo(this)
         contacts = ContactsRepo(this)
         localMedia = LocalMediaSource(this)
-        artwork = Artwork(this, localMedia.revision)
+        val http = sourceHttpClient()
+        // Sign-ins are kept apart from the other settings, so the backup rules can leave them out.
+        val accounts = AccountStore(PreferenceValues(getSharedPreferences("sources", MODE_PRIVATE)), KeystoreSecretBox())
+        sources = Sources(localMedia, accounts, http)
+        artwork = Artwork(this, sources.coversChanged, library::cover, http)
         playback = Playback(this)
         apps.refresh()
         contacts.refresh()

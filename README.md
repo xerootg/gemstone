@@ -50,25 +50,43 @@ with Jetpack Compose. Licensed under the GNU GPL v3.
   action once, on your tap and never otherwise; what you see after that is whatever the app's
   own notification shows. Nothing about messages is written to storage or to the log.
 - **Phone**: opens the dialer.
+- **Music sources**: under settings, the phone itself and any server that speaks the Subsonic
+  API, such as Navidrome. Add one with its address, user name and a password (exchanged for a
+  token where the server allows it, and not kept) or an API key where the server offers them.
+  The music page then lists the phone and every signed-in server together; once more than one
+  has music, each row names where it comes from after its detail line. A server that cannot be
+  reached, or turns the sign-in down, says so in one line over the music page. Server tracks
+  play through the same player, and the server is told when a track was played to its end.
 - **Settings**: default home, theme (follows the system, dark, light), accent colour, icons,
-  now playing controls (always shown, or on touch).
+  now playing controls (always shown, or on touch), music sources.
 
 Podcasts are on the menu but greyed out until they are built. The plan is
-built-in players for local files, plus Navidrome (Subsonic API), Audiobookshelf, gpodder
-sync, and Jellyfin for films and television as sources.
+built-in players for local files, plus Audiobookshelf, gpodder sync, and Jellyfin for films
+and television as further sources.
 
 ## Media engine
 
 Playback, queue and library live in `media/`; the music screens in `music/` only read from
 it, and so do the video screens in `videos/`. Every place media comes from implements one small interface,
-`MediaSource`: list artists, albums (all or by artist), tracks (all, or within an artist,
-album or genre), genres and videos, plus whether access is granted and a revision number that
-goes up when the content changes. Every item carries a `MediaId` of source, kind and key, so
-the same album number from two sources never collides, and tracks and videos carry a playable
-URI and an artwork reference as plain strings. Local files through MediaStore are the first
-source; servers slot in beside it without touching the player. Lists come back whole, with no
-paging: fine for a phone's files, but a server library of tens of thousands of tracks will need
-the interface to grow paging or limits when the first server source lands.
+`MediaSource`: artists, the albums and tracks within an artist, album or genre, every album and
+every track a page at a time, genres and videos, plus whether access is granted (and if not,
+why: signed out, wrong sign-in, unreachable, untrusted certificate, or a server error) and a
+revision number that goes up when the content changes. Every item carries a `MediaId` of
+source, kind and key, so the same album number from two sources never collides, and tracks and
+videos carry a playable URI and an artwork reference as plain strings.
+
+A server's real stream and cover addresses carry its sign-in, so its items carry a late
+address instead (`zunemedia:` and the item's id, `zuneart:` and the source's cover key). The
+playback service asks the source for the real address only at the moment it loads, and the
+artwork loader does the same for covers: queued items, the media session and the notification
+never hold a token. `CombinedSource` puts every source together as one `MediaSource`, merging
+the paged lists in name order and sending anything about one item to the source named in its
+id; the music screens and the player use it and never learn where an item came from.
+
+Accounts live in `sources/`: the address and user name in preferences, the sign-in sealed with
+a key held in the Android Keystore and left out of backups. Plain http addresses are allowed,
+since home servers often use them, and the sign-in form warns when an address is not https;
+certificates are always checked, against the system's and any the owner installed.
 
 `Playback` is the one object screens use to play things: it exposes the current item, play
 state, position, duration, queue, shuffle and repeat as `StateFlow`s and sends commands to a

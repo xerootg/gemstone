@@ -27,6 +27,7 @@ import io.github.xerootg.zunelauncher.media.MediaSource
 import io.github.xerootg.zunelauncher.media.Playable
 import io.github.xerootg.zunelauncher.media.Playback
 import io.github.xerootg.zunelauncher.motion.HeroOrigin
+import io.github.xerootg.zunelauncher.motion.ZuneMotion
 import io.github.xerootg.zunelauncher.ui.LocalOverlay
 import io.github.xerootg.zunelauncher.ui.LocalPalette
 import io.github.xerootg.zunelauncher.ui.MenuAction
@@ -36,6 +37,7 @@ import io.github.xerootg.zunelauncher.ui.ZuneType
 import io.github.xerootg.zunelauncher.ui.zuneUnits
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -105,8 +107,30 @@ fun EmptyLine(text: String, modifier: Modifier = Modifier, maxLines: Int = 3) {
 }
 
 /**
+ * The empty line's place while a list is still being asked for, its trailing dots counting up
+ * and starting over. It holds back for a moment first, so a list that comes at once (the
+ * phone's own music, nearly always) does not flash it.
+ */
+@Composable
+fun LoadingLine(modifier: Modifier = Modifier) {
+    val dots by produceState(-1) {
+        delay(ZuneMotion.frames(LOADING_DELAY).toLong())
+        while (true) {
+            value = (value + 1) % 4
+            delay(ZuneMotion.frames(LOADING_DOT).toLong())
+        }
+    }
+    if (dots >= 0) EmptyLine("loading" + ".".repeat(dots), modifier)
+}
+
+// Frames before the loading line shows, and between its dots.
+private const val LOADING_DELAY = 15
+private const val LOADING_DOT = 20
+
+/**
  * What library rows can do: play, queue, and open deeper pages. Playing something from the
- * library also opens now playing, so the owner sees it start.
+ * library also opens now playing, so the owner sees it start. [labelOf] names an item's
+ * source where the owner needs telling apart, and is null otherwise.
  */
 class MusicActions(
     val source: MediaSource,
@@ -114,6 +138,7 @@ class MusicActions(
     private val overlay: OverlayState,
     private val scope: CoroutineScope,
     val open: (Screen, HeroOrigin?) -> Unit,
+    val labelOf: (MediaId) -> String? = { null },
 ) {
     fun play(items: List<Playable>, index: Int = 0) {
         if (items.isEmpty()) return
@@ -150,5 +175,9 @@ class MusicActions(
 fun rememberMusicActions(app: ZuneApp, open: (Screen, HeroOrigin?) -> Unit): MusicActions {
     val overlay = LocalOverlay.current
     val scope = rememberCoroutineScope()
-    return remember(app, overlay, scope, open) { MusicActions(app.localMedia, app.playback, overlay, scope, open) }
+    val library = app.library
+    val withMusic by library.withMusic.collectAsState()
+    return remember(app, overlay, scope, open, withMusic) {
+        MusicActions(library, app.playback, overlay, scope, open) { library.labelOf(it, withMusic) }
+    }
 }

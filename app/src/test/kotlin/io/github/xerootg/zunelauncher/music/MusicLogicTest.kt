@@ -1,6 +1,5 @@
 package io.github.xerootg.zunelauncher.music
 
-import io.github.xerootg.zunelauncher.media.Album
 import io.github.xerootg.zunelauncher.media.MediaId
 import io.github.xerootg.zunelauncher.media.RepeatMode
 import io.github.xerootg.zunelauncher.media.Track
@@ -24,8 +23,6 @@ class MusicLogicTest {
         artwork = album?.let { "art/$it" },
         uri = "track/$key",
     )
-
-    private fun album(key: Int) = Album(id(MediaId.Kind.Album, key), "album $key", "artist", null, 1, "art/$key")
 
     @Test
     fun formatsTimes() {
@@ -76,23 +73,6 @@ class MusicLogicTest {
     }
 
     @Test
-    fun albumsHoldingKeepsTheAlbumsOrder() {
-        val albums = listOf(album(3), album(1), album(2))
-        val tracks = listOf(track(1, 2), track(2, 3), track(3, 2), track(4, null))
-        assertEquals(listOf(album(3), album(2)), albumsHolding(albums, tracks))
-        assertEquals(emptyList<Album>(), albumsHolding(albums, emptyList()))
-    }
-
-    @Test
-    fun coversAreOnePerAlbumInFirstSeenOrder() {
-        val tracks = listOf(track(1, 2), track(2, 1), track(3, 2), track(4, 3))
-        assertEquals(listOf("art/2", "art/1", "art/3"), coversOf(tracks))
-        assertEquals(listOf("art/2", "art/1"), coversOf(tracks, limit = 2))
-        // Tracks with no album each stand alone rather than all collapsing into one.
-        assertEquals(listOf<String?>(null, null), coversOf(listOf(track(5, null), track(6, null))))
-    }
-
-    @Test
     fun counts() {
         assertEquals("1 song", countOf(1, "song", "songs"))
         assertEquals("0 songs", countOf(0, "song", "songs"))
@@ -135,5 +115,11 @@ class MusicLogicTest {
         assertNull(skipTarget(1, 0, 1, RepeatMode.All))
         assertNull(skipTarget(0, 2, 5, RepeatMode.All))
         assertNull(skipTarget(1, -1, 0, RepeatMode.All))
+    }
+
+    @Test
+    fun sourceNameFollowsOnlyWhenGiven() {
+        assertEquals("artist", withLabel("artist", null))
+        assertEquals("artist · navidrome", withLabel("artist", "navidrome"))
     }
 }

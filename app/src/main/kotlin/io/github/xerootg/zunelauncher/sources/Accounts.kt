@@ -1,0 +1,95 @@
+package io.github.xerootg.zunelauncher.sources
+
+import android.content.SharedPreferences
+import androidx.core.content.edit
+import io.github.xerootg.zunelauncher.media.SourceTrouble
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.json.Json
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+
+/**
+ * One signed-in server. Nothing secret lives here: the address, user name and name to show are
+ * kept in plain preferences, and the sign-in itself only sealed, beside it (see [AccountStore]).
+ * [id] is also the source name in every media id from this account, so it never changes.
+ */
+@Serializable
+data class Account(val id: String, val kind: String, val address: String, val user: String, val label: String) {
+    /** One line about the account for a list: who on which server, and any trouble. */
+    fun summary(trouble: SourceTrouble?): String {
+        // An account signed in with a key may have no user name.
+        val where = listOf(user, address.toHttpUrlOrNull()?.host ?: address).filter { it.isNotBlank() }.joinToString(" · ")
+        return if (trouble == null) where else "$where · ${troubleLine(trouble)}"
+    }
+
+    companion object {
+        const val SUBSONIC = "subsonic"
+    }
+}
+
+/** Where accounts are written; preferences on the phone, a map in tests. */
+interface KeyValues {
+    fun get(key: String): String?
+
+    /** Writes [value], or removes the key when it is null. */
+    fun put(key: String, value: String?)
+}
+
+class PreferenceValues(private val prefs: SharedPreferences) : KeyValues {
+    override fun get(key: String): String? = prefs.getString(key, null)
+
+    override fun put(key: String, value: String?) = prefs.edit { if (value == null) remove(key) else putString(key, value) }
+}
+
+/** Seals and opens secrets with a key the app cannot read out; see KeystoreSecretBox. */
+interface SecretBox {
+    fun seal(plain: String): String
+
+    /** Null when the sealed text cannot be opened, as after the phone's key store was reset. */
+    fun open(sealed: String): String?
+}
+
+/**
+ * The accounts and their sealed sign-ins. A sign-in that cannot be opened again reads as no
+ * sign-in, which the source reports as signed out rather than failing.
+ */
+class AccountStore(private val values: KeyValues, private val box: SecretBox) {
+    private val _accounts = MutableStateFlow(read())
+    val accounts: StateFlow<List<Account>> = _accounts
+
+    /** The sign-in saved for [id], opened; held only as long as the caller needs it. */
+    fun secret(id: String): String? = values.get(SECRET + id)?.let(box::open)
+
+    /** Adds [account], or replaces the one with its id, with [secret] sealed beside it. */
+    fun save(account: Account, secret: String) {
+        values.put(SECRET + account.id, box.seal(secret))
+        write(_accounts.value.filter { it.id != account.id } + account)
+    }
+
+    /** Forgets the account and its sign-in. */
+    fun remove(id: String) {
+        values.put(SECRET + id, null)
+        write(_accounts.value.filter { it.id != id })
+    }
+
+    private fun read(): List<Account> = values.get(LIST)?.let {
+        try {
+            json.decodeFromString(ListSerializer(Account.serializer()), it)
+        } catch (e: Exception) {
+            emptyList()
+        }
+    }.orEmpty()
+
+    private fun write(accounts: List<Account>) {
+        values.put(LIST, json.encodeToString(ListSerializer(Account.serializer()), accounts))
+        _accounts.value = accounts
+    }
+
+    private companion object {
+        const val LIST = "accounts"
+        const val SECRET = "secret:"
+        val json = Json { ignoreUnknownKeys = true }
+    }
+}

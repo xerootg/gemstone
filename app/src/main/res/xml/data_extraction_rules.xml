@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Server sign-ins are sealed with a key that never leaves this phone, so a copy restored elsewhere could not be opened: leave them out. -->
+<data-extraction-rules>
+    <cloud-backup>
+        <exclude domain="sharedpref" path="sources.xml" />
+    </cloud-backup>
+    <device-transfer>
+        <exclude domain="sharedpref" path="sources.xml" />
+    </device-transfer>
+</data-extraction-rules>

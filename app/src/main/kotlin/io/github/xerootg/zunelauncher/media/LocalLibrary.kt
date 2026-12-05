@@ -47,6 +47,11 @@ class LocalLibrary(
             tracks.mapTo(LinkedHashSet()) { it.albumId }.map { albumById.getValue(it) }.sortedBy { sortKey(it.title) }
         }
     }
+    private val albumsByGenre by lazy {
+        rows.filter { it.genreId != null }.groupBy { it.genreId!! }.mapValues { (_, tracks) ->
+            tracks.mapTo(HashSet()) { it.albumId }.map { albumById.getValue(it) }.sortedBy { sortKey(it.title) }
+        }
+    }
     private val tracksByArtist by lazy { tracksBy { it.artistId } }
     private val tracksByGenre by lazy { tracksBy { it.genreId } }
 
@@ -59,10 +64,16 @@ class LocalLibrary(
 
     fun artists(): List<Artist> = allArtists
 
-    fun albums(artist: MediaId?): List<Album> {
-        if (artist == null) return allAlbums
-        val key = key(artist, MediaId.Kind.Artist) ?: return emptyList()
-        return albumsByArtist[key].orEmpty()
+    /** Every album, or those of an artist, or those holding songs of a genre. */
+    fun albums(within: MediaId?): List<Album> {
+        if (within == null) return allAlbums
+        if (within.source != source) return emptyList()
+        val key = within.key.toLongOrNull() ?: return emptyList()
+        return when (within.kind) {
+            MediaId.Kind.Artist -> albumsByArtist[key].orEmpty()
+            MediaId.Kind.Genre -> albumsByGenre[key].orEmpty()
+            else -> emptyList()
+        }
     }
 
     fun genres(): List<Genre> = allGenres
@@ -163,5 +174,11 @@ class LocalLibrary(
         }
 
         fun sortKey(name: String) = name.lowercase()
+
+        /** [count] items of [list] from place [from]; empty past the end. */
+        fun <T> pageOf(list: List<T>, from: Int, count: Int): List<T> {
+            if (from < 0 || count <= 0 || from >= list.size) return emptyList()
+            return list.subList(from, minOf(list.size, from + count)).toList()
+        }
     }
 }

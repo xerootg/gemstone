@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    Music servers are often at home, at a plain http address the owner types in, which Android
+    blocks unless allowed. Plain http is allowed for that, and the sign-in form warns whenever an
+    address is not https. Certificates are always checked: besides the system's, the owner's own
+    installed certificates are trusted, so a home server with a certificate from the owner's own
+    authority works once that authority is installed on the phone.
+-->
+<network-security-config xmlns:tools="http://schemas.android.com/tools">
+    <base-config
+        cleartextTrafficPermitted="true"
+        tools:ignore="InsecureBaseConfiguration,AcceptsUserCertificates">
+        <trust-anchors>
+            <certificates src="system" />
+            <certificates src="user" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>
