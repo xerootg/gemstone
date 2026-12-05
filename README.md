@@ -136,12 +136,15 @@ No Material components are used.
 
 ## Install
 
-Releases are published on GitHub, and the easiest way to get them and keep them updated is
-[Obtainium](https://github.com/ImranR98/Obtainium): tap **Add App**, paste
-`https://github.com/xerootg/zune-launcher` as the source URL, and tap **Add**. Obtainium
-installs the APK from the newest release and offers each new one as an update. You can also
-download `zune-launcher-<version>.apk` from the
-[releases page](https://github.com/xerootg/zune-launcher/releases) yourself.
+Every merge to `main` is published as a signed release on GitHub, and the easiest way to get
+them and keep them updated is [Obtainium](https://github.com/ImranR98/Obtainium): tap
+**Add App**, paste `https://github.com/xerootg/zune-launcher` as the source URL, and tap
+**Add**. Obtainium follows that repository URL, installs the APK from the newest release and
+offers each new one as an update. You can also download `zune-launcher-<version>.apk` from
+the [releases page](https://github.com/xerootg/zune-launcher/releases) yourself.
+
+Versions are `<series>.<build>`: the series is the one line in `VERSION_SERIES`, bumped by hand
+for a new series, and the build number rises with every release.
 
 Release builds are signed with the project's release key, and a build you make yourself is
 signed with your local debug key. Android will not update an app across different keys, so
