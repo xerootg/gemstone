@@ -98,9 +98,16 @@ object FeedCanned {
 class MemoryBlobs : Blobs {
     val texts = HashMap<String, String>()
 
-    override fun read(name: String): String? = texts[name]
+    /** How many times anything was read and written, to prove what is left alone. */
+    var reads = 0
+    var writes = 0
+
+    override fun read(name: String): String? = texts[name].also { reads++ }
+
+    override fun has(name: String) = name in texts
 
     override fun write(name: String, text: String?) {
+        writes++
         if (text == null) texts.remove(name) else texts[name] = text
     }
 }

@@ -37,9 +37,13 @@ class LateStreamResolver(private val library: MediaSource) : ResolvingDataSource
     private fun partUri(stream: Stream, index: Int): String? =
         if (stream.parts.isEmpty()) stream.uri.takeIf { index == 0 } else stream.parts.getOrNull(index)?.uri
 
-    // What the player reports as the address it loaded, in events and errors: never the query,
-    // which carries the sign-in.
-    override fun resolveReportedUri(uri: Uri): Uri = uri.buildUpon().clearQuery().build()
+    // What the player reports as the address it loaded, in events and errors: only the host and
+    // the file's name. Never the query, which carries a server's sign-in, nor the rest of the
+    // path, where a private feed may put its token. The name stays as the player reads the
+    // file's kind from it.
+    override fun resolveReportedUri(uri: Uri): Uri = Uri.Builder().scheme(uri.scheme).authority(uri.host).apply {
+        uri.lastPathSegment?.let(::appendPath)
+    }.build()
 }
 
 /**

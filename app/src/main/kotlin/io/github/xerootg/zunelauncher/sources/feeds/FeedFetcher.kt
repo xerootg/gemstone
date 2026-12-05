@@ -5,6 +5,8 @@ import io.github.xerootg.zunelauncher.sources.ServerException
 import io.github.xerootg.zunelauncher.sources.fetch
 import io.github.xerootg.zunelauncher.sources.troubleOf
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
@@ -68,7 +70,9 @@ internal class FeedFetcher(http: OkHttpClient, private val parser: FeedParser) {
         val (read, landed) = reply
         val (bytes, newEtag, newModified) = read
         return try {
-            Fetched.Read(parser.parse(bytes), newEtag, newModified, address)
+            // Reading a large feed takes a while: never on the caller's thread, which may be the screen's.
+            val feed = withContext(Dispatchers.Default) { parser.parse(bytes) }
+            Fetched.Read(withPictures(feed, landed), newEtag, newModified, address)
         } catch (e: NotAFeed) {
             val page = if (followPage) feedLinkIn(bytes, landed) else null
             page?.let { fetch(it, null, null, followPage = false) } ?: throw FeedException(SourceTrouble.Failed, notAFeed = true)
@@ -102,6 +106,16 @@ internal class FeedFetcher(http: OkHttpClient, private val parser: FeedParser) {
         private val ALTERNATE = Regex("""<link\b[^>]*>""", RegexOption.IGNORE_CASE)
         private val FEED_TYPE = Regex("""type\s*=\s*["']application/(rss|atom)\+xml["']""", RegexOption.IGNORE_CASE)
         private val HREF = Regex("""href\s*=\s*["']([^"']+)["']""", RegexOption.IGNORE_CASE)
+
+        /**
+         * The feed with its pictures' addresses resolved against the address it was read from,
+         * as feeds sometimes give them relative to it; one that is not a web address is dropped.
+         */
+        fun withPictures(feed: Feed, base: HttpUrl): Feed {
+            // An address resolves only to http or https; anything else (data:, a file) comes back null.
+            fun picture(address: String?) = address?.let { base.resolve(it.trim()) }?.toString()
+            return feed.copy(image = picture(feed.image), episodes = feed.episodes.map { if (it.image == null) it else it.copy(image = picture(it.image)) })
+        }
 
         /** The feed a web page names in its head, as an address resolved against the page's; null when it names none. */
         fun feedLinkIn(bytes: ByteArray, page: HttpUrl): HttpUrl? {

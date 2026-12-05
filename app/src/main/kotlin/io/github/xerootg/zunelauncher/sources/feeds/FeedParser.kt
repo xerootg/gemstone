@@ -43,6 +43,10 @@ internal class FeedParser(private val newParser: () -> XmlPullParser) {
             throw NotAFeed("feed is not well formed")
         } catch (e: IOException) {
             throw NotAFeed("feed could not be read")
+        } catch (e: RuntimeException) {
+            // Pull parsers throw plain runtime errors on some broken markup (a character reference
+            // with no number in it, say); that is a broken feed, not a reason for the app to stop.
+            throw NotAFeed("feed is not well formed")
         }
     }
 
@@ -108,9 +112,10 @@ internal class FeedParser(private val newParser: () -> XmlPullParser) {
             val node = path.removeLastOrNull() ?: return
             val parent = path.lastOrNull()?.name
             val text = node.text.toString().trim()
-            // Notes written as markup (Atom's xhtml content) are text in child elements; it
-            // carries up, kept apart by a new line so words of two paragraphs do not run together.
-            if (text.isNotEmpty()) path.lastOrNull()?.text?.append('\n')?.append(text)
+            // Notes written as markup (Atom's xhtml content) are text in child elements; inside
+            // notes it carries up, kept apart by a new line so words of two paragraphs do not run
+            // together. Nowhere else, or every enclosing element would hold the whole feed's text.
+            if (text.isNotEmpty() && path.any { it.name in NOTES }) path.last().text.append('\n').append(text)
             val current = item
             if (current != null) {
                 if (node.name in ITEMS && parent?.let { it in ITEMS } != true) {

@@ -30,7 +30,8 @@ class GpodderSyncTest {
     private lateinit var server: MockWebServer
     private val http = OkHttpClient.Builder().callTimeout(5, TimeUnit.SECONDS).build()
     private var now = Instant.parse("2026-01-01T00:00:00Z").toEpochMilli()
-    private val store = FeedStore(MemoryBlobs(), MemoryBlobs()) { now }
+    private val state = MemoryBlobs()
+    private val store = FeedStore(state, MemoryBlobs()) { now }
     private val fresh = ArrayList<String>()
 
     private val showA = "https://a.example/feed"
@@ -123,6 +124,26 @@ class GpodderSyncTest {
         answer("""{"actions":[{"podcast":"$showA","episode":"${episode.url}","action":"new","timestamp":"2026-02-01T00:00:00"}],"timestamp":32}""")
         rounds.run()
         assertNull(store.play(episode.url))
+    }
+
+    @Test
+    fun aRoundsEpisodeActionsAreTakenInOneWriteAndOnlyForShowsSubscribedTo() = runBlocking {
+        store.subscriptionsSent(store.sync().added, emptySet(), 5, emptyMap())
+        introductions()
+        answer("""{"add":[],"remove":[],"timestamp":6}""")
+        val plays = (1..300).joinToString(",") {
+            """{"podcast":"$showA","episode":"https://a.example/$it.mp3","action":"play","timestamp":"2026-01-01T01:00:00","position":$it,"total":400}"""
+        }
+        val elsewhere = """{"podcast":"https://gone.example/feed","episode":"https://gone.example/1.mp3","action":"play","timestamp":"2026-01-01T01:00:00","position":5,"total":400}"""
+        answer("""{"actions":[$plays,$elsewhere],"timestamp":30}""")
+        val revision = store.revision.value
+        val writes = state.writes
+        sync().run()
+        assertEquals(300L * 1000, store.play("https://a.example/300.mp3")!!.positionMs)
+        assertNull(store.play("https://gone.example/1.mp3"))
+        // The subscriptions' timestamp, the plays, the actions' timestamp: three writes, not three hundred.
+        assertTrue("${state.writes - writes} writes", state.writes - writes <= 3)
+        assertEquals(revision + 1, store.revision.value)
     }
 
     @Test

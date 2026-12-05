@@ -148,7 +148,9 @@ it starts, how it goes and where it stops, for servers that remember where thing
 Podcasts subscribed to by feed address are a source of their own (`sources/feeds/`), always
 present beside the phone's: feeds are read with a streaming pull parser that refuses document
 type declarations, and with limits on size and time; ids name feeds and episodes by a hash of
-their addresses, since a private feed's address is as good as a password. A gpodder sync account
+their addresses, since a private feed's address is as good as a password. For the same reason
+the subscriptions file (`feeds.json`, which holds those addresses in plain text) is left out of
+cloud backups; it does go along in a direct phone-to-phone transfer. A gpodder sync account
 (`sources/gpodder/`) lists nothing itself and keeps those subscriptions and places in step with
 the server (gpodder.net API version 2).
 `CombinedSource` puts every source together as one `MediaSource`, merging

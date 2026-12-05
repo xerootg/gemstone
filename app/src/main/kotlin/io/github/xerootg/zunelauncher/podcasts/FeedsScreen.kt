@@ -51,7 +51,9 @@ fun FeedsScreen(app: ZuneApp, open: (Screen) -> Unit) {
     val accounts by app.sources.accounts.collectAsState()
     val servers by app.sources.servers.collectAsState()
     val troubles by feeds.troubles.collectAsState()
-    val subscribed = rememberMedia(feeds) { feeds.subscribed() }.orEmpty()
+    // Null while still being read, so the count is not shown as none before it is known.
+    val loaded = rememberMedia(feeds) { feeds.subscribed() }
+    val subscribed = loaded.orEmpty()
     val overlay = LocalOverlay.current
     val scope = rememberCoroutineScope()
     var address by remember { mutableStateOf("") }
@@ -99,10 +101,10 @@ fun FeedsScreen(app: ZuneApp, open: (Screen) -> Unit) {
                         ?: "keep subscriptions and places in step with a gpodder sync server; tap to add one",
                 ) { open(Screen.Account(sync?.id, Account.GPODDER)) }
             }
-            item(key = "heading") { ListHeading(countOf(subscribed.size, "subscription", "subscriptions")) }
+            if (loaded != null) item(key = "heading") { ListHeading(countOf(subscribed.size, "subscription", "subscriptions")) }
             itemsIndexed(subscribed, key = { _, it -> it.url }) { index, feed ->
                 val host = feed.url.toHttpUrlOrNull()?.host ?: feed.url
-                val menu = { overlay.show(feed.title, listOf(MenuAction("unsubscribe") { feeds.unsubscribe(feed.url) })) }
+                val menu = { overlay.show(feed.title, listOf(MenuAction("unsubscribe") { scope.launch { feeds.unsubscribe(feed.url) } })) }
                 ZuneRow(
                     feed.title,
                     Modifier.zuneItem(index + 5),

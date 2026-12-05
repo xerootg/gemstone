@@ -8,6 +8,7 @@ import io.github.xerootg.zunelauncher.media.SourceTrouble
 import io.github.xerootg.zunelauncher.sources.ServerAddress
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
@@ -71,6 +72,31 @@ class FeedSourceTest {
     }
 
     @Test
+    fun theListOfShowsReadsNoEpisodeList() = runBlocking {
+        subscribed()
+        val again = FeedSource(FeedStore(state, lists) { now }, FeedFetcher(http, FeedCanned.parser()), {}) { now }
+        lists.reads = 0
+        assertEquals(2, again.podcastPage(0, 10).single().episodeCount)
+        assertEquals(0, lists.reads)
+    }
+
+    @Test
+    fun anAppLinkToAFeedSubscribesToTheFeed() = runBlocking {
+        answer(FeedCanned.rss)
+        assertNull(source.subscribe("feed:" + url()))
+        assertEquals(listOf(url()), source.subscribed().map { it.url })
+    }
+
+    @Test
+    fun picturesGivenRelativeToTheFeedAreResolvedAndOthersDropped() {
+        val base = "https://example.com/shows/feed.xml".toHttpUrl()
+        val feed = Feed("t", image = "art/show.jpg", episodes = listOf(FeedEpisode("https://x.org/1.mp3", "one", image = "data:image/png;base64,AAAA")))
+        val resolved = FeedFetcher.withPictures(feed, base)
+        assertEquals("https://example.com/shows/art/show.jpg", resolved.image)
+        assertNull(resolved.episodes.single().image)
+    }
+
+    @Test
     fun theSameFeedTwiceIsRefused() = runBlocking {
         subscribed()
         assertEquals(FeedSource.ALREADY, source.subscribe(url()))
@@ -128,6 +154,10 @@ class FeedSourceTest {
         // The only feed failing is reported as the source's trouble too.
         waitFor { source.access.value.trouble == SourceTrouble.Failed }
         assertEquals(2, source.episodes(show).size)
+
+        // Unsubscribing from the only failing feed leaves nothing failing.
+        source.unsubscribe(url())
+        assertNull(source.access.value.trouble)
     }
 
     @Test

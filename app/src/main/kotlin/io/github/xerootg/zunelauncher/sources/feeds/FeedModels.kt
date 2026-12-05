@@ -30,6 +30,8 @@ internal data class FeedEpisode(
  * A feed subscribed to. [url] is its address exactly as subscribed to, which is how sync
  * servers name it. The title and picture are the feed's own, read on each refresh, and empty
  * until it has been read once. [etag] and [modified] let a refresh ask only for a changed feed.
+ * [episodeCount] is how many episodes its list as last read holds, so the list of shows never
+ * has to read any show's episodes.
  */
 @Serializable
 internal data class Subscription(
@@ -40,6 +42,7 @@ internal data class Subscription(
     val etag: String? = null,
     val modified: String? = null,
     val refreshedAt: Long = 0,
+    val episodeCount: Int = 0,
 )
 
 /**
@@ -54,6 +57,9 @@ internal data class PlayState(
     val finished: Boolean = false,
     val at: Long = 0,
 )
+
+/** What a sync server says of the episode whose file is at [episode], of the show at [podcast], as of [at]: where it was left, or new again (null [play]). */
+internal class RemotePlay(val podcast: String, val episode: String, val play: PlayState?, val at: Long)
 
 /** A play not yet told to the sync server, in its own terms: seconds, and the feed's and file's addresses. */
 @Serializable

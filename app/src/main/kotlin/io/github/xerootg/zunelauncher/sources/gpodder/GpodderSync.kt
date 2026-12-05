@@ -5,6 +5,7 @@ import io.github.xerootg.zunelauncher.sources.feeds.FeedDates
 import io.github.xerootg.zunelauncher.sources.feeds.FeedStore
 import io.github.xerootg.zunelauncher.sources.feeds.PendingPlay
 import io.github.xerootg.zunelauncher.sources.feeds.PlayState
+import io.github.xerootg.zunelauncher.sources.feeds.RemotePlay
 import java.time.Instant
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
@@ -53,14 +54,17 @@ internal class GpodderSync(
 
     private suspend fun actions() {
         val heard = client.actions(store.sync().actionsSince)
-        for (action in heard.actions) {
-            if (action.episode.isBlank()) continue
-            val at = FeedDates.dateMs(action.timestamp)
-            when (action.action.lowercase()) {
-                "play" -> playOf(action, at)?.let { store.remotePlay(action.episode, it, at) }
-                "new" -> store.remotePlay(action.episode, null, at)
-            }
-        }
+        store.remotePlays(
+            heard.actions.mapNotNull { action ->
+                if (action.episode.isBlank()) return@mapNotNull null
+                val at = FeedDates.dateMs(action.timestamp)
+                when (action.action.lowercase()) {
+                    "play" -> playOf(action, at)?.let { RemotePlay(action.podcast, action.episode, it, at) }
+                    "new" -> RemotePlay(action.podcast, action.episode, null, at)
+                    else -> null
+                }
+            },
+        )
         store.actionsHeard(heard.timestamp)
         for (batch in store.pendingPlays().chunked(BATCH)) {
             client.sendActions(batch.map(::actionOf))

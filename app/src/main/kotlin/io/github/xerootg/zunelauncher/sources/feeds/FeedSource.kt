@@ -17,6 +17,7 @@ import io.github.xerootg.zunelauncher.media.Stream
 import io.github.xerootg.zunelauncher.media.Track
 import io.github.xerootg.zunelauncher.sources.ServerAddress
 import io.github.xerootg.zunelauncher.sources.feeds.FeedStore.Companion.keyOf
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -29,7 +30,9 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 /** Something that keeps the subscriptions in step elsewhere, told whenever they or a place in an episode change here. */
@@ -109,10 +112,13 @@ class FeedSource internal constructor(
     /**
      * Subscribes to the feed at the address [typed], read once now to prove it is a feed. Null
      * when it worked, otherwise the one line that says why not. A web page that names its feed
-     * subscribes to that feed.
+     * subscribes to that feed. The links podcast sites give to hand a feed to an app (feed:,
+     * itpc:, pcast:, podcast:) are taken as the web address they wrap.
      */
-    suspend fun subscribe(typed: String): String? {
-        val text = typed.trim()
+    suspend fun subscribe(typed: String): String? = withContext(Dispatchers.IO) { subscribeNow(typed) }
+
+    private suspend fun subscribeNow(typed: String): String? {
+        val text = typed.trim().replace(APP_LINK, "")
         if (text.isEmpty() || text.any(Char::isWhitespace)) return ServerAddress.BAD_ADDRESS
         val address = (if ("://" in text) text else "https://$text").toHttpUrlOrNull() ?: return ServerAddress.BAD_ADDRESS
         if (store.subscriptions().any { it.url == address.toString() }) return ALREADY
@@ -132,16 +138,24 @@ class FeedSource internal constructor(
         return null
     }
 
-    fun unsubscribe(url: String) {
+    suspend fun unsubscribe(url: String) = withContext(Dispatchers.IO) {
         store.unsubscribe(url)
         _troubles.update { it - url }
+        // With nothing left to read, nothing is failing.
+        if (store.subscriptions().isEmpty()) _access.value = SourceAccess(audio = true, video = false)
         sync?.changed()
     }
 
     /** Reads the feeds a sync server just subscribed this phone to, so their episodes show. */
     internal fun readNew(urls: List<String>) {
         if (urls.isEmpty()) return
-        scope.launch { coroutineScope { store.subscriptions().filter { it.url in urls }.map { async { read(it) } }.awaitAll() } }
+        scope.launch {
+            // After any round already running, so no feed is read twice at once.
+            refreshing.withLock {
+                coroutineScope { store.subscriptions().filter { it.url in urls }.map { async { read(it) } }.awaitAll() }
+                store.announceHeld()
+            }
+        }
     }
 
     override fun freshen(shelf: Shelf, force: Boolean) {
@@ -150,15 +164,20 @@ class FeedSource internal constructor(
         scope.launch { readAll(force) }
     }
 
-    // Reads every feed not read for a while, or all with [force], a few at a time. One round at
-    // a time: asked again while one runs, the running one is enough.
+    // Reads every feed not read for a while, or all with [force], a few at a time, and tells the
+    // pages once at the end. One round at a time: asked again while one runs, the running one is
+    // enough. A feed that failed was not marked read, so it is always due: none due, none failing.
     private suspend fun readAll(force: Boolean) {
         if (!refreshing.tryLock()) return
         try {
             val now = clock()
-            val due = store.subscriptions().filter { force || now - it.refreshedAt > STALE_MS || store.feed(it.url) == null }
-            if (due.isEmpty()) return
+            val due = store.subscriptions().filter { force || now - it.refreshedAt > STALE_MS || !store.hasList(it.url) }
+            if (due.isEmpty()) {
+                _access.value = SourceAccess(audio = true, video = false)
+                return
+            }
             val failed = coroutineScope { due.map { async { read(it) } }.awaitAll() }.filterNotNull()
+            store.announceHeld()
             // Every feed failing the same way says more about the phone than the feeds: offline, say.
             val all = failed.size == due.size && failed.distinct().size == 1 && due.size == store.subscriptions().size
             _access.value = SourceAccess(audio = true, video = false, trouble = failed.firstOrNull()?.takeIf { all })
@@ -167,11 +186,11 @@ class FeedSource internal constructor(
         }
     }
 
-    // Reads one feed; null when that worked, otherwise why not.
+    // Reads one feed; null when that worked, otherwise why not. Without the episodes kept, an
+    // unchanged answer would leave none to show, so the feed is asked for whole.
     private suspend fun read(subscription: Subscription): SourceTrouble? = fetching.withPermit {
         val url = subscription.url
-        // Without the episodes kept, an unchanged answer would leave none to show.
-        val kept = store.feed(url) != null
+        val kept = store.hasList(url)
         try {
             when (val fetched = fetcher.fetch(url, subscription.etag.takeIf { kept }, subscription.modified.takeIf { kept })) {
                 is Fetched.Read -> store.refreshed(url, fetched.feed, fetched.etag, fetched.modified)
@@ -183,6 +202,13 @@ class FeedSource internal constructor(
             warn(e.message.orEmpty())
             _troubles.update { it + (url to e.trouble) }
             e.trouble
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // Anything else (storage full, a fault in reading) fails this feed only, never the app.
+            warn("feed could not be read: ${e.javaClass.simpleName}")
+            _troubles.update { it + (url to SourceTrouble.Failed) }
+            SourceTrouble.Failed
         }
     }
 
@@ -207,7 +233,7 @@ class FeedSource internal constructor(
                 id = MediaId(name, MediaId.Kind.Podcast, key),
                 title = titleOf(subscription),
                 author = subscription.author,
-                episodeCount = store.feed(subscription.url)?.episodes?.size ?: 0,
+                episodeCount = subscription.episodeCount,
                 artwork = subscription.image?.let { LateAddress.art(name, key) },
                 sortName = titleOf(subscription),
             )
@@ -217,8 +243,12 @@ class FeedSource internal constructor(
     override suspend fun episodes(podcast: MediaId): List<Episode> {
         if (podcast.source != name || podcast.kind != MediaId.Kind.Podcast) return emptyList()
         val subscription = store.subscription(podcast.key) ?: return emptyList()
-        // Subscribed by a sync server and not read yet: read it now, for the page waiting on it.
-        if (store.feed(subscription.url) == null) read(subscription)
+        // Subscribed by a sync server and not read yet: read it now, for the page waiting on it,
+        // and tell the list of shows it now has episodes.
+        if (store.feed(subscription.url) == null) {
+            read(subscription)
+            store.announceHeld()
+        }
         val feed = store.feed(subscription.url) ?: return emptyList()
         val show = store.subscription(podcast.key) ?: subscription
         return feed.episodes.map { episodeOf(show, it) }
@@ -251,7 +281,7 @@ class FeedSource internal constructor(
         if (id.source != name || id.kind != MediaId.Kind.Episode) return null
         val (showKey, episodeKey) = id.key.split('/').takeIf { it.size == 2 } ?: return null
         val show = store.subscription(showKey) ?: return null
-        val episode = store.feed(show.url)?.episodes?.firstOrNull { keyOf(it.url) == episodeKey } ?: return null
+        val episode = store.episode(show.url, episodeKey) ?: return null
         return show to episode
     }
 
@@ -286,14 +316,17 @@ class FeedSource internal constructor(
         }
         if (report.stage == PlayReport.Stage.Started) return
         val finished = durationMs > 0 && report.positionMs >= durationMs - END_MS
-        store.setPlay(show.url, episode, PlayState(report.positionMs, durationMs, finished, now), from, save)
-        if (report.stage == PlayReport.Stage.Stopped || report.paused) sync?.changed()
+        // A stop or a pause is worth showing on the pages; the write now and then while playing is not.
+        val settled = report.stage == PlayReport.Stage.Stopped || report.paused
+        store.setPlay(show.url, episode, PlayState(report.positionMs, durationMs, finished, now), from, save, announce = settled)
+        if (settled) sync?.changed()
     }
 
     override suspend fun played(id: MediaId) {
         val (show, episode) = find(id) ?: return
         val durationMs = episode.durationMs.takeIf { it > 0 } ?: store.play(episode.url)?.durationMs ?: 0
-        val from = synchronized(started) { started[id.key] } ?: 0
+        // Heard through: nothing more is kept about this play.
+        val from = synchronized(started) { savedAt.remove(id.key); started.remove(id.key) } ?: 0
         store.setPlay(show.url, episode, PlayState(durationMs, durationMs, finished = true, at = clock()), from, save = true)
         sync?.changed()
     }
@@ -315,6 +348,9 @@ class FeedSource internal constructor(
 
         /** How near its end an episode counts as heard. */
         const val END_MS = 5_000L
+
+        // The schemes of links that hand a feed to a podcast app, with the slashes after them.
+        private val APP_LINK = Regex("^(feed|itpc|pcast|podcast):(//)?", RegexOption.IGNORE_CASE)
 
         /** The one line for a feed that cannot be read. */
         fun lineFor(trouble: SourceTrouble): String = when (trouble) {

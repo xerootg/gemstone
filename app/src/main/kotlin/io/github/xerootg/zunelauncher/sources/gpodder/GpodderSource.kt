@@ -11,6 +11,7 @@ import io.github.xerootg.zunelauncher.media.Track
 import io.github.xerootg.zunelauncher.sources.ServerSource
 import io.github.xerootg.zunelauncher.sources.feeds.FeedSource
 import io.github.xerootg.zunelauncher.sources.feeds.FeedSync
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -76,6 +77,13 @@ class GpodderSource internal constructor(
         } catch (e: GpodderException) {
             warn(e.message.orEmpty())
             _access.value = SourceAccess(audio = false, video = false, trouble = e.trouble)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // Anything else (a full disk, an answer this app cannot read) ends this round only,
+            // never the loop; the kind of trouble is all that is told.
+            warn("sync round failed: ${e.javaClass.simpleName}")
+            _access.value = SourceAccess(audio = false, video = false, trouble = SourceTrouble.Failed)
         }
     }
 

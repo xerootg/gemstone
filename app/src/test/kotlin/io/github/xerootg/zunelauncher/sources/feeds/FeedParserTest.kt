@@ -60,6 +60,19 @@ class FeedParserTest {
     }
 
     @Test
+    fun aBrokenCharacterReferenceIsNotAFeedRatherThanACrash() {
+        for (broken in listOf("&#amp;", "&;")) {
+            val text = "<rss><channel><title>t</title><item><title>a $broken b</title><enclosure url=\"https://x.org/1.mp3\"/></item></channel></rss>"
+            // Either read past or refused; never a runtime error out of the parser.
+            try {
+                parse(text)
+            } catch (e: NotAFeed) {
+                // refused, as a broken feed
+            }
+        }
+    }
+
+    @Test
     fun aWebPageOrNothingIsNotAFeed() {
         assertThrows(NotAFeed::class.java) { parse(FeedCanned.html) }
         assertThrows(NotAFeed::class.java) { parse("") }

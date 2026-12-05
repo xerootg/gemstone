@@ -8,10 +8,14 @@ import kotlinx.serialization.json.Json
 import java.io.File
 import java.io.FileNotFoundException
 import java.security.MessageDigest
+import java.util.concurrent.atomic.AtomicBoolean
 
 /** Named texts kept on the phone; files there, a map in tests. */
 interface Blobs {
     fun read(name: String): String?
+
+    /** Whether a text named [name] is kept, without reading it. */
+    fun has(name: String): Boolean
 
     /** Writes [text] whole, or removes it when null. */
     fun write(name: String, text: String?)
@@ -24,6 +28,8 @@ class FileBlobs(private val dir: File) : Blobs {
     } catch (e: FileNotFoundException) {
         null
     }
+
+    override fun has(name: String) = AtomicFile(File(dir, name)).baseFile.exists()
 
     override fun write(name: String, text: String?) {
         val file = AtomicFile(File(dir, name))
@@ -47,13 +53,22 @@ class FileBlobs(private val dir: File) : Blobs {
  *
  * Read lazily, on first use, which is always off the main thread. Every change is written at
  * once except a playing episode's place, which is written now and then and whenever it stops
- * (see [setPlay]). Changes are recorded for sync only while an account is syncing ([beginSync]),
+ * (see [setPlay]). Only the few episode lists last used are held in memory. Changes are recorded for sync only while an account is syncing ([beginSync]),
  * so a phone that never syncs keeps no growing list of them.
  */
 internal class FeedStore(private val state: Blobs, private val lists: Blobs, private val clock: () -> Long) {
     private val lock = Any()
     private var loaded: FeedState? = null
-    private val feeds = HashMap<String, Feed?>()
+
+    // The lists last used, by their feed's key; a list not kept is held as null so it is not looked for again.
+    private val feeds = object : LinkedHashMap<String, Kept?>(HELD, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Kept?>) = size > HELD
+    }
+
+    /** One feed's episode list, with its episodes by their keys, worked out once when first asked. */
+    private class Kept(val feed: Feed) {
+        val byKey by lazy { feed.episodes.associateBy { keyOf(it.url) } }
+    }
 
     private val _revision = MutableStateFlow(0)
 
@@ -70,10 +85,20 @@ internal class FeedStore(private val state: Blobs, private val lists: Blobs, pri
     }
 
     private fun change(announce: Boolean = true, update: (FeedState) -> FeedState) = synchronized(lock) {
-        val next = update(now())
+        val before = now()
+        val next = update(before)
+        if (next === before) return@synchronized
         loaded = next
         state.write(STATE, json.encodeToString(FeedState.serializer(), next))
         if (announce) _revision.update { it + 1 }
+    }
+
+    // Lists read afresh that pages have not been told of yet.
+    private val held = AtomicBoolean(false)
+
+    /** Tells pages of the episode lists read afresh since they were last told, if any. */
+    fun announceHeld() {
+        if (held.getAndSet(false)) _revision.update { it + 1 }
     }
 
     fun subscriptions(): List<Subscription> = synchronized(lock) { now().subscriptions }
@@ -82,14 +107,26 @@ internal class FeedStore(private val state: Blobs, private val lists: Blobs, pri
     fun subscription(key: String): Subscription? = synchronized(lock) { now().subscriptions.firstOrNull { keyOf(it.url) == key } }
 
     /** The feed's episodes as last read, or null when it has not been read yet. */
-    fun feed(url: String): Feed? = synchronized(lock) {
-        feeds.getOrPut(keyOf(url)) {
-            try {
-                lists.read(listName(url))?.let { json.decodeFromString(Feed.serializer(), it) }
-            } catch (e: Exception) {
-                null
-            }
+    fun feed(url: String): Feed? = kept(url)?.feed
+
+    /** The episode of the feed at [url] whose file's address has the key [key]. */
+    fun episode(url: String, key: String): FeedEpisode? = kept(url)?.byKey?.get(key)
+
+    /**
+     * Whether the feed's episode list is kept, without reading it. A subscription that was
+     * read can still have lost its list: lists are left out of a move to a new phone.
+     */
+    fun hasList(url: String): Boolean = synchronized(lock) { feeds[keyOf(url)] != null || lists.has(listName(url)) }
+
+    private fun kept(url: String): Kept? = synchronized(lock) {
+        val key = keyOf(url)
+        if (feeds.containsKey(key)) return@synchronized feeds[key]
+        val read = try {
+            lists.read(listName(url))?.let { Kept(json.decodeFromString(Feed.serializer(), it)) }
+        } catch (e: Exception) {
+            null
         }
+        read.also { feeds[key] = it }
     }
 
     /** Subscribes to [url], read as [feed]; false when already subscribed. */
@@ -99,7 +136,7 @@ internal class FeedStore(private val state: Blobs, private val lists: Blobs, pri
             if (now.subscriptions.any { it.url == url }) return@change now
             added = true
             keep(url, feed)
-            val subscription = Subscription(url, feed.title, feed.author, feed.image, etag, modified, clock())
+            val subscription = Subscription(url, feed.title, feed.author, feed.image, etag, modified, clock(), episodeCount = feed.episodes.size)
             now.copy(subscriptions = now.subscriptions + subscription, sync = now.sync.recording { it.copy(added = it.added + url, removed = it.removed - url) })
         }
         return added
@@ -111,11 +148,17 @@ internal class FeedStore(private val state: Blobs, private val lists: Blobs, pri
         now.copy(subscriptions = now.subscriptions.filter { it.url != url }, sync = now.sync.recording { it.copy(added = it.added - url, removed = it.removed + url) })
     }
 
-    /** The feed at [url] was read afresh as [feed]. */
-    fun refreshed(url: String, feed: Feed, etag: String?, modified: String?) = change { now ->
+    /** The feed at [url] was read afresh as [feed]. Pages are not told yet: a round of reading tells them once, at its end ([announceHeld]). */
+    fun refreshed(url: String, feed: Feed, etag: String?, modified: String?) = change(announce = false) { now ->
         if (now.subscriptions.none { it.url == url }) return@change now
         keep(url, feed)
-        now.copy(subscriptions = now.subscriptions.map { if (it.url == url) it.copy(title = feed.title, author = feed.author, image = feed.image, etag = etag, modified = modified, refreshedAt = clock()) else it })
+        held.set(true)
+        val read = clock()
+        now.copy(
+            subscriptions = now.subscriptions.map {
+                if (it.url != url) it else it.copy(title = feed.title, author = feed.author, image = feed.image, etag = etag, modified = modified, refreshedAt = read, episodeCount = feed.episodes.size)
+            },
+        )
     }
 
     /** The feed at [url] was asked for and had not changed. */
@@ -128,17 +171,18 @@ internal class FeedStore(private val state: Blobs, private val lists: Blobs, pri
 
     /**
      * Sets where the owner is in [episode] of the feed at [podcast]. Written to storage only when
-     * [save] (a stop, a pause, the end, or a while since the last write), and screens told only
-     * then; a play heard from [startedMs] is also recorded for sync then.
+     * [save] (a stop, a pause, the end, or a while since the last write), and a play heard from
+     * [startedMs] recorded for sync then; screens are told only when [announce], as the write made
+     * now and then while playing changes nothing a page would show differently.
      */
-    fun setPlay(podcast: String, episode: FeedEpisode, play: PlayState, startedMs: Long, save: Boolean) {
+    fun setPlay(podcast: String, episode: FeedEpisode, play: PlayState, startedMs: Long, save: Boolean, announce: Boolean = save) {
         if (!save) {
             synchronized(lock) { loaded = now().let { it.copy(plays = it.plays + (episode.url to play)) } }
             return
         }
-        change { now ->
+        change(announce) { now ->
             val pending = PendingPlay(podcast, episode.url, episode.guid, startedMs / 1000, play.positionMs / 1000, play.durationMs / 1000, play.at)
-            now.copy(plays = now.plays + (episode.url to play), sync = now.sync.recording { it.copy(plays = it.plays + (episode.url to pending)) })
+            now.copy(plays = pruned(now.plays + (episode.url to play)), sync = now.sync.recording { it.copy(plays = it.plays + (episode.url to pending)) })
         }
     }
 
@@ -166,11 +210,14 @@ internal class FeedStore(private val state: Blobs, private val lists: Blobs, pri
      */
     fun remoteSubscriptions(added: List<String>, removed: List<String>, since: Long): List<String> {
         val fresh = ArrayList<String>()
-        change { now ->
+        var dropped = false
+        // Pages are told only when the list changed; most rounds bring nothing new.
+        change(announce = false) { now ->
             val pending = now.sync
-            val drop = removed.filter { it !in pending.added }.toSet()
-            drop.forEach(::forget)
             val have = now.subscriptions.mapTo(HashSet()) { it.url }
+            val drop = removed.filter { it !in pending.added && it in have }.toSet()
+            drop.forEach(::forget)
+            dropped = drop.isNotEmpty()
             val add = added.filter { it.isNotBlank() && it !in have && it !in pending.removed && it !in drop }.distinct()
             fresh += add
             now.copy(
@@ -178,6 +225,7 @@ internal class FeedStore(private val state: Blobs, private val lists: Blobs, pri
                 sync = pending.copy(subscriptionsSince = since),
             )
         }
+        if (dropped || fresh.isNotEmpty()) _revision.update { it + 1 }
         return fresh
     }
 
@@ -187,7 +235,12 @@ internal class FeedStore(private val state: Blobs, private val lists: Blobs, pri
      */
     fun subscriptionsSent(added: Set<String>, removed: Set<String>, since: Long, rewrites: Map<String, String>) = change { now ->
         val renamed = rewrites.filter { (old, new) -> new.isNotBlank() && new != old }
-        renamed.forEach { (old, new) -> feeds.remove(keyOf(old))?.let { feed -> keep(new, feed) }; lists.write(listName(old), null) }
+        // The kept list moves to the new name, so the show keeps its episodes without reading its feed again.
+        for ((old, new) in renamed) {
+            lists.read(listName(old))?.let { lists.write(listName(new), it) }
+            lists.write(listName(old), null)
+            feeds.remove(keyOf(old))
+        }
         now.copy(
             subscriptions = now.subscriptions.map { sub -> renamed[sub.url]?.let { sub.copy(url = it) } ?: sub }.distinctBy { it.url },
             sync = now.sync.copy(added = now.sync.added - added, removed = now.sync.removed - removed, subscriptionsSince = since),
@@ -203,23 +256,37 @@ internal class FeedStore(private val state: Blobs, private val lists: Blobs, pri
     }
 
     /**
-     * What the server says about [episode]: where it was left ([play]), or that it is new again
-     * (null), as of [at]. Taken only when newer than what is known here, waiting to be sent included.
+     * What the server says about episodes, all of a round's word at once: where each was left, or
+     * that it is new again. Each is taken only when it is of a show subscribed to here and newer
+     * than what is known here, waiting to be sent included. Written once, and pages told once, and
+     * only when anything was taken: a first round can bring an account's whole history.
      */
-    fun remotePlay(episode: String, play: PlayState?, at: Long) = synchronized(lock) {
-        val now = now()
-        val known = maxOf(now.plays[episode]?.at ?: Long.MIN_VALUE, now.sync.plays[episode]?.at ?: Long.MIN_VALUE)
-        if (at <= known) return@synchronized
-        change { it.copy(plays = if (play == null) it.plays - episode else it.plays + (episode to play)) }
+    fun remotePlays(heard: List<RemotePlay>) = change { now ->
+        val shows = now.subscriptions.mapTo(HashSet()) { it.url }
+        val plays = HashMap(now.plays)
+        var taken = false
+        for (word in heard) {
+            if (word.podcast !in shows) continue
+            val known = maxOf(plays[word.episode]?.at ?: Long.MIN_VALUE, now.sync.plays[word.episode]?.at ?: Long.MIN_VALUE)
+            if (word.at <= known) continue
+            if (word.play == null) plays -= word.episode else plays[word.episode] = word.play
+            taken = true
+        }
+        if (taken) now.copy(plays = pruned(plays)) else now
     }
 
     /** Sets the timestamp of the episode actions heard so far. */
     fun actionsHeard(since: Long) = change(announce = false) { it.copy(sync = it.sync.copy(actionsSince = since)) }
 
+    // Places are kept for episodes no longer listed too, should their show come back; only the
+    // newest are kept, so the file does not grow without end.
+    private fun pruned(plays: Map<String, PlayState>): Map<String, PlayState> =
+        if (plays.size <= MOST_PLAYS) plays else plays.entries.sortedByDescending { it.value.at }.take(MOST_PLAYS).associate { it.key to it.value }
+
     private fun SyncState.recording(change: (SyncState) -> SyncState) = if (account == null) this else change(this)
 
     private fun keep(url: String, feed: Feed) {
-        feeds[keyOf(url)] = feed
+        feeds[keyOf(url)] = Kept(feed)
         lists.write(listName(url), json.encodeToString(Feed.serializer(), feed))
     }
 
@@ -232,6 +299,12 @@ internal class FeedStore(private val state: Blobs, private val lists: Blobs, pri
 
     companion object {
         private const val STATE = "feeds.json"
+
+        /** How many episode lists are held in memory. */
+        private const val HELD = 4
+
+        /** How many episodes' places are kept. */
+        const val MOST_PLAYS = 2_000
         private val json = Json {
             ignoreUnknownKeys = true
             explicitNulls = false
