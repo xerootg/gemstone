@@ -44,6 +44,9 @@ internal fun Modifier.flipping(progress: () -> Float, leaving: Boolean, forward:
     val turn = if (leaving) PageFlip.leaving(progress()) else PageFlip.arriving(progress())
     rotationY = if (forward) turn.degrees else -turn.degrees
     alpha = turn.alpha
-    // The default camera sits close enough that a near edge-on page would sweep across the screen.
+    // The camera distance is in the platform's units of 72 pixels, not in pixels, so the
+    // default of 8 sits about 190 dp away on a dense phone, nearer than a page is wide, and a
+    // near edge-on page would sweep across the screen. Scaled by density it sits 12 x 72 dp
+    // away on every phone, about twice a page's width.
     cameraDistance = 12f * density
 }

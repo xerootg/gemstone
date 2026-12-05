@@ -15,6 +15,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -27,10 +28,8 @@ import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.compose.LifecycleStartEffect
 import io.github.xerootg.zunelauncher.ZuneApp
-import io.github.xerootg.zunelauncher.media.PlayState
 import io.github.xerootg.zunelauncher.media.Playback
 import io.github.xerootg.zunelauncher.motion.LocalTransition
 import io.github.xerootg.zunelauncher.motion.Settle
@@ -42,8 +41,9 @@ import kotlinx.coroutines.delay
  * The video player: the picture fitted to the screen, and over it controls that a tap shows
  * and hides and that go away by themselves while a video plays. It plays through the same
  * player and media session as music. Video never plays on behind the screen: leaving the
- * player or the launcher pauses it, and once the player has gone the music queue that videos
- * replaced comes back, paused where it was.
+ * player pauses it, while the launcher is stopped [Playback] keeps it paused whoever asks it to
+ * play, and once the player has gone the music queue that videos replaced comes back, paused
+ * where it was.
  */
 @Composable
 fun VideoPlayerScreen(app: ZuneApp) {
@@ -55,10 +55,13 @@ fun VideoPlayerScreen(app: ZuneApp) {
     val aspect by playback.videoAspect.collectAsState()
     val palette = LocalPalette.current
 
-    PlayerWindow(keepScreenOn = state == PlayState.Playing)
+    PlayerWindow(keepScreenOn = keepsScreenOn(state))
     val departing = LocalTransition.current.departing
     LaunchedEffect(departing) { if (departing) playback.pause() }
-    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { playback.pause() }
+    LifecycleStartEffect(playback) {
+        playback.setVideoInFront(true)
+        onStopOrDispose { playback.setVideoInFront(false) }
+    }
     DisposableEffect(playback) { onDispose { playback.closeVideo() } }
 
     var shown by remember { mutableStateOf(true) }
@@ -71,22 +74,23 @@ fun VideoPlayerScreen(app: ZuneApp) {
             shown = false
         }
     }
-    val controls by animateFloatAsState(
+    LaunchedEffect(state) { if (controlsShowThemselves(state)) shown = true }
+    val controls = animateFloatAsState(
         if (shown) 1f else 0f,
         tween(ZuneMotion.Overlay, easing = Settle.Standard),
         label = "controls",
     )
+    // Read through a derived state, so each frame of the fade redraws the controls' layer
+    // without recomposing the whole screen.
+    val present by remember { derivedStateOf { shown || controls.value > 0f } }
 
+    // The picture and its surround follow the theme like every other page; in light mode the
+    // bars around a picture of another shape are the light background, not black.
     Box(Modifier.fillMaxSize().background(palette.background)) {
         VideoPicture(playback, aspect)
-        Box(
-            Modifier.fillMaxSize().clickable(
-                remember { MutableInteractionSource() },
-                indication = null,
-                onClickLabel = if (shown) "hide the controls" else "show the controls",
-            ) { shown = !shown },
-        )
-        if (shown || controls > 0f) {
+        // Only reached while the controls are up: taps that miss them hide them.
+        TapCatcher("hide the controls") { shown = false }
+        if (present) {
             VideoControls(
                 playback = playback,
                 item = current,
@@ -95,10 +99,19 @@ fun VideoPlayerScreen(app: ZuneApp) {
                 hasNext = upNext.isNotEmpty(),
                 onTouch = { touches++ },
                 onScrub = { scrubbing = it },
-                modifier = Modifier.graphicsLayer { alpha = controls },
+                modifier = Modifier.graphicsLayer { alpha = controls.value },
             )
         }
+        // Over the fading controls, so a tap while they go brings them back instead of pressing
+        // a button that is no longer meant to be there.
+        if (!shown) TapCatcher("show the controls") { shown = true }
     }
+}
+
+/** The whole screen as one silent tap target. */
+@Composable
+private fun TapCatcher(label: String, onTap: () -> Unit) {
+    Box(Modifier.fillMaxSize().clickable(remember { MutableInteractionSource() }, indication = null, onClickLabel = label, onClick = onTap))
 }
 
 /**

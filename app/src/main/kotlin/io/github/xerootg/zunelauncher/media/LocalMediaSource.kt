@@ -80,8 +80,10 @@ class LocalMediaSource(private val context: Context) : MediaSource {
         val picked = SELECTED_PERMISSION?.let(::granted) == true
         val now = SourceAccess(audio = granted(AUDIO_PERMISSION), video = video || picked, videoLimited = !video && picked)
         if (now == _access.value && !force) return
+        // Only the music is parsed into a library; a video answer leaves it as it was.
+        val keepMusic = now.audio == _access.value.audio
         _access.value = now
-        invalidate()
+        invalidate(keepMusic)
     }
 
     // A scan or a copy arrives as a burst of change calls; wait for it to finish.
@@ -93,11 +95,14 @@ class LocalMediaSource(private val context: Context) : MediaSource {
         }
     }
 
-    // Called from the main thread and from IO.
-    private fun invalidate() {
+    /**
+     * Tells readers to ask again. Called from the main thread and from IO. [keepMusic] keeps
+     * the parsed music library when only video changed, so that asking again is cheap.
+     */
+    private fun invalidate(keepMusic: Boolean = false) {
         synchronized(cacheLock) {
             // Clear first: a reader woken by the new revision must not find the old copy.
-            library = null
+            if (!keepMusic) library = null
             _revision.value += 1
         }
     }

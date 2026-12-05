@@ -81,12 +81,21 @@ class Playback(private val context: Context) {
     val videoAspect: StateFlow<Float> = _videoAspect
 
     // What videos replaced, to be put back when they stop. Lives here rather than in the service
-    // because only this app's video screen starts and stops videos.
+    // because only this app's video screen starts and stops videos. Like the two below, it
+    // outlives a lost connection, so the player screen carries on once it is made again.
     private var setAside: SetAside? = null
 
+    // Whether the video screen is in front; see [setVideoInFront].
+    private var videoInFront = false
+
+    // The surface the video screen handed over, to hand over again after a reconnect.
+    private var videoSurface: Surface? = null
+
     private val listener = object : Player.Listener {
-        override fun onEvents(player: Player, events: Player.Events) =
+        override fun onEvents(player: Player, events: Player.Events) {
+            holdVideoBack(player)
             sync(player, events.contains(Player.EVENT_TIMELINE_CHANGED))
+        }
     }
 
     /** Starts the connection early, so a now-playing screen shows state without a command. */
@@ -96,7 +105,7 @@ class Playback(private val context: Context) {
         val token = SessionToken(context, ComponentName(context, PlaybackService::class.java))
         val future = MediaController.Builder(context, token)
             .setListener(object : MediaController.Listener {
-                override fun onDisconnected(controller: MediaController) = drop()
+                override fun onDisconnected(controller: MediaController) = drop(keepVideo = true)
             })
             .buildAsync()
         connecting = future
@@ -129,6 +138,9 @@ class Playback(private val context: Context) {
         if (items.isEmpty()) return
         command {
             if (setAside == null) setAside = setAsideFrom(it)
+            // The player is opening; its screen says so too once it is up, but the play below
+            // may reach the player before that and must not be undone.
+            videoInFront = true
             it.shuffleModeEnabled = false
             it.repeatMode = Player.REPEAT_MODE_OFF
         }
@@ -137,32 +149,53 @@ class Playback(private val context: Context) {
 
     /**
      * Stops the video and puts back what [playVideos] put aside: the music queue returns paused
-     * where it was left, or the queue is emptied when there was no music. Does nothing to a
-     * queue that is not playing a video.
+     * where it was left, with its shuffle and repeat, or the queue is emptied when there was no
+     * music. See [PlaybackRules.afterVideo] for a queue that is not on a video.
      */
     fun closeVideo() = command {
         val saved = setAside
         setAside = null
-        if (!PlaybackRules.isVideo(it.currentMediaItem?.mediaMetadata?.mediaType)) return@command
-        it.pause()
-        if (saved != null && saved.items.isNotEmpty()) {
-            it.setMediaItems(saved.items, saved.index, saved.positionMs)
-            it.prepare()
-        } else {
-            it.stop()
-            it.clearMediaItems()
+        val video = isVideo(it)
+        if (video) it.pause()
+        when (PlaybackRules.afterVideo(video, it.mediaItemCount, saved?.items?.size ?: 0)) {
+            AfterVideo.Restore -> saved?.let { music ->
+                it.setMediaItems(music.items, music.index, music.positionMs)
+                it.prepare()
+            }
+            AfterVideo.Clear -> {
+                it.stop()
+                it.clearMediaItems()
+            }
+            AfterVideo.Leave -> Unit
         }
+        // Even when the queue is left alone, [playVideos] already turned these off.
         if (saved != null) {
             it.shuffleModeEnabled = saved.shuffle
             it.repeatMode = saved.repeat
         }
     }
 
+    /**
+     * The video screen says whether it is in front: true while it is started, false once it
+     * stops or goes. While it is not, a video is kept paused whoever asks it to play, so its
+     * sound never carries on with nothing on screen; see [PlaybackRules.holdsVideoBack].
+     */
+    fun setVideoInFront(inFront: Boolean) = command {
+        videoInFront = inFront
+        holdVideoBack(it)
+    }
+
     /** Shows the playing video on [surface]. The screen that owns the surface calls this. */
-    fun setVideoSurface(surface: Surface) = command { it.setVideoSurface(surface) }
+    fun setVideoSurface(surface: Surface) = command {
+        videoSurface = surface
+        it.setVideoSurface(surface)
+    }
 
     /** Lets go of [surface] if it is still the one in use, before it is destroyed. */
-    fun clearVideoSurface(surface: Surface) = command { it.clearVideoSurface(surface) }
+    fun clearVideoSurface(surface: Surface) = command {
+        if (videoSurface === surface) videoSurface = null
+        it.clearVideoSurface(surface)
+    }
 
     fun pause() = command { it.pause() }
 
@@ -227,7 +260,7 @@ class Playback(private val context: Context) {
         if (!onMain { release() }) return
         val future = connecting
         pending.clear()
-        drop()
+        drop(keepVideo = false)
         future?.let(MediaController::releaseFuture)
     }
 
@@ -255,6 +288,8 @@ class Playback(private val context: Context) {
         }
         controller = ready
         ready.addListener(listener)
+        videoSurface?.let(ready::setVideoSurface)
+        holdVideoBack(ready)
         sync(ready, timelineChanged = true)
         val queued = pending.toList()
         pending.clear()
@@ -279,6 +314,12 @@ class Playback(private val context: Context) {
         _videoAspect.value = player.videoSize.let { PlaybackRules.aspectOf(it.width, it.height, it.pixelWidthHeightRatio) }
         tick(player.isPlaying)
     }
+
+    private fun holdVideoBack(player: Player) {
+        if (PlaybackRules.holdsVideoBack(isVideo(player), player.playWhenReady, videoInFront)) player.pause()
+    }
+
+    private fun isVideo(player: Player) = PlaybackRules.isVideo(player.currentMediaItem?.mediaMetadata?.mediaType)
 
     private fun setAsideFrom(player: Player): SetAside {
         val items = (0 until player.mediaItemCount).map(player::getMediaItemAt)
@@ -319,7 +360,11 @@ class Playback(private val context: Context) {
         }
     }
 
-    private fun drop() {
+    /**
+     * Forgets the controller and everything read from it. [keepVideo] keeps what the video
+     * screen set up, for a connection that was lost while it may still be up.
+     */
+    private fun drop(keepVideo: Boolean) {
         controller?.removeListener(listener)
         controller = null
         connecting = null
@@ -337,7 +382,11 @@ class Playback(private val context: Context) {
         _shuffle.value = false
         _repeat.value = RepeatMode.Off
         _videoAspect.value = 0f
-        setAside = null
+        if (!keepVideo) {
+            setAside = null
+            videoInFront = false
+            videoSurface = null
+        }
     }
 
     /** True when already on the main thread; otherwise posts [again] there and returns false. */

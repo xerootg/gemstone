@@ -135,6 +135,28 @@ class PlaybackRulesTest {
     }
 
     @Test
+    fun aVideoPlaysOnlyWhileItsScreenIsInFront() {
+        // A play from the lock screen or a headset with the player out of sight is undone.
+        assertTrue(PlaybackRules.holdsVideoBack(currentIsVideo = true, playWhenReady = true, videoInFront = false))
+        assertFalse(PlaybackRules.holdsVideoBack(currentIsVideo = true, playWhenReady = true, videoInFront = true))
+        // Already paused: nothing to undo.
+        assertFalse(PlaybackRules.holdsVideoBack(currentIsVideo = true, playWhenReady = false, videoInFront = false))
+        // Music plays on in the background as it always has.
+        assertFalse(PlaybackRules.holdsVideoBack(currentIsVideo = false, playWhenReady = true, videoInFront = false))
+    }
+
+    @Test
+    fun closingThePlayerPutsBackOnlyWhatVideosReplaced() {
+        assertEquals(AfterVideo.Restore, PlaybackRules.afterVideo(currentIsVideo = true, queueSize = 3, setAsideSize = 10))
+        assertEquals(AfterVideo.Clear, PlaybackRules.afterVideo(currentIsVideo = true, queueSize = 3, setAsideSize = 0))
+        // The session turned the videos down and kept the music: leave it.
+        assertEquals(AfterVideo.Leave, PlaybackRules.afterVideo(currentIsVideo = false, queueSize = 10, setAsideSize = 10))
+        // The service was lost and came back empty: the music still comes back.
+        assertEquals(AfterVideo.Restore, PlaybackRules.afterVideo(currentIsVideo = false, queueSize = 0, setAsideSize = 10))
+        assertEquals(AfterVideo.Leave, PlaybackRules.afterVideo(currentIsVideo = false, queueSize = 0, setAsideSize = 0))
+    }
+
+    @Test
     fun aspectAllowsForNonSquarePixels() {
         assertEquals(16f / 9f, PlaybackRules.aspectOf(1920, 1080, 1f), 0.001f)
         // Anamorphic: 720 stored columns shown 1.5 times as wide.

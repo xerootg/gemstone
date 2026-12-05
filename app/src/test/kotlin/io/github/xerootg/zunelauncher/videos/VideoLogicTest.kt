@@ -32,4 +32,23 @@ class VideoLogicTest {
         assertFalse(showsPause(PlayState.Ended))
         assertFalse(showsPause(PlayState.Idle))
     }
+
+    @Test
+    fun controlsComeBackWhenTheVideoStopsBeingHeard() {
+        assertTrue(controlsShowThemselves(PlayState.Paused))
+        assertTrue(controlsShowThemselves(PlayState.Ended))
+        // A pause for data is not a stop; the controls may stay out of the way.
+        assertFalse(controlsShowThemselves(PlayState.Buffering))
+        assertFalse(controlsShowThemselves(PlayState.Playing))
+        assertFalse(controlsShowThemselves(PlayState.Idle))
+    }
+
+    @Test
+    fun theScreenStaysOnThroughABuffer() {
+        assertTrue(keepsScreenOn(PlayState.Playing))
+        assertTrue(keepsScreenOn(PlayState.Buffering))
+        assertFalse(keepsScreenOn(PlayState.Paused))
+        assertFalse(keepsScreenOn(PlayState.Ended))
+        assertFalse(keepsScreenOn(PlayState.Idle))
+    }
 }

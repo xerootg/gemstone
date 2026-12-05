@@ -4,6 +4,7 @@ import android.content.ContentResolver
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.os.Build
 import android.util.Log
@@ -33,7 +34,7 @@ import java.io.FileNotFoundException
  * Everything remembered is dropped whenever [changes] moves, since a rescan can add, replace
  * or remove covers.
  */
-class Artwork(context: Context, changes: StateFlow<Int>) {
+class Artwork(private val context: Context, changes: StateFlow<Int>) {
     private val resolver = context.contentResolver
     // A few decodes at a time: a fling through a long list asks for covers faster than they
     // decode, and the whole IO pool working on rows already gone would starve the rows in view.
@@ -132,7 +133,7 @@ class Artwork(context: Context, changes: StateFlow<Int>) {
             }
         }
         return try {
-            decodeSampled(uri, size)
+            decodeSampled(uri, size) ?: videoFrame(uri, size)
         } catch (e: FileNotFoundException) {
             null
         } catch (e: Exception) {
@@ -150,6 +151,22 @@ class Artwork(context: Context, changes: StateFlow<Int>) {
         return resolver.openFileDescriptor(uri, "r")?.use { BitmapFactory.decodeFileDescriptor(it.fileDescriptor, null, options) }
     }
 
+    // A video's artwork is the video itself, which is no picture to decode: take a frame from it,
+    // reduced so its shorter side is about [size] whichever way the video is turned.
+    private fun videoFrame(uri: Uri, size: Int): Bitmap? {
+        val retriever = MediaMetadataRetriever()
+        try {
+            retriever.setDataSource(context, uri)
+            val width = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull() ?: return null
+            val height = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull() ?: return null
+            val box = frameBox(width, height, size)
+            if (box <= 0) return null
+            return retriever.getScaledFrameAtTime(-1, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, box, box)
+        } finally {
+            retriever.release()
+        }
+    }
+
     private fun key(artwork: String, step: Int) = "$step|$artwork"
 
     companion object {
@@ -164,6 +181,17 @@ class Artwork(context: Context, changes: StateFlow<Int>) {
             var step = 64
             while (step < sizePx && step < MAX_STEP) step *= 2
             return step
+        }
+
+        /**
+         * The side of the square a video frame is fitted into so that its shorter side comes
+         * out at [size], or smaller for a video smaller than that. Zero for an unknown size.
+         */
+        fun frameBox(width: Int, height: Int, size: Int): Int {
+            if (width <= 0 || height <= 0) return 0
+            val short = minOf(width, height)
+            val long = maxOf(width, height)
+            return if (short <= size) long else (size.toLong() * long / short).toInt()
         }
 
         /** The largest power-of-two reduction that keeps the shorter side at least [size]. */

@@ -6,11 +6,16 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 
 private const val EXTRA_DURATION = "zune.durationMs"
+private const val EXTRA_ARTWORK = "zune.artwork"
 
 /**
  * The playable URI travels twice: as the item's own URI and in its request metadata. A
  * controller's items reach the session without their URI, so the session puts it back from
  * the request metadata (see [PlaybackService]).
+ *
+ * A video's artwork is the video file itself, which only this app's [Artwork] loader knows to
+ * read as a thumbnail. The session would read whatever artwork URI it is given to the end for
+ * the notification, so a video's travels in the extras instead, out of the session's sight.
  */
 fun Playable.toMediaItem(): MediaItem {
     val target = Uri.parse(uri)
@@ -18,11 +23,16 @@ fun Playable.toMediaItem(): MediaItem {
         .setTitle(title)
         .setArtist(subtitle.ifEmpty { null })
         .setAlbumTitle(album)
-        .setArtworkUri(artwork?.let(Uri::parse))
+        .setArtworkUri(artwork?.takeIf { this !is Video }?.let(Uri::parse))
         .setMediaType(if (this is Video) MediaMetadata.MEDIA_TYPE_VIDEO else MediaMetadata.MEDIA_TYPE_MUSIC)
         .setIsBrowsable(false)
         .setIsPlayable(true)
-        .setExtras(Bundle().apply { putLong(EXTRA_DURATION, durationMs) })
+        .setExtras(
+            Bundle().apply {
+                putLong(EXTRA_DURATION, durationMs)
+                if (this@toMediaItem is Video) putString(EXTRA_ARTWORK, artwork)
+            },
+        )
         .build()
     return MediaItem.Builder()
         .setMediaId(id.encoded)
@@ -40,7 +50,7 @@ fun MediaItem.toPlayable(): Playable? {
         title = mediaMetadata.title?.toString().orEmpty(),
         subtitle = mediaMetadata.artist?.toString().orEmpty(),
         album = mediaMetadata.albumTitle?.toString(),
-        artwork = mediaMetadata.artworkUri?.toString(),
+        artwork = mediaMetadata.artworkUri?.toString() ?: mediaMetadata.extras?.getString(EXTRA_ARTWORK),
         uri = (localConfiguration?.uri ?: requestMetadata.mediaUri)?.toString().orEmpty(),
         durationMs = mediaMetadata.extras?.getLong(EXTRA_DURATION) ?: 0,
     )

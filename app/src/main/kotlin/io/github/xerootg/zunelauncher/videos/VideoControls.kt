@@ -62,8 +62,10 @@ private const val TransportGlowDelay = 18
  * The controls over the picture, laid out on a turned canvas 480 units wide that is fitted and
  * centred on the screen: back and the title at the top, previous, play or pause and next
  * across the middle, and the line with its times along the bottom. A scrim darkens the whole
- * screen behind them, heavier toward the bottom where the times sit. [onTouch] is told of every
- * button press and [onScrub] of the line being held and let go, so the auto-hide can wait.
+ * screen behind them, heavier toward the bottom where the times sit. It is the theme's own
+ * background, so in light mode the scrim is a light wash that keeps the theme's dark text
+ * readable. [onTouch] is told of every button press and tap on the line, and [onScrub] of the
+ * line being held and let go, so the auto-hide can wait.
  */
 @Composable
 fun VideoControls(
@@ -127,7 +129,7 @@ fun VideoControls(
                 onTouch()
                 playback.next()
             }
-            ScrubLine(playback, onScrub, Modifier.offset(x = zuneUnits(58f), y = zuneUnits(204f)))
+            ScrubLine(playback, onTouch, onScrub, Modifier.offset(x = zuneUnits(58f), y = zuneUnits(204f)))
         }
     }
 }
@@ -139,13 +141,14 @@ fun VideoControls(
  * gathers round the mark.
  */
 @Composable
-private fun ScrubLine(playback: Playback, onScrub: (Boolean) -> Unit, modifier: Modifier) {
+private fun ScrubLine(playback: Playback, onTouch: () -> Unit, onScrub: (Boolean) -> Unit, modifier: Modifier) {
     val palette = LocalPalette.current
     val position by playback.positionMs.collectAsState()
     val duration by playback.durationMs.collectAsState()
     var dragging by remember { mutableStateOf<Float?>(null) }
     val latestDuration by rememberUpdatedState(duration)
     val latestOnScrub by rememberUpdatedState(onScrub)
+    val latestOnTouch by rememberUpdatedState(onTouch)
     val glow by animateFloatAsState(
         if (dragging != null) 1f else 0f,
         tween(ZuneMotion.frames(13), easing = LinearEasing),
@@ -184,6 +187,7 @@ private fun ScrubLine(playback: Playback, onScrub: (Boolean) -> Unit, modifier: 
                 }
                 .pointerInput(Unit) {
                     detectTapGestures {
+                        latestOnTouch()
                         if (latestDuration > 0) playback.seek(seekTarget(it.x / size.width, latestDuration))
                     }
                 }

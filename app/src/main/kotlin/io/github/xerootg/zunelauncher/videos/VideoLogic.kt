@@ -19,3 +19,12 @@ fun controlsHideThemselves(state: PlayState, scrubbing: Boolean): Boolean = stat
 
 /** Whether the big button shows pause: whenever the owner means the video to play, even while it loads. */
 fun showsPause(state: PlayState): Boolean = state == PlayState.Playing || state == PlayState.Buffering
+
+/**
+ * Whether the controls come back by themselves: when the video stops being heard for a reason
+ * the owner may not have seen, such as reaching its end or a headset pausing it.
+ */
+fun controlsShowThemselves(state: PlayState): Boolean = state == PlayState.Paused || state == PlayState.Ended
+
+/** Whether the screen stays on: while a video plays, and while it waits for data to go on playing. */
+fun keepsScreenOn(state: PlayState): Boolean = state == PlayState.Playing || state == PlayState.Buffering

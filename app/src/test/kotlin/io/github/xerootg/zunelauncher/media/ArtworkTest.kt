@@ -20,4 +20,15 @@ class ArtworkTest {
         assertEquals(4, Artwork.sampleSize(1600, 1600, 400))
         assertEquals(1, Artwork.sampleSize(100, 100, 400))
     }
+
+    @Test
+    fun videoFramesComeOutWithTheShortSideAtTheWantedSize() {
+        // 1920 x 1080 fitted into a 455 square comes out 455 x 256: short side 256.
+        assertEquals(455, Artwork.frameBox(1920, 1080, 256))
+        // Turned the other way it is the same box.
+        assertEquals(455, Artwork.frameBox(1080, 1920, 256))
+        // A small video is not enlarged.
+        assertEquals(320, Artwork.frameBox(320, 240, 256))
+        assertEquals(0, Artwork.frameBox(0, 0, 256))
+    }
 }

@@ -61,7 +61,7 @@ fun VideosScreen(app: ZuneApp, requestAccess: () -> Unit, open: (Screen, HeroOri
         }
         val list = rememberMedia(source) { lettered(videos(), Video::title) { it.id.encoded } } ?: return@ZuneScreen
         if (list.ordered.isEmpty()) {
-            EmptyLine(if (access.videoLimited) "none of the videos you picked are on this phone" else "no videos on this phone yet")
+            EmptyLine(if (access.videoLimited) "no videos among what you picked" else "no videos on this phone yet")
             return@ZuneScreen
         }
         LetteredList(list, Modifier.weight(1f)) { video, slot ->

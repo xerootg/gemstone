@@ -8,6 +8,18 @@ enum class PlayState { Idle, Buffering, Playing, Paused, Ended }
 
 enum class RepeatMode { Off, One, All }
 
+/** What closing the video player does to the queue. */
+internal enum class AfterVideo {
+    /** Put back the music that videos replaced. */
+    Restore,
+
+    /** Empty the queue: there was no music to put back. */
+    Clear,
+
+    /** Leave the queue alone: it is not videos, so whatever is there is not the player's to change. */
+    Leave,
+}
+
 /** What a play/pause press should do. */
 internal enum class PlayPauseAction { Pause, Play, Nothing }
 
@@ -97,6 +109,28 @@ internal object PlaybackRules {
 
     /** What the player tells the system it is playing: a film's sound for video, music otherwise. */
     fun contentType(mediaType: Int?): Int = if (isVideo(mediaType)) C.AUDIO_CONTENT_TYPE_MOVIE else C.AUDIO_CONTENT_TYPE_MUSIC
+
+    /**
+     * Whether a video that is about to play, or playing, must be paused. A video is only seen
+     * on its own screen, so it plays only while that screen is in front: a play from the lock
+     * screen, the notification, a headset or a car with the screen off or another app on top
+     * would bring back its sound with nothing to watch.
+     */
+    fun holdsVideoBack(currentIsVideo: Boolean, playWhenReady: Boolean, videoInFront: Boolean): Boolean =
+        currentIsVideo && playWhenReady && !videoInFront
+
+    /**
+     * What closing the player does. A queue still on a video is put back to the music set
+     * aside, or emptied when there was none. A queue that is not on a video is music the
+     * session kept because it turned the videos down, and stays as it is; unless it is empty,
+     * as it is after the service was lost and started again, and then the music comes back.
+     */
+    fun afterVideo(currentIsVideo: Boolean, queueSize: Int, setAsideSize: Int): AfterVideo = when {
+        !currentIsVideo && queueSize > 0 -> AfterVideo.Leave
+        setAsideSize > 0 -> AfterVideo.Restore
+        currentIsVideo -> AfterVideo.Clear
+        else -> AfterVideo.Leave
+    }
 
     /** Whether a queue is music worth putting back after videos: something queued, none of it video. */
     fun isMusicQueue(mediaTypes: List<Int?>): Boolean = mediaTypes.isNotEmpty() && mediaTypes.none(::isVideo)
