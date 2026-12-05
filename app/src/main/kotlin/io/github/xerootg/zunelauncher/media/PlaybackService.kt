@@ -46,8 +46,9 @@ class PlaybackService : MediaSessionService() {
     private var artworkLoader: LateArtworkLoader? = null
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
-    // Asks sources what kind of stream a late item is, one at a time, off the player's thread.
-    private val streamTypes = Executors.newSingleThreadExecutor()
+    // Asks sources what kind of stream a late item is, off the player's thread. Each ask has a
+    // thread of its own, so a slow catalogue lookup does not hold up a server item loading next.
+    private val streamTypes = Executors.newCachedThreadPool()
     private var reports: PlayReports? = null
 
     // Reports go out one at a time in the order they were made: a pause and the stop that
@@ -138,6 +139,7 @@ class PlaybackService : MediaSessionService() {
             }
         })
         player.addListener(PassingOver(player, app.library))
+        stopWhenSourceLeaves(player, app.library)
         watchProgress(player, app.library)
         val pictures = LateArtworkLoader(DataSourceBitmapLoader.Builder(this).build(), app.artwork)
         artworkLoader = pictures
@@ -193,6 +195,24 @@ class PlaybackService : MediaSessionService() {
     }
 
     /**
+     * Stops the player when the source of the item it is on leaves the library, as a catalogue
+     * switched off or an account removed does, so nothing more is read from it: an item already
+     * loading would otherwise go on streaming from where it was found. Only a source that was
+     * there and went counts; servers still joining as the app starts have not left.
+     */
+    private fun stopWhenSourceLeaves(player: Player, library: CombinedSource) {
+        var before = library.names.value
+        scope.launch(Dispatchers.Main) {
+            library.names.collect { now ->
+                val gone = before - now
+                before = now
+                val playing = player.currentMediaItem?.mediaId?.let(MediaId::decode)
+                if (playing != null && playing.source in gone) player.stop()
+            }
+        }
+    }
+
+    /**
      * Moves on past a song its source cannot play now, for sources that ask for it: the song is
      * loaded once more if its source let go of an address that may have run out, then passed over
      * for the next, and the screens are told in the session's extras so now playing can say so.
@@ -204,12 +224,21 @@ class PlaybackService : MediaSessionService() {
         private var retried: String? = null
         private var passedInARow = 0
 
+        // The item the screens' line is shown with, and whether that is the failed song itself (no
+        // next to move on to) rather than the one after it. The line goes once that item is left,
+        // or once the failed song itself plays after all.
+        private var toldAt: String? = null
+        private var toldOnItself = false
+
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
             if (mediaItem?.mediaId != retried) retried = null
+            if (toldAt != null && mediaItem?.mediaId != toldAt) untell()
         }
 
         override fun onIsPlayingChanged(isPlaying: Boolean) {
-            if (isPlaying) passedInARow = 0
+            if (!isPlaying) return
+            passedInARow = 0
+            if (toldOnItself) untell()
         }
 
         override fun onPlayerError(error: PlaybackException) {
@@ -236,12 +265,20 @@ class PlaybackService : MediaSessionService() {
         }
 
         private fun tell(item: MediaItem, at: String) {
+            toldAt = at
+            toldOnItself = at == item.mediaId
             session?.setSessionExtras(
                 Bundle().apply {
                     putString(PassedOver.TITLE, item.mediaMetadata.title?.toString().orEmpty())
                     putString(PassedOver.AT, at)
                 },
             )
+        }
+
+        private fun untell() {
+            toldAt = null
+            toldOnItself = false
+            session?.setSessionExtras(Bundle())
         }
     }
 

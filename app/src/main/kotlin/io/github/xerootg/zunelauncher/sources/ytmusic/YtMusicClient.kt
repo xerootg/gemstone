@@ -1,6 +1,8 @@
 package io.github.xerootg.zunelauncher.sources.ytmusic
 
 import io.github.xerootg.zunelauncher.sources.fetch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -28,9 +30,10 @@ internal class YtMusicException(val kind: Kind, message: String) : Exception(mes
 
 /**
  * Calls the interface anonymously: no account, no cookies, and no identifier but the language and
- * country the phone is set to, which pick the charts and the words. Each answer is kept in memory
- * for a few minutes, so the rows of one page asking for the same thing ask the service once;
- * nothing is written anywhere, and nothing about what was asked is logged.
+ * country the phone is set to, which pick the charts and the words. The last few answers are kept
+ * in memory for a few minutes, and two asks for the same thing at once share one call, so the rows
+ * of one page asking for the same thing ask the service once; nothing is written anywhere, and
+ * nothing about what was asked is logged.
  */
 internal class YtMusicClient(
     private val http: OkHttpClient,
@@ -44,6 +47,11 @@ internal class YtMusicClient(
     private val kept = object : LinkedHashMap<String, Kept>(16, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Kept>) = size > KEPT
     }
+
+    // An ask holds the lock its key falls on while it calls, so a second ask for the same thing
+    // waits and then finds the answer kept. A few locks shared by all keys keep asks for different
+    // things mostly apart without a lock per key to clean up.
+    private val asking = Array(LOCKS) { Mutex() }
 
     suspend fun browse(browseId: String, params: String? = null): JsonObject = call("browse") {
         put("browseId", browseId)
@@ -89,7 +97,14 @@ internal class YtMusicClient(
                 }
             }.build()
         val key = "$url\n$body"
-        synchronized(kept) { kept[key]?.takeIf { clock() - it.at < KEEP_MS }?.let { return it.answer } }
+        return asking[Math.floorMod(key.hashCode(), LOCKS)].withLock {
+            synchronized(kept) { kept[key]?.takeIf { clock() - it.at < KEEP_MS }?.answer } ?: ask(url, body).also { answer ->
+                synchronized(kept) { kept[key] = Kept(clock(), answer) }
+            }
+        }
+    }
+
+    private suspend fun ask(url: HttpUrl, body: String): JsonObject {
         val request = Request.Builder().url(url)
             .header("User-Agent", YtMusicInterface.USER_AGENT)
             .header("X-YouTube-Client-Name", YtMusicInterface.CLIENT_NAME)
@@ -110,21 +125,21 @@ internal class YtMusicClient(
         } catch (e: IOException) {
             throw YtMusicException(YtMusicException.Kind.Unreachable, "no answer: ${e.javaClass.simpleName}")
         }
-        val parsed = try {
+        return try {
             json.parseToJsonElement(answer).jsonObject
         } catch (e: SerializationException) {
             throw YtMusicException(YtMusicException.Kind.Changed, "the answer is not JSON")
         } catch (e: IllegalArgumentException) {
             throw YtMusicException(YtMusicException.Kind.Changed, "the answer is not an object")
         }
-        synchronized(kept) { kept[key] = Kept(clock(), parsed) }
-        return parsed
     }
 
     private companion object {
         val JSON = "application/json".toMediaType()
         val json = Json { ignoreUnknownKeys = true }
-        const val KEPT = 48
+        // A whole parsed page is large, so only the last few are kept.
+        const val KEPT = 12
+        const val LOCKS = 8
         const val KEEP_MS = 10 * 60_000L
     }
 }

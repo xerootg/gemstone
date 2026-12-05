@@ -47,16 +47,31 @@ internal data class YtCollectionPage(val collection: YtCollection, val songs: Yt
 
 /**
  * Reads the interface's answers. The containers every answer of a kind has (the section list, a
- * page's header) are required: without them the answer is not what this reads, and the call fails
- * as [YtMusicException.Kind.Changed]. One item missing a part it needs is only left out, as the
- * service mixes kinds of item this does not show into its shelves.
+ * page's header, an album's song shelf) are required: without them the answer is not what this
+ * reads, and the call fails as [YtMusicException.Kind.Changed]. One item missing a part it needs
+ * is only left out, as the service mixes kinds of item this does not show into its shelves; but
+ * an answer with things in it of which none is recognised also fails as Changed, as that is how a
+ * renamed shelf or item looks. Only a truly empty answer (no sections, no rows, the service's own
+ * "nothing found" message) reads as empty.
  */
 internal object YtMusicParser {
     /** Every song and collection on every shelf of a browsed page, such as a genre's. */
     fun shelfItems(answer: JsonObject): List<YtItem> = shelves(answer).flatten()
 
-    /** The songs and collections of each shelf of a browsed page, such as the home page, shelf by shelf. */
-    fun shelves(answer: JsonObject): List<List<YtItem>> = sections(answer).map { shelf(it).mapNotNull(::item) }
+    /**
+     * The songs and collections of each shelf of a browsed page, such as the home page, shelf by
+     * shelf, leaving out sections of kinds this does not show. One shelf of items this does not
+     * show is left empty, as the service mixes such shelves in; a page where that is so of every
+     * shelf is a page this no longer reads.
+     */
+    fun shelves(answer: JsonObject): List<List<YtItem>> {
+        val sections = sections(answer)
+        val known = sections.mapNotNull(::shelf).map { rows -> rows.filter { continuationToken(it) == null } }
+        if (sections.isNotEmpty() && known.isEmpty()) changed("no shelf of a known kind")
+        val read = known.map { rows -> rows.mapNotNull(::item) }
+        if (known.any { it.isNotEmpty() } && read.all { it.isEmpty() }) changed("no known item")
+        return read
+    }
 
     /** The albums of the new releases page, which is one grid. */
     fun newReleases(answer: JsonObject): List<YtCollection> =
@@ -64,30 +79,38 @@ internal object YtMusicParser {
 
     /** The songs of the charts: the first shelf that lists songs, as the charts order them. */
     fun charts(answer: JsonObject): List<YtSong> =
-        sections(answer).map { section -> shelf(section).mapNotNull(::item).filterIsInstance<YtSong>() }.firstOrNull { it.isNotEmpty() }.orEmpty()
+        shelves(answer).map { it.filterIsInstance<YtSong>() }.firstOrNull { it.isNotEmpty() }.orEmpty()
 
     /** Every mood and genre, each a button on one of the page's grids. */
-    fun genres(answer: JsonObject): List<YtGenre> = sections(answer).flatMap { section ->
-        shelf(section).mapNotNull { element ->
-            val button = element.at("musicNavigationButtonRenderer") ?: return@mapNotNull null
-            val endpoint = button.at("clickCommand", "browseEndpoint") ?: return@mapNotNull null
-            val name = text(button.at("buttonText")).ifBlank { return@mapNotNull null }
-            YtGenre(endpoint.at("browseId").str() ?: return@mapNotNull null, endpoint.at("params").str(), name)
+    fun genres(answer: JsonObject): List<YtGenre> {
+        val sections = sections(answer)
+        val genres = sections.flatMap { section ->
+            shelf(section).orEmpty().mapNotNull { element ->
+                val button = element.at("musicNavigationButtonRenderer") ?: return@mapNotNull null
+                val endpoint = button.at("clickCommand", "browseEndpoint") ?: return@mapNotNull null
+                val name = text(button.at("buttonText")).ifBlank { return@mapNotNull null }
+                YtGenre(endpoint.at("browseId").str() ?: return@mapNotNull null, endpoint.at("params").str(), name)
+            }
         }
+        if (sections.isNotEmpty() && genres.isEmpty()) changed("no known genre button")
+        return genres
     }
 
     /** One page of a search narrowed to one kind, or the next page of it ([more] for an answer to a token). */
     fun search(answer: JsonObject, more: Boolean): YtList<YtItem> {
         val shelfObject = if (more) {
-            answer.at("continuationContents", "musicShelfContinuation") ?: return appended(answer)?.let { (items, token) -> YtList(items.mapNotNull(::item), token) } ?: changed("search page")
+            answer.at("continuationContents", "musicShelfContinuation") ?: return appended(answer)?.let { (rows, token) -> YtList(items(rows, ::item), token) } ?: changed("search page")
         } else {
             val contents = answer.at("contents", "tabbedSearchResultsRenderer", "tabs", 0, "tabRenderer", "content", "sectionListRenderer", "contents").arr()
                 ?: changed("search results")
-            // Nothing found is an answer too: the results then hold a message and no shelf.
-            contents.lastOrNull { it.at("musicShelfRenderer") != null }?.at("musicShelfRenderer") ?: return YtList(emptyList(), null)
+            contents.lastOrNull { it.at("musicShelfRenderer") != null }?.at("musicShelfRenderer") ?: run {
+                // Nothing found is an answer too: the results then hold the service's message and
+                // no shelf. Results with neither are a shelf this no longer recognises.
+                if (contents.isNotEmpty() && contents.none(::saysNothingFound)) changed("search shelf")
+                return YtList(emptyList(), null)
+            }
         }
-        val contents = shelfObject.at("contents").arr().orEmpty()
-        return YtList(contents.mapNotNull(::item), tokenOf(shelfObject))
+        return YtList(items(shelfObject.at("contents").arr().orEmpty(), ::item), tokenOf(shelfObject))
     }
 
     /** An album's or a playlist's page, the songs read in its own order. */
@@ -98,9 +121,9 @@ internal object YtMusicParser {
         val credit = credit(runs(header.at("straplineTextOne")).ifEmpty { runs(header.at("subtitle")) })
         val year = year(runs(header.at("subtitle"))).takeIf { kind == YtCollection.Kind.Album }
         val collection = YtCollection(kind, browseId, title, credit, thumbnail(header), year)
-        val shelf = songShelfOf(answer) ?: return YtCollectionPage(collection, YtList(emptyList(), null))
+        val shelf = songShelfOf(answer) ?: changed("song shelf")
         val album = if (kind == YtCollection.Kind.Album) title else ""
-        val songs = shelf.at("contents").arr().orEmpty().mapNotNull { song(it, credit, album, browseId.takeIf { kind == YtCollection.Kind.Album }) }
+        val songs = items(shelf.at("contents").arr().orEmpty()) { song(it, credit, album, browseId.takeIf { kind == YtCollection.Kind.Album }) }
         return YtCollectionPage(collection, YtList(songs, tokenOf(shelf)))
     }
 
@@ -109,10 +132,10 @@ internal object YtMusicParser {
         val shelfObject = answer.at("continuationContents", "musicPlaylistShelfContinuation")
             ?: answer.at("continuationContents", "musicShelfContinuation")
         if (shelfObject != null) {
-            return YtList(shelfObject.at("contents").arr().orEmpty().mapNotNull { song(it, credit, album, null) }, tokenOf(shelfObject))
+            return YtList(items(shelfObject.at("contents").arr().orEmpty()) { song(it, credit, album, null) }, tokenOf(shelfObject))
         }
-        val (items, token) = appended(answer) ?: changed("more songs")
-        return YtList(items.mapNotNull { song(it, credit, album, null) }, token)
+        val (rows, token) = appended(answer) ?: changed("more songs")
+        return YtList(items(rows) { song(it, credit, album, null) }, token)
     }
 
     /** One song, from what plays next after it, whose first entry is the song itself. */
@@ -142,12 +165,25 @@ internal object YtMusicParser {
             ?: answer.at("contents", "sectionListRenderer", "contents").arr()
             ?: changed("sections")
 
-    // The items of one section, whichever kind of shelf it is.
-    private fun shelf(section: JsonElement): List<JsonElement> =
+    // The items of one section, whichever kind of shelf it is; null for a section of another kind.
+    private fun shelf(section: JsonElement): List<JsonElement>? =
         section.at("musicCarouselShelfRenderer", "contents").arr()
             ?: section.at("gridRenderer", "items").arr()
             ?: section.at("musicShelfRenderer", "contents").arr()
-            ?: emptyList()
+
+    // What [read] makes of a shelf's rows, leaving out the token for more. Rows of which not one
+    // is recognised are rows of a kind this no longer knows.
+    private fun <T> items(rows: List<JsonElement>, read: (JsonElement) -> T?): List<T> {
+        val listed = rows.filter { continuationToken(it) == null }
+        val found = listed.mapNotNull(read)
+        if (listed.isNotEmpty() && found.isEmpty()) changed("no known item")
+        return found
+    }
+
+    // The section the service answers a search with when it found nothing: a message, perhaps
+    // with a suggested spelling beside it.
+    private fun saysNothingFound(section: JsonElement): Boolean =
+        section.at("itemSectionRenderer", "contents").arr()?.any { it.at("messageRenderer") != null || it.at("musicMessageRenderer") != null } == true
 
     private fun item(element: JsonElement): YtItem? =
         element.at("musicTwoRowItemRenderer")?.let(::twoRow) ?: element.at("musicResponsiveListItemRenderer")?.let(::listItem)

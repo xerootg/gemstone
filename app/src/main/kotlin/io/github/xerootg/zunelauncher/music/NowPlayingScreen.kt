@@ -132,7 +132,8 @@ private const val SkipDrag = 0.25f
 // Why shuffle and repeat are greyed over a queue of books or episodes, and how to have them back.
 private const val SpokenOrderLine = "books and podcasts play in order; queue songs to shuffle or repeat"
 
-private fun passedOverLine(title: String) = "${title.ifBlank { "a song" }} cannot be played right now"
+// The fixed words first, so a long title is what the one line cuts short.
+private fun passedOverLine(title: String) = if (title.isBlank()) "a song cannot be played right now" else "cannot be played right now: $title"
 
 /**
  * Now playing: artist and album at the top, the cover with the progress line under it, the

@@ -11,7 +11,10 @@ import io.github.xerootg.zunelauncher.media.SourceAccess
 import io.github.xerootg.zunelauncher.media.Stream
 import io.github.xerootg.zunelauncher.media.Track
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.runInterruptible
@@ -25,7 +28,9 @@ import kotlinx.coroutines.withTimeoutOrNull
  *
  * A found address is kept in memory until shortly before it runs out, so the player asking twice
  * as it starts a song (what kind of stream, then the stream) finds it once. A song that cannot be
- * resolved is passed over, the queue moving on; see [passesOver].
+ * resolved is remembered as such for a minute, so the player asking again (and again, as it does
+ * when a load fails) is answered at once rather than with another lookup; one song holds the
+ * queue for at most one lookup before it is passed over and the queue moves on; see [passesOver].
  */
 internal class YtMusicSource(private val streams: AudioStreams, private val clock: () -> Long = System::currentTimeMillis) : MediaSource {
     override val name = NAME
@@ -35,10 +40,19 @@ internal class YtMusicSource(private val streams: AudioStreams, private val cloc
 
     private class Kept(val offer: AudioOffer, val until: Long)
 
-    // Least used dropped first. Guarded by itself.
+    // Least used dropped first. Guarded by itself, as is [failed].
     private val kept = object : LinkedHashMap<String, Kept>(16, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Kept>) = size > KEPT
     }
+
+    // Songs whose lookup just failed, and until when that answer stands.
+    private val failed = object : LinkedHashMap<String, Long>(16, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Long>) = size > KEPT
+    }
+
+    // Lookups run here rather than in the caller, so giving up on one returns at once even while
+    // the extractor is still stuck in a read; it is interrupted and left to end on its own.
+    private val lookups = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     override suspend fun artists(): List<Artist> = emptyList()
     override suspend fun albums(within: MediaId, limit: Int): List<Album> = emptyList()
@@ -49,19 +63,31 @@ internal class YtMusicSource(private val streams: AudioStreams, private val cloc
 
     override suspend fun stream(id: MediaId): Stream? {
         if (id.source != NAME || id.kind != MediaId.Kind.Track) return null
-        synchronized(kept) { kept[id.key]?.takeIf { it.until > clock() }?.let { return Stream(it.offer.url, it.offer.headers) } }
-        val offer = withTimeoutOrNull(RESOLVE_MS) {
-            try {
-                runInterruptible(Dispatchers.IO) { AudioChoice.best(streams.offers(id.key)) }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                // Whatever the extractor throws, the song simply cannot be played now.
-                null
-            }
-        } ?: return null
-        synchronized(kept) { kept[id.key] = Kept(offer, untilOf(offer.url)) }
-        return Stream(offer.url, offer.headers)
+        synchronized(kept) {
+            kept[id.key]?.takeIf { it.until > clock() }?.let { return Stream(it.offer.url, it.offer.headers) }
+            if ((failed[id.key] ?: 0) > clock()) return null
+        }
+        val offer = lookUp(id.key)
+        synchronized(kept) {
+            if (offer == null) failed[id.key] = clock() + FAILED_MS else kept[id.key] = Kept(offer, untilOf(offer.url))
+        }
+        return offer?.let { Stream(it.url, it.headers) }
+    }
+
+    // The best stream on offer, or null when there is none or the lookup fails in any way at all:
+    // whatever the extractor throws, errors included (a library method missing on an older phone,
+    // its script engine running out of stack), the song simply cannot be played now.
+    private suspend fun lookUp(videoId: String): AudioOffer? {
+        val asking = lookups.async { runInterruptible { AudioChoice.best(streams.offers(videoId)) } }
+        return try {
+            withTimeoutOrNull(RESOLVE_MS) { asking.await() }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            null
+        } finally {
+            asking.cancel()
+        }
     }
 
     override suspend fun cover(artwork: String, sizePx: Int): Stream? {
@@ -72,6 +98,8 @@ internal class YtMusicSource(private val streams: AudioStreams, private val cloc
 
     override fun passesOver(id: MediaId) = id.source == NAME
 
+    // Only a found address is let go: a failed lookup stands for its minute, so a failed song is
+    // passed over at once instead of being looked up again.
     override fun forgetStream(id: MediaId): Boolean = synchronized(kept) { kept.remove(id.key) != null }
 
     // A stream address says when it runs out in its "expire" parameter, in seconds; it is let go a
@@ -90,6 +118,7 @@ internal class YtMusicSource(private val streams: AudioStreams, private val cloc
         private const val EARLY_MS = 5 * 60_000L
         private const val LONGEST_MS = 5 * 60 * 60_000L
         private const val SHORT_MS = 20 * 60_000L
+        private const val FAILED_MS = 60_000L
 
         /** A picture's address asked at about [sizePx] across, where its address says its size ("=w60-h60" or "=s60"). */
         fun sized(url: String, sizePx: Int): String =

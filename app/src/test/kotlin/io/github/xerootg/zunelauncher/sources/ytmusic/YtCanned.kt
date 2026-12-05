@@ -132,6 +132,25 @@ internal object YtCanned {
                 "longBylineText":{"runs":[${artistRun("Air", "UC-air")},$DOT,{"text":"Moon Safari","navigationEndpoint":${browse("MPREb_a1", "MUSIC_PAGE_TYPE_ALBUM")}},$DOT,{"text":"1998"}]},
                 "lengthText":{"runs":[{"text":"7:09"}]},"thumbnail":{"thumbnails":[{"url":"https://i.ytimg.com/vi/s-1/sd.jpg"}]}}}]}}}}}}]}}}}}"""
 
+    /** A browsed page with nothing on it: an empty answer, not a changed one. */
+    val emptyPage = singleColumn("")
+
+    /** A browsed page whose sections are all of a kind this does not know, as after a shelf is renamed. */
+    val renamedShelves = singleColumn("""{"musicCarouselShelfRendererV2":{"contents":[${albumTile("MPREb_n1", "New One", "Björk", "2026")}]}}""")
+
+    /** A browsed page whose shelves hold only items of a kind this does not know, as after an item is renamed. */
+    val renamedItems = singleColumn(carousel("""{"musicTwoRowItemRendererV2":{"title":{"runs":[{"text":"Moon Safari"}]}}}"""))
+
+    /** Search results holding neither a shelf this knows nor the service's nothing-found message. */
+    val searchRenamedShelf = """{"responseContext":{},"contents":{"tabbedSearchResultsRenderer":{"tabs":[{"tabRenderer":{"content":{"sectionListRenderer":{"contents":[
+        {"musicShelfRendererV2":{"contents":[${songRow("s-1", "La Femme d'Argent", "Air", null, "7:09")}]}}]}}}}]}}}"""
+
+    /** An album page with its header but no song shelf this knows. */
+    val albumRenamedShelf = twoColumn(
+        header("Moon Safari", artistRun("Air", "UC-air"), """{"text":"Album"},$DOT,{"text":"1998"}""", "https://lh3.googleusercontent.com/a1"),
+        """{"musicPlaylistShelfRendererV2":{"contents":[${songRow("t-1", "La Femme d'Argent", null, null, "7:09")}]}}""",
+    )
+
     /** An answer that no longer looks like any page this reads. */
     val unexpected = """{"responseContext":{},"contents":{"somethingNewRenderer":{"items":[]}}}"""
 }

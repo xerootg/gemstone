@@ -5,7 +5,16 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.pager.PagerState
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import io.github.xerootg.zunelauncher.Screen
 import io.github.xerootg.zunelauncher.ZuneApp
@@ -40,6 +49,7 @@ fun MarketMusicScreen(app: ZuneApp, open: (Screen, HeroOrigin?) -> Unit) {
     val sections = listOf("new releases", "picks") + (if (withPlaylists.isEmpty()) emptyList() else listOf("playlists")) + "charts"
     val actions = rememberMarketActions(app, open)
     val ready = rememberSourcesReady(app)
+    val pager = rememberSectionPager(sections)
     Box(Modifier.fillMaxSize()) {
         MarketBackdrop(rememberBackdropPicture(providers))
         ZuneScreen("music", contentTop = 65f, contentRise = 0f) {
@@ -54,7 +64,7 @@ fun MarketMusicScreen(app: ZuneApp, open: (Screen, HeroOrigin?) -> Unit) {
                 return@ZuneScreen
             }
             HoldTiming {
-                ZunePivot(sections, stripMoves = StoreStripMoves) { page ->
+                ZunePivot(sections, stripMoves = StoreStripMoves, pager = pager) { page ->
                     when (sections[page]) {
                         "new releases" -> CoverGrid(app, "new releases", "nothing new here", withMusic, actions) { provider, ask -> provider.music?.newReleases(ask) }
                         "picks" -> Picks(app, withMusic, actions)
@@ -65,6 +75,25 @@ fun MarketMusicScreen(app: ZuneApp, open: (Screen, HeroOrigin?) -> Unit) {
             }
         }
     }
+}
+
+/**
+ * The pager for [sections], holding its place by section name: the playlists section appearing or
+ * going while the page is kept would otherwise leave the page in view on its neighbour.
+ */
+@Composable
+private fun rememberSectionPager(sections: List<String>): PagerState {
+    val pager = rememberPagerState { sections.size }
+    var shown by rememberSaveable { mutableStateOf(sections.first()) }
+    val current by rememberUpdatedState(sections)
+    LaunchedEffect(pager) {
+        snapshotFlow { pager.currentPage }.collect { page -> current.getOrNull(page)?.let { shown = it } }
+    }
+    LaunchedEffect(sections) {
+        val at = sections.indexOf(shown)
+        if (at >= 0 && at != pager.currentPage) pager.scrollToPage(at)
+    }
+    return pager
 }
 
 /** A shelf of albums as a grid of covers, two across: the new releases, and the playlists. */

@@ -60,6 +60,27 @@ class YtMusicSourceTest {
     }
 
     @Test
+    fun aSongWhoseLookupFailsIsLookedUpOnceAndThenPassedOverAtOnce() = runBlocking {
+        val source = source { throw IOException("blocked") }
+        // The player asks what kind of stream, then for the stream, then again as it retries.
+        repeat(5) { assertNull(source.stream(song)) }
+        assertEquals(1, asked)
+        // No address was found, so none is let go and the player moves on rather than load it again.
+        assertFalse(source.forgetStream(song))
+        // A while later the song may play after all.
+        now += 61_000
+        assertNull(source.stream(song))
+        assertEquals(2, asked)
+    }
+
+    @Test
+    fun anErrorFromTheExtractorIsOnlyASongThatCannotBePlayedNow() = runBlocking {
+        // As a library method missing on an older phone, or its script engine running out of stack.
+        assertNull(source { throw NoSuchMethodError("java.net.URLDecoder.decode") }.stream(song))
+        assertNull(source { throw StackOverflowError() }.stream(song))
+    }
+
+    @Test
     fun onlyItsOwnSongsAreResolved() = runBlocking {
         val source = source { listOf(offer("https://r1.example/a")) }
         assertNull(source.stream(MediaId("other", MediaId.Kind.Track, "v-1")))

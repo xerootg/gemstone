@@ -13,6 +13,7 @@ import com.google.common.util.concurrent.ListenableFuture
 import com.google.common.util.concurrent.ListeningExecutorService
 import com.google.common.util.concurrent.MoreExecutors
 import kotlinx.coroutines.runBlocking
+import java.io.FileNotFoundException
 import java.io.IOException
 import java.util.concurrent.Executors
 
@@ -28,10 +29,17 @@ class LateStreamResolver(private val library: MediaSource) : ResolvingDataSource
         val address = dataSpec.uri.toString()
         val id = LateAddress.mediaOf(address) ?: throw IOException("not a media address")
         // Only the kind of trouble goes into the error: the player hands errors to the session.
-        val stream = runBlocking { library.stream(id) } ?: throw IOException("this item cannot be played now; its source may be signed out")
+        val stream = runBlocking { library.stream(id) } ?: throw unplayable(id)
         val uri = partUri(stream, LateAddress.partOf(address)) ?: throw IOException("this part of the item is no longer offered")
         return dataSpec.withUri(uri.toUri()).withAdditionalHeaders(stream.headers)
     }
+
+    // A source that passes failed items over has already given its one answer: the player is told
+    // in a way its load policy does not retry, so the queue moves on now rather than after several
+    // more asks. Any other source's item may come back (a server waking up), so it is retried.
+    private fun unplayable(id: MediaId): IOException =
+        if (library.passesOver(id)) FileNotFoundException("this item cannot be played now")
+        else IOException("this item cannot be played now; its source may be signed out")
 
     // An item in one file is its own first part.
     private fun partUri(stream: Stream, index: Int): String? =

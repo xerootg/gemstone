@@ -70,7 +70,8 @@ class Playback(private val context: Context) {
     private val _passedOver = MutableStateFlow<String?>(null)
     val passedOver: StateFlow<String?> = _passedOver
 
-    // The last song passed over and the item that was current right after, as the service said.
+    // The last song passed over and the item that was current right after, as the service said,
+    // until it says the line no longer applies.
     private var passed: Pair<String, String>? = null
 
     private val _position = MutableStateFlow(0L)
@@ -489,7 +490,8 @@ class Playback(private val context: Context) {
     private fun heardPassedOver(extras: Bundle) {
         val title = extras.getString(PassedOver.TITLE)
         val at = extras.getString(PassedOver.AT)
-        if (title != null && at != null) passed = title to at
+        // The service empties its extras once the line no longer applies.
+        passed = if (title != null && at != null) title to at else null
     }
 
     /** True when already on the main thread; otherwise posts [again] there and returns false. */

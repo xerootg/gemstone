@@ -17,7 +17,7 @@ internal object YtMusicInterface {
     val BASE: HttpUrl = "https://music.youtube.com/youtubei/v1/".toHttpUrl()
 
     const val CLIENT_NAME = "WEB_REMIX"
-    const val CLIENT_VERSION = "1.20251110.01.00"
+    const val CLIENT_VERSION = "1.20220606.03.00"
 
     /** The web client's public key, sent with every call as the web client sends it. */
     const val KEY = "AIzaSyC9XL3ZjWddXya6X74dJoCTL-WEYFDNX30"

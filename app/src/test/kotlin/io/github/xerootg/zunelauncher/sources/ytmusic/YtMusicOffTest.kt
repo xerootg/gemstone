@@ -1,12 +1,29 @@
 package io.github.xerootg.zunelauncher.sources.ytmusic
 
+import io.github.xerootg.zunelauncher.media.Album
+import io.github.xerootg.zunelauncher.media.Artist
 import io.github.xerootg.zunelauncher.media.CombinedSource
+import io.github.xerootg.zunelauncher.media.Genre
 import io.github.xerootg.zunelauncher.media.LabelledSource
 import io.github.xerootg.zunelauncher.media.LateAddress
 import io.github.xerootg.zunelauncher.media.MediaId
+import io.github.xerootg.zunelauncher.media.MediaSource
 import io.github.xerootg.zunelauncher.media.PageAsk
+import io.github.xerootg.zunelauncher.media.Shelf
+import io.github.xerootg.zunelauncher.media.SourceAccess
+import io.github.xerootg.zunelauncher.media.Track
+import io.github.xerootg.zunelauncher.sources.AccountStore
 import io.github.xerootg.zunelauncher.sources.CatalogueSwitch
+import io.github.xerootg.zunelauncher.sources.KeyValues
+import io.github.xerootg.zunelauncher.sources.SecretBox
+import io.github.xerootg.zunelauncher.sources.Sources
 import io.github.xerootg.zunelauncher.sources.SwitchedCatalogue
+import io.github.xerootg.zunelauncher.sources.feeds.FeedCanned
+import io.github.xerootg.zunelauncher.sources.feeds.FeedFetcher
+import io.github.xerootg.zunelauncher.sources.feeds.FeedSource
+import io.github.xerootg.zunelauncher.sources.feeds.FeedStore
+import io.github.xerootg.zunelauncher.sources.feeds.MemoryBlobs
+import io.github.xerootg.zunelauncher.sources.jellyfin.JellyfinClientInfo
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -26,6 +43,34 @@ import org.junit.Before
 import org.junit.Test
 import java.util.Locale
 import java.util.concurrent.TimeUnit
+
+private class MapValues : KeyValues {
+    private val map = HashMap<String, String>()
+    override fun get(key: String) = map[key]
+    override fun put(key: String, value: String?) {
+        if (value == null) map.remove(key) else map[key] = value
+    }
+}
+
+// No account is ever saved here, so nothing is ever sealed.
+private object PlainBox : SecretBox {
+    override fun seal(plain: String) = plain
+    override fun open(sealed: String) = sealed
+}
+
+// The phone's own music, of which there is none.
+private object NoMedia : MediaSource {
+    override val name = "phone"
+    override val shelves = emptySet<Shelf>()
+    override val access = MutableStateFlow(SourceAccess(audio = true, video = false))
+    override val revision = MutableStateFlow(0)
+    override suspend fun artists() = emptyList<Artist>()
+    override suspend fun albums(within: MediaId, limit: Int) = emptyList<Album>()
+    override suspend fun albumPage(from: Int, count: Int) = emptyList<Album>()
+    override suspend fun tracks(within: MediaId) = emptyList<Track>()
+    override suspend fun trackPage(from: Int, count: Int) = emptyList<Track>()
+    override suspend fun genres() = emptyList<Genre>()
+}
 
 /** With the catalogue switched off it does not exist, and nothing ever reaches the service. */
 class YtMusicOffTest {
@@ -73,6 +118,35 @@ class YtMusicOffTest {
         assertEquals(false, library.forgetStream(song))
         delay(100)
         assertEquals(0, made)
+        assertEquals(0, server.requestCount)
+    }
+
+    // The app's own wiring: the switch's catalogues handed to the sources, as the app does.
+    private fun sources(on: MutableStateFlow<Boolean>): Sources {
+        val feeds = FeedSource(FeedStore(MemoryBlobs(), MemoryBlobs()) { 0 }, FeedFetcher(http, FeedCanned.parser()), {})
+        val store = AccountStore(MapValues(), PlainBox)
+        return Sources(NoMedia, feeds, store, http, JellyfinClientInfo("1", "test"), CatalogueSwitch(on, scope, ::catalogue).catalogues)
+    }
+
+    @Test
+    fun theSourcesHaveNoCatalogueWhileOffAndGainAndLoseItWithTheSwitch() = runBlocking {
+        val on = MutableStateFlow(false)
+        val sources = sources(on)
+        withTimeout(2_000) { while (!sources.ready.value) delay(10) }
+        val song = MediaId(YtMusicSource.NAME, MediaId.Kind.Track, "v-1")
+        assertTrue(sources.market.value.isEmpty())
+        assertTrue(YtMusicSource.NAME !in sources.library.names.value)
+        assertNull(sources.library.stream(song))
+        assertEquals(0, made)
+        on.value = true
+        withTimeout(2_000) { while (sources.market.value.isEmpty()) delay(10) }
+        assertEquals(listOf(YtMusicMarket.NAME), sources.market.value.map { it.name })
+        withTimeout(2_000) { while (YtMusicSource.NAME !in sources.library.names.value) delay(10) }
+        assertTrue(sources.library.passesOver(song))
+        on.value = false
+        withTimeout(2_000) { while (sources.market.value.isNotEmpty()) delay(10) }
+        withTimeout(2_000) { while (YtMusicSource.NAME in sources.library.names.value) delay(10) }
+        assertNull(sources.library.stream(song))
         assertEquals(0, server.requestCount)
     }
 

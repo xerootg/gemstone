@@ -15,3 +15,8 @@ It brings with it, also unmodified:
 - Protocol Buffers lite runtime (https://github.com/protocolbuffers/protobuf), Copyright
   Google LLC, BSD 3-Clause License.
 - JSR 305 annotations (com.google.code.findbugs:jsr305), Apache License 2.0.
+
+For phones before Android 13 the app is built with core library desugaring, which the extractor
+needs, adding Google's desugared Java library (com.android.tools:desugar_jdk_libs_nio,
+https://github.com/google/desugar_jdk_libs), taken from OpenJDK: GNU General Public License,
+version 2, with the Classpath Exception.

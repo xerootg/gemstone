@@ -7,6 +7,8 @@ import io.github.xerootg.zunelauncher.media.MarketTrouble
 import io.github.xerootg.zunelauncher.media.MediaId
 import io.github.xerootg.zunelauncher.media.NotOffered
 import io.github.xerootg.zunelauncher.media.PageAsk
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
@@ -240,6 +242,36 @@ class YtMusicMarketTest {
         assertEquals(MarketResult.Refused(MarketTrouble.NeedsUpdate), market.song("s-1"))
         answer("<html>not json</html>")
         assertEquals(MarketResult.Refused(MarketTrouble.NeedsUpdate), market.genres(PageAsk()))
+    }
+
+    @Test
+    fun answersWithNothingRecognisedInThemSayTheProviderNeedsAnUpdate() = runBlocking {
+        val market = market()
+        answer(YtCanned.renamedShelves)
+        assertEquals(MarketResult.Refused(MarketTrouble.NeedsUpdate), market.newReleases(PageAsk()))
+        answer(YtCanned.renamedItems)
+        assertEquals(MarketResult.Refused(MarketTrouble.NeedsUpdate), market.picks(PageAsk()))
+        answer(YtCanned.searchRenamedShelf)
+        assertEquals(MarketResult.Refused(MarketTrouble.NeedsUpdate), market.songs("air", PageAsk()))
+        answer(YtCanned.albumRenamedShelf)
+        assertEquals(MarketResult.Refused(MarketTrouble.NeedsUpdate), market.album("MPREb_a1"))
+    }
+
+    @Test
+    fun aPageWithNothingOnItIsEmptyNotChanged() = runBlocking {
+        answer(YtCanned.emptyPage)
+        assertTrue(found(market().newReleases(PageAsk())).items.isEmpty())
+    }
+
+    @Test
+    fun twoShelvesAskingForTheSamePageAtOnceAskTheServiceOnce() = runBlocking {
+        server.enqueue(MockResponse().setBody(YtCanned.home).setHeader("Content-Type", "application/json").setBodyDelay(200, TimeUnit.MILLISECONDS))
+        val market = market()
+        val picks = async(Dispatchers.IO) { market.picks(PageAsk()) }
+        val playlists = async(Dispatchers.IO) { market.playlists(PageAsk()) }
+        found(picks.await())
+        found(playlists.await())
+        assertEquals(1, server.requestCount)
     }
 
     @Test

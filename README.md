@@ -102,7 +102,8 @@ with Jetpack Compose. Licensed under the GNU GPL v3.
   do: it can stop working whenever the service changes, and using it is outside the service's
   terms. While it is off it does not exist, and nothing is ever asked of the service. On, it is
   used anonymously (no account, no cookies): new releases are its new albums, picks the albums
-  on its home page, playlists (a section of their own) the playlists there, top songs its charts
+  and playlists on the first shelf of its home page, playlists (a section of their own) the
+  playlists on its other home shelves, top songs its charts
   for the phone's country, and its genres its moods and genres, each listing the albums and
   playlists on its page; search finds its songs, albums, artists and playlists. Albums and
   playlists open as album pages that play or queue them whole. A song's stream is found only as
@@ -110,8 +111,8 @@ with Jetpack Compose. Licensed under the GNU GPL v3.
   shortly before it runs out; a song that cannot be played right now says so in one line on now
   playing and the queue moves on to the next. When the service's answers stop looking as
   expected, its part of each shelf says it needs an update rather than showing an error.
-  Nothing about what is browsed or played is logged or stored; answers are kept in memory for a
-  few minutes. Signing in, and saving its playlists to your own servers, are not built.
+  Switching it off while one of its songs plays stops the player. Nothing about what is browsed
+  or played is logged or stored; the last few answers are kept in memory for a few minutes. Signing in, and saving its playlists to your own servers, are not built.
 - **Apps in the marketplace**: F-Droid's official repository is the app catalogue. The apps
   section is a twist of recently updated, newly added and categories (each category opens a
   page of its apps), and search lists the apps it finds beside music. An app's page has install
