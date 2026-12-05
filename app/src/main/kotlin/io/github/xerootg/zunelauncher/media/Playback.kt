@@ -18,9 +18,9 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * The one object screens use for playback: state to read and commands to send. It talks to
@@ -98,9 +98,9 @@ class Playback(private val context: Context) {
     // outlives a lost connection, so the player screen carries on once it is made again.
     private var setAside: SetAside? = null
 
-    // Goes up with every [playVideos], read and counted at the call so a player screen opened
-    // right after it sees its own number; see [videoSession].
-    private val videoSessions = AtomicInteger()
+    // Goes up with every [playVideos], counted at the call so a player screen opened right
+    // after it sees its own number; see [videoSession].
+    private val _videoSession = MutableStateFlow(0)
 
     // Whether the video screen is in front; see [setVideoInFront].
     private var videoInFront = false
@@ -153,7 +153,7 @@ class Playback(private val context: Context) {
      */
     fun playVideos(items: List<Video>, startIndex: Int = 0) {
         if (items.isEmpty()) return
-        videoSessions.incrementAndGet()
+        _videoSession.update { it + 1 }
         command {
             if (setAside == null) setAside = setAsideFrom(it)
             // The player is opening; its screen says so too once it is up, but the play below
@@ -166,11 +166,12 @@ class Playback(private val context: Context) {
     }
 
     /**
-     * Which [playVideos] is the latest. A player screen keeps the number it opened with and
-     * passes it to [closeVideo] and [setVideoInFront], so a screen that goes after newer videos
-     * were started cannot pause them or put the music back over them.
+     * Which [playVideos] is the latest. A player screen follows it until it starts to leave and
+     * passes the number it holds to [closeVideo] and [setVideoInFront], so a screen that goes
+     * after newer videos were started cannot pause them or put the music back over them; see
+     * [PlaybackRules.screenVideoSession].
      */
-    val videoSession: Int get() = videoSessions.get()
+    val videoSession: StateFlow<Int> = _videoSession
 
     /**
      * Stops the video and puts back what [playVideos] put aside: the music queue returns paused
@@ -179,7 +180,7 @@ class Playback(private val context: Context) {
      * once [session] is no longer the latest.
      */
     fun closeVideo(session: Int) = command {
-        if (!PlaybackRules.isLatestVideoSession(session, videoSessions.get())) return@command
+        if (!PlaybackRules.isLatestVideoSession(session, _videoSession.value)) return@command
         val saved = setAside
         setAside = null
         val video = isVideo(it)
@@ -209,7 +210,7 @@ class Playback(private val context: Context) {
      * nothing once [session] is no longer the latest.
      */
     fun setVideoInFront(inFront: Boolean, session: Int) = command {
-        if (!PlaybackRules.isLatestVideoSession(session, videoSessions.get())) return@command
+        if (!PlaybackRules.isLatestVideoSession(session, _videoSession.value)) return@command
         videoInFront = inFront
         holdVideoBack(it)
     }

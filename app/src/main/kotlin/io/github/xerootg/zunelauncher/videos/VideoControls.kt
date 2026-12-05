@@ -54,6 +54,7 @@ import io.github.xerootg.zunelauncher.ui.ZuneCanvas
 import io.github.xerootg.zunelauncher.ui.ZuneIcon
 import io.github.xerootg.zunelauncher.ui.ZuneType
 import io.github.xerootg.zunelauncher.ui.zuneUnits
+import kotlinx.coroutines.delay
 
 /** The big transport buttons light a moment into the press, so a passing touch does not flash them. */
 private const val TransportGlowDelay = 18
@@ -150,10 +151,19 @@ private fun ScrubLine(playback: Playback, onTouch: () -> Unit, modifier: Modifie
     val position by playback.positionMs.collectAsState()
     val duration by playback.durationMs.collectAsState()
     var dragging by remember { mutableStateOf<Float?>(null) }
-    // Where a drag was let go, shown until the player reports the position it moved to, so the
-    // mark does not jump back to the old place for a moment.
+    // Where a drag was let go, shown until the player reports a position there, so the mark
+    // does not jump back to the old place for a moment. A position tick from before the seek
+    // landed is not enough; a seek that never lands lets go after a while.
     var landing by remember { mutableStateOf<Float?>(null) }
-    LaunchedEffect(position, duration) { landing = null }
+    LaunchedEffect(landing, position, duration) {
+        val target = landing?.let { seekTarget(it, duration) } ?: return@LaunchedEffect
+        if (seekLanded(position, target)) landing = null
+    }
+    LaunchedEffect(landing) {
+        if (landing == null) return@LaunchedEffect
+        delay(SeekLandingTimeoutMs)
+        landing = null
+    }
     val latestDuration by rememberUpdatedState(duration)
     val latestOnTouch by rememberUpdatedState(onTouch)
     val glow by animateFloatAsState(
@@ -173,6 +183,7 @@ private fun ScrubLine(playback: Playback, onTouch: () -> Unit, modifier: Modifie
                     detectHorizontalDragGestures(
                         // With no known length there is nowhere to seek to.
                         onDragStart = {
+                            landing = null
                             if (latestDuration > 0) dragging = (it.x / size.width).coerceIn(0f, 1f)
                         },
                         onDragEnd = {

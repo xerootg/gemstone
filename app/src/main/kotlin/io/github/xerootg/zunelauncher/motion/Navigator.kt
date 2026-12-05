@@ -17,8 +17,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -132,15 +136,20 @@ class ZuneNavigator<S>(
 }
 
 /**
- * Swallows every touch before the content sees it. The leaving screen gets this: touches fall
- * through the arriving screen's empty parts, and a second tap there would act twice. Both
- * pages of a flip get it too.
+ * Makes a page that must not act ignore every way in: touches are swallowed before the content
+ * sees them, the page leaves the accessibility tree so a screen reader or switch cannot press
+ * it, and keys meant for something on it stop here (back still goes through, so it can cancel
+ * the transition). The leaving screen gets this: touches fall through the arriving screen's
+ * empty parts, and a second tap there would act twice. Both pages of a flip get it too.
  */
-private fun Modifier.ignoreTouches(): Modifier = pointerInput(Unit) {
-    awaitPointerEventScope {
-        while (true) awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() }
+private fun Modifier.ignoreInput(): Modifier = this
+    .clearAndSetSemantics {}
+    .onPreviewKeyEvent { it.key != Key.Back }
+    .pointerInput(Unit) {
+        awaitPointerEventScope {
+            while (true) awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() }
+        }
     }
-}
 
 val LocalBack = staticCompositionLocalOf<() -> Unit> { {} }
 
@@ -202,7 +211,7 @@ fun <S> ZuneNavHost(navigator: ZuneNavigator<S>, modifier: Modifier = Modifier, 
                 val deaf = leaving || run?.flip == true
                 CompositionLocalProvider(LocalTransition provides scope) {
                     holder.SaveableStateProvider(entry.id) {
-                        Box(Modifier.fillMaxSize().then(turn).then(if (deaf) Modifier.ignoreTouches() else Modifier)) {
+                        Box(Modifier.fillMaxSize().then(turn).then(if (deaf) Modifier.ignoreInput() else Modifier)) {
                             content(entry.screen)
                         }
                     }

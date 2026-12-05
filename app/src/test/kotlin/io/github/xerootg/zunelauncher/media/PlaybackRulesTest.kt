@@ -165,6 +165,20 @@ class PlaybackRulesTest {
     }
 
     @Test
+    fun aSecondStartWhileTheScreenIsUpIsStillThatScreensToClose() {
+        // Started again before the screen began to leave (it was still flipping in, say, and no
+        // second screen opened): the one screen up takes the new videos on, so its clean-up holds.
+        val held = PlaybackRules.screenVideoSession(held = 4, latest = 5, departing = false)
+        assertEquals(5, held)
+        assertTrue(PlaybackRules.isLatestVideoSession(held, latestSession = 5))
+        // Started while it was leaving: those belong to the screen they open, and this one's
+        // clean-up must not touch them.
+        val leaving = PlaybackRules.screenVideoSession(held = 4, latest = 5, departing = true)
+        assertEquals(4, leaving)
+        assertFalse(PlaybackRules.isLatestVideoSession(leaving, latestSession = 5))
+    }
+
+    @Test
     fun aspectAllowsForNonSquarePixels() {
         assertEquals(16f / 9f, PlaybackRules.aspectOf(1920, 1080, 1f), 0.001f)
         // Anamorphic: 720 stored columns shown 1.5 times as wide.

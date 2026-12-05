@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -34,6 +35,7 @@ import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.compose.LifecycleStartEffect
 import io.github.xerootg.zunelauncher.ZuneApp
 import io.github.xerootg.zunelauncher.media.Playback
+import io.github.xerootg.zunelauncher.media.PlaybackRules
 import io.github.xerootg.zunelauncher.motion.LocalTransition
 import io.github.xerootg.zunelauncher.motion.Settle
 import io.github.xerootg.zunelauncher.motion.ZuneMotion
@@ -46,8 +48,8 @@ import kotlinx.coroutines.delay
  * player and media session as music. Video never plays on behind the screen: leaving the
  * player pauses it, while the launcher is stopped [Playback] keeps it paused whoever asks it to
  * play, and once the player has gone the music queue that videos replaced comes back, paused
- * where it was. All of that belongs to the videos this screen opened with: if newer ones were
- * started before it went, it leaves them alone.
+ * where it was. All of that belongs to the videos this screen holds, which are the latest
+ * started until it begins to leave: if newer ones were started after that, it leaves them alone.
  */
 @Composable
 fun VideoPlayerScreen(app: ZuneApp) {
@@ -60,16 +62,19 @@ fun VideoPlayerScreen(app: ZuneApp) {
     val failed by playback.failed.collectAsState()
     val aspect by playback.videoAspect.collectAsState()
     val palette = LocalPalette.current
-    val session = remember { playback.videoSession }
+    val latestSession by playback.videoSession.collectAsState()
+    // Read when the clean-up runs, not when it was set up, so it closes what the screen holds then.
+    val session = remember { mutableIntStateOf(playback.videoSession.value) }
 
     val departing = LocalTransition.current.departing
+    SideEffect { session.intValue = PlaybackRules.screenVideoSession(session.intValue, latestSession, departing) }
     PlayerWindow(keepScreenOn = keepsScreenOn(state), departing = departing)
     LaunchedEffect(departing) { if (departing) playback.pause() }
     LifecycleStartEffect(playback) {
-        playback.setVideoInFront(true, session)
-        onStopOrDispose { playback.setVideoInFront(false, session) }
+        playback.setVideoInFront(true, session.intValue)
+        onStopOrDispose { playback.setVideoInFront(false, session.intValue) }
     }
-    DisposableEffect(playback) { onDispose { playback.closeVideo(session) } }
+    DisposableEffect(playback) { onDispose { playback.closeVideo(session.intValue) } }
 
     var shown by remember { mutableStateOf(true) }
     // Goes up with every press on the controls, so the wait before they hide starts again.

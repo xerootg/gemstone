@@ -134,10 +134,19 @@ internal object PlaybackRules {
 
     /**
      * Whether a player screen's clean-up still applies: only while no videos were started
-     * after the ones it opened with. Otherwise it would pause, or replace with music, videos
-     * that a newer player screen is showing.
+     * after the ones it holds. Otherwise it would pause, or replace with music, videos that a
+     * newer player screen is showing.
      */
     fun isLatestVideoSession(screenSession: Int, latestSession: Int): Boolean = screenSession == latestSession
+
+    /**
+     * Which videos a player screen answers for. While it is up it takes on any started since
+     * it opened: a second start can land while it is still arriving, and the navigator then
+     * keeps this screen instead of opening another, so nobody else would ever close them. From
+     * the moment it starts to leave it keeps what it has, so videos started meanwhile belong to
+     * the screen they open.
+     */
+    fun screenVideoSession(held: Int, latest: Int, departing: Boolean): Int = if (departing) held else latest
 
     /** Whether a queue is music worth putting back after videos: something queued, none of it video. */
     fun isMusicQueue(mediaTypes: List<Int?>): Boolean = mediaTypes.isNotEmpty() && mediaTypes.none(::isVideo)

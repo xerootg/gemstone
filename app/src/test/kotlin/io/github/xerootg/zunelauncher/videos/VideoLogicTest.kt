@@ -16,6 +16,15 @@ class VideoLogicTest {
     }
 
     @Test
+    fun aSeekHasLandedOnlyOnceThePositionIsNearItsTarget() {
+        assertTrue(seekLanded(positionMs = 60_000, targetMs = 60_000))
+        // Playing on a little before the next report still counts.
+        assertTrue(seekLanded(positionMs = 60_250, targetMs = 60_000))
+        // A report from the old place, sent before the seek got there, does not.
+        assertFalse(seekLanded(positionMs = 12_000, targetMs = 60_000))
+    }
+
+    @Test
     fun controlsHideOnlyWhileAVideoIsHeardAndNothingIsHeld() {
         assertTrue(controlsHideThemselves(PlayState.Playing, held = false))
         // A finger on a button or the line: hiding now would take the control from under it.

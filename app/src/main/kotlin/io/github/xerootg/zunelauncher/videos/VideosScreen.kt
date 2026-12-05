@@ -16,6 +16,7 @@ import io.github.xerootg.zunelauncher.Screen
 import io.github.xerootg.zunelauncher.ZuneApp
 import io.github.xerootg.zunelauncher.media.Video
 import io.github.xerootg.zunelauncher.motion.HeroOrigin
+import io.github.xerootg.zunelauncher.motion.LocalTransition
 import io.github.xerootg.zunelauncher.motion.rememberHold
 import io.github.xerootg.zunelauncher.motion.zuneHold
 import io.github.xerootg.zunelauncher.motion.zuneItem
@@ -64,8 +65,12 @@ fun VideosScreen(app: ZuneApp, requestAccess: () -> Unit, open: (Screen, HeroOri
             EmptyLine(if (access.videoLimited) "no videos among what you picked" else "no videos on this phone yet")
             return@ZuneScreen
         }
+        // Once this page is on its way out the player is already coming; starting videos again
+        // from here would hand the one player a second set it never opened.
+        val departing = LocalTransition.current.departing
         LetteredList(list, Modifier.weight(1f)) { video, slot ->
             VideoRow(video, slot) {
+                if (departing) return@VideoRow
                 app.playback.playVideos(list.ordered, list.ordered.indexOf(video))
                 open(Screen.VideoPlayer, null)
             }

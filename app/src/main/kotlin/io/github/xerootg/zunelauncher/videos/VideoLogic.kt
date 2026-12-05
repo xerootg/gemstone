@@ -2,11 +2,24 @@ package io.github.xerootg.zunelauncher.videos
 
 import io.github.xerootg.zunelauncher.media.PlayState
 import io.github.xerootg.zunelauncher.music.formatTime
+import kotlin.math.abs
 
 // The small decisions behind the video screens, kept free of Android so they can be tested.
 
 /** How long the player's controls stay up while a video plays and nothing touches them. */
 const val ControlsHideMs = 3_000L
+
+/** How long the scrub mark waits at a let-go place for the player to report it got there. */
+const val SeekLandingTimeoutMs = 1_000L
+
+/**
+ * Whether the player has reported a position where a seek was aimed. Positions come a few
+ * times a second, and a playing video has moved on a little by the time one arrives, so near
+ * is enough; a tick from the old place, sent before the seek landed, is not near.
+ */
+fun seekLanded(positionMs: Long, targetMs: Long): Boolean = abs(positionMs - targetMs) <= SeekLandedWithinMs
+
+private const val SeekLandedWithinMs = 500L
 
 /** A video row's second line: how long it runs, or nothing when the source does not know. */
 fun lengthLine(durationMs: Long): String = if (durationMs > 0) formatTime(durationMs) else ""
