@@ -11,7 +11,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -85,13 +84,12 @@ fun MarketMusicScreen(app: ZuneApp, open: (Screen, HeroOrigin?) -> Unit) {
 private fun rememberSectionPager(sections: List<String>): PagerState {
     val pager = rememberPagerState { sections.size }
     var shown by rememberSaveable { mutableStateOf(sections.first()) }
-    val current by rememberUpdatedState(sections)
-    LaunchedEffect(pager) {
-        snapshotFlow { pager.currentPage }.collect { page -> current.getOrNull(page)?.let { shown = it } }
-    }
+    // Back on the named section first, then following the pager by this list's names; started
+    // afresh for each new list, so a page number is never read against the wrong one.
     LaunchedEffect(sections) {
         val at = sections.indexOf(shown)
         if (at >= 0 && at != pager.currentPage) pager.scrollToPage(at)
+        snapshotFlow { pager.currentPage }.collect { page -> sections.getOrNull(page)?.let { shown = it } }
     }
     return pager
 }

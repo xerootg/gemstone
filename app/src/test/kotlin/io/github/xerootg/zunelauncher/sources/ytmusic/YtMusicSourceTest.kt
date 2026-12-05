@@ -2,6 +2,9 @@ package io.github.xerootg.zunelauncher.sources.ytmusic
 
 import io.github.xerootg.zunelauncher.media.LateAddress
 import io.github.xerootg.zunelauncher.media.MediaId
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -9,6 +12,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.IOException
+import java.util.concurrent.CountDownLatch
 
 class YtMusicSourceTest {
     private val song = MediaId(YtMusicSource.NAME, MediaId.Kind.Track, "v-1")
@@ -71,6 +75,19 @@ class YtMusicSourceTest {
         now += 61_000
         assertNull(source.stream(song))
         assertEquals(2, asked)
+    }
+
+    @Test
+    fun asksForASongWhileItIsLookedUpShareTheOneLookup() = runBlocking {
+        val gate = CountDownLatch(1)
+        val source = source { gate.await(); listOf(offer("https://r1.example/a")) }
+        val first = async(Dispatchers.IO) { source.stream(song) }
+        val second = async(Dispatchers.IO) { source.stream(song) }
+        delay(100)
+        gate.countDown()
+        assertEquals("https://r1.example/a", first.await()?.uri)
+        assertEquals("https://r1.example/a", second.await()?.uri)
+        assertEquals(1, asked)
     }
 
     @Test

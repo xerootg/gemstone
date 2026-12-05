@@ -38,7 +38,7 @@ class YtMusicMarketTest {
     @After
     fun stop() = server.shutdown()
 
-    private fun market() = YtMusicMarket(YtMusicClient(http, server.url("/youtubei/v1/"), Locale.UK) { now })
+    private fun market() = YtMusicMarket(YtMusicClient(http, server.url("/youtubei/v1/"), Locale.UK) { now }) { now }
 
     private fun answer(body: String) = server.enqueue(MockResponse().setBody(body).setHeader("Content-Type", "application/json"))
 
@@ -272,6 +272,19 @@ class YtMusicMarketTest {
         found(picks.await())
         found(playlists.await())
         assertEquals(1, server.requestCount)
+    }
+
+    @Test
+    fun aSearchIsReadAgainOnceOld() = runBlocking {
+        answer(YtCanned.searchSongs)
+        answer(YtCanned.searchSongs)
+        val market = market()
+        found(market.songs("air", PageAsk(0, 2)))
+        found(market.songs("air", PageAsk(0, 2)))
+        assertEquals(1, server.requestCount)
+        now += 11 * 60_000L
+        found(market.songs("air", PageAsk(0, 2)))
+        assertEquals(2, server.requestCount)
     }
 
     @Test

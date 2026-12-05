@@ -12,12 +12,14 @@ import io.github.xerootg.zunelauncher.media.Stream
 import io.github.xerootg.zunelauncher.media.Track
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.runInterruptible
@@ -53,6 +55,9 @@ internal class YtMusicSource(private val streams: AudioStreams, private val cloc
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Long>) = size > KEPT
     }
 
+    // Lookups under way, by song. Guarded by [kept].
+    private val lookingUp = HashMap<String, Deferred<AudioOffer?>>()
+
     // Lookups run here rather than in the caller, so giving up on one returns at once even while
     // the extractor is still stuck in a read; it is interrupted and left to end on its own.
     private val lookups = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -66,33 +71,49 @@ internal class YtMusicSource(private val streams: AudioStreams, private val cloc
 
     override suspend fun stream(id: MediaId): Stream? {
         if (id.source != NAME || id.kind != MediaId.Kind.Track) return null
-        synchronized(kept) {
+        val pending = synchronized(kept) {
             kept[id.key]?.takeIf { it.until > clock() }?.let { return Stream(it.offer.url, it.offer.headers) }
             if ((failed[id.key] ?: 0) > clock()) return null
+            lookingUp.getOrPut(id.key) { lookUp(id.key) }
         }
-        val offer = lookUp(id.key)
-        synchronized(kept) {
-            if (offer == null) failed[id.key] = clock() + FAILED_MS else kept[id.key] = Kept(offer, untilOf(offer.url))
-        }
-        return offer?.let { Stream(it.url, it.headers) }
-    }
-
-    // The best stream on offer, or null when there is none or the lookup fails in any way at all:
-    // whatever the extractor throws, errors included (a library method missing on an older phone,
-    // its script engine running out of stack), the song simply cannot be played now.
-    private suspend fun lookUp(videoId: String): AudioOffer? {
-        val asking = lookups.async { runInterruptible { AudioChoice.best(streams.offers(videoId)) } }
-        return try {
-            withTimeoutOrNull(RESOLVE_MS) { asking.await() }
+        val offer = try {
+            withTimeoutOrNull(RESOLVE_MS) { pending.await() }.also { found ->
+                // Given up on: the song counts as failed now, so asking again does not wait again.
+                if (found == null && pending.isActive) synchronized(kept) {
+                    lookingUp.remove(id.key, pending)
+                    failed[id.key] = clock() + FAILED_MS
+                }
+            }
         } catch (e: CancellationException) {
             // The caller giving up goes on up; the lookup alone being stopped (the catalogue was
             // switched off) is only a song that cannot be played.
             currentCoroutineContext().ensureActive()
             null
-        } catch (e: Throwable) {
-            null
+        }
+        return offer?.let { Stream(it.url, it.headers) }
+    }
+
+    // Starts the lookup of [videoId]'s best stream, which records its own answer, so every ask for
+    // the song while it runs shares it. Null when there is none or the lookup fails in any way at
+    // all: whatever the extractor throws, errors included (a library method missing on an older
+    // phone, its script engine running out of stack), the song simply cannot be played now.
+    private fun lookUp(videoId: String): Deferred<AudioOffer?> = lookups.async {
+        try {
+            val offer = try {
+                withTimeoutOrNull(RESOLVE_MS) { runInterruptible { AudioChoice.best(streams.offers(videoId)) } }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                null
+            }
+            synchronized(kept) {
+                if (offer == null) failed[videoId] = clock() + FAILED_MS else kept[videoId] = Kept(offer, untilOf(offer.url))
+            }
+            offer
         } finally {
-            asking.cancel()
+            // Only itself: a caller that gave up on it may have let a newer lookup start meanwhile.
+            val self = coroutineContext.job
+            synchronized(kept) { if (lookingUp[videoId] === self) lookingUp.remove(videoId) }
         }
     }
 

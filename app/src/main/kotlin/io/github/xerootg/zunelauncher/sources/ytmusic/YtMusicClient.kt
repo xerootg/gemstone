@@ -138,12 +138,14 @@ internal class YtMusicClient(
         }
     }
 
-    private companion object {
-        val JSON = "application/json".toMediaType()
-        val json = Json { ignoreUnknownKeys = true }
+    companion object {
+        private val JSON = "application/json".toMediaType()
+        private val json = Json { ignoreUnknownKeys = true }
         // A whole parsed page is large, so only the last few are kept.
-        const val KEPT = 12
-        const val LOCKS = 8
+        private const val KEPT = 12
+        private const val LOCKS = 8
+
+        /** How long an answer, and what was read on from it, is used again. */
         const val KEEP_MS = 10 * 60_000L
     }
 }

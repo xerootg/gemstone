@@ -34,7 +34,10 @@ import kotlinx.coroutines.sync.withLock
  * tokens the service hands out. An answer that does not look as expected says the provider needs
  * an update, rather than that something went wrong.
  */
-internal class YtMusicMarket(private val client: YtMusicClient) : MarketProvider, MusicShelves, MusicDetails, MusicSearch {
+internal class YtMusicMarket(
+    private val client: YtMusicClient,
+    private val clock: () -> Long = System::currentTimeMillis,
+) : MarketProvider, MusicShelves, MusicDetails, MusicSearch {
     override val id = YtMusicSource.NAME
     override val name = NAME
     override val music: MusicShelves get() = this
@@ -110,23 +113,28 @@ internal class YtMusicMarket(private val client: YtMusicClient) : MarketProvider
     private fun openable(items: List<YtItem>): List<YtCollection> =
         items.filterIsInstance<YtCollection>().filter { it.kind != YtCollection.Kind.Artist }.distinctBy { it.browseId }
 
-    // What one search has read so far and the token for the rest, kept for the session in memory
-    // only, so reading on asks for the next piece rather than starting again.
-    private class Searched(val items: MutableList<YtItem>, var more: String?)
+    // What one search has read so far and the token for the rest, kept in memory only and for as
+    // long as an answer is, so reading on asks for the next piece rather than starting again.
+    private class Searched(val at: Long, val items: MutableList<YtItem>, var more: String?)
 
+    // Least used dropped first. Guarded by itself; each search is read on under its own lock.
     private val searches = object : LinkedHashMap<String, Searched>(8, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Searched>) = size > SEARCHES
     }
-    private val searching = Mutex()
+
+    // A search holds the lock its key falls on while it reads, so asks for the same search wait
+    // for one another while the sections of one search page (songs, albums, ...) read side by side.
+    private val searching = Array(SEARCHES) { Mutex() }
 
     // The items of one kind found for [query] from place [page.from], reading on from the service
     // as far as the page needs. Items of other kinds the service mixed in are dropped, so the
     // places are in the service's count and each page says where the next starts.
     private suspend fun <T> searched(query: String, params: String, page: PageAsk, shown: (YtItem) -> T?) = asked {
-        searching.withLock {
-            val key = "$params\n$query"
-            val found = searches[key] ?: YtMusicParser.search(client.search(query, params), more = false)
-                .let { Searched(it.items.toMutableList(), it.more) }.also { searches[key] = it }
+        val key = "$params\n$query"
+        searching[Math.floorMod(key.hashCode(), SEARCHES)].withLock {
+            val found = synchronized(searches) { searches[key]?.takeIf { clock() - it.at < YtMusicClient.KEEP_MS } }
+                ?: YtMusicParser.search(client.search(query, params), more = false)
+                    .let { Searched(clock(), it.items.toMutableList(), it.more) }.also { synchronized(searches) { searches[key] = it } }
             var reads = 0
             while (found.items.size < page.from + page.count && reads++ < MORE_READS) {
                 val token = found.more ?: break
