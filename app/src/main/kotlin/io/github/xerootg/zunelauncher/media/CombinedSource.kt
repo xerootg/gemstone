@@ -196,6 +196,10 @@ class CombinedSource(private val entries: StateFlow<List<LabelledSource>>) : Med
     override suspend fun cover(artwork: String, sizePx: Int) =
         LateAddress.artSourceOf(artwork)?.let(::sourceOf)?.cover(artwork, sizePx)
 
+    override fun knowsArtists(id: MediaId) = sourceOf(id.source)?.knowsArtists(id) == true
+
+    override suspend fun artistInfo(id: MediaId) = sourceOf(id.source)?.artistInfo(id)
+
     override suspend fun resumeMs(id: MediaId) = sourceOf(id.source)?.resumeMs(id)
 
     override fun freshen(shelf: Shelf, force: Boolean) {

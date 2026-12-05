@@ -1,7 +1,7 @@
 package io.github.xerootg.zunelauncher.sources.feeds
 
 import io.github.xerootg.zunelauncher.media.MediaSource
-import io.github.xerootg.zunelauncher.sources.plainText
+import io.github.xerootg.zunelauncher.sources.plainNotes
 import io.github.xerootg.zunelauncher.sources.withEntities
 import org.xmlpull.v1.XmlPullParser
 import org.xmlpull.v1.XmlPullParserException
@@ -192,7 +192,7 @@ internal class FeedParser(private val newParser: () -> XmlPullParser) {
                 guid = item.guid,
                 publishedMs = item.published.takeIf { it > 0 } ?: item.updated,
                 durationMs = item.duration,
-                description = plainText(notes),
+                description = plainNotes(notes),
                 image = item.image,
             )
         }

@@ -1,6 +1,7 @@
 package io.github.xerootg.zunelauncher.sources.subsonic
 
 import io.github.xerootg.zunelauncher.media.Album
+import io.github.xerootg.zunelauncher.media.ArtistInfo
 import io.github.xerootg.zunelauncher.media.Genre
 import io.github.xerootg.zunelauncher.media.LateAddress
 import io.github.xerootg.zunelauncher.media.LocalLibrary
@@ -24,12 +25,18 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import java.util.TreeMap
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * A server that speaks the Subsonic API, such as Navidrome, through one account. Everything is
  * asked of the server when wanted, a page at a time for the long lists; how answers are kept and
  * how trouble comes and goes is [ServerCalls].
+ *
+ * Artist information is a side feature like ratings; see [artistInfo].
  *
  * Ratings are two playlists on the server; see [SubsonicRatings]. They keep their own record of
  * the server failing: for [ServerCalls.FAIL_FAST_MS] after a read or save of them finds the
@@ -71,6 +78,11 @@ class SubsonicSource internal constructor(
     // which run ahead wherever videos were left out; guarded by itself. See [songOffset].
     private val songPlaces = TreeMap<Int, Int>()
 
+    // Reads of one artist's information wait on each other rather than each going out: the
+    // related tiles all ask at once when the kept answer has run out. A read that failed fails
+    // the ones queued behind it at once (see [ServerCalls.SIDE_FAIL_MS]). A few bytes per artist.
+    private val infoReads = ConcurrentHashMap<String, Mutex>()
+
     // Asked afresh, the server shows whether it is still in trouble, for ratings as well.
     private val calls = ServerCalls(signedIn, SourceAccess(audio = true, video = false), clock) {
         ratingFailure = null
@@ -92,6 +104,7 @@ class SubsonicSource internal constructor(
     override suspend fun artists() = guard(emptyList()) {
         call("getArtists").artists?.index.orEmpty()
             .flatMap { it.artist }
+            .filter { it.id.isNotBlank() }
             .map(map::artist)
             .sortedBy { LocalLibrary.sortKey(it.name) }
     }
@@ -149,9 +162,40 @@ class SubsonicSource internal constructor(
         return Stream(client.url("stream", listOf("id" to id.key)).toString())
     }
 
+    override fun knowsArtists(id: MediaId) =
+        id.source == name && (id.kind == MediaId.Kind.Artist || id.kind == MediaId.Kind.Track)
+
+    // Every read here is a side call: now playing asks unasked on each change of song, and a
+    // server slow to gather artist information, or without the call at all, must not empty the
+    // lists. Such a failure is null, the page's one line; an error about this artist or song
+    // alone (not found, say) is an answer that knows nothing. Artists like this one are matched
+    // against the library only when the server named some by id; the index is a kept answer,
+    // shared with the artists list.
+    override suspend fun artistInfo(id: MediaId): ArtistInfo? = guard(null) {
+        if (!knowsArtists(id)) return@guard null
+        try {
+            val artistId = when (id.kind) {
+                MediaId.Kind.Artist -> id.key
+                else -> call("getSong", "id" to id.key, side = true).song?.artistId?.takeIf { it.isNotBlank() }
+            } ?: return@guard NOTHING_KNOWN
+            val info = info(artistId) ?: return@guard NOTHING_KNOWN
+            val library = if (info.similarArtist.any { it.id.isNotBlank() }) {
+                call("getArtists", side = true).artists?.index.orEmpty().flatMap { it.artist }.filter { it.id.isNotBlank() }.associate { it.id to map.artist(it) }
+            } else {
+                emptyMap()
+            }
+            map.artistInfo(artistId, info, library)
+        } catch (e: ServerException) {
+            if (e.aboutServer) throw e
+            warn(e.message.orEmpty())
+            NOTHING_KNOWN
+        }
+    }
+
     override suspend fun cover(artwork: String, sizePx: Int): Stream? {
         if (!signedIn || LateAddress.artSourceOf(artwork) != name) return null
         val key = LateAddress.artKeyOf(artwork) ?: return null
+        InfoPicture.parse(key)?.let { return infoPicture(it, sizePx) }
         return Stream(client.url("getCoverArt", listOf("id" to key, "size" to "$sizePx")).toString())
     }
 
@@ -197,6 +241,26 @@ class SubsonicSource internal constructor(
     private fun ratingTrouble(): ServerException? =
         ratingFailure?.takeIf { clock() - it.at < ServerCalls.FAIL_FAST_MS }?.e ?: calls.recentFailure()
 
+    // A failed call is thrown, not answered as no picture, so the loader tries it again later.
+    private suspend fun infoPicture(picture: InfoPicture, sizePx: Int): Stream? {
+        val info = info(picture.artistId) ?: return null
+        val address = if (picture.similar == null) {
+            SubsonicMapping.pictureFor(info, sizePx)
+        } else {
+            info.similarArtist.firstOrNull { LocalLibrary.clean(it.name) == picture.similar }?.artistImageUrl
+        }
+        // Only a full web address is loaded; anything else the server sent is no picture.
+        return address?.takeIf { it.toHttpUrlOrNull() != null }?.let { Stream(it) }
+    }
+
+    // One shape of the call for every use, so the answer kept for the artist page also serves
+    // now playing and each picture; asking for the related artists costs the server little more
+    // than the picture alone. See [infoReads].
+    private suspend fun info(artistId: String): ArtistInfoEntry? =
+        infoReads.computeIfAbsent(artistId) { Mutex() }.withLock {
+            call("getArtistInfo2", "id" to artistId, "count" to "$RELATED", "includeNotPresent" to "true", side = true).artistInfo2
+        }
+
     private suspend fun artistAlbums(key: String): List<Album> =
         call("getArtist", "id" to key).artist?.album.orEmpty().map(map::album)
 
@@ -235,13 +299,18 @@ class SubsonicSource internal constructor(
 
     private class Paged<T>(var end: Int) : ArrayList<T>()
 
-    private suspend fun call(endpoint: String, vararg params: Pair<String, String>): Response =
-        calls.call(endpoint + params.joinToString("&", "?") { "${it.first}=${it.second}" }) { client.get(endpoint, params.toList()) }
+    private suspend fun call(endpoint: String, vararg params: Pair<String, String>, side: Boolean = false): Response =
+        calls.call(endpoint + params.joinToString("&", "?") { "${it.first}=${it.second}" }, side) { client.get(endpoint, params.toList()) }
 
     private suspend fun <T> guard(empty: T, block: suspend () -> T): T = calls.guard(empty, warn, block)
 
     internal companion object {
         /** The most songs or albums the API gives in one answer. */
         const val MAX_PAGE = 500
+
+        /** The most artists like another that are asked for. */
+        const val RELATED = 20
+
+        private val NOTHING_KNOWN = ArtistInfo("", emptyList(), emptyList())
     }
 }

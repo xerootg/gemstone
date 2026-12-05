@@ -211,7 +211,7 @@ class Sources(
         _servers.value.values.forEach(ServerSource::refresh)
     }
 
-    /** Asks every server in trouble again at once, and the feeds when none could be read; the owner tapped a line saying so. */
+    /** Asks every server in trouble again at once, and the feeds when none could be read; the owner tapped a line saying something could not be read. */
     fun retry() {
         _servers.value.values.forEach(ServerSource::retry)
         if (feeds.access.value.trouble != null) feeds.freshen(Shelf.Podcasts, force = true)

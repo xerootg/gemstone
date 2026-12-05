@@ -7,7 +7,7 @@ import io.github.xerootg.zunelauncher.media.LateAddress
 import io.github.xerootg.zunelauncher.media.LocalLibrary
 import io.github.xerootg.zunelauncher.media.MediaId
 import io.github.xerootg.zunelauncher.media.Podcast
-import io.github.xerootg.zunelauncher.sources.plainText
+import io.github.xerootg.zunelauncher.sources.plainNotes
 import kotlin.math.roundToLong
 
 /**
@@ -66,7 +66,7 @@ internal class AbsMapping(private val source: String) {
             durationMs = msOf(episode.duration ?: episode.audioFile?.duration),
             artwork = art(podcast),
             uri = LateAddress.media(id),
-            description = plainText(episode.description.orEmpty()),
+            description = plainNotes(episode.description.orEmpty()),
             resumeMs = resumeOf(place),
             finished = place?.isFinished == true,
         )

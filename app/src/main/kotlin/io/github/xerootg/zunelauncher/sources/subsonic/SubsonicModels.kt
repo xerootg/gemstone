@@ -25,6 +25,8 @@ internal class Response(
     val genres: GenreList? = null,
     val songsByGenre: SongList? = null,
     val searchResult3: SearchResult? = null,
+    val song: SongEntry? = null,
+    val artistInfo2: ArtistInfoEntry? = null,
     val playlists: PlaylistList? = null,
     val playlist: Playlist? = null,
     val tokenInfo: TokenInfo? = null,
@@ -42,8 +44,31 @@ internal class ArtistIndex(val index: List<IndexEntry> = emptyList())
 @Serializable
 internal class IndexEntry(val artist: List<ArtistEntry> = emptyList())
 
+/**
+ * An artist in the index, or one like another. [artistImageUrl] is a picture elsewhere; it may
+ * carry a sign-in, so it never leaves the source.
+ */
 @Serializable
-internal class ArtistEntry(val id: String, val name: String = "", val albumCount: Int = 0)
+internal class ArtistEntry(
+    val id: String = "",
+    val name: String = "",
+    val albumCount: Int = 0,
+    val coverArt: String? = null,
+    val artistImageUrl: String? = null,
+)
+
+/**
+ * What the server knows of an artist. The biography may be marked up. The image addresses are
+ * one picture in three sizes and may carry a sign-in, so they never leave the source.
+ */
+@Serializable
+internal class ArtistInfoEntry(
+    val biography: String? = null,
+    val smallImageUrl: String? = null,
+    val mediumImageUrl: String? = null,
+    val largeImageUrl: String? = null,
+    val similarArtist: List<ArtistEntry> = emptyList(),
+)
 
 @Serializable
 internal class ArtistWithAlbums(val id: String, val name: String = "", val album: List<AlbumEntry> = emptyList())
