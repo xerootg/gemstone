@@ -47,7 +47,7 @@ class GpodderSyncTest {
     @After
     fun stop() = server.shutdown()
 
-    private fun sync() = GpodderSync(GpodderClient(http, server.url("/"), "ann", "pw", "phone"), store, "Phone") { fresh += it }
+    private fun sync() = GpodderSync(GpodderClient(http, server.url("/"), "ann", "pw", "phone"), store, "gpodder-1/phone", "Phone") { fresh += it }
 
     private fun answer(body: String = "", code: Int = 200) = server.enqueue(MockResponse().setResponseCode(code).setBody(body))
 
@@ -75,7 +75,8 @@ class GpodderSyncTest {
         val play = Json.parseToJsonElement(server.takeRequest().body.readUtf8()).jsonArray.single().jsonObject
         assertEquals("play", play["action"]!!.jsonPrimitive.content)
         assertEquals(episode.url, play["episode"]!!.jsonPrimitive.content)
-        assertEquals(showA, play["podcast"]!!.jsonPrimitive.content)
+        // Subscriptions went up first and the server cleaned the show's address: the play names it that way.
+        assertEquals("https://a.example/feed/", play["podcast"]!!.jsonPrimitive.content)
         assertEquals("phone", play["device"]!!.jsonPrimitive.content)
         assertEquals("g1", play["guid"]!!.jsonPrimitive.content)
         assertEquals(10L, play["started"]!!.jsonPrimitive.long)

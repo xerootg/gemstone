@@ -96,9 +96,12 @@ class FeedSource internal constructor(
     // stated length often runs past the real file's end, so that place would read as unfinished.
     private val heardOut = HashSet<String>()
 
-    /** Starts telling [sync] about changes; what was recorded for another account is let go. */
+    /**
+     * Starts telling [sync] about changes; what was recorded for another account is let go. When
+     * the phone is too full to write that, it is told anyway: each round starts by trying again.
+     */
     fun attach(sync: FeedSync) {
-        store.beginSync(sync.key)
+        saving { store.beginSync(sync.key) }
         this.sync = sync
         sync.changed()
     }
@@ -109,7 +112,9 @@ class FeedSource internal constructor(
     }
 
     /** Forgets what was waiting for the account [key]: it was signed out of. */
-    fun forgetSync(key: String) = store.endSync(key)
+    fun forgetSync(key: String) {
+        saving { store.endSync(key) }
+    }
 
     suspend fun subscribed(): List<Subscribed> = store.subscriptions().sortedBy { LocalLibrary.sortKey(titleOf(it)) }.map { Subscribed(it.url, titleOf(it)) }
 
@@ -154,7 +159,8 @@ class FeedSource internal constructor(
     }
 
     // What [write] gave, or null when the phone's storage would not take the change; nothing
-    // changed then, so it can be tried again.
+    // changed then, so it can be tried again. Every write that can come from a background job
+    // goes through here: a full phone must never crash the launcher or the player.
     private inline fun <T : Any> saving(write: () -> T): T? = try {
         write()
     } catch (e: CancellationException) {
@@ -334,9 +340,11 @@ class FeedSource internal constructor(
                 if (report.stage == PlayReport.Stage.Stopped) heardOut.remove(id.key)
                 return
             }
-            val from = (if (report.stage == PlayReport.Stage.Stopped) started.remove(id.key) else started[id.key]) ?: report.positionMs
+            val stopped = report.stage == PlayReport.Stage.Stopped
+            val from = (if (stopped) started.remove(id.key) else started[id.key]) ?: report.positionMs
             val save = report.stage != PlayReport.Stage.Progress || report.paused || now - (savedAt[id.key] ?: 0) >= SAVE_EVERY_MS
-            if (save) savedAt[id.key] = now
+            // A stop is always written, so nothing need be remembered about an episode no longer playing.
+            if (stopped) savedAt.remove(id.key) else if (save) savedAt[id.key] = now
             from to save
         }
         if (report.stage == PlayReport.Stage.Started) return
@@ -359,7 +367,9 @@ class FeedSource internal constructor(
             savedAt.remove(id.key)
             started.remove(id.key)
         } ?: 0
-        store.setPlay(show.url, episode, PlayState(durationMs, durationMs, finished = true, at = clock()), from, save = true)
+        val heard = PlayState(durationMs, durationMs, finished = true, at = clock())
+        // Too full to write, it is still held, so the pages show it heard; the next write keeps it.
+        saving { store.setPlay(show.url, episode, heard, from, save = true) } ?: store.setPlay(show.url, episode, heard, from, save = false)
         sync?.changed()
     }
 

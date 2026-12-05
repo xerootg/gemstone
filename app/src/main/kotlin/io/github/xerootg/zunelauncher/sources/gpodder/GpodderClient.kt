@@ -21,6 +21,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.ResponseBody
 
 /** A failed call. Its message names the kind of trouble and the HTTP status only, never an address or a name. */
 internal class GpodderException(trouble: SourceTrouble, val status: Int? = null) :
@@ -98,7 +99,7 @@ internal class GpodderClient(http: OkHttpClient, val base: HttpUrl, val user: St
                 }
                 @Suppress("UNCHECKED_CAST")
                 if (reader == null) return@fetch Unit as T
-                json.decodeFromString(reader, reply.body?.string() ?: throw GpodderException(SourceTrouble.Failed))
+                json.decodeFromString(reader, bounded(reply.body ?: throw GpodderException(SourceTrouble.Failed)))
             }
         } catch (e: GpodderException) {
             throw e
@@ -107,6 +108,15 @@ internal class GpodderClient(http: OkHttpClient, val base: HttpUrl, val user: St
         } catch (e: Exception) {
             throw GpodderException(troubleOf(e))
         }
+    }
+
+    // The reply as text, refused when longer than any real one: a first round can bring a whole
+    // history, but a broken or hostile server must not be able to fill the phone's memory.
+    private fun bounded(body: ResponseBody): String {
+        if (body.contentLength() > MOST_BYTES) throw GpodderException(SourceTrouble.Failed)
+        val source = body.source()
+        if (source.request(MOST_BYTES + 1)) throw GpodderException(SourceTrouble.Failed)
+        return source.buffer.readUtf8()
     }
 
     /** Cookies for as long as this client lives, never written anywhere. */
@@ -130,6 +140,9 @@ internal class GpodderClient(http: OkHttpClient, val base: HttpUrl, val user: St
     companion object {
         private val JSON = "application/json".toMediaType()
         private val EMPTY = ByteArray(0).toRequestBody(null)
+
+        /** The longest reply read: far above an account's whole history, far below what would hurt the phone. */
+        const val MOST_BYTES = 16L * 1024 * 1024
 
         val json = Json {
             ignoreUnknownKeys = true

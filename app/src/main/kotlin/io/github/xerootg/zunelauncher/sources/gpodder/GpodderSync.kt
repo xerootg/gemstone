@@ -28,12 +28,16 @@ import java.time.format.DateTimeFormatter
 internal class GpodderSync(
     private val client: GpodderClient,
     private val store: FeedStore,
+    private val account: String,
     private val caption: String,
     private val readNew: (List<String>) -> Unit,
 ) {
     private var introduced = false
 
     suspend fun run() {
+        // Normally already so; but a full phone can have refused it when the account was added,
+        // and a round must never mix this account's server with another's record.
+        store.beginSync(account)
         if (!introduced) {
             optional { client.login() }
             optional { client.nameDevice(caption) }

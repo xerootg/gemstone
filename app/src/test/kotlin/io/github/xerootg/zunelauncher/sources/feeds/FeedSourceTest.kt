@@ -260,6 +260,61 @@ class FeedSourceTest {
     }
 
     @Test
+    fun aFullPhoneNeverThrowsFromPlayingOrSyncing() = runBlocking {
+        var full = false
+        val disk = object : Blobs by state {
+            override fun write(name: String, text: String?) = if (full) throw java.io.IOException("no space") else state.write(name, text)
+        }
+        val tight = FeedSource(FeedStore(disk, lists) { now }, FeedFetcher(http, FeedCanned.parser()), {}) { now }
+        answer(FeedCanned.rss)
+        assertNull(tight.subscribe(url()))
+        val newer = tight.episodes(tight.podcastPage(0, 10).single().id)[0]
+        full = true
+        // Heard through on a full phone: no crash, and the pages still show it heard.
+        tight.played(newer.id)
+        assertTrue(tight.episodes(tight.podcastPage(0, 10).single().id)[0].finished)
+        var told = 0
+        val account = object : FeedSync {
+            override val key = "gpodder-1/phone"
+            override fun changed() { told++ }
+        }
+        tight.attach(account)
+        assertEquals(1, told)
+        tight.forgetSync(account.key)
+        // Once there is room, the next write keeps the play that could not be written.
+        full = false
+        tight.attach(account)
+        val reread = FeedSource(FeedStore(state, lists) { now }, FeedFetcher(http, FeedCanned.parser()), {}) { now }
+        assertTrue(reread.episodes(reread.podcastPage(0, 10).single().id)[0].finished)
+    }
+
+    @Test
+    fun aChangedEpisodePictureLetsTheRememberedOneGo() {
+        val episode = FeedEpisode("https://x.org/1.mp3", "one", image = "https://x.org/a.jpg")
+        store.subscribe("https://x.org/feed", Feed("t", episodes = listOf(episode)), null, null)
+        val before = store.pictures.value
+        store.refreshed("https://x.org/feed", Feed("t", episodes = listOf(episode)), null, null)
+        assertEquals(before, store.pictures.value)
+        store.refreshed("https://x.org/feed", Feed("t", episodes = listOf(episode.copy(image = "https://x.org/b.jpg"))), null, null)
+        assertEquals(before + 1, store.pictures.value)
+    }
+
+    @Test
+    fun aShowRenamedOntoOneAlreadySubscribedKeepsEveryKeyAndItsWaitingPlays() {
+        val old = "https://x.org/feed"
+        val kept = "https://x.org/feed/"
+        val episode = FeedEpisode("https://x.org/1.mp3", "one")
+        store.subscribe(kept, Feed("kept"), null, null)
+        store.subscribe(old, Feed("old", episodes = listOf(episode)), null, null)
+        store.beginSync("gpodder-1/phone")
+        store.setPlay(old, episode, PlayState(10_000, 60_000, at = now), 0, save = true)
+        store.subscriptionsSent(emptySet(), emptySet(), mapOf(old to kept))
+        assertEquals(listOf(kept), store.subscriptions().map { it.url })
+        assertEquals(kept, store.subscription(FeedStore.keyOf(old))?.url)
+        assertEquals(kept, store.pendingPlays().single().podcast)
+    }
+
+    @Test
     fun aQueuedEpisodeStillPlaysAfterTheSyncServerRenamesItsShow() = runBlocking {
         val show = subscribed()
         val queued = source.episodes(show)[0].id

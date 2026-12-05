@@ -94,7 +94,16 @@ internal class FeedStore(private val state: Blobs, private val lists: Blobs, pri
         }
     }
 
+    // Places of playing episodes not written yet, by their file's address; guarded by [lock]. Kept
+    // apart so the report made every second while playing does not copy every place kept.
+    private val unsaved = HashMap<String, PlayState>()
+
     private fun change(announce: Boolean = true, update: (FeedState) -> FeedState) = synchronized(lock) {
+        // Unwritten places go out with the next write of anything, so none is lost when the app stops.
+        if (unsaved.isNotEmpty()) {
+            loaded = now().let { it.copy(plays = pruned(it.plays + unsaved)) }
+            unsaved.clear()
+        }
         val before = now()
         val next = update(before)
         if (next === before) return@synchronized
@@ -162,10 +171,12 @@ internal class FeedStore(private val state: Blobs, private val lists: Blobs, pri
     /** The feed at [url] was read afresh as [feed]. Pages are not told yet: a round of reading tells them once, at its end ([announceHeld]). */
     fun refreshed(url: String, feed: Feed, etag: String?, modified: String?) = change(announce = false) { now ->
         if (now.subscriptions.none { it.url == url }) return@change now
+        // A picture not given before was never asked for, so nothing remembered is wrong.
+        val showPicture = now.subscriptions.any { it.url == url && it.image != null && it.image != feed.image }
+        // Compared before the kept list is replaced, after which it would always match.
+        if (showPicture || episodePicturesChanged(url, feed)) _pictures.update { it + 1 }
         keep(url, feed)
         held.set(true)
-        // A picture not given before was never asked for, so nothing remembered is wrong.
-        if (now.subscriptions.any { it.url == url && it.image != null && it.image != feed.image } || episodePicturesChanged(url, feed)) _pictures.update { it + 1 }
         val read = clock()
         now.copy(
             subscriptions = now.subscriptions.map {
@@ -174,7 +185,7 @@ internal class FeedStore(private val state: Blobs, private val lists: Blobs, pri
         )
     }
 
-    // Whether an episode kept from the last read of [url] now has another picture; read before it is replaced.
+    // Whether an episode kept from the last read of [url] now has another picture.
     private fun episodePicturesChanged(url: String, feed: Feed): Boolean {
         val before = kept(url)?.feed?.episodes?.associate { it.url to it.image } ?: return false
         return feed.episodes.any { episode -> before[episode.url]?.let { it != episode.image } == true }
@@ -182,11 +193,12 @@ internal class FeedStore(private val state: Blobs, private val lists: Blobs, pri
 
     /** The feed at [url] was asked for and had not changed. */
     fun unchanged(url: String) = change(announce = false) { now ->
+        if (now.subscriptions.none { it.url == url }) return@change now
         now.copy(subscriptions = now.subscriptions.map { if (it.url == url) it.copy(refreshedAt = clock()) else it })
     }
 
     /** Where the owner is in the episode whose file is at [episode]. */
-    fun play(episode: String): PlayState? = synchronized(lock) { now().plays[episode] }
+    fun play(episode: String): PlayState? = synchronized(lock) { unsaved[episode] ?: now().plays[episode] }
 
     /**
      * Sets where the owner is in [episode] of the feed at [podcast]. Written to storage only when
@@ -196,7 +208,7 @@ internal class FeedStore(private val state: Blobs, private val lists: Blobs, pri
      */
     fun setPlay(podcast: String, episode: FeedEpisode, play: PlayState, startedMs: Long, save: Boolean, announce: Boolean = save) {
         if (!save) {
-            synchronized(lock) { loaded = now().let { it.copy(plays = it.plays + (episode.url to play)) } }
+            synchronized(lock) { unsaved[episode.url] = play }
             return
         }
         change(announce) { now ->
@@ -240,6 +252,7 @@ internal class FeedStore(private val state: Blobs, private val lists: Blobs, pri
             // Only web addresses: anything else could never be read, and would sit in the list failing.
             val add = added.filter { it.toHttpUrlOrNull() != null && it !in have && it !in pending.removed && it !in drop }.distinct()
             fresh += add
+            if (drop.isEmpty() && add.isEmpty() && since == pending.subscriptionsSince) return@change now
             now.copy(
                 subscriptions = now.subscriptions.filter { it.url !in drop } + add.map { Subscription(it) },
                 sync = pending.copy(subscriptionsSince = since),
@@ -266,9 +279,14 @@ internal class FeedStore(private val state: Blobs, private val lists: Blobs, pri
             lists.write(listName(old), null)
             feeds.remove(keyOf(old))
         }
+        val moved = now.subscriptions.map { sub -> renamed[sub.url]?.let { sub.copy(url = it, formerKeys = sub.formerKeys + sub.key) } ?: sub }
+        // Renamed onto an address already subscribed to, the two become one show answering to every key either had.
+        val shows = moved.groupBy { it.url }.values.map { same -> if (same.size == 1) same[0] else same[0].copy(formerKeys = same.flatMapTo(LinkedHashSet()) { it.formerKeys }) }
+        // Plays waiting to go up name their show the way the server now does.
+        val plays = now.sync.plays.mapValues { (_, play) -> renamed[play.podcast]?.let { play.copy(podcast = it) } ?: play }
         now.copy(
-            subscriptions = now.subscriptions.map { sub -> renamed[sub.url]?.let { sub.copy(url = it, formerKeys = sub.formerKeys + sub.key) } ?: sub }.distinctBy { it.url },
-            sync = now.sync.copy(added = now.sync.added - added, removed = now.sync.removed - removed),
+            subscriptions = shows,
+            sync = now.sync.copy(added = now.sync.added - added, removed = now.sync.removed - removed, plays = plays),
         )
     }
 
