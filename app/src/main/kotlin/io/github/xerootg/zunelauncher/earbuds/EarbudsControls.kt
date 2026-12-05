@@ -112,9 +112,18 @@ fun earPauseRowBlocked(model: EarbudModel?, access: EarbudsAccess, sdk: Int): St
 /** One part's battery for a line: its name and its charge, or null when there is no reading. */
 data class PartLine(val part: Part, val name: String, val battery: Battery?)
 
-/** The parts a set shows, in order: left, right and case for buds, the one battery for a headset or a set not yet heard as either. */
+/**
+ * The parts a set shows, in order: left, right and case for buds, the one battery for a headset.
+ * What the [broadcast] reads decides, when it reads any battery, so a set not known by its model
+ * shows the parts it has rather than those of a model remembered from before; else the [model].
+ */
 fun partLines(model: EarbudModel?, broadcast: Broadcast?): List<PartLine> {
-    val headset = model?.form == EarbudModel.Form.Headset || (broadcast != null && broadcast.headset != null)
+    val budsRead = broadcast != null && (broadcast.left != null || broadcast.right != null || broadcast.case != null)
+    val headset = when {
+        broadcast?.headset != null -> true
+        budsRead -> false
+        else -> model?.form == EarbudModel.Form.Headset
+    }
     return if (headset) {
         listOf(PartLine(Part.Headset, "battery", broadcast?.headset))
     } else {

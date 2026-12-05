@@ -136,6 +136,12 @@ class EarbudsControlsTest {
     }
 
     @Test
+    fun theBroadcastsPartsWinOverARememberedHeadset() {
+        val parts = partLines(EarbudModel.AirPodsMax, Broadcast(null, left = Battery(80, false), right = Battery(70, false)))
+        assertEquals(listOf(Part.Left, Part.Right, Part.Case), parts.map { it.part })
+    }
+
+    @Test
     fun nowPlayingShowsTheLowerBud() {
         assertEquals(60, lowestBud(Broadcast(EarbudModel.AirPodsPro2, Battery(80, false), Battery(60, false))))
         assertEquals(80, lowestBud(Broadcast(EarbudModel.AirPodsPro2, Battery(80, false), null)))

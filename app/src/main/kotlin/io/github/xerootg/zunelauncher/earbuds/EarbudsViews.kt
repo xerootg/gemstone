@@ -64,9 +64,11 @@ fun batteriesLine(parts: List<PartLine>, absent: Color): AnnotatedString = build
  */
 @Composable
 fun EarbudsMark(earbuds: Earbuds, modifier: Modifier) {
-    val connected by earbuds.connected.collectAsState()
+    // Only while the set is connected right now: the minute after it disconnects is for seeing
+    // its case on the quick list, and music is no longer playing through it.
+    val present by earbuds.present.collectAsState()
     val broadcast by earbuds.broadcast.collectAsState()
-    val lowest = lowestBud(broadcast)?.takeIf { connected } ?: return
+    val lowest = lowestBud(broadcast)?.takeIf { present } ?: return
     // The smallest size is set in canvas units, so even at the largest system font "100%"
     // fits the place rather than being cut.
     val floor = with(LocalDensity.current) { zuneUnits(MarkFloorUnits).toSp() }

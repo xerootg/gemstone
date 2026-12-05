@@ -251,7 +251,11 @@ class Earbuds(private val context: Context, private val playback: Playback, priv
             heard.clear()
             chosen = null
         }
-        if (changed) modelFromLink = false
+        if (changed) {
+            modelFromLink = false
+            // A pause waiting for one set's bud is not the next set's to resume.
+            earPause.forget()
+        }
         device = set
         if (changed && set != null && linkWanted) openLinkNow()
         _present.value = set != null

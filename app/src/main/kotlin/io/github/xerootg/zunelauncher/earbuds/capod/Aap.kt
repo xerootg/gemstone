@@ -84,21 +84,23 @@ object Aap {
     }
 
     // The information payload starts with a few binary bytes, then strings each ended by a zero:
-    // the set's name, then its model number, then more. The name may be any text, even one
-    // that starts with bytes that look like the binary start, so rather than count fields the
-    // first one shaped like a model number ("A" and four digits) is taken; the name is not read.
+    // the set's name, then its model number, then the maker and more. The name may be any text,
+    // even one that starts with bytes that look like the binary start, so rather than count
+    // fields the model number is found by its shape ("A" and four digits). A name of that shape
+    // comes straight before the real one, so of a run of such fields the last is taken: the one
+    // followed by a field of another shape. The name itself is not kept.
     private fun modelNumber(payload: ByteArray): String? {
-        var at = 0
-        while (at < payload.size) {
-            val start = at
-            while (at < payload.size && payload[at].toInt() != 0) at++
-            if (at - start == 5) {
-                val field = String(payload, start, 5, Charsets.US_ASCII)
-                if (ModelNumberShape.matches(field)) return field
+        val fields = mutableListOf<ByteArray>()
+        var start = 0
+        for (at in 0..payload.size) {
+            if (at == payload.size || payload[at].toInt() == 0) {
+                fields += payload.copyOfRange(start, at)
+                start = at + 1
             }
-            at++
         }
-        return null
+        val shaped = fields.map { it.size == 5 && ModelNumberShape.matches(String(it, Charsets.US_ASCII)) }
+        val index = shaped.indices.firstOrNull { shaped[it] && shaped.getOrNull(it + 1) != true } ?: return null
+        return String(fields[index], Charsets.US_ASCII)
     }
 
     private val ModelNumberShape = Regex("A[0-9]{4}")
