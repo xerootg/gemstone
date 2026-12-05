@@ -261,7 +261,11 @@ private fun DrawScope.drawRing(colour: Color, radius: Float, half: Float, feathe
 }
 
 
-/** An icon's [outline] blurred by [blur] pixels, as the glow behind a pressed button that has no ring. */
+/**
+ * An icon's [outline] blurred by [blur] pixels, as the glow behind a pressed button that has no
+ * ring. The blur is a mask filter on the frame's own canvas: from Android 9, the oldest the
+ * launcher runs on, the hardware renderer draws through Skia and applies it.
+ */
 private class BlurredIcon(outline: Path, blur: Float) {
     private val path = outline.asAndroidPath()
     private val paint = Paint().asFrameworkPaint().apply {

@@ -12,8 +12,9 @@ sealed interface NotePiece {
 // An address starts with its scheme or with "www." and runs to the next space or quote.
 private val Address = Regex("""(?i)\b(?:https?://|www\.)[^\s<>"]+""")
 
-// Punctuation that ends a sentence rather than an address.
-private const val Trailing = ".,;:!?'"
+// Punctuation that ends a sentence or closes a quotation rather than an address, typographic
+// closing quotes among it.
+private const val Trailing = ".,;:!?'\u2019\u201D\u00BB"
 
 /**
  * Splits [text] into words and web addresses. An address loses the punctuation a sentence put

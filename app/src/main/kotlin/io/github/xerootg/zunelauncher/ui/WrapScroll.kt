@@ -31,7 +31,8 @@ data class WrapLines(val lines: List<String>, val scrolls: Boolean)
 /**
  * Decides [WrapLines] for [text] from where a layout of it with no line limit ended each line
  * ([lineEnds], offsets into [text], one per line). Within [maxLines] every line is kept as laid
- * out; beyond it the lines before the last are kept and the last holds the whole rest, unwrapped.
+ * out; beyond it the lines before the last are kept and the last holds the whole rest, unwrapped,
+ * its hard line breaks turned to spaces so all of it can scroll into view on one line.
  */
 fun wrapThenScroll(text: String, lineEnds: List<Int>, maxLines: Int): WrapLines {
     require(maxLines >= 1) { "at least one line" }
@@ -39,9 +40,12 @@ fun wrapThenScroll(text: String, lineEnds: List<Int>, maxLines: Int): WrapLines 
     val laid = starts.zip(lineEnds) { from, to -> text.substring(from, to).trim() }
     if (laid.size <= maxLines) return WrapLines(laid.ifEmpty { listOf(text.trim()) }, scrolls = false)
     val kept = laid.take(maxLines - 1)
-    val rest = text.substring(if (maxLines > 1) lineEnds[maxLines - 2] else 0).trim()
+    val rest = text.substring(if (maxLines > 1) lineEnds[maxLines - 2] else 0).trim().replace(LineBreaks, " ")
     return WrapLines(kept + rest, scrolls = true)
 }
+
+// A hard line break and the spaces around it, as one space on a scrolling line.
+private val LineBreaks = Regex("""\s*[\r\n\u2028\u2029]+\s*""")
 
 /**
  * Lays [text] out in [style] across [width] and decides how it wraps and scrolls; see

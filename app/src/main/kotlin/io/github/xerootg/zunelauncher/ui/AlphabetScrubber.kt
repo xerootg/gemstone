@@ -55,11 +55,15 @@ fun nearestLetter(letter: String, present: Set<String>): String? {
 fun scrubberWidth(): Dp = zuneUnits(14f)
 
 /**
- * How wide the index takes touches: its own width, but never narrower than a finger on a
- * narrow phone. The extra reaches a little over the list's right edge, where rows hold nothing.
+ * How wide the index takes touches: wider than its letters, as a finger is, and never narrower
+ * than a finger on a narrow phone. The extra reaches over the list's right edge, where rows hold
+ * nothing; it is set apart from [scrubberWidth], so slimming the letters' column costs no reach.
  */
 @Composable
-private fun scrubberTouchWidth(): Dp = maxOf(scrubberWidth(), 32.dp)
+private fun scrubberTouchWidth(): Dp = maxOf(zuneUnits(ScrubberTouch), 32.dp)
+
+/** How wide the index takes touches, in units, before the narrow-phone floor. */
+private const val ScrubberTouch = 24f
 
 /**
  * The index down the right edge of a list. Touch it and drag: the list follows the letter

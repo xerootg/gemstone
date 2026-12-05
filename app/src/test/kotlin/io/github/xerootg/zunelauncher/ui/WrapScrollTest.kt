@@ -55,6 +55,14 @@ class WrapScrollTest {
     }
 
     @Test
+    fun hardLineBreaksInTheScrollingRestBecomeSpaces() {
+        val text = "One\nTwo\nThree"
+        val shown = wrapThenScroll(text, ends(text, "One\n", "Two\n", "Three"), maxLines = 2)
+        assertEquals(listOf("One", "Two Three"), shown.lines)
+        assertTrue(shown.scrolls)
+    }
+
+    @Test
     fun anEmptyNameIsOneEmptyLine() {
         assertEquals(WrapLines(listOf(""), scrolls = false), wrapThenScroll("", listOf(0), maxLines = 2))
     }

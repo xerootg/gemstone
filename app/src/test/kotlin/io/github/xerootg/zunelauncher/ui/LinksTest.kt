@@ -34,6 +34,14 @@ class LinksTest {
     }
 
     @Test
+    fun aClosingQuoteIsNotPartOfTheAddress() {
+        assertEquals(
+            listOf(words("\u201C"), link("https://example.org/episode"), words("\u201D")),
+            splitLinks("\u201Chttps://example.org/episode\u201D"),
+        )
+    }
+
+    @Test
     fun aBracketTheAddressOpensStaysWithIt() {
         val wiki = "https://en.wikipedia.org/wiki/Air_(band)"
         assertEquals(listOf(link(wiki)), splitLinks(wiki))
