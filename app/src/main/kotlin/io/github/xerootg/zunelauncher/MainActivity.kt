@@ -22,7 +22,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
-import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
@@ -37,7 +37,10 @@ import io.github.xerootg.zunelauncher.contacts.ContactsScreen
 import io.github.xerootg.zunelauncher.data.Contact
 import io.github.xerootg.zunelauncher.data.SettingValues
 import io.github.xerootg.zunelauncher.home.HomeScreen
+import io.github.xerootg.zunelauncher.home.HomePressAction
 import io.github.xerootg.zunelauncher.home.HomeState
+import io.github.xerootg.zunelauncher.home.homePress
+import io.github.xerootg.zunelauncher.home.queuedKind
 import io.github.xerootg.zunelauncher.media.Album
 import io.github.xerootg.zunelauncher.media.Artist
 import io.github.xerootg.zunelauncher.media.Book
@@ -158,9 +161,17 @@ sealed interface Screen {
     data class MarketAppPage(val provider: String, val app: MarketApp) : Screen
 }
 
+/** One press of the phone's home button, and whether the launcher was in front when it came. */
+private class HomeKeyPress(val wasInFront: Boolean)
+
 class MainActivity : ComponentActivity() {
     private val app get() = application as ZuneApp
-    private val homePresses = mutableIntStateOf(0)
+    // A new object for each press, so the root acts on every one, even two alike.
+    private val homePress = mutableStateOf<HomeKeyPress?>(null)
+
+    // From resumed until stopped: a home press in that time came while the launcher was in front.
+    // A pause alone (the shade pulled down, a dialog over it) still leaves it in front.
+    private var inFront = false
 
     private val contactsPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) {
         app.contacts.refresh()
@@ -181,7 +192,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             ZuneRoot(
                 app = app,
-                homePresses = homePresses.intValue,
+                homeKey = homePress.value,
                 requestContacts = { contactsPermission.launch(Manifest.permission.READ_CONTACTS) },
                 requestMusic = ::requestMusic,
                 requestVideo = ::requestVideo,
@@ -193,12 +204,13 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        // Home pressed while already here: return to the top of the menu.
-        if (intent.hasCategory(Intent.CATEGORY_HOME)) homePresses.intValue++
+        // Coming back from another app, home arrives here before onResume, so [inFront] is still false.
+        if (intent.hasCategory(Intent.CATEGORY_HOME)) homePress.value = HomeKeyPress(wasInFront = inFront)
     }
 
     override fun onResume() {
         super.onResume()
+        inFront = true
         app.contacts.refresh()
         app.localMedia.refresh()
         app.sources.refresh()
@@ -214,6 +226,7 @@ class MainActivity : ComponentActivity() {
 
     // Stopped, nothing is drawn, so no swing is left running.
     override fun onStop() {
+        inFront = false
         app.tilt.stop()
         super.onStop()
     }
@@ -276,7 +289,7 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun ZuneRoot(
     app: ZuneApp,
-    homePresses: Int,
+    homeKey: HomeKeyPress?,
     requestContacts: () -> Unit,
     requestMusic: () -> Unit,
     requestVideo: () -> Unit,
@@ -320,10 +333,18 @@ private fun ZuneRoot(
     val overlay = remember { OverlayState() }
     val home = remember { HomeState() }
 
-    LaunchedEffect(homePresses) {
-        if (homePresses == 0) return@LaunchedEffect
+    LaunchedEffect(homeKey) {
+        val press = homeKey ?: return@LaunchedEffect
         overlay.dismiss()
-        if (navigator.atRoot) home.close() else navigator.popToRoot()
+        val queue = queuedKind(app.playback.current.value, app.playback.queue.value)
+        when (homePress(navigator.atRoot, home.quickListOpen, queue, press.wasInFront)) {
+            HomePressAction.PopToMenu -> navigator.popToRoot()
+            // In the root scope, as back does: a second press restarts this effect and would
+            // otherwise cut the close short with home left part way.
+            HomePressAction.CloseQuickList -> scope.launch { home.close() }
+            HomePressAction.OpenNowPlaying -> navigator.push(Screen.NowPlaying)
+            HomePressAction.Stay -> Unit
+        }
     }
 
     BackHandler {
