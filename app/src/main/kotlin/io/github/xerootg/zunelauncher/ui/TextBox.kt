@@ -62,6 +62,16 @@ enum class EntryKind(val options: KeyboardOptions, val oneLine: Boolean) {
     /** Words to look for: one line, and the keyboard's search key acts on them. */
     Search(KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Search), oneLine = true),
 
+    /**
+     * Text sent exactly as typed, such as a request body or headers: several lines, nothing
+     * capitalised or corrected, and a password-class keyboard so nothing typed is suggested or
+     * learned, since it can carry a token. Shown as typed.
+     */
+    Literal(
+        KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false, keyboardType = KeyboardType.Password, imeAction = ImeAction.Default),
+        oneLine = false,
+    ),
+
     /** A password or key: shown as dots, kept out of the keyboard's suggestions, and never glowing. */
     Secret(KeyboardOptions(autoCorrectEnabled = false, keyboardType = KeyboardType.Password, imeAction = ImeAction.Done), oneLine = true),
 }
@@ -69,7 +79,8 @@ enum class EntryKind(val options: KeyboardOptions, val oneLine: Boolean) {
 /**
  * A box to type into: a rounded box in the text colour at 0.4, inset 8 units from each side,
  * with the text 8 units inside it. At the touch it brightens and what is typed gains a soft
- * glow; both settle back over eight frames. Prose wraps onto as many lines as it needs, and
+ * glow; both settle back over eight frames. Prose and literal text wrap onto as many lines as
+ * they need, and
  * the enter key starts a new line: it never acts on what was typed, so nothing is sent by a
  * stray press of enter. The other [kind]s are one line, for a form; a [EntryKind.Search] box
  * hands what was typed to [onSearch] when the keyboard's search key is pressed.

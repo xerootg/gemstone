@@ -66,6 +66,41 @@ with Jetpack Compose. Licensed under the GNU GPL v3.
   settings on the phone, and go wherever the phone's backup takes those; the launcher asks for
   no location permission and never reads where the phone is. With no maps app installed the
   rows stay, greyed, and say so.
+- **Automation**: actions on other systems, as a twist. With a Home Assistant server signed in
+  (from the same media sources page as the media servers, with its address and a long-lived
+  access token made on your Home Assistant profile page, under security), its sections are
+  scenes and locks; web hooks are always there. With no server the page has a row that leads to
+  adding one, and the web hooks start with a row to add one. Scenes and locks list the ones you
+  chose, by name in your order; a "choose" row switches each one the server reports on or off,
+  and holding one that is on moves it. The choice is kept for the server's address: signing out
+  and back in to the same server finds it again, and signing in to a different one starts anew
+  (and takes the old server's pins off home). The first time, the choice opens straight away. A scene
+  runs on a tap and its row says "done", or why not, in one line. A lock shows its state in
+  words (locked, unlocked, locking, unlocking, jammed, unavailable), read when the page opens,
+  after any action and every few seconds while the page is in front, never in the background.
+  While the server cannot be read, and while the last read is more than a few seconds old (the
+  page just opened, or the launcher back in front), a lock row says its state is not known and
+  why, and cannot be used, rather than showing the state last read. Locking is one tap. Unlocking is never one tap:
+  the tap opens a confirmation that names the door, and the door unlocks only once you press and
+  hold the unlock control for a full second of real time while it fills (the system's animation
+  speed, even animations turned off, does not shorten it); letting go sooner does nothing. A lock
+  that wants a code asks for it in that confirmation each time, to lock as well as to unlock,
+  and never keeps it. After an action the row shows locking or unlocking until the server
+  reports where the lock settled; a failure says so and the row shows only what the server
+  reports. A web hook is a request you define: a name, an address (http or https), GET or POST,
+  a body, extra headers, and plain (one tap) or guarded (the confirmation and hold). Firing it
+  says "done" with the answer's status, or why not; the answer's body is neither shown nor kept.
+  Its address is listed with everything after the host hidden, and the whole hook is kept
+  sealed on the phone; the body and headers are typed with nothing corrected or learned by the
+  keyboard. If the sealed hooks cannot be read, the section says so and writes nothing over them
+  until you choose to try again or start a new list. Removing a hook asks once more. Redirects
+  are followed only on the same host and port, or from plain http to https on the same host, and
+  never from https to http. A scene or a plain web hook can be pinned to home and fires from
+  there; a pinned lock or guarded hook only opens the page at it. Every action is sent exactly
+  once per tap or completed hold, each on a fresh connection: nothing is ever retried or sent
+  again (not even when a server answers "try again"). A failure before the request left says
+  the server cannot be reached; a timeout or a connection dropped after it left says the action
+  may or may not have arrived. Nothing else in the launcher can fire an action.
 - **Videos**: the phone's own videos by name, each with its picture and length. Tapping one
   plays the list from it in the player. On Android 14 and later you can share only the videos
   you pick; the page then says so and lets you pick again. Once a Jellyfin server is signed in,
@@ -289,6 +324,30 @@ Accounts live in `sources/`: the address and user name in preferences, the sign-
 a key held in the Android Keystore and left out of backups. Plain http addresses are allowed,
 since home servers often use them, and the sign-in form warns when an address is not https;
 certificates are always checked, against the system's and any the owner installed.
+
+Automation lives in `automation/`. An action has a stable id, a name, a kind, a live state in
+words where there is one, and a risk: plain fires on a tap, guarded only after a confirmation
+and a completed hold; one that needs a code always goes through the confirmation. `tap`,
+`afterHold` and `pinTap` are the one rule for what a tap does, and the only code that can make
+a `FireRequest`. An `ActionProvider` lists its actions and fires one; an `ActionSource` is a kind
+of action whether set up or not, and gives the page its sections, the section an action lives
+in, and what a pin stands for, without a network call. The page and home are built from the
+registered sources, and a source with no page of its own is shown through `GenericSection`, so a
+further kind joins by adding a source in `Automation`. `ActionFirer` sends each request to its
+provider once, turning away a second tap while the first is under way. Providers never retry an
+action: their client does not follow redirects, does not retry a dropped connection, keeps no
+idle connection to reuse, drops a 503's Retry-After before OkHttp can act on it, and fails any
+second attempt within one call before it goes out. A failure once the request is on its way is
+told apart from one before it left, so the row never says "cannot be reached" for an action
+that may have arrived. The confirming hold is timed on the clock (`HoldRule.kt`), not by an
+animation. The Home Assistant
+provider (`automation/homeassistant/`) uses the REST API: `GET /api/`, `GET /api/config`,
+`GET /api/states`, `GET /api/states/<entity_id>` (the lock poll reads only the chosen locks
+this way) and `POST /api/services/<domain>/<service>`
+(scene `turn_on`, lock `lock` and `unlock`). Its server is an account like the media servers,
+its token sealed the same way; the chosen entities and their order are kept in preferences, and
+live states in memory only. Web hooks (`automation/webhooks/`) are kept as one sealed list beside
+the sign-ins, left out of backups with them.
 
 `Playback` is the one object screens use to play things: it exposes the current item, play
 state, position, duration, queue, shuffle and repeat as `StateFlow`s and sends commands to a

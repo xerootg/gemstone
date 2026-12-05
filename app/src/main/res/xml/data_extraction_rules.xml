@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Server sign-ins are sealed with a key that never leaves this phone, so a copy restored elsewhere could not be opened: leave them out.
+<!-- Server sign-ins and web hooks are sealed with a key that never leaves this phone, so a copy restored elsewhere could not be opened: leave them out.
      The phone's own ratings stay on the phone, and are keyed by ids that mean nothing on another one.
      Podcast feed addresses can be private ones that work as passwords: they go phone to phone, never to a cloud backup. -->
 <data-extraction-rules>

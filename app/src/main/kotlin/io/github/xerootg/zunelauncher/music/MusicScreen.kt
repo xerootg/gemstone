@@ -34,6 +34,7 @@ import io.github.xerootg.zunelauncher.motion.HeroOrigin
 import io.github.xerootg.zunelauncher.motion.HoldTiming
 import io.github.xerootg.zunelauncher.motion.zuneItem
 import io.github.xerootg.zunelauncher.motion.zunePress
+import io.github.xerootg.zunelauncher.sources.Account
 import io.github.xerootg.zunelauncher.sources.troubleLine
 import io.github.xerootg.zunelauncher.ui.AllLines
 import io.github.xerootg.zunelauncher.ui.LetterIndex
@@ -70,7 +71,8 @@ private const val NoMusicAnywhere = "no music on this phone or your servers yet"
 @Composable
 fun MusicScreen(app: ZuneApp, requestAccess: () -> Unit, open: (Screen, HeroOrigin?) -> Unit) {
     val local by app.localMedia.access.collectAsState()
-    val accounts by app.sources.accounts.collectAsState()
+    // Only music servers count here; a home assistant server is an account too, but not one for music.
+    val accounts = app.sources.accounts.collectAsState().value.filter { it.kind != Account.HOME_ASSISTANT }
     val troubles by app.library.troubles.collectAsState()
     val actions = rememberMusicActions(app, open)
     val palette = LocalPalette.current

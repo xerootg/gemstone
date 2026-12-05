@@ -28,8 +28,8 @@ import io.github.xerootg.zunelauncher.ui.ZuneScreen
  * Where music and video come from: the phone itself, the podcasts subscribed to by feed address,
  * each signed-in server with how it is doing, and a row to add each kind of server. Tapping a
  * server opens its sign-in to change it; holding it offers sign out. Later kinds of server join
- * this list as further accounts. There is one podcast sync account at most, so its row is greyed
- * while there is one, saying why.
+ * this list as further accounts. There is one podcast sync account at most, and one Home
+ * Assistant server, so each row is greyed while there is one, saying why.
  */
 @Composable
 fun SourcesScreen(app: ZuneApp, requestMusic: () -> Unit, onOpen: (Screen) -> Unit) {
@@ -40,6 +40,7 @@ fun SourcesScreen(app: ZuneApp, requestMusic: () -> Unit, onOpen: (Screen) -> Un
     val servers by app.sources.servers.collectAsState()
     val overlay = LocalOverlay.current
     val sync = accounts.firstOrNull { it.kind == Account.GPODDER }
+    val homeAssistant = accounts.firstOrNull { it.kind == Account.HOME_ASSISTANT }
     ZuneScreen("media sources") {
         val list = rememberLazyListState()
         LazyColumn(Modifier.fillMaxSize().scrollBar(list), list, contentPadding = WindowInsets.navigationBars.asPaddingValues()) {
@@ -106,6 +107,18 @@ fun SourcesScreen(app: ZuneApp, requestMusic: () -> Unit, onOpen: (Screen) -> Un
                     },
                     detailLines = AllLines,
                 ) { onOpen(Screen.Account(null, Account.GPODDER)) }
+            }
+            item {
+                ZuneRow(
+                    "add a home assistant server",
+                    Modifier.zuneItem(accounts.size + 6),
+                    enabled = homeAssistant == null,
+                    detail = if (homeAssistant == null) {
+                        "for its scenes and door locks on the automation page"
+                    } else {
+                        "one home assistant server at a time: sign out of ${homeAssistant.label} first"
+                    },
+                ) { onOpen(Screen.Account(null, Account.HOME_ASSISTANT)) }
             }
         }
     }
