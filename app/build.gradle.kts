@@ -42,6 +42,13 @@ android {
             isMinifyEnabled = false
             if (canSignRelease) signingConfig = signingConfigs.getByName("release")
         }
+        // A second copy that installs beside the everyday one, to try a change on the same phone
+        // without replacing the home screen in use. Debuggable and debug-signed like debug, with
+        // its own application id (so its own data) and its own label, from src/bench.
+        create("bench") {
+            initWith(getByName("debug"))
+            applicationIdSuffix = ".bench"
+        }
     }
     buildFeatures { compose = true }
     compileOptions {

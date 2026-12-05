@@ -24,7 +24,7 @@ jobs:
           distribution: temurin
           java-version: "17"
       - uses: gradle/actions/setup-gradle@v6
-      - run: ./gradlew assembleDebug testDebugUnitTest lintDebug
+      - run: ./gradlew assembleDebug assembleBench testDebugUnitTest lintDebug
       - uses: actions/upload-artifact@v7
         with:
           name: zune-launcher-debug
