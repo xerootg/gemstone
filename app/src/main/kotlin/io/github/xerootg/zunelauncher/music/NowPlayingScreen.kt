@@ -68,7 +68,6 @@ import io.github.xerootg.zunelauncher.motion.Moves
 import io.github.xerootg.zunelauncher.motion.Settle
 import io.github.xerootg.zunelauncher.motion.ZuneMotion
 import io.github.xerootg.zunelauncher.motion.watchHeld
-import io.github.xerootg.zunelauncher.motion.zuneCard
 import io.github.xerootg.zunelauncher.motion.zuneMotion
 import io.github.xerootg.zunelauncher.ui.LocalPalette
 import io.github.xerootg.zunelauncher.ui.RoundButton
@@ -153,7 +152,7 @@ fun NowPlayingScreen(app: ZuneApp, open: (Screen, HeroOrigin?) -> Unit) {
     // Read through a derived state, so each frame of the fade redraws only the overlay's layer.
     val present by remember { derivedStateOf { transport || shade.value > 0f } }
 
-    Box(Modifier.fillMaxSize().zuneCard().pointerInput(Unit) { watchHeld { held = it } }) {
+    Box(Modifier.fillMaxSize().pointerInput(Unit) { watchHeld { held = it } }) {
         NowPlayingPage(playback, app.prefs.transportAlways, open) { transport = true }
         val item = current
         if (present && item != null) {

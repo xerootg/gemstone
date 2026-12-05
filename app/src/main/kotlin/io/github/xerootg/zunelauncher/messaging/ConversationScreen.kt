@@ -36,7 +36,6 @@ import io.github.xerootg.zunelauncher.data.NotificationService
 import io.github.xerootg.zunelauncher.data.ReplyResult
 import io.github.xerootg.zunelauncher.motion.Moves
 import io.github.xerootg.zunelauncher.motion.zuneMotion
-import io.github.xerootg.zunelauncher.motion.zuneCard
 import io.github.xerootg.zunelauncher.music.EmptyLine
 import io.github.xerootg.zunelauncher.ui.Hairline
 import io.github.xerootg.zunelauncher.ui.LocalPalette
@@ -72,7 +71,7 @@ fun ConversationScreen(app: ZuneApp, screen: Screen.Conversation) {
     var problem by remember { mutableStateOf<String?>(null) }
     var readProblem by remember { mutableStateOf<String?>(null) }
 
-    Box(Modifier.fillMaxSize().zuneCard()) {
+    Box(Modifier.fillMaxSize()) {
         PageHeader(titleOf(screen.who, entry).lowercase())
         WithLine(app, entry, titleOf(shown?.title ?: screen.who, entry), shown?.group == true, Modifier.padding(top = zuneUnits(74f)).zuneMotion(Moves.Content))
         // Every item is keyed, so a message arriving above the reply box moves the box instead of

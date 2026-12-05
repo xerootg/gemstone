@@ -57,12 +57,13 @@ import io.github.xerootg.zunelauncher.motion.Moves
 import io.github.xerootg.zunelauncher.motion.ZuneMotion
 import io.github.xerootg.zunelauncher.motion.zuneMotion
 import io.github.xerootg.zunelauncher.motion.LocalTransition
+import io.github.xerootg.zunelauncher.motion.LocalTilt
 import io.github.xerootg.zunelauncher.motion.Phase
 import io.github.xerootg.zunelauncher.motion.Settle
 import io.github.xerootg.zunelauncher.motion.rememberArrival
+import io.github.xerootg.zunelauncher.motion.turnInDepth
 import io.github.xerootg.zunelauncher.motion.units
 import io.github.xerootg.zunelauncher.motion.zuneContent
-import io.github.xerootg.zunelauncher.motion.zuneCard
 import io.github.xerootg.zunelauncher.motion.zuneItem
 import io.github.xerootg.zunelauncher.motion.zunePress
 import kotlinx.coroutines.launch
@@ -72,6 +73,13 @@ import kotlin.math.abs
 fun LayoutCoordinates.rootRect(): Rect = Rect(positionInRoot(), size.toSize())
 
 private const val HeaderRestAlpha = 0.4f
+
+/**
+ * How far the header sits in front of the page's content, in units (negative depth), so the
+ * two separate as the screen turns: about 6 units at the full turn, the other way from parts
+ * behind the glass.
+ */
+private const val HeaderDepth = -64f
 private const val HeaderFlightAlpha = 0.6f
 
 /** How much further the header grows when the user goes deeper, and how far it drifts (units). */
@@ -88,6 +96,7 @@ private const val HeaderDeepUp = 148f
 fun GiantHeader(text: String, modifier: Modifier = Modifier) {
     val transition = LocalTransition.current
     val palette = LocalPalette.current
+    val tilt = LocalTilt.current
     var rest by remember { mutableStateOf<Rect?>(null) }
     // The word flies only when there is a tapped word to fly from (or back to).
     val flying = transition.phase == Phase.EnterForward || transition.phase == Phase.ExitBack
@@ -124,6 +133,8 @@ fun GiantHeader(text: String, modifier: Modifier = Modifier) {
                     translationX = lerp(from.left - at.left, 0f, e)
                     translationY = lerp(from.center.y - at.center.y, 0f, e)
                     alpha = lerp(HeaderFlightAlpha, HeaderRestAlpha, e)
+                    // The menu word it flies from is at the glass.
+                    turnInDepth(tilt, HeaderDepth * e, width)
                     return@graphicsLayer
                 }
                 val p = transition.progress()
@@ -146,6 +157,7 @@ fun GiantHeader(text: String, modifier: Modifier = Modifier) {
                         alpha = HeaderRestAlpha * (1f - away)
                     }
                 }
+                turnInDepth(tilt, HeaderDepth, width)
             },
     )
 }
@@ -170,7 +182,7 @@ fun ZuneScreen(
     titleSlot: (@Composable () -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    Box(Modifier.fillMaxSize().zuneCard()) {
+    Box(Modifier.fillMaxSize()) {
         PageHeader(title)
         // The slot rides in the same column as the content, so both rise in together.
         val top = if (titleSlot != null) minOf(TitleSlotTop, contentTop) else contentTop

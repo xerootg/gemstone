@@ -73,7 +73,7 @@ object Card {
      * The layer camera distance for the viewing distance, given the screen's width in pixels.
      * The platform counts camera distance in units of 72 pixels.
      */
-    fun cameraDistance(screenWidthPx: Float): Float = ZuneMotion.ViewingDistance * screenWidthPx / 272f / 72f
+    fun cameraDistance(screenWidthPx: Float): Float = canvasPx(ZuneMotion.ViewingDistance, screenWidthPx) / 72f
 
     /**
      * How far a part [depth] units behind the glass shifts across the card when the card turns
@@ -81,15 +81,22 @@ object Card {
      * shifts toward the edge that came nearer; in front of the glass, the other way.
      */
     fun depthShift(depth: Float, degrees: Float): Float = depth * tan(Math.toRadians(degrees.toDouble())).toFloat()
+
+    /**
+     * The same shift as drawn, in units on the card: the part, and so its shift, is drawn
+     * smaller by its depth, or larger in front of the glass. This is where the turned card
+     * places it in perspective.
+     */
+    fun drawnShift(depth: Float, degrees: Float): Float = depthShift(depth, degrees) * ZuneMotion.depthScale(depth)
 }
 
 /**
- * Turns a whole screen with the device. Put it at the top of a screen that takes part; what is
- * at depth 0 turns with the card and does not otherwise move.
+ * Turns everything inside with the device, as one card. Put it once on a layer that fills the
+ * screen and holds every screen and overlay, so nothing can slide against anything else; what
+ * is at depth 0 turns with the card and does not otherwise move.
  */
 fun Modifier.zuneCard(): Modifier = composed {
     val tilt = LocalTilt.current
-    val transition = LocalTransition.current
     graphicsLayer {
         val x = tilt.rotationX
         val y = tilt.rotationY
@@ -97,7 +104,8 @@ fun Modifier.zuneCard(): Modifier = composed {
         if (x == 0f && y == 0f) return@graphicsLayer
         rotationX = x
         rotationY = y
-        cameraDistance = Card.cameraDistance(transition.screenWidthPx)
+        // The layer fills the screen, so its own width is the screen's.
+        cameraDistance = Card.cameraDistance(size.width)
     }
 }
 
@@ -112,9 +120,8 @@ fun GraphicsLayerScope.turnInDepth(tilt: TiltState, depth: Float, screenWidthPx:
     val x = tilt.rotationX
     val y = tilt.rotationY
     if (x == 0f && y == 0f) return
-    val perspective = ZuneMotion.depthScale(depth)
     // The right edge going away brings the left edge nearer, so a part behind shifts left; the
     // top going away brings the bottom nearer, so it shifts down.
-    translationX -= units(Card.depthShift(depth, y) * perspective, screenWidthPx)
-    translationY += units(Card.depthShift(depth, x) * perspective, screenWidthPx)
+    translationX -= units(Card.drawnShift(depth, y), screenWidthPx)
+    translationY += units(Card.drawnShift(depth, x), screenWidthPx)
 }

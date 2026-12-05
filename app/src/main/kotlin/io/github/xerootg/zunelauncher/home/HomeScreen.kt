@@ -67,7 +67,6 @@ import io.github.xerootg.zunelauncher.music.nowPlayingLine
 import io.github.xerootg.zunelauncher.motion.LocalTilt
 import io.github.xerootg.zunelauncher.motion.LocalTransition
 import io.github.xerootg.zunelauncher.motion.turnInDepth
-import io.github.xerootg.zunelauncher.motion.zuneCard
 import io.github.xerootg.zunelauncher.motion.Phase
 import io.github.xerootg.zunelauncher.motion.Settle
 import io.github.xerootg.zunelauncher.motion.ZuneMotion
@@ -108,11 +107,14 @@ private class MenuEntry(
 
 private const val NextBuild = "arrives in the next build"
 
-// The scale each layer is drawn at for a reveal of 0..1. A layer drawn smaller sits further
-// back, so it shifts further as the screen turns; the layer in front, at full size, is at the
-// glass.
-private fun quickListScale(reveal: Float) = lerp(0.3f, 1f, reveal)
-private fun menuScale(reveal: Float) = lerp(1f, 0.5f, reveal)
+// How far behind the glass the layer at the back sits, in units, so it separates a little from
+// the one in front as the screen turns: about 6 units at the full turn. The layers are shrunk
+// to fit beside each other, not by distance, so their size says nothing about depth.
+private const val BackDepth = 80f
+
+// The depth of each layer for a reveal of 0..1; the layer in front is at the glass.
+private fun quickListDepth(reveal: Float) = lerp(BackDepth, 0f, reveal)
+private fun menuDepth(reveal: Float) = lerp(0f, BackDepth, reveal)
 
 @Composable
 fun HomeScreen(
@@ -145,7 +147,7 @@ fun HomeScreen(
     }
 
     val tilt = LocalTilt.current
-    BoxWithConstraints(Modifier.fillMaxSize().zuneCard()) {
+    BoxWithConstraints(Modifier.fillMaxSize()) {
         val widthPx = constraints.maxWidth.toFloat()
         val stripWidth = maxWidth * (52f / 272f)
         val menuButtonWidth = maxWidth * 0.3f
@@ -171,11 +173,11 @@ fun HomeScreen(
                     .graphicsLayer {
                         val r = state.reveal.value
                         transformOrigin = TransformOrigin(0f, 0.5f)
-                        val scale = quickListScale(r)
+                        val scale = lerp(0.3f, 1f, r)
                         scaleX = scale
                         scaleY = scale
                         alpha = lerp(0.6f, 1f, r)
-                        turnInDepth(tilt, ZuneMotion.depthOf(scale), widthPx)
+                        turnInDepth(tilt, quickListDepth(r), widthPx)
                     }
                     .padding(end = menuButtonWidth),
             )
@@ -188,12 +190,12 @@ fun HomeScreen(
                     .graphicsLayer {
                         val r = state.reveal.value
                         transformOrigin = TransformOrigin(0f, 0.5f)
-                        val scale = menuScale(r)
+                        val scale = lerp(1f, 0.5f, r)
                         scaleX = scale
                         scaleY = scale
                         translationX = lerp(0f, widthPx * (190f / 272f), r)
                         alpha = lerp(1f, 0.6f, r)
-                        turnInDepth(tilt, ZuneMotion.depthOf(scale), widthPx)
+                        turnInDepth(tilt, menuDepth(r), widthPx)
                     }
                     .padding(start = stripWidth),
             )
@@ -203,14 +205,14 @@ fun HomeScreen(
             if (state.reveal.value < 0.5f) {
                 Box(
                     Modifier
-                        .graphicsLayer { turnInDepth(tilt, ZuneMotion.depthOf(quickListScale(state.reveal.value)), widthPx) }
+                        .graphicsLayer { turnInDepth(tilt, quickListDepth(state.reveal.value), widthPx) }
                         .fillMaxHeight().width(stripWidth)
                         .clickable(quiet, indication = null) { scope.launch { state.open() } },
                 )
             } else {
                 Box(
                     Modifier.align(Alignment.CenterEnd)
-                        .graphicsLayer { turnInDepth(tilt, ZuneMotion.depthOf(menuScale(state.reveal.value)), widthPx) }
+                        .graphicsLayer { turnInDepth(tilt, menuDepth(state.reveal.value), widthPx) }
                         .fillMaxHeight().width(menuButtonWidth)
                         .clickable(quiet, indication = null) { scope.launch { state.close() } },
                 )

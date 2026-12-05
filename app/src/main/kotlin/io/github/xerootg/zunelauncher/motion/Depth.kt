@@ -95,7 +95,8 @@ fun Modifier.zuneMotion(moves: Moves): Modifier = composed {
             translationX = units(away.x, transition.screenWidthPx) * t
             translationY = units(away.y, transition.screenWidthPx) * t
             if (away.fade) alpha = 1f - t
-            turnInDepth(tilt, away.z * t, transition.screenWidthPx)
+            // The depth the eased scale draws at, leaving out the part's own extra scale.
+            turnInDepth(tilt, ZuneMotion.depthOf(lerp(1f, ZuneMotion.depthScale(away.z), t)), transition.screenWidthPx)
             val rect = bounds.rect
             if (rect.width > 0f && rect.height > 0f) {
                 transformOrigin = TransformOrigin(

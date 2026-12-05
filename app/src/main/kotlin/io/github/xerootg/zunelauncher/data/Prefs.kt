@@ -51,8 +51,9 @@ class Prefs(context: Context) {
         private set
 
     /**
-     * Whether the layers of the screen slide against each other as the device is tilted. On by
-     * default; the system's "remove animations" also stops it, without changing this.
+     * Whether the screen swings as one card as the device is moved, its parts at different
+     * depths separating a little. On by default; the system's "remove animations" also stops
+     * it, without changing this.
      */
     var tilt by mutableStateOf(store.getBoolean("tilt", true))
         private set

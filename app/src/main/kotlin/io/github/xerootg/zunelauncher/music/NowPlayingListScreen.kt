@@ -23,7 +23,6 @@ import io.github.xerootg.zunelauncher.motion.Move
 import io.github.xerootg.zunelauncher.motion.Moves
 import io.github.xerootg.zunelauncher.motion.Settle
 import io.github.xerootg.zunelauncher.motion.zuneMotion
-import io.github.xerootg.zunelauncher.motion.zuneCard
 import io.github.xerootg.zunelauncher.ui.LocalOverlay
 import io.github.xerootg.zunelauncher.ui.MenuAction
 import io.github.xerootg.zunelauncher.ui.OverlayState
@@ -53,7 +52,7 @@ fun NowPlayingListScreen(app: ZuneApp) {
     val index by playback.currentIndex.collectAsState()
     val overlay = LocalOverlay.current
     val list = rememberLazyListState(initialFirstVisibleItemIndex = (index - 1).coerceAtLeast(0))
-    Box(Modifier.fillMaxSize().zuneCard()) {
+    Box(Modifier.fillMaxSize()) {
         PageHeader(current?.title?.lowercase() ?: "now playing")
         ZuneText(
             positionLine(index, queue.size),

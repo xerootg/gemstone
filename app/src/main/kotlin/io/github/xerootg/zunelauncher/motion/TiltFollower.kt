@@ -16,8 +16,12 @@ import kotlin.math.sqrt
  * at any angle lets the screen settle flat. Below [Snap] it is exactly flat and stops updating.
  *
  * Only the direction of up counts, not its strength, and only the turn about axes lying in the
- * screen: turning the device like a steering wheel, about the axis through the screen, does
- * nothing.
+ * screen: turning the device like a steering wheel, about the axis through the screen, shows
+ * nothing. It still counts as movement, though, so the resting direction keeps following
+ * through it and the next tip turns the screen about the right axis. For a movement that mixes
+ * the two, the turn is the in-screen part of the whole one, so it shrinks smoothly to nothing
+ * as the movement nears pure steering instead of keeping its full size about an axis that
+ * swings wildly there.
  *
  * [raw] says the readings come straight from an accelerometer, with the hand's shake and every
  * push in them; they are smoothed first. A gravity sensor has done that already.
@@ -52,8 +56,9 @@ class TiltFollower(private val raw: Boolean) {
      */
     fun see(ax: Float, ay: Float, az: Float, seconds: Float): Boolean {
         val length = sqrt(ax * ax + ay * ay + az * az)
-        // Falling, or a reading with no sense in it: there is no up to measure from.
-        if (length < MinUp) return false
+        // Falling, or a reading with no sense in it (some sensors send NaN): there is no up to
+        // measure from, and taking it would leave the follower turned for good.
+        if (!length.isFinite() || length < MinUp) return false
         val x = ax / length
         val y = ay / length
         val z = az / length
@@ -77,12 +82,14 @@ class TiltFollower(private val raw: Boolean) {
             realY = y
             realZ = z
         }
-        return gapTurns(store = false)
+        return moving()
     }
 
     /**
      * One update, or [updates] of them when frames come at another pace: the resting direction
-     * moves toward the real one and the turn follows. Says whether the screen is still turned.
+     * moves toward the real one and the turn follows. Says whether to keep updating; once the
+     * gap is under the snap the resting direction jumps onto the real one, so the next movement
+     * starts from the same place whichever way it goes.
      */
     fun step(updates: Float = 1f): Boolean {
         val k = 1f - (1f - Follow).pow(updates.coerceAtLeast(0f))
@@ -95,40 +102,38 @@ class TiltFollower(private val raw: Boolean) {
             restY /= length
             restZ /= length
         }
-        val turned = gapTurns(store = true)
-        if (!turned) {
+        if (!moving()) {
+            restX = realX
+            restY = realY
+            restZ = realZ
             turnX = 0f
             turnY = 0f
+            return false
         }
-        return turned
-    }
-
-    /**
-     * Whether the gap between the resting and the real direction turns the screen; with [store]
-     * the turn it makes goes into [turnX] and [turnY].
-     */
-    private fun gapTurns(store: Boolean): Boolean {
-        // The turn carrying the resting direction onto the real one, as an axis times an angle;
-        // its part about the axis through the screen is dropped.
+        // The turn carrying the resting direction onto the real one is an axis times an angle.
+        // It is capped as a whole, and then its part about the axis through the screen is
+        // dropped by keeping only the axis's in-screen components.
         val cx = restY * realZ - restZ * realY
         val cy = restZ * realX - restX * realZ
         val cz = restX * realY - restY * realX
         val sin = sqrt(cx * cx + cy * cy + cz * cz)
-        if (sin < 1e-6f) return false
-        val angle = atan2(sin, restX * realX + restY * realY + restZ * realZ)
-        var x = Gain * cx / sin * angle
-        var y = Gain * cy / sin * angle
-        val size = sqrt(x * x + y * y)
-        if (size < Snap) return false
-        if (size > Cap) {
-            x *= Cap / size
-            y *= Cap / size
-        }
-        if (store) {
-            turnX = x
-            turnY = y
-        }
+        val size = Gain * atan2(sin, restX * realX + restY * realY + restZ * realZ)
+        val x = cx / sin * size.coerceAtMost(Cap)
+        val y = cy / sin * size.coerceAtMost(Cap)
+        // Steering, or up turned right over: still moving, but there is nothing to show.
+        val shown = sin > 1e-6f && x * x + y * y >= Snap * Snap
+        turnX = if (shown) x else 0f
+        turnY = if (shown) y else 0f
         return true
+    }
+
+    /** Whether the whole gap, steering included, is still wide enough to keep updating. */
+    private fun moving(): Boolean {
+        val cx = restY * realZ - restZ * realY
+        val cy = restZ * realX - restX * realZ
+        val cz = restX * realY - restY * realX
+        val size = Gain * atan2(sqrt(cx * cx + cy * cy + cz * cz), restX * realX + restY * realY + restZ * realZ)
+        return size.isFinite() && size >= Snap
     }
 
     companion object {

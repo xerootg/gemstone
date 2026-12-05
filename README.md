@@ -142,11 +142,12 @@ toward you), not sideways.
   translucent box to type into, and the faint feathered line between blocks.
 - `Modifier.zuneCard()` / `TiltSensor`: the whole screen turns as one card as the device is
   moved, up to 5 degrees about axes in the screen, then settles flat when it is held still.
-  Parts placed in depth (home's back layer, parts mid-transition) shift across the card by
-  their depth, so the layers separate. The gravity sensor drives it (the accelerometer, smoothed,
-  where there is none); it listens only while the launcher is in front, and a still screen costs
-  nothing. Home, now playing and every page built on the standard page take part; the video
-  player pauses it (`PauseTilt`).
+  Parts placed in depth (the page header in front, home's back layer, parts mid-transition)
+  shift across the card by their depth, so the layers separate. The gravity sensor drives it
+  (the accelerometer, smoothed, where there is none); it listens only while the launcher is in
+  front, and a still screen costs nothing. The card sits once at the root, so every screen and
+  the menus over them turn together; the video player rests it (`PauseTilt`), letting a swing
+  already moving settle.
 - `Modifier.zunePress`: a highlight while held that fades on release; nothing moves.
 - Context menu and letter picker overlays with their own short arrivals.
 

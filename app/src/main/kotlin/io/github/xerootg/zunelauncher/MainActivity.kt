@@ -27,6 +27,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toArgb
+import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
 import io.github.xerootg.zunelauncher.apps.AppsScreen
 import io.github.xerootg.zunelauncher.contacts.ContactDetailScreen
@@ -45,6 +46,7 @@ import io.github.xerootg.zunelauncher.motion.HeroOrigin
 import io.github.xerootg.zunelauncher.motion.LocalBack
 import io.github.xerootg.zunelauncher.motion.LocalTilt
 import io.github.xerootg.zunelauncher.motion.NavTiming
+import io.github.xerootg.zunelauncher.motion.zuneCard
 import io.github.xerootg.zunelauncher.music.AlbumPage
 import io.github.xerootg.zunelauncher.music.ArtistPage
 import io.github.xerootg.zunelauncher.music.GenrePage
@@ -143,7 +145,7 @@ class MainActivity : ComponentActivity() {
         app.contacts.refresh()
         app.localMedia.refresh()
         app.sources.refresh()
-        app.tilt.resume()
+        app.tilt.resume(ContextCompat.getDisplayOrDefault(this))
     }
 
     // Leaving the front and the screen going off both pause, so the sensor stops for both.
@@ -261,43 +263,47 @@ private fun ZuneRoot(
         LocalArtwork provides app.artwork,
         LocalTilt provides app.tilt.state,
     ) {
+        // The background stays square to the viewer; every screen and the menu over them turn
+        // together as one card, the video player's included until a swing it starts on settles.
         Box(Modifier.fillMaxSize().background(palette.background)) {
-            ZuneNavHost(navigator) { screen ->
-                when (screen) {
-                    Screen.Home -> HomeScreen(
-                        app = app,
-                        state = home,
-                        onOpen = { target, hero -> navigator.push(target, hero) },
-                        onOpenContact = { navigator.push(Screen.ContactDetail(it)) },
-                        onOpenNowPlaying = { navigator.push(Screen.NowPlaying) },
-                        expandNotifications = expandNotifications,
-                    )
-                    Screen.Apps -> AppsScreen(app)
-                    Screen.Contacts -> ContactsScreen(
-                        app = app,
-                        requestAccess = requestContacts,
-                        onOpen = { navigator.push(Screen.ContactDetail(it)) },
-                    )
-                    is Screen.ContactDetail -> ContactDetailScreen(app, screen.contact)
-                    Screen.Messaging -> MessagingScreen(app, open)
-                    Screen.MessagingApps -> AppPickerScreen(app)
-                    is Screen.Conversation -> ConversationScreen(app, screen)
-                    Screen.Settings -> SettingsScreen(app, requestContacts) { navigator.push(Screen.Sources) }
-                    Screen.Sources -> SourcesScreen(app, requestMusic) { navigator.push(it) }
-                    is Screen.Account -> AccountScreen(app, screen.id, screen.kind)
-                    Screen.Music -> MusicScreen(app, requestMusic, open)
-                    is Screen.MusicArtist -> ArtistPage(app, screen.artist, open)
-                    is Screen.MusicAlbum -> AlbumPage(app, screen.album, open)
-                    is Screen.MusicGenre -> GenrePage(app, screen.genre, open)
-                    Screen.NowPlaying -> NowPlayingScreen(app, open)
-                    Screen.NowPlayingList -> NowPlayingListScreen(app)
-                    Screen.Videos -> VideosScreen(app, requestVideo, open)
-                    is Screen.VideoShow -> ShowPage(app, screen.show, open)
-                    is Screen.VideoSeason -> SeasonPage(app, screen.season, screen.show, open)
-                    Screen.VideoPlayer -> VideoPlayerScreen(app)
+            Box(Modifier.fillMaxSize().zuneCard()) {
+                ZuneNavHost(navigator) { screen ->
+                    when (screen) {
+                        Screen.Home -> HomeScreen(
+                            app = app,
+                            state = home,
+                            onOpen = { target, hero -> navigator.push(target, hero) },
+                            onOpenContact = { navigator.push(Screen.ContactDetail(it)) },
+                            onOpenNowPlaying = { navigator.push(Screen.NowPlaying) },
+                            expandNotifications = expandNotifications,
+                        )
+                        Screen.Apps -> AppsScreen(app)
+                        Screen.Contacts -> ContactsScreen(
+                            app = app,
+                            requestAccess = requestContacts,
+                            onOpen = { navigator.push(Screen.ContactDetail(it)) },
+                        )
+                        is Screen.ContactDetail -> ContactDetailScreen(app, screen.contact)
+                        Screen.Messaging -> MessagingScreen(app, open)
+                        Screen.MessagingApps -> AppPickerScreen(app)
+                        is Screen.Conversation -> ConversationScreen(app, screen)
+                        Screen.Settings -> SettingsScreen(app, requestContacts) { navigator.push(Screen.Sources) }
+                        Screen.Sources -> SourcesScreen(app, requestMusic) { navigator.push(it) }
+                        is Screen.Account -> AccountScreen(app, screen.id, screen.kind)
+                        Screen.Music -> MusicScreen(app, requestMusic, open)
+                        is Screen.MusicArtist -> ArtistPage(app, screen.artist, open)
+                        is Screen.MusicAlbum -> AlbumPage(app, screen.album, open)
+                        is Screen.MusicGenre -> GenrePage(app, screen.genre, open)
+                        Screen.NowPlaying -> NowPlayingScreen(app, open)
+                        Screen.NowPlayingList -> NowPlayingListScreen(app)
+                        Screen.Videos -> VideosScreen(app, requestVideo, open)
+                        is Screen.VideoShow -> ShowPage(app, screen.show, open)
+                        is Screen.VideoSeason -> SeasonPage(app, screen.season, screen.show, open)
+                        Screen.VideoPlayer -> VideoPlayerScreen(app)
+                    }
                 }
+                ZuneMenuOverlay(overlay)
             }
-            ZuneMenuOverlay(overlay)
         }
     }
 }

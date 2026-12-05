@@ -46,9 +46,20 @@ class TiltTest {
         val follower = TiltFollower(raw = false)
         follower.hold(45f, seconds = 0f)
         assertTrue(follower.hold(55f))
-        // A step moves the resting direction a tenth of the way first: 9 degrees of gap remain.
+        // A step moves the resting direction a tenth of the way first: 9 degrees of gap remain,
+        // and the screen turns 0.3 of that.
         assertTrue(follower.step())
-        assertEquals(TiltFollower.Gain * 9f, follower.degrees(), 0.05f)
+        assertEquals(2.7f, follower.degrees(), 0.05f)
+    }
+
+    @Test
+    fun aMovementJustOverTheSnapTurnsTheScreen() {
+        val follower = TiltFollower(raw = false)
+        follower.hold(30f, seconds = 0f)
+        // 2.2 degrees, less a tenth on the first update, is 0.59 degrees of turn: just over.
+        assertTrue(follower.hold(32.2f))
+        assertTrue(follower.step())
+        assertEquals(0.594f, follower.degrees(), 0.01f)
     }
 
     @Test
@@ -61,7 +72,7 @@ class TiltTest {
     }
 
     @Test
-    fun heldStillTheScreenSettlesFlatInAboutTwentyOneUpdatesFromTheCap() {
+    fun heldStillTheScreenSettlesFlatInAboutTwentyTwoUpdatesFromTheCap() {
         val follower = TiltFollower(raw = false)
         follower.hold(30f, seconds = 0f)
         // Just enough movement that the first update is at the cap.
@@ -70,6 +81,52 @@ class TiltTest {
         assertEquals(22f, updates.toFloat(), 1.5f)
         assertEquals(0f, follower.turnX, 0f)
         assertEquals(0f, follower.turnY, 0f)
+    }
+
+    @Test
+    fun afterASettleTheRestingDirectionIsWhereTheDeviceIs() {
+        for (onward in listOf(1.5f, -1.5f)) {
+            val follower = TiltFollower(raw = false)
+            follower.hold(30f, seconds = 0f)
+            follower.hold(40f)
+            follower.settle()
+            // A further small movement either way is as far under the snap as from a fresh start.
+            assertFalse(follower.hold(40f + onward))
+            assertFalse(follower.step())
+            assertEquals(0f, follower.degrees(), 0f)
+        }
+    }
+
+    @Test
+    fun twoHalfUpdatesAreOneWholeOne() {
+        val whole = TiltFollower(raw = false)
+        val halves = TiltFollower(raw = false)
+        for (follower in listOf(whole, halves)) {
+            follower.hold(30f, seconds = 0f)
+            follower.hold(40f)
+        }
+        whole.step()
+        halves.step(0.5f)
+        halves.step(0.5f)
+        assertEquals(whole.turnX, halves.turnX, 1e-5f)
+        assertEquals(whole.turnY, halves.turnY, 1e-5f)
+    }
+
+    @Test
+    fun aReadingWithNoSenseInItIsIgnored() {
+        val follower = TiltFollower(raw = false)
+        follower.hold(30f, seconds = 0f)
+        assertFalse(follower.see(Float.NaN, 0f, g, step))
+        assertFalse(follower.see(Float.POSITIVE_INFINITY, 0f, g, step))
+        assertFalse(follower.see(0f, Float.NEGATIVE_INFINITY, Float.POSITIVE_INFINITY, step))
+        assertFalse(follower.step())
+        assertEquals(0f, follower.degrees(), 0f)
+        // And it still turns for a real movement afterwards.
+        assertTrue(follower.hold(40f))
+        assertTrue(follower.step())
+        assertEquals(2.7f, follower.degrees(), 0.05f)
+        follower.settle()
+        assertEquals(0f, follower.degrees(), 0f)
     }
 
     @Test
@@ -106,8 +163,24 @@ class TiltTest {
         // Held upright, up runs along the screen; turn the device 20 degrees in its own plane.
         follower.see(0f, g, 0f, 0f)
         val a = Math.toRadians(20.0).toFloat()
-        assertFalse(follower.see(-g * sin(a), g * cos(a), 0f, step))
-        assertFalse(follower.step())
+        follower.see(-g * sin(a), g * cos(a), 0f, step)
+        while (follower.step()) assertEquals(0f, follower.degrees(), 0f)
+    }
+
+    @Test
+    fun aTipAfterTurningIntoLandscapeTurnsAboutTheRightAxis() {
+        val follower = TiltFollower(raw = false)
+        // Upright, then turned a quarter in the screen's own plane: nothing shows, but the
+        // resting direction follows all the way round.
+        follower.see(0f, g, 0f, 0f)
+        assertTrue(follower.see(-g, 0f, 0f, step))
+        while (follower.step()) assertEquals(0f, follower.degrees(), 0f)
+        // Now tip 5 degrees about the device's y axis: 0.3 of the 4.5 left after one update.
+        val a = Math.toRadians(5.0).toFloat()
+        assertTrue(follower.see(-g * cos(a), 0f, g * sin(a), step))
+        assertTrue(follower.step())
+        assertEquals(0f, Math.toDegrees(follower.turnX.toDouble()).toFloat(), 1e-3f)
+        assertEquals(1.35f, Math.toDegrees(follower.turnY.toDouble()).toFloat(), 0.01f)
     }
 
     @Test
@@ -125,7 +198,9 @@ class TiltTest {
         // One sharp sideways push of a third of a g, then back to rest.
         follower.see(g / 3f, 0f, g, step)
         follower.step()
-        assertTrue(follower.degrees() < 1.5f)
+        // Smoothed over 0.15 seconds, a thirtieth of a second of push moves up a fifth of the
+        // way toward it: 0.98 degrees of turn, where the unsmoothed push would give 4.9.
+        assertEquals(0.98f, follower.degrees(), 0.02f)
     }
 
     @Test
@@ -153,8 +228,17 @@ class TiltTest {
     @Test
     fun depthAndScaleAreInverse() {
         assertEquals(300f, ZuneMotion.depthOf(ZuneMotion.depthScale(300f)), 0.01f)
-        assertEquals(1000f, ZuneMotion.depthOf(0.5f), 0.01f)
+        assertEquals(-300f, ZuneMotion.depthOf(ZuneMotion.depthScale(-300f)), 0.01f)
         assertEquals(0f, ZuneMotion.depthOf(1f), 0f)
+    }
+
+    @Test
+    fun drawnShifts() {
+        // The page header, 64 units in front of the content: about 6 units, the other way.
+        assertEquals(-5.98f, Card.drawnShift(-64f, capDegrees), 0.01f)
+        // Home's back layer, 80 units behind.
+        assertEquals(6.48f, Card.drawnShift(80f, capDegrees), 0.01f)
+        assertEquals(0f, Card.drawnShift(0f, capDegrees), 0f)
     }
 
     @Test
