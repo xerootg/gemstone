@@ -137,7 +137,7 @@ fun AppsScreen(app: ZuneApp) {
                     itemsIndexed(rows, key = { _, row -> row.key }) { index, row ->
                         val slot = Modifier.zuneItem { index - listState.firstVisibleItemIndex + 1 }
                         when (row) {
-                            is AppRow.Header -> LetterMarker(row.letter, MarkerShape.Row, slot) { jumping = true }
+                            is AppRow.Header -> LetterMarker(row.letter, MarkerShape.Row, slot, onClickLabel = "choose a letter") { jumping = true }
                             is AppRow.App -> AppListRow(app, row.entry, notes[row.entry.owner], slot)
                         }
                     }

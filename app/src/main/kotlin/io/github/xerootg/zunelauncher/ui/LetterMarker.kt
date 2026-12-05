@@ -19,8 +19,12 @@ import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.xerootg.zunelauncher.motion.ZuneMotion
 import io.github.xerootg.zunelauncher.motion.rememberHold
@@ -68,7 +72,8 @@ private val LetterScale = ZuneMotion.depthScale(20f)
  * ([active] false) is fainter and does not answer touches.
  *
  * [backed] fills the square faintly with the background, for a marker that floats over a list
- * so the rows under it do not show through its letter.
+ * so the rows under it do not show through its letter. [onClickLabel] tells a screen reader
+ * what a tap does.
  *
  * Held, a marker that can be tapped lights up after a moment: the outline goes to full, the
  * letter glows and a soft highlight shows around the square. Released, all of it goes at once.
@@ -81,13 +86,19 @@ fun LetterMarker(
     unit: Dp = zuneUnits(1f),
     active: Boolean = true,
     backed: Boolean = false,
+    onClickLabel: String? = null,
     onClick: (() -> Unit)? = null,
 ) {
     val palette = LocalPalette.current
     val hold = rememberHold(select = ZuneMotion.MarkerHold, settle = 0)
     val lit by remember(hold) { derivedStateOf { hold.level > 0f } }
     // A plain click rather than zuneHold: a marker with nothing under it must not answer at all.
-    val tap = if (onClick != null) Modifier.clickable(hold.source, indication = null, enabled = active, onClick = onClick) else Modifier
+    // A marker that only heads its group is a heading to a screen reader, so it can jump by them.
+    val tap = if (onClick != null) {
+        Modifier.clickable(hold.source, indication = null, enabled = active, onClickLabel = onClickLabel, onClick = onClick)
+    } else {
+        Modifier.semantics { heading() }
+    }
     Box(
         modifier
             .size(unit * shape.slotWidth, unit * shape.slotHeight)
@@ -123,8 +134,7 @@ fun LetterMarker(
         ) {
             // The letter is drawn to its frame, not read like a row: it does not grow past its
             // box with the system's type size, or the frame would cut it off.
-            val fontScale = LocalDensity.current.fontScale
-            val letterSize = (shape.letterSize.value / fontScale.coerceAtLeast(1f)).sp
+            val letterSize = with(LocalDensity.current) { shape.letterSize.value.dp.toSp() }
             val style = ZuneType.Marker.copy(fontSize = letterSize, color = palette.text.copy(alpha = if (active) 1f else 0.25f))
             Box(
                 Modifier
@@ -137,7 +147,16 @@ fun LetterMarker(
                     },
             ) {
                 BasicText(letter, style = style, maxLines = 1, softWrap = false)
-                if (lit) BasicText(letter, style = style.copy(shadow = Shadow(palette.text.copy(alpha = 0.8f), blurRadius = 24f)), maxLines = 1, softWrap = false)
+                if (lit) {
+                    // The glow is a second copy of the letter; a screen reader should hear it once.
+                    BasicText(
+                        letter,
+                        Modifier.clearAndSetSemantics {},
+                        style = style.copy(shadow = Shadow(palette.text.copy(alpha = 0.8f), blurRadius = 24f)),
+                        maxLines = 1,
+                        softWrap = false,
+                    )
+                }
             }
         }
     }

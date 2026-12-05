@@ -41,6 +41,7 @@ fun SettingsScreen(open: (Screen, HeroOrigin?) -> Unit) {
                 val place = rememberPlace()
                 SettingRow(
                     entry.name,
+                    nameLines = 1,
                     // The header word stands in for the tapped name until the move is over.
                     nameModifier = Modifier.trackPlace(place).graphicsLayer {
                         alpha = if (transition.phase != Phase.Idle && transition.hiddenHeroKey == entry.name) 0f else 1f

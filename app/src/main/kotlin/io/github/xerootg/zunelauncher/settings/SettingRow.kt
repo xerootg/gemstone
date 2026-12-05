@@ -65,7 +65,8 @@ val SettingPageMoves = Moves(
  * full brightness and the others dimmed, and a screen reader hears which is selected. A row
  * that cannot be used ([blocked] says why) stays in place, greyed, with the reason under it.
  * [leading] stands before the name, as the accent page's swatches do; [nameModifier] lets the
- * top list follow where a name is, for the header word to grow from.
+ * top list follow where a name is, for the header word to grow from. A name wraps to
+ * [nameLines]; the top list keeps one, since its header word grows from a single line.
  */
 @Composable
 fun SettingRow(
@@ -74,6 +75,7 @@ fun SettingRow(
     selected: Boolean? = null,
     blocked: String? = null,
     nameModifier: Modifier = Modifier,
+    nameLines: Int = 2,
     leading: (@Composable () -> Unit)? = null,
     onClick: () -> Unit,
 ) {
@@ -108,7 +110,7 @@ fun SettingRow(
                 leading()
                 Spacer(Modifier.width(zuneUnits(8f)))
             }
-            RowText(name, ZuneType.Setting, color, nameModifier, glow = { hold.level })
+            RowText(name, ZuneType.Setting, color, nameModifier, maxLines = nameLines, glow = { hold.level })
         }
         if (blocked != null) SettingHint(blocked, Modifier.padding(top = zuneUnits(4f)), inset = false)
         Spacer(Modifier.height(zuneUnits(8f)))
@@ -126,6 +128,7 @@ fun SettingHint(text: String, modifier: Modifier = Modifier, inset: Boolean = tr
         ZuneType.InfoBody,
         modifier.padding(start = zuneUnits(if (inset) 8f else 0f), end = zuneUnits(8f)),
         color = LocalPalette.current.text.copy(alpha = 0.6f),
-        maxLines = 3,
+        // Never cut short: the page scrolls, and a clipped reason says nothing.
+        maxLines = Int.MAX_VALUE,
     )
 }
