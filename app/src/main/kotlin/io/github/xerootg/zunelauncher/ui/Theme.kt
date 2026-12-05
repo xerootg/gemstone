@@ -14,6 +14,7 @@ import androidx.compose.ui.graphics.isSpecified
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
@@ -227,12 +228,27 @@ const val AllLines = Int.MAX_VALUE
  */
 @Composable
 fun TypeText(text: String, style: TextStyle, modifier: Modifier = Modifier, maxLines: Int = 1) {
+    TypeRun(style, modifier) { drawn, shown ->
+        BasicText(text, drawn, shown, maxLines = maxLines, softWrap = maxLines > 1, overflow = TextOverflow.Clip)
+    }
+}
+
+/** [TypeText] for styled text, whose spans may set their own colours over the style's. */
+@Composable
+fun TypeText(text: AnnotatedString, style: TextStyle, modifier: Modifier = Modifier, maxLines: Int = 1) {
+    TypeRun(style, modifier) { drawn, shown ->
+        BasicText(text, drawn, shown, maxLines = maxLines, softWrap = maxLines > 1, overflow = TextOverflow.Clip)
+    }
+}
+
+/** The one route both kinds of text take: [draw] lays the text out with the style it is given. */
+@Composable
+private fun TypeRun(style: TextStyle, modifier: Modifier, draw: @Composable (Modifier, TextStyle) -> Unit) {
     // The stroke is sized from the ramp's own size, the one the text draws at through onCanvas.
     val stroke = with(LocalDensity.current) { style.fontSize.toPx() * BlackStroke }
     val shown = (if (style.shadow == Shaded) style.copy(shadow = shade(LocalPalette.current)) else style).onCanvas()
-    val softWrap = maxLines > 1
     if (shown.fontWeight != FontWeight.Black) {
-        BasicText(text, modifier, shown, maxLines = maxLines, softWrap = softWrap, overflow = TextOverflow.Clip)
+        draw(modifier, shown)
         return
     }
     // The two copies overlap, so they are drawn opaque and faded together; faded one by one, the
@@ -241,16 +257,9 @@ fun TypeText(text: String, style: TextStyle, modifier: Modifier = Modifier, maxL
     val opaque = if (colour.isSpecified) shown.copy(color = colour.copy(alpha = 1f)) else shown
     val fade = if (colour.isSpecified) colour.alpha else 1f
     Box(modifier.graphicsLayer { alpha = fade }) {
-        BasicText(text, Modifier, opaque, maxLines = maxLines, softWrap = softWrap, overflow = TextOverflow.Clip)
-        BasicText(
-            text,
-            // Only drawn weight: the filled copy is the one a screen reader hears.
-            Modifier.clearAndSetSemantics {},
-            opaque.copy(shadow = null, drawStyle = Stroke(width = stroke, join = StrokeJoin.Round)),
-            maxLines = maxLines,
-            softWrap = softWrap,
-            overflow = TextOverflow.Clip,
-        )
+        draw(Modifier, opaque)
+        // Only drawn weight: the filled copy is the one a screen reader hears.
+        draw(Modifier.clearAndSetSemantics {}, opaque.copy(shadow = null, drawStyle = Stroke(width = stroke, join = StrokeJoin.Round)))
     }
 }
 
@@ -262,4 +271,16 @@ private const val BlackStroke = 0.03f
 private fun shade(palette: ZunePalette): Shadow {
     val unit = with(LocalDensity.current) { zuneUnits(1f).toPx() }
     return Shadow(palette.background.copy(alpha = 0.5f), Offset(ShadeOffset * unit, ShadeOffset * unit), ShadeBlur * unit)
+}
+
+/** [ZuneText] for styled text, whose spans may set their own colours over [color]. */
+@Composable
+fun ZuneText(
+    text: AnnotatedString,
+    style: TextStyle,
+    modifier: Modifier = Modifier,
+    color: Color = LocalPalette.current.text,
+    maxLines: Int = 1,
+) {
+    TypeText(text, style.copy(color = color), modifier, maxLines)
 }

@@ -177,6 +177,33 @@ with Jetpack Compose. Licensed under the GNU GPL v3.
   one line on the page, including when the system refuses an update because the copy on the
   phone came from elsewhere.
 - **Phone**: opens the dialer.
+- **Earbuds**: AirPods and Beats, while a set is the connected audio device (or was within the
+  last minute, so the case can be seen as it closes). The quick list then starts with a row naming
+  the set and the battery of left, right and case, a part with no reading named alone and dimmed;
+  tapping it opens the earbuds page. Now playing shows the lower of the two buds' batteries at the
+  end of the strip at its top. The earbuds page, also under settings, shows the model, each part's
+  battery and whether it is charging, whether each bud is in the ear, noise control (off, noise
+  cancelling, transparency, and adaptive where the model has it) and one choice: pause this
+  launcher's own music when a bud comes out of the ear and play it again when it goes back in, off
+  by default. It acts only on the launcher's own player, so it never starts another app's audio,
+  and it resumes only what it paused itself, only while the set is still connected, within five
+  minutes of the pause, and while no other app has started playing. A row that cannot be used
+  stays in place, greyed, saying why. Status comes from the broadcasts these sets send to every
+  phone nearby: only their plain part, so batteries are in steps of ten and a nearby set of the
+  same model can be mistaken for yours, as the part that would tell them apart is encrypted with
+  a key only your Apple devices hold. The launcher stays with the set it first took while that
+  one is heard, but if it took a neighbour's, the figures are theirs and taking their buds out
+  can pause your music. It listens in the low-power mode, filtered to these broadcasts, only
+  while such a set counts as connected and the launcher is in front (and a few seconds after), or
+  pausing is on and the launcher's own music is playing; with none connected nothing listens.
+  Noise control uses a direct Bluetooth connection, open only while the earbuds page is, which
+  Android allows apps from Android 17; on earlier versions those rows say so. It needs the nearby
+  devices permissions, asked for only from the earbuds page; on Android 12 and later the scan is
+  declared as not used for location. On Android 9 to 11 it needs location access instead and
+  location turned on, the system may slow a filtered scan to a crawl after half an hour, and on
+  10 and 11 listening from behind another app would also need background location, which is not
+  asked for, so there pausing when a bud comes out works only with the launcher in front.
+  Nothing about the earbuds is logged or stored except the model's name.
 - **Media sources**: under settings, the phone itself, the podcast feeds subscribed to on it, any
   server that speaks the Subsonic API, such as Navidrome, Jellyfin servers for films and
   television, Audiobookshelf servers for audiobooks and podcasts, and one gpodder sync server for
@@ -204,10 +231,10 @@ with Jetpack Compose. Licensed under the GNU GPL v3.
   (follows the system, dark, light), accent colour (follows the system's wallpaper accent on
   Android 12 and later, or one of six fixed colours), app icons, hidden apps, now playing
   controls (always shown, or on touch), tilt (on or off), contacts access, notifications,
-  youtube music (on or off), media sources and about. A page of choices marks the current one
-  by showing it at full brightness and the others dimmed; picking one applies it at once. Contacts access,
-  notifications and home screen say in a line what they do, with one row that asks or opens the
-  system screen.
+  earbuds, youtube music (on or off), media sources and about. A page of choices marks the
+  current one by showing it at full brightness and the others dimmed; picking one applies it at
+  once. Contacts access, notifications and home screen say in a line what they do, with one row
+  that asks or opens the system screen.
 
 Podcasts and audiobooks stored on the phone itself are not built yet; the plan is to add them
 as a further source.
@@ -354,6 +381,10 @@ Needs the Android SDK with platform 36; put its path in `local.properties` as `s
 - The YouTube Music client follows how [InnerTune](https://github.com/z-huang/InnerTune) (GPL v3,
   itself derived from [ViMusic](https://github.com/vfsfitvnm/ViMusic), GPL v3) calls the web
   client's interface and reads its answers (`third_party/innertune/NOTICE`).
+- AirPods and Beats: how their broadcasts are decoded, the table of models, and the messages
+  used for noise control follow [CAPod](https://github.com/d4rken-org/capod) by Matthias Urhahn
+  (d4rken), GPL v3, kept in their own package (`earbuds/capod/`, `third_party/capod/NOTICE`); its
+  tests use broadcasts from CAPod's test suite.
 - Songs from YouTube Music are played with streams found by
   [NewPipe Extractor](https://github.com/TeamNewPipe/NewPipeExtractor), GPL v3 or later, used as a
   library with its own dependencies (`third_party/newpipe-extractor/NOTICE`).

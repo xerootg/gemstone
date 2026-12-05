@@ -49,6 +49,7 @@ import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.toSize
@@ -237,10 +238,11 @@ fun SectionLabel(text: String, modifier: Modifier = Modifier) {
 const val RowPicture = 29f
 
 /**
- * A list row: a name, and an optional detail under it. With a detail the row is at least 64
- * units tall, the name hanging 8 down and the detail 33 down, and it grows if the detail wraps
- * to more lines; with none it is 48 tall, the name 12 down. A [leading] picture stands
- * before both, centred on the row.
+ * A list row: a name, and an optional detail under it, which may be styled text for a line
+ * whose parts are dimmed one by one. With a detail the row is at least 64 units tall, the name
+ * hanging 8 down and the detail 33 down, and it grows if the detail wraps to more lines; with
+ * none it is 48 tall, the name 12 down. A [leading] picture stands before both, centred on the
+ * row.
  *
  * The detail takes [detailLines] lines and is cut at the edge after them. Rows whose detail is
  * a reason or an instruction pass [AllLines], so the whole sentence shows; content such as a
@@ -254,7 +256,7 @@ const val RowPicture = 29f
 fun ZuneRow(
     title: String,
     modifier: Modifier = Modifier,
-    detail: String? = null,
+    detail: CharSequence? = null,
     detailLines: Int = 2,
     enabled: Boolean = true,
     titleColor: Color = Color.Unspecified,
@@ -290,13 +292,11 @@ fun ZuneRow(
                     glow = hold::level,
                 )
                 if (detail != null) {
-                    RowText(
-                        detail,
-                        ZuneType.Detail,
-                        palette.text,
-                        Modifier.padding(start = zuneUnits(1f)).hangFrom(33f, ZuneType.Detail).brightenWith(hold),
-                        maxLines = detailLines,
-                    )
+                    val placed = Modifier.padding(start = zuneUnits(1f)).hangFrom(33f, ZuneType.Detail).brightenWith(hold)
+                    when (detail) {
+                        is AnnotatedString -> TypeText(detail, ZuneType.Detail.copy(color = palette.text), placed, detailLines)
+                        else -> RowText(detail.toString(), ZuneType.Detail, palette.text, placed, maxLines = detailLines)
+                    }
                 }
             }
         }

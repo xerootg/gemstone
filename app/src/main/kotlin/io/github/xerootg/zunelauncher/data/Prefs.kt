@@ -112,6 +112,17 @@ class Prefs(context: Context) {
     var messagingApps by mutableStateOf(if (store.getBoolean("messagingChosen", false)) readList("messagingApps").toSet() else null)
         private set
 
+    /**
+     * Whether the launcher's own playback pauses when an earbud comes out of the ear and resumes
+     * when it goes back. Off by default.
+     */
+    var earbudsPause by mutableStateOf(store.getBoolean("earbudsPause", false))
+        private set
+
+    /** The connected earbuds' model, by name, the one thing kept about them; null until one is heard. */
+    var earbudsModel by mutableStateOf(store.getString("earbudsModel", null))
+        private set
+
     val pins = mutableStateListOf<Pin>().apply { addAll(readList("pins").mapNotNull(Pin::decode)) }
     val recents = mutableStateListOf<String>().apply { addAll(readList("recents")) }
 
@@ -164,6 +175,16 @@ class Prefs(context: Context) {
     fun chooseSpokenSpeed(speed: Float) {
         spokenSpeed = speed
         store.edit { putFloat("spokenSpeed", speed) }
+    }
+
+    fun chooseEarbudsPause(value: Boolean) {
+        earbudsPause = value
+        store.edit { putBoolean("earbudsPause", value) }
+    }
+
+    fun chooseEarbudsModel(name: String) {
+        earbudsModel = name
+        store.edit { putString("earbudsModel", name) }
     }
 
     fun chooseMessagingApps(owners: Set<String>) {
