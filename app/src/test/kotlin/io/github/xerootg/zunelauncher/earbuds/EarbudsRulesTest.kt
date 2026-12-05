@@ -50,9 +50,9 @@ class EarbudsRulesTest {
         val ours = Broadcast(EarbudModel.AirPodsPro2, left = Battery(50, false))
         val louder = Broadcast(EarbudModel.AirPods3, left = Battery(90, false))
         val heard = listOf(Heard("a", ours, -60, 1_000), Heard("b", louder, -40, 1_000))
-        assertEquals(ours, pick(heard, EarbudModel.AirPodsPro2, 2_000))
+        assertEquals(ours, pick(heard, EarbudModel.AirPodsPro2, 2_000)?.broadcast)
         // With no model known yet, the strongest.
-        assertEquals(louder, pick(heard, null, 2_000))
+        assertEquals(louder, pick(heard, null, 2_000)?.broadcast)
     }
 
     @Test
@@ -60,13 +60,13 @@ class EarbudsRulesTest {
         val before = Broadcast(EarbudModel.AirPodsPro2, leftInEar = true, rightInEar = true)
         val now = Broadcast(EarbudModel.AirPodsPro2, leftInEar = true, rightInEar = false)
         val heard = listOf(Heard("a", before, -45, 1_000), Heard("a", now, -60, 3_000))
-        assertEquals(now, pick(heard, EarbudModel.AirPodsPro2, 4_000))
+        assertEquals(now, pick(heard, EarbudModel.AirPodsPro2, 4_000)?.broadcast)
     }
 
     @Test
     fun aWronglyRememberedModelGivesWay() {
         val other = Broadcast(EarbudModel.AirPods3)
-        assertEquals(other, pick(listOf(Heard("a", other, -50, 0)), EarbudModel.AirPodsPro2, 0))
+        assertEquals(other, pick(listOf(Heard("a", other, -50, 0)), EarbudModel.AirPodsPro2, 0)?.broadcast)
     }
 
     @Test
@@ -192,5 +192,14 @@ class EarbudsRulesTest {
         assertTrue(rule.resumePending(1_000 + ResumeMs - 1))
         assertFalse(rule.resumePending(1_000 + ResumeMs))
         assertEquals(EarAction.Nothing, rule.steady(both, playing = false, nowMs = 1_000 + ResumeMs))
+    }
+
+    @Test
+    fun anotherAppPlayingLetsTheResumeGo() {
+        val rule = EarPause()
+        rule.steady(both, playing = true)
+        assertEquals(EarAction.Pause, rule.steady(left, playing = true))
+        rule.letGo()
+        assertEquals(EarAction.Nothing, rule.steady(both, playing = false))
     }
 }

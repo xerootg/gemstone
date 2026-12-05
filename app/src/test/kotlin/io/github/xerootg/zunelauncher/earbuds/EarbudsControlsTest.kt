@@ -38,6 +38,15 @@ class EarbudsControlsTest {
     }
 
     @Test
+    fun transparencyIsGreyedWhereTheModelOnlyCancels() {
+        val r = rows(EarbudModel.BeatsStudio3)
+        assertNull(r.getValue(ListeningMode.Off).blocked)
+        assertNull(r.getValue(ListeningMode.NoiseCancelling).blocked)
+        assertEquals("not on these earbuds.", r.getValue(ListeningMode.Transparency).blocked)
+        assertEquals("not on these earbuds.", r.getValue(ListeningMode.Adaptive).blocked)
+    }
+
+    @Test
     fun aModelWithoutNoiseControlGreysEveryRow() {
         val r = rows(EarbudModel.AirPods2)
         assertTrue(r.values.all { it.blocked == "AirPods (2nd gen) have no noise control." })

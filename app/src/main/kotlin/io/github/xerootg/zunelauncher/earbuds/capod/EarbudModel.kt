@@ -40,7 +40,7 @@ enum class EarbudModel(
     BeatsSolo4("Beats Solo 4", 0x2520, Form.Headset, modelNumbers = setOf("A3140")),
     BeatsSoloBuds("Beats Solo Buds", 0x2620, Form.Buds, modelNumbers = setOf("A3150", "A3151", "A3153")),
     // Known by its first model byte alone; the second varies.
-    BeatsStudio3("Beats Studio 3", 0x0900, Form.Headset, noise = Noise.Basic, modelNumbers = setOf("A1914")),
+    BeatsStudio3("Beats Studio 3", 0x0900, Form.Headset, noise = Noise.CancelOnly, modelNumbers = setOf("A1914")),
     BeatsStudioBuds("Beats Studio Buds", 0x1120, Form.Buds, noise = Noise.Basic, modelNumbers = setOf("A2512", "A2513", "A2514")),
     BeatsStudioBudsPlus("Beats Studio Buds +", 0x1620, Form.Buds, noise = Noise.Basic, modelNumbers = setOf("A2871", "A2872", "A2952")),
     BeatsStudioPro("Beats Studio Pro", 0x1720, Form.Headset, noise = Noise.Basic, modelNumbers = setOf("A2924")),
@@ -56,8 +56,11 @@ enum class EarbudModel(
     /** Two buds in a case, or a single headset (over-ear, or buds on one cable) with one battery. */
     enum class Form { Buds, Headset }
 
-    /** The noise control a model takes: none, off with noise cancelling and transparency, or those and adaptive. */
-    enum class Noise { None, Basic, Adaptive }
+    /**
+     * The noise control a model takes: none; off and noise cancelling only, without
+     * transparency; off with noise cancelling and transparency; or those and adaptive.
+     */
+    enum class Noise { None, CancelOnly, Basic, Adaptive }
 
     companion object {
         /** The model whose broadcast carries these two model bytes, or null for one not known. */

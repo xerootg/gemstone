@@ -34,6 +34,11 @@ class AapLink(private val scope: CoroutineScope) {
     private val _state = MutableStateFlow<LinkState>(LinkState.Closed)
     val state: StateFlow<LinkState> = _state
 
+    // The current session and its socket, changed together under the lock: a session closed
+    // while its socket was being made must find out, close that socket and stop, rather than
+    // publish it over a newer session's.
+    private val lock = Any()
+    private var session: Any? = null
     @Volatile private var socket: BluetoothSocket? = null
     private var job: Job? = null
     private val writes = Mutex()
@@ -41,14 +46,22 @@ class AapLink(private val scope: CoroutineScope) {
     /** Opens the connection to [device] unless it is open or opening; [onModel] hears the model number the set gives. */
     fun open(device: BluetoothDevice, onModel: (String) -> Unit) {
         if (job?.isActive == true) return
+        val mine = Any()
+        synchronized(lock) { session = mine }
         _state.value = LinkState.Opening
         job = scope.launch(Dispatchers.IO) {
             val sock = createSocket(device)
+            val current = synchronized(lock) {
+                (session === mine).also { if (it && sock != null) socket = sock }
+            }
+            if (!current) {
+                sock?.let(::closeQuietly)
+                return@launch
+            }
             if (sock == null) {
                 _state.value = LinkState.Failed(LinkFailure.PhoneCannot)
                 return@launch
             }
-            socket = sock
             // A set that never answers would leave the connect or the first read waiting for
             // ever; closing the socket ends either.
             val watchdog = launch {
@@ -86,8 +99,11 @@ class AapLink(private val scope: CoroutineScope) {
     fun close() {
         job?.cancel()
         job = null
-        socket?.let(::closeQuietly)
-        socket = null
+        val sock = synchronized(lock) {
+            session = null
+            socket.also { socket = null }
+        }
+        sock?.let(::closeQuietly)
         _state.value = LinkState.Closed
     }
 

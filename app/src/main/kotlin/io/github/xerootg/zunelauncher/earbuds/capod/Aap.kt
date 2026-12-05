@@ -84,19 +84,24 @@ object Aap {
     }
 
     // The information payload starts with a few binary bytes, then strings each ended by a zero:
-    // the set's name, then its model number. Only the model number is taken.
+    // the set's name, then its model number, then more. The name may be any text, even one
+    // that starts with bytes that look like the binary start, so rather than count fields the
+    // first one shaped like a model number ("A" and four digits) is taken; the name is not read.
     private fun modelNumber(payload: ByteArray): String? {
-        var at = payload.indexOfFirst { it.u() in 0x20..0x7E }
-        if (at < 0) return null
-        val strings = mutableListOf<String>()
-        while (strings.size < 2 && at < payload.size) {
-            while (at < payload.size && payload[at].toInt() == 0) at++
+        var at = 0
+        while (at < payload.size) {
             val start = at
             while (at < payload.size && payload[at].toInt() != 0) at++
-            if (at > start) strings += String(payload, start, at - start, Charsets.UTF_8)
+            if (at - start == 5) {
+                val field = String(payload, start, 5, Charsets.US_ASCII)
+                if (ModelNumberShape.matches(field)) return field
+            }
+            at++
         }
-        return strings.getOrNull(1)?.takeIf { it.isNotBlank() }
+        return null
     }
+
+    private val ModelNumberShape = Regex("A[0-9]{4}")
 
     private fun controlFrame(setting: Int, value: Int): ByteArray =
         bytes(0x04, 0x00, 0x04, 0x00, COMMAND_CONTROL, 0x00, setting, value, 0x00, 0x00, 0x00)

@@ -75,6 +75,7 @@ fun modeRows(model: EarbudModel?, access: EarbudsAccess, connected: Boolean, lin
     return ListeningMode.entries.map { mode ->
         val blocked = shared ?: when {
             mode == ListeningMode.Adaptive && noise != EarbudModel.Noise.Adaptive -> "not on these earbuds."
+            mode == ListeningMode.Transparency && noise == EarbudModel.Noise.CancelOnly -> "not on these earbuds."
             mode == ListeningMode.Off && open?.allowOff == false -> "left out in the earbuds' own settings."
             else -> null
         }

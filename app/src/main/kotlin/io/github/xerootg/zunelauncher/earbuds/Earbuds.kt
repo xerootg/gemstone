@@ -108,8 +108,14 @@ class Earbuds(private val context: Context, private val playback: Playback, priv
         override fun onReceive(context: Context, intent: Intent) = evaluate()
     }
 
+    private var players = 0
+
     private val audioCallback = object : AudioManager.AudioPlaybackCallback() {
         override fun onPlaybackConfigChanged(configs: MutableList<AudioPlaybackConfiguration>) {
+            // A new player while the launcher's own is not playing is another app's audio:
+            // putting the bud back must not take over from it.
+            if (configs.size > players && !playback.state.value.let { it == PlayState.Playing || it == PlayState.Buffering }) earPause.letGo()
+            players = configs.size
             audioPlaying = configs.isNotEmpty()
             evaluate()
         }
@@ -138,7 +144,8 @@ class Earbuds(private val context: Context, private val playback: Playback, priv
         // only the system and Bluetooth may send.
         ContextCompat.registerReceiver(context, receiver, filter, ContextCompat.RECEIVER_EXPORTED)
         audio?.registerAudioPlaybackCallback(audioCallback, main)
-        audioPlaying = audio?.activePlaybackConfigurations?.isNotEmpty() == true
+        players = audio?.activePlaybackConfigurations?.size ?: 0
+        audioPlaying = players > 0
         val listener = object : BluetoothProfile.ServiceListener {
             override fun onServiceConnected(profile: Int, proxy: BluetoothProfile) {
                 if (profile == BluetoothProfile.A2DP) a2dp = proxy else headset = proxy
@@ -169,14 +176,26 @@ class Earbuds(private val context: Context, private val playback: Playback, priv
     /** Reads everything again, as after the permissions were asked for. */
     fun refresh() = evaluate()
 
+    // Whether the earbuds page wants the direct connection; a set connecting in its place while
+    // the page is up then gets one of its own.
+    private var linkWanted = false
+
     /** Opens the direct connection while the earbuds page is up, when a connected set may take noise control. */
     fun openLink() {
+        linkWanted = true
+        openLinkNow()
+    }
+
+    fun closeLink() {
+        linkWanted = false
+        link.close()
+    }
+
+    private fun openLinkNow() {
         val set = device ?: return
         if (_model.value?.noise == EarbudModel.Noise.None) return
         link.open(set) { number -> scope.launch { EarbudModel.forModelNumber(number)?.let(::remember) } }
     }
-
-    fun closeLink() = link.close()
 
     fun setMode(mode: ListeningMode) = link.setMode(mode)
 
@@ -195,8 +214,10 @@ class Earbuds(private val context: Context, private val playback: Playback, priv
             earPause.forget()
         }
         if (set != null) lastConnectedMs = null
-        if (set != device) link.close()
+        val changed = set != device
+        if (changed) link.close()
         device = set
+        if (changed && set != null && linkWanted) openLinkNow()
         _present.value = set != null
         val counts = counted(set != null, lastConnectedMs, now)
         lingerJob?.cancel()
@@ -270,12 +291,15 @@ class Earbuds(private val context: Context, private val playback: Playback, priv
         heard.addLast(Heard(source, decoded, result.rssi, now))
         while (heard.isNotEmpty() && now - heard.first().atMs > FreshMs) heard.removeFirst()
         val picked = pick(heard, _model.value, now) ?: return
-        val next = keepCase(_broadcast.value, picked)
+        val next = keepCase(_broadcast.value, picked.broadcast)
         _broadcast.value = next
         broadcastAtMs = now
         next.model?.let(::remember)
         val model = next.model ?: _model.value
         val playing = playback.state.value.let { it == PlayState.Playing || it == PlayState.Buffering }
+        // Only a reading just heard goes to the rule, so one stray loud reading picked again
+        // and again cannot pass as two in a row.
+        if (picked !== heard.last()) return
         val enabled = prefs.earbudsPause && earPauseBlocked(model) == null
         when (earPause.onWorn(worn(next), playing, enabled, attached = device != null, nowMs = now)) {
             EarAction.Pause -> {

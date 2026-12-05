@@ -42,18 +42,18 @@ fun shouldScan(granted: Boolean, bluetoothOn: Boolean, counted: Boolean, inFront
 class Heard(val source: String, val broadcast: Broadcast, val rssi: Int, val atMs: Long)
 
 /**
- * The broadcast that stands for the connected set. Among those heard in the last [FreshMs] and
+ * The reading that stands for the connected set. Among those heard in the last [FreshMs] and
  * strong enough, the sender is chosen by signal: the strongest of the [known] model when one is
  * heard, else the strongest of any, so a model remembered wrongly gives way. That sender's
  * newest broadcast is taken, so the reading follows the set at once rather than an older,
  * louder one. Null when none is near.
  */
-fun pick(heard: List<Heard>, known: EarbudModel?, nowMs: Long): Broadcast? {
+fun pick(heard: List<Heard>, known: EarbudModel?, nowMs: Long): Heard? {
     val near = heard.filter { nowMs - it.atMs in 0..FreshMs && it.rssi >= MinRssi }
     val same = near.filter { known != null && it.broadcast.model == known }
     val pool = same.ifEmpty { near }
     val source = pool.maxByOrNull { it.rssi }?.source ?: return null
-    return pool.last { it.source == source }.broadcast
+    return pool.last { it.source == source }
 }
 
 /**
@@ -79,7 +79,7 @@ enum class EarAction { Nothing, Pause, Resume }
 
 /**
  * Pause when a bud comes out of the ear, resume when it is back: only what this rule paused
- * itself is ever resumed, only while nothing else has changed it, and only within [ResumeMs],
+ * itself is ever resumed, only while nothing else has changed it or started playing, and only within [ResumeMs],
  * so a bud put back much later does not start the music again. A reading counts once it has
  * been heard twice in a row, so a single stray broadcast neither pauses nor resumes. It acts
  * only while the set is actually connected: during the minute a set still counts after it
@@ -140,6 +140,11 @@ class EarPause {
     fun onPlaying(playing: Boolean) {
         if (playing && !wasPlaying) pausedFor = null
         wasPlaying = playing
+    }
+
+    /** Lets a pending resume go, as when another app starts playing: the set is no longer this rule's to resume. */
+    fun letGo() {
+        pausedFor = null
     }
 
     /** Forgets everything, as when the set disconnects or the setting is turned off. */

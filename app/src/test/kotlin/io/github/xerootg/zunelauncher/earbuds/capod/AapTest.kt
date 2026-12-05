@@ -64,6 +64,13 @@ class AapTest {
     }
 
     @Test
+    fun aNameInAnyScriptDoesNotMoveTheModelNumber() {
+        val strings = "耳机".toByteArray() + 0 + "A2084".toByteArray() + 0 + "Apple Inc.".toByteArray() + 0
+        val frame = hex("04 00 04 00 1D 00 02 ED 00 04 00") + strings
+        assertEquals(AapEvent.ModelNumber("A2084"), Aap.read(frame))
+    }
+
+    @Test
     fun malformedFramesAreIgnored() {
         assertNull(Aap.read(ByteArray(0)))
         assertNull(Aap.read(hex("04 00 04")))
