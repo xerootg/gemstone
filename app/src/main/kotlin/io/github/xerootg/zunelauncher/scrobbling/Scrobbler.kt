@@ -15,6 +15,9 @@ import kotlinx.coroutines.launch
 class Scrobbler(private val settings: ScrobbleSettings, private val sender: ListenSender, private val scope: CoroutineScope) {
     private val tally = ListenTally()
 
+    // The play of the item last looked at, or null when that was not reported.
+    private var current: Long? = null
+
     /**
      * Whether a seek within [play] to [toMs] starts the song again as a new play: going back to
      * its start once it has counted, as previous does, means hearing it through again, which can
@@ -31,10 +34,21 @@ class Scrobbler(private val settings: ScrobbleSettings, private val sender: List
     fun look(item: PlayedItem?, play: Long, playing: Boolean, paused: Boolean, nowMs: Long, wallMs: Long) {
         val reported = item?.takeIf { settings.reports(it.source, it.kind) }
         val found = tally.observe(reported?.let { play }, playing, paused, reported?.durationMs ?: 0, nowMs, wallMs)
+        // On to another play, or to something not reported: a playing-now still waiting for the
+        // last one would say something plays that no longer does.
+        if (reported?.let { play } != current) {
+            current = reported?.let { play }
+            sender.nextTurn()
+        }
         if (reported == null) return
         for (event in found) {
             when (event) {
-                Tallied.PlayingNow -> reported.listen(null)?.let { scope.launch { sender.playingNow(it) } }
+                // The place in line is taken here, in the order the reports are made, not when
+                // the launched call happens to start.
+                Tallied.PlayingNow -> reported.listen(null)?.let {
+                    val turn = sender.nextTurn()
+                    scope.launch { sender.playingNow(it, turn) }
+                }
                 // Started even as the service goes away, so a listen heard in its last moment is
                 // still written down; only the sending is then left for next time.
                 is Tallied.Heard -> reported.listen(event.startedAtMs)?.let { scope.launch(start = CoroutineStart.ATOMIC) { sender.keep(it) } }

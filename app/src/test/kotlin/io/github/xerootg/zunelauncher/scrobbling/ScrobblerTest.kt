@@ -2,6 +2,7 @@ package io.github.xerootg.zunelauncher.scrobbling
 
 import io.github.xerootg.zunelauncher.sources.feeds.MemoryBlobs
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.yield
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -82,6 +83,13 @@ class ScrobblerTest {
     }
 
     @Test
+    fun aSongByAPlaceholderArtistReportsNothing() {
+        play(PlayedItem("local", Reported.Music, "song", "unknown", "album", 200_000))
+        play(PlayedItem("subsonic-1", Reported.Music, "song", "[Unknown Artist]", null, 200_000))
+        assertNothingAtAll()
+    }
+
+    @Test
     fun videosAndNothingPlayingReportNothing() {
         // The service gives no item for a video.
         play(null)
@@ -99,6 +107,8 @@ class ScrobblerTest {
                 now += 1000
             }
             repeat(60) { tick() }
+            // A minute went by: the announcement made at the start has had its turn.
+            yield()
             settings.choose(ScrobbleSettings.musicKey("local"), false)
             repeat(100) { tick() }
         }

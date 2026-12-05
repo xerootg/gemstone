@@ -330,8 +330,10 @@ with Jetpack Compose. Licensed under the GNU GPL v3.
   back to the start of a song that has counted being a new play). The token, copied from your ListenBrainz profile, is checked with the server as it is
   saved and then kept sealed like the servers' sign-ins. Each place audio comes from has its own
   on and off: the phone's music, each music server, each catalogue switched on, and podcasts and
-  audiobooks (those two off until you turn them on); one master choice turns it all off and keeps
-  the token. Videos are never reported. Listens that cannot be sent wait on the phone, the latest
+  audiobooks (those two off until you turn them on); a listen already waiting when its source is
+  switched off is still sent. One master choice stops all sending, waiting listens included, and
+  keeps the token. Videos are never reported, nor a song whose name or artist only stands in for
+  a missing one ("unknown", "[Unknown Artist]"); such an album name is left out. Listens that cannot be sent wait on the phone, the latest
   thousand at most, and go out in order, in batches, when there is a connection while the player
   runs; a batch that went out with no answer back is not sent again, so a listen may be lost but
   is never counted twice, and sending stops there until the next try, so a server that never
