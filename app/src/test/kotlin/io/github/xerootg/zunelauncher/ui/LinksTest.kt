@@ -40,6 +40,12 @@ class LinksTest {
     }
 
     @Test
+    fun closingBracketsItDidNotOpenComeOffInOrder() {
+        val pieces = splitLinks("(see (https://example.org/Air_(band)))." + ")".repeat(2000))
+        assertEquals(link("https://example.org/Air_(band)"), pieces[1])
+    }
+
+    @Test
     fun anAddressWithoutItsSchemeOpensOverHttps() {
         assertEquals(listOf(link("www.example.org/show", "https://www.example.org/show")), splitLinks("www.example.org/show"))
     }

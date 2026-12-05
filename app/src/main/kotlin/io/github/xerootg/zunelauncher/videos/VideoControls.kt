@@ -12,6 +12,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -29,6 +30,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
@@ -105,13 +107,17 @@ fun VideoControls(
     ) {
         val canvas: @Composable ZuneCanvasScope.() -> Unit = {
             val at = if (upright) uprightControls(spareHeight) else turnedControls(spareWidth)
-            RoundButton(
-                ZuneIcon.Back,
-                RoundSpec.VideoBack,
-                description = "back",
-                iconOffset = DpOffset(zuneUnits(BackShiftX), zuneUnits(BackShiftY)),
-                onClick = back,
-            )
+            // Pushed up and out toward the corner, its ring and halo are cut by the canvas's edges
+            // rather than drawing into the screen's reserved corners; its touch cell stays whole.
+            Box(Modifier.size(zuneUnits(BackRoom)).clipToBounds()) {
+                RoundButton(
+                    ZuneIcon.Back,
+                    RoundSpec.VideoBack,
+                    description = "back",
+                    iconOffset = DpOffset(zuneUnits(BackShiftX), zuneUnits(BackShiftY)),
+                    onClick = back,
+                )
+            }
             RoundButton(
                 if (filled) ZuneIcon.ZoomOut else ZuneIcon.ZoomIn,
                 RoundSpec.VideoZoom,
@@ -177,6 +183,9 @@ fun VideoControls(
         }
     }
 }
+
+/** The back button's clipped room: its whole halo fits to the right of and below the canvas's corner. */
+private const val BackRoom = 120f
 
 // The back button's drawn ring and icon move up and left in its 88-unit cell, so the corner of
 // the room cuts them; the cell itself stays whole for the finger.

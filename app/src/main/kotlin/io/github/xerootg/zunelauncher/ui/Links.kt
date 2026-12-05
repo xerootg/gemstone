@@ -34,13 +34,23 @@ fun splitLinks(text: String): List<NotePiece> {
     return pieces
 }
 
+// The bracket counts are taken once and lowered as brackets come off the end, so a run of
+// closing brackets costs no more than the address's length.
 private fun trimAddress(raw: String): String {
+    var opens = raw.count { it == '(' }
+    var closes = raw.count { it == ')' }
+    var squareOpens = raw.count { it == '[' }
+    var squareCloses = raw.count { it == ']' }
     var end = raw.length
     while (end > 0) {
         val last = raw[end - 1]
-        val unopened = (last == ')' && raw.take(end).count { it == '(' } < raw.take(end).count { it == ')' }) ||
-            (last == ']' && raw.take(end).count { it == '[' } < raw.take(end).count { it == ']' })
-        if (last in Trailing || unopened) end-- else break
+        val unopened = (last == ')' && opens < closes) || (last == ']' && squareOpens < squareCloses)
+        if (last !in Trailing && !unopened) break
+        when (last) {
+            ')' -> closes--
+            ']' -> squareCloses--
+        }
+        end--
     }
     return raw.substring(0, end)
 }

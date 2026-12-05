@@ -45,6 +45,8 @@ fun VideoPage(app: ZuneApp, video: Video, season: Series?, open: (Screen, HeroOr
     val index = list.indexOfFirst { it.id == video.id }
     val fresh = list[index]
     val episode = fresh.shelf == Shelf.Television
+    // An episode plays on through its season, so play waits for the season to be read.
+    val ready = season == null || episodes != null
     HoldTiming {
         ZuneItemPage(
             header = fresh.title.lowercase(),
@@ -55,11 +57,23 @@ fun VideoPage(app: ZuneApp, video: Video, season: Series?, open: (Screen, HeroOr
             item {
                 ZuneToolbar(
                     listOf(
-                        ToolbarAction(ZuneIcon.Play, if (fresh.resumeMs > 0) "play from where you left off" else "play") { actions.play(list, index) },
+                        ToolbarAction(
+                            ZuneIcon.Play,
+                            when {
+                                !ready -> "play; waiting for the season to load"
+                                fresh.resumeMs > 0 -> "play from where you left off"
+                                else -> "play"
+                            },
+                            enabled = ready,
+                        ) { actions.play(list, index) },
                         ToolbarAction(
                             ZuneIcon.FromStart,
-                            if (fresh.resumeMs > 0) "play from the start" else "play from the start; already plays from the start until watched partway",
-                            enabled = fresh.resumeMs > 0,
+                            when {
+                                !ready -> "play from the start; waiting for the season to load"
+                                fresh.resumeMs > 0 -> "play from the start"
+                                else -> "play from the start; already plays from the start until watched partway"
+                            },
+                            enabled = ready && fresh.resumeMs > 0,
                         ) { actions.play(list, index, fromStart = true) },
                     ),
                     // The lines under it are placed from its foot.
