@@ -49,6 +49,13 @@ class ListenSender(
     // One sending at a time, so the queue goes out in order and nothing is sent by two at once.
     private val sending = Mutex()
 
+    // Single listens turned down as malformed in a row, and the account and token they were sent
+    // with. Kept across flushes, so a server that fails in between cannot reset the count and
+    // throw away a few more each time; only a batch taken, or another account or token, starts it
+    // again. Touched only while [sending] is held.
+    private var rejected = 0
+    private var rejectedFor: Pair<ScrobbleAccount, String>? = null
+
     // Flushes asked for and not yet over, waiting for their turn included.
     private val flushing = MutableStateFlow(0)
 
@@ -70,7 +77,7 @@ class ListenSender(
     suspend fun playingNow(listen: Listen) {
         val (client, sentWith) = ready() ?: return
         val token = sentWith.second
-        if (client.playingNow(token, listen) == Sent.Refused) settings.refuse(token)
+        if (client.playingNow(token, listen) == Sent.Refused) settings.refuse(sentWith)
     }
 
     /** Sends whatever waits, until the queue is empty or sending stops working for now. */
@@ -87,11 +94,14 @@ class ListenSender(
 
     private suspend fun sendAll() {
         var most = ListenBrainzClient.MOST
-        var dropped = 0
         while (true) {
             currentCoroutineContext().ensureActive()
             val (client, sentWith) = ready() ?: return
             val token = sentWith.second
+            if (rejectedFor != sentWith) {
+                rejected = 0
+                rejectedFor = sentWith
+            }
             // Written down as out before it goes, so a process killed before the answer drops
             // it at the next start rather than sending it again.
             val batch = queue.out(most)
@@ -111,14 +121,16 @@ class ListenSender(
                 }
             }
             when (sent) {
-                Sent.Accepted -> dropped = 0
+                Sent.Accepted -> rejected = 0
                 Sent.MaybeSent -> return
-                Sent.Refused -> return settings.refuse(token)
+                Sent.Refused -> return settings.refuse(sentWith)
                 Sent.NotSent -> return
                 Sent.NotTaken -> return settings.stick(Stuck.NotTaken, sentWith)
                 Sent.Rejected -> if (batch.size > 1) {
                     most = batch.size / 2
-                } else if (++dropped >= MOST_DROPPED) {
+                } else if (++rejected >= MOST_DROPPED) {
+                    // Saving the account again lets it try afresh.
+                    rejected = 0
                     return settings.stick(Stuck.Malformed, sentWith)
                 }
             }

@@ -132,10 +132,14 @@ class ScrobbleSettings(private val choices: KeyValues, private val account: KeyV
         _account.value = ScrobbleAccount(address, user)
     }
 
-    /** The service turned [token] down: stop sending until a token is saved again. A token saved meanwhile is left alone. */
+    /**
+     * The service turned down the token in [sentWith]: stop sending until a token is saved again.
+     * An account or token saved meanwhile is left alone, even one with the same token for
+     * another address.
+     */
     @Synchronized
-    fun refuse(token: String) {
-        if (token() != token) return
+    fun refuse(sentWith: Pair<ScrobbleAccount, String>) {
+        if (_account.value != sentWith.first || token() != sentWith.second) return
         account.put(REFUSED, ON)
         _refused.value = true
     }

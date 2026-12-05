@@ -314,4 +314,40 @@ class ListenSenderTest {
         assertEquals(1, server.requestCount)
         assertEquals(60, queue.count.value)
     }
+
+    @Test
+    fun aServerFailingBetweenRejectionsStillDropsOnlyAFew() = runBlocking {
+        (1..10).forEach { queue.add(listen(it)) }
+        // Every listen turned down as malformed, but the server fails after every two single ones,
+        // which ends each flush before the count of rejections in a row is reached.
+        var singles = 0
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val size = Json.parseToJsonElement(request.body.readUtf8()).jsonObject["payload"]!!.jsonArray.size
+                if (size == 1 && singles++ % 3 == 2) return MockResponse().setResponseCode(503)
+                return MockResponse().setResponseCode(400).setBody("""{"code":400,"error":"bad"}""")
+            }
+        }
+        val sending = sender(settings, queue)
+        repeat(5) { sending.flush() }
+        assertEquals(Stuck.Malformed, settings.stuck.value)
+        assertEquals(7, queue.count.value)
+    }
+
+    @Test
+    fun aLateRefusalFromTheOldAddressLeavesTheNewOneWithTheSameTokenAlone() = runBlocking {
+        val newer = MockWebServer().apply { start() }
+        try {
+            queue.add(listen(1))
+            server.enqueue(MockResponse().setResponseCode(401).setHeadersDelay(300, TimeUnit.MILLISECONDS))
+            val flushing = launch(Dispatchers.IO) { sender(settings, queue).flush() }
+            server.takeRequest()
+            // The same token, saved for another address while the old one was answering.
+            settings.save(newer.url("/").toString(), "owner", "tok")
+            flushing.join()
+            assertFalse(settings.refused.value)
+        } finally {
+            newer.shutdown()
+        }
+    }
 }
