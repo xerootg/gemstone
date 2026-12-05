@@ -151,7 +151,9 @@ private fun SettingPageFrame(title: String, content: @Composable ColumnScope.() 
 @Composable
 internal fun <T> Choices(choices: List<Choice<T>>, current: T, choose: (T) -> Unit, spoken: String? = null) {
     ChoiceGroup {
-        for (choice in choices) SettingRow(choice.label, selected = choice.value == current, spoken = spoken) { choose(choice.value) }
+        for (choice in choices) {
+            SettingRow(choice.label, selected = choice.value == current, spoken = spoken?.let { "$it, ${choice.heard}" }) { choose(choice.value) }
+        }
     }
 }
 

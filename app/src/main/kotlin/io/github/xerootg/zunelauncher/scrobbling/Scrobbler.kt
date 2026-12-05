@@ -20,6 +20,13 @@ class Scrobbler(private val settings: ScrobbleSettings, private val sender: List
      * is, whether sound comes out, whether the owner paused it, and the time on a clock that only
      * goes forward and on the wall clock.
      */
+    /**
+     * Whether a seek within [play] to [toMs] starts the song again as a new play: going back to
+     * its start once it has counted, as previous does, means hearing it through again, which can
+     * count again. Before it has counted, the time heard so far is kept instead.
+     */
+    fun startsAgain(play: Long, toMs: Long): Boolean = toMs < START_MS && tally.hasCounted(play)
+
     fun look(item: PlayedItem?, play: Long, playing: Boolean, paused: Boolean, nowMs: Long, wallMs: Long) {
         val reported = item?.takeIf { settings.reports(it.source, it.kind) }
         val found = tally.observe(reported?.let { play }, playing, paused, reported?.durationMs ?: 0, nowMs, wallMs)
@@ -32,5 +39,10 @@ class Scrobbler(private val settings: ScrobbleSettings, private val sender: List
                 is Tallied.Heard -> reported.listen(event.startedAtMs)?.let { scope.launch(start = CoroutineStart.ATOMIC) { sender.keep(it) } }
             }
         }
+    }
+
+    private companion object {
+        /** A seek to before this is a seek to the start. */
+        const val START_MS = 1_000L
     }
 }

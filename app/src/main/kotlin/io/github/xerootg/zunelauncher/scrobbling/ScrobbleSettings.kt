@@ -8,6 +8,15 @@ import kotlinx.coroutines.flow.StateFlow
 /** The ListenBrainz account plays go to: the API's root address and the user the token belongs to. */
 data class ScrobbleAccount(val address: String, val user: String)
 
+/** Why a server is taken to be turning listens away for good, so sending waits (see [ListenSender]). */
+enum class Stuck {
+    /** It answered that it has no such call there, or does not allow it. */
+    NotTaken,
+
+    /** It turned several single listens in a row down as not valid. */
+    Malformed,
+}
+
 /**
  * The scrobbling settings. The choices (the master one and one per source) are plain settings in
  * [choices]; the account sits in [account] beside the media servers' sign-ins, its token only
@@ -39,18 +48,32 @@ class ScrobbleSettings(private val choices: KeyValues, private val account: KeyV
     /** Whether the service turned the saved token down: nothing is sent until a token is saved again. */
     val refused: StateFlow<Boolean> = _refused
 
-    private val _stuck = MutableStateFlow(false)
+    private val _stuck = MutableStateFlow<Stuck?>(null)
 
     /**
-     * Whether the server keeps turning listens away for a reason sending again would not fix (see
-     * [ListenSender]): sending waits, keeping the queue, until a token or address is saved again
-     * or the launcher starts afresh. Not stored, so a server put right is tried again next time.
+     * Why the server keeps turning listens away for a reason sending again would not fix (see
+     * [ListenSender]), or null while it does not: sending waits, keeping the queue, until a token
+     * or address is saved again or the launcher starts afresh. Not stored, so a server put right
+     * is tried again next time.
      */
-    val stuck: StateFlow<Boolean> = _stuck
+    val stuck: StateFlow<Stuck?> = _stuck
 
-    fun stick() {
-        _stuck.value = true
+    fun stick(why: Stuck) {
+        _stuck.value = why
     }
+
+    private val _unreadable = MutableStateFlow(false)
+
+    /**
+     * Whether the saved token could not be opened when last read (the phone's key store was
+     * reset): nothing is sent until a token is saved again. Known only once something has
+     * tried; see [credentials].
+     */
+    val unreadable: StateFlow<Boolean> = _unreadable
+
+    // The choices have a lock of their own: a tap on the main thread must never wait behind the
+    // key store work done under the object's lock while a batch is being sent.
+    private val choosing = Any()
 
     /** Whether a play from [source] of [kind] is reported at all: the master choice, a saved token, and the source's own choice. */
     fun reports(source: String, kind: Reported): Boolean = _on.value && _account.value != null && isOn(keyOf(source, kind))
@@ -61,28 +84,29 @@ class ScrobbleSettings(private val choices: KeyValues, private val account: KeyV
     // The keys made so far are listed under KEYS, as the stored values cannot be walked. A
     // removed server's choice is left behind on purpose: account ids are never given out again,
     // so it can match nothing, and it costs a few bytes.
-    @Synchronized
-    fun choose(key: String, value: Boolean) {
+    fun choose(key: String, value: Boolean) = synchronized(choosing) {
         choices.put(key, if (value) ON else OFF)
         val next = _picked.value + (key to value)
         choices.put(KEYS, next.keys.sorted().joinToString("\n"))
         _picked.value = next
     }
 
-    fun chooseOn(value: Boolean) {
+    fun chooseOn(value: Boolean) = synchronized(choosing) {
         choices.put(MASTER, if (value) ON else OFF)
         _on.value = value
     }
 
     /**
      * The account and its token, opened, read together: a token saved for another server
-     * meanwhile can never be sent to this one. Null when there is no account or its token cannot be opened.
+     * meanwhile can never be sent to this one. Null when there is no account or its token cannot
+     * be opened, which [unreadable] then says. Does key store work: never on the main thread.
      */
     @Synchronized
     fun credentials(): Pair<ScrobbleAccount, String>? {
         val signedIn = _account.value ?: return null
-        val token = token() ?: return null
-        return signedIn to token
+        val token = token()
+        _unreadable.value = token == null
+        return token?.let { signedIn to it }
     }
 
     /** The saved token, opened; held only as long as a call needs it. Null when none, or it cannot be opened. */
@@ -96,7 +120,8 @@ class ScrobbleSettings(private val choices: KeyValues, private val account: KeyV
         account.put(USER, user)
         account.put(REFUSED, null)
         _refused.value = false
-        _stuck.value = false
+        _stuck.value = null
+        _unreadable.value = false
         _account.value = ScrobbleAccount(address, user)
     }
 
@@ -113,7 +138,8 @@ class ScrobbleSettings(private val choices: KeyValues, private val account: KeyV
     fun forget() {
         listOf(TOKEN, ADDRESS, USER, REFUSED).forEach { account.put(it, null) }
         _refused.value = false
-        _stuck.value = false
+        _stuck.value = null
+        _unreadable.value = false
         _account.value = null
     }
 

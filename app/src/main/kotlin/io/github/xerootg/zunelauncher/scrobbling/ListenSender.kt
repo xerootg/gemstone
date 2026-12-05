@@ -3,6 +3,10 @@ package io.github.xerootg.zunelauncher.scrobbling
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -18,8 +22,10 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
  * in smaller and smaller batches until the one at fault is found, and that one is dropped. And
  * when a batch went out whole but no answer came (the link dropped or the answer was too slow),
  * the service may already have it: the batch is dropped rather than sent again, since a listen
- * counted twice stays on the owner's profile while one lost goes unnoticed. Anything that
- * certainly did not arrive, or that the service answered it failed to take, stays for later.
+ * counted twice stays on the owner's profile while one lost goes unnoticed. That also ends the
+ * flush, so a server that takes requests but never answers (a proxy in front of a hung one)
+ * costs one batch each time sending is tried, never the whole queue. Anything that certainly
+ * did not arrive, or that the service answered it failed to take, stays for later.
  *
  * Sending a batch and taking it off the queue happen together even when the playback service
  * goes away midway: a batch that went out is never left on the queue to go out again. A
@@ -42,10 +48,19 @@ class ListenSender(
     // One sending at a time, so the queue goes out in order and nothing is sent by two at once.
     private val sending = Mutex()
 
-    /** Keeps [listen] and sends whatever waits. */
-    suspend fun keep(listen: Listen) {
+    // Flushes asked for and not yet over, waiting for their turn included.
+    private val flushing = MutableStateFlow(0)
+
+    /** Whether a flush is under way or about to be, so nothing else need ask for one meanwhile. */
+    val busy: Flow<Boolean> = flushing.map { it > 0 }
+
+    /**
+     * Keeps [listen] and sends whatever waits. Counted as flushing from before the listen is
+     * kept, so the queue never shows a listen waiting with no flush coming for it.
+     */
+    suspend fun keep(listen: Listen) = whileFlushing {
         queue.add(listen)
-        flush()
+        sending.withLock { sendAll() }
     }
 
     /** Says [listen] is playing now, once; a failure is let go, as a later song will say it again. */
@@ -55,14 +70,25 @@ class ListenSender(
     }
 
     /** Sends whatever waits, until the queue is empty or sending stops working for now. */
-    suspend fun flush() = sending.withLock {
+    suspend fun flush() = whileFlushing { sending.withLock { sendAll() } }
+
+    private suspend fun whileFlushing(block: suspend () -> Unit) {
+        flushing.update { it + 1 }
+        try {
+            block()
+        } finally {
+            flushing.update { it - 1 }
+        }
+    }
+
+    private suspend fun sendAll() {
         var most = ListenBrainzClient.MOST
         var dropped = 0
         while (true) {
             currentCoroutineContext().ensureActive()
-            val (client, token) = ready() ?: return@withLock
+            val (client, token) = ready() ?: return
             val batch = queue.oldest(most)
-            if (batch.isEmpty()) return@withLock
+            if (batch.isEmpty()) return
             // Held to the call's own time limit, so a service going away waits for it at most that long.
             val sent = withContext(NonCancellable) {
                 val answer = client.submit(token, batch)
@@ -72,14 +98,14 @@ class ListenSender(
             }
             when (sent) {
                 Sent.Accepted -> dropped = 0
-                Sent.MaybeSent -> Unit
-                Sent.Refused -> return@withLock settings.refuse(token)
-                Sent.NotSent -> return@withLock
-                Sent.NotTaken -> return@withLock settings.stick()
+                Sent.MaybeSent -> return
+                Sent.Refused -> return settings.refuse(token)
+                Sent.NotSent -> return
+                Sent.NotTaken -> return settings.stick(Stuck.NotTaken)
                 Sent.Rejected -> if (batch.size > 1) {
                     most = batch.size / 2
                 } else if (++dropped >= MOST_DROPPED) {
-                    return@withLock settings.stick()
+                    return settings.stick(Stuck.Malformed)
                 }
             }
             // After a batch that went through, back to full batches.
@@ -90,7 +116,7 @@ class ListenSender(
     // The client and token to send with, or null when nothing may be sent: scrobbling off, no
     // token, one the service refused, or a server turning listens away.
     private fun ready(): Pair<ListenBrainzClient, String>? {
-        if (!settings.on.value || settings.refused.value || settings.stuck.value) return null
+        if (!settings.on.value || settings.refused.value || settings.stuck.value != null) return null
         val (account, token) = settings.credentials() ?: return null
         val base = account.address.toHttpUrlOrNull() ?: return null
         return clientFor(base) to token

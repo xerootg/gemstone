@@ -5,10 +5,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import io.github.xerootg.zunelauncher.Screen
 import io.github.xerootg.zunelauncher.ZuneApp
 import io.github.xerootg.zunelauncher.messaging.countWord
 import io.github.xerootg.zunelauncher.scrobbling.ScrobbleAccount
+import io.github.xerootg.zunelauncher.scrobbling.Stuck
 import io.github.xerootg.zunelauncher.scrobbling.scrobbleSources
 import io.github.xerootg.zunelauncher.sources.Account
 import kotlinx.coroutines.Dispatchers
@@ -28,14 +32,21 @@ internal fun ColumnScope.ScrobblingSettings(app: ZuneApp, onOpen: (Screen) -> Un
     val account by settings.signedIn.collectAsState()
     val refused by settings.refused.collectAsState()
     val stuck by settings.stuck.collectAsState()
+    val unreadable by settings.unreadable.collectAsState()
     val waiting by app.scrobbling.queue.count.collectAsState()
     val accounts by app.sources.accounts.collectAsState()
     val catalogues by app.sources.switched.collectAsState()
-    // The count of listens waiting is read from the phone's storage once, off the main thread.
-    LaunchedEffect(Unit) { withContext(Dispatchers.IO) { app.scrobbling.queue.load() } }
+    // The count of listens waiting is read from the phone's storage once, off the main thread,
+    // and the saved token is opened once and let go, to find out whether it still can be.
+    LaunchedEffect(Unit) {
+        withContext(Dispatchers.IO) {
+            app.scrobbling.queue.load()
+            settings.credentials()
+        }
+    }
 
     SettingHint("reports the songs this launcher plays to your listenbrainz account. videos are never reported.")
-    SettingHint(statusLine(account, refused, stuck, on, waiting), top = 8f)
+    SettingHint(statusLine(account, refused, unreadable, stuck, on, waiting), top = 8f)
     SettingRow("listenbrainz account") { onOpen(Screen.ScrobbleAccount) }
     Choices(ScrobbleChoices, on, settings::chooseOn, spoken = "scrobbling")
 
@@ -49,14 +60,15 @@ internal fun ColumnScope.ScrobblingSettings(app: ZuneApp, onOpen: (Screen) -> Un
         val value = picked[source.key] ?: settings.isOn(source.key)
         SettingHint(
             if (source.server) "${source.label}: if this server already passes on plays itself, keep this off so plays are not counted twice." else source.label,
+            Modifier.semantics { heading() },
             top = 16f,
         )
-        Choices(ScrobbleChoices, value, { settings.choose(source.key, it) }, spoken = source.label)
+        Choices(ScrobbleSourceChoices, value, { settings.choose(source.key, it) }, spoken = source.label)
     }
 }
 
 /** One line on how sending goes: where plays go, or why nothing is sent. */
-private fun statusLine(account: ScrobbleAccount?, refused: Boolean, stuck: Boolean, on: Boolean, waiting: Int): String {
+private fun statusLine(account: ScrobbleAccount?, refused: Boolean, unreadable: Boolean, stuck: Stuck?, on: Boolean, waiting: Int): String {
     val left = when (waiting) {
         0 -> ""
         1 -> " one listen waits to be sent."
@@ -65,7 +77,9 @@ private fun statusLine(account: ScrobbleAccount?, refused: Boolean, stuck: Boole
     return when {
         account == null -> "no account yet: save your listenbrainz token under listenbrainz account."
         refused -> "the server turned the token down, so nothing is sent: save the token again under listenbrainz account.$left"
-        stuck -> "the server is not taking listens, so they wait: check the server address under listenbrainz account.$left"
+        unreadable -> "this phone can no longer read the saved token, so nothing is sent: save the token again under listenbrainz account.$left"
+        stuck == Stuck.NotTaken -> "the server is not taking listens, so they wait: check the server address under listenbrainz account.$left"
+        stuck == Stuck.Malformed -> "the server turned several listens down as not valid, so the rest wait until the launcher starts again or the account is saved again.$left"
         !on -> "scrobbling is off: nothing is reported, and the token is kept.$left"
         else -> "reporting to ${account.user} on ${account.address.toHttpUrlOrNull()?.host ?: account.address}.$left"
     }

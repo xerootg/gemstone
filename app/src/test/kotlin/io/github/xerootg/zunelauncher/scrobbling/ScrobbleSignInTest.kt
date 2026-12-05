@@ -63,6 +63,14 @@ class ScrobbleSignInTest {
     }
 
     @Test
+    fun aRedirectedTokenCheckIsNotFollowed() = runBlocking {
+        server.enqueue(MockResponse().setResponseCode(301).setHeader("Location", "/elsewhere/"))
+        assertEquals("the server answered with an error, or does not speak the listenbrainz api", scrobbling.signIn(server.url("/").toString(), "t"))
+        assertEquals(1, server.requestCount)
+        assertNull(settings.signedIn.value)
+    }
+
+    @Test
     fun somethingThatIsNotTheApiSaysSo() = runBlocking {
         server.enqueue(MockResponse().setBody("<html>hello</html>"))
         assertEquals("the server answered with an error, or does not speak the listenbrainz api", scrobbling.signIn(server.url("/").toString(), "t"))

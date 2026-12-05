@@ -9,6 +9,7 @@ import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -104,6 +105,20 @@ class ScrobblerTest {
         // Only the announcement went out; the song was never counted.
         assertEquals(1, server.requestCount)
         assertEquals(0, queue.count.value)
+    }
+
+    @Test
+    fun goingBackToTheStartAfterCountingIsANewPlay() = runBlocking {
+        server.enqueue(MockResponse().setBody("""{"status":"ok"}"""))
+        val scrobbler = Scrobbler(settings, sender(settings, queue), this)
+        // Not yet counted: the time heard so far is kept.
+        scrobbler.look(song(), 1, true, false, 0, 1_700_000_000_000)
+        assertFalse(scrobbler.startsAgain(1, 0))
+        // Counted at 100 seconds of a 200-second song.
+        scrobbler.look(song(), 1, true, false, 110_000, 1_700_000_110_000)
+        assertTrue(scrobbler.startsAgain(1, 0))
+        // A seek elsewhere in the song is not a new start.
+        assertFalse(scrobbler.startsAgain(1, 30_000))
     }
 
     @Test

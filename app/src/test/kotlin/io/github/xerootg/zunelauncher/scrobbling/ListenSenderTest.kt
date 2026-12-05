@@ -15,6 +15,7 @@ import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.RecordedRequest
 import okhttp3.mockwebserver.SocketPolicy
+import io.github.xerootg.zunelauncher.sources.SecretBox
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -77,6 +78,51 @@ class ListenSenderTest {
         sender(settings, queue).flush()
         assertEquals(1, server.requestCount)
         assertEquals(0, queue.count.value)
+    }
+
+    @Test
+    fun aServerThatNeverAnswersCostsOneBatchATryNotTheQueue() = runBlocking {
+        (1..120).forEach { queue.add(listen(it)) }
+        // Every request is read whole and never answered, as behind a proxy whose own wait is longer.
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest) = MockResponse().setSocketPolicy(SocketPolicy.NO_RESPONSE)
+        }
+        sender(settings, queue).flush()
+        assertEquals(1, server.requestCount)
+        assertEquals(70, queue.count.value)
+        assertEquals((51..120).map(::listen), ListenQueue(blobs).oldest(100))
+    }
+
+    @Test
+    fun aRedirectIsNotTakenForTheServerTakingTheListens() = runBlocking {
+        (1..3).forEach { queue.add(listen(it)) }
+        // A sign-in page in front of the server, which itself answers 200 to anything.
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest) = when (request.path) {
+                "/1/submit-listens" -> MockResponse().setResponseCode(302).setHeader("Location", "/sign-in")
+                else -> MockResponse().setBody("<html>sign in</html>")
+            }
+        }
+        sender(settings, queue).flush()
+        assertEquals(1, server.requestCount)
+        assertEquals("/1/submit-listens", server.takeRequest().path)
+        assertEquals(3, queue.count.value)
+        assertEquals(null, settings.stuck.value)
+    }
+
+    @Test
+    fun aTokenThePhoneCanNoLongerOpenSendsNothingAndSaysSo() = runBlocking {
+        // The key store was reset: what is sealed no longer opens.
+        val signIns = MapValues()
+        ScrobbleSettings(MapValues(), signIns, FakeBox()).save(server.url("/").toString(), "owner", "tok")
+        val lost = ScrobbleSettings(MapValues(), signIns, object : SecretBox by FakeBox() {
+            override fun open(sealed: String): String? = null
+        })
+        queue.add(listen(1))
+        sender(lost, queue).flush()
+        assertEquals(0, server.requestCount)
+        assertTrue(lost.unreadable.value)
+        assertEquals(1, queue.count.value)
     }
 
     @Test
@@ -167,13 +213,13 @@ class ListenSenderTest {
         server.enqueue(MockResponse().setResponseCode(404))
         val sending = sender(settings, queue)
         sending.flush()
-        assertTrue(settings.stuck.value)
+        assertEquals(Stuck.NotTaken, settings.stuck.value)
         assertEquals(3, queue.count.value)
         sending.flush()
         assertEquals(1, server.requestCount)
         // Saving the account again lets sending start again.
         settings.save(server.url("/").toString(), "owner", "tok")
-        assertFalse(settings.stuck.value)
+        assertEquals(null, settings.stuck.value)
     }
 
     @Test
@@ -183,7 +229,7 @@ class ListenSenderTest {
             override fun dispatch(request: RecordedRequest) = MockResponse().setResponseCode(400).setBody("""{"code":400,"error":"bad"}""")
         }
         sender(settings, queue).flush()
-        assertTrue(settings.stuck.value)
+        assertEquals(Stuck.Malformed, settings.stuck.value)
         assertEquals(7, queue.count.value)
         assertEquals((4..10).map(::listen), queue.oldest(10))
     }

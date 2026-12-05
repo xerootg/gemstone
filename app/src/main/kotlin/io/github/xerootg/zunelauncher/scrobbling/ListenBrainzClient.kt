@@ -73,8 +73,16 @@ sealed interface TokenCheck {
  *
  * The token goes only in the `Authorization` header, never in an address, so no error message
  * or log line can carry it.
+ *
+ * Neither call follows a redirect. A sent batch answered with one would be fetched again as a
+ * plain request without its listens, and whatever page that lands on (a sign-in page in front
+ * of a server of one's own, a hotel network's welcome page) would answer as if it took them. So
+ * an answer is only ever the server's own, and a token is only saved for an address that takes
+ * listens itself.
  */
-class ListenBrainzClient(private val http: OkHttpClient, private val base: HttpUrl, private val client: ClientInfo) {
+class ListenBrainzClient(http: OkHttpClient, private val base: HttpUrl, private val client: ClientInfo) {
+    private val http = http.newBuilder().followRedirects(false).followSslRedirects(false).build()
+
     suspend fun validate(token: String): TokenCheck {
         return try {
             // Built inside the try: OkHttp refuses a header with a character it cannot send.
@@ -120,6 +128,8 @@ class ListenBrainzClient(private val http: OkHttpClient, private val base: HttpU
             watching.fetch(request) { response ->
                 when {
                     response.isSuccessful -> Sent.Accepted
+                    // A redirect: the listens never reached the server's own call.
+                    response.isRedirect -> Sent.NotSent
                     response.code == 401 -> Sent.Refused
                     response.code == 400 -> Sent.Rejected
                     // A wrong path on a server of one's own, or a call it does not allow: trying

@@ -71,8 +71,8 @@ val SettingPageMoves = Moves(
  * top list follow where a name is, for the header word to grow from. A name wraps to
  * [nameLines]; the top list keeps one, since its header word grows from a single line.
  * [clickLabel] tells a screen reader what a tap does where the name alone does not. Where the
- * name alone does not say what the row is for (an "on" among several), [spoken] names what it
- * belongs to, for a screen reader only.
+ * name alone does not say what the row is for (an "on" among several), [spoken] is what a
+ * screen reader says for it instead.
  */
 @Composable
 fun SettingRow(
@@ -109,7 +109,7 @@ fun SettingRow(
                     role = Role.Button
                 }
                 if (blocked != null) disabled()
-                if (spoken != null) contentDescription = "$spoken, $name"
+                if (spoken != null) contentDescription = spoken
             }
             .padding(horizontal = zuneUnits(8f)),
     ) {

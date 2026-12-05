@@ -65,6 +65,9 @@ class ListenTally {
         return found
     }
 
+    /** Whether [play] has already counted as a listen. */
+    fun hasCounted(play: Long): Boolean = lastCounted == play
+
     companion object {
         /** Songs shorter than this never count. */
         const val SHORTEST_MS = 30_000L

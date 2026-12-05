@@ -56,6 +56,8 @@ class ListenQueue(private val blobs: Blobs, private val cap: Int = CAP) {
     fun remove(sent: List<Listen>) {
         val all = held()
         for (listen in sent) all.remove(listen)
+        // Counted with memory, so the page's number is right even if the write below fails.
+        _count.value = all.size
         write(all)
     }
 

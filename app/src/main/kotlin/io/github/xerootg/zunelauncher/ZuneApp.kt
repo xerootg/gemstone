@@ -126,7 +126,9 @@ class ZuneApp : Application() {
         val http = sourceHttpClient()
         // Sign-ins are kept apart from the other settings, so the backup rules can leave them out.
         val signIns = PreferenceValues(getSharedPreferences("sources", MODE_PRIVATE))
-        val accounts = AccountStore(signIns, KeystoreSecretBox())
+        // One box for every sealed secret: it makes its key on first use, under its own lock.
+        val box = KeystoreSecretBox()
+        val accounts = AccountStore(signIns, box)
         // Servers are told honestly which app and phone are asking.
         val version = packageManager.getPackageInfo(packageName, 0).versionName ?: "unknown"
         // Subscriptions and places go along when moving to a new phone but never to a cloud
@@ -142,7 +144,7 @@ class ZuneApp : Application() {
         // The ListenBrainz token sits with the servers' sign-ins, outside backups; the listens
         // waiting hold what was played, so they stay out of backups too.
         scrobbling = Scrobbling(
-            ScrobbleSettings(PreferenceValues(getSharedPreferences("scrobbling", MODE_PRIVATE)), signIns, KeystoreSecretBox()),
+            ScrobbleSettings(PreferenceValues(getSharedPreferences("scrobbling", MODE_PRIVATE)), signIns, box),
             ListenQueue(FileBlobs(File(noBackupFilesDir, "scrobbling"))),
             http,
             ClientInfo(PLAYER_NAME, version),

@@ -37,7 +37,8 @@ class PlayerScrobbling(context: Context, private val player: Player, scrobbling:
     private val network = context.getSystemService(ConnectivityManager::class.java)
 
     // Which play of the current item this is: a new number each time the player arrives at an
-    // item (a repeat of the same song included) and after the queue plays to its end.
+    // item (a repeat of the same song included), after the queue plays to its end, and when a
+    // song that has counted is taken back to its start.
     private var play = 0L
     private var seen: PlayedItem? = null
     private var listening = false
@@ -54,9 +55,10 @@ class PlayerScrobbling(context: Context, private val player: Player, scrobbling:
         val settings = scrobbling.settings
         scope.launch {
             scrobbling.queue.load()
-            combine(scrobbling.queue.count, settings.on, settings.signedIn, settings.refused, settings.stuck) { waiting, on, account, refused, stuck ->
-                waiting > 0 && on && account != null && !refused && !stuck
-            }.distinctUntilChanged().collect(::listenToNetwork)
+            val worthSending = combine(scrobbling.queue.count, settings.on, settings.signedIn, settings.refused, settings.stuck) { waiting, on, account, refused, stuck ->
+                waiting > 0 && on && account != null && !refused && stuck == null
+            }
+            combine(worthSending, sender.busy, ::Pair).distinctUntilChanged().collect { (wanted, busy) -> listenToNetwork(wanted, busy) }
         }
     }
 
@@ -67,8 +69,15 @@ class PlayerScrobbling(context: Context, private val player: Player, scrobbling:
         scrobbler.look(item, play, player.isPlaying, !player.playWhenReady, SystemClock.elapsedRealtime(), System.currentTimeMillis())
     }
 
-    override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
-        // The item left gets the time heard up to now, then the new one starts its own play.
+    override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) = nextPlay()
+
+    override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int) {
+        val sameItem = oldPosition.mediaItemIndex == newPosition.mediaItemIndex
+        if (reason == Player.DISCONTINUITY_REASON_SEEK && sameItem && scrobbler.startsAgain(play, newPosition.positionMs)) nextPlay()
+    }
+
+    // The play left gets the time heard up to now, then a new one starts.
+    private fun nextPlay() {
         scrobbler.look(seen, play, false, false, SystemClock.elapsedRealtime(), System.currentTimeMillis())
         play++
         look()
@@ -88,15 +97,17 @@ class PlayerScrobbling(context: Context, private val player: Player, scrobbling:
         look()
         player.removeListener(this)
         synchronized(this) { closed = true }
-        listenToNetwork(false)
+        listenToNetwork(false, false)
     }
 
     // Never again once closed: the look in close can queue a listen and ask for the network
-    // before the service's scope ends, and nothing would let go of it then.
+    // before the service's scope ends, and nothing would let go of it then. Not taken up while a
+    // flush is [busy]: a listen just heard is already being sent, and the system's answer would
+    // only start a second, empty flush; if some still wait once it ends, it is taken up then.
     @Synchronized
-    private fun listenToNetwork(wanted: Boolean) {
+    private fun listenToNetwork(wanted: Boolean, busy: Boolean) {
         val want = wanted && !closed
-        if (want == listening) return
+        if (want == listening || (want && busy)) return
         if (want) {
             network.registerDefaultNetworkCallback(connected)
         } else {
