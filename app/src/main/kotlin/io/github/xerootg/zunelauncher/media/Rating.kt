@@ -24,11 +24,38 @@ enum class Unratable {
     /** Only songs take a rating: a video, say, never does. */
     NotASong,
 
-    /** The source the song comes from keeps no ratings at all. */
+    /**
+     * The source the song comes from keeps no ratings of its own. Its own answer only: the
+     * library then keeps the rating on the phone instead ([ratingKeeper]).
+     */
     KeepsNone,
 
     /** The song's server is signed out, or its account was removed; signing in again brings ratings back. */
     SignedOut,
+}
+
+/** Where a song's rating is kept. */
+enum class RatingKeeper {
+    /** Its own source, which keeps ratings (a music server, say). */
+    Source,
+
+    /** The phone, for a song whose source keeps none of its own (a catalogue's, say). */
+    Phone,
+
+    /** Nowhere: only songs take a rating. */
+    None,
+}
+
+/**
+ * Who keeps the rating of [id], given what its own source answers to [MediaSource.unratable]:
+ * any song can be liked or disliked, so one whose source keeps no ratings has them kept on the
+ * phone, as the phone's own music does. A source that keeps ratings but cannot take one now
+ * (signed out) still keeps them, and says so.
+ */
+fun ratingKeeper(id: MediaId, own: Unratable?): RatingKeeper = when {
+    id.kind != MediaId.Kind.Track -> RatingKeeper.None
+    own == Unratable.KeepsNone -> RatingKeeper.Phone
+    else -> RatingKeeper.Source
 }
 
 /**

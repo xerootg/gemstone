@@ -60,6 +60,28 @@ class RatingTest {
     }
 
     @Test
+    fun aSongIsRatedByItsSourceWhereThatKeepsRatingsOtherwiseOnThePhone() {
+        val song = MediaId("ytmusic", MediaId.Kind.Track, "dQw4w9WgXcQ")
+        assertEquals(RatingKeeper.Source, ratingKeeper(song, null))
+        assertEquals(RatingKeeper.Source, ratingKeeper(song, Unratable.SignedOut))
+        assertEquals(RatingKeeper.Phone, ratingKeeper(song, Unratable.KeepsNone))
+        assertEquals(RatingKeeper.None, ratingKeeper(MediaId("jellyfin-1", MediaId.Kind.Video, "v"), Unratable.NotASong))
+        assertEquals(RatingKeeper.None, ratingKeeper(MediaId("local", MediaId.Kind.Album, "1"), null))
+    }
+
+    @Test
+    fun aCatalogueSongsRatingIsFoundAgainByItsIdNextTime() = runBlocking {
+        // The catalogue's id for a song is its video id, the same in every answer and every session.
+        val song = MediaId("ytmusic", MediaId.Kind.Track, "dQw4w9WgXcQ")
+        val file = MapFile()
+        assertTrue(LocalRatings(file).rate(song, Rating.Disliked))
+        val later = LocalRatings(file)
+        later.load()
+        assertEquals(Rating.Disliked, later.ratings.value[MediaId.decode(song.encoded)!!])
+        assertEquals(Rating.Neutral, later.ratings.value[MediaId("ytmusic", MediaId.Kind.Track, "other")])
+    }
+
+    @Test
     fun aRatingThatCannotBeWrittenIsNotShown() = runBlocking {
         val file = MapFile()
         val ratings = LocalRatings(file)

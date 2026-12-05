@@ -296,9 +296,10 @@ private fun NowPlayingPage(
         val spokenQueue = PlaybackRules.isSpokenQueue(queue)
         // A rating that was not saved says so for a moment, whichever song it was set on, and a
         // song that cannot be rated says why for as long as it plays: one line in the strip at
-        // the top of the row, above the rings, ending above the heart. The strip is the room
-        // the cells leave over their rings; the type steps down from its usual size until the
-        // line fits it, so a long line never runs into the icons. A screen reader
+        // the top of the row, above the rings, ending above the heart's ring rather than at the
+        // screen's edge. The strip is the room the cells leave over their rings; the type steps
+        // down from its usual size until the line fits it, and a line too long even at the
+        // smallest step ends in an ellipsis, so it never runs into the icons. A screen reader
         // says it as it appears, since focus stays on the heart. A book or episode shows the
         // speed in the heart's cell, so it has no rating to explain; over a queue of them the
         // line says instead why shuffle and repeat are greyed. A song just passed over because it
@@ -313,7 +314,7 @@ private fun NowPlayingPage(
             BasicText(
                 line,
                 Modifier.offset(x = zuneUnits(16f), y = zuneUnits(places.controlsTop))
-                    .size(zuneUnits(256f), zuneUnits(strip)).zuneMotion(TextMoves)
+                    .size(zuneUnits(ReasonLineEnd - 16f), zuneUnits(strip)).zuneMotion(TextMoves)
                     // Its baseline a unit above the rings, whatever size it steps down to.
                     .baselineAt(strip - 1f)
                     .semantics { liveRegion = LiveRegionMode.Polite },
@@ -365,6 +366,9 @@ private fun NowPlayingPage(
         }
     }
 }
+
+/** Where the line over the controls ends, in units from the left: at the right side of the heart's ring. */
+private const val ReasonLineEnd = 258f
 
 /** The small play or pause mark in the top right corner. */
 @Composable
