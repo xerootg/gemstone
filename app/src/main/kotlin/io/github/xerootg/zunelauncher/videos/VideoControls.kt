@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -36,7 +37,6 @@ import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.text.style.TextAlign
-import io.github.xerootg.zunelauncher.media.PlayState
 import io.github.xerootg.zunelauncher.media.Playable
 import io.github.xerootg.zunelauncher.media.Playback
 import io.github.xerootg.zunelauncher.motion.LocalBack
@@ -64,18 +64,20 @@ private const val TransportGlowDelay = 18
  * across the middle, and the line with its times along the bottom. A scrim darkens the whole
  * screen behind them, heavier toward the bottom where the times sit. It is the theme's own
  * background, so in light mode the scrim is a light wash that keeps the theme's dark text
- * readable. [onTouch] is told of every button press and tap on the line, and [onScrub] of the
- * line being held and let go, so the auto-hide can wait.
+ * readable. [onTouch] is told of every button press and seek, including those made through
+ * accessibility services, so the auto-hide can start its wait again. The big button shows
+ * pause while [ongoing], since that is what a press will do; [failed] adds a line saying the
+ * video could not be played.
  */
 @Composable
 fun VideoControls(
     playback: Playback,
     item: Playable?,
-    state: PlayState,
     starting: Boolean,
+    ongoing: Boolean,
+    failed: Boolean,
     hasNext: Boolean,
     onTouch: () -> Unit,
-    onScrub: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val palette = LocalPalette.current
@@ -92,7 +94,10 @@ fun VideoControls(
             when {
                 item != null -> Column(title) {
                     RowText(item.title, ZuneType.PlayerTitle, palette.text)
-                    if (item.subtitle.isNotBlank()) RowText(item.subtitle, ZuneType.PlayerLine, palette.text)
+                    when {
+                        failed -> RowText("this video could not be played", ZuneType.PlayerLine, palette.text)
+                        item.subtitle.isNotBlank() -> RowText(item.subtitle, ZuneType.PlayerLine, palette.text)
+                    }
                 }
                 // Just after a play command the player has not reported its item yet: say nothing.
                 !starting -> EmptyLine("nothing is playing", Modifier.offset(x = zuneUnits(88f), y = zuneUnits(6f)))
@@ -107,13 +112,12 @@ fun VideoControls(
                 onTouch()
                 playback.previous()
             }
-            val pause = showsPause(state)
             RoundButton(
-                if (pause) ZuneIcon.Pause else ZuneIcon.Play,
+                if (ongoing) ZuneIcon.Pause else ZuneIcon.Play,
                 RoundSpec.VideoPlay,
                 Modifier.offset(zuneUnits(164f), zuneUnits(104f)),
                 glowDelay = TransportGlowDelay,
-                description = if (pause) "pause" else "play",
+                description = if (ongoing) "pause" else "play",
             ) {
                 onTouch()
                 playback.playPause()
@@ -129,7 +133,7 @@ fun VideoControls(
                 onTouch()
                 playback.next()
             }
-            ScrubLine(playback, onTouch, onScrub, Modifier.offset(x = zuneUnits(58f), y = zuneUnits(204f)))
+            ScrubLine(playback, onTouch, Modifier.offset(x = zuneUnits(58f), y = zuneUnits(204f)))
         }
     }
 }
@@ -141,21 +145,25 @@ fun VideoControls(
  * gathers round the mark.
  */
 @Composable
-private fun ScrubLine(playback: Playback, onTouch: () -> Unit, onScrub: (Boolean) -> Unit, modifier: Modifier) {
+private fun ScrubLine(playback: Playback, onTouch: () -> Unit, modifier: Modifier) {
     val palette = LocalPalette.current
     val position by playback.positionMs.collectAsState()
     val duration by playback.durationMs.collectAsState()
     var dragging by remember { mutableStateOf<Float?>(null) }
+    // Where a drag was let go, shown until the player reports the position it moved to, so the
+    // mark does not jump back to the old place for a moment.
+    var landing by remember { mutableStateOf<Float?>(null) }
+    LaunchedEffect(position, duration) { landing = null }
     val latestDuration by rememberUpdatedState(duration)
-    val latestOnScrub by rememberUpdatedState(onScrub)
     val latestOnTouch by rememberUpdatedState(onTouch)
     val glow by animateFloatAsState(
         if (dragging != null) 1f else 0f,
         tween(ZuneMotion.frames(13), easing = LinearEasing),
         label = "scrub glow",
     )
-    val fraction = dragging ?: progressOf(position, duration)
-    val shownPosition = dragging?.let { seekTarget(it, duration) } ?: position
+    val held = dragging ?: landing
+    val fraction = held ?: progressOf(position, duration)
+    val shownPosition = held?.let { seekTarget(it, duration) } ?: position
     Column(modifier.width(zuneUnits(364f))) {
         Canvas(
             Modifier
@@ -165,20 +173,17 @@ private fun ScrubLine(playback: Playback, onTouch: () -> Unit, onScrub: (Boolean
                     detectHorizontalDragGestures(
                         // With no known length there is nowhere to seek to.
                         onDragStart = {
-                            if (latestDuration > 0) {
-                                dragging = (it.x / size.width).coerceIn(0f, 1f)
-                                latestOnScrub(true)
-                            }
+                            if (latestDuration > 0) dragging = (it.x / size.width).coerceIn(0f, 1f)
                         },
                         onDragEnd = {
-                            dragging?.let { playback.seek(seekTarget(it, latestDuration)) }
+                            dragging?.let {
+                                latestOnTouch()
+                                landing = it
+                                playback.seek(seekTarget(it, latestDuration))
+                            }
                             dragging = null
-                            latestOnScrub(false)
                         },
-                        onDragCancel = {
-                            dragging = null
-                            latestOnScrub(false)
-                        },
+                        onDragCancel = { dragging = null },
                     ) { change, _ ->
                         if (dragging == null) return@detectHorizontalDragGestures
                         change.consume()
@@ -196,6 +201,7 @@ private fun ScrubLine(playback: Playback, onTouch: () -> Unit, onScrub: (Boolean
                     progressBarRangeInfo = ProgressBarRangeInfo(fraction, 0f..1f)
                     if (duration > 0) {
                         setProgress { value ->
+                            latestOnTouch()
                             playback.seek(seekTarget(value, duration))
                             true
                         }

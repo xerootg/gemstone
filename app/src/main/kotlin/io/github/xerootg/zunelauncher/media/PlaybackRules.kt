@@ -132,6 +132,13 @@ internal object PlaybackRules {
         else -> AfterVideo.Leave
     }
 
+    /**
+     * Whether a player screen's clean-up still applies: only while no videos were started
+     * after the ones it opened with. Otherwise it would pause, or replace with music, videos
+     * that a newer player screen is showing.
+     */
+    fun isLatestVideoSession(screenSession: Int, latestSession: Int): Boolean = screenSession == latestSession
+
     /** Whether a queue is music worth putting back after videos: something queued, none of it video. */
     fun isMusicQueue(mediaTypes: List<Int?>): Boolean = mediaTypes.isNotEmpty() && mediaTypes.none(::isVideo)
 

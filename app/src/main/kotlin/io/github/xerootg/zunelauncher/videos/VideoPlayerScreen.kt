@@ -24,6 +24,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerInputScope
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -43,7 +46,8 @@ import kotlinx.coroutines.delay
  * player and media session as music. Video never plays on behind the screen: leaving the
  * player pauses it, while the launcher is stopped [Playback] keeps it paused whoever asks it to
  * play, and once the player has gone the music queue that videos replaced comes back, paused
- * where it was.
+ * where it was. All of that belongs to the videos this screen opened with: if newer ones were
+ * started before it went, it leaves them alone.
  */
 @Composable
 fun VideoPlayerScreen(app: ZuneApp) {
@@ -52,29 +56,33 @@ fun VideoPlayerScreen(app: ZuneApp) {
     val state by playback.state.collectAsState()
     val starting by playback.starting.collectAsState()
     val upNext by playback.upNext.collectAsState()
+    val ongoing by playback.ongoing.collectAsState()
+    val failed by playback.failed.collectAsState()
     val aspect by playback.videoAspect.collectAsState()
     val palette = LocalPalette.current
+    val session = remember { playback.videoSession }
 
-    PlayerWindow(keepScreenOn = keepsScreenOn(state))
     val departing = LocalTransition.current.departing
+    PlayerWindow(keepScreenOn = keepsScreenOn(state), departing = departing)
     LaunchedEffect(departing) { if (departing) playback.pause() }
     LifecycleStartEffect(playback) {
-        playback.setVideoInFront(true)
-        onStopOrDispose { playback.setVideoInFront(false) }
+        playback.setVideoInFront(true, session)
+        onStopOrDispose { playback.setVideoInFront(false, session) }
     }
-    DisposableEffect(playback) { onDispose { playback.closeVideo() } }
+    DisposableEffect(playback) { onDispose { playback.closeVideo(session) } }
 
     var shown by remember { mutableStateOf(true) }
     // Goes up with every press on the controls, so the wait before they hide starts again.
     var touches by remember { mutableIntStateOf(0) }
-    var scrubbing by remember { mutableStateOf(false) }
-    LaunchedEffect(shown, touches, state, scrubbing) {
-        if (shown && controlsHideThemselves(state, scrubbing)) {
+    // Whether a finger is anywhere on the screen, so the controls stay while one is held.
+    var held by remember { mutableStateOf(false) }
+    LaunchedEffect(shown, touches, state, held) {
+        if (shown && controlsHideThemselves(state, held)) {
             delay(ControlsHideMs)
             shown = false
         }
     }
-    LaunchedEffect(state) { if (controlsShowThemselves(state)) shown = true }
+    LaunchedEffect(state, departing) { if (controlsShowThemselves(state, departing)) shown = true }
     val controls = animateFloatAsState(
         if (shown) 1f else 0f,
         tween(ZuneMotion.Overlay, easing = Settle.Standard),
@@ -86,7 +94,7 @@ fun VideoPlayerScreen(app: ZuneApp) {
 
     // The picture and its surround follow the theme like every other page; in light mode the
     // bars around a picture of another shape are the light background, not black.
-    Box(Modifier.fillMaxSize().background(palette.background)) {
+    Box(Modifier.fillMaxSize().background(palette.background).pointerInput(Unit) { watchHeld { held = it } }) {
         VideoPicture(playback, aspect)
         // Only reached while the controls are up: taps that miss them hide them.
         TapCatcher("hide the controls") { shown = false }
@@ -94,17 +102,27 @@ fun VideoPlayerScreen(app: ZuneApp) {
             VideoControls(
                 playback = playback,
                 item = current,
-                state = state,
                 starting = starting,
+                ongoing = ongoing,
+                failed = failed,
                 hasNext = upNext.isNotEmpty(),
                 onTouch = { touches++ },
-                onScrub = { scrubbing = it },
                 modifier = Modifier.graphicsLayer { alpha = controls.value },
             )
         }
         // Over the fading controls, so a tap while they go brings them back instead of pressing
         // a button that is no longer meant to be there.
         if (!shown) TapCatcher("show the controls") { shown = true }
+    }
+}
+
+/**
+ * Tells [onHeld] whether any finger is down, from the first pass so it hears touches whichever
+ * part of the screen they land on, and without taking them from it.
+ */
+private suspend fun PointerInputScope.watchHeld(onHeld: (Boolean) -> Unit) {
+    awaitPointerEventScope {
+        while (true) onHeld(awaitPointerEvent(PointerEventPass.Initial).changes.any { it.pressed })
     }
 }
 
@@ -138,14 +156,16 @@ private fun VideoPicture(playback: Playback, aspect: Float) {
 /**
  * While the player is up: the system bars hide (a swipe in from the edge shows them for a
  * moment), the phone may turn to landscape, which the controls are laid out for, and the
- * screen stays on while a video plays. Each is put back as it was when the player goes.
+ * screen stays on while a video plays. Each is put back as it was as soon as the player starts
+ * to leave, so the page it flips back to is already the right way up and has its bars.
  */
 @Composable
-private fun PlayerWindow(keepScreenOn: Boolean) {
+private fun PlayerWindow(keepScreenOn: Boolean, departing: Boolean) {
     val activity = LocalActivity.current
     val view = LocalView.current
-    DisposableEffect(activity) {
-        val window = activity?.window ?: return@DisposableEffect onDispose {}
+    DisposableEffect(activity, departing) {
+        val window = activity?.window
+        if (activity == null || window == null || departing) return@DisposableEffect onDispose {}
         val bars = WindowCompat.getInsetsController(window, window.decorView)
         val behavior = bars.systemBarsBehavior
         val orientation = activity.requestedOrientation

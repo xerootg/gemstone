@@ -157,6 +157,14 @@ class PlaybackRulesTest {
     }
 
     @Test
+    fun anOldPlayerScreenCannotUndoNewerVideos() {
+        assertTrue(PlaybackRules.isLatestVideoSession(screenSession = 4, latestSession = 4))
+        // Videos were started again before the old screen went: its pause and its putting back
+        // of the music would land on the new ones, so they do nothing.
+        assertFalse(PlaybackRules.isLatestVideoSession(screenSession = 4, latestSession = 5))
+    }
+
+    @Test
     fun aspectAllowsForNonSquarePixels() {
         assertEquals(16f / 9f, PlaybackRules.aspectOf(1920, 1080, 1f), 0.001f)
         // Anamorphic: 720 stored columns shown 1.5 times as wide.

@@ -133,7 +133,8 @@ class ZuneNavigator<S>(
 
 /**
  * Swallows every touch before the content sees it. The leaving screen gets this: touches fall
- * through the arriving screen's empty parts, and a second tap there would act twice.
+ * through the arriving screen's empty parts, and a second tap there would act twice. Both
+ * pages of a flip get it too.
  */
 private fun Modifier.ignoreTouches(): Modifier = pointerInput(Unit) {
     awaitPointerEventScope {
@@ -196,9 +197,12 @@ fun <S> ZuneNavHost(navigator: ZuneNavigator<S>, modifier: Modifier = Modifier, 
                 } else {
                     Modifier
                 }
+                // Neither page of a flip takes touches: the arriving one is turned edge-on, or still
+                // face down, for much of it, and a tap there would act on a page nobody can see yet.
+                val deaf = leaving || run?.flip == true
                 CompositionLocalProvider(LocalTransition provides scope) {
                     holder.SaveableStateProvider(entry.id) {
-                        Box(Modifier.fillMaxSize().then(turn).then(if (leaving) Modifier.ignoreTouches() else Modifier)) {
+                        Box(Modifier.fillMaxSize().then(turn).then(if (deaf) Modifier.ignoreTouches() else Modifier)) {
                             content(entry.screen)
                         }
                     }

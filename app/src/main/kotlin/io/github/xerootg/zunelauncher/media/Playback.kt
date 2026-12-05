@@ -20,6 +20,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * The one object screens use for playback: state to read and commands to send. It talks to
@@ -48,6 +49,18 @@ class Playback(private val context: Context) {
 
     private val _state = MutableStateFlow(PlayState.Idle)
     val state: StateFlow<PlayState> = _state
+
+    /**
+     * Whether the owner means something to be playing, heard or not: true while buffering or
+     * held back by another app's audio focus. A play/pause button shows pause while this is
+     * true, since that is what [playPause] will do.
+     */
+    private val _ongoing = MutableStateFlow(false)
+    val ongoing: StateFlow<Boolean> = _ongoing
+
+    /** Whether the player gave up on the current item, as on a file it cannot decode. */
+    private val _failed = MutableStateFlow(false)
+    val failed: StateFlow<Boolean> = _failed
 
     private val _position = MutableStateFlow(0L)
     val positionMs: StateFlow<Long> = _position
@@ -84,6 +97,10 @@ class Playback(private val context: Context) {
     // because only this app's video screen starts and stops videos. Like the two below, it
     // outlives a lost connection, so the player screen carries on once it is made again.
     private var setAside: SetAside? = null
+
+    // Goes up with every [playVideos], read and counted at the call so a player screen opened
+    // right after it sees its own number; see [videoSession].
+    private val videoSessions = AtomicInteger()
 
     // Whether the video screen is in front; see [setVideoInFront].
     private var videoInFront = false
@@ -136,6 +153,7 @@ class Playback(private val context: Context) {
      */
     fun playVideos(items: List<Video>, startIndex: Int = 0) {
         if (items.isEmpty()) return
+        videoSessions.incrementAndGet()
         command {
             if (setAside == null) setAside = setAsideFrom(it)
             // The player is opening; its screen says so too once it is up, but the play below
@@ -148,11 +166,20 @@ class Playback(private val context: Context) {
     }
 
     /**
+     * Which [playVideos] is the latest. A player screen keeps the number it opened with and
+     * passes it to [closeVideo] and [setVideoInFront], so a screen that goes after newer videos
+     * were started cannot pause them or put the music back over them.
+     */
+    val videoSession: Int get() = videoSessions.get()
+
+    /**
      * Stops the video and puts back what [playVideos] put aside: the music queue returns paused
      * where it was left, with its shuffle and repeat, or the queue is emptied when there was no
-     * music. See [PlaybackRules.afterVideo] for a queue that is not on a video.
+     * music. See [PlaybackRules.afterVideo] for a queue that is not on a video. Does nothing
+     * once [session] is no longer the latest.
      */
-    fun closeVideo() = command {
+    fun closeVideo(session: Int) = command {
+        if (!PlaybackRules.isLatestVideoSession(session, videoSessions.get())) return@command
         val saved = setAside
         setAside = null
         val video = isVideo(it)
@@ -178,9 +205,11 @@ class Playback(private val context: Context) {
     /**
      * The video screen says whether it is in front: true while it is started, false once it
      * stops or goes. While it is not, a video is kept paused whoever asks it to play, so its
-     * sound never carries on with nothing on screen; see [PlaybackRules.holdsVideoBack].
+     * sound never carries on with nothing on screen; see [PlaybackRules.holdsVideoBack]. Does
+     * nothing once [session] is no longer the latest.
      */
-    fun setVideoInFront(inFront: Boolean) = command {
+    fun setVideoInFront(inFront: Boolean, session: Int) = command {
+        if (!PlaybackRules.isLatestVideoSession(session, videoSessions.get())) return@command
         videoInFront = inFront
         holdVideoBack(it)
     }
@@ -306,6 +335,8 @@ class Playback(private val context: Context) {
         if (current != null) _starting.value = false
         _currentIndex.value = if (player.mediaItemCount == 0) -1 else player.currentMediaItemIndex
         _state.value = PlaybackRules.playState(player.playbackState, player.playWhenReady, player.isPlaying)
+        _ongoing.value = PlaybackRules.isOngoing(player.playbackState, player.playWhenReady, player.mediaItemCount)
+        _failed.value = player.playerError != null
         _position.value = PlaybackRules.knownTime(player.currentPosition)
         _duration.value = PlaybackRules.knownTime(player.duration).takeIf { it > 0 } ?: current?.durationMs ?: 0
         _shuffle.value = player.shuffleModeEnabled
@@ -374,6 +405,8 @@ class Playback(private val context: Context) {
         _current.value = null
         _starting.value = false
         _state.value = PlayState.Idle
+        _ongoing.value = false
+        _failed.value = false
         _position.value = 0
         _duration.value = 0
         _queue.value = emptyList()

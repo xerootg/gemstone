@@ -16,31 +16,25 @@ class VideoLogicTest {
     }
 
     @Test
-    fun controlsHideOnlyWhileAVideoIsHeard() {
-        assertTrue(controlsHideThemselves(PlayState.Playing, scrubbing = false))
-        assertFalse(controlsHideThemselves(PlayState.Playing, scrubbing = true))
+    fun controlsHideOnlyWhileAVideoIsHeardAndNothingIsHeld() {
+        assertTrue(controlsHideThemselves(PlayState.Playing, held = false))
+        // A finger on a button or the line: hiding now would take the control from under it.
+        assertFalse(controlsHideThemselves(PlayState.Playing, held = true))
         for (state in listOf(PlayState.Paused, PlayState.Buffering, PlayState.Ended, PlayState.Idle)) {
-            assertFalse(controlsHideThemselves(state, scrubbing = false))
+            assertFalse(controlsHideThemselves(state, held = false))
         }
     }
 
     @Test
-    fun theBigButtonFollowsWhatTheOwnerAskedFor() {
-        assertTrue(showsPause(PlayState.Playing))
-        assertTrue(showsPause(PlayState.Buffering))
-        assertFalse(showsPause(PlayState.Paused))
-        assertFalse(showsPause(PlayState.Ended))
-        assertFalse(showsPause(PlayState.Idle))
-    }
-
-    @Test
     fun controlsComeBackWhenTheVideoStopsBeingHeard() {
-        assertTrue(controlsShowThemselves(PlayState.Paused))
-        assertTrue(controlsShowThemselves(PlayState.Ended))
+        assertTrue(controlsShowThemselves(PlayState.Paused, departing = false))
+        assertTrue(controlsShowThemselves(PlayState.Ended, departing = false))
         // A pause for data is not a stop; the controls may stay out of the way.
-        assertFalse(controlsShowThemselves(PlayState.Buffering))
-        assertFalse(controlsShowThemselves(PlayState.Playing))
-        assertFalse(controlsShowThemselves(PlayState.Idle))
+        assertFalse(controlsShowThemselves(PlayState.Buffering, departing = false))
+        assertFalse(controlsShowThemselves(PlayState.Playing, departing = false))
+        assertFalse(controlsShowThemselves(PlayState.Idle, departing = false))
+        // Leaving pauses the video; the page turning away should not light up its controls.
+        assertFalse(controlsShowThemselves(PlayState.Paused, departing = true))
     }
 
     @Test

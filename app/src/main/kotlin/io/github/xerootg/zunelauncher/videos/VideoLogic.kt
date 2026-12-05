@@ -12,19 +12,19 @@ const val ControlsHideMs = 3_000L
 fun lengthLine(durationMs: Long): String = if (durationMs > 0) formatTime(durationMs) else ""
 
 /**
- * Whether the controls go away by themselves. Only while a video is heard and the line is not
- * being dragged: paused, ended or still starting, the owner is likely about to use them.
+ * Whether the controls go away by themselves. Only while a video is heard and no finger is on
+ * the screen: paused, ended or still starting, the owner is likely about to use them, and a
+ * button or the line being held must not vanish from under the finger.
  */
-fun controlsHideThemselves(state: PlayState, scrubbing: Boolean): Boolean = state == PlayState.Playing && !scrubbing
-
-/** Whether the big button shows pause: whenever the owner means the video to play, even while it loads. */
-fun showsPause(state: PlayState): Boolean = state == PlayState.Playing || state == PlayState.Buffering
+fun controlsHideThemselves(state: PlayState, held: Boolean): Boolean = state == PlayState.Playing && !held
 
 /**
  * Whether the controls come back by themselves: when the video stops being heard for a reason
- * the owner may not have seen, such as reaching its end or a headset pausing it.
+ * the owner may not have seen, such as reaching its end or a headset pausing it. Not while the
+ * player is leaving, which pauses the video itself and is already out of the owner's way.
  */
-fun controlsShowThemselves(state: PlayState): Boolean = state == PlayState.Paused || state == PlayState.Ended
+fun controlsShowThemselves(state: PlayState, departing: Boolean): Boolean =
+    !departing && (state == PlayState.Paused || state == PlayState.Ended)
 
 /** Whether the screen stays on: while a video plays, and while it waits for data to go on playing. */
 fun keepsScreenOn(state: PlayState): Boolean = state == PlayState.Playing || state == PlayState.Buffering
