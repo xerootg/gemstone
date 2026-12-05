@@ -17,6 +17,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
+import android.media.AudioAttributes
 import android.media.AudioManager
 import android.media.AudioPlaybackConfiguration
 import android.os.Build
@@ -24,6 +25,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.ParcelUuid
 import android.os.SystemClock
+import androidx.compose.runtime.snapshotFlow
 import androidx.core.content.ContextCompat
 import io.github.xerootg.zunelauncher.data.Prefs
 import io.github.xerootg.zunelauncher.earbuds.capod.Broadcast
@@ -44,9 +46,9 @@ import kotlinx.coroutines.launch
 /**
  * AirPods and Beats, while a supported set is the connected audio device (or was within the
  * last minute, while its case closes). It then listens, in the low-power mode and only for these
- * broadcasts, while the launcher is in front or audio plays, and stops otherwise; with no such
- * set connected nothing listens and nothing is shown. What it hears stays in memory: the one
- * thing kept is the model's name. It never logs.
+ * broadcasts, while the launcher is in front or pause-when-out has the launcher's own playback to
+ * watch, and stops otherwise; with no such set connected nothing listens and nothing is shown.
+ * What it hears stays in memory: the one thing kept is the model's name. It never logs.
  */
 class Earbuds(private val context: Context, private val playback: Playback, private val prefs: Prefs) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -97,8 +99,14 @@ class Earbuds(private val context: Context, private val playback: Playback, priv
     private var resumeJob: Job? = null
     private var broadcastAtMs = 0L
     private var inFront = false
-    private var audioPlaying = false
+    private var leftFrontAtMs = Long.MIN_VALUE / 2
+    private var holdJob: Job? = null
     private var scanning = false
+    private var failedAtMs = Long.MIN_VALUE / 2
+    // The sender taken for the set, kept while it is heard; and whether the set named its model
+    // over the direct connection, which no broadcast then overrides. Both in memory only.
+    private var chosen: String? = null
+    private var modelFromLink = false
     private val heard = ArrayDeque<Heard>()
     private val earPause = EarPause()
     private var a2dp: BluetoothProfile? = null
@@ -112,12 +120,12 @@ class Earbuds(private val context: Context, private val playback: Playback, priv
 
     private val audioCallback = object : AudioManager.AudioPlaybackCallback() {
         override fun onPlaybackConfigChanged(configs: MutableList<AudioPlaybackConfiguration>) {
-            // A new player while the launcher's own is not playing is another app's audio:
-            // putting the bud back must not take over from it.
-            if (configs.size > players && !playback.state.value.let { it == PlayState.Playing || it == PlayState.Buffering }) earPause.letGo()
-            players = configs.size
-            audioPlaying = configs.isNotEmpty()
-            evaluate()
+            // A new media player while the launcher's own is not playing is another app's audio:
+            // putting the bud back must not take over from it. A notification or touch sound is
+            // not, so it leaves a pending resume be.
+            val now = mediaPlayers(configs)
+            if (now > players && !ownPlaying()) earPause.letGo()
+            players = now
         }
     }
 
@@ -126,9 +134,13 @@ class Earbuds(private val context: Context, private val playback: Playback, priv
         override fun onBatchScanResults(results: MutableList<ScanResult>) = results.forEach(::heardResult)
 
         // A start refused (too many in a short time, or no room to register) leaves nothing
-        // listening; the next evaluate tries again.
+        // listening; it is tried again once the refusal has had time to pass.
         override fun onScanFailed(errorCode: Int) {
-            main.post { scanning = false }
+            main.post {
+                scanning = false
+                failedAtMs = SystemClock.elapsedRealtime()
+                main.postDelayed(::evaluate, RetryMs)
+            }
         }
     }
 
@@ -144,8 +156,7 @@ class Earbuds(private val context: Context, private val playback: Playback, priv
         // only the system and Bluetooth may send.
         ContextCompat.registerReceiver(context, receiver, filter, ContextCompat.RECEIVER_EXPORTED)
         audio?.registerAudioPlaybackCallback(audioCallback, main)
-        players = audio?.activePlaybackConfigurations?.size ?: 0
-        audioPlaying = players > 0
+        players = safely { audio?.activePlaybackConfigurations?.let(::mediaPlayers) } ?: 0
         val listener = object : BluetoothProfile.ServiceListener {
             override fun onServiceConnected(profile: Int, proxy: BluetoothProfile) {
                 if (profile == BluetoothProfile.A2DP) a2dp = proxy else headset = proxy
@@ -162,13 +173,23 @@ class Earbuds(private val context: Context, private val playback: Playback, priv
             adapter?.getProfileProxy(context, listener, BluetoothProfile.HEADSET)
         }
         scope.launch {
-            playback.state.collect { state -> earPause.onPlaying(state == PlayState.Playing || state == PlayState.Buffering) }
+            playback.state.collect { state ->
+                earPause.onPlaying(state == PlayState.Playing || state == PlayState.Buffering)
+                evaluate()
+            }
         }
+        // Turning pause-when-out on or off changes whether there is playback to watch.
+        scope.launch { snapshotFlow { prefs.earbudsPause }.collect { evaluate() } }
         evaluate()
     }
 
-    /** Hears whether the launcher is in front; listening runs while it is. */
+    /**
+     * Hears whether the launcher is in front; listening runs while it is, and for [HoldMs] after,
+     * so a quick trip to another app does not stop and start the scan (Android refuses a few
+     * starts in a short time).
+     */
     fun setInFront(front: Boolean) {
+        if (inFront && !front) leftFrontAtMs = SystemClock.elapsedRealtime()
         inFront = front
         evaluate()
     }
@@ -194,7 +215,15 @@ class Earbuds(private val context: Context, private val playback: Playback, priv
     private fun openLinkNow() {
         val set = device ?: return
         if (_model.value?.noise == EarbudModel.Noise.None) return
-        link.open(set) { number -> scope.launch { EarbudModel.forModelNumber(number)?.let(::remember) } }
+        link.open(set) { number ->
+            scope.launch {
+                EarbudModel.forModelNumber(number)?.let { model ->
+                    if (device != set) return@let
+                    modelFromLink = true
+                    remember(model)
+                }
+            }
+        }
     }
 
     fun setMode(mode: ListeningMode) = link.setMode(mode)
@@ -216,6 +245,13 @@ class Earbuds(private val context: Context, private val playback: Playback, priv
         if (set != null) lastConnectedMs = null
         val changed = set != device
         if (changed) link.close()
+        if (changed && set != null && device != null) {
+            // One set straight in place of another: nothing heard of the old one describes it.
+            _broadcast.value = null
+            heard.clear()
+            chosen = null
+        }
+        if (changed) modelFromLink = false
         device = set
         if (changed && set != null && linkWanted) openLinkNow()
         _present.value = set != null
@@ -231,6 +267,7 @@ class Earbuds(private val context: Context, private val playback: Playback, priv
         if (!counts) {
             _broadcast.value = null
             heard.clear()
+            chosen = null
             earPause.forget()
         }
         val pending = earPause.resumePending(now)
@@ -243,13 +280,25 @@ class Earbuds(private val context: Context, private val playback: Playback, priv
                 evaluate()
             }
         }
-        val want = shouldScan(access == EarbudsAccess.Granted, access != EarbudsAccess.BluetoothOff, counts, inFront, audioPlaying, pending)
+        val held = !inFront && now - leftFrontAtMs < HoldMs
+        holdJob?.cancel()
+        if (held) {
+            holdJob = scope.launch {
+                delay(HoldMs - (now - leftFrontAtMs))
+                evaluate()
+            }
+        }
+        val watching = prefs.earbudsPause && earPauseBlocked(_model.value) == null && ownPlaying()
+        val want = shouldScan(access == EarbudsAccess.Granted, access != EarbudsAccess.BluetoothOff, counts, inFront || held, watching, pending)
         if (want && !scanning && now - broadcastAtMs > StaleMs) {
             // A reading from long ago, as after hours in another app, is not shown as now.
             _broadcast.value = null
             heard.clear()
+            chosen = null
         }
-        if (want != scanning) if (want) startScan() else stopScan()
+        // After a refused start the retry waits; the delayed evaluate posted then comes back.
+        val refused = now - failedAtMs < RetryMs
+        if (want && !scanning && !refused) startScan() else if (!want && scanning) stopScan()
     }
 
     private fun readAccess(): EarbudsAccess = when {
@@ -287,16 +336,18 @@ class Earbuds(private val context: Context, private val playback: Playback, priv
         val bytes = result.scanRecord?.getManufacturerSpecificData(Proximity.APPLE_COMPANY_ID) ?: return
         val decoded = Proximity.decode(bytes) ?: return
         val now = SystemClock.elapsedRealtime()
-        val source = safely { result.device?.address } ?: return
-        heard.addLast(Heard(source, decoded, result.rssi, now))
+        val sender = safely { result.device?.address } ?: return
+        heard.addLast(Heard(sender, decoded, result.rssi, now))
         while (heard.isNotEmpty() && now - heard.first().atMs > FreshMs) heard.removeFirst()
-        val picked = pick(heard, _model.value, now) ?: return
+        val picked = pick(heard, _model.value, chosen, now) ?: return
+        chosen = picked.source
         val next = keepCase(_broadcast.value, picked.broadcast)
         _broadcast.value = next
         broadcastAtMs = now
-        next.model?.let(::remember)
-        val model = next.model ?: _model.value
-        val playing = playback.state.value.let { it == PlayState.Playing || it == PlayState.Buffering }
+        // The model the set gave over the direct connection is surer than any broadcast.
+        if (!modelFromLink) next.model?.let(::remember)
+        val model = if (modelFromLink) _model.value else next.model ?: _model.value
+        val playing = ownPlaying()
         // Only a reading just heard goes to the rule, so one stray loud reading picked again
         // and again cannot pass as two in a row.
         if (picked !== heard.last()) return
@@ -311,6 +362,11 @@ class Earbuds(private val context: Context, private val playback: Playback, priv
             EarAction.Nothing -> Unit
         }
     }
+
+    private fun ownPlaying() = playback.state.value.let { it == PlayState.Playing || it == PlayState.Buffering }
+
+    // Players of music, video, games and the unlabelled, which are what take over from a paused song.
+    private fun mediaPlayers(configs: List<AudioPlaybackConfiguration>) = configs.count { it.audioAttributes.usage in MediaUsages }
 
     private fun remember(model: EarbudModel) {
         if (_model.value == model) return
@@ -330,6 +386,14 @@ class Earbuds(private val context: Context, private val playback: Playback, priv
     }
 
     private companion object {
+        /** How long listening goes on after the launcher leaves the front. */
+        const val HoldMs = 5_000L
+
+        /** How long after a refused scan start it is tried again. */
+        const val RetryMs = 30_000L
+
+        val MediaUsages = setOf(AudioAttributes.USAGE_MEDIA, AudioAttributes.USAGE_GAME, AudioAttributes.USAGE_UNKNOWN)
+
         /** The services AirPods and Beats offer, which mark a connected device as one of them. */
         val AppleServices = setOf(
             ParcelUuid.fromString("74ec2172-0bad-4d01-8f77-997b2be0722a"),

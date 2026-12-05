@@ -13,14 +13,15 @@ import org.junit.Test
 
 class EarbudsControlsTest {
     private val granted = EarbudsAccess.Granted
+    private val sdk = ChannelSdk
     private val ready = LinkState.Open(mode = ListeningMode.NoiseCancelling, allowOff = true, anyInEar = true)
 
     private fun rows(model: EarbudModel?, link: LinkState = ready, connected: Boolean = true, access: EarbudsAccess = granted) =
-        modeRows(model, access, connected, link).associateBy { it.mode }
+        modeRows(model, access, connected, link, sdk).associateBy { it.mode }
 
     @Test
     fun allFourRowsStayInOrder() {
-        assertEquals(ListeningMode.entries, modeRows(EarbudModel.AirPods2, granted, false, LinkState.Closed).map { it.mode })
+        assertEquals(ListeningMode.entries, modeRows(EarbudModel.AirPods2, granted, false, LinkState.Closed, sdk).map { it.mode })
     }
 
     @Test
@@ -54,16 +55,30 @@ class EarbudsControlsTest {
 
     @Test
     fun withoutAccessOrConnectionNothingCanBeChosen() {
-        assertTrue(rows(EarbudModel.AirPodsPro2, access = EarbudsAccess.NotGranted).values.all { it.blocked == accessLine(EarbudsAccess.NotGranted) })
+        assertTrue(rows(EarbudModel.AirPodsPro2, access = EarbudsAccess.NotGranted).values.all { it.blocked == accessLine(EarbudsAccess.NotGranted, sdk) })
         assertTrue(rows(EarbudModel.AirPodsPro2, connected = false).values.all { it.blocked == "connect the earbuds to change this." })
     }
 
     @Test
     fun aFailedConnectionSaysWhy() {
         val phone = rows(EarbudModel.AirPodsPro2, LinkState.Failed(LinkFailure.PhoneCannot))
-        assertTrue(phone.values.all { it.blocked == failureLine(LinkFailure.PhoneCannot) })
+        assertTrue(phone.values.all { it.blocked == failureLine(LinkFailure.PhoneCannot, sdk) })
         val set = rows(EarbudModel.AirPodsPro2, LinkState.Failed(LinkFailure.NoAnswer))
-        assertTrue(set.values.all { it.blocked == failureLine(LinkFailure.NoAnswer) })
+        assertTrue(set.values.all { it.blocked == failureLine(LinkFailure.NoAnswer, sdk) })
+    }
+
+    @Test
+    fun beforeAndroid17TheRowsSayThePhoneCannotWithoutASet() {
+        val old = modeRows(EarbudModel.AirPodsPro2, granted, false, LinkState.Closed, ChannelSdk - 1)
+        assertTrue(old.all { it.blocked == failureLine(LinkFailure.PhoneCannot, ChannelSdk - 1) })
+        // A refusal on a phone new enough does not point at a version it already runs.
+        assertTrue("android 17" !in failureLine(LinkFailure.PhoneCannot, ChannelSdk))
+    }
+
+    @Test
+    fun thePermissionLineNamesWhatThisVersionAsksFor() {
+        assertEquals("needs the nearby devices permission.", accessLine(EarbudsAccess.NotGranted, 31))
+        assertEquals("needs the location permission.", accessLine(EarbudsAccess.NotGranted, 30))
     }
 
     @Test
@@ -97,10 +112,10 @@ class EarbudsControlsTest {
 
     @Test
     fun earPauseNeedsEarDetectionAndAccess() {
-        assertNull(earPauseRowBlocked(EarbudModel.AirPodsPro2, granted))
-        assertNull(earPauseRowBlocked(null, granted))
-        assertNotNull(earPauseRowBlocked(EarbudModel.BeatsStudioBuds, granted))
-        assertEquals(accessLine(EarbudsAccess.BluetoothOff), earPauseRowBlocked(EarbudModel.AirPodsPro2, EarbudsAccess.BluetoothOff))
+        assertNull(earPauseRowBlocked(EarbudModel.AirPodsPro2, granted, sdk))
+        assertNull(earPauseRowBlocked(null, granted, sdk))
+        assertNotNull(earPauseRowBlocked(EarbudModel.BeatsStudioBuds, granted, sdk))
+        assertEquals(accessLine(EarbudsAccess.BluetoothOff, sdk), earPauseRowBlocked(EarbudModel.AirPodsPro2, EarbudsAccess.BluetoothOff, sdk))
     }
 
     @Test

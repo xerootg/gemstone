@@ -27,12 +27,14 @@ fun counted(connected: Boolean, lastConnectedMs: Long?, nowMs: Long): Boolean =
 
 /**
  * Whether to listen for broadcasts at all: only with the permissions and Bluetooth on, only while
- * a supported set counts as connected, and only while the launcher is in front or audio plays,
- * since nobody sees the battery otherwise and nothing playing has anything to pause. Playback
- * paused because a bud came out ([resumePending]) keeps it listening, to resume when it is back.
+ * a supported set counts as connected, and only while the launcher is in front (where the battery
+ * is seen) or [pauseWatching]: pause-when-out is on and the launcher's own player is playing, so
+ * there is something of its own to pause. Another app's audio alone is never a reason, since
+ * nothing would be seen or done. Playback paused because a bud came out ([resumePending]) keeps
+ * it listening, to resume when it is back.
  */
-fun shouldScan(granted: Boolean, bluetoothOn: Boolean, counted: Boolean, inFront: Boolean, audioPlaying: Boolean, resumePending: Boolean): Boolean =
-    granted && bluetoothOn && counted && (inFront || audioPlaying || resumePending)
+fun shouldScan(granted: Boolean, bluetoothOn: Boolean, counted: Boolean, inFront: Boolean, pauseWatching: Boolean, resumePending: Boolean): Boolean =
+    granted && bluetoothOn && counted && (inFront || pauseWatching || resumePending)
 
 /**
  * One broadcast as heard: who sent it ([source], the sender's address, held in memory only to
@@ -43,16 +45,17 @@ class Heard(val source: String, val broadcast: Broadcast, val rssi: Int, val atM
 
 /**
  * The reading that stands for the connected set. Among those heard in the last [FreshMs] and
- * strong enough, the sender is chosen by signal: the strongest of the [known] model when one is
- * heard, else the strongest of any, so a model remembered wrongly gives way. That sender's
- * newest broadcast is taken, so the reading follows the set at once rather than an older,
- * louder one. Null when none is near.
+ * strong enough, those of the [known] model when one is heard, else any, so a model remembered
+ * wrongly gives way. The [current] sender is kept while it is still heard among them, so a
+ * neighbour's set that is louder for a moment does not take over the figures or the pause;
+ * otherwise the strongest is chosen. That sender's newest broadcast is taken, so the reading
+ * follows the set at once rather than an older, louder one. Null when none is near.
  */
-fun pick(heard: List<Heard>, known: EarbudModel?, nowMs: Long): Heard? {
+fun pick(heard: List<Heard>, known: EarbudModel?, current: String?, nowMs: Long): Heard? {
     val near = heard.filter { nowMs - it.atMs in 0..FreshMs && it.rssi >= MinRssi }
     val same = near.filter { known != null && it.broadcast.model == known }
     val pool = same.ifEmpty { near }
-    val source = pool.maxByOrNull { it.rssi }?.source ?: return null
+    val source = current?.takeIf { kept -> pool.any { it.source == kept } } ?: pool.maxByOrNull { it.rssi }?.source ?: return null
     return pool.last { it.source == source }
 }
 

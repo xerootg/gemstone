@@ -10,6 +10,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
@@ -71,8 +72,9 @@ fun EarbudsMark(earbuds: Earbuds, modifier: Modifier) {
     val floor = with(LocalDensity.current) { zuneUnits(MarkFloorUnits).toSp() }
     val max = ZuneType.UpNext.fontSize
     val min = if (floor.value < max.value) floor else max
-    // Centred in its place, as the play mark beside it is in its own.
-    Box(modifier.semantics { contentDescription = "earbuds at $lowest percent" }, contentAlignment = Alignment.CenterEnd) {
+    // Centred in its place, as the play mark beside it is in its own; one node for a screen
+    // reader, the figure inside it not read a second time.
+    Box(modifier.clearAndSetSemantics { contentDescription = "earbuds at $lowest percent" }, contentAlignment = Alignment.CenterEnd) {
         BasicText(
             "$lowest%",
             // The line's height follows the size the figure steps down to.

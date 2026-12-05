@@ -15,26 +15,26 @@ class EarbudsRulesTest {
 
     @Test
     fun nothingScansWithoutASupportedSetConnected() {
-        // In front, audio playing, everything granted: still nothing without the set.
-        assertFalse(shouldScan(granted = true, bluetoothOn = true, counted = false, inFront = true, audioPlaying = true, resumePending = false))
+        // In front, own playback watched, everything granted: still nothing without the set.
+        assertFalse(shouldScan(granted = true, bluetoothOn = true, counted = false, inFront = true, pauseWatching = true, resumePending = false))
     }
 
     @Test
-    fun aConnectedSetIsListenedForOnlyInFrontOrWhileAudioPlays() {
-        assertTrue(shouldScan(true, true, counted = true, inFront = true, audioPlaying = false, resumePending = false))
-        assertTrue(shouldScan(true, true, counted = true, inFront = false, audioPlaying = true, resumePending = false))
-        assertFalse(shouldScan(true, true, counted = true, inFront = false, audioPlaying = false, resumePending = false))
+    fun aConnectedSetIsListenedForOnlyInFrontOrWhileThePauseHasPlaybackToWatch() {
+        assertTrue(shouldScan(true, true, counted = true, inFront = true, pauseWatching = false, resumePending = false))
+        assertTrue(shouldScan(true, true, counted = true, inFront = false, pauseWatching = true, resumePending = false))
+        assertFalse(shouldScan(true, true, counted = true, inFront = false, pauseWatching = false, resumePending = false))
     }
 
     @Test
     fun aPauseWaitingToResumeKeepsListening() {
-        assertTrue(shouldScan(true, true, counted = true, inFront = false, audioPlaying = false, resumePending = true))
+        assertTrue(shouldScan(true, true, counted = true, inFront = false, pauseWatching = false, resumePending = true))
     }
 
     @Test
     fun nothingScansWithoutPermissionOrBluetooth() {
-        assertFalse(shouldScan(granted = false, bluetoothOn = true, counted = true, inFront = true, audioPlaying = true, resumePending = false))
-        assertFalse(shouldScan(granted = true, bluetoothOn = false, counted = true, inFront = true, audioPlaying = true, resumePending = false))
+        assertFalse(shouldScan(granted = false, bluetoothOn = true, counted = true, inFront = true, pauseWatching = true, resumePending = false))
+        assertFalse(shouldScan(granted = true, bluetoothOn = false, counted = true, inFront = true, pauseWatching = true, resumePending = false))
     }
 
     @Test
@@ -50,9 +50,9 @@ class EarbudsRulesTest {
         val ours = Broadcast(EarbudModel.AirPodsPro2, left = Battery(50, false))
         val louder = Broadcast(EarbudModel.AirPods3, left = Battery(90, false))
         val heard = listOf(Heard("a", ours, -60, 1_000), Heard("b", louder, -40, 1_000))
-        assertEquals(ours, pick(heard, EarbudModel.AirPodsPro2, 2_000)?.broadcast)
+        assertEquals(ours, pick(heard, EarbudModel.AirPodsPro2, null, 2_000)?.broadcast)
         // With no model known yet, the strongest.
-        assertEquals(louder, pick(heard, null, 2_000)?.broadcast)
+        assertEquals(louder, pick(heard, null, null, 2_000)?.broadcast)
     }
 
     @Test
@@ -60,20 +60,30 @@ class EarbudsRulesTest {
         val before = Broadcast(EarbudModel.AirPodsPro2, leftInEar = true, rightInEar = true)
         val now = Broadcast(EarbudModel.AirPodsPro2, leftInEar = true, rightInEar = false)
         val heard = listOf(Heard("a", before, -45, 1_000), Heard("a", now, -60, 3_000))
-        assertEquals(now, pick(heard, EarbudModel.AirPodsPro2, 4_000)?.broadcast)
+        assertEquals(now, pick(heard, EarbudModel.AirPodsPro2, null, 4_000)?.broadcast)
+    }
+
+    @Test
+    fun theCurrentSenderIsKeptWhileItIsHeard() {
+        val ours = Broadcast(EarbudModel.AirPodsPro2, left = Battery(50, false))
+        val neighbour = Broadcast(EarbudModel.AirPodsPro2, left = Battery(90, false))
+        val heard = listOf(Heard("a", ours, -70, 1_000), Heard("b", neighbour, -40, 1_500))
+        assertEquals(ours, pick(heard, EarbudModel.AirPodsPro2, "a", 2_000)?.broadcast)
+        // Once the current one is no longer heard, the strongest takes over.
+        assertEquals(neighbour, pick(heard, EarbudModel.AirPodsPro2, "a", 1_000 + FreshMs + 1)?.broadcast)
     }
 
     @Test
     fun aWronglyRememberedModelGivesWay() {
         val other = Broadcast(EarbudModel.AirPods3)
-        assertEquals(other, pick(listOf(Heard("a", other, -50, 0)), EarbudModel.AirPodsPro2, 0)?.broadcast)
+        assertEquals(other, pick(listOf(Heard("a", other, -50, 0)), EarbudModel.AirPodsPro2, null, 0)?.broadcast)
     }
 
     @Test
     fun staleAndFaintBroadcastsAreNotPicked() {
         val b = Broadcast(EarbudModel.AirPodsPro2)
-        assertNull(pick(listOf(Heard("a", b, -50, 0)), null, FreshMs + 1))
-        assertNull(pick(listOf(Heard("a", b, MinRssi - 1, 0)), null, 0))
+        assertNull(pick(listOf(Heard("a", b, -50, 0)), null, null, FreshMs + 1))
+        assertNull(pick(listOf(Heard("a", b, MinRssi - 1, 0)), null, null, 0))
     }
 
     @Test

@@ -8,10 +8,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.LifecycleStartEffect
 import io.github.xerootg.zunelauncher.ZuneApp
@@ -66,7 +70,8 @@ internal fun EarbudsPage(app: ZuneApp, requestAccess: () -> Unit) {
         onStopOrDispose { earbuds.closeLink() }
     }
 
-    val nearby = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+    val sdk = Build.VERSION.SDK_INT
+    val nearby = sdk >= Build.VERSION_CODES.S
     SettingHint(
         when (access) {
             EarbudsAccess.NotGranted -> if (nearby) {
@@ -77,10 +82,14 @@ internal fun EarbudsPage(app: ZuneApp, requestAccess: () -> Unit) {
             }
             EarbudsAccess.BluetoothOff -> "bluetooth is off. turn it on to see your earbuds."
             EarbudsAccess.NoBluetooth -> "the launcher shows airpods or beats while they are connected, over bluetooth."
-            EarbudsAccess.Granted -> if (connected) {
-                "the launcher shows your airpods or beats while they are connected."
-            } else {
-                "connect your airpods or beats to see them here."
+            EarbudsAccess.Granted -> {
+                val state = if (connected) {
+                    "the launcher shows your airpods or beats while they are connected."
+                } else {
+                    "connect your airpods or beats to see them here."
+                }
+                // Before Android 12 finding broadcasts also needs location turned on.
+                if (nearby) state else "$state this version of android hears them only while location is on."
             }
         },
     )
@@ -95,27 +104,32 @@ internal fun EarbudsPage(app: ZuneApp, requestAccess: () -> Unit) {
     )
 
     val facts = Modifier.padding(horizontal = zuneUnits(8f))
-    ZuneText(earbudsName(model).lowercase(), ZuneType.InfoMain, facts)
+    // Never cut short: the page scrolls, and long model names wrap at large system font sizes.
+    ZuneText(earbudsName(model).lowercase(), ZuneType.InfoMain, facts, maxLines = Int.MAX_VALUE)
     if (connected) {
         for (line in partLines(model, broadcast)) {
-            ZuneText(batteryLine(line), ZuneType.SettingLine, facts, color = if (line.battery == null) palette.faint else palette.text)
+            ZuneText(batteryLine(line), ZuneType.SettingLine, facts, color = if (line.battery == null) palette.faint else palette.text, maxLines = Int.MAX_VALUE)
         }
-        for (line in earLines(broadcast)) ZuneText(line, ZuneType.SettingLine, facts, color = palette.text.copy(alpha = 0.6f))
+        for (line in earLines(broadcast)) ZuneText(line, ZuneType.SettingLine, facts, color = palette.text.copy(alpha = 0.6f), maxLines = Int.MAX_VALUE)
     }
     Spacer(Modifier.height(zuneUnits(24f)))
 
     SettingHint("noise control")
-    val rows = modeRows(model, access, present, link)
+    val rows = modeRows(model, access, present, link, sdk)
     val reported = (link as? LinkState.Open)?.mode
-    // The mode last tapped, until the set reports it; and whether it has waited too long.
+    // The mode last tapped, until the set reports it; whether it has waited too long; and a count
+    // of taps, so tapping the same mode again starts the wait again.
     var asked by remember { mutableStateOf<ListeningMode?>(null) }
     var unanswered by remember { mutableStateOf(false) }
+    var taps by remember { mutableIntStateOf(0) }
     val linkOpen = link is LinkState.Open
-    LaunchedEffect(asked, reported, linkOpen) {
-        unanswered = false
+    LaunchedEffect(taps, reported, linkOpen) {
         if (asked == null) return@LaunchedEffect
-        if (asked == reported || !linkOpen) {
+        // Taken, the connection gone, or the set reporting some other mode after the wait ran
+        // out: the tap is settled and the set's own report stands.
+        if (asked == reported || !linkOpen || unanswered) {
             asked = null
+            unanswered = false
             return@LaunchedEffect
         }
         delay(ModeAnswerMs)
@@ -124,25 +138,31 @@ internal fun EarbudsPage(app: ZuneApp, requestAccess: () -> Unit) {
     ChoiceGroup {
         for (row in rows) {
             // Until the set says its mode none is marked, so none looks chosen; a tapped mode is
-            // marked at once, so the tap is seen while the set changes.
+            // marked at once, so the tap is seen while the set changes, and once the set has not
+            // taken it in time the mode it reports is marked again.
             val selected = when {
-                asked != null -> row.mode == asked
+                asked != null && !unanswered -> row.mode == asked
                 reported != null -> row.current
                 else -> null
             }
             SettingRow(row.label, selected = selected, blocked = row.blocked) {
                 asked = row.mode
+                unanswered = false
+                taps++
                 earbuds.setMode(row.mode)
             }
         }
     }
     asked?.let { mode ->
-        SettingHint(if (unanswered) "the earbuds did not change to ${modeLabel(mode)}. try again." else "changing to ${modeLabel(mode)}…")
+        SettingHint(
+            if (unanswered) "the earbuds did not change to ${modeLabel(mode)}. try again." else "changing to ${modeLabel(mode)}…",
+            Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+        )
     }
     Spacer(Modifier.height(zuneUnits(24f)))
 
     SettingHint("pause this launcher's music when an earbud comes out of the ear, and play it again when it goes back in.")
-    val pauseBlocked = earPauseRowBlocked(model, access)
+    val pauseBlocked = earPauseRowBlocked(model, access, sdk)
     ChoiceGroup {
         for (choice in EarPauseChoices) {
             SettingRow(choice.label, selected = choice.value == app.prefs.earbudsPause, blocked = pauseBlocked) { app.prefs.chooseEarbudsPause(choice.value) }
