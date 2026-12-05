@@ -149,17 +149,34 @@ fun GiantHeader(text: String, modifier: Modifier = Modifier) {
     )
 }
 
+/** Where a list page's title slot starts, and where its list starts below that slot (units). */
+const val TitleSlotTop = 70f
+const val ListTop = 116f
+
 /**
  * Standard page: the giant header behind the top of the screen, content over it. The top strip
  * is the back button. Transparent; the host owns the background. Content starts [contentTop]
- * units down: list pages put their first line at 70, twist pages their section strip at 65.
- * [contentRise] is how far below its place the content starts when the page arrives.
+ * units down. A plain list page starts its list at [ListTop], clear of the header's lower
+ * strokes, and may put one line in the [titleSlot] above it at [TitleSlotTop] (the apps page's
+ * search box); twist pages pass 65 to put their section strip there instead. [contentRise] is
+ * how far below its place the content starts when the page arrives.
  */
 @Composable
-fun ZuneScreen(title: String, contentTop: Float = 70f, contentRise: Float = 65f, content: @Composable ColumnScope.() -> Unit) {
+fun ZuneScreen(
+    title: String,
+    contentTop: Float = ListTop,
+    contentRise: Float = 65f,
+    titleSlot: (@Composable () -> Unit)? = null,
+    content: @Composable ColumnScope.() -> Unit,
+) {
     Box(Modifier.fillMaxSize()) {
         PageHeader(title)
-        Column(Modifier.fillMaxSize().padding(top = zuneUnits(contentTop)).zuneContent(contentRise), content = content)
+        // The slot rides in the same column as the content, so both rise in together.
+        val top = if (titleSlot != null) minOf(TitleSlotTop, contentTop) else contentTop
+        Column(Modifier.fillMaxSize().padding(top = zuneUnits(top)).zuneContent(contentRise)) {
+            if (titleSlot != null) Box(Modifier.fillMaxWidth().height(zuneUnits(contentTop - top))) { titleSlot() }
+            content()
+        }
     }
 }
 
