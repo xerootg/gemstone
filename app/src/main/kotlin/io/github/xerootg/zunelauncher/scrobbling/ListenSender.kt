@@ -60,13 +60,16 @@ class ListenSender(
      * kept, so the queue never shows a listen waiting with no flush coming for it.
      */
     suspend fun keep(listen: Listen) = whileFlushing {
-        queue.add(listen)
+        // Checked again here, together with the queue's own lock: a listen heard just as the
+        // token was forgotten or scrobbling was switched off must not come back into the queue.
+        queue.add(listen) { settings.on.value && settings.signedIn.value != null }
         sending.withLock { sendAll() }
     }
 
     /** Says [listen] is playing now, once; a failure is let go, as a later song will say it again. */
     suspend fun playingNow(listen: Listen) {
-        val (client, token) = ready() ?: return
+        val (client, sentWith) = ready() ?: return
+        val token = sentWith.second
         if (client.playingNow(token, listen) == Sent.Refused) settings.refuse(token)
     }
 
@@ -87,7 +90,8 @@ class ListenSender(
         var dropped = 0
         while (true) {
             currentCoroutineContext().ensureActive()
-            val (client, token) = ready() ?: return
+            val (client, sentWith) = ready() ?: return
+            val token = sentWith.second
             // Written down as out before it goes, so a process killed before the answer drops
             // it at the next start rather than sending it again.
             val batch = queue.out(most)
@@ -103,11 +107,11 @@ class ListenSender(
                 Sent.MaybeSent -> return
                 Sent.Refused -> return settings.refuse(token)
                 Sent.NotSent -> return
-                Sent.NotTaken -> return settings.stick(Stuck.NotTaken)
+                Sent.NotTaken -> return settings.stick(Stuck.NotTaken, sentWith)
                 Sent.Rejected -> if (batch.size > 1) {
                     most = batch.size / 2
                 } else if (++dropped >= MOST_DROPPED) {
-                    return settings.stick(Stuck.Malformed)
+                    return settings.stick(Stuck.Malformed, sentWith)
                 }
             }
             // After a batch that went through, back to full batches.
@@ -115,13 +119,13 @@ class ListenSender(
         }
     }
 
-    // The client and token to send with, or null when nothing may be sent: scrobbling off, no
-    // token, one the service refused, or a server turning listens away.
-    private fun ready(): Pair<ListenBrainzClient, String>? {
+    // The client to send with and the account and token it sends for, or null when nothing may
+    // be sent: scrobbling off, no token, one the service refused, or a server turning listens away.
+    private fun ready(): Pair<ListenBrainzClient, Pair<ScrobbleAccount, String>>? {
         if (!settings.on.value || settings.refused.value || settings.stuck.value != null) return null
-        val (account, token) = settings.credentials() ?: return null
-        val base = account.address.toHttpUrlOrNull() ?: return null
-        return clientFor(base) to token
+        val credentials = settings.credentials() ?: return null
+        val base = credentials.first.address.toHttpUrlOrNull() ?: return null
+        return clientFor(base) to credentials
     }
 
     private companion object {

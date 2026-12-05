@@ -58,7 +58,14 @@ class ScrobbleSettings(private val choices: KeyValues, private val account: KeyV
      */
     val stuck: StateFlow<Stuck?> = _stuck
 
-    fun stick(why: Stuck) {
+    /**
+     * The server at [sentWith]'s account turned listens away for [why]. Left alone when another
+     * account or token was saved meanwhile: a late answer from the old server must not hold up
+     * the new one.
+     */
+    @Synchronized
+    fun stick(why: Stuck, sentWith: Pair<ScrobbleAccount, String>) {
+        if (_account.value != sentWith.first || token() != sentWith.second) return
         _stuck.value = why
     }
 

@@ -37,8 +37,13 @@ class ListenQueue(private val blobs: Blobs, private val cap: Int = CAP) {
         settled()
     }
 
+    /**
+     * Keeps [listen] if [wanted] still says so when the queue's lock is held, so a [clear] just
+     * after that check always comes after the listen and takes it too.
+     */
     @Synchronized
-    fun add(listen: Listen) {
+    fun add(listen: Listen, wanted: () -> Boolean = { true }) {
+        if (!wanted()) return
         // Published only once written: a listen the file could not take (storage full) must not
         // be sent from memory, as nothing on the phone would then say it was ever heard.
         val now = held()

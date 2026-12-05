@@ -255,4 +255,31 @@ class ListenSenderTest {
         assertEquals(1, server.requestCount)
         assertEquals(0, queue.count.value)
     }
+
+    @Test
+    fun aListenHeardAsTheTokenIsForgottenIsNotKept() = runBlocking {
+        settings.forget()
+        queue.clear()
+        sender(settings, queue).keep(listen(1))
+        assertEquals(0, server.requestCount)
+        assertEquals(0, queue.count.value)
+        assertTrue(blobs.texts.isEmpty())
+    }
+
+    @Test
+    fun aLateAnswerFromTheOldServerDoesNotHoldUpTheNewOne() = runBlocking {
+        val newer = MockWebServer().apply { start() }
+        try {
+            queue.add(listen(1))
+            // The old server answers only once the owner has saved another one.
+            server.enqueue(MockResponse().setResponseCode(404).setHeadersDelay(300, TimeUnit.MILLISECONDS))
+            val flushing = launch(Dispatchers.IO) { sender(settings, queue).flush() }
+            server.takeRequest()
+            settings.save(newer.url("/").toString(), "owner", "tok")
+            flushing.join()
+            assertEquals(null, settings.stuck.value)
+        } finally {
+            newer.shutdown()
+        }
+    }
 }

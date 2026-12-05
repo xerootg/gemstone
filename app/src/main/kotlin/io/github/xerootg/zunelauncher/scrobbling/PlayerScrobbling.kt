@@ -13,9 +13,11 @@ import io.github.xerootg.zunelauncher.media.PlaybackRules
 import io.github.xerootg.zunelauncher.media.toPlayable
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.plus
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 
 /**
@@ -32,7 +34,7 @@ class PlayerScrobbling(context: Context, private val player: Player, scrobbling:
     // Scrobbling going wrong (storage full, the key store refusing) must never stop the music;
     // only the kind of error is logged, never what was playing.
     private val scope = parent + CoroutineExceptionHandler { _, e -> Log.w(TAG, "scrobbling failed: ${e.javaClass.simpleName}") }
-    private val sender = ListenSender(scrobbling.settings, scrobbling.queue, scrobbling::clientFor)
+    private val sender = scrobbling.sender
     private val scrobbler = Scrobbler(scrobbling.settings, sender, scope)
     private val network = context.getSystemService(ConnectivityManager::class.java)
 
@@ -59,6 +61,12 @@ class PlayerScrobbling(context: Context, private val player: Player, scrobbling:
                 waiting > 0 && on && account != null && !refused && stuck == null
             }
             combine(worthSending, sender.busy, ::Pair).distinctUntilChanged().collect { (wanted, busy) -> listenToNetwork(wanted, busy) }
+        }
+        // A choice changed while the song is paused is looked at then, on the player's thread, so
+        // a source switched off and on again while nothing plays still starts its count afresh.
+        // Wakes only when a choice changes.
+        scope.launch(Dispatchers.Main.immediate) {
+            combine(settings.on, settings.picked, settings.signedIn) { _, _, _ -> }.drop(1).collect { if (!closed) look() }
         }
     }
 

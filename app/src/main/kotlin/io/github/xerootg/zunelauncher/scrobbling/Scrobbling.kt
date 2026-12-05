@@ -17,6 +17,13 @@ class Scrobbling(val settings: ScrobbleSettings, val queue: ListenQueue, private
     fun clientFor(base: HttpUrl) = ListenBrainzClient(http, base, client)
 
     /**
+     * The one sender for the whole app: a playback service started again while the last one's
+     * batch is still on its way waits for that batch to settle instead of sending from the
+     * same queue alongside it.
+     */
+    val sender = ListenSender(settings, queue, ::clientFor)
+
+    /**
      * Checks [token] with the server at [typed] (the public service when empty) and, when it is
      * good, saves it with the user it belongs to. Null when it worked, otherwise the one line
      * that says why not. The token is not kept anywhere else.
