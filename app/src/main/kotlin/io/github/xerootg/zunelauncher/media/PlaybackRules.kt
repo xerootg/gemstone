@@ -274,6 +274,14 @@ internal object PlaybackRules {
      */
     fun repeatForNext(playerMode: Int): Int = if (playerMode == Player.REPEAT_MODE_ONE) Player.REPEAT_MODE_OFF else playerMode
 
+    /**
+     * The places in the queue to take out when the sources in [gone] leave, highest first so each
+     * removal leaves the places still to come where they were. The item at [current] stays: the
+     * player is stopped on it instead, so what was playing does not change under the owner.
+     */
+    fun placesOfGone(sources: List<String?>, gone: Set<String>, current: Int): List<Int> =
+        sources.indices.filter { it != current && sources[it] in gone }.sortedDescending()
+
     /** Index checks the player would otherwise answer with an exception. */
     fun validIndex(index: Int, queueSize: Int) = index in 0 until queueSize
 }

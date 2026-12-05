@@ -30,8 +30,8 @@ internal class YtMusicException(val kind: Kind, message: String) : Exception(mes
 }
 
 /**
- * Calls the interface anonymously: no account, no cookies, and no identifier but the language and
- * country the phone is set to, which pick the charts and the words. The last few answers are kept
+ * Calls the interface anonymously: no account, no cookies, and no identifier but the country the
+ * phone is set to, which picks the charts; answers are always asked for in English. The last few answers are kept
  * in memory for a few minutes, and two asks for the same thing at once share one call, so the rows
  * of one page asking for the same thing ask the service once; nothing is written anywhere, and
  * nothing about what was asked is logged.
@@ -55,23 +55,23 @@ internal class YtMusicClient(
     // things mostly apart without a lock per key to clean up.
     private val asking = Array(LOCKS) { Mutex() }
 
-    suspend fun browse(browseId: String, params: String? = null): JsonObject = call("browse") {
+    suspend fun browse(browseId: String, params: String? = null): JsonObject = call(YtMusicInterface.BROWSE) {
         put("browseId", browseId)
         if (params != null) put("params", params)
     }
 
     /** The next page of a list the interface handed a [token] for. */
-    suspend fun browseMore(token: String): JsonObject = call("browse", token) {}
+    suspend fun browseMore(token: String): JsonObject = call(YtMusicInterface.BROWSE, token) {}
 
-    suspend fun search(query: String, params: String): JsonObject = call("search") {
+    suspend fun search(query: String, params: String): JsonObject = call(YtMusicInterface.SEARCH) {
         put("query", query)
         put("params", params)
     }
 
-    suspend fun searchMore(token: String): JsonObject = call("search", token) {}
+    suspend fun searchMore(token: String): JsonObject = call(YtMusicInterface.SEARCH, token) {}
 
     /** What plays next after a song, which starts with the song itself. */
-    suspend fun next(videoId: String): JsonObject = call("next") {
+    suspend fun next(videoId: String): JsonObject = call(YtMusicInterface.NEXT) {
         put("videoId", videoId)
         put("isAudioOnly", true)
     }
@@ -82,20 +82,19 @@ internal class YtMusicClient(
                 putJsonObject("client") {
                     put("clientName", YtMusicInterface.CLIENT_NAME)
                     put("clientVersion", YtMusicInterface.CLIENT_VERSION)
-                    put("hl", locale.language.ifEmpty { "en" })
+                    put("hl", YtMusicInterface.LANGUAGE)
                     if (locale.country.isNotEmpty()) put("gl", locale.country)
                 }
             }
             fields()
         }.toString()
         val url = base.newBuilder().addPathSegment(endpoint)
-            .addQueryParameter("key", YtMusicInterface.KEY)
-            .addQueryParameter("prettyPrint", "false")
+            .addQueryParameter(YtMusicInterface.PARAM_KEY, YtMusicInterface.KEY)
+            .addQueryParameter(YtMusicInterface.PARAM_PRETTY_PRINT, "false")
             .apply {
                 if (token != null) {
-                    addQueryParameter("ctoken", token)
-                    addQueryParameter("continuation", token)
-                    addQueryParameter("type", "next")
+                    for (name in YtMusicInterface.CONTINUATION_PARAMS) addQueryParameter(name, token)
+                    addQueryParameter(YtMusicInterface.PARAM_TYPE, YtMusicInterface.CONTINUATION_TYPE)
                 }
             }.build()
         val key = "$url\n$body"
@@ -111,9 +110,9 @@ internal class YtMusicClient(
         if (off.get()) throw YtMusicException(YtMusicException.Kind.Unreachable, "switched off")
         val request = Request.Builder().url(url)
             .header("User-Agent", YtMusicInterface.USER_AGENT)
-            .header("X-YouTube-Client-Name", YtMusicInterface.CLIENT_NAME)
-            .header("X-YouTube-Client-Version", YtMusicInterface.CLIENT_VERSION)
-            .header("X-Origin", YtMusicInterface.ORIGIN)
+            .header(YtMusicInterface.HEADER_CLIENT_NAME, YtMusicInterface.CLIENT_NAME)
+            .header(YtMusicInterface.HEADER_CLIENT_VERSION, YtMusicInterface.CLIENT_VERSION)
+            .header(YtMusicInterface.HEADER_ORIGIN, YtMusicInterface.ORIGIN)
             .header("Referer", YtMusicInterface.REFERER)
             .post(body.toRequestBody(JSON))
             .build()

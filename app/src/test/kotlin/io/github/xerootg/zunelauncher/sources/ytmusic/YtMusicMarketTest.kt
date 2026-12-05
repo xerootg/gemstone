@@ -310,4 +310,14 @@ class YtMusicMarketTest {
         assertEquals(0L, YtMusicParser.durationMs("live"))
         assertEquals(0L, YtMusicParser.durationMs("45"))
     }
+
+    @Test
+    fun yearsCountsAndLengthsAreNotNames() {
+        for (figure in listOf("2019", "1.2M views", "12 songs", "1,204 plays", "3:45", "1 hr 5 min", "45 minutes")) {
+            assertTrue(figure, YtMusicParser.isFigure(figure))
+        }
+        for (name in listOf("2Pac", "50 Cent", "311", "10 Years", "Blink-182")) {
+            assertFalse(name, YtMusicParser.isFigure(name))
+        }
+    }
 }

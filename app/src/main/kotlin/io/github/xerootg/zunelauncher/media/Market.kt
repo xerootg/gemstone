@@ -33,9 +33,12 @@ interface MarketProvider {
  * in each. A playlist is listed as an album whose artist is who made it, and its page and songs
  * are asked for through [MusicDetails.album] like any album's; [offersPlaylists] says whether
  * this provider has a playlists shelf at all, so a page leaves the shelf out where none has.
+ * [offersGenreSongs] says likewise whether a genre's songs can be listed, so the top songs page
+ * does not offer genres that would only answer that they have none to list.
  */
 interface MusicShelves {
     val offersPlaylists: Boolean get() = false
+    val offersGenreSongs: Boolean get() = false
 
     suspend fun newReleases(page: PageAsk): MarketResult<MarketPage<MarketAlbum>> = NotOffered
     suspend fun picks(page: PageAsk): MarketResult<MarketPage<MarketAlbum>> = NotOffered

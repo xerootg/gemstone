@@ -70,6 +70,14 @@ class PlaybackRulesTest {
     }
 
     @Test
+    fun placesOfGoneLeaveTheCurrentItemAndGoHighestFirst() {
+        val sources = listOf("server", "yt", "yt", null, "phone", "yt")
+        assertEquals(listOf(5, 2), PlaybackRules.placesOfGone(sources, setOf("yt"), current = 1))
+        assertEquals(listOf(5, 2, 1), PlaybackRules.placesOfGone(sources, setOf("yt"), current = 0))
+        assertEquals(emptyList<Int>(), PlaybackRules.placesOfGone(sources, setOf("other"), current = 0))
+    }
+
+    @Test
     fun validIndex() {
         assertTrue(PlaybackRules.validIndex(0, 1))
         assertFalse(PlaybackRules.validIndex(1, 1))

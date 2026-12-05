@@ -20,6 +20,8 @@ import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -138,13 +140,23 @@ class Artwork(
             }
         }
         job.start()
-        return job.await()
+        return try {
+            job.await()
+        } catch (e: CancellationException) {
+            // The shared load was called off by everything being dropped, not this caller: show
+            // nothing now; the generation going up has the screens ask again.
+            currentCoroutineContext().ensureActive()
+            null
+        }
     }
 
     private fun clear() {
         synchronized(inFlight) {
             cache.evictAll()
             missing.evictAll()
+            // No later load can join these once the generation goes up, so call them off, and a
+            // cover being fetched from a source that just left stops being read from it.
+            inFlight.values.forEach { it.cancel() }
             inFlight.clear()
             _versions.value = emptyMap()
             _generation.value += 1

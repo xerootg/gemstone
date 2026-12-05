@@ -59,8 +59,10 @@ internal class YtMusicSource(private val streams: AudioStreams, private val cloc
     private val lookingUp = HashMap<String, Deferred<AudioOffer?>>()
 
     // Lookups run here rather than in the caller, so giving up on one returns at once even while
-    // the extractor is still stuck in a read; it is interrupted and left to end on its own.
-    private val lookups = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    // the extractor is still stuck in a read; it is interrupted and left to end on its own. Only a
+    // few run at once: each is several requests, and skipping quickly through many songs would
+    // otherwise send them all together and invite the service's limit on requests.
+    private val lookups = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(LOOKUPS_AT_ONCE))
 
     override suspend fun artists(): List<Artist> = emptyList()
     override suspend fun albums(within: MediaId, limit: Int): List<Album> = emptyList()
@@ -145,6 +147,7 @@ internal class YtMusicSource(private val streams: AudioStreams, private val cloc
 
         private const val KEPT = 32
         private const val RESOLVE_MS = 30_000L
+        private const val LOOKUPS_AT_ONCE = 3
         private const val EARLY_MS = 5 * 60_000L
         private const val LONGEST_MS = 5 * 60 * 60_000L
         private const val SHORT_MS = 20 * 60_000L

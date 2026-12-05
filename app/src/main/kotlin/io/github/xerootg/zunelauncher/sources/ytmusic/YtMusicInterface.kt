@@ -13,11 +13,34 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
  * says it needs an update, and the fix belongs here and in [YtMusicParser], nowhere else.
  */
 internal object YtMusicInterface {
-    /** Where every call goes: `browse`, `search` and `next` under it. */
+    /** Where every call goes, each endpoint below under it. */
     val BASE: HttpUrl = "https://music.youtube.com/youtubei/v1/".toHttpUrl()
+
+    const val BROWSE = "browse"
+    const val SEARCH = "search"
+    const val NEXT = "next"
 
     const val CLIENT_NAME = "WEB_REMIX"
     const val CLIENT_VERSION = "1.20220606.03.00"
+
+    /**
+     * The language answers are asked in. Always English, whatever the phone is set to: only
+     * titles and credits are shown, and a credit is told from the words around it by [KINDS],
+     * [COUNTS] and [LENGTHS], which are English.
+     */
+    const val LANGUAGE = "en"
+
+    // The query parameters a call and a continuation are sent with.
+    const val PARAM_KEY = "key"
+    const val PARAM_PRETTY_PRINT = "prettyPrint"
+    val CONTINUATION_PARAMS = listOf("ctoken", "continuation")
+    const val PARAM_TYPE = "type"
+    const val CONTINUATION_TYPE = "next"
+
+    // The headers the web client sends besides its agent and where it comes from.
+    const val HEADER_CLIENT_NAME = "X-YouTube-Client-Name"
+    const val HEADER_CLIENT_VERSION = "X-YouTube-Client-Version"
+    const val HEADER_ORIGIN = "X-Origin"
 
     /** The web client's public key, sent with every call as the web client sends it. */
     const val KEY = "AIzaSyC9XL3ZjWddXya6X74dJoCTL-WEYFDNX30"
@@ -54,6 +77,17 @@ internal object YtMusicInterface {
     const val PAGE_AUDIOBOOK = "MUSIC_PAGE_TYPE_AUDIOBOOK"
     const val PAGE_PLAYLIST = "MUSIC_PAGE_TYPE_PLAYLIST"
     const val PAGE_ARTIST = "MUSIC_PAGE_TYPE_ARTIST"
+    const val PAGE_USER_CHANNEL = "MUSIC_PAGE_TYPE_USER_CHANNEL"
+
+    // The words an item's line starts with to say what kind it is, where it says so in words.
+    val KINDS = setOf("Album", "Single", "EP", "Playlist", "Song", "Video", "Artist", "Episode", "Podcast")
+
+    // The words after a number that make a part of an item's line a count or a length, not a name.
+    val COUNTS = setOf(
+        "view", "views", "play", "plays", "song", "songs", "track", "tracks", "episode", "episodes",
+        "subscriber", "subscribers", "listener", "listeners", "like", "likes",
+    )
+    val LENGTHS = setOf("hr", "hrs", "hour", "hours", "min", "mins", "minute", "minutes", "sec", "secs", "second", "seconds")
 
     /** What separates the parts of an item's second line. */
     const val SEPARATOR = " • "

@@ -195,10 +195,12 @@ class PlaybackService : MediaSessionService() {
     }
 
     /**
-     * Stops the player when the source of the item it is on leaves the library, as a catalogue
-     * switched off or an account removed does, so nothing more is read from it: an item already
-     * loading would otherwise go on streaming from where it was found. Only a source that was
-     * there and went counts; servers still joining as the app starts have not left.
+     * Lets go of everything from a source that leaves the library, as a catalogue switched off or
+     * an account removed does, so nothing more is read from it. The player is stopped if it is on
+     * such an item, and the source's other items leave the queue: the player opens the next item
+     * well before the current one ends, and a stream it already opened would otherwise go on
+     * reading and then play. Only a source that was there and went counts; servers still joining
+     * as the app starts have not left.
      */
     private fun stopWhenSourceLeaves(player: Player, library: CombinedSource) {
         var before = library.names.value
@@ -206,8 +208,11 @@ class PlaybackService : MediaSessionService() {
             library.names.collect { now ->
                 val gone = before - now
                 before = now
-                val playing = player.currentMediaItem?.mediaId?.let(MediaId::decode)
-                if (playing != null && playing.source in gone) player.stop()
+                if (gone.isEmpty()) return@collect
+                val sources = List(player.mediaItemCount) { MediaId.decode(player.getMediaItemAt(it).mediaId)?.source }
+                val current = player.currentMediaItemIndex
+                if (sources.getOrNull(current) in gone) player.stop()
+                for (place in PlaybackRules.placesOfGone(sources, gone, current)) player.removeMediaItem(place)
             }
         }
     }

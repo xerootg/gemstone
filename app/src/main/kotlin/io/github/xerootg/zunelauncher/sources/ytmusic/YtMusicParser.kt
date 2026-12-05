@@ -315,14 +315,31 @@ internal object YtMusicParser {
      * that is not the kind of item, a year, a count or a length.
      */
     private fun credit(line: List<Run>): String {
-        val linked = line.filter { it.pageType == YtMusicInterface.PAGE_ARTIST || it.pageType == USER_CHANNEL }
+        val linked = line.filter { it.pageType == YtMusicInterface.PAGE_ARTIST || it.pageType == YtMusicInterface.PAGE_USER_CHANNEL }
         if (linked.isNotEmpty()) return linked.joinToString(", ") { it.text.trim() }
         return groups(line).map { group -> group.joinToString("") { it.text }.trim() }
-            .firstOrNull { it.isNotEmpty() && it !in KINDS && it.firstOrNull()?.isDigit() != true }.orEmpty()
+            .firstOrNull { it.isNotEmpty() && it !in YtMusicInterface.KINDS && !isFigure(it) }.orEmpty()
     }
 
     private fun year(line: List<Run>): Int? =
         groups(line).lastOrNull()?.joinToString("") { it.text }?.trim()?.toIntOrNull()?.takeIf { it in 1000..9999 }
+
+    /**
+     * Whether a part of an item's line is a year, a count or a length rather than a name: "2019",
+     * "1.2M views", "12 songs", "3:45" or "1 hr 5 min" are; "2Pac" and "50 Cent" are not.
+     */
+    fun isFigure(part: String): Boolean {
+        if (YEAR.matches(part) || durationMs(part) > 0) return true
+        val words = part.lowercase().split(' ').filter { it.isNotEmpty() }
+        if (words.size < 2 || !NUMBER.matches(words[0])) return false
+        val word = words[1]
+        return word in YtMusicInterface.COUNTS || (word in YtMusicInterface.LENGTHS && words.drop(1).all { it in YtMusicInterface.LENGTHS || NUMBER.matches(it) })
+    }
+
+    private val YEAR = Regex("""\d{4}""")
+
+    // A number as a count is written: "12", "1,204", "1.2k", "3M", "50+".
+    private val NUMBER = Regex("""[\d.,]+[kmb]?\+?""")
 
     /** "3:45" or "1:02:03" in milliseconds; zero for anything else. */
     fun durationMs(text: String): Long {
@@ -333,10 +350,6 @@ internal object YtMusicParser {
 
     private fun changed(what: String): Nothing = throw YtMusicException(YtMusicException.Kind.Changed, "unexpected answer: $what")
 
-    private const val USER_CHANNEL = "MUSIC_PAGE_TYPE_USER_CHANNEL"
-
-    // The words an item's line starts with to say what kind it is, where it says so in words.
-    private val KINDS = setOf("Album", "Single", "EP", "Playlist", "Song", "Video", "Artist", "Episode", "Podcast")
 }
 
 /** The element at [path], each step a key of an object or a place in an array; null where there is none. */
