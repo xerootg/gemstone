@@ -13,7 +13,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -32,6 +32,8 @@ import io.github.xerootg.zunelauncher.media.MarketTrouble
 import io.github.xerootg.zunelauncher.media.marketCall
 import io.github.xerootg.zunelauncher.motion.HeroOrigin
 import io.github.xerootg.zunelauncher.motion.HoldTiming
+import io.github.xerootg.zunelauncher.motion.LocalEntryKeep
+import io.github.xerootg.zunelauncher.motion.zuneContent
 import io.github.xerootg.zunelauncher.music.CroppedArt
 import io.github.xerootg.zunelauncher.music.EmptyLine
 import io.github.xerootg.zunelauncher.music.LoadingLine
@@ -46,6 +48,7 @@ import io.github.xerootg.zunelauncher.ui.ZuneToolbar
 import io.github.xerootg.zunelauncher.ui.ZuneType
 import io.github.xerootg.zunelauncher.ui.zuneUnits
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -62,19 +65,18 @@ private class Lists(val provider: MarketProvider, val lists: List<MarketAppList>
 @Composable
 fun MarketAppsScreen(app: ZuneApp, open: (Screen, HeroOrigin?) -> Unit) {
     val withApps = rememberProviders(app).filter { it.apps != null }
-    val all = produceState<List<Lists>?>(null, withApps) {
-        value = withContext(Dispatchers.Default) {
-            withApps.map { provider ->
-                when (val answer = marketCall { provider.apps?.lists() ?: MarketResult.Refused(MarketTrouble.NotOffered) }) {
-                    is MarketResult.Found -> Lists(provider, answer.value, null)
-                    is MarketResult.Refused -> Lists(provider, emptyList(), answer.trouble)
-                }
-            }
+    // Kept with the page, as its shelves are, so it comes back from an app's page as it was.
+    val keep = LocalEntryKeep.current
+    val read = keep.keep("lists", listOf(withApps)) {
+        MutableStateFlow<List<Lists>?>(null).also { flow ->
+            keep.scope.launch { flow.value = withApps.map { provider -> listsOf(provider) } }
         }
-    }.value
+    }
+    val all = read.collectAsState().value
     Box(Modifier.fillMaxSize()) {
         MarketBackdrop(null)
-        ZuneScreen("apps", contentTop = 65f, contentRise = 0f) {
+        // The lists hold still as an app's page arrives.
+        ZuneScreen("apps", contentTop = 65f, contentMotion = { zuneContent(0f, stillLeavingForward = { true }) }) {
             val names = all?.flatMap { it.lists.map(MarketAppList::name) }?.distinct()
             when {
                 withApps.isEmpty() -> EmptyLine(NoAppCatalogue)
@@ -88,6 +90,12 @@ fun MarketAppsScreen(app: ZuneApp, open: (Screen, HeroOrigin?) -> Unit) {
     }
 }
 
+private suspend fun listsOf(provider: MarketProvider): Lists =
+    when (val answer = marketCall { provider.apps?.lists() ?: MarketResult.Refused(MarketTrouble.NotOffered) }) {
+        is MarketResult.Found -> Lists(provider, answer.value, null)
+        is MarketResult.Refused -> Lists(provider, emptyList(), answer.trouble)
+    }
+
 /** Each catalogue whose lists could not be read, by name, and why. */
 @Composable
 private fun TroubleLines(all: List<Lists>) {
@@ -100,7 +108,7 @@ private fun TroubleLines(all: List<Lists>) {
 @Composable
 private fun AppList(app: ZuneApp, all: List<Lists>, name: String, open: (Screen, HeroOrigin?) -> Unit) {
     val keeping = all.filter { lists -> lists.lists.any { it.name == name } }
-    val shelf = rememberShelf(keeping.map(Lists::provider), name) { provider, page ->
+    val shelf = rememberShelf("list-$name", keeping.map(Lists::provider)) { provider, page ->
         val list = keeping.firstOrNull { it.provider.id == provider.id }?.lists?.firstOrNull { it.name == name }
         list?.let { provider.apps?.apps(it, page) }
     }
@@ -197,7 +205,7 @@ private fun Details(app: ZuneApp, provider: MarketProvider, entry: MarketApp) {
     }
 }
 
-/** A label in the heaviest face followed on the same line by its value, dimmed. */
+/** A label in the heaviest face followed on the same line by its value, regular and dimmed. */
 @Composable
 private fun Fact(label: String, value: String) {
     val palette = LocalPalette.current
@@ -207,7 +215,7 @@ private fun Fact(label: String, value: String) {
             withStyle(SpanStyle(color = palette.text.copy(alpha = 0.6f))) { append(value) }
         },
         Modifier.padding(start = zuneUnits(8f), bottom = zuneUnits(4f)),
-        style = ZuneType.Detail.copy(color = palette.text),
+        style = ZuneType.Action.copy(color = palette.text),
         maxLines = 1,
     )
 }
@@ -215,7 +223,7 @@ private fun Fact(label: String, value: String) {
 /** The app's screenshots two across, read a page at a time. */
 @Composable
 private fun Screenshots(app: ZuneApp, provider: MarketProvider, entry: MarketApp) {
-    val shelf = rememberShelf(listOf(provider), entry.key) { it, page -> it.apps?.screenshots(entry.key, page) }
+    val shelf = rememberShelf("screenshots", listOf(provider), entry.key) { it, page -> it.apps?.screenshots(entry.key, page) }
     Listing {
         shelfParts(shelf, empty = "no screenshots", none = "no screenshots", retry = app.sources::retry) { part ->
             items(part.items.chunked(2)) { pair ->

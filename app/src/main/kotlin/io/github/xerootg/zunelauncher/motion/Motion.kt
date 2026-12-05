@@ -154,8 +154,10 @@ val LocalTransition = compositionLocalOf { TransitionScope(Phase.Idle, { 1f }) }
  * The block of content under a header. It arrives from behind and below, leaves toward the
  * viewer, and on the way back does the reverse: every move is in depth, never sideways.
  * [rise] is how far below its place it starts, in units; the messaging page rises further.
+ * While [stillLeavingForward] says so (read as the block is drawn, so it may follow the section
+ * in view), the block holds still as the user goes deeper.
  */
-fun Modifier.zuneContent(rise: Float = 65f): Modifier = composed {
+fun Modifier.zuneContent(rise: Float = 65f, stillLeavingForward: () -> Boolean = { false }): Modifier = composed {
     val transition = LocalTransition.current
     val tilt = LocalTilt.current
     graphicsLayer {
@@ -173,7 +175,7 @@ fun Modifier.zuneContent(rise: Float = 65f): Modifier = composed {
                 alpha = e
                 scale
             }
-            Phase.ExitForward -> {
+            Phase.ExitForward -> if (stillLeavingForward()) 1f else {
                 val e = Settle.Soft.transform(p)
                 val scale = lerp(1f, ZuneMotion.depthScale(-300f), e)
                 scaleX = scale

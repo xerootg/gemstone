@@ -10,9 +10,9 @@ package io.github.xerootg.zunelauncher.media
  * scrolled away) and never throws for ordinary trouble: it answers with what it found or with
  * the one reason it could not. Long lists are asked for a [PageAsk] at a time.
  *
- * Anything that can be played resolves to the library's own [Track], so the player and now
- * playing take it as they take a song from the library. A track carries no credentials: where
- * its address needs a sign-in it is a [LateAddress], made real by its source only as it loads.
+ * Anything that can be played resolves to a [Playable], the type the player and now playing
+ * take songs from the library as. It carries no credentials: where its address needs a sign-in
+ * it is a [LateAddress], made real by its source only as it loads.
  * Pictures are artwork strings as anywhere else, read through the artwork loader.
  */
 interface MarketProvider {
@@ -70,8 +70,12 @@ data class PageAsk(val from: Int = 0, val count: Int = PAGE) {
     }
 }
 
-/** One page of a list, and whether there is more after it. */
-data class MarketPage<out T>(val items: List<T>, val more: Boolean)
+/**
+ * One page of a list, and whether there is more after it. [next] is where the next page starts
+ * in the provider's own count, for a provider that leaves out some of what it was given (so its
+ * places run ahead of the items shown); null means right after the items given.
+ */
+data class MarketPage<out T>(val items: List<T>, val more: Boolean, val next: Int? = null)
 
 /** What a call found, or the one reason it could not. */
 sealed interface MarketResult<out T> {
@@ -118,7 +122,7 @@ data class MarketSong(
     val album: String,
     val artwork: String?,
     val albumKey: String? = null,
-    val track: Track? = null,
+    val track: Playable? = null,
     val artistLink: Artist? = null,
 )
 

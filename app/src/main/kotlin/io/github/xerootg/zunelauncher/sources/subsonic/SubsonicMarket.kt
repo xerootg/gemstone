@@ -27,7 +27,8 @@ import io.github.xerootg.zunelauncher.sources.ServerException
  * artist), so top songs are not offered; a genre's songs are. Search is the server's own.
  *
  * Every song is the library's own [track][MarketSong.track], with its late address, so playing
- * or queueing it is exactly playing it from the library.
+ * or queueing it is exactly playing it from the library. Videos and nameless artists are left
+ * out after the server has counted them, so each page says where the server's next one starts.
  */
 internal class SubsonicMarket(private val source: SubsonicSource, override val name: String) :
     MarketProvider, MusicShelves, MusicDetails, MusicSearch {
@@ -62,7 +63,7 @@ internal class SubsonicMarket(private val source: SubsonicSource, override val n
     override suspend fun genreSongs(genre: MarketGenre, page: PageAsk) = asked {
         val size = size(page)
         val found = source.call("getSongsByGenre", "genre" to genre.key, "count" to "$size", "offset" to "${page.from}").songsByGenre?.song.orEmpty()
-        MarketPage(found.filterNot { it.isVideo }.map(::songOf), more = found.size >= size)
+        MarketPage(found.filterNot { it.isVideo }.map(::songOf), more = found.size >= size, next = page.from + found.size)
     }
 
     override suspend fun album(key: String) = asked {
@@ -82,7 +83,9 @@ internal class SubsonicMarket(private val source: SubsonicSource, override val n
     }
 
     override suspend fun song(key: String) = asked {
-        songOf(source.call("getSong", "id" to key).song ?: throw notFound())
+        // A side call, as the library makes it: a song the server will not describe says
+        // nothing about whether its lists can be read.
+        songOf(source.call("getSong", "id" to key, side = true).song ?: throw notFound())
     }
 
     override suspend fun albums(query: String, page: PageAsk) = asked {
@@ -93,14 +96,15 @@ internal class SubsonicMarket(private val source: SubsonicSource, override val n
 
     override suspend fun artists(query: String, page: PageAsk) = asked {
         val size = size(page)
-        val found = search(query, "artistCount" to "$size", "artistOffset" to "${page.from}").artist.filter { it.id.isNotBlank() }
-        MarketPage(found.map { MarketArtist(it.id, map.artist(it).name, map.art(it.coverArt), map.artist(it)) }, more = found.size >= size)
+        val found = search(query, "artistCount" to "$size", "artistOffset" to "${page.from}").artist
+        val shown = found.filter { it.id.isNotBlank() }.map { MarketArtist(it.id, map.artist(it).name, map.art(it.coverArt), map.artist(it)) }
+        MarketPage(shown, more = found.size >= size, next = page.from + found.size)
     }
 
     override suspend fun songs(query: String, page: PageAsk) = asked {
         val size = size(page)
         val found = search(query, "songCount" to "$size", "songOffset" to "${page.from}").song
-        MarketPage(found.filterNot { it.isVideo }.map(::songOf), more = found.size >= size)
+        MarketPage(found.filterNot { it.isVideo }.map(::songOf), more = found.size >= size, next = page.from + found.size)
     }
 
     // One kind of result at a time: the counts not given are zero, so the server sends none of them.

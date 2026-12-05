@@ -4,6 +4,7 @@ import io.github.xerootg.zunelauncher.media.LateAddress
 import io.github.xerootg.zunelauncher.media.MarketGenre
 import io.github.xerootg.zunelauncher.media.MarketPage
 import io.github.xerootg.zunelauncher.media.MarketResult
+import io.github.xerootg.zunelauncher.media.MarketShelf
 import io.github.xerootg.zunelauncher.media.MarketTrouble
 import io.github.xerootg.zunelauncher.media.MediaId
 import io.github.xerootg.zunelauncher.media.NotOffered
@@ -131,6 +132,32 @@ class SubsonicMarketTest {
         assertEquals("/rest/getSongsByGenre.view", request.encodedPath)
         assertEquals("Rock", request.queryParameter("genre"))
         assertEquals("10", request.queryParameter("count"))
+    }
+
+    @Test
+    fun aVideoLeftOutDoesNotMakeTheNextPageRepeatASong() = runBlocking {
+        val rock = MarketGenre("Rock", "Rock")
+        // A full page of two, one of them a video, then the rest.
+        answer(Canned.songs("songsByGenre", "One", "Clip", videos = setOf("Clip")))
+        answer(Canned.songs("songsByGenre", "Two"))
+        val market = market()
+        val shelf = MarketShelf(listOf(market), count = 2) { provider, page -> provider.music?.genreSongs(rock, page) }
+        shelf.load()
+        shelf.more(market.id)
+        assertEquals("0", server.takeRequest().requestUrl!!.queryParameter("offset"))
+        // The server's next place is two on, though only one song was shown.
+        assertEquals("2", server.takeRequest().requestUrl!!.queryParameter("offset"))
+        val part = shelf.parts.value!!.single()
+        assertEquals(listOf("One", "Two"), part.items.map { it.title })
+        assertFalse(part.more)
+    }
+
+    @Test
+    fun theProviderLastsAsLongAsItsSourceAndLabel() {
+        val source = SubsonicSource("subsonic-1", SubsonicClient(http, server.url("/"), auth), warn = {})
+        val first = source.market("Home server")
+        assertTrue(first === source.market("Home server"))
+        assertEquals("Elsewhere", source.market("Elsewhere").name)
     }
 
     @Test

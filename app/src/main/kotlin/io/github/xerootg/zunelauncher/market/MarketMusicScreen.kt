@@ -60,7 +60,7 @@ fun MarketMusicScreen(app: ZuneApp, open: (Screen, HeroOrigin?) -> Unit) {
 
 @Composable
 private fun NewReleases(app: ZuneApp, providers: List<MarketProvider>, actions: MarketActions) {
-    val shelf = rememberShelf(providers) { provider, page -> provider.music?.newReleases(page) }
+    val shelf = rememberShelf("new releases", providers) { provider, page -> provider.music?.newReleases(page) }
     Listing {
         shelfParts(shelf, empty = "nothing new here", none = NoMusicCatalogue, retry = app.sources::retry) { part ->
             items(part.items.chunked(2)) { pair ->
@@ -79,7 +79,7 @@ private fun NewReleases(app: ZuneApp, providers: List<MarketProvider>, actions: 
 
 @Composable
 private fun Picks(app: ZuneApp, providers: List<MarketProvider>, actions: MarketActions) {
-    val shelf = rememberShelf(providers) { provider, page -> provider.music?.picks(page) }
+    val shelf = rememberShelf("picks", providers) { provider, page -> provider.music?.picks(page) }
     Listing {
         shelfParts(shelf, empty = "no picks here", none = NoMusicCatalogue, retry = app.sources::retry) { part ->
             items(part.items) { album ->

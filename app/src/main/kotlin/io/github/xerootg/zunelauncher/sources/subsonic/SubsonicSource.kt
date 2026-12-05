@@ -96,7 +96,13 @@ class SubsonicSource internal constructor(
 
     override fun refresh() = calls.refresh()
 
-    override fun market(label: String): MarketProvider = SubsonicMarket(this, label)
+    // One provider for as long as this source and its label last, so open marketplace pages keep
+    // what they read when some other account is saved or removed.
+    @Volatile
+    private var market: SubsonicMarket? = null
+
+    override fun market(label: String): MarketProvider =
+        market?.takeIf { it.name == label } ?: SubsonicMarket(this, label).also { market = it }
 
     /** Also lets the ratings be tried again at once: the owner tapped a trouble line or "try again". */
     override fun retry() {

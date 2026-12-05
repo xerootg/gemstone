@@ -10,10 +10,13 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.selectableGroup
+import androidx.compose.ui.semantics.semantics
 import io.github.xerootg.zunelauncher.Screen
 import io.github.xerootg.zunelauncher.ZuneApp
 import io.github.xerootg.zunelauncher.media.MarketGenre
@@ -24,6 +27,7 @@ import io.github.xerootg.zunelauncher.motion.HeroOrigin
 import io.github.xerootg.zunelauncher.motion.HoldTiming
 import io.github.xerootg.zunelauncher.motion.Settle
 import io.github.xerootg.zunelauncher.motion.ZuneMotion
+import io.github.xerootg.zunelauncher.motion.zuneContent
 import io.github.xerootg.zunelauncher.music.PictureRow
 import io.github.xerootg.zunelauncher.music.rememberPlace
 import io.github.xerootg.zunelauncher.ui.ToolbarAction
@@ -35,7 +39,16 @@ import io.github.xerootg.zunelauncher.ui.zuneUnits
 import androidx.compose.animation.core.tween
 import kotlinx.coroutines.launch
 
-/** A genre picked on a chart's genre list, with the catalogue it belongs to. */
+/** A genre picked on a chart's genre list, with the id of the catalogue it belongs to. */
+private data class GenrePick(val providerId: String, val genre: MarketGenre)
+
+/** Keeps the pick while the chart is covered by a page opened from it, and across the app being put away. */
+private val GenrePickSaver = Saver<GenrePick?, ArrayList<String>>(
+    save = { pick -> pick?.let { arrayListOf(it.providerId, it.genre.key, it.genre.name) } },
+    restore = { GenrePick(it[0], MarketGenre(it[1], it[2])) },
+)
+
+/** The pick, with its catalogue as it is now. */
 private class GenreChoice(val provider: MarketProvider, val genre: MarketGenre)
 
 /**
@@ -46,7 +59,7 @@ private class GenreChoice(val provider: MarketProvider, val genre: MarketGenre)
 fun TopAlbumsScreen(app: ZuneApp, open: (Screen, HeroOrigin?) -> Unit) {
     val actions = rememberMarketActions(app, open)
     ChartPage(app, "top albums") { providers, choice ->
-        val shelf = rememberShelf(providers, choice) { provider, page ->
+        val shelf = rememberShelf("chart", providers, choice?.genre) { provider, page ->
             if (choice == null) provider.music?.topAlbums(page) else provider.music?.genreAlbums(choice.genre, page)
         }
         Listing {
@@ -72,7 +85,7 @@ fun TopAlbumsScreen(app: ZuneApp, open: (Screen, HeroOrigin?) -> Unit) {
 fun TopSongsScreen(app: ZuneApp, open: (Screen, HeroOrigin?) -> Unit) {
     val actions = rememberMarketActions(app, open)
     ChartPage(app, "top songs") { providers, choice ->
-        val shelf = rememberShelf(providers, choice) { provider, page ->
+        val shelf = rememberShelf("chart", providers, choice?.genre) { provider, page ->
             if (choice == null) provider.music?.topSongs(page) else provider.music?.genreSongs(choice.genre, page)
         }
         val listed = shelf.parts.orEmpty().flatMap(ShelfPart<MarketSong>::items)
@@ -99,24 +112,25 @@ fun TopSongsScreen(app: ZuneApp, open: (Screen, HeroOrigin?) -> Unit) {
 
 /**
  * A chart's page: the backdrop, the strip of the chart and its genres, and which genre the chart
- * shows, if one was picked.
+ * shows, if one was picked. The chart holds still as a page opened from it arrives; the genres
+ * move as content does.
  */
 @Composable
 private fun ChartPage(app: ZuneApp, title: String, chart: @Composable (List<MarketProvider>, GenreChoice?) -> Unit) {
     val providers = rememberProviders(app)
     val withMusic = providers.filter { it.music != null }
-    var choice by remember { mutableStateOf<GenreChoice?>(null) }
+    var picked by rememberSaveable(stateSaver = GenrePickSaver) { mutableStateOf<GenrePick?>(null) }
     // A catalogue that went away takes its genre with it.
-    val chosen = choice?.takeIf { picked -> withMusic.any { it.id == picked.provider.id } }
+    val chosen = picked?.let { pick -> withMusic.firstOrNull { it.id == pick.providerId }?.let { GenreChoice(it, pick.genre) } }
     val pager = rememberPagerState { 2 }
     val scope = rememberCoroutineScope()
     val pick: (GenreChoice?) -> Unit = {
-        choice = it
+        picked = it?.let { choice -> GenrePick(choice.provider.id, choice.genre) }
         scope.launch { pager.toChart() }
     }
     Box(Modifier.fillMaxSize()) {
         MarketBackdrop(rememberBackdropPicture(providers))
-        ZuneScreen(title, contentTop = 65f, contentRise = 0f) {
+        ZuneScreen(title, contentTop = 65f, contentMotion = { zuneContent(0f, stillLeavingForward = { pager.currentPage == 0 }) }) {
             HoldTiming {
                 ZunePivot(listOf(title, "genres"), stripMoves = ChartStripMoves, caption = chosen?.genre?.name, pager = pager) { page ->
                     if (page == 0) {
@@ -135,10 +149,11 @@ private suspend fun PagerState.toChart() = animateScrollToPage(0, animationSpec 
 /** Every catalogue's genres under its name, after a row for the whole chart; the chosen one is marked. */
 @Composable
 private fun Genres(app: ZuneApp, providers: List<MarketProvider>, chosen: GenreChoice?, pick: (GenreChoice?) -> Unit) {
-    val shelf = rememberShelf(providers) { provider, page -> provider.music?.genres(page) }
+    val shelf = rememberShelf("genres", providers) { provider, page -> provider.music?.genres(page) }
     val all = rememberPlace()
-    Listing {
-        item { NameRow("all genres", all, highlight = chosen == null) { pick(null) } }
+    // One group of which one is picked, to a screen reader.
+    Listing(Modifier.semantics { selectableGroup() }) {
+        item { NameRow("all genres", all, selected = chosen == null) { pick(null) } }
         genreRows(app, shelf, chosen, pick)
     }
 }
@@ -148,7 +163,7 @@ private fun LazyListScope.genreRows(app: ZuneApp, shelf: Shelf<MarketGenre>, cho
         items(part.items) { genre ->
             val place = rememberPlace()
             val marked = chosen != null && chosen.provider.id == part.provider.id && chosen.genre.key == genre.key
-            NameRow(genre.name, place, highlight = marked) { pick(GenreChoice(part.provider, genre)) }
+            NameRow(genre.name, place, selected = marked) { pick(GenreChoice(part.provider, genre)) }
         }
     }
 }

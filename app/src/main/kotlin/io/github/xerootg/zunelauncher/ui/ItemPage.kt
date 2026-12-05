@@ -117,16 +117,16 @@ fun ZuneItemPage(
 /** One toolbar button. [description] is read out by screen readers. */
 class ToolbarAction(val icon: ZuneIcon, val description: String, val enabled: Boolean = true, val run: () -> Unit)
 
-/** The row of round buttons at the top of a list, and the gap that follows it. */
+/** The row of round buttons at the top of a list, and the gap of [gap] units that follows it. */
 @Composable
-fun ZuneToolbar(actions: List<ToolbarAction>, modifier: Modifier = Modifier) {
+fun ZuneToolbar(actions: List<ToolbarAction>, modifier: Modifier = Modifier, gap: Float = 29f) {
     Column(modifier) {
         Row(Modifier.offset(x = zuneUnits(-14f))) {
             for (action in actions) {
                 RoundButton(action.icon, RoundSpec.Toolbar, enabled = action.enabled, description = action.description, onClick = action.run)
             }
         }
-        Spacer(Modifier.height(zuneUnits(29f)))
+        Spacer(Modifier.height(zuneUnits(gap)))
     }
 }
 

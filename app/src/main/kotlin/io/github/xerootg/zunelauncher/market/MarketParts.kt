@@ -10,13 +10,11 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import io.github.xerootg.zunelauncher.ZuneApp
 import io.github.xerootg.zunelauncher.media.MarketProvider
@@ -30,6 +28,7 @@ import io.github.xerootg.zunelauncher.media.marketCall
 import io.github.xerootg.zunelauncher.media.retryable
 import io.github.xerootg.zunelauncher.motion.Accel
 import io.github.xerootg.zunelauncher.motion.Away
+import io.github.xerootg.zunelauncher.motion.LocalEntryKeep
 import io.github.xerootg.zunelauncher.motion.LocalTransition
 import io.github.xerootg.zunelauncher.motion.Move
 import io.github.xerootg.zunelauncher.motion.Moves
@@ -52,7 +51,7 @@ import kotlinx.coroutines.withContext
 // The strip leaving on back, as on every strip page: back and down a little, gone quickly.
 private val StripExitBack = Move(Away(y = 10f, z = 400f), Settle(70), frames = 11)
 
-/** The store's strip pages: the strip waits, then grows in from small, right of centre and below. */
+/** The marketplace's strip pages: the strip waits, then grows in from small, right of centre and below. */
 internal val StoreStripMoves = Moves(
     enterForward = Move(Away(x = 87f, y = 95f, scale = 0.2f), Settle.Standard, delay = 13, frames = 16),
     exitBack = StripExitBack,
@@ -77,16 +76,20 @@ internal fun rememberProvider(app: ZuneApp, id: String): MarketProvider? = remem
 internal class Shelf<T>(val parts: List<ShelfPart<T>>?, val more: (String) -> Unit)
 
 /**
- * A shelf of every provider in [providers] that has it, read off the main thread when it is first
- * shown and again whenever the providers or [keys] change.
+ * The shelf named [name] on this page, of every provider in [providers] that has it, read off the
+ * main thread when it is first shown and again whenever the providers or [keys] change. It is
+ * kept with the page's place on the back stack, not with its composition, so a page coming back
+ * from one opened over it, or a section swiped back into view, has what it had read at once, and
+ * its list can scroll back to where it was.
  */
 @Composable
-internal fun <T> rememberShelf(providers: List<MarketProvider>, vararg keys: Any?, ask: ShelfAsk<T>): Shelf<T> {
-    val scope = rememberCoroutineScope()
-    val shelf = remember(providers, *keys) { MarketShelf(providers, ask = ask) }
-    LaunchedEffect(shelf) { withContext(Dispatchers.Default) { shelf.load() } }
+internal fun <T> rememberShelf(name: String, providers: List<MarketProvider>, vararg keys: Any?, ask: ShelfAsk<T>): Shelf<T> {
+    val keep = LocalEntryKeep.current
+    val shelf = keep.keep("shelf-$name", listOf(providers, *keys)) {
+        MarketShelf(providers, ask = ask).also { keep.scope.launch { it.load() } }
+    }
     val parts by shelf.parts.collectAsState()
-    return remember(shelf, parts) { Shelf(parts) { id -> scope.launch(Dispatchers.Default) { shelf.more(id) } } }
+    return remember(shelf, parts) { Shelf(parts) { id -> keep.scope.launch { shelf.more(id) } } }
 }
 
 /**
@@ -146,17 +149,17 @@ private fun PartEnd(part: ShelfPart<*>, empty: String, retry: () -> Unit, more: 
 @Composable
 internal fun TroubleLine(trouble: MarketTrouble, retry: () -> Unit) {
     val palette = LocalPalette.current
-    EmptyLine(trouble.line, if (trouble.retryable) Modifier.zunePress(highlight = palette.text, onClick = retry) else Modifier, maxLines = 2)
+    EmptyLine(trouble.line, if (trouble.retryable) Modifier.zunePress(highlight = palette.text, onClick = retry) else Modifier)
 }
 
 /** A list filling its section, clear of the navigation bar. */
 @Composable
-internal fun Listing(content: LazyListScope.() -> Unit) {
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = WindowInsets.navigationBars.asPaddingValues(), content = content)
+internal fun Listing(modifier: Modifier = Modifier, content: LazyListScope.() -> Unit) {
+    LazyColumn(modifier.fillMaxSize(), contentPadding = WindowInsets.navigationBars.asPaddingValues(), content = content)
 }
 
 /**
- * The store's backdrop: [picture] dim behind the whole page, fading in late as the page arrives
+ * The marketplace's backdrop: [picture] dim behind the whole page, fading in late as the page arrives
  * under a scrim that comes early, and the other way about as it leaves.
  */
 @Composable
@@ -170,7 +173,7 @@ internal fun MarketBackdrop(picture: String?) {
 }
 
 /**
- * The picture behind the store's pages: the cover of the newest album of the first catalogue with
+ * The picture behind the marketplace's pages: the cover of the newest album of the first catalogue with
  * music, asked as the new releases shelf asks, so the answer kept for one serves the other. Null
  * while asking and when there is none.
  */

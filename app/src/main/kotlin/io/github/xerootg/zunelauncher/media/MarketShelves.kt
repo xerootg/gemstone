@@ -34,7 +34,8 @@ suspend fun <T> marketCall(timeoutMs: Long = MARKET_TIMEOUT_MS, block: suspend (
 
 /**
  * One provider's part of a shelf as read so far: its items, whether there are more, and the
- * trouble of its last read, if that failed. [loading] is set while a read for it is out.
+ * trouble of its last read, if that failed. [loading] is set while a read for it is out. [next]
+ * is where its next page starts in the provider's own count.
  */
 data class ShelfPart<T>(
     val provider: MarketProvider,
@@ -42,6 +43,7 @@ data class ShelfPart<T>(
     val more: Boolean,
     val trouble: MarketTrouble? = null,
     val loading: Boolean = false,
+    val next: Int = items.size,
 )
 
 /**
@@ -65,7 +67,7 @@ private suspend fun <T> read(provider: MarketProvider, page: PageAsk, timeoutMs:
     val answer = marketCall(timeoutMs) { ask(provider, page) ?: NotOffered.also { offered = false } }
     if (!offered) return null
     return when (answer) {
-        is MarketResult.Found -> ShelfPart(provider, answer.value.items, answer.value.more)
+        is MarketResult.Found -> ShelfPart(provider, answer.value.items, answer.value.more, next = answer.value.next ?: (page.from + answer.value.items.size))
         is MarketResult.Refused -> ShelfPart(provider, emptyList(), more = false, trouble = answer.trouble)
     }
 }
@@ -92,7 +94,7 @@ class MarketShelf<T>(
     /** Reads the next page of [providerId]'s part, or reads it again after a failure. */
     suspend fun more(providerId: String) {
         val part = claim(providerId) ?: return
-        val answer = marketCall(timeoutMs) { ask(part.provider, PageAsk(part.items.size, count)) ?: NotOffered }
+        val answer = marketCall(timeoutMs) { ask(part.provider, PageAsk(part.next, count)) ?: NotOffered }
         _parts.update { parts ->
             parts?.map { if (it.provider.id != providerId) it else grown(it, answer) }
         }
@@ -100,9 +102,12 @@ class MarketShelf<T>(
 
     // Marks the part as loading and gives it back, or null when it is unknown, is loading, or
     // has nothing more to read: no more pages, and no trouble that asking again could mend.
+    // [update] may run its lambda again when another claim got in first, so only the run that
+    // took decides what was claimed.
     private fun claim(providerId: String): ShelfPart<T>? {
         var claimed: ShelfPart<T>? = null
         _parts.update { parts ->
+            claimed = null
             parts?.map {
                 if (it.provider.id == providerId && !it.loading && (it.more || it.trouble?.retryable == true)) {
                     claimed = it
@@ -116,7 +121,13 @@ class MarketShelf<T>(
     }
 
     private fun grown(part: ShelfPart<T>, answer: MarketResult<MarketPage<T>>) = when (answer) {
-        is MarketResult.Found -> part.copy(items = part.items + answer.value.items, more = answer.value.more, trouble = null, loading = false)
+        is MarketResult.Found -> part.copy(
+            items = part.items + answer.value.items,
+            more = answer.value.more,
+            trouble = null,
+            loading = false,
+            next = answer.value.next ?: (part.next + answer.value.items.size),
+        )
         is MarketResult.Refused -> part.copy(trouble = answer.trouble, loading = false)
     }
 }

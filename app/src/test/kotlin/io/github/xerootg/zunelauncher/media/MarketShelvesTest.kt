@@ -6,6 +6,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.yield
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -135,6 +136,43 @@ class MarketShelvesTest {
         assertEquals(listOf("a1", "a2"), part.items.map { it.title })
         assertNull(part.trouble)
         assertEquals(listOf(PageAsk(0, 1), PageAsk(1, 1), PageAsk(1, 1)), flaky.asked)
+    }
+
+    @Test
+    fun aPageThatSaysWhereTheNextStartsIsReadOnFromThere() = runBlocking {
+        // Each page of two was three places of the provider's: one was left out.
+        val skips = Fake("skips") { page ->
+            MarketResult.Found(MarketPage(listOf(album("a${page.from}"), album("b${page.from}")), more = page.from == 0, next = page.from + 3))
+        }
+        val shelf = MarketShelf(listOf(skips), count = 2, ask = newReleases)
+        shelf.load()
+        shelf.more("skips")
+        assertEquals(listOf(PageAsk(0, 2), PageAsk(3, 2)), skips.asked)
+        val part = shelf.parts.value!!.single()
+        assertEquals(listOf("a0", "b0", "a3", "b3"), part.items.map { it.title })
+        assertEquals(6, part.next)
+    }
+
+    @Test
+    fun askingForMoreTwiceAtOnceAsksOnce() = runBlocking {
+        val gate = CompletableDeferred<Unit>()
+        val slow = Fake("slow") { page ->
+            if (page.from > 0) gate.await()
+            pages("a${page.from}", more = true)
+        }
+        val shelf = MarketShelf(listOf(slow), count = 1, ask = newReleases)
+        shelf.load()
+        val one = async { shelf.more("slow") }
+        val two = async { shelf.more("slow") }
+        // Both have run up to the read or past it before the read answers.
+        yield()
+        assertTrue(shelf.parts.value!!.single().loading)
+        gate.complete(Unit)
+        one.await()
+        two.await()
+        assertEquals(listOf(PageAsk(0, 1), PageAsk(1, 1)), slow.asked)
+        assertEquals(listOf("a0", "a1"), shelf.parts.value!!.single().items.map { it.title })
+        assertFalse(shelf.parts.value!!.single().loading)
     }
 
     @Test

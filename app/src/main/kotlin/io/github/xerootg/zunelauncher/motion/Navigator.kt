@@ -8,10 +8,13 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
@@ -172,8 +175,16 @@ val LocalBack = staticCompositionLocalOf<() -> Unit> { {} }
 @Composable
 fun <S> ZuneNavHost(navigator: ZuneNavigator<S>, modifier: Modifier = Modifier, content: @Composable (S) -> Unit) {
     val holder = rememberSaveableStateHolder()
+    val keeps = remember { HashMap<Int, EntryKeep>() }
     val run = navigator.running
     val visible = if (run != null) listOf(run.from, run.to) else listOf(navigator.top)
+    // An entry's keep goes once the entry is off the stack and out of view: a page going back
+    // keeps what it holds until it has finished leaving.
+    SideEffect {
+        val live = navigator.stack.mapTo(HashSet()) { it.id } + visible.map { it.id }
+        keeps.keys.filter { it !in live }.forEach { keeps.remove(it)?.close() }
+    }
+    DisposableEffect(Unit) { onDispose { keeps.values.forEach(EntryKeep::close) } }
     BoxWithConstraints(modifier.fillMaxSize()) {
         val widthPx = constraints.maxWidth.toFloat()
         val heightPx = constraints.maxHeight.toFloat()
@@ -227,7 +238,7 @@ fun <S> ZuneNavHost(navigator: ZuneNavigator<S>, modifier: Modifier = Modifier, 
                 // Neither page of a flip takes touches: the arriving one is turned edge-on, or still
                 // face down, for much of it, and a tap there would act on a page nobody can see yet.
                 val deaf = leaving || run?.flip == true
-                CompositionLocalProvider(LocalTransition provides scope) {
+                CompositionLocalProvider(LocalTransition provides scope, LocalEntryKeep provides keeps.getOrPut(entry.id, ::EntryKeep)) {
                     holder.SaveableStateProvider(entry.id) {
                         Box(Modifier.fillMaxSize().then(turn).then(if (deaf) Modifier.ignoreInput() else Modifier)) {
                             content(entry.screen)

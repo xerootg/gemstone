@@ -10,7 +10,7 @@ import io.github.xerootg.zunelauncher.media.MarketProvider
 import io.github.xerootg.zunelauncher.media.MarketResult
 import io.github.xerootg.zunelauncher.media.MarketSong
 import io.github.xerootg.zunelauncher.media.MarketTrouble
-import io.github.xerootg.zunelauncher.media.Track
+import io.github.xerootg.zunelauncher.media.Playable
 import io.github.xerootg.zunelauncher.media.marketCall
 import io.github.xerootg.zunelauncher.motion.HeroOrigin
 import io.github.xerootg.zunelauncher.music.MusicActions
@@ -25,6 +25,9 @@ import kotlinx.coroutines.withContext
 
 /** Why a song from a catalogue cannot be played or queued. */
 private const val Unplayable = "this catalogue does not offer it to play"
+
+/** What an album's menu says while its songs are being listed. */
+private const val Reading = "reading the album's songs..."
 
 /**
  * What marketplace rows can do. Playing and queueing go through the library's own actions with
@@ -52,10 +55,18 @@ internal class MarketActions(
         music.songMenu(track)
     }
 
-    /** An album's menu: queueing its songs, once its provider has listed them. */
+    /**
+     * An album's menu: queueing its songs. It opens at once with its entries greyed while the
+     * provider lists the songs, and they come alive when it has, unless the menu was closed or
+     * replaced meanwhile.
+     */
     fun albumMenu(provider: MarketProvider, album: MarketAlbum) {
+        val waiting = blocked(Reading)
+        overlay.show(album.title, waiting)
         scope.launch {
-            when (val songs = tracksOf(provider, album)) {
+            val songs = tracksOf(provider, album)
+            if (overlay.actions !== waiting) return@launch
+            when (songs) {
                 is MarketResult.Found -> overlay.show(
                     album.title,
                     listOf(
@@ -73,7 +84,7 @@ internal class MarketActions(
     fun openSong(provider: MarketProvider, song: MarketSong, hero: HeroOrigin?) = open(Screen.MarketSongPage(provider.id, song), hero)
 
     // An album's playable songs, or why there are none.
-    private suspend fun tracksOf(provider: MarketProvider, album: MarketAlbum): MarketResult<List<Track>> {
+    private suspend fun tracksOf(provider: MarketProvider, album: MarketAlbum): MarketResult<List<Playable>> {
         val answer = withContext(Dispatchers.Default) { marketCall { provider.details?.album(album.key) ?: MarketResult.Refused(MarketTrouble.NotOffered) } }
         return when (answer) {
             is MarketResult.Refused -> answer
