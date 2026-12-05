@@ -61,7 +61,7 @@ fun showConversationMenu(app: ZuneApp, overlay: OverlayState, conversation: Conv
         listOf(
             MenuAction("open in $name") { openIn(app, conversation, entry) },
             MenuAction("mark as read", blocked = if (conversation.markReadKey == null) "only when $name offers it on its notification" else null) {
-                conversation.markReadKey?.let(NotificationService::markRead)
+                conversation.markReadKey?.let { NotificationService.markRead(it, conversation.id, conversation.title) }
             },
         ),
     )

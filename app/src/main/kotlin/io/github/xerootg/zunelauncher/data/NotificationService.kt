@@ -11,12 +11,16 @@ import android.os.UserManager
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import android.util.Log
+import io.github.xerootg.zunelauncher.messaging.noteIsFor
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
-class Note(val key: String, val title: String, val text: String, val time: Long, val open: PendingIntent?)
+class Note(val key: String, val title: String, val text: String, val time: Long)
 
-/** How a reply went: handed to the app, impossible because its notification is gone, or refused. */
+/**
+ * How a reply or mark-as-read went: handed to the app; impossible because its notification is
+ * gone or now belongs to someone else; or refused.
+ */
 enum class ReplyResult { Sent, Gone, Failed }
 
 /**
@@ -37,7 +41,6 @@ class NotificationService : NotificationListenerService() {
         _connected.value = false
         _notes.value = emptyMap()
         _messages.value = emptyList()
-        handles = emptyMap()
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification?) = publish()
@@ -48,7 +51,6 @@ class NotificationService : NotificationListenerService() {
         val users = getSystemService(UserManager::class.java)
         val grouped = HashMap<String, MutableList<Note>>()
         val messages = ArrayList<MessageNote>()
-        val acting = HashMap<String, NoteHandles>()
         val posting = HashSet<String>()
         val active = try {
             activeNotifications
@@ -61,13 +63,12 @@ class NotificationService : NotificationListenerService() {
             // that one is skipped so it cannot take the launcher down, now or on every reconnect.
             // Only the kind of failure is logged, never what the notification says.
             try {
-                read(sbn, users, grouped, messages, acting, posting)
+                read(sbn, users, grouped, messages, posting)
             } catch (e: Exception) {
                 Log.w(Tag, "skipped a notification (${e.javaClass.simpleName})")
             }
         }
         for (list in grouped.values) list.sortByDescending { it.time }
-        handles = acting
         _notes.value = grouped
         _messages.value = messages
         _posters.value += posting
@@ -78,34 +79,60 @@ class NotificationService : NotificationListenerService() {
         users: UserManager,
         grouped: HashMap<String, MutableList<Note>>,
         messages: ArrayList<MessageNote>,
-        acting: HashMap<String, NoteHandles>,
         posting: HashSet<String>,
     ) {
+        if (!isNews(sbn)) return
         val notification = sbn.notification
-        // Skip the things that are not news: playback and other ongoing status, group wrappers.
-        if (sbn.isOngoing || notification.flags and Notification.FLAG_GROUP_SUMMARY != 0) return
-        val owner = "${sbn.packageName}#${users.getSerialNumberForUser(sbn.user)}"
+        val owner = ownerOf(sbn, users)
         val style = conversationLayout(notification)
         if (isMessage(notification, style)) {
             // The app counts as one that messages even when this notification has no text to show.
             posting += owner
-            readMessage(sbn, owner, style)?.let { (message, handle) ->
-                messages += message
-                acting[sbn.key] = handle
-            }
+            readMessage(sbn, owner, style)?.let { (message, _) -> messages += message }
         }
         val title = notification.extras.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty()
         val text = notification.extras.getCharSequence(Notification.EXTRA_TEXT)?.toString().orEmpty()
         if (title.isBlank() && text.isBlank()) return
-        grouped.getOrPut(owner) { ArrayList() } += Note(sbn.key, title, text, sbn.postTime, notification.contentIntent)
+        grouped.getOrPut(owner) { ArrayList() } += Note(sbn.key, title, text, sbn.postTime)
+    }
+
+    /** False for the things that are not news: playback and other ongoing status, group wrappers. */
+    private fun isNews(sbn: StatusBarNotification): Boolean =
+        !sbn.isOngoing && sbn.notification.flags and Notification.FLAG_GROUP_SUMMARY == 0
+
+    private fun ownerOf(sbn: StatusBarNotification, users: UserManager): String =
+        "${sbn.packageName}#${users.getSerialNumberForUser(sbn.user)}"
+
+    /** The notification posted under [key] right now, asked of the system rather than remembered. */
+    private fun current(key: String): StatusBarNotification? = try {
+        getActiveNotifications(arrayOf(key))?.firstOrNull()
+    } catch (e: Exception) {
+        Log.w(Tag, "cannot read a notification (${e.javaClass.simpleName})")
+        null
+    }
+
+    /**
+     * The actions on the message notification posted under [key] right now, only while it is
+     * still for the conversation [id] a page was opened for with the name [who]. The identity and
+     * the actions come from one reading, so an action fired from here cannot belong to whoever
+     * an app moved onto that notification in the meantime. One that fails to read counts as gone.
+     */
+    private fun handlesFor(key: String, id: String, who: String): NoteHandles? = try {
+        current(key)?.takeIf(::isNews)?.let { sbn ->
+            val style = conversationLayout(sbn.notification)
+            if (!isMessage(sbn.notification, style)) return@let null
+            readMessage(sbn, ownerOf(sbn, getSystemService(UserManager::class.java)), style)
+                ?.takeIf { (note, _) -> noteIsFor(note, id, who) }?.second
+        }
+    } catch (e: Exception) {
+        Log.w(Tag, "cannot read a notification (${e.javaClass.simpleName})")
+        null
     }
 
     companion object {
         private const val Tag = "NotificationService"
-        private var instance: NotificationService? = null
-
         // Touched only on the main thread, where the listener's callbacks and the screens run.
-        private var handles: Map<String, NoteHandles> = emptyMap()
+        private var instance: NotificationService? = null
 
         private val _notes = MutableStateFlow<Map<String, List<Note>>>(emptyMap())
         private val _messages = MutableStateFlow<List<MessageNote>>(emptyList())
@@ -137,7 +164,7 @@ class NotificationService : NotificationListenerService() {
 
         /** Opens what tapping the notification would; false when there is nothing to open. */
         fun open(key: String): Boolean {
-            val intent = handles[key]?.open ?: return false
+            val intent = instance?.current(key)?.notification?.contentIntent ?: return false
             return try {
                 intent.send(null, 0, null, null, null, null, foregroundStart())
                 true
@@ -161,15 +188,20 @@ class NotificationService : NotificationListenerService() {
             else -> null
         }
 
-        /** Fires the app's own mark-as-read action once; false when it offers none or it fails. */
-        fun markRead(key: String): Boolean {
-            val action = handles[key]?.markRead ?: return false
+        /**
+         * Fires the app's own mark-as-read action on notification [key] once, only while that
+         * notification is still for the conversation [id] opened as [who].
+         */
+        fun markRead(key: String, id: String, who: String): ReplyResult {
+            val action = instance?.handlesFor(key, id, who)?.markRead ?: return ReplyResult.Gone
             return try {
                 action.actionIntent.send()
-                true
+                ReplyResult.Sent
+            } catch (e: PendingIntent.CanceledException) {
+                ReplyResult.Gone
             } catch (e: Exception) {
                 Log.w(Tag, "mark-as-read action failed (${e.javaClass.simpleName})")
-                false
+                ReplyResult.Failed
             }
         }
 
@@ -177,11 +209,13 @@ class NotificationService : NotificationListenerService() {
          * Hands [text] to the reply action the app put on its notification [key], once. This is
          * the launcher's only way to send anything, and only the send control on a conversation
          * calls it, on the owner's tap. It never retries: a failure is reported, not repeated.
+         * It refuses when the notification is no longer for the conversation [id] the page was
+         * opened for as [who]: some apps reuse one notification for whoever wrote last.
          */
-        fun reply(key: String, text: String): ReplyResult {
+        fun reply(key: String, id: String, who: String, text: String): ReplyResult {
             if (text.isBlank()) return ReplyResult.Failed
             val service = instance ?: return ReplyResult.Gone
-            val handle = handles[key] ?: return ReplyResult.Gone
+            val handle = service.handlesFor(key, id, who) ?: return ReplyResult.Gone
             val action = handle.reply ?: return ReplyResult.Gone
             val input = handle.replyInput ?: return ReplyResult.Gone
             val filled = Intent()

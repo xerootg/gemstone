@@ -3,9 +3,11 @@ package io.github.xerootg.zunelauncher.messaging
 import io.github.xerootg.zunelauncher.data.Message
 import io.github.xerootg.zunelauncher.data.MessageNote
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class MessagingLogicTest {
@@ -159,6 +161,30 @@ class MessagingLogicTest {
     fun aConversationTheAppFiledSurvivesARename() {
         val renamed = conversationsOf(listOf(note("k", shortcut = "family", title = "Family trip")), chat).single()
         assertNotNull(stillOpenFor(renamed, "Family"))
+    }
+
+    @Test
+    fun anActionGoesToThePersonThePageWasOpenedFor() {
+        val sam = note("k", title = "Sam", canReply = true)
+        val opened = conversationsOf(listOf(sam), chat).single()
+        assertTrue(noteIsFor(sam, opened.id, opened.title))
+    }
+
+    @Test
+    fun anActionIsRefusedWhenTheAppMovedItsNotificationOntoSomeoneElse() {
+        val opened = conversationsOf(listOf(note("k", title = "Sam", canReply = true)), chat).single()
+        // The same notification key, now carrying another person's message.
+        val alex = note("k", title = "Alex", messages = listOf(Message("Alex", "yo", 200)), canReply = true)
+        assertFalse(noteIsFor(alex, opened.id, opened.title))
+        // A different conversation altogether is refused too.
+        assertFalse(noteIsFor(note("other", title = "Sam"), opened.id, opened.title))
+    }
+
+    @Test
+    fun anActionStillGoesToAConversationTheAppFiledAfterARename() {
+        val opened = conversationsOf(listOf(note("k", shortcut = "family", title = "Family", canReply = true)), chat).single()
+        val renamed = note("k", shortcut = "family", title = "Family trip", canReply = true)
+        assertTrue(noteIsFor(renamed, opened.id, opened.title))
     }
 
     @Test

@@ -1,18 +1,16 @@
 package io.github.xerootg.zunelauncher.data
 
 import android.app.Notification
-import android.app.PendingIntent
 import android.app.RemoteInput
 import android.service.notification.StatusBarNotification
 import androidx.core.app.NotificationCompat
 import androidx.core.app.Person
 
 /**
- * The parts of a message notification that act: where tapping it leads, the app's own reply
- * action with the input that takes free text, and its mark-as-read action. Any may be missing.
+ * The parts of a message notification that act: the app's own reply action with the input that
+ * takes free text, and its mark-as-read action. Any may be missing.
  */
 internal class NoteHandles(
-    val open: PendingIntent?,
     val reply: Notification.Action?,
     val replyInput: RemoteInput?,
     val markRead: Notification.Action?,
@@ -76,7 +74,7 @@ internal fun readMessage(sbn: StatusBarNotification, owner: String, style: Notif
         canReply = reply != null,
         canMarkRead = markRead != null,
     )
-    return note to NoteHandles(notification.contentIntent, reply, reply?.freeFormInput(), markRead)
+    return note to NoteHandles(reply, reply?.freeFormInput(), markRead)
 }
 
 /**
