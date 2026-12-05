@@ -31,14 +31,17 @@ private const val OverviewTop = 63f
  * One film or episode, as an item page: its picture behind the header, its title with its year
  * (a film) or its show (an episode) under it, play from where it was left and play from the
  * start, then how long it runs or how far the owner got and what it is about, whose web
- * addresses open in the browser. An episode is read again from its [season], so coming back
- * after watching shows the place reached, and play goes on through the season after it.
+ * addresses open in the browser. A film is read again on its own and an episode from its
+ * [season], so coming back after watching shows the place reached and play resumes there; an
+ * episode's play goes on through the season after it.
  */
 @Composable
 fun VideoPage(app: ZuneApp, video: Video, season: Series?, open: (Screen, HeroOrigin?) -> Unit) {
     val actions = rememberVideoActions(app, open)
     val episodes = rememberMedia(app.library, season?.id) { season?.let { videos(it.id) } }
-    val list = episodes?.takeIf { all -> all.any { it.id == video.id } } ?: listOf(video)
+    // A film is read again on its own, until then shown from the copy it was opened with.
+    val film = rememberMedia(app.library, video.id, season == null) { if (season == null) this.video(video.id) else null }
+    val list = episodes?.takeIf { all -> all.any { it.id == video.id } } ?: listOf(film ?: video)
     val index = list.indexOfFirst { it.id == video.id }
     val fresh = list[index]
     val episode = fresh.shelf == Shelf.Television

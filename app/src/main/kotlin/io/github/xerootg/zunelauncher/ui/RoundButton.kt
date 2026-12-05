@@ -3,12 +3,12 @@ package io.github.xerootg.zunelauncher.ui
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredSize
@@ -19,6 +19,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import android.graphics.BlurMaskFilter
@@ -200,29 +201,36 @@ fun RoundGlyph(icon: ZuneIcon?, spec: RoundSpec, color: Color, glow: () -> Float
     val oneUnit = zuneUnits(1f)
     val iconSize = zuneUnits(spec.icon)
     val ring = zuneUnits(spec.ring)
-    // The halo is larger than the cell it lights; required, or the cell would clamp it.
-    Canvas(Modifier.requiredSize(zuneUnits(spec.halo))) {
-        val g = glow()
-        val unit = oneUnit.toPx()
-        if (g > 0f && spec.ring == 0f && icon != null) {
+    // The halo is larger than the cell it lights; required, or the cell would clamp it. The
+    // icon's outline and the glow's blurred paint are built once per size, not every frame of
+    // a press.
+    Spacer(
+        Modifier.requiredSize(zuneUnits(spec.halo)).drawWithCache {
+            val unit = oneUnit.toPx()
             val box = iconSize.toPx()
-            translate(center.x - box / 2f, center.y - box / 2f) { drawIconGlow(icon, color.copy(alpha = GlowAlpha * g), box, GlowBlur * unit) }
-        } else if (g > 0f) {
-            val stops = spec.look.halo.map { (at, alpha) -> at to color.copy(alpha = alpha * g) }.toTypedArray()
-            drawCircle(Brush.radialGradient(*stops, center = center, radius = size.minDimension / 2f), radius = size.minDimension / 2f)
-        }
-        if (spec.ring > 0f) {
-            val radius = ring.toPx() / 2f * spec.look.ringAt
-            val half = ring.toPx() * RingThickness / 2f
-            if (spec.shadow > 0f) drawRing(shade.copy(alpha = spec.shadow), radius + unit, half * 2f, unit)
-            drawRing(color.copy(alpha = maxOf(ringAlpha, g)), radius, half, unit * RingFeather)
-        }
-        if (icon == null) return@Canvas
-        val box = iconSize.toPx()
-        translate(center.x - box / 2f, center.y - box / 2f) {
-            drawIcon(icon, color.copy(alpha = maxOf(iconAlpha, g)), box)
-        }
-    }
+            val outline = icon?.let { iconPath(it, box) }
+            val blurred = if (spec.ring == 0f && outline != null) BlurredIcon(outline, GlowBlur * unit) else null
+            onDrawBehind {
+                val g = glow()
+                if (g > 0f && blurred != null) {
+                    translate(center.x - box / 2f, center.y - box / 2f) { blurred.draw(this, color.copy(alpha = GlowAlpha * g)) }
+                } else if (g > 0f) {
+                    val stops = spec.look.halo.map { (at, alpha) -> at to color.copy(alpha = alpha * g) }.toTypedArray()
+                    drawCircle(Brush.radialGradient(*stops, center = center, radius = size.minDimension / 2f), radius = size.minDimension / 2f)
+                }
+                if (spec.ring > 0f) {
+                    val radius = ring.toPx() / 2f * spec.look.ringAt
+                    val half = ring.toPx() * RingThickness / 2f
+                    if (spec.shadow > 0f) drawRing(shade.copy(alpha = spec.shadow), radius + unit, half * 2f, unit)
+                    drawRing(color.copy(alpha = maxOf(ringAlpha, g)), radius, half, unit * RingFeather)
+                }
+                if (outline == null) return@onDrawBehind
+                translate(center.x - box / 2f, center.y - box / 2f) {
+                    drawPath(outline, color.copy(alpha = maxOf(iconAlpha, g)))
+                }
+            }
+        },
+    )
 }
 
 /** How bright and how wide, in units, a ring-less button's glowing icon is. */
@@ -249,26 +257,27 @@ private fun DrawScope.drawRing(colour: Color, radius: Float, half: Float, feathe
     )
 }
 
-/**
- * Draws [icon] in a [box]-sized square from the top left. The glyphs are small in their box,
- * because the ring is drawn inside the same box around them. Each glyph is one path of outlines
- * that never cross or overlap ([Glyphs]), filled once, so [color]'s alpha falls on the finished
- * icon as a single layer and no part of it shows brighter than another.
- */
-fun DrawScope.drawIcon(icon: ZuneIcon, color: Color, box: Float) {
-    drawPath(iconPath(icon, box), color)
-}
 
-/** [icon] blurred by [blur] pixels, as the glow behind a pressed button that has no ring. */
-private fun DrawScope.drawIconGlow(icon: ZuneIcon, color: Color, box: Float, blur: Float) {
-    val paint = Paint().asFrameworkPaint().apply {
+/** An icon's [outline] blurred by [blur] pixels, as the glow behind a pressed button that has no ring. */
+private class BlurredIcon(outline: Path, blur: Float) {
+    private val path = outline.asAndroidPath()
+    private val paint = Paint().asFrameworkPaint().apply {
         isAntiAlias = true
-        this.color = color.toArgb()
         maskFilter = BlurMaskFilter(blur, BlurMaskFilter.Blur.NORMAL)
     }
-    drawIntoCanvas { it.nativeCanvas.drawPath(iconPath(icon, box).asAndroidPath(), paint) }
+
+    fun draw(scope: DrawScope, color: Color) {
+        paint.color = color.toArgb()
+        scope.drawIntoCanvas { it.nativeCanvas.drawPath(path, paint) }
+    }
 }
 
+/**
+ * [icon]'s outline in a [box]-sized square from the top left. The glyphs are small in their box,
+ * because the ring is drawn inside the same box around them. Each glyph is one path of outlines
+ * that never cross or overlap ([Glyphs]), filled once, so a colour's alpha falls on the finished
+ * icon as a single layer and no part of it shows brighter than another.
+ */
 private fun iconPath(icon: ZuneIcon, box: Float): Path {
     val c = box / 2f
     val r = box * 0.17f

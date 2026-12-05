@@ -40,8 +40,11 @@ import io.github.xerootg.zunelauncher.ui.onCanvas
 /** The big transport buttons light a moment into the press, so a passing touch does not flash them. */
 private const val TransportGlowDelay = 18
 
-/** How wide the volume level may be, in units, so it never runs under the volume down mark. */
-private const val VolumeRoom = 84f
+/**
+ * How wide the volume level may be, in units, so it never runs under the volume down mark: room
+ * for two digits at full size, so only a three-digit level steps down.
+ */
+private const val VolumeRoom = 108f
 
 /**
  * The transport over now playing, brought up by tapping the cover: volume up across the top,

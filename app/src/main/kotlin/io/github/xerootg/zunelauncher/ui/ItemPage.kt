@@ -1,6 +1,7 @@
 package io.github.xerootg.zunelauncher.ui
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -14,6 +15,7 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredSize
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -106,9 +108,12 @@ fun ZuneItemPage(
         if (look == ItemTitle.Standard) {
             ZuneText(title, ZuneType.Title, inset.hangFrom(look.top, ZuneType.Title).zuneMotion(TitleMoves))
         } else {
-            val lines = rememberWrapLines(title, LongTitle, zuneUnits(264f), maxLines = 2)
-            val first = TypeRule.baselineBelow(look.top, LongTitle.fontSize.value)
-            WrapScrollText(lines, LongTitle, palette.text, first, LongTitlePitch, inset.zuneMotion(TitleMoves))
+            // Measured in the width it is drawn in, whatever side inset the page has.
+            BoxWithConstraints(inset.zuneMotion(TitleMoves)) {
+                val lines = rememberWrapLines(title, LongTitle, maxWidth, maxLines = 2)
+                val first = TypeRule.baselineBelow(look.top, LongTitle.fontSize.value)
+                WrapScrollText(lines, title, LongTitle, palette.text, first, LongTitlePitch)
+            }
         }
         if (subtitle != null && look == ItemTitle.Standard) {
             ZuneText(
@@ -155,7 +160,9 @@ class ToolbarAction(val icon: ZuneIcon, val description: String, val enabled: Bo
 @Composable
 fun ZuneToolbar(actions: List<ToolbarAction>, modifier: Modifier = Modifier, gap: Float = 29f) {
     Column(modifier) {
-        Row(Modifier.offset(x = zuneUnits(-14f))) {
+        // Three 100-unit cells are wider than the canvas: measure unbounded so the last is not
+        // squeezed into what is left.
+        Row(Modifier.wrapContentWidth(Alignment.Start, unbounded = true).offset(x = zuneUnits(-14f))) {
             for (action in actions) {
                 RoundButton(action.icon, RoundSpec.Toolbar, enabled = action.enabled, description = action.description, onClick = action.run)
             }

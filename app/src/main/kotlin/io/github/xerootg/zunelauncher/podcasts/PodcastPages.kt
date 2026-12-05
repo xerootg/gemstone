@@ -1,5 +1,6 @@
 package io.github.xerootg.zunelauncher.podcasts
 
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -25,15 +26,18 @@ import io.github.xerootg.zunelauncher.ui.ItemInfo
 import io.github.xerootg.zunelauncher.ui.ItemInfoBlock
 import io.github.xerootg.zunelauncher.ui.ItemInfoLine
 import io.github.xerootg.zunelauncher.ui.ItemTitle
+import io.github.xerootg.zunelauncher.ui.LocalPalette
 import io.github.xerootg.zunelauncher.ui.NoteText
 import io.github.xerootg.zunelauncher.ui.Shaded
 import io.github.xerootg.zunelauncher.ui.ToolbarAction
+import io.github.xerootg.zunelauncher.ui.TypeRule
+import io.github.xerootg.zunelauncher.ui.WrapScrollText
 import io.github.xerootg.zunelauncher.ui.ZuneIcon
 import io.github.xerootg.zunelauncher.ui.ZuneItemPage
-import io.github.xerootg.zunelauncher.ui.ZuneText
 import io.github.xerootg.zunelauncher.ui.ZuneToolbar
 import io.github.xerootg.zunelauncher.ui.ZuneType
 import io.github.xerootg.zunelauncher.ui.hangFrom
+import io.github.xerootg.zunelauncher.ui.rememberWrapLines
 import io.github.xerootg.zunelauncher.ui.zuneUnits
 
 /**
@@ -41,7 +45,8 @@ import io.github.xerootg.zunelauncher.ui.zuneUnits
  * a 17-unit row: a faint line (when it came out, or who reads it), a line at full strength (how
  * long it runs, or how far the owner got), then an episode's notes. Each hangs at its own place,
  * in units below the toolbar's buttons: the rows start 32 under them, the notes 16 under the
- * second row, and the text in each row stands 2 units high in it, the faint line's 4.
+ * second row, and the text in each row stands 2 units high in it, the faint line's 4 (on a
+ * book's page too).
  */
 private const val EpisodeFaintTop = 28f
 private const val EpisodePlaceTop = 47f
@@ -54,7 +59,7 @@ private const val NotesTop = 80f
  */
 private val Author = ZuneType.InfoMain.copy(shadow = Shaded)
 private const val AuthorTop = 32f
-private const val BookFaintTop = 57f
+private const val BookFaintTop = 55f
 private const val BookPlaceTop = 90f
 private const val BookInfoRoom = 109f
 
@@ -96,7 +101,7 @@ fun PodcastPage(app: ZuneApp, podcast: Podcast, open: (Screen, HeroOrigin?) -> U
 
 /**
  * One episode: its title large and light on up to two lines, play from where it was left or from
- * the start, then its show and when it came out, how long it runs or how far the owner got, and
+ * the start, then when it came out and its show, how long it runs or how far the owner got, and
  * its notes, whose web addresses open in the browser. It is read again from its podcast's list,
  * so coming back after listening shows the place reached, as the server last told it: that
  * answer is shared for a few minutes, and playing asks for the place afresh.
@@ -117,7 +122,9 @@ fun EpisodePage(app: ZuneApp, episode: Episode, podcast: Podcast, open: (Screen,
             playButtons(actions, one, fresh.resumeMs)
             item {
                 ItemInfoBlock {
-                    ItemInfoLine(joined(fresh.show, dateLine(fresh.publishedMs)), EpisodeFaintTop, faint = true)
+                    // The date leads, so a long show name, which the header already carries, is what the
+                    // screen's edge cuts.
+                    ItemInfoLine(joined(dateLine(fresh.publishedMs), fresh.show), EpisodeFaintTop, faint = true)
                     ItemInfoLine(placeLine(fresh.resumeMs, fresh.durationMs, fresh.finished), EpisodePlaceTop)
                     if (fresh.description.isNotEmpty()) NoteText(fresh.description, ItemInfo, Modifier.hangFrom(NotesTop, ItemInfo))
                 }
@@ -150,7 +157,14 @@ fun BookPage(app: ZuneApp, book: Book, open: (Screen, HeroOrigin?) -> Unit) {
             playButtons(actions, one, fresh.resumeMs)
             item {
                 ItemInfoBlock(Modifier.height(zuneUnits(BookInfoRoom))) {
-                    if (fresh.author.isNotEmpty()) ZuneText(fresh.author, Author, Modifier.hangFrom(AuthorTop, Author))
+                    // One line; a long one, such as two authors, scrolls to show the rest.
+                    if (fresh.author.isNotEmpty()) {
+                        BoxWithConstraints {
+                            val lines = rememberWrapLines(fresh.author, Author, maxWidth, maxLines = 1)
+                            val baseline = TypeRule.baselineBelow(AuthorTop, Author.fontSize.value)
+                            WrapScrollText(lines, fresh.author, Author, LocalPalette.current.text, baseline, pitch = 0f)
+                        }
+                    }
                     ItemInfoLine(fresh.narrator.takeIf { it.isNotEmpty() }?.let { "read by $it" }.orEmpty(), BookFaintTop, faint = true)
                     ItemInfoLine(placeLine(fresh.resumeMs, fresh.durationMs, fresh.finished), BookPlaceTop)
                 }

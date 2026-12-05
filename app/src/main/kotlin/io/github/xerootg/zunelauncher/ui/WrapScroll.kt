@@ -8,12 +8,15 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFontFamilyResolver
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.text
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 
 /**
@@ -39,13 +42,23 @@ fun wrapThenScroll(text: String, lineEnds: List<Int>, maxLines: Int): WrapLines 
     return WrapLines(kept + rest, scrolls = true)
 }
 
-/** Lays [text] out in [style] across [width] and decides how it wraps and scrolls; see [wrapThenScroll]. */
+/**
+ * Lays [text] out in [style] across [width] and decides how it wraps and scrolls; see
+ * [wrapThenScroll]. It measures the way drawn text lays out: at the stock density from the
+ * provided numbers, in the style [onCanvas] corrects for that, so the decision matches what
+ * is drawn whatever the font scale.
+ */
 @Composable
 fun rememberWrapLines(text: String, style: TextStyle, width: Dp, maxLines: Int): WrapLines {
-    val measurer = rememberTextMeasurer()
+    val resolver = LocalFontFamilyResolver.current
+    val density = LocalDensity.current
+    val direction = LocalLayoutDirection.current
+    val measurer = remember(resolver, density.density, density.fontScale, direction) {
+        TextMeasurer(resolver, Density(density.density, density.fontScale), direction)
+    }
     val shown = style.onCanvas()
-    val room = with(LocalDensity.current) { width.roundToPx() }
-    return remember(text, shown, room, maxLines) {
+    val room = with(density) { width.roundToPx() }
+    return remember(measurer, text, shown, room, maxLines) {
         val layout = measurer.measure(text, shown, constraints = Constraints(maxWidth = room.coerceAtLeast(0)))
         val ends = (0 until layout.lineCount).map { layout.getLineEnd(it) }
         wrapThenScroll(text, ends, maxLines)
@@ -59,18 +72,19 @@ private const val ScrollGap = 16f
 /**
  * Draws [lines] in [style], the first baseline [firstBaseline] units below the top of its room
  * and each next one [pitch] units lower. A last line that does not fit scrolls sideways, round
- * and round, after a moment's pause. A screen reader hears the whole text once.
+ * and round, after a moment's pause. A screen reader hears [whole], the text as written, once,
+ * so a word broken across lines is still read as one word.
  */
 @Composable
 fun WrapScrollText(
     lines: WrapLines,
+    whole: String,
     style: TextStyle,
     color: Color,
     firstBaseline: Float,
     pitch: Float,
     modifier: Modifier = Modifier,
 ) {
-    val whole = lines.lines.joinToString(" ")
     val drawn = style.copy(color = color)
     val speed = zuneUnits(ScrollSpeed)
     val gap = zuneUnits(ScrollGap)

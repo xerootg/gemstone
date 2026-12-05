@@ -105,9 +105,9 @@ private const val ListGap = 16f
 @Composable
 private fun Films(app: ZuneApp, actions: VideoActions, open: (Screen, HeroOrigin?) -> Unit, troubled: Boolean) {
     val pages = rememberPages(app.library) { from, count -> videoPage(Shelf.Films, from, count) }
-    val list = letteredPages(pages, Video::sortName) { it.id.encoded } ?: return LoadingLine()
+    val list = letteredPages(pages, Video::sortName) { it.id.encoded } ?: return VideoLoadingLine()
     if (list.ordered.isEmpty()) {
-        if (!pages.done) LoadingLine() else if (!troubled) VideoEmptyLine("no films on your servers yet")
+        if (!pages.done) VideoLoadingLine() else if (!troubled) VideoEmptyLine("no films on your servers yet")
         return
     }
     VideoList(list, onNearEnd = pages::more, onSeek = { letter -> pages.seek(letter) { groupLetter(it.sortName) } }) { film, slot ->
@@ -124,9 +124,9 @@ private fun Films(app: ZuneApp, actions: VideoActions, open: (Screen, HeroOrigin
 @Composable
 private fun Shows(app: ZuneApp, open: (Screen, HeroOrigin?) -> Unit, troubled: Boolean) {
     val pages = rememberPages(app.library) { from, count -> showPage(from, count) }
-    val list = letteredPages(pages, Series::sortName) { it.id.encoded } ?: return LoadingLine()
+    val list = letteredPages(pages, Series::sortName) { it.id.encoded } ?: return VideoLoadingLine()
     if (list.ordered.isEmpty()) {
-        if (!pages.done) LoadingLine() else if (!troubled) VideoEmptyLine("no television on your servers yet")
+        if (!pages.done) VideoLoadingLine() else if (!troubled) VideoEmptyLine("no television on your servers yet")
         return
     }
     VideoList(list, onNearEnd = pages::more, onSeek = { letter -> pages.seek(letter) { groupLetter(it.sortName) } }) { show, slot ->
@@ -164,9 +164,9 @@ private fun ColumnScope.PhoneVideos(app: ZuneApp, actions: VideoActions, request
         )
     }
     val pages = rememberPages(app.library) { from, count -> videoPage(Shelf.Clips, from, count) }
-    val list = letteredPages(pages, Video::sortName) { it.id.encoded } ?: return LoadingLine()
+    val list = letteredPages(pages, Video::sortName) { it.id.encoded } ?: return VideoLoadingLine()
     if (list.ordered.isEmpty()) {
-        if (!pages.done) return LoadingLine()
+        if (!pages.done) return VideoLoadingLine()
         return VideoEmptyLine(if (access.videoLimited) "no videos among what you picked" else "no videos on this phone yet")
     }
     val scope = rememberCoroutineScope()
@@ -205,6 +205,12 @@ private fun <T> VideoList(
 @Composable
 private fun VideoEmptyLine(text: String) {
     EmptyLine(text, Modifier.padding(top = zuneUnits(ListGap)))
+}
+
+/** The loading line in the empty line's place, so the line does not jump when a list comes back empty. */
+@Composable
+private fun VideoLoadingLine() {
+    LoadingLine(Modifier.padding(top = zuneUnits(ListGap)))
 }
 
 /** The most videos playing from the phone's list queues. */

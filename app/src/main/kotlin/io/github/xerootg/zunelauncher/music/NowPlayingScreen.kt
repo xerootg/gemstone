@@ -281,7 +281,7 @@ private fun NowPlayingPage(
         val artist = rememberWrapLines(item.subtitle, ZuneType.BigHeavy, zuneUnits(256f), maxLines = 2)
         val lines = topLines(artist.lines.size)
         Box(Modifier.offset(x = zuneUnits(16f), y = zuneUnits(88f + top)).width(zuneUnits(256f)).zuneMotion(TextMoves)) {
-            WrapScrollText(artist, ZuneType.BigHeavy, palette.text, lines.artistBaselines.first(), ArtistLinePitch)
+            WrapScrollText(artist, item.subtitle, ZuneType.BigHeavy, palette.text, lines.artistBaselines.first(), ArtistLinePitch)
             RowText(item.album.orEmpty(), ZuneType.Big.copy(shadow = Shaded), palette.text, Modifier.baselineAt(lines.albumBaseline))
         }
         ArtStrip(playback, queue, index, repeat, showTransport, Modifier.offset(y = zuneUnits(160f + top)).zuneMotion(ArtMoves))

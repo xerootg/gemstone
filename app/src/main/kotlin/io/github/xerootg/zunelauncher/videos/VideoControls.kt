@@ -133,7 +133,8 @@ fun VideoControls(
                     }
                 }
                 // Just after a play command the player has not reported its item yet: say nothing.
-                !starting -> EmptyLine("nothing is playing", title.offset(y = zuneUnits(-16f)))
+                // The line's own box starts 16 below and 9 in from where it is put.
+                !starting -> EmptyLine("nothing is playing", title.offset(x = zuneUnits(-9f), y = zuneUnits(-16f)))
             }
             val skip = if (upright) RoundSpec.VideoSkipUpright else RoundSpec.VideoSkip
             RoundButton(

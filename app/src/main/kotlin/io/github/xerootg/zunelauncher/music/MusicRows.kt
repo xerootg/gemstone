@@ -16,6 +16,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
@@ -210,10 +211,13 @@ fun AlbumRow(
     }
 }
 
-/** Tiny faint type under a picture row's text, a texture more than something to read. */
+/**
+ * Tiny faint type under a picture row's text, a texture more than something to read, so a screen
+ * reader passes over it rather than read it as part of every row.
+ */
 @Composable
 private fun TinyBlock(text: String) {
-    Box(Modifier.padding(start = zuneUnits(144f), top = zuneUnits(50f)).size(zuneUnits(120f), zuneUnits(64f)).clipToBounds()) {
+    Box(Modifier.padding(start = zuneUnits(144f), top = zuneUnits(50f)).size(zuneUnits(120f), zuneUnits(64f)).clipToBounds().clearAndSetSemantics {}) {
         TypeText(
             text,
             ZuneType.Tiny.copy(color = LocalPalette.current.text.copy(alpha = 0.5f)),

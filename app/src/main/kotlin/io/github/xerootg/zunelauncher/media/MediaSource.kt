@@ -63,6 +63,13 @@ interface MediaSource {
     /** The videos inside [within], a season: its episodes in their own order. */
     suspend fun videos(within: MediaId): List<Video> = emptyList()
 
+    /**
+     * One film or clip as it is now, above all where the owner left it, which changes as they
+     * watch: a page about a film asks again rather than trust the copy it was opened with.
+     * Null when this source does not know it. Episodes are read again through their season.
+     */
+    suspend fun video(id: MediaId): Video? = null
+
     /** [count] audiobooks of all of them, from place [from] in name order; fewer means the end. */
     suspend fun bookPage(from: Int, count: Int): List<Book> = emptyList()
 
