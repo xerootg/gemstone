@@ -20,10 +20,14 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.IOException
 
 /** How long the set has to answer before the connection counts as failed. */
 private const val AnswerMs = 10_000L
+
+/** How long a new session waits for the last one to finish closing. */
+private const val SettleMs = 2_000L
 
 /**
  * The direct connection to the connected set, open only while the earbuds page is: it reads the
@@ -41,6 +45,8 @@ class AapLink(private val scope: CoroutineScope) {
     private var session: Any? = null
     @Volatile private var socket: BluetoothSocket? = null
     private var job: Job? = null
+    // The session last closed, while it may still be letting go of its connection.
+    private var closing: Job? = null
     private val writes = Mutex()
 
     /** Opens the connection to [device] unless it is open or opening; [onModel] hears the model number the set gives. */
@@ -51,7 +57,14 @@ class AapLink(private val scope: CoroutineScope) {
             session = mine
             _state.value = LinkState.Opening
         }
+        val previous = closing
+        closing = null
         job = scope.launch(Dispatchers.IO) {
+            // After a rotation or a quick leave and return the last session may still be closing,
+            // and a set can refuse a second connection while the first is up; wait for it, briefly.
+            if (previous != null && previous.isActive) {
+                withTimeoutOrNull(SettleMs) { previous.join() }
+            }
             val sock = createSocket(device)
             val current = synchronized(lock) {
                 (session === mine).also { if (it && sock != null) socket = sock }
@@ -99,7 +112,10 @@ class AapLink(private val scope: CoroutineScope) {
 
     /** Closes the connection, if open; the state goes back to closed. */
     fun close() {
-        job?.cancel()
+        job?.let {
+            it.cancel()
+            closing = it
+        }
         job = null
         val sock = synchronized(lock) {
             session = null

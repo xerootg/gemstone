@@ -36,6 +36,65 @@ fun counted(connected: Boolean, lastConnectedMs: Long?, nowMs: Long): Boolean =
 fun shouldScan(granted: Boolean, bluetoothOn: Boolean, counted: Boolean, inFront: Boolean, pauseWatching: Boolean, resumePending: Boolean): Boolean =
     granted && bluetoothOn && counted && (inFront || pauseWatching || resumePending)
 
+/** How long listening goes on after the launcher leaves the front with the screen on. */
+const val HoldMs = 5_000L
+
+/** What [ScanGate.decide] found: whether the set counts as connected, whether to listen, and when to look again. */
+class ScanDecision(val counted: Boolean, val listen: Boolean, val pending: Boolean, val nextMs: Long?)
+
+/**
+ * When to listen, with every time limit kept as a stamp of the time since boot, sleep included.
+ * A timer on the main thread stops while the phone sleeps, so it alone cannot end a scan on
+ * time; the stamps let anything that wakes the phone (a broadcast heard, the launcher stopping)
+ * see that a limit has passed and end the scan then.
+ */
+class ScanGate {
+    private var wasConnected = false
+    private var lastConnectedMs: Long? = null
+    private var inFront = false
+    private var holdUntilMs: Long? = null
+    private var nextMs: Long? = null
+
+    /**
+     * Hears whether the launcher is in front, at [nowMs]. Leaving it starts a [HoldMs] hold only
+     * while the screen is [interactive]: with the screen off nobody sees the page, and a hold
+     * then could outlive its timer while the phone sleeps.
+     */
+    fun setInFront(front: Boolean, interactive: Boolean, nowMs: Long) {
+        if (front) {
+            holdUntilMs = null
+        } else if (inFront) {
+            holdUntilMs = if (interactive) nowMs + HoldMs else null
+        }
+        inFront = front
+    }
+
+    /** Hears the screen go off, which ends any hold. */
+    fun screenOff() {
+        holdUntilMs = null
+    }
+
+    /**
+     * Decides, at [nowMs], from whether a supported set is [connected], whether the launcher's
+     * own playback is [watching] for the pause, and when a pending resume is let go
+     * ([resumeUntilMs], null when none is pending).
+     */
+    fun decide(granted: Boolean, bluetoothOn: Boolean, connected: Boolean, watching: Boolean, resumeUntilMs: Long?, nowMs: Long): ScanDecision {
+        if (connected) lastConnectedMs = null else if (wasConnected) lastConnectedMs = nowMs
+        wasConnected = connected
+        val counts = counted(connected, lastConnectedMs, nowMs)
+        val lingerUntil = lastConnectedMs?.let { it + LingerMs }?.takeIf { counts && !connected }
+        val holdUntil = holdUntilMs?.takeIf { !inFront && nowMs < it }
+        val resumeUntil = resumeUntilMs?.takeIf { connected && nowMs < it }
+        val listen = shouldScan(granted, bluetoothOn, counts, inFront || holdUntil != null, watching, resumeUntil != null)
+        nextMs = listOfNotNull(lingerUntil, holdUntil, resumeUntil).minOrNull()
+        return ScanDecision(counts, listen, resumeUntil != null, nextMs)
+    }
+
+    /** Whether a limit found at the last [decide] has passed by [nowMs], so it must be decided again. */
+    fun overdue(nowMs: Long): Boolean = nextMs?.let { nowMs >= it } == true
+}
+
 /**
  * One broadcast as heard: who sent it ([source], the sender's address, held in memory only to
  * tell senders apart), what it said, how strong it was, and when (milliseconds). [heard] lists

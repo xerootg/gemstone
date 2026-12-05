@@ -23,6 +23,7 @@ import android.media.AudioPlaybackConfiguration
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
 import android.os.ParcelUuid
 import android.os.SystemClock
 import androidx.compose.runtime.snapshotFlow
@@ -55,6 +56,7 @@ class Earbuds(private val context: Context, private val playback: Playback, priv
     private val main = Handler(Looper.getMainLooper())
     private val adapter: BluetoothAdapter? = context.getSystemService(BluetoothManager::class.java)?.adapter
     private val audio = context.getSystemService(AudioManager::class.java)
+    private val power = context.getSystemService(PowerManager::class.java)
 
     /**
      * What has to be granted. From Android 12 the nearby devices permissions, the scan declared
@@ -94,13 +96,9 @@ class Earbuds(private val context: Context, private val playback: Playback, priv
 
     // The connected set itself, held only in memory, for the direct connection.
     private var device: BluetoothDevice? = null
-    private var lastConnectedMs: Long? = null
-    private var lingerJob: Job? = null
-    private var resumeJob: Job? = null
+    private val gate = ScanGate()
+    private var deadlineJob: Job? = null
     private var broadcastAtMs = 0L
-    private var inFront = false
-    private var leftFrontAtMs = Long.MIN_VALUE / 2
-    private var holdJob: Job? = null
     private var scanning = false
     private var failedAtMs = Long.MIN_VALUE / 2
     // The sender taken for the set, kept while it is heard; and whether the set named its model
@@ -113,7 +111,10 @@ class Earbuds(private val context: Context, private val playback: Playback, priv
     private var headset: BluetoothProfile? = null
 
     private val receiver = object : BroadcastReceiver() {
-        override fun onReceive(context: Context, intent: Intent) = evaluate()
+        override fun onReceive(context: Context, intent: Intent) {
+            if (intent.action == Intent.ACTION_SCREEN_OFF) gate.screenOff()
+            evaluate()
+        }
     }
 
     private var players = 0
@@ -139,10 +140,12 @@ class Earbuds(private val context: Context, private val playback: Playback, priv
         override fun onBatchScanResults(results: MutableList<ScanResult>) = results.forEach(::heardResult)
 
         // A start refused (too many in a short time, or no room to register) leaves nothing
-        // listening; it is tried again once the refusal has had time to pass.
+        // listening; it is tried again once the refusal has had time to pass. "Already started"
+        // means this callback's scan is in fact running, so it is stopped rather than left
+        // registered with nothing to stop it.
         override fun onScanFailed(errorCode: Int) {
             main.post {
-                scanning = false
+                if (errorCode == SCAN_FAILED_ALREADY_STARTED) stopScan() else scanning = false
                 failedAtMs = SystemClock.elapsedRealtime()
                 main.postDelayed(::evaluate, RetryMs)
             }
@@ -157,9 +160,11 @@ class Earbuds(private val context: Context, private val playback: Playback, priv
             addAction(BluetoothHeadset.ACTION_CONNECTION_STATE_CHANGED)
             // A set just paired may connect before its services are known; they arrive here.
             addAction(BluetoothDevice.ACTION_UUID)
+            // The screen going off ends the short hold after leaving the front.
+            addAction(Intent.ACTION_SCREEN_OFF)
         }
         // Exported: the connection changes are sent by the Bluetooth app, not the system, and a
-        // receiver not exported never hears them. All four are protected broadcasts, which
+        // receiver not exported never hears them. All five are protected broadcasts, which
         // only the system and Bluetooth may send.
         ContextCompat.registerReceiver(context, receiver, filter, ContextCompat.RECEIVER_EXPORTED)
         audio?.registerAudioPlaybackCallback(audioCallback, main)
@@ -177,13 +182,13 @@ class Earbuds(private val context: Context, private val playback: Playback, priv
     }
 
     /**
-     * Hears whether the launcher is in front; listening runs while it is, and for [HoldMs] after,
-     * so a quick trip to another app does not stop and start the scan (Android refuses a few
-     * starts in a short time).
+     * Hears whether the launcher is in front; listening runs while it is, and for [HoldMs] after
+     * when the screen stays on, so a quick trip to another app does not stop and start the scan
+     * (Android refuses a few starts in a short time). With the screen off there is no hold: the
+     * scan then ends at once unless the launcher's own playback or a pending resume needs it.
      */
     fun setInFront(front: Boolean) {
-        if (inFront && !front) leftFrontAtMs = SystemClock.elapsedRealtime()
-        inFront = front
+        gate.setInFront(front, interactive = power?.isInteractive != false, nowMs = SystemClock.elapsedRealtime())
         evaluate()
     }
 
@@ -259,11 +264,9 @@ class Earbuds(private val context: Context, private val playback: Playback, priv
         val set = if (access == EarbudsAccess.Granted) connectedSet() else null
         val now = SystemClock.elapsedRealtime()
         if (set == null && device != null) {
-            lastConnectedMs = now
             // A resume waiting for the bud dies with the connection.
             earPause.forget()
         }
-        if (set != null) lastConnectedMs = null
         val changed = set != device
         if (changed) link.close()
         if (changed && set != null && device != null) {
@@ -280,14 +283,16 @@ class Earbuds(private val context: Context, private val playback: Playback, priv
         device = set
         if (changed && set != null && linkWanted) openLinkNow()
         _present.value = set != null
-        val counts = counted(set != null, lastConnectedMs, now)
-        lingerJob?.cancel()
-        if (counts && set == null) {
-            lingerJob = scope.launch {
-                delay(LingerMs - (now - (lastConnectedMs ?: now)))
-                evaluate()
-            }
-        }
+        val watching = prefs.earbudsPause && earPauseBlocked(_model.value) == null && ownPlaying()
+        val decision = gate.decide(
+            granted = access == EarbudsAccess.Granted,
+            bluetoothOn = access != EarbudsAccess.BluetoothOff,
+            connected = set != null,
+            watching = watching,
+            resumeUntilMs = earPause.resumeUntilMs(),
+            nowMs = now,
+        )
+        val counts = decision.counted
         _connected.value = counts
         if (!counts) {
             _broadcast.value = null
@@ -295,26 +300,16 @@ class Earbuds(private val context: Context, private val playback: Playback, priv
             chosen = null
             earPause.forget()
         }
-        val pending = earPause.resumePending(now)
-        resumeJob?.cancel()
-        val until = earPause.resumeUntilMs()
-        if (pending && until != null) {
-            // Listening for the bud stops once the pause is let go.
-            resumeJob = scope.launch {
-                delay(until - now)
+        // The timer is the usual way back here; it stops while the phone sleeps, which the
+        // check on each broadcast heard covers.
+        deadlineJob?.cancel()
+        deadlineJob = decision.nextMs?.let { at ->
+            scope.launch {
+                delay(at - now)
                 evaluate()
             }
         }
-        val held = !inFront && now - leftFrontAtMs < HoldMs
-        holdJob?.cancel()
-        if (held) {
-            holdJob = scope.launch {
-                delay(HoldMs - (now - leftFrontAtMs))
-                evaluate()
-            }
-        }
-        val watching = prefs.earbudsPause && earPauseBlocked(_model.value) == null && ownPlaying()
-        val want = shouldScan(access == EarbudsAccess.Granted, access != EarbudsAccess.BluetoothOff, counts, inFront || held, watching, pending)
+        val want = decision.listen
         if (want && !scanning && now - broadcastAtMs > StaleMs) {
             // A reading from long ago, as after hours in another app, is not shown as now.
             _broadcast.value = null
@@ -357,6 +352,12 @@ class Earbuds(private val context: Context, private val playback: Playback, priv
     }
 
     private fun heardResult(result: ScanResult) {
+        // A broadcast may be what wakes the phone after a limit passed in its sleep, with the
+        // timer still waiting: decided again, a scan no longer wanted ends here.
+        if (gate.overdue(SystemClock.elapsedRealtime())) {
+            evaluate()
+            if (!scanning) return
+        }
         if (!_connected.value) return
         val bytes = result.scanRecord?.getManufacturerSpecificData(Proximity.APPLE_COMPANY_ID) ?: return
         val decoded = Proximity.decode(bytes) ?: return
@@ -383,10 +384,13 @@ class Earbuds(private val context: Context, private val playback: Playback, priv
                 // Keeps listening for the bud, for as long as the pause waits for it.
                 evaluate()
             }
-            EarAction.Resume -> if (playback.state.value == PlayState.Paused) playback.playPause()
+            // Never during a call, when playing would cut across it.
+            EarAction.Resume -> if (playback.state.value == PlayState.Paused && !inCall()) playback.playPause()
             EarAction.Nothing -> Unit
         }
     }
+
+    private fun inCall() = audio?.mode.let { it == AudioManager.MODE_IN_CALL || it == AudioManager.MODE_IN_COMMUNICATION || it == AudioManager.MODE_RINGTONE }
 
     private fun ownPlaying() = playback.state.value.let { it == PlayState.Playing || it == PlayState.Buffering }
 
@@ -411,9 +415,6 @@ class Earbuds(private val context: Context, private val playback: Playback, priv
     }
 
     private companion object {
-        /** How long listening goes on after the launcher leaves the front. */
-        const val HoldMs = 5_000L
-
         /** How long after a refused scan start it is tried again. */
         const val RetryMs = 30_000L
 
