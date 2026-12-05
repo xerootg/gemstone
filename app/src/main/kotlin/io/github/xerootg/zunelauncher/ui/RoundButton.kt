@@ -9,6 +9,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -97,7 +98,8 @@ fun RoundButton(
         val iconSize = zuneUnits(spec.icon)
         val ring = zuneUnits(spec.ring)
         val halo = zuneUnits(spec.halo)
-        Canvas(Modifier.size(halo)) {
+        // The halo is larger than the cell it lights; required, or the cell would clamp it.
+        Canvas(Modifier.requiredSize(halo)) {
             val g = glow.value
             if (g > 0f) {
                 drawCircle(

@@ -38,6 +38,11 @@ class Playback(private val context: Context) {
     private val _current = MutableStateFlow<Playable?>(null)
     val current: StateFlow<Playable?> = _current
 
+    // From a play command until the player reports an item, so a screen can tell "about to
+    // play" from "nothing to play" while the service starts.
+    private val _starting = MutableStateFlow(false)
+    val starting: StateFlow<Boolean> = _starting
+
     private val _state = MutableStateFlow(PlayState.Idle)
     val state: StateFlow<PlayState> = _state
 
@@ -82,6 +87,7 @@ class Playback(private val context: Context) {
 
     fun play(items: List<Playable>, startIndex: Int = 0) {
         if (items.isEmpty()) return
+        _starting.value = true
         command {
             it.setMediaItems(items.map(Playable::toMediaItem), startIndex.coerceIn(items.indices), 0)
             it.prepare()
@@ -109,12 +115,12 @@ class Playback(private val context: Context) {
 
     fun seek(positionMs: Long) = command { it.seekTo(positionMs.coerceAtLeast(0)) }
 
-    /** Plays the queue item at [index] from its start. */
-    fun skipTo(index: Int) = command {
+    /** Moves to the queue item at [index], from its start; [start] also plays it if paused. */
+    fun skipTo(index: Int, start: Boolean = true) = command {
         if (PlaybackRules.validIndex(index, it.mediaItemCount)) {
             it.seekToDefaultPosition(index)
             if (it.playbackState == Player.STATE_IDLE) it.prepare()
-            it.play()
+            if (start) it.play()
         }
     }
 
@@ -173,6 +179,7 @@ class Playback(private val context: Context) {
             Log.w(TAG, "cannot reach the playback service; dropping ${pending.size} commands", e)
             connecting = null
             pending.clear()
+            _starting.value = false
             return
         }
         controller = ready
@@ -190,6 +197,7 @@ class Playback(private val context: Context) {
         }
         val current = player.currentMediaItem?.toPlayable()
         _current.value = current
+        if (current != null) _starting.value = false
         _currentIndex.value = if (player.mediaItemCount == 0) -1 else player.currentMediaItemIndex
         _state.value = PlaybackRules.playState(player.playbackState, player.playWhenReady, player.isPlaying)
         _position.value = PlaybackRules.knownTime(player.currentPosition)
@@ -220,6 +228,7 @@ class Playback(private val context: Context) {
         connecting = null
         tick(false)
         _current.value = null
+        _starting.value = false
         _state.value = PlayState.Idle
         _position.value = 0
         _duration.value = 0

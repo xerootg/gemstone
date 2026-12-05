@@ -17,6 +17,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -72,6 +74,8 @@ class ZuneNavigator<S>(
     val atRoot: Boolean get() = stack.size == 1
 
     fun push(screen: S, hero: HeroOrigin? = null) {
+        // Something asked twice while the first is still arriving: open it once.
+        if (running != null && top.screen == screen) return
         val from = top
         val to = NavEntry(nextId++, screen, hero)
         stack.add(to)
@@ -110,6 +114,16 @@ class ZuneNavigator<S>(
             clock.animateTo(1f, tween(next.totalMillis, easing = LinearEasing))
             running = null
         }
+    }
+}
+
+/**
+ * Swallows every touch before the content sees it. The leaving screen gets this: touches fall
+ * through the arriving screen's empty parts, and a second tap there would act twice.
+ */
+private fun Modifier.ignoreTouches(): Modifier = pointerInput(Unit) {
+    awaitPointerEventScope {
+        while (true) awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() }
     }
 }
 
@@ -153,9 +167,12 @@ fun <S> ZuneNavHost(navigator: ZuneNavigator<S>, modifier: Modifier = Modifier, 
                         phaseMillis = (run.totalMillis * (1f - run.arriveStart)).toInt(),
                     )
                 }
+                val leaving = run != null && entry === run.from
                 CompositionLocalProvider(LocalTransition provides scope) {
                     holder.SaveableStateProvider(entry.id) {
-                        Box(Modifier.fillMaxSize()) { content(entry.screen) }
+                        Box(Modifier.fillMaxSize().then(if (leaving) Modifier.ignoreTouches() else Modifier)) {
+                            content(entry.screen)
+                        }
                     }
                 }
             }

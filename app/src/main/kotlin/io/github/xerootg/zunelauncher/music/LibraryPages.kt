@@ -93,7 +93,8 @@ fun GenrePage(app: ZuneApp, genre: Genre, open: (Screen, HeroOrigin?) -> Unit) {
         ZuneItemPage(
             header = genre.name.lowercase(),
             title = genre.name,
-            subtitle = albums?.let { countOf(it.size, "album", "albums") },
+            // An empty line until the albums are counted, so the list does not jump down.
+            subtitle = albums?.let { countOf(it.size, "album", "albums") } ?: "",
         ) {
             item { ZuneToolbar(playAndQueue(actions, genre.id)) }
             albums?.let { albumRows(actions, it, heading = false) }

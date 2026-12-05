@@ -2,9 +2,12 @@ package io.github.xerootg.zunelauncher
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.graphics.drawable.ColorDrawable
+import android.net.Uri
 import android.os.Bundle
+import android.provider.Settings
 import android.util.Log
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -77,7 +80,7 @@ class MainActivity : ComponentActivity() {
         app.contacts.refresh()
     }
 
-    private val mediaPermission = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+    private val musicPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) {
         app.localMedia.refresh()
     }
 
@@ -89,7 +92,7 @@ class MainActivity : ComponentActivity() {
                 app = app,
                 homePresses = homePresses.intValue,
                 requestContacts = { contactsPermission.launch(Manifest.permission.READ_CONTACTS) },
-                requestMedia = { mediaPermission.launch(app.localMedia.permissions.toTypedArray()) },
+                requestMusic = ::requestMusic,
                 expandNotifications = ::expandNotifications,
                 applyBars = ::applyBars,
             )
@@ -106,6 +109,27 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         app.contacts.refresh()
         app.localMedia.refresh()
+    }
+
+    // Music asks for audio only; video is a separate question for the video screens.
+    private fun requestMusic() {
+        val permission = app.localMedia.audioPermission
+        if (app.prefs.hasAsked(permission) && !shouldShowRequestPermissionRationale(permission)) {
+            // Refused for good: the system no longer shows the question, so asking would do
+            // nothing. The switch is on this app's page in system settings.
+            openAppSettings()
+        } else {
+            app.prefs.noteAsked(permission)
+            musicPermission.launch(permission)
+        }
+    }
+
+    private fun openAppSettings() {
+        try {
+            startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null)))
+        } catch (e: ActivityNotFoundException) {
+            Log.w("MainActivity", "no settings page for this app", e)
+        }
     }
 
     private fun applyBars(dark: Boolean, background: Int) {
@@ -133,7 +157,7 @@ private fun ZuneRoot(
     app: ZuneApp,
     homePresses: Int,
     requestContacts: () -> Unit,
-    requestMedia: () -> Unit,
+    requestMusic: () -> Unit,
     expandNotifications: () -> Unit,
     applyBars: (Boolean, Int) -> Unit,
 ) {
@@ -192,7 +216,7 @@ private fun ZuneRoot(
                     )
                     is Screen.ContactDetail -> ContactDetailScreen(app, screen.contact)
                     Screen.Settings -> SettingsScreen(app, requestContacts)
-                    Screen.Music -> MusicScreen(app, requestMedia, open)
+                    Screen.Music -> MusicScreen(app, requestMusic, open)
                     is Screen.MusicArtist -> ArtistPage(app, screen.artist, open)
                     is Screen.MusicAlbum -> AlbumPage(app, screen.album, open)
                     is Screen.MusicGenre -> GenrePage(app, screen.genre, open)

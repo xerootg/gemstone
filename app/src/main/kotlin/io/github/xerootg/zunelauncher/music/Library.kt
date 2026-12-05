@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -34,19 +35,22 @@ import io.github.xerootg.zunelauncher.ui.ZuneText
 import io.github.xerootg.zunelauncher.ui.ZuneType
 import io.github.xerootg.zunelauncher.ui.zuneUnits
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 val LocalArtwork = staticCompositionLocalOf<Artwork> { error("no artwork loader provided") }
 
 /**
  * Something from the source, asked again whenever the source says its content changed. Null
  * until the first answer arrives, so a screen never shows "empty" while it is still loading;
- * later answers replace the old one without passing through null.
+ * later answers replace the old one without passing through null. [load] runs off the main
+ * thread, so what a screen derives from the answer does not cost frames either.
  */
 @Composable
 fun <T> rememberMedia(source: MediaSource, vararg keys: Any?, load: suspend MediaSource.() -> T): T? {
     val revision by source.revision.collectAsState()
-    val state = produceState<T?>(null, revision, *keys) { value = source.load() }
+    val state = produceState<T?>(null, revision, *keys) { value = withContext(Dispatchers.Default) { source.load() } }
     return state.value
 }
 
@@ -72,10 +76,15 @@ fun AlbumArt(
 ) {
     val loader = LocalArtwork.current
     val px = with(LocalDensity.current) { size.roundToPx() }
+    // A rescan can replace a cover behind the same address, so load again after one, keeping
+    // the old picture until the new one is ready.
+    val generation by loader.generation.collectAsState()
     // Rows are reused for other albums as lists scroll, so every change of cover starts afresh.
-    val art by produceState(cachedArt(loader, artwork, px), artwork, px) {
-        value = cachedArt(loader, artwork, px)
-        if (!value.done && artwork != null) value = Art(loader.load(artwork, px), true)
+    val art = key(artwork, px) {
+        produceState(cachedArt(loader, artwork, px), generation) {
+            val fresh = cachedArt(loader, artwork, px)
+            value = if (fresh.done || artwork == null) fresh else Art(loader.load(artwork, px), true)
+        }.value
     }
     val palette = LocalPalette.current
     Box(modifier.size(size)) {

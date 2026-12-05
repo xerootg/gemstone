@@ -30,7 +30,7 @@ class ZuneApp : Application() {
         apps = AppsRepo(this)
         contacts = ContactsRepo(this)
         localMedia = LocalMediaSource(this)
-        artwork = Artwork(this)
+        artwork = Artwork(this, localMedia.revision)
         playback = Playback(this)
         apps.refresh()
         contacts.refresh()

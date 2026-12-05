@@ -12,37 +12,89 @@ import android.util.Size
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.core.net.toUri
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.launch
 import java.io.FileNotFoundException
 
 /**
  * Album art for the screens, decoded off the main thread at about the size it is shown and
  * kept in a small memory cache. Sizes are rounded up to a few steps so the same cover shown at
- * nearly the same size is decoded once. Only `content://` artwork is read for now; a server
- * source will bring its own fetching.
+ * nearly the same size is decoded once, and a larger copy already in memory serves a smaller
+ * wish. Only `content://` artwork is read for now; a server source will bring its own fetching.
+ * Everything remembered is dropped whenever [changes] moves, since a rescan can add, replace
+ * or remove covers.
  */
-class Artwork(context: Context) {
+class Artwork(context: Context, changes: StateFlow<Int>) {
     private val resolver = context.contentResolver
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     private val cache = object : LruCache<String, ImageBitmap>(CACHE_BYTES) {
         override fun sizeOf(key: String, value: ImageBitmap) = value.width * value.height * 4
     }
 
     // Most albums have no art; remembering that saves asking the provider again on every scroll.
+    // Keyed by artwork alone: a cover missing at one size is missing at all of them.
     private val missing = LruCache<String, Boolean>(MISSING_ENTRIES)
 
-    fun cached(artwork: String, sizePx: Int): ImageBitmap? = cache.get(key(artwork, sizePx))
+    // A list asks for the same cover from many rows at once; decode it once and share it.
+    private val inFlight = HashMap<String, Deferred<ImageBitmap?>>()
+
+    private val _generation = MutableStateFlow(0)
+
+    /** Goes up each time everything remembered is dropped, so shown covers know to load again. */
+    val generation: StateFlow<Int> = _generation
+
+    init {
+        scope.launch {
+            changes.drop(1).collect {
+                clear()
+                _generation.value += 1
+            }
+        }
+    }
+
+    fun cached(artwork: String, sizePx: Int): ImageBitmap? {
+        var step = step(sizePx)
+        while (true) {
+            cache.get(key(artwork, step))?.let { return it }
+            if (step >= MAX_STEP) return null
+            step *= 2
+        }
+    }
 
     suspend fun load(artwork: String, sizePx: Int): ImageBitmap? {
-        val key = key(artwork, sizePx)
-        cache.get(key)?.let { return it }
-        if (missing.get(key) != null) return null
-        return withContext(Dispatchers.IO) {
-            val bitmap = decode(artwork.toUri(), step(sizePx))?.asImageBitmap()
-            if (bitmap != null) cache.put(key, bitmap) else missing.put(key, true)
-            bitmap
+        cached(artwork, sizePx)?.let { return it }
+        if (missing.get(artwork) != null) return null
+        val key = key(artwork, step(sizePx))
+        val job = synchronized(inFlight) {
+            inFlight.getOrPut(key) {
+                // Started only once it is in the map, so it cannot finish and remove itself first.
+                scope.async(start = CoroutineStart.LAZY) {
+                    try {
+                        val bitmap = decode(artwork.toUri(), step(sizePx))?.asImageBitmap()
+                        if (bitmap != null) cache.put(key, bitmap) else missing.put(artwork, true)
+                        bitmap
+                    } finally {
+                        synchronized(inFlight) { inFlight.remove(key) }
+                    }
+                }
+            }
         }
+        job.start()
+        return job.await()
+    }
+
+    private fun clear() {
+        cache.evictAll()
+        missing.evictAll()
     }
 
     private fun decode(uri: Uri, size: Int): Bitmap? {
@@ -76,17 +128,18 @@ class Artwork(context: Context) {
         return resolver.openFileDescriptor(uri, "r")?.use { BitmapFactory.decodeFileDescriptor(it.fileDescriptor, null, options) }
     }
 
-    private fun key(artwork: String, sizePx: Int) = "${step(sizePx)}|$artwork"
+    private fun key(artwork: String, step: Int) = "$step|$artwork"
 
     companion object {
         private const val TAG = "Artwork"
         private const val MISSING_ENTRIES = 512
+        private const val MAX_STEP = 1024
         private val CACHE_BYTES = (Runtime.getRuntime().maxMemory() / 16).coerceAtMost(48L shl 20).toInt()
 
         /** The decode size for a wanted size: the next power of two from 64 up to 1024. */
         fun step(sizePx: Int): Int {
             var step = 64
-            while (step < sizePx && step < 1024) step *= 2
+            while (step < sizePx && step < MAX_STEP) step *= 2
             return step
         }
 

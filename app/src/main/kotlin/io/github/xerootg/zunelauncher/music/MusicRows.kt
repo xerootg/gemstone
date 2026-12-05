@@ -14,6 +14,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -32,6 +34,7 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.util.lerp
 import io.github.xerootg.zunelauncher.media.Album
+import io.github.xerootg.zunelauncher.motion.HoldState
 import io.github.xerootg.zunelauncher.motion.rememberHold
 import io.github.xerootg.zunelauncher.motion.zuneHold
 import io.github.xerootg.zunelauncher.ui.LocalPalette
@@ -51,22 +54,44 @@ fun Modifier.trackPlace(place: Place): Modifier = onGloballyPositioned { place.r
 
 /**
  * One line of row text. Names are not cut short with an ellipsis: they run on to the edge of
- * the list and are clipped there. A held row's name glows.
+ * the list and are clipped there. A held row's name glows by [glow], 0..1.
+ *
+ * The glow is a second, blurred copy laid over the text and faded in while drawing, so a row
+ * whose glow animates is not composed and laid out again every frame. The copy exists only
+ * while the glow is above zero.
  */
 @Composable
-fun RowText(text: String, style: TextStyle, color: Color, modifier: Modifier = Modifier, glow: Float = 0f, maxLines: Int = 1) {
-    BasicText(
-        text = text,
-        modifier = modifier,
-        style = style.copy(
-            color = color,
-            shadow = if (glow > 0f) Shadow(color.copy(alpha = 0.8f * glow), blurRadius = 24f) else null,
-        ),
-        maxLines = maxLines,
-        softWrap = maxLines > 1,
-        overflow = TextOverflow.Clip,
-    )
+fun RowText(
+    text: String,
+    style: TextStyle,
+    color: Color,
+    modifier: Modifier = Modifier,
+    maxLines: Int = 1,
+    glow: (() -> Float)? = null,
+) {
+    val plain = style.copy(color = color)
+    if (glow == null) return LineOfText(text, plain, modifier, maxLines)
+    val lit by remember(glow) { derivedStateOf { glow() > 0f } }
+    Box(modifier) {
+        LineOfText(text, plain, Modifier, maxLines)
+        if (lit) {
+            LineOfText(
+                text,
+                plain.copy(shadow = Shadow(color.copy(alpha = 0.8f), blurRadius = 24f)),
+                Modifier.graphicsLayer { alpha = glow() },
+                maxLines,
+            )
+        }
+    }
 }
+
+@Composable
+private fun LineOfText(text: String, style: TextStyle, modifier: Modifier, maxLines: Int) {
+    BasicText(text, modifier, style, maxLines = maxLines, softWrap = maxLines > 1, overflow = TextOverflow.Clip)
+}
+
+/** A row's second lines: faint at rest, full while the row is held. Applied while drawing. */
+private fun Modifier.brightenWith(hold: HoldState): Modifier = graphicsLayer { alpha = lerp(0.6f, 1f, hold.level) }
 
 /**
  * A song: its name and a detail line, 64 units tall. In the song list of now playing the
@@ -85,7 +110,6 @@ fun SongRow(
 ) {
     val palette = LocalPalette.current
     val hold = rememberHold()
-    val glow = hold.level
     val left = if (number != null) 52f else 8f
     Box(modifier.fillMaxWidth().height(zuneUnits(64f)).zuneHold(hold, onLongClick, onClick).clipToBounds()) {
         if (number != null) {
@@ -102,14 +126,14 @@ fun SongRow(
             style,
             if (highlight) palette.accent else palette.text,
             vertical.padding(start = zuneUnits(left)),
-            glow,
+            glow = hold::level,
         )
         if (detail != null) {
             RowText(
                 detail,
                 ZuneType.Detail,
-                palette.text.copy(alpha = lerp(0.6f, 1f, glow)),
-                Modifier.padding(start = zuneUnits(left + 1f), top = zuneUnits(33f)),
+                palette.text,
+                Modifier.padding(start = zuneUnits(left + 1f), top = zuneUnits(33f)).brightenWith(hold),
             )
         }
     }
@@ -145,7 +169,7 @@ fun ArtistRow(
             ZuneType.Name,
             palette.text,
             Modifier.padding(start = zuneUnits(52f), top = zuneUnits(10f)).trackPlace(name),
-            hold.level,
+            glow = hold::level,
         )
         Row(
             Modifier.padding(start = zuneUnits(53f), top = zuneUnits(34f)).graphicsLayer { alpha = 0.6f },
@@ -173,7 +197,6 @@ fun AlbumRow(
 ) {
     val palette = LocalPalette.current
     val hold = rememberHold()
-    val glow = hold.level
     Row(modifier.fillMaxWidth().height(zuneUnits(132f)).zuneHold(hold, onLongClick, onClick)) {
         Box(Modifier.padding(top = zuneUnits(2f)).trackPlace(cover)) {
             AlbumArt(album.artwork, zuneUnits(128f)) {
@@ -193,10 +216,10 @@ fun AlbumRow(
                 ZuneType.Name.copy(lineHeight = ZuneType.Name.fontSize),
                 palette.text,
                 Modifier.heightIn(max = zuneUnits(35f)).clipToBounds().trackPlace(name),
-                glow,
                 maxLines = 2,
+                glow = hold::level,
             )
-            RowText(album.artist, ZuneType.Line, palette.text.copy(alpha = lerp(0.6f, 1f, glow)))
+            RowText(album.artist, ZuneType.Line, palette.text, Modifier.brightenWith(hold))
             BasicText(
                 songs.joinToString("  "),
                 Modifier.padding(start = zuneUnits(8f), top = zuneUnits(4f)).size(zuneUnits(120f), zuneUnits(64f)).clipToBounds(),
@@ -223,8 +246,8 @@ fun AlbumTile(album: Album, tile: Dp, cover: Place, modifier: Modifier = Modifie
             RowText(
                 album.title,
                 ZuneType.Tiny,
-                palette.text.copy(alpha = lerp(0.6f, 1f, hold.level)),
-                Modifier.upright(),
+                palette.text,
+                Modifier.upright().brightenWith(hold),
             )
         }
     }

@@ -12,7 +12,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.runtime.Composable
@@ -125,8 +125,10 @@ fun HeaderPicture(content: @Composable () -> Unit) {
     val rest = remember { RestHolder() }
     Box(
         Modifier
-            .offset(x = zuneUnits(-11.5f), y = zuneUnits(-219.5f))
-            .size(zuneUnits(295f))
+            .offset(y = zuneUnits(-219.5f))
+            // Wider than the screen: required, or the screen's width would clamp it. Its
+            // overhang is shared equally to either side.
+            .requiredSize(zuneUnits(295f))
             .onGloballyPositioned { rest.rect = it.rootRect() }
             .graphicsLayer {
                 val width = transition.screenWidthPx

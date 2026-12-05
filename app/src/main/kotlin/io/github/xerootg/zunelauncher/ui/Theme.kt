@@ -81,9 +81,16 @@ object ZuneType {
     val UpNext = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.Medium, fontSize = 14.sp, lineHeight = 17.sp)
 }
 
-/** Canvas units as dp: the Zune HD canvas is 272 units wide, whatever the screen. */
+/** The size of one canvas unit where a screen has fitted its canvas into the room it has; see ZuneCanvas. */
+val LocalZuneUnit = staticCompositionLocalOf<Dp?> { null }
+
+/**
+ * Canvas units as dp: the Zune HD canvas is 272 units wide, whatever the screen. Inside a
+ * fitted canvas a unit can be smaller, so a fixed layout fits a short or turned screen.
+ */
 @Composable
-fun zuneUnits(count: Float): Dp = (LocalConfiguration.current.screenWidthDp * count / 272f).dp
+fun zuneUnits(count: Float): Dp =
+    LocalZuneUnit.current?.let { it * count } ?: (LocalConfiguration.current.screenWidthDp * count / 272f).dp
 
 @Composable
 fun ZuneText(

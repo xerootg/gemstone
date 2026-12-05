@@ -79,6 +79,16 @@ class Prefs(context: Context) {
         writeList("recents", recents)
     }
 
+    /**
+     * Whether this app has asked for [permission] before. Android only says "asked and refused
+     * for good" by not showing its question, which looks the same as "never asked".
+     */
+    fun hasAsked(permission: String) = store.getBoolean("asked:$permission", false)
+
+    fun noteAsked(permission: String) {
+        store.edit { putBoolean("asked:$permission", true) }
+    }
+
     private fun readList(name: String): List<String> =
         store.getString(name, "").orEmpty().split('\n').filter { it.isNotEmpty() }
 

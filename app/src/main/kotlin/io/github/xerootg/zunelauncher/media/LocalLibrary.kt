@@ -32,7 +32,55 @@ class LocalLibrary(
 ) {
     private val rows = rows.sortedBy { sortKey(titleOf(it)) }
 
-    fun artists(): List<Artist> = rows.groupBy { it.artistId }.map { (artistId, tracks) ->
+    // Every answer is built once, the first time it is asked for, and then only looked up: a
+    // list asks for one artist's albums or one album's songs per row it shows.
+    private val albumRows by lazy { rows.groupBy { it.albumId } }
+    private val allTracks by lazy { rows.map(::toTrack) }
+    private val allArtists by lazy { buildArtists() }
+    private val albumById by lazy { albumRows.mapValues { (albumId, tracks) -> toAlbum(albumId, tracks) } }
+    private val allAlbums by lazy { albumById.values.sortedBy { sortKey(it.title) } }
+    private val allGenres by lazy { buildGenres() }
+    private val albumsByArtist by lazy {
+        // Each album is described from all of its songs, so an artist's page shows the same
+        // album as the album list does.
+        rows.groupBy { it.artistId }.mapValues { (_, tracks) ->
+            tracks.mapTo(LinkedHashSet()) { it.albumId }.map { albumById.getValue(it) }.sortedBy { sortKey(it.title) }
+        }
+    }
+    private val tracksByArtist by lazy { tracksBy { it.artistId } }
+    private val tracksByGenre by lazy { tracksBy { it.genreId } }
+
+    // An album plays in its own order, not alphabetically.
+    private val tracksByAlbum by lazy {
+        albumRows.mapValues { (_, tracks) ->
+            tracks.sortedWith(compareBy({ it.track / 1000 }, { it.track % 1000 })).map(::toTrack)
+        }
+    }
+
+    fun artists(): List<Artist> = allArtists
+
+    fun albums(artist: MediaId?): List<Album> {
+        if (artist == null) return allAlbums
+        val key = key(artist, MediaId.Kind.Artist) ?: return emptyList()
+        return albumsByArtist[key].orEmpty()
+    }
+
+    fun genres(): List<Genre> = allGenres
+
+    fun tracks(within: MediaId?): List<Track> {
+        if (within == null) return allTracks
+        if (within.source != source) return emptyList()
+        val key = within.key.toLongOrNull() ?: return emptyList()
+        val index = when (within.kind) {
+            MediaId.Kind.Artist -> tracksByArtist
+            MediaId.Kind.Genre -> tracksByGenre
+            MediaId.Kind.Album -> tracksByAlbum
+            else -> return emptyList()
+        }
+        return index[key].orEmpty()
+    }
+
+    private fun buildArtists(): List<Artist> = rows.groupBy { it.artistId }.map { (artistId, tracks) ->
         Artist(
             id = id(MediaId.Kind.Artist, artistId),
             name = tracks.firstNotNullOfOrNull { clean(it.artist) } ?: UNKNOWN,
@@ -41,39 +89,25 @@ class LocalLibrary(
         )
     }.sortedBy { sortKey(it.name) }
 
-    fun albums(artist: MediaId?): List<Album> {
-        val byArtist = artist?.let { key(it, MediaId.Kind.Artist) ?: return emptyList() }
-        val wanted = if (byArtist == null) null else rows.filter { it.artistId == byArtist }.map { it.albumId }.toSet()
-        return rows.groupBy { it.albumId }
-            .filterKeys { wanted == null || it in wanted }
-            .map { (albumId, tracks) ->
-                Album(
-                    id = id(MediaId.Kind.Album, albumId),
-                    title = tracks.firstNotNullOfOrNull { clean(it.album) } ?: UNKNOWN,
-                    artist = albumArtistOf(tracks),
-                    year = tracks.maxOf { it.year }.takeIf { it > 0 },
-                    trackCount = tracks.size,
-                    artwork = albumArt(albumId),
-                )
-            }.sortedBy { sortKey(it.title) }
-    }
+    private fun toAlbum(albumId: Long, tracks: List<AudioRow>) = Album(
+        id = id(MediaId.Kind.Album, albumId),
+        title = tracks.firstNotNullOfOrNull { clean(it.album) } ?: UNKNOWN,
+        artist = albumArtistOf(tracks),
+        year = tracks.maxOf { it.year }.takeIf { it > 0 },
+        trackCount = tracks.size,
+        artwork = albumArt(albumId),
+    )
 
-    fun genres(): List<Genre> = rows.filter { it.genreId != null && clean(it.genre) != null }
+    private fun buildGenres(): List<Genre> = rows.filter { it.genreId != null && clean(it.genre) != null }
         .distinctBy { it.genreId }
         .map { Genre(id(MediaId.Kind.Genre, it.genreId!!), clean(it.genre)!!) }
         .sortedBy { sortKey(it.name) }
 
-    fun tracks(within: MediaId?): List<Track> {
-        if (within == null) return rows.map(::toTrack)
-        if (within.source != source) return emptyList()
-        val key = within.key.toLongOrNull() ?: return emptyList()
-        return when (within.kind) {
-            MediaId.Kind.Artist -> rows.filter { it.artistId == key }
-            MediaId.Kind.Genre -> rows.filter { it.genreId == key }
-            // An album plays in its own order, not alphabetically.
-            MediaId.Kind.Album -> rows.filter { it.albumId == key }.sortedWith(compareBy({ it.track / 1000 }, { it.track % 1000 }))
-            else -> emptyList()
-        }.map(::toTrack)
+    /** Tracks grouped by [keyOf], sharing the Track objects of the full list, in its order. */
+    private fun tracksBy(keyOf: (AudioRow) -> Long?): Map<Long, List<Track>> {
+        val grouped = HashMap<Long, MutableList<Track>>()
+        rows.forEachIndexed { i, row -> keyOf(row)?.let { grouped.getOrPut(it) { ArrayList() } += allTracks[i] } }
+        return grouped
     }
 
     private fun toTrack(row: AudioRow): Track {

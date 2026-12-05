@@ -110,10 +110,26 @@ class MusicLogicTest {
 
     @Test
     fun stripDirection() {
-        assertEquals(1, stripDirection(2, 3))
-        assertEquals(1, stripDirection(0, 7))
-        assertEquals(-1, stripDirection(4, 1))
-        assertEquals(0, stripDirection(2, 2))
+        assertEquals(1, stripDirection(2, 3, 10))
+        assertEquals(1, stripDirection(0, 7, 10))
+        assertEquals(-1, stripDirection(4, 1, 10))
+        assertEquals(0, stripDirection(2, 2, 10))
+        // Wrapping round under repeat all is one step, in the direction of travel.
+        assertEquals(1, stripDirection(9, 0, 10))
+        assertEquals(-1, stripDirection(0, 9, 10))
+        // A new, shorter queue: plain order.
+        assertEquals(-1, stripDirection(5, 0, 3))
+    }
+
+    @Test
+    fun stripItemWrapsOnlyWhenTheQueueRepeats() {
+        val queue = listOf("a", "b", "c")
+        assertEquals("b", stripItem(queue, 1, RepeatMode.Off))
+        assertNull(stripItem(queue, -1, RepeatMode.Off))
+        assertNull(stripItem(queue, 3, RepeatMode.One))
+        assertEquals("c", stripItem(queue, -1, RepeatMode.All))
+        assertEquals("a", stripItem(queue, 3, RepeatMode.All))
+        assertNull(stripItem(listOf("a"), 1, RepeatMode.All))
     }
 
     @Test

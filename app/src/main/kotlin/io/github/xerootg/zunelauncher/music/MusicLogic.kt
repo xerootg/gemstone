@@ -60,8 +60,26 @@ fun coversOf(tracks: List<Track>, limit: Int = 10): List<String?> =
 /** "1 song", "12 songs". */
 fun countOf(count: Int, one: String, many: String): String = "$count ${if (count == 1) one else many}"
 
-/** Which way the art strip travels when the track changes: 1 toward next, -1 toward previous. */
-fun stripDirection(from: Int, to: Int): Int = (to - from).sign
+/**
+ * Which way the art strip travels when the song changes from queue place [from] to [to] in a
+ * queue of [size]: 1 toward next, -1 toward previous. Stepping off either end onto the other
+ * (repeat all, or a swipe past the end) counts as one step, not a run across the whole queue.
+ */
+fun stripDirection(from: Int, to: Int, size: Int): Int = when {
+    size > 2 && from == size - 1 && to == 0 -> 1
+    size > 2 && from == 0 && to == size - 1 -> -1
+    else -> (to - from).sign
+}
+
+/**
+ * The item the art strip shows at queue place [k]. Past either end it shows the other end only
+ * when the whole queue repeats, because that is where a swipe would lead.
+ */
+fun <T> stripItem(queue: List<T>, k: Int, repeat: RepeatMode): T? = when {
+    k in queue.indices -> queue[k]
+    repeat == RepeatMode.All && queue.size > 1 -> queue[(k % queue.size + queue.size) % queue.size]
+    else -> null
+}
 
 /**
  * The queue item that swiping the art toward [direction] (1 next, -1 previous) leads to, or
