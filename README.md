@@ -448,5 +448,25 @@ Needs the Android SDK with platform 36; put its path in `local.properties` as `s
   [NewPipe Extractor](https://github.com/TeamNewPipe/NewPipeExtractor), GPL v3 or later, used as a
   library with its own dependencies (`third_party/newpipe-extractor/NOTICE`).
 
-This project is not affiliated with Microsoft. Zune is a trademark of Microsoft. It is not
-affiliated with or endorsed by Google or YouTube; YouTube Music is a trademark of Google.
+## Not affiliated with Microsoft
+
+This is an independent, non-commercial, open-source project. It is not affiliated with,
+endorsed by, sponsored by, approved by, or in any way officially connected with Microsoft
+Corporation or any of its subsidiaries. It is not a Microsoft product, and Microsoft provides
+no support for it.
+
+Zune and Zune HD were products of Microsoft Corporation, discontinued years ago. Those names
+are used here only to describe the style of interface this project recreates. No claim of
+ownership over them is made, and their use here does not suggest any endorsement.
+
+This project does not contain or distribute any Microsoft software, firmware, source code,
+artwork, icons, sounds or other assets, with one exception: the Selawik typeface, which
+Microsoft publishes under the SIL Open Font License 1.1 and which is included under that
+licence (`third_party/selawik/LICENSE.txt`). Everything else is the project's own work or is
+used under the open-source licences credited above.
+
+It is likewise not affiliated with or endorsed by Google or YouTube. YouTube Music is a
+trademark of Google LLC. All other trademarks belong to their respective owners.
+
+Anyone with a concern about rights in this project is asked to open an issue on the
+repository, so it can be looked at and addressed.
