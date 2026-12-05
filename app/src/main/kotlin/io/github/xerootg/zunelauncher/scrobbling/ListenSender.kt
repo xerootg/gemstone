@@ -28,8 +28,9 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
  * did not arrive, or that the service answered it failed to take, stays for later.
  *
  * Sending a batch and taking it off the queue happen together even when the playback service
- * goes away midway: a batch that went out is never left on the queue to go out again. A
- * stopped flush ends between batches.
+ * goes away midway, and a batch is written down as out before it goes ([ListenQueue.out]), so
+ * even a process killed before the answer came never sends it again: it is dropped at the next
+ * start. A stopped flush ends between batches.
  *
  * A server that keeps turning listens away for a reason sending again would not fix (no such
  * call there, not allowed, or [MOST_DROPPED] single listens in a row turned down as malformed)
@@ -87,13 +88,14 @@ class ListenSender(
         while (true) {
             currentCoroutineContext().ensureActive()
             val (client, token) = ready() ?: return
-            val batch = queue.oldest(most)
+            // Written down as out before it goes, so a process killed before the answer drops
+            // it at the next start rather than sending it again.
+            val batch = queue.out(most)
             if (batch.isEmpty()) return
             // Held to the call's own time limit, so a service going away waits for it at most that long.
             val sent = withContext(NonCancellable) {
                 val answer = client.submit(token, batch)
-                val gone = answer == Sent.Accepted || answer == Sent.MaybeSent || (answer == Sent.Rejected && batch.size == 1)
-                if (gone) queue.remove(batch)
+                queue.settle(gone = answer == Sent.Accepted || answer == Sent.MaybeSent || (answer == Sent.Rejected && batch.size == 1))
                 answer
             }
             when (sent) {

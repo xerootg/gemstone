@@ -233,4 +233,26 @@ class ListenSenderTest {
         assertEquals(7, queue.count.value)
         assertEquals((4..10).map(::listen), queue.oldest(10))
     }
+
+    @Test
+    fun aBatchOutWhenTheProcessDiedIsNeverPostedAfterARestart() = runBlocking {
+        (1..5).forEach { queue.add(listen(it)) }
+        // A flush wrote the first two down as out and sent them; the process was killed before the answer.
+        assertEquals(2, queue.out(2).size)
+        val restarted = ListenQueue(blobs)
+        server.enqueue(ok())
+        sender(settings, restarted).flush()
+        assertEquals(1, server.requestCount)
+        assertEquals((3..5).map { 1_700_000_000L + it }, server.takeRequest().listenedAt())
+        assertEquals(0, restarted.count.value)
+    }
+
+    @Test
+    fun aGatewayGivingUpAfterTheListensWentOutDropsRatherThanRisksATwin() = runBlocking {
+        (1..3).forEach { queue.add(listen(it)) }
+        server.enqueue(MockResponse().setResponseCode(504))
+        sender(settings, queue).flush()
+        assertEquals(1, server.requestCount)
+        assertEquals(0, queue.count.value)
+    }
 }

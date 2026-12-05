@@ -15,6 +15,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import io.github.xerootg.zunelauncher.ZuneApp
@@ -31,6 +32,7 @@ import io.github.xerootg.zunelauncher.ui.ZuneTextBox
 import io.github.xerootg.zunelauncher.ui.ZuneWideButton
 import io.github.xerootg.zunelauncher.ui.scrollBar
 import io.github.xerootg.zunelauncher.ui.zuneUnits
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.launch
 
 /**
@@ -38,7 +40,8 @@ import kotlinx.coroutines.launch
  * their own that answers the same API, its address (empty for the public service). Saving checks
  * the token with the server before anything is kept, and says in one line whose it is or why it
  * was turned down; the token is then kept sealed and never shown again, so it is always typed
- * afresh. What is typed lives only in this page's memory.
+ * afresh. The token typed lives only in this page's memory and is lost if the page is rebuilt
+ * (the phone turned, the app stopped behind it); the address typed is kept through that.
  */
 @Composable
 fun ScrobbleAccountScreen(app: ZuneApp) {
@@ -47,7 +50,7 @@ fun ScrobbleAccountScreen(app: ZuneApp) {
     val back = LocalBack.current
     val scope = rememberCoroutineScope()
     // The public service's address is left out, so the box shows the empty default.
-    var address by remember { mutableStateOf(saved?.address?.takeIf { it != ScrobbleSettings.DEFAULT_ADDRESS }.orEmpty()) }
+    var address by rememberSaveable { mutableStateOf(saved?.address?.takeIf { it != ScrobbleSettings.DEFAULT_ADDRESS }.orEmpty()) }
     var token by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var leaving by remember { mutableStateOf(false) }
@@ -104,7 +107,8 @@ fun ScrobbleAccountScreen(app: ZuneApp) {
                         // Once only: a second tap would go back a page further.
                         if (!leaving) {
                             leaving = true
-                            scope.launch {
+                            // Started even if the page goes in the same instant.
+                            scope.launch(start = CoroutineStart.ATOMIC) {
                                 scrobbling.forget()
                                 back()
                             }

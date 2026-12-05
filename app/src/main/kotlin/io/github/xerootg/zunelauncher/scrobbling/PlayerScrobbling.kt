@@ -109,7 +109,9 @@ class PlayerScrobbling(context: Context, private val player: Player, scrobbling:
         val want = wanted && !closed
         if (want == listening || (want && busy)) return
         if (want) {
-            network.registerDefaultNetworkCallback(connected)
+            // The system can refuse (too many callbacks in this app); then waiting listens go
+            // with the next one heard, and this is tried again when the wanting next changes.
+            if (runCatching { network.registerDefaultNetworkCallback(connected) }.isFailure) return
         } else {
             runCatching { network.unregisterNetworkCallback(connected) }
         }

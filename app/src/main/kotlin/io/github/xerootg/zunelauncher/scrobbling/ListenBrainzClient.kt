@@ -135,6 +135,10 @@ class ListenBrainzClient(http: OkHttpClient, private val base: HttpUrl, private 
                     // A wrong path on a server of one's own, or a call it does not allow: trying
                     // again unchanged would never work.
                     response.code in NOT_TAKEN -> Sent.NotTaken
+                    // A proxy in front that gave up waiting: the server behind it had the listens
+                    // and may have kept them. (A 502 means the proxy could not reach it at all,
+                    // so that one is sent again, like any other failure.)
+                    response.code == GATEWAY_TIMEOUT -> Sent.MaybeSent
                     // Too many requests, or the service failing: it said so, so it did not take them.
                     else -> Sent.NotSent
                 }
@@ -169,6 +173,7 @@ class ListenBrainzClient(http: OkHttpClient, private val base: HttpUrl, private 
         const val IMPORT = "import"
         private const val AUTH = "Authorization"
         private val NOT_TAKEN = setOf(403, 404, 405, 413)
+        private const val GATEWAY_TIMEOUT = 504
         private val JSON_TYPE = "application/json".toMediaType()
         // Some servers end the answer to a refused token with a stray comma.
         @OptIn(ExperimentalSerializationApi::class)

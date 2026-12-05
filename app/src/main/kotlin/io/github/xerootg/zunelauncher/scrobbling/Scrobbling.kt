@@ -3,6 +3,7 @@ package io.github.xerootg.zunelauncher.scrobbling
 import io.github.xerootg.zunelauncher.media.SourceTrouble
 import io.github.xerootg.zunelauncher.sources.ServerAddress
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl
 import okhttp3.OkHttpClient
@@ -41,8 +42,11 @@ class Scrobbling(val settings: ScrobbleSettings, val queue: ListenQueue, private
         }
     }
 
-    /** Forgets the token, and the listens waiting for it, which now have nowhere to go. */
-    suspend fun forget() = withContext(Dispatchers.IO) {
+    /**
+     * Forgets the token, and the listens waiting for it, which now have nowhere to go. Finished
+     * even if the page that asked is left at once: the owner was told it is gone.
+     */
+    suspend fun forget() = withContext(NonCancellable + Dispatchers.IO) {
         settings.forget()
         queue.clear()
     }
