@@ -66,10 +66,12 @@ private class Bounds(var rect: Rect = Rect.Zero)
 /**
  * Moves a part of a screen in depth during transitions, each part on its own timing. Depth
  * scales about the centre of the screen, not the part's own centre, so a part pushed back also
- * drifts toward the middle as it would in perspective.
+ * drifts toward the middle as it would in perspective, and while the screen is turned it shifts
+ * across it by its depth.
  */
 fun Modifier.zuneMotion(moves: Moves): Modifier = composed {
     val transition = LocalTransition.current
+    val tilt = LocalTilt.current
     // Not state: the layer reads it while drawing, and layout always runs before that.
     val bounds = remember { Bounds() }
     onGloballyPositioned { bounds.rect = Rect(it.positionInRoot(), it.size.toSize()) }
@@ -93,6 +95,7 @@ fun Modifier.zuneMotion(moves: Moves): Modifier = composed {
             translationX = units(away.x, transition.screenWidthPx) * t
             translationY = units(away.y, transition.screenWidthPx) * t
             if (away.fade) alpha = 1f - t
+            turnInDepth(tilt, away.z * t, transition.screenWidthPx)
             val rect = bounds.rect
             if (rect.width > 0f && rect.height > 0f) {
                 transformOrigin = TransformOrigin(

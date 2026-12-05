@@ -51,6 +51,13 @@ class Prefs(context: Context) {
         private set
 
     /**
+     * Whether the layers of the screen slide against each other as the device is tilted. On by
+     * default; the system's "remove animations" also stops it, without changing this.
+     */
+    var tilt by mutableStateOf(store.getBoolean("tilt", true))
+        private set
+
+    /**
      * The apps (owner keys) whose conversations the messaging page shows, or null until the
      * owner has chosen; until then the page uses its suggestions.
      */
@@ -82,6 +89,11 @@ class Prefs(context: Context) {
     fun toggleTransportAlways() {
         transportAlways = !transportAlways
         store.edit { putBoolean("transportAlways", transportAlways) }
+    }
+
+    fun toggleTilt() {
+        tilt = !tilt
+        store.edit { putBoolean("tilt", tilt) }
     }
 
     fun chooseMessagingApps(owners: Set<String>) {

@@ -62,6 +62,7 @@ import io.github.xerootg.zunelauncher.motion.Settle
 import io.github.xerootg.zunelauncher.motion.rememberArrival
 import io.github.xerootg.zunelauncher.motion.units
 import io.github.xerootg.zunelauncher.motion.zuneContent
+import io.github.xerootg.zunelauncher.motion.zuneCard
 import io.github.xerootg.zunelauncher.motion.zuneItem
 import io.github.xerootg.zunelauncher.motion.zunePress
 import kotlinx.coroutines.launch
@@ -169,7 +170,7 @@ fun ZuneScreen(
     titleSlot: (@Composable () -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    Box(Modifier.fillMaxSize()) {
+    Box(Modifier.fillMaxSize().zuneCard()) {
         PageHeader(title)
         // The slot rides in the same column as the content, so both rise in together.
         val top = if (titleSlot != null) minOf(TitleSlotTop, contentTop) else contentTop

@@ -66,10 +66,13 @@ object ZuneMotion {
     /** The messaging page arrives more slowly than other pages. */
     val SocialForward = frames(39)
 
-    /** Viewing distance: something pushed back by z draws at Depth / (Depth + z). */
-    private const val Depth = 1000f
+    /** Viewing distance: something pushed back by z draws at ViewingDistance / (ViewingDistance + z). */
+    const val ViewingDistance = 1000f
 
-    fun depthScale(z: Float): Float = Depth / (Depth + z)
+    fun depthScale(z: Float): Float = ViewingDistance / (ViewingDistance + z)
+
+    /** The depth that draws a part at [scale]: the inverse of [depthScale]. */
+    fun depthOf(scale: Float): Float = ViewingDistance / scale - ViewingDistance
 
     /** Delay between consecutive rows fading in, as a share of the arrival. */
     const val Stagger = 0.035f
@@ -134,11 +137,13 @@ val LocalTransition = compositionLocalOf { TransitionScope(Phase.Idle, { 1f }) }
  */
 fun Modifier.zuneContent(rise: Float = 65f): Modifier = composed {
     val transition = LocalTransition.current
+    val tilt = LocalTilt.current
     graphicsLayer {
         val p = transition.progress()
         val width = transition.screenWidthPx
-        when (transition.phase) {
-            Phase.Idle -> Unit
+        // How far behind the glass the block is at this point of its move.
+        val depth = when (transition.phase) {
+            Phase.Idle -> 0f
             Phase.EnterForward -> {
                 val e = Settle.Standard.transform(p)
                 val scale = lerp(ZuneMotion.depthScale(300f), 1f, e)
@@ -146,6 +151,7 @@ fun Modifier.zuneContent(rise: Float = 65f): Modifier = composed {
                 scaleY = scale
                 translationY = units(rise, width) * (1f - e)
                 alpha = e
+                300f * (1f - e)
             }
             Phase.ExitForward -> {
                 val e = Settle.Soft.transform(p)
@@ -153,6 +159,7 @@ fun Modifier.zuneContent(rise: Float = 65f): Modifier = composed {
                 scaleX = scale
                 scaleY = scale
                 alpha = 1f - e
+                -300f * e
             }
             Phase.EnterBack -> {
                 val e = Settle.Soft.transform(p)
@@ -160,6 +167,7 @@ fun Modifier.zuneContent(rise: Float = 65f): Modifier = composed {
                 scaleX = scale
                 scaleY = scale
                 alpha = e
+                -200f * (1f - e)
             }
             Phase.ExitBack -> {
                 val e = Settle.Standard.transform(p)
@@ -168,8 +176,10 @@ fun Modifier.zuneContent(rise: Float = 65f): Modifier = composed {
                 scaleY = scale
                 translationY = units(65f, width) * e
                 alpha = 1f - e
+                200f * e
             }
         }
+        turnInDepth(tilt, depth, width)
     }
 }
 

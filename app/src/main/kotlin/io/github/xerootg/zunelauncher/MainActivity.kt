@@ -43,6 +43,7 @@ import io.github.xerootg.zunelauncher.messaging.ConversationScreen
 import io.github.xerootg.zunelauncher.messaging.MessagingScreen
 import io.github.xerootg.zunelauncher.motion.HeroOrigin
 import io.github.xerootg.zunelauncher.motion.LocalBack
+import io.github.xerootg.zunelauncher.motion.LocalTilt
 import io.github.xerootg.zunelauncher.motion.NavTiming
 import io.github.xerootg.zunelauncher.music.AlbumPage
 import io.github.xerootg.zunelauncher.music.ArtistPage
@@ -142,6 +143,13 @@ class MainActivity : ComponentActivity() {
         app.contacts.refresh()
         app.localMedia.refresh()
         app.sources.refresh()
+        app.tilt.resume()
+    }
+
+    // Leaving the front and the screen going off both pause, so the sensor stops for both.
+    override fun onPause() {
+        app.tilt.pause()
+        super.onPause()
     }
 
     // Music asks for audio only; video is a separate question for the video screens.
@@ -217,6 +225,7 @@ private fun ZuneRoot(
     }
     val palette = zunePalette(dark, ZuneAccents[prefs.accent % ZuneAccents.size].second)
     SideEffect { applyBars(dark, palette.background.toArgb()) }
+    LaunchedEffect(prefs.tilt) { app.tilt.wanted = prefs.tilt }
 
     val scope = rememberCoroutineScope()
     val navigator = remember {
@@ -250,6 +259,7 @@ private fun ZuneRoot(
         LocalOverlay provides overlay,
         LocalBack provides { navigator.pop() },
         LocalArtwork provides app.artwork,
+        LocalTilt provides app.tilt.state,
     ) {
         Box(Modifier.fillMaxSize().background(palette.background)) {
             ZuneNavHost(navigator) { screen ->

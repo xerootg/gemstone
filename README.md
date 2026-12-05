@@ -65,7 +65,7 @@ with Jetpack Compose. Licensed under the GNU GPL v3.
   the server's transcoded stream when it cannot, and the server is told when a video starts, how
   far it has got and where it stopped, so "continue watching" on its other apps is right.
 - **Settings**: default home, theme (follows the system, dark, light), accent colour, icons,
-  now playing controls (always shown, or on touch), media sources.
+  now playing controls (always shown, or on touch), tilt (on or off), media sources.
 
 Podcasts are on the menu but greyed out until they are built. The plan is
 built-in players for local files, plus Audiobookshelf and gpodder sync as further sources.
@@ -140,6 +140,13 @@ toward you), not sideways.
   of people and messages take a shorter first stage and menu wait.
 - `ZuneWideButton`, `ZuneTextBox`, `Hairline`: the full-width action row (send), the
   translucent box to type into, and the faint feathered line between blocks.
+- `Modifier.zuneCard()` / `TiltSensor`: the whole screen turns as one card as the device is
+  moved, up to 5 degrees about axes in the screen, then settles flat when it is held still.
+  Parts placed in depth (home's back layer, parts mid-transition) shift across the card by
+  their depth, so the layers separate. The gravity sensor drives it (the accelerometer, smoothed,
+  where there is none); it listens only while the launcher is in front, and a still screen costs
+  nothing. Home, now playing and every page built on the standard page take part; the video
+  player pauses it (`PauseTilt`).
 - `Modifier.zunePress`: a highlight while held that fades on release; nothing moves.
 - Context menu and letter picker overlays with their own short arrivals.
 

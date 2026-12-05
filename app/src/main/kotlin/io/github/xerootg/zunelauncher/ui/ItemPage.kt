@@ -33,6 +33,7 @@ import io.github.xerootg.zunelauncher.motion.Moves
 import io.github.xerootg.zunelauncher.motion.Phase
 import io.github.xerootg.zunelauncher.motion.Settle
 import io.github.xerootg.zunelauncher.motion.units
+import io.github.xerootg.zunelauncher.motion.zuneCard
 import io.github.xerootg.zunelauncher.motion.zuneMotion
 
 // An item page's parts arrive together from small, low and to the right, deep in the screen.
@@ -69,7 +70,7 @@ fun ZuneItemPage(
 ) {
     val palette = LocalPalette.current
     val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    Box(Modifier.fillMaxSize()) {
+    Box(Modifier.fillMaxSize().zuneCard()) {
         if (picture != null) HeaderPicture(picture)
         PageHeader(header)
         Column(Modifier.fillMaxSize().padding(top = zuneUnits(70f))) {
