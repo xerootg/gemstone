@@ -49,7 +49,7 @@ class SettingChoicesTest {
         assertEquals(
             listOf(
                 "home screen", "theme", "accent", "app icons", "now playing controls", "tilt",
-                "contacts access", "notifications", "youtube music", "media sources", "about",
+                "contacts access", "notifications", "earbuds", "youtube music", "media sources", "about",
             ),
             SettingsEntries.map { it.name },
         )

@@ -44,7 +44,8 @@ fun AboutPage() {
             Spacer(Modifier.height(zuneUnits(17f)))
             ZuneText(
                 "free software under the GNU GPL v3. the Selawik font is used under the SIL Open Font License. " +
-                    "YouTube Music songs are played with NewPipe Extractor (GPL v3), and its client follows InnerTune (GPL v3).",
+                    "YouTube Music songs are played with NewPipe Extractor (GPL v3), and its client follows InnerTune (GPL v3). " +
+                    "AirPods and Beats are read the way CAPod (GPL v3) reads them.",
                 ZuneType.InfoBody,
                 maxLines = Int.MAX_VALUE,
             )

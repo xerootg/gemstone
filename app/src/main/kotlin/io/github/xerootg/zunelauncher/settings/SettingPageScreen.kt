@@ -73,7 +73,7 @@ private fun Context.openSystem(action: String) = startActivity(Intent(action).ad
  * says in a line what it does, with one row that opens that screen or asks.
  */
 @Composable
-fun SettingPageScreen(app: ZuneApp, page: SettingPage, requestContacts: () -> Unit) {
+fun SettingPageScreen(app: ZuneApp, page: SettingPage, requestContacts: () -> Unit, requestEarbuds: () -> Unit) {
     if (page == SettingPage.About) return AboutPage()
     val context = LocalContext.current
     val prefs = app.prefs
@@ -113,6 +113,7 @@ fun SettingPageScreen(app: ZuneApp, page: SettingPage, requestContacts: () -> Un
                 )
                 SettingRow("open notification access") { context.openSystem(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS) }
             }
+            SettingPage.Earbuds -> EarbudsPage(app, requestEarbuds)
             SettingPage.YtMusic -> {
                 SettingHint(YtMusicHint)
                 val on by prefs.ytMusic.collectAsState()
@@ -141,7 +142,7 @@ private fun SettingPageFrame(title: String, content: @Composable ColumnScope.() 
 }
 
 @Composable
-private fun <T> Choices(choices: List<Choice<T>>, current: T, choose: (T) -> Unit) {
+internal fun <T> Choices(choices: List<Choice<T>>, current: T, choose: (T) -> Unit) {
     ChoiceGroup {
         for (choice in choices) SettingRow(choice.label, selected = choice.value == current) { choose(choice.value) }
     }
@@ -149,7 +150,7 @@ private fun <T> Choices(choices: List<Choice<T>>, current: T, choose: (T) -> Uni
 
 /** Holds one setting's choices, so a screen reader hears them as one group of which one is picked. */
 @Composable
-private fun ChoiceGroup(content: @Composable ColumnScope.() -> Unit) {
+internal fun ChoiceGroup(content: @Composable ColumnScope.() -> Unit) {
     Column(Modifier.semantics { selectableGroup() }, content = content)
 }
 

@@ -186,6 +186,10 @@ class MainActivity : ComponentActivity() {
         app.localMedia.refresh(force = true)
     }
 
+    private val earbudsPermissions = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        app.earbuds.refresh()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
@@ -196,6 +200,7 @@ class MainActivity : ComponentActivity() {
                 requestContacts = { contactsPermission.launch(Manifest.permission.READ_CONTACTS) },
                 requestMusic = ::requestMusic,
                 requestVideo = ::requestVideo,
+                requestEarbuds = ::requestEarbuds,
                 expandNotifications = ::expandNotifications,
                 applyBars = ::applyBars,
             )
@@ -215,6 +220,7 @@ class MainActivity : ComponentActivity() {
         app.localMedia.refresh()
         app.sources.refresh()
         app.tilt.resume(ContextCompat.getDisplayOrDefault(this))
+        app.earbuds.setInFront(true)
     }
 
     // Leaving the front and the screen going off both pause, so the sensor stops for both. The
@@ -228,6 +234,7 @@ class MainActivity : ComponentActivity() {
     override fun onStop() {
         inFront = false
         app.tilt.stop()
+        app.earbuds.setInFront(false)
         super.onStop()
     }
 
@@ -255,6 +262,19 @@ class MainActivity : ComponentActivity() {
         } else {
             app.prefs.noteAsked(main)
             videoPermission.launch(permissions.toTypedArray())
+        }
+    }
+
+    // Asked only from the earbuds page. Refused for good, as with music, the switches are on this
+    // app's page in system settings.
+    private fun requestEarbuds() {
+        val permissions = app.earbuds.permissions
+        val main = permissions.first()
+        if (app.prefs.hasAsked(main) && !shouldShowRequestPermissionRationale(main)) {
+            openAppSettings()
+        } else {
+            app.prefs.noteAsked(main)
+            earbudsPermissions.launch(permissions.toTypedArray())
         }
     }
 
@@ -293,6 +313,7 @@ private fun ZuneRoot(
     requestContacts: () -> Unit,
     requestMusic: () -> Unit,
     requestVideo: () -> Unit,
+    requestEarbuds: () -> Unit,
     expandNotifications: () -> Unit,
     applyBars: (Boolean, Int) -> Unit,
 ) {
@@ -371,6 +392,7 @@ private fun ZuneRoot(
                             onOpen = { target, hero -> navigator.push(target, hero) },
                             onOpenContact = { navigator.push(Screen.ContactDetail(it)) },
                             onOpenNowPlaying = { navigator.push(Screen.NowPlaying) },
+                            onOpenEarbuds = { navigator.push(Screen.Setting(SettingPage.Earbuds)) },
                             expandNotifications = expandNotifications,
                         )
                         Screen.Apps -> AppsScreen(app)
@@ -384,7 +406,7 @@ private fun ZuneRoot(
                         Screen.MessagingApps -> AppPickerScreen(app)
                         is Screen.Conversation -> ConversationScreen(app, screen)
                         Screen.Settings -> SettingsScreen(open)
-                        is Screen.Setting -> SettingPageScreen(app, screen.page, requestContacts)
+                        is Screen.Setting -> SettingPageScreen(app, screen.page, requestContacts, requestEarbuds)
                         Screen.Sources -> SourcesScreen(app, requestMusic) { navigator.push(it) }
                         is Screen.Account -> AccountScreen(app, screen.id, screen.kind)
                         Screen.Music -> MusicScreen(app, requestMusic, open)

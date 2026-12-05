@@ -43,6 +43,7 @@ import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
@@ -218,12 +219,15 @@ fun SectionLabel(text: String, modifier: Modifier = Modifier) {
     ZuneText(text.uppercase(), ZuneType.Label, modifier, color = LocalPalette.current.accent)
 }
 
-/** A list row: one line of primary text and an optional detail line. */
+/**
+ * A list row: one line of primary text and an optional detail line. The detail may be styled
+ * text, for a line whose parts are dimmed one by one.
+ */
 @Composable
 fun ZuneRow(
     title: String,
     modifier: Modifier = Modifier,
-    detail: String? = null,
+    detail: CharSequence? = null,
     enabled: Boolean = true,
     titleColor: Color = Color.Unspecified,
     onLongClick: (() -> Unit)? = null,
@@ -253,7 +257,12 @@ fun ZuneRow(
                     else -> palette.text
                 },
             )
-            if (detail != null) ZuneText(detail, ZuneType.Detail, color = palette.text.copy(alpha = 0.6f), maxLines = 2)
+            val detailColor = palette.text.copy(alpha = 0.6f)
+            when (detail) {
+                null -> Unit
+                is AnnotatedString -> ZuneText(detail, ZuneType.Detail, color = detailColor, maxLines = 2)
+                else -> ZuneText(detail.toString(), ZuneType.Detail, color = detailColor, maxLines = 2)
+            }
         }
     }
 }

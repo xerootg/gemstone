@@ -1,0 +1,289 @@
+package io.github.xerootg.zunelauncher.earbuds
+
+import android.Manifest
+import android.annotation.SuppressLint
+import android.bluetooth.BluetoothA2dp
+import android.bluetooth.BluetoothAdapter
+import android.bluetooth.BluetoothDevice
+import android.bluetooth.BluetoothHeadset
+import android.bluetooth.BluetoothManager
+import android.bluetooth.BluetoothProfile
+import android.bluetooth.le.ScanCallback
+import android.bluetooth.le.ScanFilter
+import android.bluetooth.le.ScanResult
+import android.bluetooth.le.ScanSettings
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.content.pm.PackageManager
+import android.media.AudioManager
+import android.media.AudioPlaybackConfiguration
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.os.ParcelUuid
+import android.os.SystemClock
+import androidx.core.content.ContextCompat
+import io.github.xerootg.zunelauncher.data.Prefs
+import io.github.xerootg.zunelauncher.earbuds.capod.Broadcast
+import io.github.xerootg.zunelauncher.earbuds.capod.EarbudModel
+import io.github.xerootg.zunelauncher.earbuds.capod.ListeningMode
+import io.github.xerootg.zunelauncher.earbuds.capod.Proximity
+import io.github.xerootg.zunelauncher.media.PlayState
+import io.github.xerootg.zunelauncher.media.Playback
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
+
+/**
+ * AirPods and Beats, while a supported set is the connected audio device (or was within the
+ * last minute, while its case closes). It then listens, in the low-power mode and only for these
+ * broadcasts, while the launcher is in front or audio plays, and stops otherwise; with no such
+ * set connected nothing listens and nothing is shown. What it hears stays in memory: the one
+ * thing kept is the model's name. It never logs.
+ */
+class Earbuds(private val context: Context, private val playback: Playback, private val prefs: Prefs) {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val main = Handler(Looper.getMainLooper())
+    private val adapter: BluetoothAdapter? = context.getSystemService(BluetoothManager::class.java)?.adapter
+    private val audio = context.getSystemService(AudioManager::class.java)
+
+    /**
+     * What has to be granted. From Android 12 the nearby devices permissions, the scan declared
+     * as never used for location; before it, finding broadcasts needs location access.
+     */
+    val permissions: List<String> = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        listOf(Manifest.permission.BLUETOOTH_SCAN, Manifest.permission.BLUETOOTH_CONNECT)
+    } else {
+        listOf(Manifest.permission.ACCESS_FINE_LOCATION)
+    }
+
+    private val _access = MutableStateFlow(readAccess())
+    val access: StateFlow<EarbudsAccess> = _access
+
+    private val _connected = MutableStateFlow(false)
+
+    /** Whether a supported set counts as connected; see [counted]. */
+    val connected: StateFlow<Boolean> = _connected
+
+    private val _present = MutableStateFlow(false)
+
+    /** Whether a supported set is connected right now, not just within the last minute; noise control needs it. */
+    val present: StateFlow<Boolean> = _present
+
+    private val _broadcast = MutableStateFlow<Broadcast?>(null)
+
+    /** What the connected set last said of itself, or null before it has been heard or while none is connected. */
+    val broadcast: StateFlow<Broadcast?> = _broadcast
+
+    private val _model = MutableStateFlow(prefs.earbudsModel?.let { name -> EarbudModel.entries.firstOrNull { it.name == name } })
+
+    /** The set's model as last known, kept across starts; null until one has been heard. */
+    val model: StateFlow<EarbudModel?> = _model
+
+    /** The direct connection for noise control, opened by the earbuds page. */
+    val link = AapLink(scope)
+
+    // The connected set itself, held only in memory, for the direct connection.
+    private var device: BluetoothDevice? = null
+    private var lastConnectedMs: Long? = null
+    private var lingerJob: Job? = null
+    private var inFront = false
+    private var audioPlaying = false
+    private var scanning = false
+    private val heard = ArrayDeque<Heard>()
+    private val earPause = EarPause()
+    private var a2dp: BluetoothProfile? = null
+    private var headset: BluetoothProfile? = null
+
+    private val receiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) = evaluate()
+    }
+
+    private val audioCallback = object : AudioManager.AudioPlaybackCallback() {
+        override fun onPlaybackConfigChanged(configs: MutableList<AudioPlaybackConfiguration>) {
+            audioPlaying = configs.isNotEmpty()
+            evaluate()
+        }
+    }
+
+    private val scanCallback = object : ScanCallback() {
+        override fun onScanResult(callbackType: Int, result: ScanResult) = heardResult(result)
+        override fun onBatchScanResults(results: MutableList<ScanResult>) = results.forEach(::heardResult)
+    }
+
+    /** Starts following connections, Bluetooth and audio; cheap, and nothing is scanned until a set connects. */
+    fun start() {
+        val filter = IntentFilter().apply {
+            addAction(BluetoothAdapter.ACTION_STATE_CHANGED)
+            addAction(BluetoothA2dp.ACTION_CONNECTION_STATE_CHANGED)
+            addAction(BluetoothHeadset.ACTION_CONNECTION_STATE_CHANGED)
+        }
+        ContextCompat.registerReceiver(context, receiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
+        audio?.registerAudioPlaybackCallback(audioCallback, main)
+        audioPlaying = audio?.activePlaybackConfigurations?.isNotEmpty() == true
+        val listener = object : BluetoothProfile.ServiceListener {
+            override fun onServiceConnected(profile: Int, proxy: BluetoothProfile) {
+                if (profile == BluetoothProfile.A2DP) a2dp = proxy else headset = proxy
+                evaluate()
+            }
+
+            override fun onServiceDisconnected(profile: Int) {
+                if (profile == BluetoothProfile.A2DP) a2dp = null else headset = null
+                evaluate()
+            }
+        }
+        safely {
+            adapter?.getProfileProxy(context, listener, BluetoothProfile.A2DP)
+            adapter?.getProfileProxy(context, listener, BluetoothProfile.HEADSET)
+        }
+        scope.launch {
+            playback.state.collect { state -> earPause.onPlaying(state == PlayState.Playing || state == PlayState.Buffering) }
+        }
+        evaluate()
+    }
+
+    /** Hears whether the launcher is in front; listening runs while it is. */
+    fun setInFront(front: Boolean) {
+        inFront = front
+        evaluate()
+    }
+
+    /** Reads everything again, as after the permissions were asked for. */
+    fun refresh() = evaluate()
+
+    /** Opens the direct connection while the earbuds page is up, when a connected set may take noise control. */
+    fun openLink() {
+        val set = device ?: return
+        if (_model.value?.noise == EarbudModel.Noise.None) return
+        link.open(set) { number -> scope.launch { EarbudModel.forModelNumber(number)?.let(::remember) } }
+    }
+
+    fun closeLink() = link.close()
+
+    fun setMode(mode: ListeningMode) = link.setMode(mode)
+
+    private fun evaluate() {
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            main.post(::evaluate)
+            return
+        }
+        val access = readAccess()
+        _access.value = access
+        val set = if (access == EarbudsAccess.Granted) connectedSet() else null
+        val now = SystemClock.elapsedRealtime()
+        if (set == null && device != null) lastConnectedMs = now
+        if (set != null) lastConnectedMs = null
+        if (set != device) link.close()
+        device = set
+        _present.value = set != null
+        val counts = counted(set != null, lastConnectedMs, now)
+        lingerJob?.cancel()
+        if (counts && set == null) {
+            lingerJob = scope.launch {
+                delay(LingerMs - (now - (lastConnectedMs ?: now)))
+                evaluate()
+            }
+        }
+        _connected.value = counts
+        if (!counts) {
+            _broadcast.value = null
+            heard.clear()
+            earPause.forget()
+        }
+        val want = shouldScan(access == EarbudsAccess.Granted, access != EarbudsAccess.BluetoothOff, counts, inFront, audioPlaying, earPause.resumePending)
+        if (want != scanning) if (want) startScan() else stopScan()
+    }
+
+    private fun readAccess(): EarbudsAccess = when {
+        adapter == null -> EarbudsAccess.NoBluetooth
+        permissions.any { ContextCompat.checkSelfPermission(context, it) != PackageManager.PERMISSION_GRANTED } -> EarbudsAccess.NotGranted
+        safely { adapter.isEnabled } != true -> EarbudsAccess.BluetoothOff
+        else -> EarbudsAccess.Granted
+    }
+
+    // A connected audio device that offers Apple's accessory services is AirPods or Beats.
+    @SuppressLint("MissingPermission")
+    private fun connectedSet(): BluetoothDevice? = safely {
+        listOfNotNull(a2dp, headset).flatMap { it.connectedDevices }.firstOrNull { set -> set.uuids?.any { it in AppleServices } == true }
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun startScan() {
+        val scanner = safely { adapter?.bluetoothLeScanner } ?: return
+        val filter = ScanFilter.Builder().setManufacturerData(Proximity.APPLE_COMPANY_ID, StatusPattern, StatusMask).build()
+        val settings = ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_POWER).build()
+        scanning = safely {
+            scanner.startScan(listOf(filter), settings, scanCallback)
+            true
+        } == true
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun stopScan() {
+        scanning = false
+        safely { adapter?.bluetoothLeScanner?.stopScan(scanCallback) }
+    }
+
+    private fun heardResult(result: ScanResult) {
+        if (!_connected.value) return
+        val bytes = result.scanRecord?.getManufacturerSpecificData(Proximity.APPLE_COMPANY_ID) ?: return
+        val decoded = Proximity.decode(bytes) ?: return
+        val now = SystemClock.elapsedRealtime()
+        heard.addLast(Heard(decoded, result.rssi, now))
+        while (heard.isNotEmpty() && now - heard.first().atMs > FreshMs) heard.removeFirst()
+        val picked = pick(heard, _model.value, now) ?: return
+        val next = keepCase(_broadcast.value, picked)
+        _broadcast.value = next
+        next.model?.let(::remember)
+        val model = next.model ?: _model.value
+        val playing = playback.state.value.let { it == PlayState.Playing || it == PlayState.Buffering }
+        when (earPause.onWorn(worn(next), playing, prefs.earbudsPause && earPauseBlocked(model) == null)) {
+            EarAction.Pause -> playback.pause()
+            EarAction.Resume -> if (playback.state.value == PlayState.Paused) playback.playPause()
+            EarAction.Nothing -> Unit
+        }
+    }
+
+    private fun remember(model: EarbudModel) {
+        if (_model.value == model) return
+        _model.value = model
+        prefs.chooseEarbudsModel(model.name)
+    }
+
+    // Bluetooth calls throw when it is off, missing, or a permission was taken back; none of it may crash the launcher.
+    private inline fun <T> safely(block: () -> T): T? = try {
+        block()
+    } catch (_: SecurityException) {
+        null
+    } catch (_: IllegalStateException) {
+        null
+    } catch (_: IllegalArgumentException) {
+        null
+    }
+
+    private companion object {
+        /** The services AirPods and Beats offer, which mark a connected device as one of them. */
+        val AppleServices = setOf(
+            ParcelUuid.fromString("74ec2172-0bad-4d01-8f77-997b2be0722a"),
+            ParcelUuid.fromString("2a72e02b-7b99-778f-014d-ad0b7221ec74"),
+        )
+
+        // The filter matches the status message's type and length at the start of Apple's data,
+        // so the radio passes on nothing else.
+        val StatusPattern = ByteArray(2 + Proximity.STATUS_LENGTH).also {
+            it[0] = Proximity.STATUS_TYPE.toByte()
+            it[1] = Proximity.STATUS_LENGTH.toByte()
+        }
+        val StatusMask = ByteArray(StatusPattern.size).also {
+            it[0] = 0xFF.toByte()
+            it[1] = 0xFF.toByte()
+        }
+    }
+}

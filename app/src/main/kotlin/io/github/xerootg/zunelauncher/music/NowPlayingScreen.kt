@@ -60,6 +60,8 @@ import androidx.compose.ui.unit.em
 import androidx.compose.ui.util.lerp
 import io.github.xerootg.zunelauncher.Screen
 import io.github.xerootg.zunelauncher.ZuneApp
+import io.github.xerootg.zunelauncher.earbuds.Earbuds
+import io.github.xerootg.zunelauncher.earbuds.EarbudsMark
 import io.github.xerootg.zunelauncher.media.MediaSource
 import io.github.xerootg.zunelauncher.media.PlayState
 import io.github.xerootg.zunelauncher.media.Playable
@@ -181,7 +183,7 @@ fun NowPlayingScreen(app: ZuneApp, open: (Screen, HeroOrigin?) -> Unit) {
 
     Box(Modifier.fillMaxSize().pointerInput(Unit) { watchHeld { held = it } }) {
         ArtistBackdrop(rememberArtistPicture(app, current), Modifier.zuneMotion(BackdropMoves))
-        NowPlayingPage(playback, app.library, app.ratingSaver, app.prefs.transportAlways, app.prefs.spokenSpeed, { speed ->
+        NowPlayingPage(playback, app.library, app.ratingSaver, app.earbuds, app.prefs.transportAlways, app.prefs.spokenSpeed, { speed ->
             app.prefs.chooseSpokenSpeed(speed)
             playback.setSpokenSpeed(speed)
         }, open) { transport = true }
@@ -218,6 +220,7 @@ private fun NowPlayingPage(
     playback: Playback,
     library: MediaSource,
     saver: RatingSaver,
+    earbuds: Earbuds,
     transportAlways: Boolean,
     spokenSpeed: Float,
     setSpokenSpeed: (Float) -> Unit,
@@ -250,6 +253,8 @@ private fun NowPlayingPage(
             onClick = back,
         )
         PlayStateMark(state, Modifier.offset(x = zuneUnits(219f), y = zuneUnits(2f)).size(zuneUnits(16f)))
+        // The strip's last place, after the play mark, holds the earbuds' lower battery while they are connected.
+        EarbudsMark(earbuds, Modifier.offset(x = zuneUnits(237f), y = zuneUnits(2f)).size(zuneUnits(22f), zuneUnits(16f)))
         val item = current
         if (item == null) {
             // Just after a play command the player has not reported its item yet: say nothing.

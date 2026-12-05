@@ -1,0 +1,119 @@
+/*
+ * Derived from CAPod (https://github.com/d4rken-org/capod)
+ * Copyright (C) Matthias Urhahn (d4rken) and contributors.
+ * Licensed under the GNU General Public License, version 3. See third_party/capod/NOTICE.
+ */
+package io.github.xerootg.zunelauncher.earbuds.capod
+
+/** The noise control modes, as a set takes them. */
+enum class ListeningMode { Off, NoiseCancelling, Transparency, Adaptive }
+
+/** What the launcher reads from a set over the direct connection; anything else it sends is passed over. */
+sealed interface AapEvent {
+    /** The set's answer to the opening message: [accepted] when it took the session. */
+    data class Opened(val accepted: Boolean) : AapEvent
+
+    /** The noise control mode the set is in now, sent on opening and after each change. */
+    data class Mode(val mode: ListeningMode) : AapEvent
+
+    /** Whether the set lets "off" be chosen, a setting it keeps itself. */
+    data class AllowOff(val allowed: Boolean) : AapEvent
+
+    /** Whether either bud (or the headset) is in the ear, as the set reports each change. */
+    data class Ears(val anyInEar: Boolean) : AapEvent
+
+    /** The model number the set gives for itself; its name and serial, sent alongside, are not read. */
+    data class ModelNumber(val number: String) : AapEvent
+}
+
+/**
+ * The few messages of Apple's accessory protocol the launcher uses, over an L2CAP channel to
+ * the connected set: open the session, ask to be told of changes, read the noise control mode
+ * and set it. Every frame starts with its type in two little-endian bytes; a message frame then
+ * carries its command in bytes 4 and 5 and its payload after.
+ */
+object Aap {
+    /** The channel the sets listen on. */
+    const val PSM = 0x1001
+
+    /** Opens the session. */
+    val open: ByteArray = bytes(0x00, 0x00, 0x04, 0x00, 0x01, 0x00, 0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00)
+
+    /** Asks to be told whenever a setting, the batteries or the ears change. */
+    val notify: List<ByteArray> = listOf(
+        bytes(0x04, 0x00, 0x04, 0x00, 0x0F, 0x00, 0xFF, 0xFF, 0xEF, 0xFF),
+        bytes(0x04, 0x00, 0x04, 0x00, 0x0F, 0x00, 0xFF, 0xFF, 0xFF, 0xFF),
+    )
+
+    /** Asks the set to change its noise control to [mode]. */
+    fun setMode(mode: ListeningMode): ByteArray = controlFrame(LISTEN_MODE, modeWire(mode))
+
+    /** What one frame says, or null for anything not used here, malformed or cut short. Never throws. */
+    fun read(frame: ByteArray): AapEvent? {
+        if (frame.size < 4) return null
+        return when (le16(frame, 0)) {
+            TYPE_OPENED -> if (frame.size >= 6) AapEvent.Opened(le16(frame, 4) == 0) else null
+            TYPE_MESSAGE -> if (frame.size >= 6) message(le16(frame, 4), frame.copyOfRange(6, frame.size)) else null
+            else -> null
+        }
+    }
+
+    private fun message(command: Int, payload: ByteArray): AapEvent? = when (command) {
+        COMMAND_CONTROL -> if (payload.size >= 2) control(payload[0].u(), payload[1].u()) else null
+        // One byte for each bud, the one with the microphone first: 0 in the ear, 1 out, 2 in the case.
+        COMMAND_EARS -> if (payload.size >= 2) AapEvent.Ears(payload[0].u() == 0 || payload[1].u() == 0) else null
+        COMMAND_INFORMATION -> modelNumber(payload)?.let(AapEvent::ModelNumber)
+        else -> null
+    }
+
+    private fun control(setting: Int, value: Int): AapEvent? = when (setting) {
+        LISTEN_MODE -> modeOf(value)?.let(AapEvent::Mode)
+        ALLOW_OFF -> when (value) {
+            0x01 -> AapEvent.AllowOff(true)
+            0x02 -> AapEvent.AllowOff(false)
+            else -> null
+        }
+        else -> null
+    }
+
+    // The information payload starts with a few binary bytes, then strings each ended by a zero:
+    // the set's name, then its model number. Only the model number is taken.
+    private fun modelNumber(payload: ByteArray): String? {
+        var at = payload.indexOfFirst { it.u() in 0x20..0x7E }
+        if (at < 0) return null
+        val strings = mutableListOf<String>()
+        while (strings.size < 2 && at < payload.size) {
+            while (at < payload.size && payload[at].toInt() == 0) at++
+            val start = at
+            while (at < payload.size && payload[at].toInt() != 0) at++
+            if (at > start) strings += String(payload, start, at - start, Charsets.UTF_8)
+        }
+        return strings.getOrNull(1)?.takeIf { it.isNotBlank() }
+    }
+
+    private fun controlFrame(setting: Int, value: Int): ByteArray =
+        bytes(0x04, 0x00, 0x04, 0x00, COMMAND_CONTROL, 0x00, setting, value, 0x00, 0x00, 0x00)
+
+    private fun modeWire(mode: ListeningMode) = when (mode) {
+        ListeningMode.Off -> 0x01
+        ListeningMode.NoiseCancelling -> 0x02
+        ListeningMode.Transparency -> 0x03
+        ListeningMode.Adaptive -> 0x04
+    }
+
+    private fun modeOf(wire: Int) = ListeningMode.entries.firstOrNull { modeWire(it) == wire }
+
+    private const val TYPE_OPENED = 0x0001
+    private const val TYPE_MESSAGE = 0x0004
+    private const val COMMAND_EARS = 0x0006
+    private const val COMMAND_CONTROL = 0x0009
+    private const val COMMAND_INFORMATION = 0x001D
+    private const val LISTEN_MODE = 0x0D
+    private const val ALLOW_OFF = 0x34
+
+    private fun le16(data: ByteArray, at: Int) = data[at].u() or (data[at + 1].u() shl 8)
+
+    private fun Byte.u() = toInt() and 0xFF
+
+    private fun bytes(vararg values: Int) = ByteArray(values.size) { values[it].toByte() }
+}
