@@ -25,12 +25,14 @@ data class ZunePalette(
     val faint: Color,
     val accent: Color,
     val isDark: Boolean,
+    /** The accent for marks on a panel in the text colour, such as a menu's title. */
+    val accentOnText: Color = accent,
 )
 
-fun zunePalette(dark: Boolean, accent: Color) = if (dark) {
-    ZunePalette(Color.Black, Color.White, Color(0xFF9A9A9A), Color(0xFF3A3A3A), accent, true)
+fun zunePalette(dark: Boolean, accent: Color, accentOnText: Color = accent) = if (dark) {
+    ZunePalette(Color.Black, Color.White, Color(0xFF9A9A9A), Color(0xFF3A3A3A), accent, true, accentOnText)
 } else {
-    ZunePalette(Color.White, Color.Black, Color(0xFF6A6A6A), Color(0xFFD0D0D0), accent, false)
+    ZunePalette(Color.White, Color.Black, Color(0xFF6A6A6A), Color(0xFFD0D0D0), accent, false, accentOnText)
 }
 
 val ZuneAccents = listOf(

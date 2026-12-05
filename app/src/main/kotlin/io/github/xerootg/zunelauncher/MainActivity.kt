@@ -246,7 +246,12 @@ private fun ZuneRoot(
     val context = LocalContext.current
     val system = remember(LocalConfiguration.current) { systemAccent(context) }
     val fixedAccents = remember { ZuneAccents.map { it.second } }
-    val palette = zunePalette(dark, resolveAccent(prefs.accent, fixedAccents, system, dark))
+    // The menu panel is in the text colour, so its accent takes the tone for the other background.
+    val palette = zunePalette(
+        dark,
+        resolveAccent(prefs.accent, fixedAccents, system, dark),
+        resolveAccent(prefs.accent, fixedAccents, system, !dark),
+    )
     SideEffect { applyBars(dark, palette.background.toArgb()) }
     LaunchedEffect(prefs.tilt) { app.tilt.wanted = prefs.tilt }
 

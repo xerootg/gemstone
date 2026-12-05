@@ -419,7 +419,7 @@ fun ZuneMenuOverlay(state: OverlayState) {
             state.title.uppercase(),
             ZuneType.Sub,
             Modifier.padding(horizontal = zuneUnits(8f), vertical = 6.dp),
-            color = palette.accent,
+            color = palette.accentOnText,
         )
         for (action in actions) {
             // An entry that cannot be used stays where it is, greyed, with the reason under it.
