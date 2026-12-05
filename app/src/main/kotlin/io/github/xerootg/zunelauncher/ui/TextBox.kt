@@ -11,10 +11,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -22,7 +24,9 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
@@ -30,8 +34,8 @@ import io.github.xerootg.zunelauncher.motion.ZuneMotion
 
 /**
  * A box to type into: a rounded box in the text colour at 0.4, inset 8 units from each side,
- * with the text 8 units inside it. It brightens at the touch and settles back over eight
- * frames. It wraps onto as many lines as it needs, and the enter key starts a new line: it
+ * with the text 8 units inside it. At the touch it brightens and what is typed gains a soft
+ * glow; both settle back over eight frames. It wraps onto as many lines as it needs, and the enter key starts a new line: it
  * never acts on what was typed, so nothing is sent by a stray press of enter.
  */
 @Composable
@@ -49,12 +53,14 @@ fun ZuneTextBox(
     LaunchedEffect(pressed) {
         if (pressed) glow.snapTo(1f) else glow.animateTo(0f, tween(ZuneMotion.frames(8), easing = LinearEasing))
     }
+    val lit by remember { derivedStateOf { glow.value > 0f } }
+    val style = ZuneType.Entry.copy(color = palette.text)
     val corner = zuneUnits(6f)
     val inset = zuneUnits(8f)
     BasicTextField(
         value = value,
         onValueChange = onValueChange,
-        textStyle = ZuneType.Entry.copy(color = palette.text),
+        textStyle = style,
         cursorBrush = SolidColor(palette.accent),
         minLines = minLines,
         keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Default),
@@ -73,6 +79,15 @@ fun ZuneTextBox(
                     .padding(inset),
             ) {
                 if (value.isEmpty()) ZuneText(prompt, ZuneType.Entry, color = palette.text.copy(alpha = 0.6f), maxLines = minLines)
+                // A blurred copy of the text under the field, faded while drawing so a press does
+                // not recompose the box; it lines up because it has the same style and width.
+                if (lit && value.isNotEmpty()) {
+                    BasicText(
+                        value,
+                        Modifier.fillMaxWidth().graphicsLayer { alpha = glow.value },
+                        style.copy(shadow = Shadow(palette.text.copy(alpha = 0.8f), blurRadius = 24f)),
+                    )
+                }
                 field()
             }
         },

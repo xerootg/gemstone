@@ -100,8 +100,8 @@ fun AlbumArt(
 
 /** The line a library page shows where its list would be when there is nothing to list. */
 @Composable
-fun EmptyLine(text: String, modifier: Modifier = Modifier) {
-    ZuneText(text, ZuneType.Note, modifier.padding(start = zuneUnits(8f), top = zuneUnits(16f)), maxLines = 3)
+fun EmptyLine(text: String, modifier: Modifier = Modifier, maxLines: Int = 3) {
+    ZuneText(text, ZuneType.Note, modifier.padding(start = zuneUnits(8f), top = zuneUnits(16f)), maxLines = maxLines)
 }
 
 /**

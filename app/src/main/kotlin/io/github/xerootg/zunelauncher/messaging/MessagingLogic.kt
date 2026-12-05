@@ -6,15 +6,17 @@ import io.github.xerootg.zunelauncher.data.MessageNote
 // The decisions behind the messaging pages, kept free of Android so they can be tested.
 
 /**
- * What is new in one conversation: the messages its notifications carry, oldest first. [openKey]
- * is the newest notification, which tapping opens; [replyKey] and [markReadKey] are the newest
- * ones that offer those actions, or null when none does.
+ * What is new in one conversation: the messages its notifications carry, oldest first. [filed]
+ * is whether the app filed it under a conversation of its own rather than a lone notification.
+ * [openKey] is the newest notification, which tapping opens; [replyKey] and [markReadKey] are
+ * the newest ones that offer those actions, or null when none does.
  */
 class Conversation(
     val id: String,
     val owner: String,
     val title: String,
     val group: Boolean,
+    val filed: Boolean,
     val messages: List<Message>,
     val time: Long,
     val openKey: String,
@@ -43,6 +45,7 @@ fun conversationsOf(notes: List<MessageNote>, chosen: Set<String>): List<Convers
                 owner = head.owner,
                 title = head.title,
                 group = group.any { it.group },
+                filed = head.shortcut != null,
                 messages = messages,
                 time = maxOf(head.time, messages.lastOrNull()?.time ?: 0L),
                 openKey = head.key,
@@ -51,6 +54,27 @@ fun conversationsOf(notes: List<MessageNote>, chosen: Set<String>): List<Convers
             )
         }
         .sortedWith(compareByDescending<Conversation> { it.time }.thenBy { it.id })
+
+/**
+ * [live] if it is still the conversation a page was opened for with [title], else null. One the
+ * app filed keeps who it is with when it is renamed. A lone notification is known only by its
+ * key, and some apps reuse one notification for whoever wrote last; there a different name means
+ * a different person, so the page must not carry on as if it were the same conversation.
+ */
+fun stillOpenFor(live: Conversation?, title: String): Conversation? = live?.takeIf { it.filed || it.title == title }
+
+/**
+ * One key per message that stays with it as new messages arrive and old ones drop off, so a
+ * list moves its rows instead of rebuilding them. A repeat of the same key gets a count.
+ */
+fun messageKeys(messages: List<Message>): List<String> {
+    val seen = HashMap<String, Int>()
+    return messages.map { message ->
+        val key = "m${message.time}|${message.sender}|${message.text.hashCode()}"
+        val count = seen.merge(key, 1, Int::plus)!!
+        if (count == 1) key else "$key#$count"
+    }
+}
 
 /** Who wrote [message], as shown over it: the owner is "you", others by name in a group. */
 fun senderLabel(message: Message, group: Boolean): String? = when {

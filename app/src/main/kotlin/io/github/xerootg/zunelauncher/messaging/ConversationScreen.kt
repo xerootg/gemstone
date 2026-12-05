@@ -15,7 +15,7 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -51,12 +51,13 @@ import io.github.xerootg.zunelauncher.ui.zuneUnits
  * One conversation: who it is with and in which app, then the messages its notification
  * carries, oldest first. Under them, a box to reply in when the app put a reply action on the
  * notification, a row that opens the conversation in the app, and mark as read. When the
- * notification goes away the page says so, keeps what it last showed, dimmed, and offers the app.
+ * notification goes away, or comes back for someone else, the page says it has gone, keeps what
+ * it last showed, dimmed, and offers the app.
  */
 @Composable
 fun ConversationScreen(app: ZuneApp, screen: Screen.Conversation) {
     val inbox = rememberInbox(app)
-    val live = inbox.find(screen.id)
+    val live = stillOpenFor(inbox.find(screen.id), screen.who)
     // What the page last showed, so a notification that goes away does not blank it.
     var last by remember { mutableStateOf(live) }
     LaunchedEffect(live) { if (live != null) last = live }
@@ -69,15 +70,17 @@ fun ConversationScreen(app: ZuneApp, screen: Screen.Conversation) {
     var problem by remember { mutableStateOf<String?>(null) }
 
     Box(Modifier.fillMaxSize()) {
-        PageHeader(screen.title.lowercase())
-        WithLine(app, entry, screen.title, shown?.group == true, Modifier.padding(top = zuneUnits(74f)).zuneMotion(Moves.Content))
+        PageHeader(titleOf(screen.who, entry).lowercase())
+        WithLine(app, entry, titleOf(shown?.title ?: screen.who, entry), shown?.group == true, Modifier.padding(top = zuneUnits(74f)).zuneMotion(Moves.Content))
+        // Every item is keyed, so a message arriving above the reply box moves the box instead of
+        // rebuilding it, which would close the keyboard in the middle of typing.
         LazyColumn(
             Modifier.fillMaxSize().padding(top = zuneUnits(140f)).imePadding().zuneMotion(Moves.Content),
             contentPadding = PaddingValues(top = zuneUnits(16f), bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()),
         ) {
             if (live == null) {
-                item { EmptyLine("this conversation's notification has gone, so nothing newer shows here and replying here has stopped") }
-                item {
+                item(key = "gone") { EmptyLine("the notification has gone: nothing newer shows here and replies have stopped", maxLines = 4) }
+                item(key = "openApp") {
                     ZuneRow(
                         title = "open $name",
                         modifier = Modifier.padding(top = zuneUnits(8f)),
@@ -88,10 +91,13 @@ fun ConversationScreen(app: ZuneApp, screen: Screen.Conversation) {
                 }
             }
             val conversation = shown ?: return@LazyColumn
-            items(conversation.messages) { message -> MessageBlock(message, conversation.group, faded = live == null) }
-            item { Hairline(Modifier.padding(vertical = zuneUnits(10f))) }
+            val keys = messageKeys(conversation.messages)
+            itemsIndexed(conversation.messages, key = { index, _ -> keys[index] }, contentType = { _, _ -> "message" }) { index, message ->
+                MessageBlock(message, conversation.group, faded = live == null, gapBelow = index < conversation.messages.lastIndex)
+            }
+            item(key = "line") { Hairline(Modifier.padding(vertical = zuneUnits(10f))) }
             if (live == null) return@LazyColumn
-            item {
+            item(key = "reply") {
                 val key = live.replyKey
                 if (key == null) {
                     Note("$name does not offer replies on its notification; open it to reply")
@@ -111,8 +117,8 @@ fun ConversationScreen(app: ZuneApp, screen: Screen.Conversation) {
                     }
                 }
             }
-            item { ZuneRow("open in $name", onClick = { openIn(app, live, entry) }) }
-            item {
+            item(key = "open") { ZuneRow("open in $name", onClick = { openIn(app, live, entry) }) }
+            item(key = "read") {
                 val key = live.markReadKey
                 ZuneRow(
                     title = "mark as read",
@@ -141,9 +147,12 @@ private fun WithLine(app: ZuneApp, entry: AppEntry?, title: String, group: Boole
     }
 }
 
-/** One message: who wrote it where that matters, when, and its text in full. */
+/**
+ * One message: who wrote it where that matters, when, and its text in full. [gapBelow] spaces
+ * it from the next message; the last one leaves the spacing to the line under the messages.
+ */
 @Composable
-private fun MessageBlock(message: Message, group: Boolean, faded: Boolean) {
+private fun MessageBlock(message: Message, group: Boolean, faded: Boolean, gapBelow: Boolean) {
     val palette = LocalPalette.current
     val context = LocalContext.current
     val today = DateUtils.isToday(message.time)
@@ -151,7 +160,7 @@ private fun MessageBlock(message: Message, group: Boolean, faded: Boolean) {
     val time = DateUtils.formatDateTime(context, message.time, flags).lowercase()
     Column(
         Modifier
-            .padding(start = zuneUnits(8f), end = zuneUnits(8f), bottom = zuneUnits(12f))
+            .padding(start = zuneUnits(8f), end = zuneUnits(8f), bottom = zuneUnits(if (gapBelow) 12f else 0f))
             .graphicsLayer { alpha = if (faded) 0.4f else 1f },
     ) {
         Row {

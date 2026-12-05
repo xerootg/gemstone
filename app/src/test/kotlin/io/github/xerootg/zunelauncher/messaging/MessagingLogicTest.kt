@@ -3,7 +3,9 @@ package io.github.xerootg.zunelauncher.messaging
 import io.github.xerootg.zunelauncher.data.Message
 import io.github.xerootg.zunelauncher.data.MessageNote
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Test
 
 class MessagingLogicTest {
@@ -129,5 +131,47 @@ class MessagingLogicTest {
     fun pickerLine() {
         assertEquals("on · suggested", pickerLine(on = true, suggested = true))
         assertEquals("off", pickerLine(on = false, suggested = false))
+    }
+
+    @Test
+    fun equalTimesKeepAFixedOrder() {
+        // Two conversations with the same time: by id, the same way on every update.
+        val result = conversationsOf(listOf(note("b"), note("a")), chat)
+        assertEquals(listOf("a", "b"), result.map { it.openKey })
+        // Two notifications of one conversation with the same time: the lower key leads.
+        val one = conversationsOf(listOf(note("y", shortcut = "sam", canReply = true), note("x", shortcut = "sam", canReply = true)), chat)
+        assertEquals("x", one.single().openKey)
+        assertEquals("x", one.single().replyKey)
+    }
+
+    @Test
+    fun aReusedNotificationForSomeoneElseIsNotTheSameConversation() {
+        // The app reuses one notification, so the key and the id stay while the person changes.
+        val sam = conversationsOf(listOf(note("k", title = "Sam")), chat).single()
+        val alex = conversationsOf(listOf(note("k", title = "Alex", messages = listOf(Message("Alex", "yo", 200)))), chat).single()
+        assertEquals(sam.id, alex.id)
+        assertSame(sam, stillOpenFor(sam, "Sam"))
+        assertNull(stillOpenFor(alex, "Sam"))
+        assertNull(stillOpenFor(null, "Sam"))
+    }
+
+    @Test
+    fun aConversationTheAppFiledSurvivesARename() {
+        val renamed = conversationsOf(listOf(note("k", shortcut = "family", title = "Family trip")), chat).single()
+        assertNotNull(stillOpenFor(renamed, "Family"))
+    }
+
+    @Test
+    fun messageKeysAreUniqueAndStayWithTheirMessage() {
+        val a = Message("Sam", "hi", 100)
+        val b = Message(null, "hi", 100)
+        val c = Message("Sam", "later", 300)
+        val before = messageKeys(listOf(a, b))
+        val after = messageKeys(listOf(b, c))
+        // b keeps its key when a drops off the front and c arrives at the end.
+        assertEquals(before[1], after[0])
+        assertEquals(3, (before + after).toSet().size)
+        // The same message twice still gets two keys.
+        assertEquals(2, messageKeys(listOf(a, a)).toSet().size)
     }
 }

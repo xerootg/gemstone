@@ -56,24 +56,41 @@ class NotificationService : NotificationListenerService() {
             return
         }
         for (sbn in active) {
-            val notification = sbn.notification
-            // Skip the things that are not news: playback and other ongoing status, group wrappers.
-            if (sbn.isOngoing || notification.flags and Notification.FLAG_GROUP_SUMMARY != 0) continue
-            val owner = "${sbn.packageName}#${users.getSerialNumberForUser(sbn.user)}"
-            readMessage(sbn, owner)?.let { (message, handle) ->
-                messages += message
-                acting[sbn.key] = handle
+            // Another app's notification can fail to read, a bundle that will not unpack for one;
+            // that one is skipped so it cannot take the launcher down, now or on every reconnect.
+            // Only the kind of failure is logged, never what the notification says.
+            try {
+                read(sbn, users, grouped, messages, acting)
+            } catch (e: Exception) {
+                Log.w(Tag, "skipped a notification (${e.javaClass.simpleName})")
             }
-            val title = notification.extras.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty()
-            val text = notification.extras.getCharSequence(Notification.EXTRA_TEXT)?.toString().orEmpty()
-            if (title.isBlank() && text.isBlank()) continue
-            grouped.getOrPut(owner) { ArrayList() } += Note(sbn.key, title, text, sbn.postTime, notification.contentIntent)
         }
         for (list in grouped.values) list.sortByDescending { it.time }
         handles = acting
         _notes.value = grouped
         _messages.value = messages
         _posters.value += messages.map { it.owner }
+    }
+
+    private fun read(
+        sbn: StatusBarNotification,
+        users: UserManager,
+        grouped: HashMap<String, MutableList<Note>>,
+        messages: ArrayList<MessageNote>,
+        acting: HashMap<String, NoteHandles>,
+    ) {
+        val notification = sbn.notification
+        // Skip the things that are not news: playback and other ongoing status, group wrappers.
+        if (sbn.isOngoing || notification.flags and Notification.FLAG_GROUP_SUMMARY != 0) return
+        val owner = "${sbn.packageName}#${users.getSerialNumberForUser(sbn.user)}"
+        readMessage(sbn, owner)?.let { (message, handle) ->
+            messages += message
+            acting[sbn.key] = handle
+        }
+        val title = notification.extras.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty()
+        val text = notification.extras.getCharSequence(Notification.EXTRA_TEXT)?.toString().orEmpty()
+        if (title.isBlank() && text.isBlank()) return
+        grouped.getOrPut(owner) { ArrayList() } += Note(sbn.key, title, text, sbn.postTime, notification.contentIntent)
     }
 
     companion object {

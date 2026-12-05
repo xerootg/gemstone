@@ -27,11 +27,15 @@ fun AppPickerScreen(app: ZuneApp) {
     val palette = LocalPalette.current
     ZuneScreen("choose apps") {
         ZuneText(
-            "apps switched on show their new conversations under messaging",
+            if (inbox.saved) {
+                "apps switched on show their new conversations under messaging"
+            } else {
+                "apps switched on show their new conversations under messaging. these are suggestions and are not saved until you change one"
+            },
             ZuneType.Detail,
             Modifier.padding(horizontal = zuneUnits(8f), vertical = zuneUnits(8f)),
             color = palette.dim,
-            maxLines = 3,
+            maxLines = 4,
         )
         val list = remember(inbox.apps) { lettered(inbox.apps, AppEntry::label) { it.owner } }
         LetteredList(list, Modifier.weight(1f)) { entry, slot ->

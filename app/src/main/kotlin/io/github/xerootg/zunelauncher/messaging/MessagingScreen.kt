@@ -33,8 +33,7 @@ import io.github.xerootg.zunelauncher.ui.ZuneRow
 import io.github.xerootg.zunelauncher.ui.ZuneScreen
 import io.github.xerootg.zunelauncher.ui.zuneUnits
 
-private const val NothingNew =
-    "nothing new right now. a conversation shows here only while its app has a notification up for it; this page keeps no history"
+private const val NothingNew = "nothing new. a conversation shows here only while its notification is up; this page keeps no history"
 
 /**
  * The messaging page, a twist of two sections. "new" lists the conversations the chosen apps
@@ -45,10 +44,8 @@ private const val NothingNew =
 fun MessagingScreen(app: ZuneApp, open: (Screen, HeroOrigin?) -> Unit) {
     val inbox = rememberInbox(app)
     ZuneScreen("messaging", contentTop = 65f, contentRise = 84f) {
-        HoldTiming(ZuneMotion.SocialHoldMenu) {
-            ZunePivot(listOf("new", "apps"), stripMoves = SocialStripMoves) { page ->
-                if (page == 0) NewSection(app, inbox, open) else AppsSection(app, inbox, open)
-            }
+        ZunePivot(listOf("new", "apps"), stripMoves = SocialStripMoves) { page ->
+            if (page == 0) NewSection(app, inbox, open) else AppsSection(app, inbox, open)
         }
     }
 }
@@ -58,37 +55,49 @@ private fun NewSection(app: ZuneApp, inbox: Inbox, open: (Screen, HeroOrigin?) -
     val context = LocalContext.current
     val overlay = LocalOverlay.current
     val state = rememberLazyListState()
-    LazyColumn(Modifier.fillMaxSize(), state, contentPadding = WindowInsets.navigationBars.asPaddingValues()) {
-        when {
-            !inbox.access -> item {
-                ZuneRow(
-                    title = "allow notification access",
-                    modifier = Modifier.padding(top = zuneUnits(16f)).zuneItem(1),
-                    detail = "then new conversations from your chosen apps show here, with replies where an app offers them",
-                    onClick = { openNotificationAccess(context) },
-                )
-            }
-            inbox.chosen.isEmpty() -> item { EmptyLine("no messaging apps chosen yet. choose them under apps") }
-            inbox.conversations.isEmpty() -> item { EmptyLine(NothingNew) }
-            else -> {
-                item { Spacer(Modifier.height(zuneUnits(16f))) }
-                itemsIndexed(inbox.conversations, key = { _, it -> it.id }) { index, conversation ->
-                    val entry = inbox.app(conversation.owner)
-                    val name = rememberPlace()
-                    InboxRow(
-                        app = app,
-                        conversation = conversation,
-                        entry = entry,
-                        name = name,
-                        modifier = Modifier.zuneItem { index - state.firstVisibleItemIndex + 1 },
-                        onLongClick = { showConversationMenu(app, overlay, conversation, entry) },
-                        onClick = {
-                            open(
-                                Screen.Conversation(conversation.id, titleOf(conversation, entry), conversation.owner),
-                                HeroOrigin(conversation.id, name.rect),
-                            )
-                        },
+    // Inbox rows answer a hold sooner than library rows; the app rows under "apps" keep the
+    // library pace that their press look is built for.
+    HoldTiming(ZuneMotion.SocialHoldMenu) {
+        LazyColumn(Modifier.fillMaxSize(), state, contentPadding = WindowInsets.navigationBars.asPaddingValues()) {
+            when {
+                !inbox.access -> item {
+                    ZuneRow(
+                        title = "allow notification access",
+                        modifier = Modifier.padding(top = zuneUnits(16f)).zuneItem(1),
+                        detail = "then new conversations from your chosen apps show here, with replies where an app offers them",
+                        onClick = { openNotificationAccess(context) },
                     )
+                }
+                !inbox.connected -> item {
+                    ZuneRow(
+                        title = "waiting for the system",
+                        modifier = Modifier.padding(top = zuneUnits(16f)).zuneItem(1),
+                        detail = "access is allowed, but the system has not started reading notifications yet. tap to ask it again",
+                        onClick = { requestListenerRebind(context) },
+                    )
+                }
+                inbox.chosen.isEmpty() -> item { EmptyLine("no messaging apps chosen yet. choose them under apps") }
+                inbox.conversations.isEmpty() -> item { EmptyLine(NothingNew, maxLines = 4) }
+                else -> {
+                    item { Spacer(Modifier.height(zuneUnits(16f))) }
+                    itemsIndexed(inbox.conversations, key = { _, it -> it.id }) { index, conversation ->
+                        val entry = inbox.app(conversation.owner)
+                        val name = rememberPlace()
+                        InboxRow(
+                            app = app,
+                            conversation = conversation,
+                            entry = entry,
+                            name = name,
+                            modifier = Modifier.zuneItem { index - state.firstVisibleItemIndex + 1 },
+                            onLongClick = { showConversationMenu(app, overlay, conversation, entry) },
+                            onClick = {
+                                open(
+                                    Screen.Conversation(conversation.id, conversation.title, conversation.owner),
+                                    HeroOrigin(conversation.id, name.rect),
+                                )
+                            },
+                        )
+                    }
                 }
             }
         }

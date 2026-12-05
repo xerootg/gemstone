@@ -38,8 +38,8 @@ import io.github.xerootg.zunelauncher.ui.zuneUnits
 /** The app's name where a line needs it, and a stand-in when the app is gone. */
 fun appName(entry: AppEntry?): String = entry?.label ?: "the app"
 
-/** Who a conversation is with; the app's name when its notification names no one. */
-fun titleOf(conversation: Conversation, entry: AppEntry?): String = conversation.title.ifEmpty { appName(entry) }
+/** Who a conversation is with, as [who] names them; the app's name when no one is named. */
+fun titleOf(who: String, entry: AppEntry?): String = who.ifEmpty { appName(entry) }
 
 /**
  * Opens a conversation where it lives: what tapping its notification would open, or the app
@@ -57,7 +57,7 @@ fun openIn(app: ZuneApp, conversation: Conversation?, entry: AppEntry?) {
 fun showConversationMenu(app: ZuneApp, overlay: OverlayState, conversation: Conversation, entry: AppEntry?) {
     val name = appName(entry)
     overlay.show(
-        titleOf(conversation, entry),
+        titleOf(conversation.title, entry),
         listOf(
             MenuAction("open in $name") { openIn(app, conversation, entry) },
             MenuAction("mark as read", blocked = if (conversation.markReadKey == null) "only when $name offers it on its notification" else null) {
@@ -82,9 +82,10 @@ fun AppPicture(app: ZuneApp, entry: AppEntry?, size: Dp, modifier: Modifier = Mo
             .drawBehind {
                 val level = hold?.level ?: 0f
                 if (level <= 0f) return@drawBehind
-                // The highlight reaches well past the picture, about 88 units across for a 60-unit one.
+                // The highlight reaches well past the picture, about 88 units across for a 60-unit
+                // one, and is not clipped to the row so it can spill over its edges.
                 drawCircle(
-                    Brush.radialGradient(listOf(palette.text.copy(alpha = 0.3f * level), Color.Transparent)),
+                    Brush.radialGradient(listOf(palette.text.copy(alpha = 0.8f * level), Color.Transparent)),
                     radius = this.size.minDimension * 0.73f,
                 )
                 drawRect(palette.text.copy(alpha = level), style = Stroke(width = 1.5f))
@@ -116,21 +117,25 @@ fun InboxRow(
 ) {
     val palette = LocalPalette.current
     val hold = rememberHold(ZuneMotion.SocialHoldSelect)
-    Box(modifier.fillMaxWidth().height(zuneUnits(64f)).zuneHold(hold, onLongClick, onClick).clipToBounds()) {
+    Box(modifier.fillMaxWidth().height(zuneUnits(64f)).zuneHold(hold, onLongClick, onClick)) {
         AppPicture(app, entry, zuneUnits(60f), Modifier.padding(start = zuneUnits(8f), top = zuneUnits(2f)), hold)
-        RowText(
-            titleOf(conversation, entry),
-            ZuneType.Song,
-            palette.text,
-            Modifier.padding(start = zuneUnits(76f), top = zuneUnits(8f)).trackPlace(name),
-            glow = hold::level,
-        )
-        RowText(
-            latestLine(conversation),
-            ZuneType.Detail,
-            palette.text,
-            Modifier.padding(start = zuneUnits(76f), top = zuneUnits(33f)).brightenWith(hold),
-            glow = hold::level,
-        )
+        // Only the text is cut at the right edge; the picture's highlight may reach past the row.
+        // The cut starts a little left of the text so the name's glow is not sliced there.
+        Box(Modifier.matchParentSize().padding(start = zuneUnits(68f)).clipToBounds()) {
+            RowText(
+                titleOf(conversation.title, entry),
+                ZuneType.Song,
+                palette.text,
+                Modifier.padding(start = zuneUnits(8f), top = zuneUnits(8f)).trackPlace(name),
+                glow = hold::level,
+            )
+            RowText(
+                latestLine(conversation),
+                ZuneType.Detail,
+                palette.text,
+                Modifier.padding(start = zuneUnits(8f), top = zuneUnits(33f)).brightenWith(hold),
+                glow = hold::level,
+            )
+        }
     }
 }

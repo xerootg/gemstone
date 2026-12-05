@@ -71,8 +71,11 @@ sealed interface Screen {
     data object Messaging : Screen
     data object MessagingApps : Screen
 
-    /** A conversation by its id, with its title and app kept for the header while it loads or once it is gone. */
-    data class Conversation(val id: String, val title: String, val owner: String) : Screen
+    /**
+     * A conversation by its id, with who it is with as its notification named them and its app.
+     * Both are kept for the header once it is gone, and [who] ties the page to that person.
+     */
+    data class Conversation(val id: String, val who: String, val owner: String) : Screen
     data object Settings : Screen
     data object Music : Screen
     data class MusicArtist(val artist: Artist) : Screen

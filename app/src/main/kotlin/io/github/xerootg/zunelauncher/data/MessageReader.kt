@@ -20,6 +20,7 @@ internal class NoteHandles(
 )
 
 private const val Attachment = "(attachment)"
+private const val Someone = "someone"
 
 private fun Notification.Action.freeFormInput(): RemoteInput? = remoteInputs?.firstOrNull { it.allowFreeFormInput }
 
@@ -37,18 +38,19 @@ internal fun readMessage(sbn: StatusBarNotification, owner: String): Pair<Messag
     val messages = style?.messages.orEmpty().mapNotNull { message ->
         val text = message.text?.toString()?.trim().orEmpty().ifEmpty { if (message.dataMimeType != null) Attachment else "" }
         if (text.isEmpty()) return@mapNotNull null
-        val sender = if (isOwner(message.person, style?.user)) null else message.person?.name?.toString()?.trim()
+        // Someone else with no name must not read as the owner, who is the only null sender.
+        val sender = if (isOwner(message.person, style?.user)) null else message.person?.name?.toString()?.trim().orEmpty().ifEmpty { Someone }
         Message(sender, text, message.timestamp)
     }.ifEmpty {
         // No conversation layout: the notification's own title and text are the one message.
         val text = (extras.getCharSequence(Notification.EXTRA_BIG_TEXT) ?: extras.getCharSequence(Notification.EXTRA_TEXT))
             ?.toString()?.trim().orEmpty()
         if (text.isEmpty()) return null
-        listOf(Message(title.ifEmpty { null }, text, sbn.postTime))
+        listOf(Message(title.ifEmpty { Someone }, text, sbn.postTime))
     }
 
     val who = style?.conversationTitle?.toString()?.trim()?.takeIf { it.isNotEmpty() }
-        ?: messages.lastOrNull { it.sender != null }?.sender?.takeIf { it.isNotEmpty() }
+        ?: messages.lastOrNull { it.sender != null && it.sender != Someone }?.sender
         ?: title
 
     // Actions the system itself suggests are not the app's; only the app's own may be used.
