@@ -14,7 +14,6 @@ import io.github.xerootg.zunelauncher.media.PageAsk
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
@@ -49,7 +48,12 @@ class FdroidMarket(
     private val lock = Mutex()
     private var loaded = false
     private var catalogue: Catalogue? = null
-    private var reading: Job? = null
+
+    // Whether a read is out, and whether a pull came in while it was, both guarded by this object.
+    // Kept by hand rather than read off the read's job: the job is still active while it publishes
+    // its outcome, and anything that reacts to that outcome must already see the read as over.
+    private var readOut = false
+    private var pulledMeanwhile = false
 
     // Why the last read failed, as a shelf says it, while there is no copy to show instead.
     @Volatile
@@ -65,8 +69,34 @@ class FdroidMarket(
 
     override fun freshen(force: Boolean) {
         synchronized(this) {
-            if (reading?.isActive == true) return
-            reading = scope.launch { read(force) }
+            if (readOut) {
+                // A pull that lands while a read is finishing still gets a read of its own.
+                if (force) pulledMeanwhile = true
+                return
+            }
+            readOut = true
+        }
+        scope.launch { reads(force) }
+    }
+
+    // Reads until no pull is waiting. Each outcome is published only after the bookkeeping that
+    // says whether another read follows, so a page that reacts to it asks a provider that agrees.
+    private suspend fun reads(firstForced: Boolean) {
+        var force = firstForced
+        while (true) {
+            val outcome = try {
+                read(force)
+            } catch (e: Throwable) {
+                synchronized(this) { readOut = false; pulledMeanwhile = false }
+                _status.value = null
+                throw e
+            }
+            val again = synchronized(this) {
+                pulledMeanwhile.also { pulled -> if (!pulled) readOut = false; pulledMeanwhile = false }
+            }
+            outcome.publish()
+            if (!again) return
+            force = true
         }
     }
 
@@ -148,6 +178,11 @@ class FdroidMarket(
 
     override fun installing(key: String): StateFlow<InstallStep> = flowOf(key)
 
+    override fun forget(key: String) {
+        val step = installs[key] ?: return
+        synchronized(step) { if (!step.value.busy) step.value = InstallStep.Idle }
+    }
+
     private fun flowOf(key: String) = installs.getOrPut(key) { MutableStateFlow(InstallStep.Idle) }
 
     // The kept copy, read from disk the first time it is wanted.
@@ -162,20 +197,27 @@ class FdroidMarket(
     // With no copy yet: a first read is started if none has been tried, and the shelf says it is
     // coming; after a failed one, the shelf says why, and asking again is the owner's tap.
     private fun notYet(): MarketResult.Refused {
-        lastTrouble?.let { if (reading?.isActive != true) return MarketResult.Refused(it) }
+        lastTrouble?.let { if (!synchronized(this) { readOut }) return MarketResult.Refused(it) }
         freshen(force = false)
         return MarketResult.Refused(MarketTrouble.Preparing)
     }
 
-    private suspend fun read(force: Boolean) {
+    // What a finished read tells the pages: the status line to show, and whether their shelves should ask again.
+    private class Outcome(val status: CatalogueStatus?, val askAgain: Boolean)
+
+    private fun Outcome.publish() {
+        _status.value = status
+        if (askAgain) _revision.value++
+    }
+
+    private suspend fun read(force: Boolean): Outcome {
         val kept = copy()
         val checked = withContext(Dispatchers.IO) { store.checkedAt() }
         if (!force && kept != null && checked != null && clock() - checked in 0 until DAY_MS) {
             // A forced read that failed leaves nothing to warn of while the copy is still current.
-            if (_status.value?.failed == true) _status.value = null
-            return
+            return Outcome(_status.value?.takeUnless { it.failed }, askAgain = false)
         }
-        try {
+        return try {
             val changed = withContext(Dispatchers.IO) {
                 fetcher.fetch(kept?.head) { step -> _status.value = CatalogueStatus(lineFor(step)) }
             }
@@ -186,10 +228,8 @@ class FdroidMarket(
             }
             withContext(Dispatchers.IO) { store.markChecked(clock()) }
             lastTrouble = null
-            _status.value = null
-            if (changed || kept == null) _revision.value++
+            Outcome(null, changed || kept == null)
         } catch (e: CancellationException) {
-            _status.value = null
             throw e
         } catch (e: Exception) {
             val (trouble, line) = when (e) {
@@ -199,9 +239,8 @@ class FdroidMarket(
                 else -> MarketTrouble.Failed to "the catalogue could not be read; tap to try again"
             }
             lastTrouble = trouble
-            _status.value = CatalogueStatus(line, failed = true)
             // A page waiting on a first copy hears that none is coming.
-            if (kept == null) _revision.value++
+            Outcome(CatalogueStatus(line, failed = true), askAgain = kept == null)
         }
     }
 

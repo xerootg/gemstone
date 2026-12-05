@@ -80,6 +80,13 @@ interface AppShelves {
     suspend fun screenshots(key: String, page: PageAsk): MarketResult<MarketPage<String>> = NotOffered
     suspend fun install(key: String): MarketResult<Unit> = NotOffered
     fun installing(key: String): StateFlow<InstallStep> = NotInstalling
+
+    /**
+     * Lets go of how the last install of [key] went, as its page is left, so the next visit does
+     * not open on an old failure or an old prompt to confirm. One under way goes on, and an answer
+     * the phone's installer gives later is still heard.
+     */
+    fun forget(key: String) {}
 }
 
 /** One line about a catalogue's own copy; [failed] when it is why the last read went wrong, which a tap can try again. */

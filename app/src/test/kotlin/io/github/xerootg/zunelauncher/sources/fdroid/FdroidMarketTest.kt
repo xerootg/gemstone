@@ -138,4 +138,14 @@ class FdroidMarketTest {
         val step = market.installing("org.example.notes").first { it is InstallStep.Failed }
         assertTrue(!step.busy)
     }
+
+    @Test
+    fun aFinishedInstallsLineIsLetGoWhenItsPageIsLeft() = runBlocking {
+        val market = market(Installs { _, _, _, _ -> throw IllegalStateException("too many sessions") })
+        market.firstCopy()
+        market.install("org.example.notes")
+        market.installing("org.example.notes").first { it is InstallStep.Failed }
+        market.forget("org.example.notes")
+        assertEquals(InstallStep.Idle, market.installing("org.example.notes").value)
+    }
 }

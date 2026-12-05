@@ -10,7 +10,7 @@ fun accessWords(permissions: List<String>): List<String> {
     val words = LinkedHashSet<String>()
     for (permission in permissions) {
         val short = permission.substringAfterLast('.')
-        if (short in UNREMARKABLE || !permission.startsWith("android.permission.")) continue
+        if (short in UNREMARKABLE || short.startsWith(FOREGROUND_KIND) || !permission.startsWith("android.permission.")) continue
         words += KNOWN.entries.firstOrNull { short in it.value }?.key ?: short.lowercase().replace('_', ' ')
     }
     return KNOWN.keys.filter { it in words } + words.filter { it !in KNOWN }
@@ -31,6 +31,7 @@ private val KNOWN = linkedMapOf(
     ),
     "body sensors and activity" to setOf("BODY_SENSORS", "BODY_SENSORS_BACKGROUND", "ACTIVITY_RECOGNITION"),
     "nearby devices" to setOf("BLUETOOTH_CONNECT", "BLUETOOTH_SCAN", "BLUETOOTH_ADVERTISE", "NEARBY_WIFI_DEVICES", "UWB_RANGING"),
+    "devices on your network" to setOf("ACCESS_LOCAL_NETWORK"),
     "notifications it posts" to setOf("POST_NOTIFICATIONS"),
     "drawing over other apps" to setOf("SYSTEM_ALERT_WINDOW"),
     "installing apps" to setOf("REQUEST_INSTALL_PACKAGES"),
@@ -45,4 +46,10 @@ private val UNREMARKABLE = setOf(
     "WAKE_LOCK", "VIBRATE", "FOREGROUND_SERVICE", "BLUETOOTH", "BLUETOOTH_ADMIN", "USE_FINGERPRINT", "USE_BIOMETRIC",
     "REQUEST_IGNORE_BATTERY_OPTIMIZATIONS", "SET_WALLPAPER", "NFC", "EXPAND_STATUS_BAR", "REQUEST_DELETE_PACKAGES",
     "SCHEDULE_EXACT_ALARM", "USE_EXACT_ALARM", "READ_SYNC_SETTINGS", "WRITE_SYNC_SETTINGS", "TRANSMIT_IR",
+    "MODIFY_AUDIO_SETTINGS",
 )
+
+// The kinds of foreground service an app declares (data sync, media playback and so on): each
+// only says what its running service is for, granted like the plain one.
+private const val FOREGROUND_KIND = "FOREGROUND_SERVICE_"
+

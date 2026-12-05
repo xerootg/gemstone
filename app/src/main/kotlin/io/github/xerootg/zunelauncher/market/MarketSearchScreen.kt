@@ -6,7 +6,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import io.github.xerootg.zunelauncher.Screen
 import io.github.xerootg.zunelauncher.ZuneApp
 import io.github.xerootg.zunelauncher.media.MarketProvider
@@ -22,6 +24,7 @@ import io.github.xerootg.zunelauncher.music.rememberPlace
 import io.github.xerootg.zunelauncher.ui.ZunePivot
 import io.github.xerootg.zunelauncher.ui.ZuneRow
 import io.github.xerootg.zunelauncher.ui.ZuneScreen
+import io.github.xerootg.zunelauncher.ui.rememberPullDown
 
 private const val NoSearch = "none of your catalogues can be searched: add a music server to search it"
 private const val NothingFound = "nothing found"
@@ -125,16 +128,21 @@ private fun Songs(app: ZuneApp, providers: List<MarketProvider>, query: String, 
     }
 }
 
-/** The apps every app catalogue found, as the apps section lists them. */
+/**
+ * The apps every app catalogue found, as the apps section lists them. As there, an old copy is
+ * brought up to date when the section is shown, and any copy when the list is pulled down.
+ */
 @Composable
 private fun Apps(app: ZuneApp, providers: List<MarketProvider>, query: String, open: (Screen, HeroOrigin?) -> Unit) {
     val revision = rememberAppsRevision(providers)
-    val shelf = rememberShelf("apps", providers, query, revision) { provider, page -> provider.apps?.search(query, page) }
+    val shelf = rememberShelf("apps", providers, query, copy = revision) { provider, page -> provider.apps?.search(query, page) }
     val recovery = rememberRecovery(app, open)
-    Column(Modifier.fillMaxSize()) {
+    LaunchedEffect(providers) { providers.forEach { it.apps?.freshen(force = false) } }
+    val pull = rememberPullDown { providers.forEach { it.apps?.freshen(force = true) } }
+    Column(Modifier.fillMaxSize().nestedScroll(pull)) {
         CatalogueLines(providers)
         Listing {
-            shelfParts(shelf, empty = NothingFound, none = NoAppCatalogue, recovery = recovery) { part -> appRows(part, open) }
+            shelfParts(shelf, empty = NothingFound, none = NoAppCatalogue, recovery = recovery, pullable = true) { part -> appRows(part, open) }
         }
     }
 }

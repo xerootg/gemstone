@@ -4,6 +4,7 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageInstaller
+import android.content.pm.PackageManager
 import android.os.Build
 import io.github.xerootg.zunelauncher.media.InstallStep
 import kotlinx.coroutines.CancellationException
@@ -110,6 +111,10 @@ class ApkInstaller(private val context: Context, private val http: OkHttpClient)
             setAppPackageName(packageName)
             setSize(apk.length())
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_REQUIRED)
+            // Installed at the owner's asking from a catalogue, not opened as a loose file, which
+            // the system holds to stricter rules about the settings an app may be granted.
+            setInstallReason(PackageManager.INSTALL_REASON_USER)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) setPackageSource(PackageInstaller.PACKAGE_SOURCE_STORE)
         }
         val id = installer.createSession(params)
         try {

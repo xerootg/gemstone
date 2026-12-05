@@ -149,9 +149,14 @@ class IndexParser(val device: Device) {
     // A version with the fingerprints of the keys its APK is signed with.
     private class Signed(val version: CatalogueVersion, val signers: List<String>)
 
-    // Android 14 and later refuse to install an app made for a version older than Android 6. A
-    // version whose target the index leaves out is offered, and the installer has the last word.
-    private fun refusedAsTooOld(targetSdk: Int) = device.sdk >= ANDROID_14 && targetSdk < ANDROID_6
+    // Android 14 refuses to install an app made for a version older than Android 6, and Android
+    // 15 and later one made for a version older than Android 7. A version whose target the index
+    // leaves out is offered, and the installer has the last word.
+    private fun refusedAsTooOld(targetSdk: Int) = when {
+        device.sdk >= ANDROID_15 -> targetSdk < ANDROID_7
+        device.sdk >= ANDROID_14 -> targetSdk < ANDROID_6
+        else -> false
+    }
 
     private fun fileOf(json: JsonReader): Triple<String, String, Long>? {
         var path: String? = null
@@ -222,10 +227,12 @@ class IndexParser(val device: Device) {
     private fun <T> pick(byLocale: Map<String, T>): T? = pickLocale(byLocale, device.locales)
 
     companion object {
-        /** The index allows descriptions up to four thousand characters; more is cut, so one cannot swell the copy. */
+        /** The most of a description kept, in characters; more is cut, so one cannot swell the copy. */
         const val DESCRIPTION_LIMIT = 8000
 
+        private const val ANDROID_15 = 35
         private const val ANDROID_14 = 34
+        private const val ANDROID_7 = 24
         private const val ANDROID_6 = 23
     }
 }

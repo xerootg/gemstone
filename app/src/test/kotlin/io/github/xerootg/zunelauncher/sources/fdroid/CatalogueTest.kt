@@ -77,7 +77,8 @@ class CatalogueTest {
                 listOf(
                     "android.permission.READ_LOGS", "android.permission.CAMERA", "android.permission.WAKE_LOCK",
                     "android.permission.INTERNET", "android.permission.READ_MEDIA_IMAGES", "android.permission.READ_EXTERNAL_STORAGE",
-                    "org.example.notes.permission.OWN",
+                    "org.example.notes.permission.OWN", "android.permission.FOREGROUND_SERVICE_DATA_SYNC",
+                    "android.permission.MODIFY_AUDIO_SETTINGS",
                 ),
             ),
         )

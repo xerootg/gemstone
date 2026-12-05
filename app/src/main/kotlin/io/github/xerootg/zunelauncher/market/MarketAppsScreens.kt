@@ -12,10 +12,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.liveRegion
-import androidx.compose.ui.semantics.semantics
 import io.github.xerootg.zunelauncher.Screen
 import io.github.xerootg.zunelauncher.ZuneApp
 import io.github.xerootg.zunelauncher.media.CatalogueStatus
@@ -145,8 +142,8 @@ internal fun CatalogueLines(providers: List<MarketProvider>) {
     for ((provider, note) in notes) {
         if (note == null) continue
         val tap = if (note.failed) Modifier.zunePress(highlight = palette.text, role = Role.Button) { provider.apps?.freshen(force = true) } else Modifier
-        // Read out as it changes, as a read's progress and failure are otherwise only seen.
-        EmptyLine("${provider.name}: ${note.line}", tap.semantics { liveRegion = LiveRegionMode.Polite }, maxLines = 3)
+        val line = "${provider.name}: ${note.line}"
+        EmptyLine(line, tap.spokenAsStage(line), maxLines = 3)
     }
 }
 
@@ -160,23 +157,23 @@ private fun TroubleLines(all: List<Lists>, retry: () -> Unit, signIn: (() -> Uni
 @Composable
 private fun AppList(app: ZuneApp, all: List<Lists>, name: String, revision: List<Int>, open: (Screen, HeroOrigin?) -> Unit) {
     val keeping = all.filter { lists -> lists.lists.any { it.name == name } }
-    val shelf = rememberShelf("list-$name", keeping.map(Lists::provider), revision) { provider, page ->
+    val shelf = rememberShelf("list-$name", keeping.map(Lists::provider), copy = revision) { provider, page ->
         val list = keeping.firstOrNull { it.provider.id == provider.id }?.lists?.firstOrNull { it.name == name }
         list?.let { provider.apps?.apps(it, page) }
     }
     val recovery = rememberRecovery(app, open)
     Listing {
-        shelfParts(shelf, empty = "no apps on this list", none = NoAppCatalogue, recovery = recovery) { part -> appRows(part, open) }
+        shelfParts(shelf, empty = "no apps on this list", none = NoAppCatalogue, recovery = recovery, pullable = true) { part -> appRows(part, open) }
     }
 }
 
 /** Every catalogue's categories under its name; each opens a page of its apps. */
 @Composable
 private fun CategoryList(app: ZuneApp, providers: List<MarketProvider>, revision: List<Int>, open: (Screen, HeroOrigin?) -> Unit) {
-    val shelf = rememberShelf(Categories, providers, revision) { provider, page -> provider.apps?.categories(page) }
+    val shelf = rememberShelf(Categories, providers, copy = revision) { provider, page -> provider.apps?.categories(page) }
     val recovery = rememberRecovery(app, open)
     Listing {
-        shelfParts(shelf, empty = "no categories", none = NoAppCatalogue, recovery = recovery) { part ->
+        shelfParts(shelf, empty = "no categories", none = NoAppCatalogue, recovery = recovery, pullable = true) { part ->
             items(part.items) { list ->
                 val place = rememberPlace()
                 NameRow(list.name, place) {
@@ -197,7 +194,7 @@ fun MarketAppCategoryPage(app: ZuneApp, providerId: String, list: MarketAppList,
     val ready = rememberSourcesReady(app)
     val providers = listOfNotNull(provider)
     val revision = rememberAppsRevision(providers)
-    val shelf = rememberShelf("category", providers, list, revision) { it, page -> it.apps?.apps(list, page) }
+    val shelf = rememberShelf("category", providers, list, copy = revision) { it, page -> it.apps?.apps(list, page) }
     val recovery = rememberRecovery(app, open)
     val pull = rememberPullDown { provider?.apps?.freshen(force = true) }
     Box(Modifier.fillMaxSize()) {
@@ -208,7 +205,7 @@ fun MarketAppCategoryPage(app: ZuneApp, providerId: String, list: MarketAppList,
                 CatalogueLines(providers)
                 HoldTiming {
                     Listing {
-                        shelfParts(shelf, empty = "no apps in this category", none = NoAppCatalogue, recovery = recovery) { part -> appRows(part, open) }
+                        shelfParts(shelf, empty = "no apps in this category", none = NoAppCatalogue, recovery = recovery, pullable = true) { part -> appRows(part, open) }
                     }
                 }
             }

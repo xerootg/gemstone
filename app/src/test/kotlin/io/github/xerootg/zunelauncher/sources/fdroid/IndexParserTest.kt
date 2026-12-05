@@ -123,4 +123,17 @@ class IndexParserTest {
         assertNull(versionOn(34))
         assertEquals(1L, versionOn(33)!!.code)
     }
+
+    @Test
+    fun anAppMadeForAndroidSixIsNotOfferedFromAndroidFifteen() {
+        val index = """{"packages": {"six": {"versions": {"1": {"file": {"name": "/six_1.apk", "sha256": "11", "size": 1},
+            "manifest": {"versionCode": 1, "usesSdk": {"minSdkVersion": 9, "targetSdkVersion": 23}}}}}}}"""
+        fun versionOn(sdk: Int): CatalogueVersion? {
+            var found: CatalogueApp? = null
+            IndexParser(FdroidCanned.phone.copy(sdk = sdk)).parse(index.reader()) { found = it }
+            return found!!.version
+        }
+        assertNull(versionOn(35))
+        assertEquals(1L, versionOn(34)!!.code)
+    }
 }
