@@ -1,7 +1,9 @@
 package io.github.xerootg.zunelauncher.music
 
+import io.github.xerootg.zunelauncher.ui.RoundSpec
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -44,5 +46,62 @@ class NowPlayingFitTest {
     @Test
     fun theTransportWaitsAFewSeconds() {
         assertTrue(TransportHideMs in 2_000L..6_000L)
+    }
+
+    @Test
+    fun onTouchKeepsTheLayoutAsItWas() {
+        assertEquals(488f, nowPlayingHeight(transportShown = false), 0.001f)
+        for (spare in listOf(0f, 125f, 300f)) {
+            val share = shareSpareHeight(spare)
+            val places = nowPlayingPlaces(spare, transportShown = false)
+            assertNull(places.transportTop)
+            assertEquals(share.top, places.blockShift, 0.001f)
+            assertEquals(424f + share.top + share.bottom, places.controlsTop, 0.001f)
+        }
+    }
+
+    @Test
+    fun theRowMakesTheCanvasTallerInsteadOfOverlapping() {
+        // With no spare height the canvas is shrunk to fit, so every part keeps its own room.
+        assertEquals(488f + TransportRowHeight, nowPlayingHeight(transportShown = true), 0.001f)
+        val places = nowPlayingPlaces(0f, transportShown = true)
+        assertEquals(0f, places.blockShift, 0.001f)
+        assertEquals(424f, places.transportTop!!, 0.001f)
+        assertEquals(424f + TransportRowHeight, places.controlsTop, 0.001f)
+        assertEquals(nowPlayingHeight(transportShown = true), places.controlsTop + RoundSpec.Control.cellHeight, 0.001f)
+    }
+
+    @Test
+    fun theRowStaysOnTopOfShuffleAndRepeatAtTheFoot() {
+        for (spare in listOf(1f, 80f, 250f)) {
+            val share = shareSpareHeight(spare)
+            val places = nowPlayingPlaces(spare, transportShown = true)
+            assertEquals(share.top, places.blockShift, 0.001f)
+            assertEquals(places.controlsTop - TransportRowHeight, places.transportTop!!, 0.001f)
+            // The controls end at the foot of the taller canvas plus all the spare height.
+            assertEquals(nowPlayingHeight(transportShown = true) + spare, places.controlsTop + RoundSpec.Control.cellHeight, 0.001f)
+        }
+    }
+
+    @Test
+    fun theRowFitsItsButtons() {
+        // Previous, play and next side by side span the 16-unit margins of a 272-unit canvas.
+        assertEquals(240f, 2 * RoundSpec.NowPlayingSkip.cellWidth + RoundSpec.NowPlayingPlay.cellWidth, 0.001f)
+        assertTrue(RoundSpec.NowPlayingPlay.cellHeight <= TransportRowHeight)
+        assertTrue(RoundSpec.NowPlayingSkip.cellHeight <= TransportRowHeight)
+        assertTrue("play is the largest", RoundSpec.NowPlayingPlay.ring > RoundSpec.NowPlayingSkip.ring)
+    }
+
+    @Test
+    fun previousLeadsNowhereOnlyAtTheVeryStartOfTheFirstSong() {
+        assertFalse(skipsAvailable(hasPrevious = false, positionMs = 0, upNextCount = 2).previous)
+        assertTrue(skipsAvailable(hasPrevious = false, positionMs = 1_500, upNextCount = 2).previous)
+        assertTrue(skipsAvailable(hasPrevious = true, positionMs = 0, upNextCount = 2).previous)
+    }
+
+    @Test
+    fun nextLeadsSomewhereWhileASongIsUpNext() {
+        assertTrue(skipsAvailable(hasPrevious = true, positionMs = 0, upNextCount = 1).next)
+        assertFalse(skipsAvailable(hasPrevious = true, positionMs = 0, upNextCount = 0).next)
     }
 }

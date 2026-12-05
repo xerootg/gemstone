@@ -44,6 +44,13 @@ class Prefs(context: Context) {
         private set
 
     /**
+     * Whether now playing shows previous, play and next all the time; otherwise they come up
+     * only with a tap on the cover. Shown by default, since a hidden transport is easy to miss.
+     */
+    var transportAlways by mutableStateOf(store.getBoolean("transportAlways", true))
+        private set
+
+    /**
      * The apps (owner keys) whose conversations the messaging page shows, or null until the
      * owner has chosen; until then the page uses its suggestions.
      */
@@ -70,6 +77,11 @@ class Prefs(context: Context) {
     fun toggleIcons() {
         showIcons = !showIcons
         store.edit { putBoolean("showIcons", showIcons) }
+    }
+
+    fun toggleTransportAlways() {
+        transportAlways = !transportAlways
+        store.edit { putBoolean("transportAlways", transportAlways) }
     }
 
     fun chooseMessagingApps(owners: Set<String>) {

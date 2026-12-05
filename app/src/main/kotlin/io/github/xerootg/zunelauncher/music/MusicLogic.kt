@@ -107,6 +107,54 @@ fun shareSpareHeight(spare: Float): SpareShare {
     return SpareShare(top, room - top)
 }
 
+/** Units the always-shown row of previous, play and next adds above shuffle and repeat. */
+const val TransportRowHeight = 80f
+
+/**
+ * Units now playing's canvas is tall, from the back button down to shuffle and repeat. The row
+ * makes the canvas taller rather than squeezing the parts above it, so a screen without the
+ * room shrinks the whole canvas to fit instead of letting anything overlap.
+ */
+fun nowPlayingHeight(transportShown: Boolean): Float = 488f + if (transportShown) TransportRowHeight else 0f
+
+/** Where shuffle and repeat stand on the canvas when nothing moves them. */
+private const val ControlsTop = 424f
+
+/**
+ * Where now playing's movable parts stand, in units from the canvas top: [blockShift] is how far
+ * the block from the artist to the up-next lines moves down, [transportTop] is the top of the
+ * always-shown row (null in the on-touch mode) and [controlsTop] the top of shuffle and repeat.
+ */
+data class NowPlayingPlaces(val blockShift: Float, val transportTop: Float?, val controlsTop: Float)
+
+/**
+ * Lays out now playing for a canvas with [spare] units of height left over. The always-shown
+ * row stands straight above shuffle and repeat, so the controls stay one group at the foot of
+ * the screen, where a thumb reaches them, and the gap a tall screen opens falls between the
+ * up-next lines and that group as it always has.
+ */
+fun nowPlayingPlaces(spare: Float, transportShown: Boolean): NowPlayingPlaces {
+    val share = shareSpareHeight(spare)
+    val row = if (transportShown) TransportRowHeight else 0f
+    val foot = ControlsTop + share.top + share.bottom
+    return NowPlayingPlaces(
+        blockShift = share.top,
+        transportTop = if (transportShown) foot else null,
+        controlsTop = foot + row,
+    )
+}
+
+/** Whether previous and next on the always-shown row lead anywhere, and so are lit. */
+data class Skips(val previous: Boolean, val next: Boolean)
+
+/**
+ * Previous goes back a song when there is one before this, and otherwise to the start of this
+ * one, so it leads nowhere only at the very start of the first song. Next leads somewhere when
+ * a song is up next, which already counts shuffle and repeat.
+ */
+fun skipsAvailable(hasPrevious: Boolean, positionMs: Long, upNextCount: Int) =
+    Skips(previous = hasPrevious || positionMs > 0, next = upNextCount > 0)
+
 /** How long the transport over now playing stays up after the last touch on it. */
 const val TransportHideMs = 3_000L
 

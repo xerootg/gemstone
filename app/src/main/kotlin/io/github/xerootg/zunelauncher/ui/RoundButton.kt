@@ -60,6 +60,12 @@ class RoundSpec(val cellWidth: Float, val cellHeight: Float, val icon: Float, va
         /** Shuffle and repeat under now playing. */
         val Control = RoundSpec(64f, 64f, 44f, 36f, 68f)
 
+        /** Previous and next on now playing's always-shown row: a step up from shuffle and repeat. */
+        val NowPlayingSkip = RoundSpec(72f, 80f, 56f, 48f, 80f)
+
+        /** Play and pause between them, the largest of the three. */
+        val NowPlayingPlay = RoundSpec(96f, 80f, 72f, 64f, 96f)
+
         /** The video player's play and pause, between previous and next. */
         val VideoPlay = RoundSpec(152f, 64f, 64f, 56f, 80f)
 

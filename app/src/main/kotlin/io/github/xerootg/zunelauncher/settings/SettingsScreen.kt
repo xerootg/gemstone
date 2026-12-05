@@ -74,8 +74,15 @@ fun SettingsScreen(app: ZuneApp, requestContacts: () -> Unit) {
             }
             item {
                 ZuneRow(
-                    "contacts access",
+                    "now playing controls",
                     Modifier.zuneItem(4),
+                    detail = if (prefs.transportAlways) "always shown" else "on touch: tap the cover to show them",
+                ) { prefs.toggleTransportAlways() }
+            }
+            item {
+                ZuneRow(
+                    "contacts access",
+                    Modifier.zuneItem(5),
                     detail = if (contactsGranted) "allowed" else "tap to allow",
                     onClick = if (contactsGranted) ({}) else requestContacts,
                 )
@@ -85,7 +92,7 @@ fun SettingsScreen(app: ZuneApp, requestContacts: () -> Unit) {
                 val allowed = NotificationManagerCompat.getEnabledListenerPackages(context).contains(context.packageName)
                 ZuneRow(
                     "notifications",
-                    Modifier.zuneItem(5),
+                    Modifier.zuneItem(6),
                     detail = if (allowed) "shown under each app; tap to change" else "tap to allow, then each app shows its own",
                 ) {
                     context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
@@ -94,7 +101,7 @@ fun SettingsScreen(app: ZuneApp, requestContacts: () -> Unit) {
             item {
                 ZuneRow(
                     "about",
-                    Modifier.zuneItem(6),
+                    Modifier.zuneItem(7),
                     detail = "version $version · GPL v3 · Selawik font under the SIL Open Font License",
                 ) {}
             }

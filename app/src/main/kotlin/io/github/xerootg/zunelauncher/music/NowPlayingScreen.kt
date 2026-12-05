@@ -117,12 +117,13 @@ private const val SkipDrag = 0.25f
  * Now playing: artist and album at the top, the cover with the progress line under it, the
  * song title with the next few songs, and shuffle and repeat at the bottom. Tapping the cover
  * brings up the transport (play or pause, skip, volume), swiping it skips, dragging along the
- * progress line seeks, and tapping the title opens the song list.
+ * progress line seeks, and tapping the title opens the song list. When the owner chose so in
+ * settings, previous, play and next also stand in a row above shuffle and repeat all the time.
  *
  * Every part has its place on a canvas 488 units tall, from the back button down to shuffle and
- * repeat. On a taller screen the controls go to the foot of the screen and the rest of the
- * spare height is shared out above and below the block from the artist to the up-next lines
- * ([shareSpareHeight]); a screen with no height to spare shows the canvas as it is.
+ * repeat, or 568 with the row. On a taller screen the controls go to the foot of the screen and
+ * the rest of the spare height is shared out above and below the block from the artist to the
+ * up-next lines ([nowPlayingPlaces]); a screen with no height to spare shrinks the canvas to fit.
  */
 @Composable
 fun NowPlayingScreen(app: ZuneApp, open: (Screen, HeroOrigin?) -> Unit) {
@@ -152,7 +153,7 @@ fun NowPlayingScreen(app: ZuneApp, open: (Screen, HeroOrigin?) -> Unit) {
     val present by remember { derivedStateOf { transport || shade.value > 0f } }
 
     Box(Modifier.fillMaxSize().pointerInput(Unit) { watchHeld { held = it } }) {
-        NowPlayingPage(playback, open) { transport = true }
+        NowPlayingPage(playback, app.prefs.transportAlways, open) { transport = true }
         val item = current
         if (present && item != null) {
             TransportOverlay(
@@ -175,9 +176,17 @@ private suspend fun PointerInputScope.swallowTouches() {
     }
 }
 
-/** The page itself, under the transport; [showTransport] is called when the cover is tapped. */
+/**
+ * The page itself, under the transport; [showTransport] is called when the cover is tapped.
+ * With [transportAlways] it carries the row of previous, play and next.
+ */
 @Composable
-private fun NowPlayingPage(playback: Playback, open: (Screen, HeroOrigin?) -> Unit, showTransport: () -> Unit) {
+private fun NowPlayingPage(
+    playback: Playback,
+    transportAlways: Boolean,
+    open: (Screen, HeroOrigin?) -> Unit,
+    showTransport: () -> Unit,
+) {
     val current by playback.current.collectAsState()
     val queue by playback.queue.collectAsState()
     val index by playback.currentIndex.collectAsState()
@@ -188,11 +197,11 @@ private fun NowPlayingPage(playback: Playback, open: (Screen, HeroOrigin?) -> Un
     val starting by playback.starting.collectAsState()
     val back = LocalBack.current
     val palette = LocalPalette.current
-    ZuneCanvas(488f, fillHeight = true) {
+    ZuneCanvas(nowPlayingHeight(transportAlways), fillHeight = true) {
         // The block from the artist to the up-next lines moves down by the top share of the
         // spare height; the controls move down by both shares, to the foot of the screen.
-        val share = shareSpareHeight(spareHeight)
-        val top = share.top
+        val places = nowPlayingPlaces(spareHeight, transportAlways)
+        val top = places.blockShift
         RoundButton(
             ZuneIcon.Back,
             RoundSpec.Back,
@@ -234,9 +243,11 @@ private fun NowPlayingPage(playback: Playback, open: (Screen, HeroOrigin?) -> Un
             title,
             Modifier.offset(x = zuneUnits(16f), y = zuneUnits(350f + top)).zuneMotion(TitleMoves),
         ) { open(Screen.NowPlayingList, HeroOrigin("now-playing-title", title.rect)) }
+        // It moves with shuffle and repeat, as one group with them.
+        places.transportTop?.let { TransportRow(playback, Modifier.offset(x = zuneUnits(16f), y = zuneUnits(it)).zuneMotion(TextMoves)) }
         // Shuffle at x 0 and repeat at x 104, the cells the controls row gives them; the third
         // cell, at x 208, stays empty.
-        Row(Modifier.offset(y = zuneUnits(424f + share.top + share.bottom)).zuneMotion(TextMoves)) {
+        Row(Modifier.offset(y = zuneUnits(places.controlsTop)).zuneMotion(TextMoves)) {
             RoundButton(
                 ZuneIcon.Shuffle,
                 RoundSpec.Control,

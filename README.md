@@ -24,8 +24,9 @@ with Jetpack Compose. Licensed under the GNU GPL v3.
   repeat. Tap the cover for the transport: play or pause, previous and next, and the phone's
   media volume up and down; it closes on back, on a tap beside it, or by itself after a few
   seconds untouched. Swipe the cover to skip, tap the title for the song list, where
-  long-press moves a song or takes it out of the queue. On a tall phone the controls sit at
-  the foot of the screen.
+  long-press moves a song or takes it out of the queue. By default previous, play or pause
+  and next also stand in a row above shuffle and repeat; settings can leave them to the cover
+  tap alone. On a tall phone the controls sit at the foot of the screen.
 - **Videos**: the phone's own videos by name, each with its picture and length. Tapping one
   plays the list from it in the player. On Android 14 and later you can share only the videos
   you pick; the page then says so and lets you pick again.
@@ -49,7 +50,8 @@ with Jetpack Compose. Licensed under the GNU GPL v3.
   action once, on your tap and never otherwise; what you see after that is whatever the app's
   own notification shows. Nothing about messages is written to storage or to the log.
 - **Phone**: opens the dialer.
-- **Settings**: default home, theme (follows the system, dark, light), accent colour, icons.
+- **Settings**: default home, theme (follows the system, dark, light), accent colour, icons,
+  now playing controls (always shown, or on touch).
 
 Podcasts are on the menu but greyed out until they are built. The plan is
 built-in players for local files, plus Navidrome (Subsonic API), Audiobookshelf, gpodder

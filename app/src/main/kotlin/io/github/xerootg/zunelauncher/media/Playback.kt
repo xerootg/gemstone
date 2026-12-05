@@ -83,6 +83,13 @@ class Playback(private val context: Context) {
     private val _upNext = MutableStateFlow<List<Playable>>(emptyList())
     val upNext: StateFlow<List<Playable>> = _upNext
 
+    /**
+     * Whether an item comes before the current one in the order the player walks, with shuffle
+     * and repeat as they are. Repeating one song counts as off here, as it does for a skip.
+     */
+    private val _hasPrevious = MutableStateFlow(false)
+    val hasPrevious: StateFlow<Boolean> = _hasPrevious
+
     private val _shuffle = MutableStateFlow(false)
     val shuffle: StateFlow<Boolean> = _shuffle
 
@@ -343,6 +350,7 @@ class Playback(private val context: Context) {
         _shuffle.value = player.shuffleModeEnabled
         _repeat.value = PlaybackRules.repeatMode(player.repeatMode)
         _upNext.value = upNextOf(player)
+        _hasPrevious.value = player.hasPreviousMediaItem()
         _videoAspect.value = player.videoSize.let { PlaybackRules.aspectOf(it.width, it.height, it.pixelWidthHeightRatio) }
         tick(player.isPlaying)
     }
@@ -412,6 +420,7 @@ class Playback(private val context: Context) {
         _duration.value = 0
         _queue.value = emptyList()
         _upNext.value = emptyList()
+        _hasPrevious.value = false
         _currentIndex.value = -1
         _shuffle.value = false
         _repeat.value = RepeatMode.Off
