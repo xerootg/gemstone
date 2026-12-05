@@ -25,13 +25,16 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
 import io.github.xerootg.zunelauncher.apps.AppsScreen
+import io.github.xerootg.zunelauncher.apps.RenameAppScreen
 import io.github.xerootg.zunelauncher.contacts.ContactDetailScreen
 import io.github.xerootg.zunelauncher.contacts.ContactsScreen
 import io.github.xerootg.zunelauncher.data.Contact
@@ -81,6 +84,8 @@ import io.github.xerootg.zunelauncher.motion.ZuneNavHost
 import io.github.xerootg.zunelauncher.motion.ZuneNavigator
 import io.github.xerootg.zunelauncher.podcasts.BookPage
 import io.github.xerootg.zunelauncher.podcasts.EpisodePage
+import io.github.xerootg.zunelauncher.navigation.NavigationScreen
+import io.github.xerootg.zunelauncher.navigation.PlaceScreen
 import io.github.xerootg.zunelauncher.podcasts.FeedsScreen
 import io.github.xerootg.zunelauncher.podcasts.PodcastPage
 import io.github.xerootg.zunelauncher.podcasts.PodcastsScreen
@@ -97,6 +102,8 @@ import io.github.xerootg.zunelauncher.ui.ZuneMenuOverlay
 import io.github.xerootg.zunelauncher.ui.resolveAccent
 import io.github.xerootg.zunelauncher.ui.systemAccent
 import io.github.xerootg.zunelauncher.ui.zunePalette
+import io.github.xerootg.zunelauncher.ui.zuneTypeDensity
+import io.github.xerootg.zunelauncher.ui.zuneUnits
 import io.github.xerootg.zunelauncher.videos.SeasonPage
 import io.github.xerootg.zunelauncher.videos.ShowPage
 import io.github.xerootg.zunelauncher.videos.VideoPlayerScreen
@@ -106,6 +113,9 @@ import kotlinx.coroutines.launch
 sealed interface Screen {
     data object Home : Screen
     data object Apps : Screen
+
+    /** The launcher's own name for the app with key [key]. */
+    data class RenameApp(val key: String) : Screen
     data object Contacts : Screen
     data class ContactDetail(val contact: Contact) : Screen
     data object Messaging : Screen
@@ -139,6 +149,12 @@ sealed interface Screen {
     data class PodcastEpisode(val episode: Episode, val podcast: Podcast) : Screen
     data class Audiobook(val book: Book) : Screen
 
+    /** The maps app and the saved places. */
+    data object Navigation : Screen
+
+    /** A saved place's form by id, or adding one when [id] is null with its name set to [suggested]. */
+    data class PlaceForm(val id: String?, val suggested: String = "") : Screen
+
     /** The podcasts subscribed to by feed address, and subscribing to more. */
     data object Feeds : Screen
 
@@ -160,6 +176,12 @@ sealed interface Screen {
     data class MarketAppCategory(val provider: String, val list: MarketAppList) : Screen
     data class MarketAppPage(val provider: String, val app: MarketApp) : Screen
 }
+
+/**
+ * Opens a screen from parts shown on many screens, such as an app row's menu, which have no
+ * navigation of their own handed to them.
+ */
+val LocalOpen = staticCompositionLocalOf<(Screen) -> Unit> { {} }
 
 /** One press of the phone's home button, and whether the launcher was in front when it came. */
 private class HomeKeyPress(val wasInFront: Boolean)
@@ -351,6 +373,8 @@ private fun ZuneRoot(
         }
     }
     val open: (Screen, HeroOrigin?) -> Unit = { target, hero -> navigator.push(target, hero) }
+    // Kept the same from frame to frame, so providing it never redraws the screens.
+    val openPlain = remember<(Screen) -> Unit> { { navigator.push(it) } }
     val overlay = remember { OverlayState() }
     val home = remember { HomeState() }
 
@@ -377,8 +401,11 @@ private fun ZuneRoot(
         LocalPalette provides palette,
         LocalOverlay provides overlay,
         LocalBack provides { navigator.pop() },
+        LocalOpen provides openPlain,
         LocalArtwork provides app.artwork,
         LocalTilt provides app.tilt.state,
+        // Type follows the canvas unit, not the system's font-size setting.
+        LocalDensity provides zuneTypeDensity(zuneUnits(1f)),
     ) {
         // The background stays square to the viewer; every screen and the menu over them turn
         // together as one card, the video player's included until a swing it starts on settles.
@@ -396,6 +423,7 @@ private fun ZuneRoot(
                             expandNotifications = expandNotifications,
                         )
                         Screen.Apps -> AppsScreen(app)
+                        is Screen.RenameApp -> RenameAppScreen(app, screen.key)
                         Screen.Contacts -> ContactsScreen(
                             app = app,
                             requestAccess = requestContacts,
@@ -424,6 +452,8 @@ private fun ZuneRoot(
                         is Screen.PodcastEpisode -> EpisodePage(app, screen.episode, screen.podcast, open)
                         is Screen.Audiobook -> BookPage(app, screen.book, open)
                         Screen.Feeds -> FeedsScreen(app) { navigator.push(it) }
+                        Screen.Navigation -> NavigationScreen(app) { navigator.push(it) }
+                        is Screen.PlaceForm -> PlaceScreen(app, screen.id, screen.suggested)
                         Screen.Marketplace -> MarketScreen(app, open)
                         Screen.MarketMusic -> MarketMusicScreen(app, open)
                         Screen.MarketTopAlbums -> TopAlbumsScreen(app, open)

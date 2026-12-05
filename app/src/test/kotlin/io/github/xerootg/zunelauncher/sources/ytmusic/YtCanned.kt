@@ -29,10 +29,10 @@ internal object YtCanned {
 
     private fun column(runs: String) = """{"musicResponsiveListItemFlexColumnRenderer":{"text":{"runs":[$runs]}}}"""
 
-    /** A song row: title, then its artist, album and length where given. */
-    fun songRow(videoId: String, title: String, artist: String?, album: Pair<String, String>?, length: String?) =
+    /** A song row: title, then its artist, album and length where given, and its picture unless [pictured] is false. */
+    fun songRow(videoId: String, title: String, artist: String?, album: Pair<String, String>?, length: String?, pictured: Boolean = true) =
         """{"musicResponsiveListItemRenderer":{
-            "thumbnail":${thumbs("https://i.ytimg.com/vi/$videoId")},
+            ${if (pictured) """"thumbnail":${thumbs("https://i.ytimg.com/vi/$videoId")},""" else ""}
             "playlistItemData":{"videoId":"$videoId"},
             "flexColumns":[${column("""{"text":"$title"}""")}${artist?.let { ",${column(artistRun(it, "UC-$it") + (album?.let { (id, name) -> """,$DOT,{"text":"$name","navigationEndpoint":${browse(id, "MUSIC_PAGE_TYPE_ALBUM")}}""" } ?: ""))}" } ?: ",${column("")}"}],
             "fixedColumns":[${length?.let { """{"musicResponsiveListItemFixedColumnRenderer":{"text":{"runs":[{"text":"$it"}]}}}""" } ?: ""}]
@@ -109,10 +109,10 @@ internal object YtCanned {
             "tabs":[{"tabRenderer":{"content":{"sectionListRenderer":{"contents":[$header]}}}}],
             "secondaryContents":{"sectionListRenderer":{"contents":[$shelf]}}}}}"""
 
-    // An album's own rows name neither its artist nor the album.
+    // An album's own rows name neither its artist nor the album, and carry no picture.
     val album = twoColumn(
         header("Moon Safari", artistRun("Air", "UC-air"), """{"text":"Album"},$DOT,{"text":"1998"}""", "https://lh3.googleusercontent.com/a1"),
-        """{"musicShelfRenderer":{"contents":[${songRow("t-1", "La Femme d'Argent", null, null, "7:09")},${songRow("t-2", "Sexy Boy", null, null, "4:58")}]}}""",
+        """{"musicShelfRenderer":{"contents":[${songRow("t-1", "La Femme d'Argent", null, null, "7:09", pictured = false)},${songRow("t-2", "Sexy Boy", null, null, "4:58", pictured = false)}]}}""",
     )
 
     val playlist = twoColumn(

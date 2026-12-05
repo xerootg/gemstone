@@ -165,11 +165,9 @@ class LocalMediaSource(private val context: Context) : MediaSource {
         found.sortedBy { LocalLibrary.sortKey(it.title) }
     }
 
-    override fun unratable(id: MediaId) = when {
-        id.kind != MediaId.Kind.Track -> Unratable.NotASong
-        id.source != name -> Unratable.KeepsNone
-        else -> null
-    }
+    // Any song, not only the phone's own: the library keeps here, by id, the ratings of songs
+    // whose own source keeps none (see CombinedSource).
+    override fun unratable(id: MediaId) = if (id.kind != MediaId.Kind.Track) Unratable.NotASong else null
 
     override val ratings: StateFlow<Ratings> = localRatings.ratings
 

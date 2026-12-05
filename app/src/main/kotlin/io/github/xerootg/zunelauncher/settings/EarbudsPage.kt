@@ -31,6 +31,7 @@ import io.github.xerootg.zunelauncher.earbuds.earbudsName
 import io.github.xerootg.zunelauncher.earbuds.modeLabel
 import io.github.xerootg.zunelauncher.earbuds.modeRows
 import io.github.xerootg.zunelauncher.earbuds.partLines
+import io.github.xerootg.zunelauncher.ui.AllLines
 import io.github.xerootg.zunelauncher.ui.LocalPalette
 import io.github.xerootg.zunelauncher.ui.ZuneText
 import io.github.xerootg.zunelauncher.ui.ZuneType
@@ -105,12 +106,12 @@ internal fun EarbudsPage(app: ZuneApp, requestAccess: () -> Unit) {
 
     val facts = Modifier.padding(horizontal = zuneUnits(8f))
     // Never cut short: the page scrolls, and long model names wrap at large system font sizes.
-    ZuneText(earbudsName(model).lowercase(), ZuneType.InfoMain, facts, maxLines = Int.MAX_VALUE)
+    ZuneText(earbudsName(model).lowercase(), ZuneType.InfoMain, facts, maxLines = AllLines)
     if (connected) {
         for (line in partLines(model, broadcast)) {
-            ZuneText(batteryLine(line), ZuneType.SettingLine, facts, color = if (line.battery == null) palette.faint else palette.text, maxLines = Int.MAX_VALUE)
+            ZuneText(batteryLine(line), ZuneType.SettingLine, facts, color = if (line.battery == null) palette.faint else palette.text, maxLines = AllLines)
         }
-        for (line in earLines(broadcast)) ZuneText(line, ZuneType.SettingLine, facts, color = palette.text.copy(alpha = 0.6f), maxLines = Int.MAX_VALUE)
+        for (line in earLines(broadcast)) ZuneText(line, ZuneType.SettingLine, facts, color = palette.text.copy(alpha = 0.6f), maxLines = AllLines)
     }
     Spacer(Modifier.height(zuneUnits(24f)))
 

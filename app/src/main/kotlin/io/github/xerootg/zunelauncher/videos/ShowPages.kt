@@ -63,7 +63,8 @@ fun SeasonPage(app: ZuneApp, season: Series, show: Series, open: (Screen, HeroOr
         ) {
             val list = episodes ?: return@ZuneItemPage
             item {
-                ZuneToolbar(listOf(ToolbarAction(ZuneIcon.Play, "play the season", enabled = list.isNotEmpty()) { actions.play(list, 0) }))
+                // The heading over the episodes follows the toolbar directly.
+                ZuneToolbar(listOf(ToolbarAction(ZuneIcon.Play, "play the season", enabled = list.isNotEmpty()) { actions.play(list, 0) }), gap = 0f)
             }
             if (list.isEmpty()) {
                 item { EmptyLine(emptyOrTrouble(app, season.id.source, "no episodes of this season on the server")) }

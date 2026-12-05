@@ -1,11 +1,11 @@
 package io.github.xerootg.zunelauncher.market
 
-import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.lazy.rememberLazyListState
+import io.github.xerootg.zunelauncher.ui.scrollBar
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
@@ -55,7 +55,6 @@ import io.github.xerootg.zunelauncher.ui.LocalPalette
 import io.github.xerootg.zunelauncher.ui.RoundButton
 import io.github.xerootg.zunelauncher.ui.RoundSpec
 import io.github.xerootg.zunelauncher.ui.ZuneIcon
-import io.github.xerootg.zunelauncher.ui.zuneUnits
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -179,7 +178,6 @@ internal fun PartHeading(name: String, freshen: (() -> Unit)? = null) {
             if (freshen != null) customActions = listOf(CustomAccessibilityAction("bring $name up to date") { freshen(); true })
         },
     ) {
-        Box(Modifier.height(zuneUnits(16f)))
         ListHeading(name)
     }
 }
@@ -221,7 +219,6 @@ internal fun TroubleLine(
     retry: () -> Unit,
     signIn: (() -> Unit)? = null,
     label: String? = null,
-    maxLines: Int = if (label != null) 2 else 3,
 ) {
     val palette = LocalPalette.current
     val tap = when {
@@ -232,7 +229,6 @@ internal fun TroubleLine(
     EmptyLine(
         listOfNotNull(label, trouble.line).joinToString(": "),
         if (tap != null) Modifier.zunePress(highlight = palette.text, role = Role.Button, onClick = tap) else Modifier,
-        maxLines = maxLines,
     )
 }
 
@@ -254,7 +250,8 @@ private val Percent = Regex(",? *\\d+%")
 /** A list filling its section, clear of the navigation bar. */
 @Composable
 internal fun Listing(modifier: Modifier = Modifier, content: LazyListScope.() -> Unit) {
-    LazyColumn(modifier.fillMaxSize(), contentPadding = WindowInsets.navigationBars.asPaddingValues(), content = content)
+    val list = rememberLazyListState()
+    LazyColumn(modifier.fillMaxSize().scrollBar(list), list, contentPadding = WindowInsets.navigationBars.asPaddingValues(), content = content)
 }
 
 /**

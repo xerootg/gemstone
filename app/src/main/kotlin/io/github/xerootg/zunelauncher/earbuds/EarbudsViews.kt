@@ -1,14 +1,11 @@
 package io.github.xerootg.zunelauncher.earbuds
 
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -17,13 +14,14 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.em
 import io.github.xerootg.zunelauncher.ui.LocalPalette
 import io.github.xerootg.zunelauncher.ui.ZuneRow
 import io.github.xerootg.zunelauncher.ui.ZuneType
-import io.github.xerootg.zunelauncher.ui.tight
-import io.github.xerootg.zunelauncher.ui.zuneUnits
+import io.github.xerootg.zunelauncher.ui.baselineAt
+import io.github.xerootg.zunelauncher.ui.onCanvas
 
 /**
  * The quick list's row for the connected set: its name, and each part's battery in plain form,
@@ -69,23 +67,17 @@ fun EarbudsMark(earbuds: Earbuds, modifier: Modifier) {
     val present by earbuds.present.collectAsState()
     val broadcast by earbuds.broadcast.collectAsState()
     val lowest = lowestBud(broadcast)?.takeIf { present } ?: return
-    // The smallest size is set in canvas units, so even at the largest system font "100%"
-    // fits the place rather than being cut.
-    val floor = with(LocalDensity.current) { zuneUnits(MarkFloorUnits).toSp() }
-    val max = ZuneType.UpNext.fontSize
-    val min = if (floor.value < max.value) floor else max
-    // Centred in its place, as the play mark beside it is in its own; one node for a screen
-    // reader, the figure inside it not read a second time.
-    Box(modifier.clearAndSetSemantics { contentDescription = "earbuds at $lowest percent" }, contentAlignment = Alignment.CenterEnd) {
-        BasicText(
-            "$lowest%",
-            // The line's height follows the size the figure steps down to.
-            style = ZuneType.UpNext.tight().copy(color = LocalPalette.current.text, textAlign = TextAlign.End, lineHeight = 1.em),
-            maxLines = 1,
-            autoSize = TextAutoSize.StepBased(minFontSize = min, maxFontSize = max),
-        )
-    }
+    BasicText(
+        "$lowest%",
+        // One node for a screen reader, the figure inside it not read a second time. Its baseline
+        // sits 11 units into the 16-unit strip, so the figures are centred on the play mark beside
+        // them, whatever size they step down to.
+        modifier.clearAndSetSemantics { contentDescription = "earbuds at $lowest percent" }.baselineAt(11f),
+        // Drawn by BasicText rather than TypeText for its step-down sizing.
+        style = ZuneType.UpNext.copy(color = LocalPalette.current.text, textAlign = TextAlign.End, lineHeight = 1.em).onCanvas(),
+        maxLines = 1,
+        softWrap = false,
+        overflow = TextOverflow.Clip,
+        autoSize = TextAutoSize.StepBased(minFontSize = ZuneType.Tiny.fontSize.onCanvas(), maxFontSize = ZuneType.UpNext.fontSize.onCanvas()),
+    )
 }
-
-/** The smallest the earbuds' figure is set, in canvas units: "100%" at this size fits its 22-unit place. */
-private const val MarkFloorUnits = 8f

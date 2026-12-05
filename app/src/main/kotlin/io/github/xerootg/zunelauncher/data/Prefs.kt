@@ -9,10 +9,15 @@ import androidx.compose.runtime.setValue
 import androidx.core.content.edit
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import java.net.URLDecoder
+import java.net.URLEncoder
 
-/** A pinned app or contact on the home quick list. */
+/** A pinned app, contact, saved place or app shortcut on the home quick list. */
 sealed interface Pin {
     val encoded: String
+
+    /** What makes two pins the same pin, whatever else they carry. */
+    val identity: String get() = encoded
 
     data class App(val key: String) : Pin {
         override val encoded get() = "app|$key"
@@ -22,15 +27,40 @@ sealed interface Pin {
         override val encoded get() = "contact|$lookup|$id|$name"
     }
 
+    /** A saved place by its id, so the pin follows the place through edits. */
+    data class Place(val id: String) : Pin {
+        override val encoded get() = "place|$id"
+    }
+
+    /**
+     * One of an app's shortcuts, by the app's key (which names its profile) and the shortcut's
+     * id. [label] is kept so the pin can still be named once the app stops offering it. The
+     * system knows a shortcut by package, profile and id alone, so the activity in the key does
+     * not make it a different pin. The id
+     * and label are the app's own text, so they are escaped to keep the separators unambiguous.
+     */
+    data class Shortcut(val appKey: String, val id: String, val label: String) : Pin {
+        override val encoded get() = "shortcut|$appKey|${escape(id)}|${escape(label)}"
+        override val identity get() = "shortcut|${appKey.substringBefore('/')}#${appKey.substringAfterLast('#')}|${escape(id)}"
+    }
+
     companion object {
         fun decode(text: String): Pin? {
             val parts = text.split('|', limit = 4)
             return when {
                 parts[0] == "app" && parts.size >= 2 -> App(text.substringAfter('|'))
                 parts[0] == "contact" && parts.size == 4 -> parts[2].toLongOrNull()?.let { Contact(parts[1], it, parts[3]) }
+                parts[0] == "place" && parts.size >= 2 -> Place(text.substringAfter('|'))
+                // The app key has to name its profile, as shortcuts are only ever reached in it.
+                parts[0] == "shortcut" && parts.size == 4 && parts[1].substringAfterLast('#', "").toLongOrNull() != null ->
+                    runCatching { Shortcut(parts[1], unescape(parts[2]), unescape(parts[3])) }.getOrNull()?.takeIf { it.id.isNotEmpty() }
                 else -> null
             }
         }
+
+        private fun escape(text: String) = URLEncoder.encode(text, "UTF-8")
+
+        private fun unescape(text: String) = URLDecoder.decode(text, "UTF-8")
     }
 }
 
@@ -96,6 +126,19 @@ class Prefs(context: Context) {
     val pins = mutableStateListOf<Pin>().apply { addAll(readList("pins").mapNotNull(Pin::decode)) }
     val recents = mutableStateListOf<String>().apply { addAll(readList("recents")) }
 
+    private val _appNames = MutableStateFlow(AppChoices.names(store.all))
+
+    /**
+     * The owner's own names for apps, by app key (so per profile). Only the launcher's label:
+     * the app is not touched. A flow, as the apps list follows it outside any screen.
+     */
+    val appNames: StateFlow<Map<String, String>> = _appNames
+
+    private val _hiddenApps = MutableStateFlow(AppChoices.hidden(store.all))
+
+    /** The apps (by key) left out of the apps list, search, history and suggestions. */
+    val hiddenApps: StateFlow<Set<String>> = _hiddenApps
+
     fun chooseTheme(value: String) {
         theme = value
         store.edit { putString(SettingValues.KEY_THEME, value) }
@@ -150,14 +193,45 @@ class Prefs(context: Context) {
         store.edit { putBoolean("messagingChosen", true) }
     }
 
-    fun isPinned(pin: Pin) = pins.any { it.encoded == pin.encoded }
+    fun isPinned(pin: Pin) = pins.any { it.identity == pin.identity }
 
     fun togglePin(pin: Pin) {
-        if (!pins.removeAll { it.encoded == pin.encoded }) pins.add(pin)
+        if (!pins.removeAll { it.identity == pin.identity }) pins.add(pin)
         writeList("pins", pins.map { it.encoded })
     }
 
+    fun unpin(pin: Pin) {
+        if (pins.removeAll { it.identity == pin.identity }) writeList("pins", pins.map { it.encoded })
+    }
+
+    /** Names the app [key] [name]; an empty name gives it back its own. */
+    fun renameApp(key: String, name: String) {
+        _appNames.value = if (name.isEmpty()) _appNames.value - key else _appNames.value + (key to name)
+        store.edit { putString(AppChoices.KEY_NAMES, AppChoices.encodeNames(_appNames.value)) }
+    }
+
+    fun hideApp(key: String, hidden: Boolean) {
+        _hiddenApps.value = if (hidden) _hiddenApps.value + key else _hiddenApps.value - key
+        store.edit { putString(AppChoices.KEY_HIDDEN, AppChoices.encodeHidden(_hiddenApps.value)) }
+    }
+
+    /** Forgets the name and hiding of every launcher entry of [pkg] in the profile [serial], once it is uninstalled there. */
+    fun forgetApp(pkg: String, serial: Long) {
+        val names = _appNames.value.filterKeys { !AppChoices.belongsTo(it, pkg, serial) }
+        val hidden = _hiddenApps.value.filterTo(HashSet()) { !AppChoices.belongsTo(it, pkg, serial) }
+        if (names == _appNames.value && hidden == _hiddenApps.value) return
+        _appNames.value = names
+        _hiddenApps.value = hidden
+        store.edit {
+            putString(AppChoices.KEY_NAMES, AppChoices.encodeNames(_appNames.value))
+            putString(AppChoices.KEY_HIDDEN, AppChoices.encodeHidden(_hiddenApps.value))
+        }
+    }
+
     fun noteLaunch(appKey: String) {
+        // A hidden app opened from a pin, a notification or search would only take the place
+        // of an app the history can show.
+        if (appKey in _hiddenApps.value) return
         recents.remove(appKey)
         recents.add(0, appKey)
         while (recents.size > 8) recents.removeAt(recents.lastIndex)

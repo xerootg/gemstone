@@ -1,5 +1,6 @@
 package io.github.xerootg.zunelauncher.sources.ytmusic
 
+import io.github.xerootg.zunelauncher.media.CoverPlace
 import io.github.xerootg.zunelauncher.media.LateAddress
 import io.github.xerootg.zunelauncher.media.MarketGenre
 import io.github.xerootg.zunelauncher.media.MarketResult
@@ -7,6 +8,7 @@ import io.github.xerootg.zunelauncher.media.MarketTrouble
 import io.github.xerootg.zunelauncher.media.MediaId
 import io.github.xerootg.zunelauncher.media.NotOffered
 import io.github.xerootg.zunelauncher.media.PageAsk
+import io.github.xerootg.zunelauncher.media.coverPlaceOf
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
@@ -198,6 +200,35 @@ class YtMusicMarketTest {
         assertEquals(listOf("MPREb_a1", "MPREb_a1"), details.songs.map { it.albumKey })
         assertTrue(details.songs.all { it.track != null })
         assertEquals("MPREb_a1", requestBody().second.at("browseId").str())
+    }
+
+    @Test
+    fun anAlbumsSongsTakeItsCoverAndKeepItThroughTheQueue() = runBlocking {
+        answer(YtCanned.album)
+        val details = found(market().album("MPREb_a1"))
+        val cover = LateAddress.art(YtMusicSource.NAME, "https://lh3.googleusercontent.com/a1=w226-h226")
+        assertEquals(cover, details.album.artwork)
+        assertEquals(listOf(cover, cover), details.songs.map { it.artwork })
+        val track = details.songs[0].track!!
+        assertEquals(cover, track.artwork)
+        // Queued, the cover travels as the session's artwork and reads back as it was, still
+        // naming the catalogue and the public picture, which the catalogue asks for at the size shown.
+        val place = coverPlaceOf(track)
+        assertEquals(cover, place.shared)
+        assertNull(place.kept)
+        val back = CoverPlace(place.shared, place.kept).artwork!!
+        assertEquals(cover, back)
+        assertEquals(YtMusicSource.NAME, LateAddress.artSourceOf(back))
+        val source = YtMusicSource({ emptyList() })
+        assertEquals("https://lh3.googleusercontent.com/a1=w512-h512", source.cover(back, 512)?.uri)
+    }
+
+    @Test
+    fun aPlaylistsSongsKeepTheirOwnPictures() = runBlocking {
+        answer(YtCanned.playlist)
+        answer(YtCanned.playlistMore)
+        val details = found(market().album("VLPL-chill"))
+        assertEquals(LateAddress.art(YtMusicSource.NAME, "https://i.ytimg.com/vi/p-1=w226-h226"), details.songs[0].track!!.artwork)
     }
 
     @Test

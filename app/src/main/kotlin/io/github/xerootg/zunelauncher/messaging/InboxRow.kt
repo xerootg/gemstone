@@ -1,5 +1,6 @@
 package io.github.xerootg.zunelauncher.messaging
 
+import io.github.xerootg.zunelauncher.ui.hangFrom
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -26,8 +27,8 @@ import io.github.xerootg.zunelauncher.motion.ZuneMotion
 import io.github.xerootg.zunelauncher.motion.rememberHold
 import io.github.xerootg.zunelauncher.motion.zuneHold
 import io.github.xerootg.zunelauncher.music.Place
-import io.github.xerootg.zunelauncher.music.RowText
-import io.github.xerootg.zunelauncher.music.brightenWith
+import io.github.xerootg.zunelauncher.ui.RowText
+import io.github.xerootg.zunelauncher.ui.brightenWith
 import io.github.xerootg.zunelauncher.music.trackPlace
 import io.github.xerootg.zunelauncher.ui.LocalPalette
 import io.github.xerootg.zunelauncher.ui.MenuAction
@@ -126,14 +127,14 @@ fun InboxRow(
                 titleOf(conversation.title, entry),
                 ZuneType.Song,
                 palette.text,
-                Modifier.padding(start = zuneUnits(8f), top = zuneUnits(8f)).trackPlace(name),
+                Modifier.padding(start = zuneUnits(8f)).hangFrom(8f, ZuneType.Song).trackPlace(name),
                 glow = hold::level,
             )
             RowText(
                 latestLine(conversation),
                 ZuneType.Detail,
                 palette.text,
-                Modifier.padding(start = zuneUnits(8f), top = zuneUnits(33f)).brightenWith(hold),
+                Modifier.padding(start = zuneUnits(8f)).hangFrom(33f, ZuneType.Detail).brightenWith(hold),
                 glow = hold::level,
             )
         }

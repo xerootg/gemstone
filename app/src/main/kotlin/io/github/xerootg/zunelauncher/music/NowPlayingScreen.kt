@@ -1,5 +1,9 @@
 package io.github.xerootg.zunelauncher.music
 
+import io.github.xerootg.zunelauncher.ui.baselineAt
+import io.github.xerootg.zunelauncher.ui.hangFrom
+import io.github.xerootg.zunelauncher.ui.RowText
+import io.github.xerootg.zunelauncher.ui.TypeText
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
@@ -86,8 +90,8 @@ import io.github.xerootg.zunelauncher.ui.ZuneCanvas
 import io.github.xerootg.zunelauncher.ui.ZuneIcon
 import io.github.xerootg.zunelauncher.ui.ZuneType
 import io.github.xerootg.zunelauncher.ui.drawIcon
-import io.github.xerootg.zunelauncher.ui.tight
 import io.github.xerootg.zunelauncher.ui.zuneUnits
+import io.github.xerootg.zunelauncher.ui.onCanvas
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -261,20 +265,20 @@ private fun NowPlayingPage(
             if (!starting) EmptyLine("nothing is playing", Modifier.offset(y = zuneUnits(88f + top)).zuneMotion(TextMoves))
             return@ZuneCanvas
         }
-        // Each line is set tight and placed at its own top, so the album's name ends above the
-        // cover instead of running under it.
+        // Each line hangs at its own place. The album's name hangs two units above its slot so
+        // its baseline stays clear of the cover's top edge.
         Box(Modifier.offset(y = zuneUnits(88f + top)).zuneMotion(TextMoves)) {
             RowText(
                 item.subtitle,
-                ZuneType.BigHeavy.tight(),
+                ZuneType.BigHeavy,
                 palette.text,
-                Modifier.offset(x = zuneUnits(16f)).size(zuneUnits(256f), zuneUnits(45f)).clipToBounds(),
+                Modifier.offset(x = zuneUnits(16f)).size(zuneUnits(256f), zuneUnits(45f)).clipToBounds().hangFrom(0f, ZuneType.BigHeavy),
             )
             RowText(
                 item.album.orEmpty(),
-                ZuneType.Big.tight(),
+                ZuneType.Big,
                 palette.text,
-                Modifier.offset(x = zuneUnits(16f), y = zuneUnits(44f)).width(zuneUnits(256f)),
+                Modifier.offset(x = zuneUnits(16f)).width(zuneUnits(256f)).hangFrom(42f, ZuneType.Big),
             )
         }
         ArtStrip(playback, queue, index, repeat, showTransport, Modifier.offset(y = zuneUnits(160f + top)).zuneMotion(ArtMoves))
@@ -297,9 +301,10 @@ private fun NowPlayingPage(
         val spokenQueue = PlaybackRules.isSpokenQueue(queue)
         // A rating that was not saved says so for a moment, whichever song it was set on, and a
         // song that cannot be rated says why for as long as it plays: one line in the strip at
-        // the top of the row, above the rings, ending above the heart. The strip is the room
-        // the cells leave over their rings; the type steps down from its usual size until the
-        // line fits it, so a large system font never runs it into the icons. A screen reader
+        // the top of the row, above the rings, ending above the heart's ring rather than at the
+        // screen's edge. The strip is the room the cells leave over their rings; the type steps
+        // down from its usual size until the line fits it, and a line too long even at the
+        // smallest step ends in an ellipsis, so it never runs into the icons. A screen reader
         // says it as it appears, since focus stays on the heart. A book or episode shows the
         // speed in the heart's cell, so it has no rating to explain; over a queue of them the
         // line says instead why shuffle and repeat are greyed. A song just passed over because it
@@ -314,12 +319,15 @@ private fun NowPlayingPage(
             BasicText(
                 line,
                 Modifier.offset(x = zuneUnits(16f), y = zuneUnits(places.controlsTop))
-                    .size(zuneUnits(256f), zuneUnits(strip)).zuneMotion(TextMoves)
+                    .size(zuneUnits(ReasonLineEnd - 16f), zuneUnits(strip)).zuneMotion(TextMoves)
+                    // Its baseline a unit above the rings, whatever size it steps down to.
+                    .baselineAt(strip - 1f)
                     .semantics { liveRegion = LiveRegionMode.Polite },
-                style = ZuneType.Line.tight().copy(color = palette.text, textAlign = TextAlign.End, lineHeight = 1.em),
+                // Drawn by BasicText for its step-down sizing, which draws no shade, so it asks for none.
+                style = ZuneType.Line.copy(color = palette.text, textAlign = TextAlign.End, lineHeight = 1.em, shadow = null).onCanvas(),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                autoSize = TextAutoSize.StepBased(minFontSize = ZuneType.Tiny.fontSize, maxFontSize = ZuneType.Line.fontSize),
+                autoSize = TextAutoSize.StepBased(minFontSize = ZuneType.Tiny.fontSize.onCanvas(), maxFontSize = ZuneType.Line.fontSize.onCanvas()),
             )
         }
         // Shuffle at x 0, repeat at x 104 and the rating at x 208, the cells the controls row
@@ -363,6 +371,9 @@ private fun NowPlayingPage(
         }
     }
 }
+
+/** Where the line over the controls ends, in units from the left: at the right side of the heart's ring. */
+private const val ReasonLineEnd = 258f
 
 /** The small play or pause mark in the top right corner. */
 @Composable
@@ -604,13 +615,11 @@ private fun Progress(playback: Playback, playing: Boolean, modifier: Modifier) {
             drawLine(palette.text.copy(alpha = 0.24f), Offset(0f, y), Offset(size.width, y), thickness, StrokeCap.Butt)
             drawLine(palette.text.copy(alpha = fill), Offset(0f, y), Offset(size.width * fraction, y), thickness, StrokeCap.Butt)
         }
-        Row(Modifier.fillMaxWidth().padding(top = zuneUnits(4f))) {
-            RowText(formatTime(shownPosition), ZuneType.Line.tight(), palette.text, Modifier.weight(1f))
-            BasicText(
-                formatRemaining(shownPosition, duration),
-                style = ZuneType.Line.tight().copy(color = palette.text, textAlign = TextAlign.End),
-                maxLines = 1,
-            )
+        // The times' line boxes start 4 below the top, just under the line, placed by baseline.
+        Row(Modifier.fillMaxWidth()) {
+            // Both through TypeText, so the pair draw the same shadow.
+            TypeText(formatTime(shownPosition), ZuneType.Line.copy(color = palette.text), Modifier.weight(1f).hangFrom(4f, ZuneType.Line))
+            TypeText(formatRemaining(shownPosition, duration), ZuneType.Line.copy(color = palette.text, textAlign = TextAlign.End), Modifier.hangFrom(4f, ZuneType.Line))
         }
     }
 }
@@ -630,15 +639,16 @@ private fun TitleBlock(item: Playable, next: List<Playable>, place: Place, modif
         label = "title glow",
     )
     Box(modifier.width(zuneUnits(256f)).clickable(source, indication = null, onClick = onOpen)) {
-        RowText(item.title, ZuneType.Song.tight(), palette.text, Modifier.trackPlace(place)) { glow }
+        RowText(item.title, ZuneType.Song, palette.text, Modifier.hangFrom(0f, ZuneType.Song).trackPlace(place)) { glow }
         // Each line has a fixed place under the title, 14 units apart, whatever the type's own spacing.
         next.forEachIndexed { i, song ->
             RowText(
                 song.title,
-                ZuneType.UpNext.tight(),
+                ZuneType.UpNext,
                 palette.text,
                 Modifier
-                    .padding(start = zuneUnits(40f), top = zuneUnits(30f + 14f * i))
+                    .padding(start = zuneUnits(40f))
+                    .hangFrom(30f + 14f * i, ZuneType.UpNext)
                     .graphicsLayer { alpha = lerp(0.5f, 1f, glow) },
             )
         }

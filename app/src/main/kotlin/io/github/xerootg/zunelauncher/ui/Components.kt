@@ -1,5 +1,6 @@
 package io.github.xerootg.zunelauncher.ui
 
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -8,14 +9,19 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerState
@@ -23,6 +29,7 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -42,15 +49,14 @@ import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.toSize
 import androidx.compose.ui.util.lerp
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import io.github.xerootg.zunelauncher.motion.Away
 import io.github.xerootg.zunelauncher.motion.LocalBack
 import io.github.xerootg.zunelauncher.motion.Move
@@ -67,6 +73,9 @@ import io.github.xerootg.zunelauncher.motion.units
 import io.github.xerootg.zunelauncher.motion.zuneContent
 import io.github.xerootg.zunelauncher.motion.zuneItem
 import io.github.xerootg.zunelauncher.motion.zunePress
+import io.github.xerootg.zunelauncher.motion.HoldTiming
+import io.github.xerootg.zunelauncher.motion.rememberHold
+import io.github.xerootg.zunelauncher.motion.zuneHold
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 
@@ -104,7 +113,7 @@ fun GiantHeader(text: String, modifier: Modifier = Modifier) {
 
     BasicText(
         text = text,
-        style = ZuneType.Giant,
+        style = ZuneType.Giant.onCanvas(),
         maxLines = 1,
         softWrap = false,
         overflow = TextOverflow.Visible,
@@ -200,13 +209,19 @@ fun ZuneScreen(
     }
 }
 
-/** The giant header in its resting place, and the strip across the top that goes back. */
+/** Where the giant header rests: its left edge and its baseline, in units from the screen's corner. */
+private const val HeaderLeft = -35f
+private const val HeaderBaseline = 59f
+
+/**
+ * The giant header in its resting place, and the strip across the top that goes back. The
+ * word's baseline rests just above the title line, so the tops of its letters are cropped by
+ * the screen and nothing of it reaches the lines below.
+ */
 @Composable
 fun PageHeader(title: String) {
     val back = LocalBack.current
-    // The word's baseline rests just above where the content starts, so its top is cropped by the screen.
-    val baseline = with(LocalDensity.current) { (ZuneType.Giant.lineHeight * 0.8f).toDp() }
-    GiantHeader(title, Modifier.offset(x = zuneUnits(-24f), y = zuneUnits(58f) - baseline))
+    GiantHeader(title, Modifier.offset(x = zuneUnits(HeaderLeft)).baselineAt(HeaderBaseline))
     Box(
         Modifier.fillMaxWidth().height(zuneUnits(65f))
             .clickable(remember { MutableInteractionSource() }, indication = null) { back() },
@@ -219,49 +234,70 @@ fun SectionLabel(text: String, modifier: Modifier = Modifier) {
     ZuneText(text.uppercase(), ZuneType.Label, modifier, color = LocalPalette.current.accent)
 }
 
+/** A row's [ZuneRow] leading picture, an app's icon, a cover or an initial, in units square. */
+const val RowPicture = 29f
+
 /**
- * A list row: one line of primary text and an optional detail line. The detail may be styled
- * text, for a line whose parts are dimmed one by one.
+ * A list row: a name, and an optional detail under it, which may be styled text for a line
+ * whose parts are dimmed one by one. With a detail the row is at least 64 units tall, the name
+ * hanging 8 down and the detail 33 down, and it grows if the detail wraps to more lines; with
+ * none it is 48 tall, the name 12 down. A [leading] picture stands before both, centred on the
+ * row.
+ *
+ * The detail takes [detailLines] lines and is cut at the edge after them. Rows whose detail is
+ * a reason or an instruction pass [AllLines], so the whole sentence shows; content such as a
+ * notification's text keeps the default, so one long message cannot fill the screen.
+ *
+ * Nothing changes at the first touch, so scrolling past a row does not flash it; held, the name
+ * glows and the detail brightens, then the menu opens. Rows of people and messages pass [quick]
+ * and answer sooner. A row that cannot be used is greyed and takes no touch.
  */
 @Composable
 fun ZuneRow(
     title: String,
     modifier: Modifier = Modifier,
     detail: CharSequence? = null,
+    detailLines: Int = 2,
     enabled: Boolean = true,
     titleColor: Color = Color.Unspecified,
     onLongClick: (() -> Unit)? = null,
     leading: (@Composable () -> Unit)? = null,
+    quick: Boolean = false,
     onClick: () -> Unit,
 ) {
     val palette = LocalPalette.current
-    Row(
-        modifier
-            .fillMaxWidth()
-            .heightIn(min = zuneUnits(48f))
-            .zunePress(enabled = enabled, highlight = palette.text, onLongClick = onLongClick, onClick = onClick)
-            .padding(horizontal = zuneUnits(8f), vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        if (leading != null) {
-            leading()
-            Spacer(Modifier.size(14.dp))
-        }
-        Column {
-            ZuneText(
-                title,
-                ZuneType.Item,
-                color = when {
-                    !enabled -> palette.faint
-                    titleColor != Color.Unspecified -> titleColor
-                    else -> palette.text
-                },
-            )
-            val detailColor = palette.text.copy(alpha = 0.6f)
-            when (detail) {
-                null -> Unit
-                is AnnotatedString -> ZuneText(detail, ZuneType.Detail, color = detailColor, maxLines = 2)
-                else -> ZuneText(detail.toString(), ZuneType.Detail, color = detailColor, maxLines = 2)
+    val hold = rememberHold(if (quick) ZuneMotion.SocialHoldSelect else ZuneMotion.HoldSelect)
+    HoldTiming(if (quick) ZuneMotion.SocialHoldMenu else ZuneMotion.HoldMenu) {
+        Row(
+            modifier
+                .fillMaxWidth()
+                .heightIn(min = zuneUnits(if (detail == null) 48f else 64f))
+                .zuneHold(hold, onLongClick, onClick, enabled)
+                .padding(horizontal = zuneUnits(8f)),
+        ) {
+            if (leading != null) {
+                Box(Modifier.align(Alignment.CenterVertically)) { leading() }
+                Spacer(Modifier.width(zuneUnits(9f)))
+            }
+            Box(Modifier.padding(bottom = zuneUnits(if (detail == null) 0f else 8f))) {
+                RowText(
+                    title,
+                    ZuneType.Item,
+                    when {
+                        !enabled -> palette.faint
+                        titleColor != Color.Unspecified -> titleColor
+                        else -> palette.text
+                    },
+                    Modifier.hangFrom(if (detail == null) 12f else 8f, ZuneType.Item),
+                    glow = hold::level,
+                )
+                if (detail != null) {
+                    val placed = Modifier.padding(start = zuneUnits(1f)).hangFrom(33f, ZuneType.Detail).brightenWith(hold)
+                    when (detail) {
+                        is AnnotatedString -> TypeText(detail, ZuneType.Detail.copy(color = palette.text), placed, detailLines)
+                        else -> RowText(detail.toString(), ZuneType.Detail, palette.text, placed, maxLines = detailLines)
+                    }
+                }
             }
         }
     }
@@ -302,12 +338,14 @@ fun ZunePivot(
 ) {
     val slideUnits = ZuneMotion.SectionSlide
     Column(modifier.fillMaxSize()) {
-        // One motion layer for the strip and its caption, so they move as one piece. The caption
-        // is offset rather than padded down, so it keeps a full line's height below the strip.
-        Box(Modifier.height(zuneUnits(45f)).padding(start = zuneUnits(13f)).zuneMotion(stripMoves)) {
+        // One motion layer for the strip and its caption, so they move as one piece. Both stand
+        // a little in front of the page, so they show slightly larger and further out than the
+        // content plane would put them; the numbers here are where they show. The caption is
+        // placed by its baseline below the strip's foot, so it adds nothing to the strip's height.
+        Box(Modifier.height(zuneUnits(45f)).padding(start = zuneUnits(StripLeft)).zuneMotion(stripMoves)) {
             PivotStrip(tabs, pager, Modifier.fillMaxHeight())
             if (caption != null) {
-                ZuneText(caption, ZuneType.Note.tight(), Modifier.offset(x = zuneUnits(1f), y = zuneUnits(35f)))
+                ZuneText(caption, ZuneType.Heading, Modifier.padding(start = zuneUnits(1f)).baselineAt(CaptionBaseline))
             }
         }
         HorizontalPager(pager, Modifier.weight(1f).padding(top = zuneUnits(6f))) { index ->
@@ -323,6 +361,11 @@ fun ZunePivot(
     }
 }
 
+// Where the strip's names start and rest, and the caption's baseline, in units within the strip.
+private const val StripLeft = 8f
+private const val StripBaseline = 32f
+private const val CaptionBaseline = 44f
+
 @Composable
 private fun PivotStrip(tabs: List<String>, pager: PagerState, modifier: Modifier) {
     val palette = LocalPalette.current
@@ -337,38 +380,54 @@ private fun PivotStrip(tabs: List<String>, pager: PagerState, modifier: Modifier
         },
         content = {
             tabs.forEachIndexed { index, tab ->
-                BasicText(
-                    text = tab,
-                    style = ZuneType.Pivot,
-                    maxLines = 1,
-                    softWrap = false,
-                    color = ColorProducer {
-                        val distance = abs(pager.currentPage + pager.currentPageOffsetFraction - index).coerceIn(0f, 1f)
-                        palette.text.copy(alpha = lerp(1f, 0.4f, distance))
-                    },
-                    modifier = Modifier.clickable(remember { MutableInteractionSource() }, indication = null) {
+                // Each name takes a touch the strip's full height, though its letters sit by
+                // their baseline inside it.
+                Box(
+                    Modifier.fillMaxHeight().clickable(remember { MutableInteractionSource() }, indication = null) {
                         scope.launch { pager.animateScrollToPage(index, animationSpec = tween(ZuneMotion.SectionChange, easing = Settle.Soft)) }
                     },
-                )
+                ) {
+                    BasicText(
+                        text = tab,
+                        modifier = Modifier.baselineAt(StripBaseline),
+                        style = ZuneType.Pivot.onCanvas(),
+                        maxLines = 1,
+                        softWrap = false,
+                        color = ColorProducer {
+                            val distance = abs(pager.currentPage + pager.currentPageOffsetFraction - index).coerceIn(0f, 1f)
+                            palette.text.copy(alpha = lerp(1f, 0.4f, distance))
+                        },
+                    )
+                }
             }
         },
     ) { measurables, constraints ->
-        // Names sit 6 units apart; the strip is the screen less its 13-unit inset.
-        val gap = (constraints.maxWidth * 6f / 259f).toInt()
-        val placeables = measurables.map { it.measure(constraints.copy(minWidth = 0, maxWidth = Constraints.Infinity)) }
+        // Names sit 6 units apart (a little more as they show); the strip is the screen less its inset.
+        val gap = (constraints.maxWidth * 6.25f / (272f - StripLeft)).toInt()
+        val placeables = measurables.map { it.measure(constraints.copy(minWidth = 0, maxWidth = Constraints.Infinity, minHeight = constraints.maxHeight)) }
         var x = 0
         placeables.forEachIndexed { index, placeable ->
             starts[index] = x.toFloat()
             x += placeable.width + gap
         }
-        layout(constraints.maxWidth, placeables.maxOfOrNull { it.height } ?: 0) {
+        layout(constraints.maxWidth, constraints.maxHeight) {
             placeables.forEachIndexed { index, placeable -> placeable.place(starts[index].toInt(), 0) }
         }
     }
 }
 
-/** One entry of a context menu. [blocked] says why it cannot be used, and how to make it usable. */
-class MenuAction(val label: String, val blocked: String? = null, val run: () -> Unit)
+/**
+ * One entry of a context menu. [blocked] says why it cannot be used, and how to make it usable.
+ * [hold], where given, is what holding the entry does: it opens a further menu about that entry,
+ * which [holdLabel] names for screen readers.
+ */
+class MenuAction(
+    val label: String,
+    val blocked: String? = null,
+    val hold: (() -> Unit)? = null,
+    val holdLabel: String? = null,
+    val run: () -> Unit,
+)
 
 /** One full-screen overlay at a time: a context menu of actions for the long-pressed thing. */
 class OverlayState {
@@ -405,6 +464,12 @@ const val ScrimOvershoot = 1.1f
 @Composable
 fun ZuneMenuOverlay(state: OverlayState) {
     val actions = state.actions ?: return
+    // A menu opened from another one's entry arrives afresh in its place.
+    key(actions) { MenuPanel(state, actions) }
+}
+
+@Composable
+private fun MenuPanel(state: OverlayState, actions: List<MenuAction>) {
     val palette = LocalPalette.current
     val arrival = rememberArrival()
     val slide = zuneUnits(40f)
@@ -421,6 +486,9 @@ fun ZuneMenuOverlay(state: OverlayState) {
     )
     Column(
         Modifier
+            // Ends above the navigation bar, so a long menu's last entries are never under it. Only
+            // the bottom: on its side the panel still reaches both edges, as the scrim does.
+            .windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Bottom))
             .padding(top = zuneUnits(80f))
             .fillMaxWidth()
             .graphicsLayer {
@@ -433,12 +501,15 @@ fun ZuneMenuOverlay(state: OverlayState) {
                 clipRect(bottom = size.height * e) { this@drawWithContent.drawContent() }
             }
             .background(palette.text)
-            .padding(vertical = 10.dp),
+            // On a short screen (a phone on its side) a long menu scrolls inside the panel, so
+            // every action can still be reached.
+            .verticalScroll(rememberScrollState())
+            .padding(vertical = zuneUnits(7f)),
     ) {
         ZuneText(
-            state.title.uppercase(),
-            ZuneType.Sub,
-            Modifier.padding(horizontal = zuneUnits(8f), vertical = 6.dp),
+            state.title,
+            ZuneType.MenuTitle,
+            Modifier.height(zuneUnits(26f)).padding(horizontal = zuneUnits(8f)).hangFrom(0f, ZuneType.MenuTitle),
             color = palette.accentOnText,
         )
         for (action in actions) {
@@ -448,16 +519,26 @@ fun ZuneMenuOverlay(state: OverlayState) {
                 Modifier
                     .fillMaxWidth()
                     .heightIn(min = zuneUnits(48f))
-                    .zunePress(enabled = usable, highlight = palette.background) {
+                    .zunePress(enabled = usable, highlight = palette.background, onLongClick = action.hold, onLongClickLabel = action.holdLabel) {
                         state.dismiss()
                         action.run()
                     }
                     .padding(horizontal = zuneUnits(8f)),
-                verticalArrangement = Arrangement.Center,
             ) {
-                ZuneText(action.label, ZuneType.Action, color = palette.background.copy(alpha = if (usable) 1f else 0.4f))
+                ZuneText(
+                    action.label,
+                    ZuneType.MenuEntry,
+                    Modifier.hangFrom(12f, ZuneType.MenuEntry),
+                    color = palette.background.copy(alpha = if (usable) 1f else 0.4f),
+                )
                 if (action.blocked != null) {
-                    ZuneText(action.blocked, ZuneType.Sub, color = palette.background.copy(alpha = 0.6f), maxLines = 2)
+                    ZuneText(
+                        action.blocked,
+                        ZuneType.Sub,
+                        Modifier.padding(bottom = zuneUnits(8f)),
+                        color = palette.background.copy(alpha = 0.6f),
+                        maxLines = AllLines,
+                    )
                 }
             }
         }

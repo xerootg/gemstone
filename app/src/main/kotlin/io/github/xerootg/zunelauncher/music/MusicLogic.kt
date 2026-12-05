@@ -56,7 +56,11 @@ fun notSavedLine(trouble: SourceTrouble): String = "not saved: " + when (trouble
     SourceTrouble.Failed -> "server error"
 }
 
-/** Why a song's rating stays greyed, and what would let it be rated where anything can. */
+/**
+ * Why a song's rating stays greyed, and what would let it be rated where anything can. The
+ * library keeps on the phone what a source does not, so [Unratable.KeepsNone] only shows where
+ * a song is asked of its source alone.
+ */
 fun unratableLine(why: Unratable): String = when (why) {
     Unratable.NotASong -> "only songs take a rating"
     Unratable.KeepsNone -> "its source keeps no ratings"

@@ -14,7 +14,15 @@ with Jetpack Compose. Licensed under the GNU GPL v3.
   lands on the menu.
 - **Apps**: every launchable app across profiles, grouped by letter. Drag along the index on
   the right edge to run through the alphabet, tap a letter marker for the letter picker, type
-  in the search row to filter, long-press for pin, app info and uninstall.
+  in the search row to filter, long-press for pin, rename, hide, app info and uninstall.
+  A new name is the launcher's own label for the app, kept per app and profile and used
+  wherever the launcher shows it; saving an empty name gives back the app's own, and
+  uninstalling the app forgets it. A hidden app leaves the apps list, search and history
+  but stays installed, keeps its notifications and stays pinned if it was; typing its whole name in search still finds it, greyed, and settings, hidden apps,
+  lists them to show again. The launcher and the phone's settings cannot be hidden. While the
+  launcher is the home app, the menu also lists the app's own shortcuts, which start with a
+  tap and pin to home from a further hold; a pinned shortcut the app stops offering stays,
+  greyed, until removed.
 - **Notifications**: with notification access allowed, each app's row carries its own newest
   notification, and apps with something new are listed first on the quick list. Tapping
   opens the notification; long-press can clear them.
@@ -48,6 +56,16 @@ with Jetpack Compose. Licensed under the GNU GPL v3.
 - **Internet**: opens the phone's default web browser where it was left. Change the default in
   the phone's settings and the launcher follows it the next time it comes to the front. With no
   browser installed the entry stays, greyed, and says so.
+- **Navigation**: "open maps" opens the phone's default maps app where it was left (with several
+  and no default, the system's chooser). Below it, your saved places, each with its name and
+  address; a tap starts directions to it in the maps app. Google Maps and Waze start guidance at
+  once; any other maps app is handed the address as a search. Hold a place to edit it, move it up
+  or down, pin it to home (where a tap also starts directions) or remove it. "add a place" takes
+  a name and an address or a latitude and longitude, kept as typed: nothing is looked up. On an
+  empty list "home" and "work" are offered as names. Places are kept with the launcher's other
+  settings on the phone, and go wherever the phone's backup takes those; the launcher asks for
+  no location permission and never reads where the phone is. With no maps app installed the
+  rows stay, greyed, and say so.
 - **Videos**: the phone's own videos by name, each with its picture and length. Tapping one
   plays the list from it in the player. On Android 14 and later you can share only the videos
   you pick; the page then says so and lets you pick again. Once a Jellyfin server is signed in,
@@ -211,12 +229,12 @@ with Jetpack Compose. Licensed under the GNU GPL v3.
   pulled down, so ratings made in other apps show up.
 - **Settings**: a plain list of setting names, each opening its own page: home screen, theme
   (follows the system, dark, light), accent colour (follows the system's wallpaper accent on
-  Android 12 and later, or one of six fixed colours), app icons, now playing controls (always
-  shown, or on touch), tilt (on or off), contacts access, notifications, earbuds, youtube
-  music (on or off), media sources and about. A page of choices marks the current one by
-  showing it at full brightness and the others dimmed; picking one applies it at once.
-  Contacts access, notifications and home screen say in a line what they do, with one row that
-  asks or opens the system screen.
+  Android 12 and later, or one of six fixed colours), app icons, hidden apps, now playing
+  controls (always shown, or on touch), tilt (on or off), contacts access, notifications,
+  earbuds, youtube music (on or off), media sources and about. A page of choices marks the
+  current one by showing it at full brightness and the others dimmed; picking one applies it at
+  once. Contacts access, notifications and home screen say in a line what they do, with one row
+  that asks or opens the system screen.
 
 Podcasts and audiobooks stored on the phone itself are not built yet; the plan is to add them
 as a further source.

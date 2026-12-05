@@ -1,5 +1,7 @@
 package io.github.xerootg.zunelauncher.podcasts
 
+import io.github.xerootg.zunelauncher.ui.AllLines
+import io.github.xerootg.zunelauncher.ui.scrollBar
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -74,7 +76,6 @@ fun PodcastsScreen(app: ZuneApp, open: (Screen, HeroOrigin?) -> Unit) {
                         EmptyLine(
                             "${problem.label}: ${lineOf(problem)}",
                             Modifier.zunePress(highlight = palette.text, onClick = app.sources::retry),
-                            maxLines = 2,
                         )
                     }
                     Box(Modifier.weight(1f)) {
@@ -84,6 +85,7 @@ fun PodcastsScreen(app: ZuneApp, open: (Screen, HeroOrigin?) -> Unit) {
                             else -> ZuneRow(
                                 title = "add an audiobookshelf server",
                                 detail = "audiobooks come from an audiobookshelf server; tap to sign in to one",
+                                detailLines = AllLines,
                                 modifier = Modifier.zuneItem(0),
                             ) { open(Screen.Account(null, Account.AUDIOBOOKSHELF), null) }
                         }
@@ -104,6 +106,7 @@ private fun Podcasts(app: ZuneApp, open: (Screen, HeroOrigin?) -> Unit, troubled
         ZuneRow(
             title = "add a podcast",
             detail = "subscribe by its feed address, or see your subscriptions",
+            detailLines = AllLines,
             modifier = Modifier.zuneItem(0),
         ) { open(Screen.Feeds, null) }
         Box(Modifier.weight(1f)) { PodcastList(app, open, troubled) }
@@ -157,5 +160,6 @@ private fun lineOf(problem: SourceProblem) =
  */
 @Composable
 private fun Unlisted(content: @Composable () -> Unit) {
-    Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) { content() }
+    val scroll = rememberScrollState()
+    Box(Modifier.fillMaxSize().scrollBar(scroll).verticalScroll(scroll)) { content() }
 }

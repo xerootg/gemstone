@@ -47,6 +47,18 @@ enum class EntryKind(val options: KeyboardOptions, val oneLine: Boolean) {
     /** A user name, typed as it is. */
     Name(KeyboardOptions(autoCorrectEnabled = false, keyboardType = KeyboardType.Ascii, imeAction = ImeAction.Next), oneLine = true),
 
+    /** A short line of ordinary words, such as a place's name. */
+    Line(KeyboardOptions(imeAction = ImeAction.Next), oneLine = true),
+
+    /**
+     * Where a place is, a street address or coordinates, kept as typed so nothing is corrected.
+     * It ends its form, so the keyboard's key closes the keyboard.
+     */
+    Location(KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Done), oneLine = true),
+
+    /** A name in words, such as an app's: one line, typed as it is in any script. */
+    Label(KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Done), oneLine = true),
+
     /** Words to look for: one line, and the keyboard's search key acts on them. */
     Search(KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Search), oneLine = true),
 
@@ -82,6 +94,9 @@ fun ZuneTextBox(
         if (pressed) glow.snapTo(1f) else glow.animateTo(0f, tween(ZuneMotion.frames(8), easing = LinearEasing))
     }
     val lit by remember { derivedStateOf { glow.value > 0f } }
+    // The field takes the plain ramp style: it lays its text out at the density the app provides,
+    // whose sp already follow the canvas. Only text drawn directly (the prompt, the glow copy)
+    // takes the correction, so all three come out the same size.
     val style = ZuneType.Entry.copy(color = palette.text)
     val corner = zuneUnits(6f)
     val inset = zuneUnits(8f)
@@ -116,7 +131,7 @@ fun ZuneTextBox(
                     BasicText(
                         value,
                         Modifier.fillMaxWidth().graphicsLayer { alpha = glow.value },
-                        style.copy(shadow = Shadow(palette.text.copy(alpha = 0.8f), blurRadius = 24f)),
+                        style.copy(shadow = Shadow(palette.text.copy(alpha = 0.8f), blurRadius = 24f)).onCanvas(),
                         softWrap = !kind.oneLine,
                         maxLines = if (kind.oneLine) 1 else Int.MAX_VALUE,
                     )

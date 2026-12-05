@@ -24,7 +24,6 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.xerootg.zunelauncher.motion.ZuneMotion
 import io.github.xerootg.zunelauncher.motion.rememberHold
@@ -132,10 +131,14 @@ fun LetterMarker(
                     )
                 },
         ) {
-            // The letter is drawn to its frame, not read like a row: it does not grow past its
-            // box with the system's type size, or the frame would cut it off.
-            val letterSize = with(LocalDensity.current) { shape.letterSize.value.dp.toSp() }
-            val style = ZuneType.Marker.copy(fontSize = letterSize, color = palette.text.copy(alpha = if (active) 1f else 0.25f))
+            // The letter's ramp size is turned into units of the frame by the same rule as all
+            // type, so a grid tile's smaller unit shrinks it with its square. It hangs from the
+            // top of its clipped box by its baseline, as a line of type hangs from its line box,
+            // so a tall or deep glyph is cut at the box's foot.
+            val em = shape.letterSize.value * TypeRule.UnitsPerSp
+            val letterSize = with(LocalDensity.current) { (unit * em).toSp() }
+            val style = ZuneType.Marker.copy(fontSize = letterSize, color = palette.text.copy(alpha = if (active) 1f else 0.25f)).onCanvas()
+            val hang = Modifier.baselineAtPx { (unit * TypeRule.baselineBelow(0f, shape.letterSize.value)).toPx() }
             Box(
                 Modifier
                     .offset(unit * shape.letterX, unit * shape.letterY)
@@ -146,12 +149,12 @@ fun LetterMarker(
                         scaleY = LetterScale
                     },
             ) {
-                BasicText(letter, style = style, maxLines = 1, softWrap = false)
+                BasicText(letter, hang, style = style, maxLines = 1, softWrap = false)
                 if (lit) {
                     // The glow is a second copy of the letter; a screen reader should hear it once.
                     BasicText(
                         letter,
-                        Modifier.clearAndSetSemantics {},
+                        hang.clearAndSetSemantics {},
                         style = style.copy(shadow = Shadow(palette.text.copy(alpha = 0.8f), blurRadius = 24f)),
                         maxLines = 1,
                         softWrap = false,

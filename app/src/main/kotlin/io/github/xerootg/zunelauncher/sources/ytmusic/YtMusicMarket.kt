@@ -97,7 +97,10 @@ internal class YtMusicMarket(
             token = more.more.takeIf { more.items.isNotEmpty() }
         }
         val listed = songs.distinctBy { it.videoId }.take(MediaSource.WITHIN_LIMIT)
-        MarketAlbumDetails(albumOf(page.collection, listed.size), listed.map(::songOf))
+        // An album's own rows carry no picture, so each of its songs takes the album's cover and
+        // shows it wherever it is played. A playlist's songs have pictures of their own.
+        val cover = page.collection.thumbnail.takeIf { page.collection.kind == YtCollection.Kind.Album }
+        MarketAlbumDetails(albumOf(page.collection, listed.size), listed.map { songOf(it.copy(thumbnail = it.thumbnail ?: cover)) })
     }
 
     override suspend fun song(key: String) = asked { songOf(YtMusicParser.song(client.next(key), key)) }

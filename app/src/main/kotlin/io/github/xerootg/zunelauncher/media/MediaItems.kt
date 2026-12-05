@@ -25,18 +25,19 @@ private const val EXTRA_PLACED = "zune.placed"
  */
 fun Playable.toMediaItem(placed: Boolean = false): MediaItem {
     val target = Uri.parse(uri)
+    val cover = coverPlaceOf(this)
     val metadata = MediaMetadata.Builder()
         .setTitle(title)
         .setArtist(subtitle.ifEmpty { null })
         .setAlbumTitle(album)
-        .setArtworkUri(artwork?.takeIf { this !is Video }?.let(Uri::parse))
+        .setArtworkUri(cover.shared?.let(Uri::parse))
         .setMediaType(mediaTypeOf(this))
         .setIsBrowsable(false)
         .setIsPlayable(true)
         .setExtras(
             Bundle().apply {
                 putLong(EXTRA_DURATION, durationMs)
-                if (this@toMediaItem is Video) putString(EXTRA_ARTWORK, artwork)
+                cover.kept?.let { putString(EXTRA_ARTWORK, it) }
             },
         )
         .build()
@@ -52,6 +53,17 @@ fun Playable.toMediaItem(placed: Boolean = false): MediaItem {
         .setMediaMetadata(metadata)
         .build()
 }
+
+/**
+ * Where a queued item's cover travels: [shared] is the artwork the session is given, [kept] the
+ * one carried in the extras out of its sight (a video's; see [toMediaItem]). Either way it is the
+ * item's own artwork string as it was, read back as [artwork], whatever source it came from.
+ */
+internal data class CoverPlace(val shared: String?, val kept: String?) {
+    val artwork: String? get() = shared ?: kept
+}
+
+internal fun coverPlaceOf(item: Playable) = if (item is Video) CoverPlace(null, item.artwork) else CoverPlace(item.artwork, null)
 
 /**
  * The kind of item the session is told about. It also travels with the queued item, so the
@@ -72,7 +84,7 @@ fun MediaItem.toPlayable(): Playable? {
         title = mediaMetadata.title?.toString().orEmpty(),
         subtitle = mediaMetadata.artist?.toString().orEmpty(),
         album = mediaMetadata.albumTitle?.toString(),
-        artwork = mediaMetadata.artworkUri?.toString() ?: mediaMetadata.extras?.getString(EXTRA_ARTWORK),
+        artwork = CoverPlace(mediaMetadata.artworkUri?.toString(), mediaMetadata.extras?.getString(EXTRA_ARTWORK)).artwork,
         uri = (localConfiguration?.uri ?: requestMetadata.mediaUri)?.toString().orEmpty(),
         durationMs = mediaMetadata.extras?.getLong(EXTRA_DURATION) ?: 0,
         spoken = PlaybackRules.isSpoken(mediaMetadata.mediaType),

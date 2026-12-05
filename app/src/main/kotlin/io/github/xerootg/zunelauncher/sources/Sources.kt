@@ -80,8 +80,8 @@ class Sources(
     private val entries = MutableStateFlow(phone())
     private val _servers = MutableStateFlow<Map<String, ServerSource>>(emptyMap())
 
-    /** All sources as one; what the music screens and the player use. */
-    val library = CombinedSource(entries)
+    /** All sources as one; what the music screens and the player use. The phone keeps the ratings no other source does. */
+    val library = CombinedSource(entries, phone = local)
 
     val accounts: StateFlow<List<Account>> = store.accounts
 

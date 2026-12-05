@@ -143,7 +143,7 @@ internal fun CatalogueLines(providers: List<MarketProvider>) {
         if (note == null) continue
         val tap = if (note.failed) Modifier.zunePress(highlight = palette.text, role = Role.Button) { provider.apps?.freshen(force = true) } else Modifier
         val line = "${provider.name}: ${note.line}"
-        EmptyLine(line, tap.spokenAsStage(line), maxLines = 3)
+        EmptyLine(line, tap.spokenAsStage(line))
     }
 }
 

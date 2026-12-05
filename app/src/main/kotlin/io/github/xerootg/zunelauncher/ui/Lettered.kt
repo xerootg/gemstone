@@ -85,7 +85,7 @@ fun <T> LetteredList(
     Box(modifier.fillMaxSize()) {
         LazyColumn(
             state = state,
-            modifier = Modifier.fillMaxSize().padding(end = ScrubberWidth),
+            modifier = Modifier.fillMaxSize().padding(end = scrubberWidth()),
             contentPadding = WindowInsets.navigationBars.asPaddingValues(),
         ) {
             itemsIndexed(list.rows, key = { _, it -> it.key }) { index, entry ->

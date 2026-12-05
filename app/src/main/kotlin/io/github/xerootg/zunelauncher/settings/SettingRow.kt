@@ -1,5 +1,6 @@
 package io.github.xerootg.zunelauncher.settings
 
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -27,10 +28,11 @@ import io.github.xerootg.zunelauncher.motion.rememberHold
 import io.github.xerootg.zunelauncher.motion.zuneContent
 import io.github.xerootg.zunelauncher.motion.zuneHold
 import io.github.xerootg.zunelauncher.motion.zuneHomeContent
-import io.github.xerootg.zunelauncher.music.RowText
 import io.github.xerootg.zunelauncher.ui.LocalPalette
+import io.github.xerootg.zunelauncher.ui.RowText
 import io.github.xerootg.zunelauncher.ui.ZuneText
 import io.github.xerootg.zunelauncher.ui.ZuneType
+import io.github.xerootg.zunelauncher.ui.hangFrom
 import io.github.xerootg.zunelauncher.ui.zuneUnits
 
 /** Where the settings pages' content starts (units), and the room before their first row. */
@@ -67,6 +69,7 @@ val SettingPageMoves = Moves(
  * [leading] stands before the name, as the accent page's swatches do; [nameModifier] lets the
  * top list follow where a name is, for the header word to grow from. A name wraps to
  * [nameLines]; the top list keeps one, since its header word grows from a single line.
+ * [clickLabel] tells a screen reader what a tap does where the name alone does not.
  */
 @Composable
 fun SettingRow(
@@ -77,6 +80,7 @@ fun SettingRow(
     nameModifier: Modifier = Modifier,
     nameLines: Int = 2,
     leading: (@Composable () -> Unit)? = null,
+    clickLabel: String? = null,
     onClick: () -> Unit,
 ) {
     val palette = LocalPalette.current
@@ -90,7 +94,7 @@ fun SettingRow(
         modifier
             .fillMaxWidth()
             .heightIn(min = zuneUnits(48f))
-            .then(if (blocked == null) Modifier.zuneHold(hold, null, onClick) else Modifier)
+            .then(if (blocked == null) Modifier.zuneHold(hold, null, onClick, onClickLabel = clickLabel) else Modifier)
             // One control to a screen reader: its name, the reason it is blocked, and its state,
             // even when a blocked row has no click to merge them.
             .semantics(mergeDescendants = true) {
@@ -102,31 +106,34 @@ fun SettingRow(
                 }
                 if (blocked != null) disabled()
             }
-            .padding(start = zuneUnits(8f), top = zuneUnits(12f), end = zuneUnits(8f)),
+            .padding(horizontal = zuneUnits(8f)),
     ) {
-        // At least as tall as the name at the usual type size, taller when the system's is larger.
-        Row(Modifier.heightIn(min = zuneUnits(28f)), verticalAlignment = Alignment.CenterVertically) {
+        // The name's line ends 40 down, so a reason under it and the row's foot keep their
+        // places whatever the face puts below its baseline.
+        Row(Modifier.heightIn(min = zuneUnits(40f))) {
             if (leading != null) {
-                leading()
+                // Centred on the name's 28-unit box, 12 below the row's top.
+                Box(Modifier.padding(top = zuneUnits(12f)).heightIn(min = zuneUnits(28f)), contentAlignment = Alignment.Center) { leading() }
                 Spacer(Modifier.width(zuneUnits(8f)))
             }
-            RowText(name, ZuneType.Setting, color, nameModifier, maxLines = nameLines, glow = { hold.level })
+            RowText(name, ZuneType.Setting, color, Modifier.hangFrom(12f, ZuneType.Setting).then(nameModifier), maxLines = nameLines, glow = { hold.level })
         }
-        if (blocked != null) SettingHint(blocked, Modifier.padding(top = zuneUnits(4f)), inset = false)
+        if (blocked != null) SettingHint(blocked, inset = false, top = 4f)
         Spacer(Modifier.height(zuneUnits(8f)))
     }
 }
 
 /**
  * A line that says what a page does, or why a row cannot be used: the paragraph type, dimmed.
- * Lines under a page's header are [inset] 8 like its rows; under a row it already is.
+ * Lines under a page's header are [inset] 8 like its rows; under a row it already is. Its first
+ * line's box starts [top] units below what comes before it, and it is placed by its baseline.
  */
 @Composable
-fun SettingHint(text: String, modifier: Modifier = Modifier, inset: Boolean = true) {
+fun SettingHint(text: String, modifier: Modifier = Modifier, inset: Boolean = true, top: Float = 0f) {
     ZuneText(
         text,
         ZuneType.InfoBody,
-        modifier.padding(start = zuneUnits(if (inset) 8f else 0f), end = zuneUnits(8f)),
+        modifier.padding(start = zuneUnits(if (inset) 8f else 0f), end = zuneUnits(8f)).hangFrom(top, ZuneType.InfoBody),
         color = LocalPalette.current.text.copy(alpha = 0.6f),
         // Never cut short: the page scrolls, and a clipped reason says nothing.
         maxLines = Int.MAX_VALUE,

@@ -37,9 +37,10 @@ class PreferenceRatingFile(private val prefs: SharedPreferences) : RatingFile {
 }
 
 /**
- * The ratings of the phone's own music, kept on the phone and nowhere else, by the track's
- * media id. Neutral tracks have no entry. The file is read once, off the main thread, on the
- * first load or rating; only this app writes it, so it never needs reading again.
+ * The ratings of the phone's own music, and of songs whose own source keeps none (a catalogue's),
+ * kept on the phone and nowhere else, by the track's media id. Neutral tracks have no entry.
+ * The file is read once, off the main thread, on the first load or rating; only this app writes
+ * it, so it never needs reading again.
  */
 class LocalRatings(private val file: RatingFile) {
     private val lock = Mutex()
