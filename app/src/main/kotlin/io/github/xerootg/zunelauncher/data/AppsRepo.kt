@@ -36,6 +36,10 @@ class AppsRepo(private val context: Context) {
     private val icons = ConcurrentHashMap<String, ImageBitmap>()
     private val sizePx = (48 * context.resources.displayMetrics.density).toInt()
 
+    // Pictures drawn bigger than a list icon, like an inbox row's, get their own sharper copy;
+    // only those few apps pay for it, not every app in the list.
+    private val largePx = (96 * context.resources.displayMetrics.density).toInt()
+
     private val _apps = MutableStateFlow<List<AppEntry>>(emptyList())
     val apps: StateFlow<List<AppEntry>> = _apps
 
@@ -81,14 +85,19 @@ class AppsRepo(private val context: Context) {
 
     fun find(key: String): AppEntry? = _apps.value.firstOrNull { it.key == key }
 
-    fun cachedIcon(key: String): ImageBitmap? = icons[key]
+    fun cachedIcon(key: String, large: Boolean = false): ImageBitmap? = icons[iconKey(key, large)]
 
-    suspend fun icon(entry: AppEntry): ImageBitmap? {
-        icons[entry.key]?.let { return it }
+    // Starts with the entry's key, so a package change clears both sizes.
+    private fun iconKey(key: String, large: Boolean) = if (large) "$key@large" else key
+
+    suspend fun icon(entry: AppEntry, large: Boolean = false): ImageBitmap? {
+        val key = iconKey(entry.key, large)
+        icons[key]?.let { return it }
         val info = infos[entry.key] ?: return null
+        val px = if (large) largePx else sizePx
         return withContext(Dispatchers.IO) {
             try {
-                info.getBadgedIcon(0).toBitmap(sizePx, sizePx).asImageBitmap().also { icons[entry.key] = it }
+                info.getBadgedIcon(0).toBitmap(px, px).asImageBitmap().also { icons[key] = it }
             } catch (e: Exception) {
                 Log.w("AppsRepo", "icon failed for ${entry.key}", e)
                 null

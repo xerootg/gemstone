@@ -31,11 +31,15 @@ class NavEntry<S>(val id: Int, val screen: S, val hero: HeroOrigin?)
 
 /**
  * How long transitions into and out of a screen run. Between two screens the longer one wins,
- * and a screen that [flips] makes every transition into or out of it a page flip.
+ * and a screen that [flips] makes every transition into or out of it a page flip. [leave] is
+ * how long going forward from this screen takes, when that differs from arriving at it.
  */
-class NavTiming(val forward: Int, val back: Int, val flips: Boolean = false) {
+class NavTiming(val forward: Int, val back: Int, val flips: Boolean = false, val leave: Int = forward) {
     companion object {
         val Page = NavTiming(ZuneMotion.Forward, ZuneMotion.Back)
+
+        /** The messaging page: a slow arrival, but going deeper from it is an ordinary page's. */
+        val Social = NavTiming(ZuneMotion.SocialForward, ZuneMotion.Back, leave = ZuneMotion.Forward)
         val NowPlaying = NavTiming(ZuneMotion.NowPlayingForward, ZuneMotion.NowPlayingBack)
         val Flip = NavTiming(ZuneMotion.frames(PageFlip.Frames), ZuneMotion.frames(PageFlip.Frames), flips = true)
     }
@@ -116,7 +120,7 @@ class ZuneNavigator<S>(
     private fun millis(from: NavEntry<S>, to: NavEntry<S>, forward: Boolean): Int {
         val a = timing(from.screen)
         val b = timing(to.screen)
-        return if (forward) maxOf(a.forward, b.forward) else maxOf(a.back, b.back)
+        return if (forward) maxOf(a.leave, b.forward) else maxOf(a.back, b.back)
     }
 
     private fun flips(from: NavEntry<S>, to: NavEntry<S>) = timing(from.screen).flips || timing(to.screen).flips

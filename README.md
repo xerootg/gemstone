@@ -32,6 +32,19 @@ with Jetpack Compose. Licensed under the GNU GPL v3.
   screen stays on while playing and the system bars hide. Video never plays on in the
   background: leaving the player or the launcher pauses it, and whatever music was queued
   comes back, paused where you left it.
+- **Messaging**: one place for the apps you message with, built only from what Android gives
+  a home screen: the list of apps and, with notification access, the notifications they post.
+  It is not a merged messaging client and keeps no history. The page has two sections. "new"
+  lists the conversations your chosen apps have notifications up for, newest first: who, the
+  newest message and which app. "apps" lists the chosen apps themselves, each with its
+  notifications folded in, and works without notification access. A "choose apps" row
+  switches any installed app on or off; until you choose, the phone's default text-message app
+  and any app seen posting a message are suggested. Home says under "messaging", in words, how
+  many conversations are new. A conversation shows the recent messages its notification
+  carries, opens in its app, offers mark as read when the app does, and, only when the app put
+  a reply action on its notification, a box to reply in. Send hands the typed words to that
+  action once, on your tap and never otherwise; what you see after that is whatever the app's
+  own notification shows. Nothing about messages is written to storage or to the log.
 - **Phone**: opens the dialer.
 - **Settings**: default home, theme (follows the system, dark, light), accent colour, icons.
 
@@ -78,7 +91,8 @@ toward you), not sideways.
   and fades out when you go a level deeper.
 - `Modifier.zuneContent()`: the page body, which rises out of the depth on the way in and
   drops back on the way out.
-- `ZunePivot`: the twist strip of section names over swipeable pages.
+- `ZunePivot`: the twist strip of section names over swipeable pages. The messaging page
+  arrives more slowly (`NavTiming.Social`), its strip growing from further down.
 - `Modifier.zuneMotion(Moves)`: one part's own move in depth for each kind of transition, with
   its delay and length in frames, for screens whose parts move separately (item pages, now
   playing). `NavTiming` lets a screen take longer transitions than an ordinary page.
@@ -86,7 +100,10 @@ toward you), not sideways.
   272 units wide) or turned (the video controls, 480 wide), with type shrunk to match.
 - `ZuneItemPage`, `HeaderPicture`, `ZuneToolbar`, `RoundButton`: the page about one thing, the
   faint picture behind its header, and the round icon buttons.
-- `rememberHold` / `zuneHold`: library rows light up when held, then open their menu.
+- `rememberHold` / `zuneHold`: library rows light up when held, then open their menu. Rows
+  of people and messages take a shorter first stage and menu wait.
+- `ZuneWideButton`, `ZuneTextBox`, `Hairline`: the full-width action row (send), the
+  translucent box to type into, and the faint feathered line between blocks.
 - `Modifier.zunePress`: a highlight while held that fades on release; nothing moves.
 - Context menu and letter picker overlays with their own short arrivals.
 

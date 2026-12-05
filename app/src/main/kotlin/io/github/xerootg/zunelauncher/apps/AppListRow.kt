@@ -27,10 +27,11 @@ fun summarize(notes: List<Note>): String {
 
 /**
  * An app as a list row. Its notifications fold into the row: the name takes the accent colour
- * and the newest notification shows underneath. Tapping then opens that notification.
+ * and the newest notification shows underneath. Tapping then opens that notification, unless
+ * [opensNotification] is false, where a tap always opens the app itself.
  */
 @Composable
-fun AppListRow(app: ZuneApp, entry: AppEntry, notes: List<Note>?, modifier: Modifier = Modifier) {
+fun AppListRow(app: ZuneApp, entry: AppEntry, notes: List<Note>?, modifier: Modifier = Modifier, opensNotification: Boolean = true) {
     val overlay = LocalOverlay.current
     val palette = LocalPalette.current
     val current = notes.orEmpty()
@@ -53,7 +54,7 @@ fun AppListRow(app: ZuneApp, entry: AppEntry, notes: List<Note>?, modifier: Modi
             overlay.show(entry.label, actions)
         },
         onClick = {
-            val open = current.firstOrNull()?.open
+            val open = current.firstOrNull()?.open?.takeIf { opensNotification }
             if (open == null) {
                 launchApp(app, entry)
             } else {

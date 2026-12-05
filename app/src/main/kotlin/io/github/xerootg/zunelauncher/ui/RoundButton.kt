@@ -32,7 +32,7 @@ import androidx.compose.ui.unit.DpSize
 import io.github.xerootg.zunelauncher.motion.ZuneMotion
 import kotlinx.coroutines.delay
 
-enum class ZuneIcon { Play, Pause, Add, Back, Shuffle, Repeat, Previous, Next }
+enum class ZuneIcon { Play, Pause, Add, Back, Shuffle, Repeat, Previous, Next, Send }
 
 /**
  * Sizes of one kind of round button, in units: the touch cell, the icon's box, the hairline
@@ -66,6 +66,9 @@ class RoundSpec(val cellWidth: Float, val cellHeight: Float, val icon: Float, va
 
         /** The video player's back button. */
         val VideoBack = RoundSpec(88f, 88f, 80f, 80f, 112f)
+
+        /** The icon at the left of a full-width action row, such as send. */
+        val Wide = RoundSpec(64f, 64f, 64f, 56f, 80f)
     }
 }
 
@@ -108,29 +111,7 @@ fun RoundButton(
         contentAlignment = Alignment.Center,
     ) {
         val iconSize = zuneUnits(spec.icon)
-        val ring = zuneUnits(spec.ring)
-        val halo = zuneUnits(spec.halo)
-        // The halo is larger than the cell it lights; required, or the cell would clamp it.
-        Canvas(Modifier.requiredSize(halo)) {
-            val g = glow.value
-            if (g > 0f) {
-                drawCircle(
-                    Brush.radialGradient(listOf(palette.text.copy(alpha = 0.45f * g), Color.Transparent)),
-                    radius = size.minDimension / 2f,
-                )
-            }
-            if (spec.ring > 0f) {
-                drawCircle(
-                    palette.text.copy(alpha = maxOf(ringAlpha * dim, g)),
-                    radius = ring.toPx() / 2f * 0.88f,
-                    style = Stroke(width = (ring.toPx() * 0.04f).coerceAtLeast(1.5f)),
-                )
-            }
-            val box = iconSize.toPx()
-            translate(center.x - box / 2f, center.y - box / 2f) {
-                drawIcon(icon, palette.text.copy(alpha = maxOf(iconAlpha * dim, g)), box)
-            }
-        }
+        RoundGlyph(icon, spec, palette.text, { glow.value }, iconAlpha * dim, ringAlpha * dim)
         if (badge != null) {
             // Repeat-one's small "1", tucked in at the icon's upper left.
             ZuneText(
@@ -139,6 +120,37 @@ fun RoundButton(
                 Modifier.align(Alignment.Center).offset(x = -iconSize * 0.2f, y = -iconSize * 0.2f),
                 color = palette.text.copy(alpha = 0.6f),
             )
+        }
+    }
+}
+
+/**
+ * The drawn part of a round button: the halo lit by [glow], the ring and the icon, centred
+ * where it is placed. Shared by every button that wears the round recipe, whatever its cell.
+ */
+@Composable
+fun RoundGlyph(icon: ZuneIcon, spec: RoundSpec, color: Color, glow: () -> Float, iconAlpha: Float = 1f, ringAlpha: Float = 1f) {
+    val iconSize = zuneUnits(spec.icon)
+    val ring = zuneUnits(spec.ring)
+    // The halo is larger than the cell it lights; required, or the cell would clamp it.
+    Canvas(Modifier.requiredSize(zuneUnits(spec.halo))) {
+        val g = glow()
+        if (g > 0f) {
+            drawCircle(
+                Brush.radialGradient(listOf(color.copy(alpha = 0.45f * g), Color.Transparent)),
+                radius = size.minDimension / 2f,
+            )
+        }
+        if (spec.ring > 0f) {
+            drawCircle(
+                color.copy(alpha = maxOf(ringAlpha, g)),
+                radius = ring.toPx() / 2f * 0.88f,
+                style = Stroke(width = (ring.toPx() * 0.04f).coerceAtLeast(1.5f)),
+            )
+        }
+        val box = iconSize.toPx()
+        translate(center.x - box / 2f, center.y - box / 2f) {
+            drawIcon(icon, color.copy(alpha = maxOf(iconAlpha, g)), box)
         }
     }
 }
@@ -204,6 +216,17 @@ fun DrawScope.drawIcon(icon: ZuneIcon, color: Color, box: Float) {
             val barLeft = if (way > 0f) c + r * 0.55f else c - r * 0.55f - w
             drawRect(color, Offset(barLeft, c - r), Size(w, r * 2f))
         }
+        ZuneIcon.Send -> drawPath(
+            // A paper dart pointing right, its tail notched.
+            Path().apply {
+                moveTo(c - r, c - r)
+                lineTo(c + r, c)
+                lineTo(c - r, c + r)
+                lineTo(c - r * 0.5f, c)
+                close()
+            },
+            color,
+        )
         ZuneIcon.Repeat -> {
             val top = c - r * 0.6f
             val bottom = c + r * 0.6f

@@ -37,6 +37,9 @@ import io.github.xerootg.zunelauncher.home.HomeState
 import io.github.xerootg.zunelauncher.media.Album
 import io.github.xerootg.zunelauncher.media.Artist
 import io.github.xerootg.zunelauncher.media.Genre
+import io.github.xerootg.zunelauncher.messaging.AppPickerScreen
+import io.github.xerootg.zunelauncher.messaging.ConversationScreen
+import io.github.xerootg.zunelauncher.messaging.MessagingScreen
 import io.github.xerootg.zunelauncher.motion.HeroOrigin
 import io.github.xerootg.zunelauncher.motion.LocalBack
 import io.github.xerootg.zunelauncher.motion.NavTiming
@@ -65,6 +68,14 @@ sealed interface Screen {
     data object Apps : Screen
     data object Contacts : Screen
     data class ContactDetail(val contact: Contact) : Screen
+    data object Messaging : Screen
+    data object MessagingApps : Screen
+
+    /**
+     * A conversation by its id, with who it is with as its notification named them and its app.
+     * Both are kept for the header once it is gone, and [who] ties the page to that person.
+     */
+    data class Conversation(val id: String, val who: String, val owner: String) : Screen
     data object Settings : Screen
     data object Music : Screen
     data class MusicArtist(val artist: Artist) : Screen
@@ -200,6 +211,7 @@ private fun ZuneRoot(
         ZuneNavigator<Screen>(scope, Screen.Home) {
             when (it) {
                 Screen.NowPlaying, Screen.NowPlayingList -> NavTiming.NowPlaying
+                Screen.Messaging -> NavTiming.Social
                 // The player turns over like a card rather than moving in depth.
                 Screen.VideoPlayer -> NavTiming.Flip
                 else -> NavTiming.Page
@@ -245,6 +257,9 @@ private fun ZuneRoot(
                         onOpen = { navigator.push(Screen.ContactDetail(it)) },
                     )
                     is Screen.ContactDetail -> ContactDetailScreen(app, screen.contact)
+                    Screen.Messaging -> MessagingScreen(app, open)
+                    Screen.MessagingApps -> AppPickerScreen(app)
+                    is Screen.Conversation -> ConversationScreen(app, screen)
                     Screen.Settings -> SettingsScreen(app, requestContacts)
                     Screen.Music -> MusicScreen(app, requestMusic, open)
                     is Screen.MusicArtist -> ArtistPage(app, screen.artist, open)

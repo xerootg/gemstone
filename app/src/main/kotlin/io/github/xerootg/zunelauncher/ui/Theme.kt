@@ -90,6 +90,10 @@ object ZuneType {
     val Badge = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.Bold, fontSize = 18.sp, lineHeight = 18.sp)
     val UpNext = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.Medium, fontSize = 14.sp, lineHeight = 17.sp)
 
+    // The messaging pages: a message's text, and what the owner types.
+    val Message = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.SemiBold, fontSize = 26.sp, lineHeight = 32.sp)
+    val Entry = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.Medium, fontSize = 26.sp, lineHeight = 32.sp)
+
     // The video player's controls.
     val PlayerTitle = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.Bold, fontSize = 24.sp, lineHeight = 28.sp)
     val PlayerLine = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.Medium, fontSize = 24.sp, lineHeight = 28.sp)

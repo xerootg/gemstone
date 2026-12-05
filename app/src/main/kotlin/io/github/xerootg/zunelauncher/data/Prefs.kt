@@ -43,6 +43,13 @@ class Prefs(context: Context) {
     var showIcons by mutableStateOf(store.getBoolean("showIcons", true))
         private set
 
+    /**
+     * The apps (owner keys) whose conversations the messaging page shows, or null until the
+     * owner has chosen; until then the page uses its suggestions.
+     */
+    var messagingApps by mutableStateOf(if (store.getBoolean("messagingChosen", false)) readList("messagingApps").toSet() else null)
+        private set
+
     val pins = mutableStateListOf<Pin>().apply { addAll(readList("pins").mapNotNull(Pin::decode)) }
     val recents = mutableStateListOf<String>().apply { addAll(readList("recents")) }
 
@@ -63,6 +70,12 @@ class Prefs(context: Context) {
     fun toggleIcons() {
         showIcons = !showIcons
         store.edit { putBoolean("showIcons", showIcons) }
+    }
+
+    fun chooseMessagingApps(owners: Set<String>) {
+        messagingApps = owners
+        writeList("messagingApps", owners.sorted())
+        store.edit { putBoolean("messagingChosen", true) }
     }
 
     fun isPinned(pin: Pin) = pins.any { it.encoded == pin.encoded }

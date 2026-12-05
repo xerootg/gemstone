@@ -153,12 +153,13 @@ fun GiantHeader(text: String, modifier: Modifier = Modifier) {
  * Standard page: the giant header behind the top of the screen, content over it. The top strip
  * is the back button. Transparent; the host owns the background. Content starts [contentTop]
  * units down: list pages put their first line at 70, twist pages their section strip at 65.
+ * [contentRise] is how far below its place the content starts when the page arrives.
  */
 @Composable
-fun ZuneScreen(title: String, contentTop: Float = 70f, content: @Composable ColumnScope.() -> Unit) {
+fun ZuneScreen(title: String, contentTop: Float = 70f, contentRise: Float = 65f, content: @Composable ColumnScope.() -> Unit) {
     Box(Modifier.fillMaxSize()) {
         PageHeader(title)
-        Column(Modifier.fillMaxSize().padding(top = zuneUnits(contentTop)).zuneContent(), content = content)
+        Column(Modifier.fillMaxSize().padding(top = zuneUnits(contentTop)).zuneContent(contentRise), content = content)
     }
 }
 
@@ -245,17 +246,32 @@ private val StripMoves = Moves(
 )
 
 /**
+ * The messaging page's strip: it starts much further down and takes longer to grow into place,
+ * and coming back to the page it simply appears once the return is over.
+ */
+val SocialStripMoves = Moves(
+    enterForward = Move(Away(x = 87f, y = 175f, scale = 0.2f), Settle.Standard, delay = 13, frames = 26),
+    enterBack = Move.AtEnd,
+    exitBack = Move(Away(y = 10f, z = 400f), Settle(70), frames = 11),
+)
+
+/**
  * Twist navigation: a strip of section names above swipeable pages. The current name sits at
  * the left edge in full colour and the rest trail off to the right, dimmed. Changing section
  * does not slide whole pages: the old content moves a short way toward the side it leaves by
  * and fades while the new content comes in the same short way from the other side.
  */
 @Composable
-fun ZunePivot(tabs: List<String>, modifier: Modifier = Modifier, page: @Composable (Int) -> Unit) {
+fun ZunePivot(
+    tabs: List<String>,
+    modifier: Modifier = Modifier,
+    stripMoves: Moves = StripMoves,
+    page: @Composable (Int) -> Unit,
+) {
     val pager = rememberPagerState { tabs.size }
     val slideUnits = ZuneMotion.SectionSlide
     Column(modifier.fillMaxSize()) {
-        PivotStrip(tabs, pager, Modifier.height(zuneUnits(45f)).padding(start = zuneUnits(13f)).zuneMotion(StripMoves))
+        PivotStrip(tabs, pager, Modifier.height(zuneUnits(45f)).padding(start = zuneUnits(13f)).zuneMotion(stripMoves))
         HorizontalPager(pager, Modifier.weight(1f).padding(top = zuneUnits(6f))) { index ->
             Box(
                 Modifier.fillMaxSize().graphicsLayer {
