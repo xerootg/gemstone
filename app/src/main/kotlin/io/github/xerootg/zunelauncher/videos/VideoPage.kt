@@ -39,14 +39,19 @@ private const val OverviewTop = 63f
 fun VideoPage(app: ZuneApp, video: Video, season: Series?, open: (Screen, HeroOrigin?) -> Unit) {
     val actions = rememberVideoActions(app, open)
     val episodes = rememberMedia(app.library, season?.id) { season?.let { videos(it.id) } }
-    // A film is read again on its own, until then shown from the copy it was opened with.
-    val film = rememberMedia(app.library, video.id, season == null) { if (season == null) this.video(video.id) else null }
-    val list = episodes?.takeIf { all -> all.any { it.id == video.id } } ?: listOf(film ?: video)
+    // A film is read again on its own, until then shown from the copy it was opened with. The
+    // read is wrapped so a finished read that found nothing (a source that cannot read one
+    // film, or a failed call) is told apart from one still under way.
+    val reread = rememberMedia(app.library, video.id, season == null) { if (season == null) FilmRead(this.video(video.id)) else null }
+    val list = episodes?.takeIf { all -> all.any { it.id == video.id } } ?: listOf(reread?.film ?: video)
     val index = list.indexOfFirst { it.id == video.id }
     val fresh = list[index]
     val episode = fresh.shelf == Shelf.Television
-    // An episode plays on through its season, so play waits for the season to be read.
-    val ready = season == null || episodes != null
+    // An episode plays on through its season, so play waits for the season to be read; a film
+    // waits for its own read, so coming back from the player it resumes from the new place,
+    // not the one it was opened with.
+    val ready = if (season == null) reread != null else episodes != null
+    val waiting = if (season == null) "waiting for the film to load" else "waiting for the season to load"
     HoldTiming {
         ZuneItemPage(
             header = fresh.title.lowercase(),
@@ -60,7 +65,7 @@ fun VideoPage(app: ZuneApp, video: Video, season: Series?, open: (Screen, HeroOr
                         ToolbarAction(
                             ZuneIcon.Play,
                             when {
-                                !ready -> "play; waiting for the season to load"
+                                !ready -> "play; $waiting"
                                 fresh.resumeMs > 0 -> "play from where you left off"
                                 else -> "play"
                             },
@@ -69,7 +74,7 @@ fun VideoPage(app: ZuneApp, video: Video, season: Series?, open: (Screen, HeroOr
                         ToolbarAction(
                             ZuneIcon.FromStart,
                             when {
-                                !ready -> "play from the start; waiting for the season to load"
+                                !ready -> "play from the start; $waiting"
                                 fresh.resumeMs > 0 -> "play from the start"
                                 else -> "play from the start; already plays from the start until watched partway"
                             },
@@ -89,3 +94,6 @@ fun VideoPage(app: ZuneApp, video: Video, season: Series?, open: (Screen, HeroOr
         }
     }
 }
+
+/** A finished read of one film: [film] is null when the source had none to give. */
+private class FilmRead(val film: Video?)

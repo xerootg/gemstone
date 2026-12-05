@@ -74,6 +74,7 @@ import io.github.xerootg.zunelauncher.messaging.ConversationScreen
 import io.github.xerootg.zunelauncher.messaging.MessagingScreen
 import io.github.xerootg.zunelauncher.motion.HeroOrigin
 import io.github.xerootg.zunelauncher.motion.LocalBack
+import io.github.xerootg.zunelauncher.motion.LocalAnimationsRemoved
 import io.github.xerootg.zunelauncher.motion.LocalTilt
 import io.github.xerootg.zunelauncher.motion.NavTiming
 import io.github.xerootg.zunelauncher.motion.zuneCard
@@ -421,6 +422,7 @@ private fun ZuneRoot(
         LocalOpen provides openPlain,
         LocalArtwork provides app.artwork,
         LocalTilt provides app.tilt.state,
+        LocalAnimationsRemoved provides app.tilt.animationsRemoved,
         // Type follows the canvas unit, not the system's font-size setting.
         LocalDensity provides zuneTypeDensity(zuneUnits(1f)),
     ) {

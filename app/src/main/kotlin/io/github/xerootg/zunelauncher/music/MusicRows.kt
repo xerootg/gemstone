@@ -217,15 +217,21 @@ fun AlbumRow(
  */
 @Composable
 private fun TinyBlock(text: String) {
+    // The block shows a few lines; laying out a whole overview in every row as it scrolls by
+    // would cost for nothing.
+    val shown = text.take(TinyBlockChars)
     Box(Modifier.padding(start = zuneUnits(144f), top = zuneUnits(50f)).size(zuneUnits(120f), zuneUnits(64f)).clipToBounds().clearAndSetSemantics {}) {
         TypeText(
-            text,
+            shown,
             ZuneType.Tiny.copy(color = LocalPalette.current.text.copy(alpha = 0.5f)),
             Modifier.hangFrom(0f, ZuneType.Tiny),
             maxLines = Int.MAX_VALUE,
         )
     }
 }
+
+/** More characters than [TinyBlock]'s room can show at the tiny size. */
+private const val TinyBlockChars = 300
 
 /** An album row's name: up to two tight lines, cut off below [AlbumNameRoom] units. */
 @Composable
@@ -261,14 +267,17 @@ private const val CoverLight = 158f
 
 /**
  * Lights a 128-unit cover while its row is held: a thin frame on its edge and a soft highlight
- * 158 units across behind it, both following the hold's first stage.
+ * 158 units across behind it, both following the hold's first stage. On a light page the
+ * highlight would be drawn in the dark text colour, a smudge rather than a light, so there only
+ * the frame shows.
  */
 private fun Modifier.coverHighlight(hold: HoldState): Modifier = composed {
-    val colour = LocalPalette.current.text
+    val palette = LocalPalette.current
+    val colour = palette.text
     val unit = zuneUnits(1f)
     drawBehind {
         val level = hold.level
-        if (level <= 0f) return@drawBehind
+        if (level <= 0f || !palette.isDark) return@drawBehind
         val u = unit.toPx()
         val radius = CoverLight * u / 2f
         drawCircle(Brush.radialGradient(listOf(colour.copy(alpha = 0.3f * level), colour.copy(alpha = 0f)), center, radius), radius, center)

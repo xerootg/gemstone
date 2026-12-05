@@ -100,8 +100,11 @@ class RoundSpec(
         /** The video player's previous and next: tall cells, the icon without a ring. */
         val VideoSkip = RoundSpec(80f, 120f, 64f, 0f, 80f)
 
-        /** The same on an upright phone, narrower so the three fit across 272 units. */
-        val VideoSkipUpright = RoundSpec(60f, 120f, 64f, 0f, 80f)
+        /**
+         * The same on an upright phone, narrower so the three fit across 272 units, the icon
+         * as wide as its cell so the outer two stop at the canvas edges.
+         */
+        val VideoSkipUpright = RoundSpec(60f, 120f, 60f, 0f, 80f)
 
         /** The video player's zoom between fitting the picture and filling the screen. */
         val VideoZoom = RoundSpec(48f, 48f, 56f, 40f, 72f)

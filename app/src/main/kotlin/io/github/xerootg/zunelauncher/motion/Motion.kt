@@ -152,6 +152,12 @@ class TransitionScope(
 val LocalTransition = compositionLocalOf { TransitionScope(Phase.Idle, { 1f }) }
 
 /**
+ * The system's "remove animations" is on. Motion the launcher runs for itself on a fixed clock,
+ * which that setting does not slow, such as a long line scrolling sideways, stays still then.
+ */
+val LocalAnimationsRemoved = compositionLocalOf { false }
+
+/**
  * The block of content under a header. It arrives from behind and below, leaves toward the
  * viewer, and on the way back does the reverse: every move is in depth, never sideways.
  * [rise] is how far below its place it starts, in units; the messaging page rises further.

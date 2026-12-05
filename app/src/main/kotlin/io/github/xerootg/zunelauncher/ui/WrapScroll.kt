@@ -18,6 +18,7 @@ import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
+import io.github.xerootg.zunelauncher.motion.LocalAnimationsRemoved
 
 /**
  * A long name laid out the way the launcher shows one: it wraps onto as many lines as it is
@@ -65,14 +66,20 @@ fun rememberWrapLines(text: String, style: TextStyle, width: Dp, maxLines: Int):
     }
 }
 
-/** How fast a scrolling line moves, in units a second, and the gap before it comes round again. */
+/**
+ * How fast a scrolling line moves, in units a second, the gap before it comes round again, and
+ * how many times it goes round before it rests at its start, so a page left open does not
+ * redraw every frame for as long as it is on screen.
+ */
 private const val ScrollSpeed = 30f
 private const val ScrollGap = 16f
+private const val ScrollRounds = 3
 
 /**
  * Draws [lines] in [style], the first baseline [firstBaseline] units below the top of its room
- * and each next one [pitch] units lower. A last line that does not fit scrolls sideways, round
- * and round, after a moment's pause. A screen reader hears [whole], the text as written, once,
+ * and each next one [pitch] units lower. A last line that does not fit scrolls sideways a few
+ * times round, after a moment's pause, then rests at its start; with the system's animations
+ * removed it does not move at all. A screen reader hears [whole], the text as written, once,
  * so a word broken across lines is still read as one word.
  */
 @Composable
@@ -88,12 +95,14 @@ fun WrapScrollText(
     val drawn = style.copy(color = color)
     val speed = zuneUnits(ScrollSpeed)
     val gap = zuneUnits(ScrollGap)
+    // The marquee runs on its own clock, which the system's animation setting does not slow.
+    val still = LocalAnimationsRemoved.current
     Box(modifier.clearAndSetSemantics { text = AnnotatedString(whole) }) {
         lines.lines.forEachIndexed { i, line ->
             val last = i == lines.lines.lastIndex
             val place = Modifier.baselineAt(firstBaseline + pitch * i)
-            val move = if (last && lines.scrolls) {
-                Modifier.basicMarquee(iterations = Int.MAX_VALUE, spacing = MarqueeSpacing(gap), velocity = speed)
+            val move = if (last && lines.scrolls && !still) {
+                Modifier.basicMarquee(iterations = ScrollRounds, spacing = MarqueeSpacing(gap), velocity = speed)
             } else {
                 Modifier
             }
