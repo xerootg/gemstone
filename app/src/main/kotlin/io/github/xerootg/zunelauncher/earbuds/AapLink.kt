@@ -47,8 +47,10 @@ class AapLink(private val scope: CoroutineScope) {
     fun open(device: BluetoothDevice, onModel: (String) -> Unit) {
         if (job?.isActive == true) return
         val mine = Any()
-        synchronized(lock) { session = mine }
-        _state.value = LinkState.Opening
+        synchronized(lock) {
+            session = mine
+            _state.value = LinkState.Opening
+        }
         job = scope.launch(Dispatchers.IO) {
             val sock = createSocket(device)
             val current = synchronized(lock) {
@@ -59,14 +61,14 @@ class AapLink(private val scope: CoroutineScope) {
                 return@launch
             }
             if (sock == null) {
-                _state.value = LinkState.Failed(LinkFailure.PhoneCannot)
+                publish(mine) { LinkState.Failed(LinkFailure.PhoneCannot) }
                 return@launch
             }
             // A set that never answers would leave the connect or the first read waiting for
             // ever; closing the socket ends either.
             val watchdog = launch {
                 delay(AnswerMs)
-                if (_state.value == LinkState.Opening) fail(sock)
+                if (_state.value == LinkState.Opening) fail(mine, sock)
             }
             try {
                 sock.connect()
@@ -80,7 +82,7 @@ class AapLink(private val scope: CoroutineScope) {
                     if (length < 0) break
                     // A frame still arriving on a socket just closed must not move a newer session on.
                     if (socket !== sock) break
-                    hear(Aap.read(buffer.copyOf(length)), onModel)
+                    hear(mine, Aap.read(buffer.copyOf(length)), onModel)
                     if (_state.value is LinkState.Failed) break
                 }
             } catch (_: IOException) {
@@ -89,7 +91,7 @@ class AapLink(private val scope: CoroutineScope) {
                 // The permission was taken back while open.
             } finally {
                 watchdog.cancel()
-                if (isActive && _state.value !is LinkState.Failed) _state.value = LinkState.Failed(LinkFailure.NoAnswer)
+                publish(mine) { if (it is LinkState.Failed) it else LinkState.Failed(LinkFailure.NoAnswer) }
                 closeQuietly(sock)
             }
         }
@@ -101,10 +103,10 @@ class AapLink(private val scope: CoroutineScope) {
         job = null
         val sock = synchronized(lock) {
             session = null
+            _state.value = LinkState.Closed
             socket.also { socket = null }
         }
         sock?.let(::closeQuietly)
-        _state.value = LinkState.Closed
     }
 
     /** Asks the set to change its noise control; the state follows when the set reports the change. */
@@ -122,33 +124,37 @@ class AapLink(private val scope: CoroutineScope) {
         }
     }
 
-    private fun hear(event: AapEvent?, onModel: (String) -> Unit) {
+    private fun hear(mine: Any, event: AapEvent?, onModel: (String) -> Unit) {
         when (event) {
             null -> Unit
-            is AapEvent.Opened -> if (!event.accepted) _state.value = LinkState.Failed(LinkFailure.NoAnswer) else opened { it }
-            is AapEvent.Mode -> opened { it.copy(mode = event.mode) }
-            is AapEvent.AllowOff -> opened { it.copy(allowOff = event.allowed) }
-            is AapEvent.Ears -> opened { it.copy(anyInEar = event.anyInEar) }
+            is AapEvent.Opened -> if (!event.accepted) publish(mine) { LinkState.Failed(LinkFailure.NoAnswer) } else opened(mine) { it }
+            is AapEvent.Mode -> opened(mine) { it.copy(mode = event.mode) }
+            is AapEvent.AllowOff -> opened(mine) { it.copy(allowOff = event.allowed) }
+            is AapEvent.Ears -> opened(mine) { it.copy(anyInEar = event.anyInEar) }
             is AapEvent.ModelNumber -> {
-                opened { it }
+                opened(mine) { it }
                 onModel(event.number)
             }
         }
     }
 
     // The first answer of any kind means the session is open.
-    private fun opened(change: (LinkState.Open) -> LinkState.Open) {
-        _state.update { current ->
-            when (current) {
-                is LinkState.Open -> change(current)
-                LinkState.Opening -> change(LinkState.Open())
-                else -> current
-            }
+    private fun opened(mine: Any, change: (LinkState.Open) -> LinkState.Open) = publish(mine) { current ->
+        when (current) {
+            is LinkState.Open -> change(current)
+            LinkState.Opening -> change(LinkState.Open())
+            else -> current
         }
     }
 
-    private fun fail(sock: BluetoothSocket) {
-        _state.value = LinkState.Failed(LinkFailure.NoAnswer)
+    // Changes the state only while [mine] is still the current session, under the lock that
+    // close takes: a session closed a moment ago must not leave its last word on a closed link.
+    private fun publish(mine: Any, change: (LinkState) -> LinkState) {
+        synchronized(lock) { if (session === mine) _state.update(change) }
+    }
+
+    private fun fail(mine: Any, sock: BluetoothSocket) {
+        publish(mine) { LinkState.Failed(LinkFailure.NoAnswer) }
         closeQuietly(sock)
     }
 

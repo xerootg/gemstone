@@ -150,28 +150,16 @@ class Earbuds(private val context: Context, private val playback: Playback, priv
             addAction(BluetoothAdapter.ACTION_STATE_CHANGED)
             addAction(BluetoothA2dp.ACTION_CONNECTION_STATE_CHANGED)
             addAction(BluetoothHeadset.ACTION_CONNECTION_STATE_CHANGED)
+            // A set just paired may connect before its services are known; they arrive here.
+            addAction(BluetoothDevice.ACTION_UUID)
         }
         // Exported: the connection changes are sent by the Bluetooth app, not the system, and a
-        // receiver not exported never hears them. All three are protected broadcasts, which
+        // receiver not exported never hears them. All four are protected broadcasts, which
         // only the system and Bluetooth may send.
         ContextCompat.registerReceiver(context, receiver, filter, ContextCompat.RECEIVER_EXPORTED)
         audio?.registerAudioPlaybackCallback(audioCallback, main)
         players = safely { audio?.activePlaybackConfigurations?.let(::mediaPlayers) } ?: 0
-        val listener = object : BluetoothProfile.ServiceListener {
-            override fun onServiceConnected(profile: Int, proxy: BluetoothProfile) {
-                if (profile == BluetoothProfile.A2DP) a2dp = proxy else headset = proxy
-                evaluate()
-            }
-
-            override fun onServiceDisconnected(profile: Int) {
-                if (profile == BluetoothProfile.A2DP) a2dp = null else headset = null
-                evaluate()
-            }
-        }
-        safely {
-            adapter?.getProfileProxy(context, listener, BluetoothProfile.A2DP)
-            adapter?.getProfileProxy(context, listener, BluetoothProfile.HEADSET)
-        }
+        requestProxies()
         scope.launch {
             playback.state.collect { state ->
                 earPause.onPlaying(state == PlayState.Playing || state == PlayState.Buffering)
@@ -194,8 +182,33 @@ class Earbuds(private val context: Context, private val playback: Playback, priv
         evaluate()
     }
 
-    /** Reads everything again, as after the permissions were asked for. */
-    fun refresh() = evaluate()
+    /**
+     * Reads everything again, as after the permissions were asked for. A phone may have refused
+     * the audio profiles at start, before the permission was granted, so they are asked for again.
+     */
+    fun refresh() {
+        if (a2dp == null && headset == null) requestProxies()
+        evaluate()
+    }
+
+    private val proxyListener = object : BluetoothProfile.ServiceListener {
+        override fun onServiceConnected(profile: Int, proxy: BluetoothProfile) {
+            if (profile == BluetoothProfile.A2DP) a2dp = proxy else headset = proxy
+            evaluate()
+        }
+
+        override fun onServiceDisconnected(profile: Int) {
+            if (profile == BluetoothProfile.A2DP) a2dp = null else headset = null
+            evaluate()
+        }
+    }
+
+    private fun requestProxies() {
+        safely {
+            adapter?.getProfileProxy(context, proxyListener, BluetoothProfile.A2DP)
+            adapter?.getProfileProxy(context, proxyListener, BluetoothProfile.HEADSET)
+        }
+    }
 
     // Whether the earbuds page wants the direct connection; a set connecting in its place while
     // the page is up then gets one of its own.
@@ -213,6 +226,9 @@ class Earbuds(private val context: Context, private val playback: Playback, priv
     }
 
     private fun openLinkNow() {
+        // Before the version that lets apps open the channel the rows already say the phone
+        // cannot, so nothing is tried.
+        if (Build.VERSION.SDK_INT < ChannelSdk) return
         val set = device ?: return
         if (_model.value?.noise == EarbudModel.Noise.None) return
         link.open(set) { number ->
