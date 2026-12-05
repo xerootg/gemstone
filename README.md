@@ -251,25 +251,29 @@ with Jetpack Compose. Licensed under the GNU GPL v3.
   tapping it opens the earbuds page. Now playing shows the lower of the two buds' batteries at the
   end of the strip at its top. The earbuds page, also under settings, shows the model, each part's
   battery and whether it is charging, whether each bud is in the ear, noise control (off, noise
-  cancelling, transparency, and adaptive where the model has it), then the set's other settings
-  that its model takes: whether off is among the modes, which modes pressing and holding moves
+  cancelling, transparency, and adaptive where the model has it; on a model with press-and-hold
+  modes, a mode left out of them is greyed, as the set will not sit in it), one choice of the
+  launcher's own: pause this launcher's own music when a bud comes out of the ear and play it
+  again when it goes back in, off by default, then the set's keys, with a row to forget them, and
+  last the set's other settings that its model takes, all on the same page, as the connection
+  they need is open only while it is: whether off is among the modes, which modes pressing and holding moves
   through, noise cancelling with one bud, how much adaptive mode keeps out, lowering the volume
   while you speak, volume by what is around you, how loud the set's own sounds are, which bud's
   microphone is used, press speed, press and hold length, volume swipe and how long it waits, what
   presses do during a call, pausing when you fall asleep, and the optimised charge limit. Each
   shows what the set itself reports, and a tap on another choice sends it once. Sets never report
   three of them (whether off is among the modes, the press-and-hold modes, and how much adaptive
-  mode keeps out), so for those the page shows what this phone last sent to the set while the
-  launcher runs: the modes otherwise noise cancelling, transparency and adaptive, the other two
+  mode keeps out), so for those the page shows what this phone last sent to the set, kept sealed
+  with its keys: the modes otherwise noise cancelling, transparency and adaptive, the other two
   otherwise nothing marked, though they can still be tapped. Turning off out of the modes first
-  takes it out of the press-and-hold modes, so pressing and holding cannot land on it. Then the set's
-  keys, with a row to forget them, and one choice of the launcher's own: pause this launcher's own
-  music when a bud comes out of the ear and play it again when it goes back in, off by default. It
-  acts only on the launcher's own player, so it never starts another app's audio, and it resumes
+  takes it out of the press-and-hold modes, so pressing and holding cannot land on it. Pausing
+  when a bud comes out acts only on the launcher's own player, so it never starts another app's audio, and it resumes
   only what it paused itself, only while the set is still connected, within five minutes of the
   pause, and while no other app has started playing. A row that cannot be used stays in place,
   greyed, saying why: a setting the set has not reported, one it holds back while not worn, how
-  much adaptive mode keeps out outside adaptive mode. Status comes from the broadcasts these sets
+  much adaptive mode keeps out outside adaptive mode. A reason many rows share, as with no set
+  connected, is said once above them, and each row only greys; a screen reader still hears it on
+  each row. Status comes from the broadcasts these sets
   send to every phone nearby. Their plain part steps batteries in tens and cannot tell your set
   from a neighbour's of the same model: the launcher stays with the set it first took while that
   one is heard, but if it took a neighbour's, the figures are theirs and taking their buds out can
@@ -277,8 +281,9 @@ with Jetpack Compose. Licensed under the GNU GPL v3.
   request: while the earbuds page is connected to the set the launcher asks for them, and with
   them it goes only by your own set's broadcasts, however faint, never by another set nearby,
   and shows each battery to the percent. The keys are kept only sealed, under a key in the phone's Keystore, apart from every
-  other setting and out of every backup; "forget these earbuds" deletes them, and they are asked
-  for again the next time the page connects. It listens in the low-power mode, filtered to these
+  other setting and out of every backup; "forget these earbuds" deletes them and the choices kept
+  for the set, and the keys are asked for again the next time the page connects. With the keys
+  kept, a page that hears only other sets close by for a while says so. It listens in the low-power mode, filtered to these
   broadcasts, only while such a set counts as connected and the launcher is in front (and a few
   seconds after), or pausing is on and the launcher's own music is playing; with none connected
   nothing listens. The settings and the keys use a direct Bluetooth connection, open only while the
@@ -291,7 +296,8 @@ with Jetpack Compose. Licensed under the GNU GPL v3.
   system may slow a filtered scan to a crawl after half an hour, and on 10 and 11 listening from
   behind another app would also need background location, which is not asked for, so there
   pausing when a bud comes out works only with the launcher in front. Nothing about the earbuds is
-  logged; the model's name is stored, and the keys and which set they belong to only sealed.
+  logged; the model's name is stored, and the keys, the choices kept and which set they belong to
+  only sealed.
 - **Media sources**: under settings, the phone itself, the podcast feeds subscribed to on it, any
   server that speaks the Subsonic API, such as Navidrome, Jellyfin servers for films and
   television, Audiobookshelf servers for audiobooks and podcasts, and one gpodder sync server for
@@ -514,7 +520,8 @@ Needs the Android SDK with platform 36; put its path in `local.properties` as `s
   of models and the settings each takes, and the messages of the direct connection (its opening,
   the key request and every setting) follow [CAPod](https://github.com/d4rken-org/capod) by
   Matthias Urhahn (d4rken), GPL v3, kept in their own package (`earbuds/capod/`,
-  `third_party/capod/NOTICE`); its tests use broadcasts, keys and frames from CAPod's test suite.
+  `third_party/capod/NOTICE`); its tests use broadcasts, keys and frames from CAPod's test suite,
+  including the opening and key answers it captured from real sets.
 - Signing in to YouTube Music follows InnerTune's browser-view sign-in and request signing, and
   [Metrolist](https://github.com/MetrolistGroup/Metrolist) (GPL v3, derived from InnerTune) for telling
   signed-out answers, reading ratings from answers and the library's pages (`third_party/metrolist/NOTICE`).

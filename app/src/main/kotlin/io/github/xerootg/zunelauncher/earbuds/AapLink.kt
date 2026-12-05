@@ -153,6 +153,21 @@ class AapLink(private val scope: CoroutineScope, private val answerMs: Long = An
         made?.close()
     }
 
+    /**
+     * Takes [values] as last sent from this phone for the settings the set never reports, where
+     * nothing newer is known: read back from the store after the connection began opening.
+     */
+    fun recall(values: Map<BudSetting, Int>) = synchronized(lock) {
+        start = start.copy(settings = values + start.settings)
+        (_state.value as? LinkState.Open)?.let { _state.value = it.copy(settings = values + it.settings) }
+    }
+
+    /** Drops the values last sent for the settings the set never reports, sending nothing: they were forgotten. */
+    fun forgetUnreported() = synchronized(lock) {
+        start = start.copy(settings = start.settings.filterKeys { it.echoed })
+        (_state.value as? LinkState.Open)?.let { open -> _state.value = open.copy(settings = open.settings.filterKeys { it.echoed }) }
+    }
+
     /** Asks the set to change its noise control; the state follows when the set reports the change. */
     fun setMode(mode: ListeningMode) = send(listOf(Aap.setMode(mode)))
 

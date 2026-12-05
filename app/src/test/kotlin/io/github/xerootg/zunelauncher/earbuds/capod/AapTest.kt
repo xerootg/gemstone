@@ -210,4 +210,47 @@ class AapTest {
         // A setting not used here.
         assertNull(Aap.read(hex("04 00 04 00 09 00 2C 01 00 00 00")))
     }
+
+    // Answers captured from real sets in CAPod's own session tests (AirPodsPro3AapSessionTest,
+    // AirPodsPro2UsbcAapSessionTest, AirPodsProAapSessionTest; https://github.com/d4rken-org/capod, GPL v3).
+
+    @Test
+    fun readsTheOpeningAnswerAsCapodCapturedIt() {
+        assertEquals(AapEvent.Opened(true), Aap.read(hex("01 00 04 00 00 00 01 00 03 00 00 00 00 00 00 00 00 00")))
+    }
+
+    @Test
+    fun readsTheKeyAnswersAsCapodCapturedThem() {
+        val captured = listOf(
+            // AirPods Pro 3
+            Triple(
+                "04 00 04 00 31 00 02 01 00 10 00 7C 64 9F C2 6C C1 07 2F 07 A2 BD 34 3A FA 8B A1 04 00 10 00 A3 52 94 92 78 52 5F F0 95 E3 A6 C7 10 32 29 8B",
+                0x7C,
+                0xA3,
+            ),
+            // AirPods Pro 2 (USB-C)
+            Triple(
+                "04 00 04 00 31 00 02 01 00 10 00 A0 94 D4 BB 03 29 03 27 99 39 14 8D C4 64 60 95 04 00 10 00 80 45 5C F4 F7 74 39 B8 4F AF 74 C8 4E 02 17 B7",
+                0xA0,
+                0x80,
+            ),
+            // AirPods Pro
+            Triple(
+                "04 00 04 00 31 00 02 01 00 10 00 9E 46 77 B1 80 CD D7 B4 FA 9E 06 72 21 EB B3 D4 04 00 10 00 2B 95 99 40 E5 7C 6B 7E D8 97 98 0F 1B F7 BF 11",
+                0x9E,
+                0x2B,
+            ),
+        )
+        for ((frame, identityFirst, encryptionFirst) in captured) {
+            val bytes = hex(frame)
+            assertEquals(47, bytes.size)
+            val keys = Aap.read(bytes) as AapEvent.Keys
+            assertEquals(16, keys.identity!!.size)
+            assertEquals(identityFirst.toByte(), keys.identity!![0])
+            assertEquals(16, keys.encryption!!.size)
+            assertEquals(encryptionFirst.toByte(), keys.encryption!![0])
+            assertArrayEquals(bytes.copyOfRange(11, 27), keys.identity)
+            assertArrayEquals(bytes.copyOfRange(31, 47), keys.encryption)
+        }
+    }
 }

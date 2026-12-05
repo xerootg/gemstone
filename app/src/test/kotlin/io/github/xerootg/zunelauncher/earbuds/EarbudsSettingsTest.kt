@@ -136,4 +136,93 @@ class EarbudsSettingsTest {
         // Turning it on is the one message.
         assertEquals(listOf(BudSetting.AllowOff to 1), changes(pro2, BudSetting.AllowOff, 1, emptyMap()))
     }
+
+    @Test
+    fun aDisconnectedSetGivesOneLineForAllItsSettingsNotOnePerRow() {
+        val link = LinkState.Closed
+        val line = settingsLine(EarbudModel.AirPodsPro2, granted, false, link, sdk)
+        assertEquals("connect the earbuds to change these settings.", line)
+        val rows = groups(EarbudModel.AirPodsPro2, link, connected = false).values.flatMap { it.rows }
+        assertTrue(rows.size > 20)
+        // Every row greys, its reason kept for a screen reader but said only once, above them all.
+        assertTrue(rows.all { it.blocked != null && it.saidAbove })
+        assertTrue(groups(EarbudModel.AirPodsPro2, link, connected = false).values.all { it.note == null })
+    }
+
+    @Test
+    fun anOldPhoneAFailedOrAnOpeningConnectionIsSaidOnce() {
+        assertEquals(failureLine(LinkFailure.PhoneCannot, ChannelSdk - 1), settingsLine(EarbudModel.AirPodsPro2, granted, true, ready, ChannelSdk - 1))
+        assertEquals(failureLine(LinkFailure.NoAnswer, sdk), settingsLine(EarbudModel.AirPodsPro2, granted, true, LinkState.Failed(LinkFailure.NoAnswer), sdk))
+        assertEquals("connecting to the earbuds…", settingsLine(EarbudModel.AirPodsPro2, granted, true, LinkState.Opening, sdk))
+        assertTrue(groups(EarbudModel.AirPodsPro2, LinkState.Opening).values.flatMap { it.rows }.all { it.saidAbove })
+        // Nothing to say while the settings can be changed, or with none to show.
+        assertNull(settingsLine(EarbudModel.AirPodsPro2, granted, true, ready, sdk))
+        assertNull(settingsLine(EarbudModel.BeatsSolo3, granted, false, LinkState.Closed, sdk))
+        assertNull(settingsLine(null, granted, false, LinkState.Closed, sdk))
+    }
+
+    @Test
+    fun outOfTheEarTheOneLineSaysTheChargeLimitStillWorks() {
+        val out = ready.copy(anyInEar = false)
+        assertEquals(
+            "put an earbud in to change these settings. the optimised charge limit can be changed either way.",
+            settingsLine(EarbudModel.AirPodsPro3, granted, true, out, sdk),
+        )
+        assertEquals("put an earbud in to change these settings.", settingsLine(EarbudModel.AirPodsPro2, granted, true, out, sdk))
+        val g = groups(EarbudModel.AirPodsPro3, out)
+        assertTrue(g.getValue(BudSetting.SleepDetection).rows.all { it.saidAbove })
+        assertTrue(g.getValue(BudSetting.ChargeLimit).rows.all { !it.saidAbove && it.blocked == null })
+    }
+
+    @Test
+    fun aReasonForOneWholeSettingIsSaidOnceForIt() {
+        val g = groups(EarbudModel.AirPodsPro2, ready.copy(settings = everything - BudSetting.PressSpeed, mode = ListeningMode.NoiseCancelling))
+        val speed = g.getValue(BudSetting.PressSpeed)
+        assertEquals("the earbuds have not said how this is set.", speed.note)
+        assertTrue(speed.rows.all { it.saidAbove })
+        val strength = g.getValue(BudSetting.AdaptiveStrength)
+        assertEquals("works in adaptive mode. choose adaptive above to change it.", strength.note)
+        assertTrue(strength.rows.all { it.saidAbove })
+        // A reason of one row alone stays under that row.
+        val cycle = groups(EarbudModel.AirPodsPro).getValue(BudSetting.ModeCycle).rows
+        assertTrue(cycle.filter { it.blocked != null }.none { it.saidAbove })
+        assertNull(g.getValue(BudSetting.ConversationAwareness).note)
+    }
+
+    @Test
+    fun aCycleTapThatBreaksTheRulesSendsNothing() {
+        val pro = EarbudModel.AirPodsPro
+        val nc = BudSetting.cycleBit(ListeningMode.NoiseCancelling)
+        val off = BudSetting.cycleBit(ListeningMode.Off)
+        val adaptive = BudSetting.cycleBit(ListeningMode.Adaptive)
+        // Two left: neither may go, however quickly the taps come.
+        assertTrue(changes(pro, BudSetting.ModeCycle, nc, mapOf(BudSetting.ModeCycle to 0x06)).isEmpty())
+        // A mode the model lacks is never added.
+        assertTrue(changes(pro, BudSetting.ModeCycle, adaptive, mapOf(BudSetting.ModeCycle to 0x06)).isEmpty())
+        // Off joins only while it is allowed.
+        assertTrue(changes(pro, BudSetting.ModeCycle, off, mapOf(BudSetting.ModeCycle to 0x06, BudSetting.AllowOff to 0)).isEmpty())
+        assertEquals(listOf(BudSetting.ModeCycle to 0x07), changes(pro, BudSetting.ModeCycle, off, mapOf(BudSetting.ModeCycle to 0x06)))
+        // The default holds adaptive, which is kept out of what is sent for a model without it.
+        assertEquals(listOf(BudSetting.ModeCycle to 0x07), changes(pro, BudSetting.ModeCycle, off, emptyMap()))
+        assertEquals(listOf(true, false), groups(pro, ready.copy(settings = emptyMap())).getValue(BudSetting.ModeCycle).rows.let { rows ->
+            listOf(rows.first { it.label == "noise cancelling" }.current == true, rows.first { it.label == "adaptive" }.current == true)
+        })
+    }
+
+    @Test
+    fun disallowingOffNeverLeavesFewerThanTwoModes() {
+        // Off and noise cancelling only: struck of off, every other mode the model has is sent.
+        assertEquals(
+            listOf(BudSetting.ModeCycle to 0x06, BudSetting.AllowOff to 0),
+            changes(EarbudModel.AirPodsPro, BudSetting.AllowOff, 0, mapOf(BudSetting.ModeCycle to 0x03)),
+        )
+        assertEquals(
+            listOf(BudSetting.ModeCycle to 0x0E, BudSetting.AllowOff to 0),
+            changes(EarbudModel.AirPodsPro2, BudSetting.AllowOff, 0, mapOf(BudSetting.ModeCycle to 0x03)),
+        )
+        assertEquals(
+            listOf(BudSetting.ModeCycle to 0x06, BudSetting.AllowOff to 0),
+            changes(EarbudModel.AirPodsPro2, BudSetting.AllowOff, 0, mapOf(BudSetting.ModeCycle to 0x07)),
+        )
+    }
 }

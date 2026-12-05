@@ -98,8 +98,9 @@ object Proximity {
         )
     }
 
-    // One headset: its battery is the low nibble. Only the AirPods Max say whether they are
-    // charging and worn; the second generation marks being worn in either of two bits.
+    // One headset: its battery is the low nibble, or the private byte when it can be opened. Only
+    // the AirPods Max say whether they are charging and worn; the second generation marks being
+    // worn in either of two bits. Other headsets give only the level, in either form.
     private fun headset(m: ByteArray, model: EarbudModel, opened: ByteArray?): Broadcast {
         val status = m.u(3)
         val max = model == EarbudModel.AirPodsMax || model == EarbudModel.AirPodsMaxUsbc || model == EarbudModel.AirPodsMax2
@@ -110,7 +111,8 @@ object Proximity {
         }
         return Broadcast(
             model = model,
-            headset = exact(opened, 1) ?: level(m.u(4) and 0x0F)?.let { Battery(it, if (max) (m.u(5) shr 4).bit(0) else null) },
+            headset = exact(opened, 1)?.let { if (max) it else it.copy(charging = null) }
+                ?: level(m.u(4) and 0x0F)?.let { Battery(it, if (max) (m.u(5) shr 4).bit(0) else null) },
             worn = worn,
         )
     }

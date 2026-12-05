@@ -27,10 +27,12 @@ import java.util.concurrent.TimeUnit
 class AapLinkTest {
     private fun hex(text: String) = text.replace(" ", "").chunked(2).map { it.toInt(16).toByte() }.toByteArray()
 
-    private val accepted = hex("01 00 04 00 00 00 01 00 03 00 04 00 B1 E1 04 00 51 E2")
+    // The opening answer and the key answer as captured from AirPods Pro 3 in CAPod's own session
+    // tests (https://github.com/d4rken-org/capod, GPL v3); see third_party/capod/NOTICE.
+    private val accepted = hex("01 00 04 00 00 00 01 00 03 00 00 00 00 00 00 00 00 00")
     private val refused = hex("01 00 04 00 01 00 01 00 03 00 04 00 B1 E1 04 00 51 E2")
-    private val identity = ByteArray(16) { 0x11 }
-    private val encryption = ByteArray(16) { 0x22 }
+    private val identity = hex("7C 64 9F C2 6C C1 07 2F 07 A2 BD 34 3A FA 8B A1")
+    private val encryption = hex("A3 52 94 92 78 52 5F F0 95 E3 A6 C7 10 32 29 8B")
     private val keys = hex("04 00 04 00 31 00 02 01 00 10 00") + identity + hex("04 00 10 00") + encryption
     private val inEar = hex("04 00 04 00 06 00 00 00")
     private val cancelling = hex("04 00 04 00 09 00 0D 02 00 00 00")
@@ -155,10 +157,11 @@ class AapLinkTest {
         val failed = waitFor(link) { it is LinkState.Failed } as LinkState.Failed
         assertEquals(LinkFailure.NoAnswer, failed.why)
         assertNull(heard.identity)
-        // Nothing can be changed then, and every row says so in the same one line.
-        val blocked = settingGroups(EarbudModel.AirPodsPro2, EarbudsAccess.Granted, true, failed, ChannelSdk)
-            .flatMap { it.rows }.map { it.blocked }.toSet()
-        assertEquals(setOf(failureLine(LinkFailure.NoAnswer, ChannelSdk)), blocked)
+        // Nothing can be changed then: one line says so, and every row only greys.
+        assertEquals(failureLine(LinkFailure.NoAnswer, ChannelSdk), settingsLine(EarbudModel.AirPodsPro2, EarbudsAccess.Granted, true, failed, ChannelSdk))
+        val rows = settingGroups(EarbudModel.AirPodsPro2, EarbudsAccess.Granted, true, failed, ChannelSdk).flatMap { it.rows }
+        assertEquals(setOf(failureLine(LinkFailure.NoAnswer, ChannelSdk)), rows.map { it.blocked }.toSet())
+        assertTrue(rows.all { it.saidAbove })
     }
 
     @Test
@@ -243,5 +246,32 @@ class AapLinkTest {
         val after = (link.state.value as LinkState.Open).settings
         assertEquals(0x06, after[BudSetting.ModeCycle])
         assertEquals(0, after[BudSetting.AllowOff])
+    }
+
+    @Test
+    fun choicesReadBackLateFillInOnlyWhatIsNotKnown() {
+        val link = AapLink(scope)
+        link.open({ willingSet() }, Heard(), sent = mapOf(BudSetting.AllowOff to 0))
+        // Read back from the store while the connection opens, and again once it is open.
+        link.recall(mapOf(BudSetting.ModeCycle to 0x07, BudSetting.AllowOff to 1))
+        val open = waitFor(link) { it is LinkState.Open && it.settings.size > 2 } as LinkState.Open
+        assertEquals(0x07, open.settings[BudSetting.ModeCycle])
+        assertEquals(0, open.settings[BudSetting.AllowOff])
+        link.recall(mapOf(BudSetting.AdaptiveStrength to 25, BudSetting.ModeCycle to 0x0E))
+        val after = (link.state.value as LinkState.Open).settings
+        assertEquals(25, after[BudSetting.AdaptiveStrength])
+        assertEquals(0x07, after[BudSetting.ModeCycle])
+    }
+
+    @Test
+    fun forgettingDropsTheUnreportedChoicesWithoutSendingAnything() {
+        val set = willingSet()
+        val link = AapLink(scope)
+        link.open({ set }, Heard(), sent = mapOf(BudSetting.ModeCycle to 0x07, BudSetting.AllowOff to 1))
+        waitFor(link) { it is LinkState.Open && it.settings.size > 2 }
+        link.forgetUnreported()
+        Thread.sleep(100)
+        assertEquals(mapOf(BudSetting.ConversationAwareness to 1), (link.state.value as LinkState.Open).settings)
+        assertEquals(Aap.opening.size, set.written.size)
     }
 }

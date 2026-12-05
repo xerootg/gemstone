@@ -1,5 +1,6 @@
 package io.github.xerootg.zunelauncher.earbuds
 
+import io.github.xerootg.zunelauncher.earbuds.capod.BudSetting
 import io.github.xerootg.zunelauncher.sources.KeyValues
 import io.github.xerootg.zunelauncher.sources.SecretBox
 import org.junit.Assert.assertArrayEquals
@@ -107,5 +108,44 @@ class EarbudsKeysTest {
         assertArrayEquals(identity, store.keys("11:22:33:44:55:66")!!.identity)
         store.forget("11:22:33:44:55:66")
         assertTrue(values.map.isEmpty())
+    }
+
+    @Test
+    fun choicesSentAreKeptSealedBesideTheKeysAndForgottenWithThem() {
+        val values = MapValues()
+        val store = EarbudsKeys(values, GcmBox())
+        val sent = mapOf(BudSetting.ModeCycle to 0x07, BudSetting.AllowOff to 1, BudSetting.AdaptiveStrength to 75)
+        store.remember(address, sent)
+        assertEquals(sent, store.sent(address))
+        // Choices alone are not keys.
+        assertNull(store.keys(address))
+        store.save(address, identity, encryption)
+        assertEquals(sent, store.sent(address))
+        assertArrayEquals(identity, store.keys(address)!!.identity)
+        // A setting the set reports itself is never kept.
+        store.remember(address, sent + (BudSetting.ConversationAwareness to 1))
+        assertEquals(sent, store.sent(address))
+        val stored = values.map.values.joinToString("\n")
+        for (plain in listOf("ModeCycle", address, hex(identity))) assertFalse(stored.contains(plain))
+        store.forget(address)
+        assertEquals(emptyMap<BudSetting, Int>(), store.sent(address))
+        assertTrue(values.map.isEmpty())
+    }
+
+    @Test
+    fun noChoicesAndNoKeysLeaveNothingBehind() {
+        val values = MapValues()
+        val store = EarbudsKeys(values, GcmBox())
+        store.remember(address, mapOf(BudSetting.ModeCycle to 0x0E))
+        store.remember(address, emptyMap())
+        assertTrue(values.map.isEmpty())
+    }
+
+    @Test
+    fun whichKeysAreKeptIsToldApart() {
+        assertEquals(KeptKeys.Both, keptKeys(SetKeys(identity, encryption)))
+        assertEquals(KeptKeys.Identity, keptKeys(SetKeys(identity, null)))
+        assertEquals(KeptKeys.Encryption, keptKeys(SetKeys(null, encryption)))
+        assertEquals(KeptKeys.None, keptKeys(null))
     }
 }

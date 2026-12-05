@@ -77,13 +77,17 @@ fun modeOnModel(mode: ListeningMode, model: EarbudModel?): Boolean = when (model
  * the [model] has no such mode (a set not known is taken to have the plain three), Android [sdk]
  * is too old to open the connection (said before any set connects, as nothing would change it),
  * the feature has no [access], the set is not [connected], the connection is opening or failed,
- * the set is not worn (it changes mode only in the ear), or "off" is left out by the set's own
- * setting (changed further down the page where the model takes it).
+ * the set is not worn (it changes mode only in the ear), "off" is left out by the set's own
+ * setting (changed further down the page where the model takes it), or, on a model with a
+ * press-and-hold cycle, the mode is not in it, as the set will not sit in a mode left out of it.
+ * The cycle is the one last sent from this phone, or the default, since sets never report it;
+ * off is the exception while it is allowed.
  */
 fun modeRows(model: EarbudModel?, access: EarbudsAccess, connected: Boolean, link: LinkState, sdk: Int): List<ModeRow> {
     val noise = model?.noise ?: EarbudModel.Noise.Basic
     val headset = model?.form == EarbudModel.Form.Headset
     val open = link as? LinkState.Open
+    val cycle = open?.takeIf { model?.settings?.contains(BudSetting.ModeCycle) == true }?.let { known(BudSetting.ModeCycle, it.settings) }
     val shared = if (noise == EarbudModel.Noise.None) {
         "${model?.label ?: "these earbuds"} have no noise control."
     } else {
@@ -97,6 +101,8 @@ fun modeRows(model: EarbudModel?, access: EarbudsAccess, connected: Boolean, lin
             } else {
                 "left out in the earbuds' own settings."
             }
+            mode != ListeningMode.Off && cycle != null && cycle and BudSetting.cycleBit(mode) == 0 ->
+                "left out of the press-and-hold modes. add it to them below to choose it."
             else -> null
         }
         ModeRow(mode, modeLabel(mode), current = open?.mode == mode, blocked = blocked)
@@ -108,16 +114,17 @@ fun modeRows(model: EarbudModel?, access: EarbudsAccess, connected: Boolean, lin
  * old to open it (said before any set connects, as nothing would change it), the feature has no
  * [access], the set is not [connected], the connection is opening or failed, or the change
  * [needsEar] and the set (a [headset] or buds) is not worn, as it holds such changes back then.
+ * [what] names what cannot be changed: one row, or a whole section said once above its rows.
  */
-fun linkBlocked(headset: Boolean, access: EarbudsAccess, connected: Boolean, link: LinkState, sdk: Int, needsEar: Boolean): String? {
+fun linkBlocked(headset: Boolean, access: EarbudsAccess, connected: Boolean, link: LinkState, sdk: Int, needsEar: Boolean, what: String = "this"): String? {
     val open = link as? LinkState.Open
     return when {
         sdk < ChannelSdk -> failureLine(LinkFailure.PhoneCannot, sdk)
         access != EarbudsAccess.Granted -> accessLine(access, sdk)
-        !connected -> "connect the earbuds to change this."
+        !connected -> "connect the earbuds to change $what."
         link is LinkState.Failed -> failureLine(link.why, sdk)
         open == null -> "connecting to the earbuds…"
-        needsEar && open.anyInEar == false -> if (headset) "put the headphones on to change this." else "put an earbud in to change this."
+        needsEar && open.anyInEar == false -> if (headset) "put the headphones on to change $what." else "put an earbud in to change $what."
         else -> null
     }
 }

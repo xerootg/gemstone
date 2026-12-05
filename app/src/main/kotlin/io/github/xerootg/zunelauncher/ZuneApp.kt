@@ -201,7 +201,7 @@ class ZuneApp : Application() {
         market = sources.market.map { it + fdroid }.stateIn(CoroutineScope(SupervisorJob() + Dispatchers.Default), SharingStarted.Eagerly, sources.market.value + fdroid)
         playback = Playback(this)
         // Earbuds' keys go in a file of their own, so the backup rules can leave them out.
-        val earbudsKeys = EarbudsKeys(PreferenceValues(getSharedPreferences("earbuds_keys", MODE_PRIVATE)), KeystoreSecretBox())
+        val earbudsKeys = EarbudsKeys(PreferenceValues(getSharedPreferences("earbuds_keys", MODE_PRIVATE)), secrets)
         earbuds = Earbuds(this, playback, prefs, earbudsKeys).also { it.start() }
         tilt = TiltSensor(this)
         apps.refresh()

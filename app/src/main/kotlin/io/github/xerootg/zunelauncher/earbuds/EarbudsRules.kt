@@ -125,6 +125,20 @@ fun pick(heard: List<Heard>, known: EarbudModel?, current: String?, nowMs: Long,
 }
 
 /**
+ * When the run of close-by broadcasts that are not the set's own began, given the one just heard:
+ * the set's [own] ends the run, a strong one ([rssi] at least [MinRssi]) starts it if none is
+ * running, and a faint one changes nothing, as the set may simply be out of reach.
+ */
+fun unmatchedSince(since: Long?, own: Boolean, rssi: Int, nowMs: Long): Long? = when {
+    own -> null
+    rssi >= MinRssi -> since ?: nowMs
+    else -> since
+}
+
+/** Whether such a run, begun [since], has lasted a whole [FreshMs] window, so the set's own broadcasts are not being recognised. */
+fun unrecognisedFor(since: Long?, nowMs: Long): Boolean = since != null && nowMs - since >= FreshMs
+
+/**
  * [next] with the case's last reading kept from [previous] when [next] has none: a bud sends the
  * case's battery only while it is in the case, so a bud in the ear would otherwise blank it.
  */

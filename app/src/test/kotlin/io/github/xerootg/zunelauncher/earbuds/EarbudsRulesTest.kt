@@ -234,4 +234,19 @@ class EarbudsRulesTest {
         rule.letGo()
         assertEquals(EarAction.Nothing, rule.steady(both, playing = false))
     }
+
+    @Test
+    fun theSetsBroadcastsCountAsUnrecognisedOnlyAfterAWholeWindowOfStrangers() {
+        var since: Long? = null
+        since = unmatchedSince(since, own = false, rssi = -60, nowMs = 1_000)
+        assertEquals(1_000L, since)
+        // A faint stranger neither starts nor ends the run.
+        assertNull(unmatchedSince(null, own = false, rssi = MinRssi - 1, nowMs = 1_500))
+        since = unmatchedSince(since, own = false, rssi = MinRssi - 1, nowMs = 2_000)
+        assertFalse(unrecognisedFor(since, 1_000 + FreshMs - 1))
+        assertTrue(unrecognisedFor(since, 1_000 + FreshMs))
+        // One of its own, however faint, ends it.
+        assertNull(unmatchedSince(since, own = true, rssi = -100, nowMs = 20_000))
+        assertFalse(unrecognisedFor(null, 50_000))
+    }
 }

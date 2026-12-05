@@ -23,4 +23,7 @@ in this app's own style and cut down to what it uses:
 The tests in app/src/test/kotlin/io/github/xerootg/zunelauncher/earbuds/capod/ use broadcasts,
 keys and frames from CAPod's own test suite (several of which CAPod credits to its users' reports
 and to OpenPods' issue tracker) and check them against the values CAPod's tests expect, and the
-setting messages against the bytes CAPod's encoder builds.
+setting messages against the bytes CAPod's encoder builds. The opening answer and the key answers
+are those CAPod's session tests captured from AirPods Pro, AirPods Pro 2 (USB-C) and AirPods Pro 3;
+app/src/test/kotlin/io/github/xerootg/zunelauncher/earbuds/AapLinkTest.kt plays the AirPods Pro 3
+ones back from its scripted set.
