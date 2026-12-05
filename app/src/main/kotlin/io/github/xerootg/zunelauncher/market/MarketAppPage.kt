@@ -1,5 +1,6 @@
 package io.github.xerootg.zunelauncher.market
 
+import io.github.xerootg.zunelauncher.ui.hangFrom
 import android.os.Process
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -59,6 +60,7 @@ import io.github.xerootg.zunelauncher.ui.ZuneScreen
 import io.github.xerootg.zunelauncher.ui.ZuneToolbar
 import io.github.xerootg.zunelauncher.ui.ZuneType
 import io.github.xerootg.zunelauncher.ui.zuneUnits
+import io.github.xerootg.zunelauncher.ui.onCanvas
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.collectLatest
@@ -148,7 +150,7 @@ private fun Details(app: ZuneApp, provider: MarketProvider, shelves: AppShelves,
             ZuneToolbar(actions(details, step, launch != null, install) { launch?.let { launchApp(app, it) } }, Modifier.padding(top = zuneUnits(16f)), gap = 20f)
         }
         details?.let { blockedLine(it, launch != null) }
-        if (askedToAllow && !allowed) item { EmptyLine("allow this launcher to install apps on the screen that opened, then tap install again", maxLines = 3) }
+        if (askedToAllow && !allowed) item { EmptyLine("allow this launcher to install apps on the screen that opened, then tap install again") }
         stepLine(step, details?.installed, install)
         // Tapping the line tries the install again.
         refused?.let { trouble -> item { TroubleLine(trouble, install, recovery.signIn) } }
@@ -226,7 +228,7 @@ private fun LazyListScope.stepLine(step: InstallStep, installed: Boolean?, insta
     item {
         val palette = LocalPalette.current
         val tap = if (step is InstallStep.Failed) Modifier.zunePress(highlight = palette.text, role = Role.Button, onClick = install) else Modifier
-        EmptyLine(line, tap.spokenAsStage(line), maxLines = 4)
+        EmptyLine(line, tap.spokenAsStage(line))
     }
 }
 
@@ -238,14 +240,14 @@ private fun LazyListScope.facts(details: MarketAppDetails) {
     if (details.app.publisher.isNotBlank()) item { Fact("publisher", details.app.publisher) }
     item { Fact("on this phone", details.installedVersion?.let { "version $it" } ?: "not installed") }
     if (details.warnings.isNotEmpty()) {
-        item { Gap(20f) }
+        item { Gap(4f) }
         item { Heading("the catalogue warns") }
         items(details.warnings) { Paragraph(it, top = 0f, bottom = 6f) }
     }
     if (details.summary.isNotBlank()) item { Paragraph(details.summary, top = 20f, weight = FontWeight.Bold) }
     if (details.description.isNotBlank()) item { Paragraph(details.description, top = if (details.summary.isNotBlank()) 8f else 20f) }
     if (details.access.isNotEmpty()) {
-        item { Gap(24f) }
+        item { Gap(8f) }
         item { Heading("what it can reach") }
         items(details.access) { Paragraph(it, top = 0f, bottom = 4f) }
     }
@@ -260,19 +262,23 @@ private fun Heading(text: String) = Box(Modifier.semantics { heading() }) { List
 @Composable
 private fun Gap(units: Float) = Box(Modifier.height(zuneUnits(units)))
 
-/** Wrapping text in the description's type, [top] and [bottom] units clear of its neighbours. */
+/**
+ * Wrapping text in the description's type, its first line's box [top] units below what comes
+ * before it (placed by its baseline) and [bottom] units clear of what follows.
+ */
 @Composable
 private fun Paragraph(text: String, top: Float, bottom: Float = 0f, weight: FontWeight? = null) {
     val palette = LocalPalette.current
+    val style = ZuneType.Description.let { if (weight != null) it.copy(fontWeight = weight) else it }
     BasicText(
         text,
-        Modifier.padding(start = zuneUnits(8f), end = zuneUnits(8f), top = zuneUnits(top), bottom = zuneUnits(bottom)),
-        style = ZuneType.Description.copy(color = palette.text).let { if (weight != null) it.copy(fontWeight = weight) else it },
+        Modifier.padding(horizontal = zuneUnits(8f)).hangFrom(top, style).padding(bottom = zuneUnits(bottom)),
+        style = style.copy(color = palette.text).onCanvas(),
     )
 }
 
 /**
- * A label in the heaviest face followed on the same line by its value, in the regular face and
+ * A label in the heaviest face followed on the same line by its value, in the light face and
  * dimmed. A long value (a licence, the version on the phone) wraps to a second line before it is
  * cut short with an ellipsis.
  */
@@ -281,11 +287,12 @@ private fun Fact(label: String, value: String) {
     val palette = LocalPalette.current
     BasicText(
         buildAnnotatedString {
-            withStyle(SpanStyle(fontWeight = ZuneType.Name.fontWeight)) { append("$label ") }
+            // A span takes no outline stroke, so the label is plain bold.
+            withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append("$label ") }
             withStyle(SpanStyle(color = palette.text.copy(alpha = 0.6f))) { append(value) }
         },
         Modifier.padding(start = zuneUnits(8f), bottom = zuneUnits(4f)),
-        style = ZuneType.Action.copy(color = palette.text, fontWeight = FontWeight.Medium),
+        style = ZuneType.Action.copy(color = palette.text).onCanvas(),
         maxLines = 2,
         overflow = TextOverflow.Ellipsis,
     )

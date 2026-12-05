@@ -29,6 +29,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
 import io.github.xerootg.zunelauncher.apps.AppsScreen
@@ -99,6 +100,8 @@ import io.github.xerootg.zunelauncher.ui.ZuneMenuOverlay
 import io.github.xerootg.zunelauncher.ui.resolveAccent
 import io.github.xerootg.zunelauncher.ui.systemAccent
 import io.github.xerootg.zunelauncher.ui.zunePalette
+import io.github.xerootg.zunelauncher.ui.zuneTypeDensity
+import io.github.xerootg.zunelauncher.ui.zuneUnits
 import io.github.xerootg.zunelauncher.videos.SeasonPage
 import io.github.xerootg.zunelauncher.videos.ShowPage
 import io.github.xerootg.zunelauncher.videos.VideoPlayerScreen
@@ -366,6 +369,8 @@ private fun ZuneRoot(
         LocalBack provides { navigator.pop() },
         LocalArtwork provides app.artwork,
         LocalTilt provides app.tilt.state,
+        // Type follows the canvas unit, not the system's font-size setting.
+        LocalDensity provides zuneTypeDensity(zuneUnits(1f)),
     ) {
         // The background stays square to the viewer; every screen and the menu over them turn
         // together as one card, the video player's included until a swing it starts on settles.

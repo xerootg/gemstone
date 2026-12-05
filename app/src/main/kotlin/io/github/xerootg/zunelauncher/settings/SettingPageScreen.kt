@@ -1,5 +1,6 @@
 package io.github.xerootg.zunelauncher.settings
 
+import io.github.xerootg.zunelauncher.ui.scrollBar
 import android.app.role.RoleManager
 import android.content.Context
 import android.content.Intent
@@ -132,7 +133,8 @@ private const val YtMusicHint = "youtube music in the marketplace uses the servi
 @Composable
 private fun SettingPageFrame(title: String, content: @Composable ColumnScope.() -> Unit) {
     ZuneScreen(title, contentTop = SettingsTop, contentMotion = { zuneMotion(SettingPageMoves) }) {
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).navigationBarsPadding()) {
+        val scroll = rememberScrollState()
+        Column(Modifier.fillMaxSize().scrollBar(scroll).verticalScroll(scroll).navigationBarsPadding()) {
             Spacer(Modifier.height(zuneUnits(SettingsLead)))
             content()
             Spacer(Modifier.height(zuneUnits(SettingsTail)))

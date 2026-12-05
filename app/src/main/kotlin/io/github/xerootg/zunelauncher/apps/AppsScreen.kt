@@ -1,5 +1,6 @@
 package io.github.xerootg.zunelauncher.apps
 
+import io.github.xerootg.zunelauncher.ui.scrubberWidth
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -33,7 +34,6 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
-import androidx.compose.ui.unit.dp
 import io.github.xerootg.zunelauncher.ZuneApp
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.ui.Alignment
@@ -105,6 +105,8 @@ fun AppsScreen(app: ZuneApp) {
                 value = query,
                 onValueChange = { query = it },
                 singleLine = true,
+                // The plain ramp style: a field lays its text out at the density the app provides,
+                // whose sp already follow the canvas, so the correction drawn text needs is not applied.
                 textStyle = ZuneType.Item.copy(color = palette.text),
                 cursorBrush = SolidColor(palette.accent),
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, imeAction = ImeAction.Go),
@@ -113,7 +115,7 @@ fun AppsScreen(app: ZuneApp) {
                     focus.clearFocus()
                     query = ""
                 }),
-                modifier = Modifier.fillMaxWidth().padding(horizontal = zuneUnits(8f), vertical = 8.dp),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = zuneUnits(8f), vertical = zuneUnits(5f)),
                 decorationBox = { field ->
                     Box {
                         // Drawn over the header's strokes, so it takes the secondary text colour to stay readable.
@@ -131,7 +133,7 @@ fun AppsScreen(app: ZuneApp) {
             Box(Modifier.fillMaxSize().imePadding()) {
                 LazyColumn(
                     state = listState,
-                    modifier = Modifier.fillMaxSize().padding(end = 36.dp),
+                    modifier = Modifier.fillMaxSize().padding(end = scrubberWidth()),
                     contentPadding = WindowInsets.navigationBars.asPaddingValues(),
                 ) {
                     itemsIndexed(rows, key = { _, row -> row.key }) { index, row ->

@@ -1,5 +1,8 @@
 package io.github.xerootg.zunelauncher.home
 
+import io.github.xerootg.zunelauncher.ui.AllLines
+import io.github.xerootg.zunelauncher.ui.RowPicture
+import io.github.xerootg.zunelauncher.ui.hangFrom
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.LinearEasing
@@ -88,6 +91,7 @@ import io.github.xerootg.zunelauncher.ui.ZuneRow
 import io.github.xerootg.zunelauncher.ui.ZuneText
 import io.github.xerootg.zunelauncher.ui.ZuneType
 import io.github.xerootg.zunelauncher.ui.rootRect
+import io.github.xerootg.zunelauncher.ui.onCanvas
 import kotlinx.coroutines.launch
 
 /** 0 = main menu in front, 1 = quick list in front. */
@@ -271,6 +275,10 @@ fun HomeScreen(
     }
 }
 
+// Where the line under a menu word goes, in units from its row's top left.
+private const val LineTop = 44f
+private const val LineLeft = 8f
+
 @Composable
 private fun MainMenu(
     entries: List<MenuEntry>,
@@ -302,6 +310,7 @@ private fun MainMenu(
                 label = "glow",
             )
             val line = entry.blocked ?: entry.detail
+            val lineInset = zuneUnits(LineLeft)
             Layout(
                 modifier = Modifier
                     .height(zuneUnits(64f))
@@ -325,25 +334,24 @@ private fun MainMenu(
                         style = ZuneType.Menu.copy(
                             color = if (entry.blocked == null) palette.text else palette.faint,
                             shadow = if (glow > 0f) Shadow(palette.text.copy(alpha = 0.9f * glow), blurRadius = 28f) else null,
-                        ),
+                        ).onCanvas(),
                         maxLines = 1,
                     )
                     if (line != null) {
-                        ZuneText(line, ZuneType.Sub, Modifier.padding(start = 4.dp), color = palette.text.copy(alpha = 0.4f))
+                        ZuneText(line, ZuneType.MenuLine, Modifier.hangFrom(LineTop, ZuneType.MenuLine), color = palette.text.copy(alpha = 0.4f))
                     }
                 },
             ) { measurables, constraints ->
-                // Every row is the same height so the menu keeps one rhythm. The word sits centred
-                // as in a row without a line, rising only as far as the line under it needs to stay
-                // inside the row.
+                // Every row is the same height and every word sits centred in its row, so the menu
+                // keeps one rhythm; the line under a word is fitted in below it without moving it.
                 val loose = constraints.copy(minWidth = 0, minHeight = 0)
                 val word = measurables[0].measure(loose)
-                val under = measurables.getOrNull(1)?.measure(loose)
+                val lineLeft = lineInset.roundToPx()
+                val under = measurables.getOrNull(1)?.measure(loose.copy(maxWidth = (loose.maxWidth - lineLeft).coerceAtLeast(0)))
                 val height = constraints.maxHeight
-                val wordY = minOf((height - word.height) / 2, height - word.height - (under?.height ?: 0)).coerceAtLeast(0)
-                layout(maxOf(word.width, under?.width ?: 0), height) {
-                    word.place(0, wordY)
-                    under?.place(0, wordY + word.height)
+                layout(maxOf(word.width, (under?.width ?: 0) + lineLeft), height) {
+                    word.place(0, ((height - word.height) / 2).coerceAtLeast(0))
+                    under?.place(lineLeft, 0)
                 }
             }
         }
@@ -384,21 +392,21 @@ private fun QuickList(app: ZuneApp, onOpenContact: (Contact) -> Unit, onOpenNowP
             ZuneRow(
                 title = "now playing",
                 detail = nowPlayingLine(now),
-                leading = { AlbumArt(now.artwork, 44.dp) },
+                leading = { AlbumArt(now.artwork, zuneUnits(RowPicture)) },
                 onClick = onOpenNowPlaying,
             )
-            Spacer(Modifier.height(28.dp))
+            Spacer(Modifier.height(zuneUnits(18f)))
         }
         // Apps with something new come first, each carrying its own notification.
         val fresh = remember(notes, byOwner) {
             notes.entries.sortedByDescending { it.value.first().time }.mapNotNull { byOwner[it.key] }
         }
         if (fresh.isNotEmpty()) {
-            SectionLabel("new", Modifier.padding(start = zuneUnits(8f), bottom = 6.dp))
+            SectionLabel("new", Modifier.padding(start = zuneUnits(8f), bottom = zuneUnits(4f)))
             for (entry in fresh) AppListRow(app, entry, notes[entry.owner])
-            Spacer(Modifier.height(28.dp))
+            Spacer(Modifier.height(zuneUnits(18f)))
         }
-        SectionLabel("pins", Modifier.padding(start = zuneUnits(8f), bottom = 6.dp))
+        SectionLabel("pins", Modifier.padding(start = zuneUnits(8f), bottom = zuneUnits(4f)))
         if (app.prefs.pins.isEmpty()) {
             ZuneText(
                 "long-press an app, a contact or a place to pin it here",
@@ -432,6 +440,7 @@ private fun QuickList(app: ZuneApp, onOpenContact: (Contact) -> Unit, onOpenNowP
                     ZuneRow(
                         title = place.name,
                         detail = if (noMaps) NO_MAPS else place.address,
+                        detailLines = if (noMaps) AllLines else 2,
                         titleColor = if (noMaps) palette.faint else Color.Unspecified,
                         leading = { InitialTile(place.name) },
                         onLongClick = unpin,
@@ -442,8 +451,8 @@ private fun QuickList(app: ZuneApp, onOpenContact: (Contact) -> Unit, onOpenNowP
         }
         val recents = app.prefs.recents.mapNotNull { byKey[it] }
         if (recents.isNotEmpty()) {
-            Spacer(Modifier.height(28.dp))
-            SectionLabel("history", Modifier.padding(start = zuneUnits(8f), bottom = 6.dp))
+            Spacer(Modifier.height(zuneUnits(18f)))
+            SectionLabel("history", Modifier.padding(start = zuneUnits(8f), bottom = zuneUnits(4f)))
             for (entry in recents) AppListRow(app, entry, notes[entry.owner])
         }
     }
@@ -451,7 +460,7 @@ private fun QuickList(app: ZuneApp, onOpenContact: (Contact) -> Unit, onOpenNowP
 
 @Composable
 fun InitialTile(name: String) {
-    Box(Modifier.size(44.dp).background(LocalPalette.current.accent), contentAlignment = Alignment.Center) {
+    Box(Modifier.size(zuneUnits(RowPicture)).background(LocalPalette.current.accent), contentAlignment = Alignment.Center) {
         ZuneText(name.trim().take(1).uppercase(), ZuneType.Item, color = Color.White)
     }
 }

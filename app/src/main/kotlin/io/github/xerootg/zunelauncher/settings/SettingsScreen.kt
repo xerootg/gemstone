@@ -1,5 +1,6 @@
 package io.github.xerootg.zunelauncher.settings
 
+import io.github.xerootg.zunelauncher.ui.scrollBar
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -35,7 +36,8 @@ internal val SettingsEntries = SettingPage.entries.filter { it != SettingPage.Ab
 fun SettingsScreen(open: (Screen, HeroOrigin?) -> Unit) {
     val transition = LocalTransition.current
     ZuneScreen("settings", contentTop = SettingsTop, contentMotion = { settingsListMotion() }) {
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).navigationBarsPadding()) {
+        val scroll = rememberScrollState()
+        Column(Modifier.fillMaxSize().scrollBar(scroll).verticalScroll(scroll).navigationBarsPadding()) {
             Spacer(Modifier.height(zuneUnits(SettingsLead)))
             for (entry in SettingsEntries) {
                 val place = rememberPlace()

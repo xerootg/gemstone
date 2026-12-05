@@ -1,5 +1,9 @@
 package io.github.xerootg.zunelauncher.messaging
 
+import io.github.xerootg.zunelauncher.ui.AllLines
+import io.github.xerootg.zunelauncher.ui.hangFrom
+import androidx.compose.foundation.lazy.rememberLazyListState
+import io.github.xerootg.zunelauncher.ui.scrollBar
 import android.text.format.DateUtils
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -47,6 +51,7 @@ import io.github.xerootg.zunelauncher.ui.ZuneTextBox
 import io.github.xerootg.zunelauncher.ui.ZuneType
 import io.github.xerootg.zunelauncher.ui.ZuneWideButton
 import io.github.xerootg.zunelauncher.ui.zuneUnits
+import io.github.xerootg.zunelauncher.ui.onCanvas
 
 /**
  * One conversation: who it is with and in which app, then the messages its notification
@@ -76,18 +81,21 @@ fun ConversationScreen(app: ZuneApp, screen: Screen.Conversation) {
         WithLine(app, entry, titleOf(shown?.title ?: screen.who, entry), shown?.group == true, Modifier.padding(top = zuneUnits(74f)).zuneMotion(Moves.Content))
         // Every item is keyed, so a message arriving above the reply box moves the box instead of
         // rebuilding it, which would close the keyboard in the middle of typing.
+        val list = rememberLazyListState()
         LazyColumn(
-            Modifier.fillMaxSize().padding(top = zuneUnits(140f)).imePadding().zuneMotion(Moves.Content),
+            Modifier.fillMaxSize().padding(top = zuneUnits(140f)).imePadding().zuneMotion(Moves.Content).scrollBar(list),
+            list,
             contentPadding = PaddingValues(top = zuneUnits(16f), bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()),
         ) {
             if (live == null) {
-                item(key = "gone") { EmptyLine("the notification has gone: nothing newer shows here and replies have stopped", maxLines = 4) }
+                item(key = "gone") { EmptyLine("the notification has gone: nothing newer shows here and replies have stopped") }
                 item(key = "openApp") {
                     ZuneRow(
                         title = "open $name",
                         modifier = Modifier.padding(top = zuneUnits(8f)),
                         enabled = entry != null,
                         detail = if (entry == null) "the app is no longer installed" else null,
+                        detailLines = AllLines,
                         onClick = { entry?.let { launchApp(app, it) } },
                     )
                 }
@@ -134,6 +142,7 @@ fun ConversationScreen(app: ZuneApp, screen: Screen.Conversation) {
                         title = "mark as read",
                         enabled = key != null,
                         detail = if (key == null) "only when $name offers it on its notification" else null,
+                        detailLines = AllLines,
                         onClick = {
                             readProblem = when (key?.let { NotificationService.markRead(it, screen.id, screen.who) }) {
                                 ReplyResult.Gone -> "not marked as read: the notification has gone. open $name to read it there"
@@ -155,11 +164,11 @@ private fun WithLine(app: ZuneApp, entry: AppEntry?, title: String, group: Boole
     val palette = LocalPalette.current
     Box(modifier.fillMaxWidth().height(zuneUnits(64f))) {
         AppPicture(app, entry, zuneUnits(48f), modifier = Modifier.padding(start = zuneUnits(8f), top = zuneUnits(8f)))
-        ZuneText(title, ZuneType.Song, Modifier.padding(start = zuneUnits(68f), top = zuneUnits(10f)))
+        ZuneText(title, ZuneType.Song, Modifier.padding(start = zuneUnits(68f)).hangFrom(10f, ZuneType.Song))
         ZuneText(
             if (group) "${appName(entry)} · group" else appName(entry),
             ZuneType.Detail,
-            Modifier.padding(start = zuneUnits(68f), top = zuneUnits(35f)),
+            Modifier.padding(start = zuneUnits(68f)).hangFrom(35f, ZuneType.Detail),
             color = palette.text.copy(alpha = 0.6f),
         )
     }
@@ -187,7 +196,7 @@ private fun MessageBlock(message: Message, group: Boolean, faded: Boolean, gapBe
             }
             ZuneText(time, ZuneType.Line, color = palette.text.copy(alpha = 0.4f))
         }
-        BasicText(message.text, style = ZuneType.Message.copy(color = palette.text))
+        BasicText(message.text, style = ZuneType.Message.copy(color = palette.text).onCanvas())
     }
 }
 
@@ -208,7 +217,7 @@ private fun UnsentDraft(draft: String, appName: String) {
     Column {
         Note("not sent. your words, to copy into $appName:")
         SelectionContainer(Modifier.padding(horizontal = zuneUnits(8f))) {
-            BasicText(draft, style = ZuneType.Message.copy(color = LocalPalette.current.text))
+            BasicText(draft, style = ZuneType.Message.copy(color = LocalPalette.current.text).onCanvas())
         }
     }
 }
@@ -218,7 +227,7 @@ private fun Note(text: String) {
     ZuneText(
         text,
         ZuneType.Detail,
-        Modifier.padding(horizontal = zuneUnits(8f), vertical = zuneUnits(8f)),
+        Modifier.padding(horizontal = zuneUnits(8f)).hangFrom(8f, ZuneType.Detail).padding(bottom = zuneUnits(8f)),
         color = LocalPalette.current.dim,
         maxLines = 4,
     )

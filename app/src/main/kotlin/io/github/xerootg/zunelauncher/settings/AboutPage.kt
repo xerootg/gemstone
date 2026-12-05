@@ -1,5 +1,8 @@
 package io.github.xerootg.zunelauncher.settings
 
+import androidx.compose.foundation.layout.Box
+import io.github.xerootg.zunelauncher.ui.hangFrom
+import io.github.xerootg.zunelauncher.ui.scrollBar
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -24,7 +27,7 @@ import io.github.xerootg.zunelauncher.ui.zuneUnits
 /**
  * An information page: plain lines of text that cannot be tapped. The main fact is large and
  * bold, the one under it dimmed, then a paragraph. The panel scrolls only so that a short
- * screen, a phone turned on its side or large system type, can still reach all of it.
+ * screen or a phone turned on its side can still reach all of it.
  */
 @Composable
 fun AboutPage() {
@@ -32,22 +35,28 @@ fun AboutPage() {
     val palette = LocalPalette.current
     val version = remember { context.packageManager.getPackageInfo(context.packageName, 0).versionName }
     ZuneScreen(SettingPage.About.title, contentMotion = { zuneMotion(SettingPageMoves) }) {
+        val scroll = rememberScrollState()
         Column(
             Modifier
                 .fillMaxSize()
-                .verticalScroll(rememberScrollState())
+                .scrollBar(scroll)
+                .verticalScroll(scroll)
                 .navigationBarsPadding()
                 .padding(start = zuneUnits(8f), end = zuneUnits(4f)),
         ) {
-            ZuneText(stringResource(R.string.app_name).lowercase(), ZuneType.InfoMain)
-            ZuneText("version $version", ZuneType.SettingLine, color = palette.text.copy(alpha = 0.6f))
-            Spacer(Modifier.height(zuneUnits(17f)))
-            ZuneText(
-                "free software under the GNU GPL v3. the Selawik font is used under the SIL Open Font License. " +
-                    "YouTube Music songs are played with NewPipe Extractor (GPL v3), and its client follows InnerTune (GPL v3).",
-                ZuneType.InfoBody,
-                maxLines = Int.MAX_VALUE,
-            )
+            // Each line placed by its baseline: the main fact's line box at the top, the line
+            // under it 23 lower and the paragraph 65 lower, whatever the faces put below them.
+            Box {
+                ZuneText(stringResource(R.string.app_name).lowercase(), ZuneType.InfoMain, Modifier.hangFrom(0f, ZuneType.InfoMain))
+                ZuneText("version $version", ZuneType.SettingLine, Modifier.hangFrom(23f, ZuneType.SettingLine), color = palette.text.copy(alpha = 0.6f))
+                ZuneText(
+                    "free software under the GNU GPL v3. the Selawik font is used under the SIL Open Font License. " +
+                        "YouTube Music songs are played with NewPipe Extractor (GPL v3), and its client follows InnerTune (GPL v3).",
+                    ZuneType.InfoBody,
+                    Modifier.hangFrom(65f, ZuneType.InfoBody),
+                    maxLines = Int.MAX_VALUE,
+                )
+            }
             Spacer(Modifier.height(zuneUnits(SettingsTail)))
         }
     }

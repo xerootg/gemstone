@@ -1,5 +1,7 @@
 package io.github.xerootg.zunelauncher.messaging
 
+import io.github.xerootg.zunelauncher.ui.AllLines
+import io.github.xerootg.zunelauncher.ui.scrollBar
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -58,13 +60,14 @@ private fun NewSection(app: ZuneApp, inbox: Inbox, open: (Screen, HeroOrigin?) -
     // Inbox rows answer a hold sooner than library rows; the app rows under "apps" keep the
     // library pace that their press look is built for.
     HoldTiming(ZuneMotion.SocialHoldMenu) {
-        LazyColumn(Modifier.fillMaxSize(), state, contentPadding = WindowInsets.navigationBars.asPaddingValues()) {
+        LazyColumn(Modifier.fillMaxSize().scrollBar(state), state, contentPadding = WindowInsets.navigationBars.asPaddingValues()) {
             when {
                 !inbox.access -> item {
                     ZuneRow(
                         title = "allow notification access",
                         modifier = Modifier.padding(top = zuneUnits(16f)).zuneItem(1),
                         detail = "then new conversations from your chosen apps show here, with replies where an app offers them",
+                        detailLines = AllLines,
                         onClick = { openNotificationAccess(context) },
                     )
                 }
@@ -73,11 +76,12 @@ private fun NewSection(app: ZuneApp, inbox: Inbox, open: (Screen, HeroOrigin?) -
                         title = "waiting for the system",
                         modifier = Modifier.padding(top = zuneUnits(16f)).zuneItem(1),
                         detail = "access is allowed, but the system has not started reading notifications yet. tap to ask it again",
+                        detailLines = AllLines,
                         onClick = { requestListenerRebind(context) },
                     )
                 }
                 inbox.chosen.isEmpty() -> item { EmptyLine("no messaging apps chosen yet. choose them under apps") }
-                inbox.conversations.isEmpty() -> item { EmptyLine(NothingNew, maxLines = 4) }
+                inbox.conversations.isEmpty() -> item { EmptyLine(NothingNew) }
                 else -> {
                     item { Spacer(Modifier.height(zuneUnits(16f))) }
                     itemsIndexed(inbox.conversations, key = { _, it -> it.id }) { index, conversation ->
@@ -108,8 +112,10 @@ private fun NewSection(app: ZuneApp, inbox: Inbox, open: (Screen, HeroOrigin?) -
 private fun AppsSection(app: ZuneApp, inbox: Inbox, open: (Screen, HeroOrigin?) -> Unit) {
     val notes by NotificationService.notes.collectAsState()
     val chosen = inbox.chosenApps
+    val list = rememberLazyListState()
     LazyColumn(
-        Modifier.fillMaxSize(),
+        Modifier.fillMaxSize().scrollBar(list),
+        list,
         contentPadding = PaddingValues(top = zuneUnits(16f), bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()),
     ) {
         item {

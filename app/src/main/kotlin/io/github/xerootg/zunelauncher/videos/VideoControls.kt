@@ -1,5 +1,7 @@
 package io.github.xerootg.zunelauncher.videos
 
+import io.github.xerootg.zunelauncher.ui.TypeRule
+import io.github.xerootg.zunelauncher.ui.hangFrom
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -42,7 +44,7 @@ import io.github.xerootg.zunelauncher.media.Playback
 import io.github.xerootg.zunelauncher.motion.LocalBack
 import io.github.xerootg.zunelauncher.motion.ZuneMotion
 import io.github.xerootg.zunelauncher.music.EmptyLine
-import io.github.xerootg.zunelauncher.music.RowText
+import io.github.xerootg.zunelauncher.ui.RowText
 import io.github.xerootg.zunelauncher.music.formatRemaining
 import io.github.xerootg.zunelauncher.music.formatTime
 import io.github.xerootg.zunelauncher.music.progressOf
@@ -54,6 +56,7 @@ import io.github.xerootg.zunelauncher.ui.ZuneCanvas
 import io.github.xerootg.zunelauncher.ui.ZuneIcon
 import io.github.xerootg.zunelauncher.ui.ZuneType
 import io.github.xerootg.zunelauncher.ui.zuneUnits
+import io.github.xerootg.zunelauncher.ui.onCanvas
 import kotlinx.coroutines.delay
 
 /** The big transport buttons light a moment into the press, so a passing touch does not flash them. */
@@ -93,11 +96,13 @@ fun VideoControls(
             RoundButton(ZuneIcon.Back, RoundSpec.VideoBack, Modifier.offset(zuneUnits(4f), zuneUnits(4f)), description = "back", onClick = back)
             val title = Modifier.offset(x = zuneUnits(96f), y = zuneUnits(22f)).width(zuneUnits(376f))
             when {
-                item != null -> Column(title) {
-                    RowText(item.title, ZuneType.PlayerTitle, palette.text)
+                // The title hangs at the top of its slot and the line under it one tight line lower.
+                item != null -> Box(title) {
+                    RowText(item.title, ZuneType.PlayerTitle, palette.text, Modifier.hangFrom(0f, ZuneType.PlayerTitle))
+                    val under = Modifier.hangFrom(TypeRule.emUnits(ZuneType.PlayerTitle.fontSize.value), ZuneType.PlayerLine)
                     when {
-                        failed -> RowText("this video could not be played", ZuneType.PlayerLine, palette.text)
-                        item.subtitle.isNotBlank() -> RowText(item.subtitle, ZuneType.PlayerLine, palette.text)
+                        failed -> RowText("this video could not be played", ZuneType.PlayerLine, palette.text, under)
+                        item.subtitle.isNotBlank() -> RowText(item.subtitle, ZuneType.PlayerLine, palette.text, under)
                     }
                 }
                 // Just after a play command the player has not reported its item yet: say nothing.
@@ -239,7 +244,7 @@ private fun ScrubLine(playback: Playback, onTouch: () -> Unit, modifier: Modifie
             RowText(formatTime(shownPosition), ZuneType.PlayerTime, faint, Modifier.weight(1f))
             BasicText(
                 formatRemaining(shownPosition, duration),
-                style = ZuneType.PlayerTime.copy(color = faint, textAlign = TextAlign.End),
+                style = ZuneType.PlayerTime.copy(color = faint, textAlign = TextAlign.End).onCanvas(),
                 maxLines = 1,
             )
         }

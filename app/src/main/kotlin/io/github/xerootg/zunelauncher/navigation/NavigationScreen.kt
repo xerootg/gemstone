@@ -1,5 +1,6 @@
 package io.github.xerootg.zunelauncher.navigation
 
+import io.github.xerootg.zunelauncher.ui.AllLines
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
@@ -89,6 +90,8 @@ fun NavigationScreen(app: ZuneApp, open: (Screen) -> Unit) {
                         maps == Maps.Chooser -> "several maps apps and no default: tap to pick one"
                         else -> entry?.label
                     },
+                    // A reason or an instruction shows whole.
+                    detailLines = if (missing || maps == Maps.Chooser) AllLines else 2,
                     onLongClick = entry?.let { e -> { overlay.show(e.label, listOf(MenuAction("app info") { app.apps.openInfo(e) })) } },
                 ) {
                     // The app's own launch screen, so it opens where it was left.
@@ -123,6 +126,7 @@ fun NavigationScreen(app: ZuneApp, open: (Screen) -> Unit) {
                     Modifier.zuneItem(index + 1),
                     // The reason alone, as on the home pin: under an address it would be cut off.
                     detail = if (missing) NO_MAPS else place.address,
+                    detailLines = if (missing) AllLines else 2,
                     titleColor = if (missing) palette.faint else Color.Unspecified,
                     onLongClick = menu,
                 ) {
@@ -134,7 +138,7 @@ fun NavigationScreen(app: ZuneApp, open: (Screen) -> Unit) {
             }
             if (places.isEmpty()) {
                 itemsIndexed(Suggested, key = { _, it -> "suggest-$it" }) { index, name ->
-                    ZuneRow(name, Modifier.zuneItem(index + 1), detail = "tap to give its address") {
+                    ZuneRow(name, Modifier.zuneItem(index + 1), detail = "tap to give its address", detailLines = AllLines) {
                         open(Screen.PlaceForm(null, name))
                     }
                 }
@@ -144,6 +148,7 @@ fun NavigationScreen(app: ZuneApp, open: (Screen) -> Unit) {
                     "add a place",
                     Modifier.zuneItem((if (places.isEmpty()) Suggested.size else places.size) + 1),
                     detail = "a name, and an address or coordinates",
+                    detailLines = AllLines,
                 ) { open(Screen.PlaceForm(null)) }
             }
         }

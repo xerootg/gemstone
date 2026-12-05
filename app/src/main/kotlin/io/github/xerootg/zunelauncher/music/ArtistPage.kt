@@ -1,5 +1,11 @@
 package io.github.xerootg.zunelauncher.music
 
+import io.github.xerootg.zunelauncher.ui.baselineAt
+import io.github.xerootg.zunelauncher.ui.hangFrom
+import io.github.xerootg.zunelauncher.ui.TypeText
+import androidx.compose.foundation.lazy.rememberLazyListState
+import io.github.xerootg.zunelauncher.ui.scrollBar
+import io.github.xerootg.zunelauncher.ui.RowText
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,7 +22,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -71,8 +76,10 @@ import io.github.xerootg.zunelauncher.ui.ZunePivot
 import io.github.xerootg.zunelauncher.ui.ZuneScreen
 import io.github.xerootg.zunelauncher.ui.ZuneToolbar
 import io.github.xerootg.zunelauncher.ui.ZuneType
-import io.github.xerootg.zunelauncher.ui.tight
 import io.github.xerootg.zunelauncher.ui.zuneUnits
+import io.github.xerootg.zunelauncher.ui.AllLines
+import io.github.xerootg.zunelauncher.ui.Shaded
+import io.github.xerootg.zunelauncher.ui.ZuneText
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -208,12 +215,14 @@ internal fun arrived(transition: TransitionScope, curve: (Float) -> Float): Floa
 }
 
 private fun LazyListScope.toolbar(actions: MusicActions, artist: Artist) {
-    item { ZuneToolbar(playAndQueue(actions, artist.id), Modifier.padding(top = zuneUnits(16f))) }
+    // The heading over the list follows the toolbar directly.
+    item { ZuneToolbar(playAndQueue(actions, artist.id), Modifier.padding(top = zuneUnits(16f)), gap = 0f) }
 }
 
 @Composable
 private fun Listing(content: LazyListScope.() -> Unit) {
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = WindowInsets.navigationBars.asPaddingValues(), content = content)
+    val list = rememberLazyListState()
+    LazyColumn(Modifier.fillMaxSize().scrollBar(list), list, contentPadding = WindowInsets.navigationBars.asPaddingValues(), content = content)
 }
 
 /**
@@ -229,19 +238,27 @@ private fun <T> Section(fill: Fill<T>, retrySource: () -> Unit, retryCatalogue: 
         is Fill.Shown -> content(fill.value, fill.from)
         Fill.Loading -> LoadingLine()
         is Fill.SourceFailed -> EmptyLine(fill.trouble?.let(::troubleLine) ?: CannotRead, Modifier.zunePress(highlight = palette.text, onClick = retrySource))
-        // These lines end with what to do, so they get room to finish even at a large font size.
-        is Fill.CatalogueFailed -> TroubleLine(fill.trouble, retryCatalogue, label = fill.name, maxLines = ReasonLines)
-        is Fill.Missing -> EmptyLine(fill.line, maxLines = ReasonLines, color = palette.text.copy(alpha = 0.4f))
+        // These lines end with what to do, so they take every line they need.
+        is Fill.CatalogueFailed -> TroubleLine(fill.trouble, retryCatalogue, label = fill.name)
+        is Fill.Missing -> EmptyLine(fill.line, color = palette.text.copy(alpha = 0.4f))
     }
 }
 
-// Room for a section's reason line, which says what would fill it in, at large font sizes.
-private const val ReasonLines = 6
+/** A picture tile's name: a short bold line, shaded as it lies over the picture. */
+private val PictureName = ZuneType.Strong.copy(shadow = Shaded)
 
-/** The small line naming the catalogue a section came from, or some of it when [partly]. */
+/**
+ * The small line naming the catalogue a section came from, or some of it when [partly]: its line
+ * box [top] units below what comes before it, and [bottom] units clear of what follows.
+ */
 @Composable
-private fun FromLine(from: String, modifier: Modifier = Modifier, partly: Boolean = false) {
-    RowText(if (partly) "some from $from" else "from $from", ZuneType.Note, LocalPalette.current.text.copy(alpha = 0.6f), modifier.padding(start = zuneUnits(8f)))
+private fun FromLine(from: String, top: Float = 0f, bottom: Float = 0f, partly: Boolean = false) {
+    RowText(
+        if (partly) "some from $from" else "from $from",
+        ZuneType.Note,
+        LocalPalette.current.text.copy(alpha = 0.6f),
+        Modifier.padding(start = zuneUnits(8f)).hangFrom(top, ZuneType.Note).padding(bottom = zuneUnits(bottom)),
+    )
 }
 
 /**
@@ -309,19 +326,21 @@ private fun Biography(name: String, biography: String, from: String?) {
     val palette = LocalPalette.current
     Listing {
         item {
-            BasicText(
+            TypeText(
                 name,
-                Modifier.padding(start = zuneUnits(8f), end = zuneUnits(8f), top = zuneUnits(48f)),
-                style = ZuneType.Huge.tight().copy(color = palette.text),
+                ZuneType.Huge.copy(color = palette.text),
+                Modifier.padding(horizontal = zuneUnits(8f)).hangFrom(48f, ZuneType.Huge),
                 maxLines = 2,
             )
         }
-        if (from != null) item { FromLine(from, Modifier.padding(top = zuneUnits(8f))) }
+        if (from != null) item { FromLine(from, top = 8f) }
         item {
-            BasicText(
+            // Its first line's box starts 16 below the name's.
+            ZuneText(
                 biography,
-                Modifier.padding(start = zuneUnits(8f), end = zuneUnits(8f), top = zuneUnits(16f), bottom = zuneUnits(16f)),
-                style = ZuneType.Biography.copy(color = palette.text),
+                ZuneType.Biography,
+                Modifier.padding(horizontal = zuneUnits(8f)).hangFrom(16f, ZuneType.Biography).padding(bottom = zuneUnits(16f)),
+                maxLines = AllLines,
             )
         }
     }
@@ -331,8 +350,8 @@ private fun Biography(name: String, biography: String, from: String?) {
  * The artist's pictures two across, each under a light wash with its number large in the top
  * corner and the artist's name low down, the two together at 0.7; one picture alone is one tile
  * of the same grid. The tiles carry their own gap around the picture, so rows sit together as one
- * grid. The text is clipped to the picture, so a large system font cannot spill it into the next
- * tile, and each tile reads out as one picture of so many.
+ * grid. The text is clipped to the picture, so a long name cannot spill into the next tile, and
+ * each tile reads out as one picture of so many.
  */
 @Composable
 private fun Pictures(name: String, pictures: List<String>, from: String?, partly: Boolean) {
@@ -340,7 +359,7 @@ private fun Pictures(name: String, pictures: List<String>, from: String?, partly
     val ink = palette.text.copy(alpha = 0.7f)
     Listing {
         item { Box(Modifier.height(zuneUnits(16f))) }
-        if (from != null) item { FromLine(from, Modifier.padding(bottom = zuneUnits(8f)), partly) }
+        if (from != null) item { FromLine(from, bottom = 8f, partly = partly) }
         itemsIndexed(pictures.chunked(2)) { row, pair ->
             Row {
                 pair.forEachIndexed { column, picture ->
@@ -352,11 +371,11 @@ private fun Pictures(name: String, pictures: List<String>, from: String?, partly
                         contentAlignment = Alignment.Center,
                     ) {
                         CroppedArt(picture, zuneUnits(132f), zuneUnits(96f))
-                        // Placed from the picture's corner: the number 5 in and 10 down from the
-                        // tile's, the name 6 in and 76 down.
+                        // Placed from the picture's corner by their baselines: the number's line
+                        // box 5 in and 10 down from the tile's, the name's 6 in and 76 down.
                         Box(Modifier.size(zuneUnits(132f), zuneUnits(96f)).clipToBounds().labelWash(palette.background, 0.3f, deepFrom = 0.7f)) {
-                            RowText("$number", ZuneType.PictureCount, ink, Modifier.padding(start = zuneUnits(3f), top = zuneUnits(8f)))
-                            RowText(name, ZuneType.Second, ink, Modifier.padding(start = zuneUnits(4f), top = zuneUnits(74f), end = zuneUnits(4f)))
+                            RowText("$number", ZuneType.PictureCount, ink, Modifier.padding(start = zuneUnits(3f)).hangFrom(8f, ZuneType.PictureCount))
+                            RowText(name, PictureName, ink, Modifier.padding(start = zuneUnits(4f), end = zuneUnits(4f)).hangFrom(74f, PictureName))
                         }
                     }
                 }
@@ -374,7 +393,7 @@ private fun Pictures(name: String, pictures: List<String>, from: String?, partly
 private fun Related(actions: MusicActions, related: List<RelatedArtist>, from: String?) {
     Listing {
         item { Box(Modifier.height(zuneUnits(12f))) }
-        if (from != null) item { FromLine(from, Modifier.padding(top = zuneUnits(4f), bottom = zuneUnits(4f))) }
+        if (from != null) item { FromLine(from, top = 4f, bottom = 4f) }
         items(related) { RelatedTile(actions, it) }
     }
 }
@@ -395,9 +414,9 @@ private fun RelatedTile(actions: MusicActions, related: RelatedArtist) {
         if (artist == null) {
             tile
         } else {
-            tile.zuneHold(hold, { actions.menuFor(artist.name, artist.id) }) {
+            tile.zuneHold(hold, { actions.menuFor(artist.name, artist.id) }, onClick = {
                 actions.open(Screen.MusicArtist(artist), HeroOrigin(artist.id.encoded, name.rect))
-            }
+            })
         }.padding(horizontal = zuneUnits(8f), vertical = zuneUnits(4f)).clipToBounds(),
     ) {
         // The stand-in lies under the picture, which covers it once loaded.
@@ -415,15 +434,17 @@ private fun RelatedTile(actions: MusicActions, related: RelatedArtist) {
                 }
             },
         )
-        Column(Modifier.align(Alignment.BottomStart).padding(start = zuneUnits(8f), bottom = zuneUnits(6f))) {
-            RowText(
-                related.name,
-                ZuneType.TileName,
-                palette.text.copy(alpha = if (artist == null) 0.4f else 1f),
-                Modifier.trackPlace(name),
-                glow = hold::level,
-            )
-            if (artist == null) RowText("not in your library", ZuneType.Line, palette.text.copy(alpha = 0.6f))
+        // Placed by baseline in the lower half of the picture: the name's at 108, or 16 higher
+        // to leave room for the line saying the artist is not in the library, which sits at 111.
+        RowText(
+            related.name,
+            ZuneType.TileName,
+            palette.text.copy(alpha = if (artist == null) 0.4f else 1f),
+            Modifier.padding(start = zuneUnits(8f)).baselineAt(if (artist == null) 92f else 108f).trackPlace(name),
+            glow = hold::level,
+        )
+        if (artist == null) {
+            RowText("not in your library", ZuneType.Line, palette.text.copy(alpha = 0.6f), Modifier.padding(start = zuneUnits(8f)).baselineAt(111f))
         }
     }
 }

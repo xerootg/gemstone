@@ -1,5 +1,9 @@
 package io.github.xerootg.zunelauncher.settings
 
+import io.github.xerootg.zunelauncher.ui.hangFrom
+import androidx.compose.foundation.lazy.rememberLazyListState
+import io.github.xerootg.zunelauncher.ui.AllLines
+import io.github.xerootg.zunelauncher.ui.scrollBar
 import android.os.Build
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -76,8 +80,10 @@ fun AccountScreen(app: ZuneApp, id: String?, kind: String) {
     val extra = if (gpodder) 1 else 0
 
     ZuneScreen(existing?.label ?: "add a server") {
+        val list = rememberLazyListState()
         LazyColumn(
-            Modifier.fillMaxSize().imePadding(),
+            Modifier.fillMaxSize().imePadding().scrollBar(list),
+            list,
             contentPadding = WindowInsets.navigationBars.asPaddingValues(),
         ) {
             item(key = "about") {
@@ -122,6 +128,7 @@ fun AccountScreen(app: ZuneApp, id: String?, kind: String) {
                         useKey -> "an api key made on the server, for servers that offer them; tap for a password"
                         else -> "a password, exchanged for a token where the server allows it; tap for an api key"
                     },
+                    detailLines = AllLines,
                 ) { useKey = !useKey; problem = null }
             }
             item(key = "secret") {
@@ -159,7 +166,7 @@ fun AccountScreen(app: ZuneApp, id: String?, kind: String) {
             }
             if (existing != null) {
                 item(key = "out") {
-                    ZuneRow("sign out", Modifier.zuneItem(8 + extra), detail = "forgets this server and its sign-in on this phone") {
+                    ZuneRow("sign out", Modifier.zuneItem(8 + extra), detail = "forgets this server and its sign-in on this phone", detailLines = AllLines) {
                         app.sources.remove(existing.id)
                         back()
                     }
@@ -169,14 +176,14 @@ fun AccountScreen(app: ZuneApp, id: String?, kind: String) {
     }
 }
 
-/** A faint line of explanation in a form, up to three lines. */
+/** A faint line of explanation in a form, on as many lines as it needs. */
 @Composable
 fun FormNote(text: String, modifier: Modifier = Modifier) {
     ZuneText(
         text,
         ZuneType.Detail,
-        modifier.padding(horizontal = zuneUnits(8f), vertical = zuneUnits(8f)),
+        modifier.padding(horizontal = zuneUnits(8f)).hangFrom(8f, ZuneType.Detail).padding(bottom = zuneUnits(8f)),
         color = LocalPalette.current.dim,
-        maxLines = 3,
+        maxLines = AllLines,
     )
 }

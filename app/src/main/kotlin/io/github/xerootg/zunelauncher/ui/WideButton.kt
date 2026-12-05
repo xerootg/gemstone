@@ -47,8 +47,8 @@ fun ZuneWideButton(icon: ZuneIcon, label: String, modifier: Modifier = Modifier,
         Box(Modifier.padding(start = zuneUnits(4f)).size(zuneUnits(64f)), contentAlignment = Alignment.Center) {
             RoundGlyph(icon, RoundSpec.Wide, palette.text, { glow.value }, dim, dim)
         }
-        val style = ZuneType.Second.copy(color = palette.text.copy(alpha = dim))
-        val at = Modifier.padding(start = zuneUnits(72f), top = zuneUnits(20f))
+        val style = ZuneType.Strong.copy(color = palette.text.copy(alpha = dim)).onCanvas()
+        val at = Modifier.padding(start = zuneUnits(72f)).hangFrom(20f, ZuneType.Strong)
         BasicText(label, at, style, maxLines = 1)
         // The glow is a blurred copy faded while drawing, so the fade does not recompose the row.
         BasicText(

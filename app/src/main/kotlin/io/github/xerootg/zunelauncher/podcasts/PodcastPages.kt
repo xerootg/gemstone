@@ -1,5 +1,8 @@
 package io.github.xerootg.zunelauncher.podcasts
 
+import io.github.xerootg.zunelauncher.ui.baselineAt
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -31,8 +34,16 @@ import io.github.xerootg.zunelauncher.ui.ZuneToolbar
 import io.github.xerootg.zunelauncher.ui.ZuneType
 import io.github.xerootg.zunelauncher.ui.zuneUnits
 
-/** The faint lines under a toolbar on an episode's or a book's page: a date, a length, a narrator. */
-private val InfoLine = ZuneType.Line.copy(fontWeight = FontWeight.SemiBold)
+/**
+ * The lines under the toolbar on an episode's or a book's page: a faint first line (when it came
+ * out, or who wrote and reads it), a second at full strength (how long it runs, or how far the
+ * owner got), then the notes. Each has its own baseline, in units below the toolbar.
+ */
+private val FirstInfo = ZuneType.Second.copy(fontWeight = FontWeight.SemiBold, shadow = null)
+private val SecondInfo = ZuneType.Message
+private const val FirstInfoBaseline = 48f
+private const val SecondInfoBaseline = 66f
+private const val NotesBaseline = 99f
 
 /**
  * One podcast, as an item page with a podcast's larger title: its cover behind the header, a
@@ -54,7 +65,8 @@ fun PodcastPage(app: ZuneApp, podcast: Podcast, open: (Screen, HeroOrigin?) -> U
         ) {
             val list = episodes ?: return@ZuneItemPage
             item {
-                ZuneToolbar(listOf(ToolbarAction(ZuneIcon.Play, "play the latest episodes", enabled = list.isNotEmpty()) { actions.play(unheard(list), 0) }))
+                // The heading over the episodes follows the toolbar directly.
+                ZuneToolbar(listOf(ToolbarAction(ZuneIcon.Play, "play the latest episodes", enabled = list.isNotEmpty()) { actions.play(unheard(list), 0) }), gap = 0f)
             }
             if (list.isEmpty()) {
                 item { EmptyLine(emptyOrTrouble(app, podcast.id.source, "no episodes of this podcast yet")) }
@@ -85,21 +97,12 @@ fun EpisodePage(app: ZuneApp, episode: Episode, podcast: Podcast, open: (Screen,
         ZuneItemPage(
             header = fresh.title.lowercase(),
             title = fresh.title,
-            subtitle = fresh.show,
+            subtitle = null,
             picture = { AlbumArt(fresh.artwork, zuneUnits(295f), placeholder = false) },
+            look = ItemTitle.Show,
         ) {
             playButtons(actions, one, fresh.resumeMs)
-            info(dateLine(fresh.publishedMs), placeLine(fresh.resumeMs, fresh.durationMs, fresh.finished))
-            if (fresh.description.isNotEmpty()) {
-                item {
-                    ZuneText(
-                        fresh.description,
-                        ZuneType.Message,
-                        Modifier.padding(start = zuneUnits(8f), end = zuneUnits(8f), top = zuneUnits(16f)),
-                        maxLines = Int.MAX_VALUE,
-                    )
-                }
-            }
+            info(joined(fresh.show, dateLine(fresh.publishedMs)), placeLine(fresh.resumeMs, fresh.durationMs, fresh.finished), fresh.description)
         }
     }
 }
@@ -120,11 +123,13 @@ fun BookPage(app: ZuneApp, book: Book, open: (Screen, HeroOrigin?) -> Unit) {
         ZuneItemPage(
             header = fresh.title.lowercase(),
             title = fresh.title,
-            subtitle = fresh.author,
+            subtitle = null,
             picture = { AlbumArt(fresh.artwork, zuneUnits(295f), placeholder = false) },
+            look = ItemTitle.Show,
         ) {
             playButtons(actions, one, fresh.resumeMs)
-            info(fresh.narrator.takeIf { it.isNotEmpty() }?.let { "read by $it" }.orEmpty(), placeLine(fresh.resumeMs, fresh.durationMs, fresh.finished))
+            val narrator = fresh.narrator.takeIf { it.isNotEmpty() }?.let { "read by $it" }.orEmpty()
+            info(joined(fresh.author, narrator), placeLine(fresh.resumeMs, fresh.durationMs, fresh.finished))
             val list = chapters ?: return@ZuneItemPage
             if (list.isEmpty()) return@ZuneItemPage
             item { ListHeading(countOf(list.size, "chapter", "chapters")) }
@@ -147,15 +152,21 @@ private fun LazyListScope.playButtons(actions: SpokenActions, one: List<Playable
                     enabled = resumeMs > 0,
                 ) { actions.play(one, 0, startMs = 0) },
             ),
+            // The lines under it are placed from its foot.
+            gap = 0f,
         )
     }
 }
 
-/** The faint information lines under the toolbar; empty ones are left out. */
-private fun LazyListScope.info(vararg lines: String) {
-    for (line in lines.filter { it.isNotEmpty() }) {
-        item {
-            ZuneText(line, InfoLine, Modifier.padding(horizontal = zuneUnits(8f)), color = LocalPalette.current.text.copy(alpha = 0.6f))
+/** The information lines and notes under the toolbar, each at its own place; an empty one leaves its place empty. */
+private fun LazyListScope.info(first: String, second: String, notes: String = "") {
+    item {
+        Box(Modifier.fillMaxWidth().padding(horizontal = zuneUnits(8f))) {
+            if (first.isNotEmpty()) {
+                ZuneText(first, FirstInfo, Modifier.baselineAt(FirstInfoBaseline), color = LocalPalette.current.text.copy(alpha = 0.6f))
+            }
+            if (second.isNotEmpty()) ZuneText(second, SecondInfo, Modifier.baselineAt(SecondInfoBaseline))
+            if (notes.isNotEmpty()) ZuneText(notes, ZuneType.Message, Modifier.baselineAt(NotesBaseline), maxLines = Int.MAX_VALUE)
         }
     }
 }

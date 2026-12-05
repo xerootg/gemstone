@@ -1,5 +1,7 @@
 package io.github.xerootg.zunelauncher.music
 
+import io.github.xerootg.zunelauncher.ui.hangFrom
+import io.github.xerootg.zunelauncher.ui.scrollBar
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
@@ -88,11 +90,11 @@ private fun ChapterList(playback: Playback, chapters: List<Chapter>) {
     ZuneText(
         chapterLine(at, chapters.size),
         ZuneType.Title,
-        Modifier.padding(start = zuneUnits(52f), top = zuneUnits(70f)).width(zuneUnits(220f)).zuneMotion(ListMoves),
+        Modifier.padding(start = zuneUnits(52f)).width(zuneUnits(220f)).hangFrom(70f, ZuneType.Title).zuneMotion(ListMoves),
     )
     HoldTiming {
         LazyColumn(
-            Modifier.fillMaxSize().padding(top = zuneUnits(116f)).zuneMotion(ListMoves),
+            Modifier.fillMaxSize().padding(top = zuneUnits(116f)).zuneMotion(ListMoves).scrollBar(list),
             state = list,
             contentPadding = WindowInsets.navigationBars.asPaddingValues(),
         ) {
@@ -120,11 +122,11 @@ private fun QueueList(app: ZuneApp, playback: Playback) {
     ZuneText(
         positionLine(index, queue.size),
         ZuneType.Title,
-        Modifier.padding(start = zuneUnits(52f), top = zuneUnits(70f)).width(zuneUnits(220f)).zuneMotion(ListMoves),
+        Modifier.padding(start = zuneUnits(52f)).width(zuneUnits(220f)).hangFrom(70f, ZuneType.Title).zuneMotion(ListMoves),
     )
     HoldTiming {
         LazyColumn(
-            Modifier.fillMaxSize().padding(top = zuneUnits(116f)).zuneMotion(ListMoves),
+            Modifier.fillMaxSize().padding(top = zuneUnits(116f)).zuneMotion(ListMoves).scrollBar(list),
             state = list,
             contentPadding = WindowInsets.navigationBars.asPaddingValues(),
         ) {

@@ -27,6 +27,7 @@ import io.github.xerootg.zunelauncher.music.letteredPages
 import io.github.xerootg.zunelauncher.music.rememberPages
 import io.github.xerootg.zunelauncher.music.rememberPlace
 import io.github.xerootg.zunelauncher.sources.troubleLine
+import io.github.xerootg.zunelauncher.ui.AllLines
 import io.github.xerootg.zunelauncher.ui.LetteredList
 import io.github.xerootg.zunelauncher.ui.LocalPalette
 import io.github.xerootg.zunelauncher.ui.TitleSlotTop
@@ -74,7 +75,6 @@ fun VideosScreen(app: ZuneApp, requestAccess: () -> Unit, open: (Screen, HeroOri
                             EmptyLine(
                                 "${problem.label}: ${troubleLine(problem.trouble)}",
                                 Modifier.zunePress(highlight = palette.text, onClick = app.sources::retry),
-                                maxLines = 2,
                             )
                         }
                     }
@@ -137,6 +137,7 @@ private fun ColumnScope.PhoneVideos(app: ZuneApp, actions: VideoActions, request
         ZuneRow(
             title = "allow video access",
             detail = "needed to list the videos on this phone",
+            detailLines = AllLines,
             modifier = Modifier.zuneItem(0),
             onClick = requestAccess,
         )
@@ -146,6 +147,7 @@ private fun ColumnScope.PhoneVideos(app: ZuneApp, actions: VideoActions, request
         ZuneRow(
             title = "showing the videos you picked",
             detail = "tap to pick others, or to allow all videos",
+            detailLines = AllLines,
             modifier = Modifier.zuneItem(0),
             onClick = requestAccess,
         )

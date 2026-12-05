@@ -1,5 +1,8 @@
 package io.github.xerootg.zunelauncher.contacts
 
+import io.github.xerootg.zunelauncher.ui.AllLines
+import io.github.xerootg.zunelauncher.ui.scrubberWidth
+import io.github.xerootg.zunelauncher.ui.scrollBar
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
@@ -61,6 +64,7 @@ fun ContactsScreen(app: ZuneApp, requestAccess: () -> Unit, onOpen: (Contact) ->
             ZuneRow(
                 title = "allow contacts access",
                 detail = "needed to list your contacts here",
+                detailLines = AllLines,
                 modifier = Modifier.zuneItem(0),
                 onClick = requestAccess,
             )
@@ -105,7 +109,7 @@ private fun ContactList(app: ZuneApp, contacts: List<Contact>, grouped: Boolean,
     Box(Modifier.fillMaxSize()) {
         LazyColumn(
             state = listState,
-            modifier = Modifier.fillMaxSize().padding(end = if (grouped) 36.dp else 0.dp),
+            modifier = Modifier.fillMaxSize().padding(end = if (grouped) scrubberWidth() else 0.dp).then(if (grouped) Modifier else Modifier.scrollBar(listState)),
             contentPadding = WindowInsets.navigationBars.asPaddingValues(),
         ) {
             itemsIndexed(rows, key = { _, row -> (row.first ?: "c") + row.second.id }) { index, (header, contact) ->
@@ -117,6 +121,7 @@ private fun ContactList(app: ZuneApp, contacts: List<Contact>, grouped: Boolean,
                         title = contact.name,
                         modifier = slot,
                         onLongClick = { contactActions(app, overlay, contact) },
+                        quick = true,
                         onClick = { onOpen(contact) },
                     )
                 }
@@ -136,7 +141,8 @@ fun ContactDetailScreen(app: ZuneApp, contact: Contact) {
     val methods by produceState<ContactMethods?>(null, contact.id) { value = app.contacts.methods(contact.id) }
     val pin = pinOf(contact)
     ZuneScreen(contact.name.lowercase()) {
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = WindowInsets.navigationBars.asPaddingValues()) {
+        val list = rememberLazyListState()
+        LazyColumn(Modifier.fillMaxSize().scrollBar(list), list, contentPadding = WindowInsets.navigationBars.asPaddingValues()) {
             val loaded = methods ?: return@LazyColumn
             var slot = 0
             for ((label, number) in loaded.phones) {
