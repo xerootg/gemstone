@@ -19,8 +19,11 @@ import kotlinx.coroutines.launch
 /** One source as the combined library knows it, with the name the owner sees for it. */
 class LabelledSource(val source: MediaSource, val label: String)
 
-/** A source that cannot give its content now: the name the owner knows it by, why, and what it lists. */
-data class SourceProblem(val label: String, val trouble: SourceTrouble, val shelves: Set<Shelf>)
+/**
+ * A source that cannot give its content now: the name the owner knows it by, why, and what it
+ * lists. [source] is its [MediaSource.name], so a page about one item can find its source's trouble.
+ */
+data class SourceProblem(val label: String, val trouble: SourceTrouble, val shelves: Set<Shelf>, val source: String)
 
 /**
  * Every source at once, as one [MediaSource]: the phone's own music and every signed-in
@@ -40,7 +43,8 @@ class CombinedSource(private val entries: StateFlow<List<LabelledSource>>) : Med
     /** Every kind of thing some source lists; follows sources being added and removed. */
     val offered: StateFlow<Set<Shelf>> = _shelves
 
-    override val shelves: Set<Shelf> get() = _shelves.value
+    /** Like [offered], but read from the sources as they are this moment rather than once it has caught up. */
+    override val shelves: Set<Shelf> get() = entries.value.flatMapTo(HashSet()) { it.source.shelves }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
@@ -72,7 +76,7 @@ class CombinedSource(private val entries: StateFlow<List<LabelledSource>>) : Med
     private var videoPages = emptyMap<Shelf, MergedPages<Video>>()
 
     @Volatile
-    private var showPages = MergedPages<Series>(emptyList(), Series::title)
+    private var showPages = MergedPages<Series>(emptyList(), Series::sortName)
 
     init {
         scope.launch {
@@ -86,16 +90,16 @@ class CombinedSource(private val entries: StateFlow<List<LabelledSource>>) : Med
                 albumPages = MergedPages(list.map { e -> { from: Int, count: Int -> e.source.albumPage(from, count) } }, Album::title)
                 trackPages = MergedPages(list.map { e -> { from: Int, count: Int -> e.source.trackPage(from, count) } }, Track::title)
                 videoPages = VIDEO_SHELVES.associateWith { shelf ->
-                    MergedPages(list.map { e -> { from: Int, count: Int -> e.source.videoPage(shelf, from, count) } }, Video::title)
+                    MergedPages(list.map { e -> { from: Int, count: Int -> e.source.videoPage(shelf, from, count) } }, Video::sortName)
                 }
-                showPages = MergedPages(list.map { e -> { from: Int, count: Int -> e.source.showPage(from, count) } }, Series::title)
+                showPages = MergedPages(list.map { e -> { from: Int, count: Int -> e.source.showPage(from, count) } }, Series::sortName)
                 _revision.value += 1
                 asking?.cancel()
                 asking = launch { _withMusic.value = list.filter { it.source.trackPage(0, 1).isNotEmpty() }.mapTo(HashSet()) { it.source.name } }
             }
         }
         scope.launch {
-            entries.collect { list -> _shelves.value = list.flatMapTo(HashSet()) { it.source.shelves } }
+            entries.collect { _shelves.value = shelves }
         }
         scope.launch {
             entries.flatMapLatest { list ->
@@ -107,7 +111,7 @@ class CombinedSource(private val entries: StateFlow<List<LabelledSource>>) : Med
                     videoLimited = states.any { it.second.videoLimited },
                 )
                 _troubles.value = states.mapNotNull { (entry, access) ->
-                    access.trouble?.let { SourceProblem(entry.label, it, entry.source.shelves) }
+                    access.trouble?.let { SourceProblem(entry.label, it, entry.source.shelves, entry.source.name) }
                 }
             }
         }

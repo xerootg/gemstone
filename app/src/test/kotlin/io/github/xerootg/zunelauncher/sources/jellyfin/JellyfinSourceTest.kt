@@ -43,7 +43,7 @@ class JellyfinSourceTest {
     private fun source(signedIn: Boolean = true) = JellyfinSource(
         "jellyfin-1",
         JellyfinClient(http, server.url("/"), info, "dev-1", auth.takeIf { signedIn }),
-        { PhoneCodecs(setOf("h264", "hevc"), setOf("aac", "opus")) },
+        { PhoneCodecs(mapOf("h264" to VideoLimit(1920, 1080, tenBit = false), "hevc" to VideoLimit(3840, 2160, tenBit = true)), setOf("aac", "opus")) },
         warnings::add,
     ) { now }
 
@@ -81,6 +81,26 @@ class JellyfinSourceTest {
         assertTrue(request.getHeader("Authorization")!!.contains("Token=\"tok-123\""))
         // The token travels in the header only, never in the address.
         assertFalse(url.toString().contains("tok-123"))
+    }
+
+    @Test
+    fun filmsAndShowsKeepTheNameTheServerSortedBy() = runBlocking {
+        answer(JellyfinCanned.films("The Abyss", "Brazil"))
+        answer(JellyfinCanned.shows("The Wire"))
+        val source = source()
+        val films = source.videoPage(Shelf.Films, 0, 2)
+        assertEquals("The Abyss", films[0].title)
+        assertEquals("abyss", films[0].sortName)
+        assertEquals("SortName,ChildCount", server.takeRequest().requestUrl!!.queryParameter("Fields"))
+        val show = source.showPage(0, 1).single()
+        assertEquals("The Wire", show.title)
+        assertEquals("wire", show.sortName)
+    }
+
+    @Test
+    fun aMissingSortNameFallsBackToTheTitle() = runBlocking {
+        answer("""{"Items":[{"Name":"Heat","Id":"m-9","Type":"Movie"}]}""")
+        assertEquals("Heat", source().videoPage(Shelf.Films, 0, 1).single().sortName)
     }
 
     @Test
@@ -188,6 +208,7 @@ class JellyfinSourceTest {
         assertEquals("u-1", body["UserId"]!!.jsonPrimitive.content)
         val direct = body["DeviceProfile"]!!.jsonObject["DirectPlayProfiles"].toString()
         assertTrue(direct.contains("h264,hevc"))
+        assertTrue(body["DeviceProfile"]!!.jsonObject.containsKey("CodecProfiles"))
         // Every part the player loads goes to the same play.
         source.stream(id(MediaId.Kind.Video, "m-0"))
         assertEquals(1, server.requestCount)

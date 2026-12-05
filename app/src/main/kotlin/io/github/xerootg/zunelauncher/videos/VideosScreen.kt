@@ -47,14 +47,22 @@ import kotlinx.coroutines.withContext
  */
 @Composable
 fun VideosScreen(app: ZuneApp, requestAccess: () -> Unit, open: (Screen, HeroOrigin?) -> Unit) {
-    val offered by app.library.offered.collectAsState()
+    // The servers are built off the main thread after a cold start; the page waits for them
+    // rather than laying itself out as one list and then again as a twist.
+    val ready by app.sources.ready.collectAsState()
+    // Followed so that adding or removing a server lays the page out again; the shelves
+    // themselves are read as the sources are now, which [offered] may not yet have caught up to.
+    app.library.offered.collectAsState().value
     val actions = rememberVideoActions(app, open)
-    if (Shelf.Films !in offered && Shelf.Television !in offered) {
+    if (!ready) return
+    val shelves = app.library.shelves
+    if (Shelf.Films !in shelves && Shelf.Television !in shelves) {
         // Its own tall picture rows start at the title slot; it is not a plain list page.
         ZuneScreen("videos", contentTop = TitleSlotTop) { PhoneVideos(app, actions, requestAccess) }
         return
     }
     val troubles by app.library.troubles.collectAsState()
+    val listed = troubles.filter { Shelf.Films in it.shelves || Shelf.Television in it.shelves }
     val palette = LocalPalette.current
     ZuneScreen("videos", contentTop = 65f) {
         HoldTiming {
@@ -62,8 +70,7 @@ fun VideosScreen(app: ZuneApp, requestAccess: () -> Unit, open: (Screen, HeroOri
                 Column(Modifier.fillMaxSize()) {
                     if (page < 2) {
                         // Tapping a server's line asks it again at once.
-                        for (problem in troubles) {
-                            if (Shelf.Films !in problem.shelves && Shelf.Television !in problem.shelves) continue
+                        for (problem in listed) {
                             EmptyLine(
                                 "${problem.label}: ${troubleLine(problem.trouble)}",
                                 Modifier.zunePress(highlight = palette.text, onClick = app.sources::retry),
@@ -73,8 +80,8 @@ fun VideosScreen(app: ZuneApp, requestAccess: () -> Unit, open: (Screen, HeroOri
                     }
                     Box(Modifier.weight(1f)) {
                         when (page) {
-                            0 -> Films(app, actions)
-                            1 -> Shows(app, open)
+                            0 -> Films(app, actions, troubled = listed.isNotEmpty())
+                            1 -> Shows(app, open, troubled = listed.isNotEmpty())
                             else -> Column { PhoneVideos(app, actions, requestAccess) }
                         }
                     }
@@ -84,25 +91,34 @@ fun VideosScreen(app: ZuneApp, requestAccess: () -> Unit, open: (Screen, HeroOri
     }
 }
 
-/** Films by name; tapping one plays it from where it was left. */
+/**
+ * Films by name; tapping one plays it from where it was left. While a server is [troubled] its
+ * line above says why the list may be short, so an empty list says nothing more.
+ */
 @Composable
-private fun Films(app: ZuneApp, actions: VideoActions) {
+private fun Films(app: ZuneApp, actions: VideoActions, troubled: Boolean) {
     val pages = rememberPages(app.library) { from, count -> videoPage(Shelf.Films, from, count) }
-    val list = letteredPages(pages, Video::title) { it.id.encoded } ?: return LoadingLine()
-    if (list.ordered.isEmpty()) return if (pages.done) EmptyLine("no films on your servers yet") else LoadingLine()
-    LetteredList(list, onNearEnd = pages::more, onSeek = { letter -> pages.seek(letter) { groupLetter(it.title) } }) { film, slot ->
+    val list = letteredPages(pages, Video::sortName) { it.id.encoded } ?: return LoadingLine()
+    if (list.ordered.isEmpty()) {
+        if (!pages.done) LoadingLine() else if (!troubled) EmptyLine("no films on your servers yet")
+        return
+    }
+    LetteredList(list, onNearEnd = pages::more, onSeek = { letter -> pages.seek(letter) { groupLetter(it.sortName) } }) { film, slot ->
         val one = listOf(film)
         VideoRow(film, slot, onLongClick = { actions.menu(one, 0) }) { actions.play(one, 0) }
     }
 }
 
-/** Shows by name; tapping one opens its seasons. */
+/** Shows by name; tapping one opens its seasons. An empty list is as for [Films]. */
 @Composable
-private fun Shows(app: ZuneApp, open: (Screen, HeroOrigin?) -> Unit) {
+private fun Shows(app: ZuneApp, open: (Screen, HeroOrigin?) -> Unit, troubled: Boolean) {
     val pages = rememberPages(app.library) { from, count -> showPage(from, count) }
-    val list = letteredPages(pages, Series::title) { it.id.encoded } ?: return LoadingLine()
-    if (list.ordered.isEmpty()) return if (pages.done) EmptyLine("no television on your servers yet") else LoadingLine()
-    LetteredList(list, onNearEnd = pages::more, onSeek = { letter -> pages.seek(letter) { groupLetter(it.title) } }) { show, slot ->
+    val list = letteredPages(pages, Series::sortName) { it.id.encoded } ?: return LoadingLine()
+    if (list.ordered.isEmpty()) {
+        if (!pages.done) LoadingLine() else if (!troubled) EmptyLine("no television on your servers yet")
+        return
+    }
+    LetteredList(list, onNearEnd = pages::more, onSeek = { letter -> pages.seek(letter) { groupLetter(it.sortName) } }) { show, slot ->
         val name = rememberPlace()
         val cover = rememberPlace()
         SeriesRow(show, name, cover, slot) { open(Screen.VideoShow(show), HeroOrigin(show.id.encoded, name.rect, cover.rect)) }
@@ -135,7 +151,7 @@ private fun ColumnScope.PhoneVideos(app: ZuneApp, actions: VideoActions, request
         )
     }
     val pages = rememberPages(app.library) { from, count -> videoPage(Shelf.Clips, from, count) }
-    val list = letteredPages(pages, Video::title) { it.id.encoded } ?: return LoadingLine()
+    val list = letteredPages(pages, Video::sortName) { it.id.encoded } ?: return LoadingLine()
     if (list.ordered.isEmpty()) {
         if (!pages.done) return LoadingLine()
         return EmptyLine(if (access.videoLimited) "no videos among what you picked" else "no videos on this phone yet")
@@ -143,14 +159,14 @@ private fun ColumnScope.PhoneVideos(app: ZuneApp, actions: VideoActions, request
     val scope = rememberCoroutineScope()
     // Reading the rest of a long list takes a moment; a second tap meanwhile is dropped.
     var starting by remember { mutableStateOf(false) }
-    LetteredList(list, Modifier.weight(1f), onNearEnd = pages::more, onSeek = { letter -> pages.seek(letter) { groupLetter(it.title) } }) { video, slot ->
+    LetteredList(list, Modifier.weight(1f), onNearEnd = pages::more, onSeek = { letter -> pages.seek(letter) { groupLetter(it.sortName) } }) { video, slot ->
         VideoRow(video, slot) {
             if (starting) return@VideoRow
             starting = true
             scope.launch {
                 try {
                     // The whole list plays, not just the part scrolled through so far.
-                    val ordered = withContext(Dispatchers.Default) { lettered(pages.upTo(QUEUE_LIMIT), Video::title) { it.id.encoded }.ordered }
+                    val ordered = withContext(Dispatchers.Default) { lettered(pages.upTo(QUEUE_LIMIT), Video::sortName) { it.id.encoded }.ordered }
                     actions.play(ordered, ordered.indexOf(video).coerceAtLeast(0))
                 } finally {
                     starting = false

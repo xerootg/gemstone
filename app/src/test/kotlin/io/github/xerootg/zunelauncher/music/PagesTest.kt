@@ -1,8 +1,11 @@
 package io.github.xerootg.zunelauncher.music
 
 import io.github.xerootg.zunelauncher.media.LocalLibrary
+import io.github.xerootg.zunelauncher.media.MediaId
+import io.github.xerootg.zunelauncher.media.Video
 import io.github.xerootg.zunelauncher.ui.IndexLetters
 import io.github.xerootg.zunelauncher.ui.groupLetter
+import io.github.xerootg.zunelauncher.ui.lettered
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -28,6 +31,25 @@ class PagesTest {
         assertTrue(read.any { groupLetter(it) == "S" })
         assertFalse(pages.done)
         assertTrue(read.size < names.size)
+    }
+
+    @Test
+    fun aListSortedWithoutArticlesIsFiledAndSoughtTheSameWay() = runBlocking {
+        // A server's order: by sort name, which drops a leading "the", so "The a003" is among the A's.
+        val films = names.mapIndexed { i, sort -> Video(MediaId("s", MediaId.Kind.Video, "$i"), if (i % 3 == 0) "The $sort" else sort, 0, null, "", sortName = sort) }
+        val pages = Pages(this) { from, count -> LocalLibrary.pageOf(films, from, count) }
+        pages.restart()
+        pages.upTo(0)
+        val first = pages.items!!
+        assertTrue(first.any { it.title.startsWith("The ") })
+        // Filed by sort name the first page is all A's: later pages land below it, and the far
+        // letter is still to be read.
+        assertEquals(setOf("A"), lettered(first, Video::sortName) { it.id.encoded }.letters)
+        assertFalse(Pages.reached(first, "M") { groupLetter(it.sortName) })
+
+        pages.seek("M") { groupLetter(it.sortName) }
+        pages.upTo(0)
+        assertTrue(pages.items!!.any { groupLetter(it.sortName) == "M" })
     }
 
     @Test

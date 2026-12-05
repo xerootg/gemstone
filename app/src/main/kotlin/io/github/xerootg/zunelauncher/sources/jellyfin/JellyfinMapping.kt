@@ -14,20 +14,25 @@ import io.github.xerootg.zunelauncher.media.Video
  *
  * A season's key carries its show's id before its own, since the episode list is asked of the
  * show: `show/season`.
+ *
+ * Films and shows keep the server's sort name, since their lists come in that order and must be
+ * filed by the same name; seasons and episodes come in their own order, so theirs is not needed.
  */
 internal class JellyfinMapping(private val source: String) {
     fun film(item: Item): Video {
         val id = MediaId(source, MediaId.Kind.Video, item.id)
         val year = item.productionYear?.takeIf { it > 0 }?.toString().orEmpty()
+        val title = nameOf(item)
         return Video(
             id = id,
-            title = nameOf(item),
+            title = title,
             durationMs = msOf(item.runTimeTicks),
             artwork = art(item.id, item.imageTags[PRIMARY]),
             uri = LateAddress.media(id),
             shelf = Shelf.Films,
             line = year,
             resumeMs = resumeOf(item),
+            sortName = LocalLibrary.clean(item.sortName) ?: title,
         )
     }
 
@@ -47,12 +52,16 @@ internal class JellyfinMapping(private val source: String) {
         )
     }
 
-    fun show(item: Item) = Series(
-        id = MediaId(source, MediaId.Kind.Show, item.id),
-        title = nameOf(item),
-        line = item.productionYear?.takeIf { it > 0 }?.toString().orEmpty(),
-        artwork = art(item.id, item.imageTags[PRIMARY]),
-    )
+    fun show(item: Item): Series {
+        val title = nameOf(item)
+        return Series(
+            id = MediaId(source, MediaId.Kind.Show, item.id),
+            title = title,
+            line = item.productionYear?.takeIf { it > 0 }?.toString().orEmpty(),
+            artwork = art(item.id, item.imageTags[PRIMARY]),
+            sortName = LocalLibrary.clean(item.sortName) ?: title,
+        )
+    }
 
     fun season(show: String, item: Item) = Series(
         id = MediaId(source, MediaId.Kind.Season, "$show/${item.id}"),

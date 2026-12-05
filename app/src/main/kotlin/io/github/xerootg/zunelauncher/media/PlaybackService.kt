@@ -21,6 +21,7 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import io.github.xerootg.zunelauncher.MainActivity
 import io.github.xerootg.zunelauncher.ZuneApp
 import android.os.SystemClock
+import android.util.Log
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -29,6 +30,7 @@ import java.util.concurrent.Executors
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
 
 /**
@@ -45,9 +47,12 @@ class PlaybackService : MediaSessionService() {
     private val streamTypes = Executors.newSingleThreadExecutor()
     private var reports: PlayReports? = null
 
-    // Not cancelled with the service: the stop report sent as it goes must still reach the
-    // server. Each report is one call, ended by the HTTP client's timeouts.
-    private val reportScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    // Reports go out one at a time in the order they were made: a pause and the stop that
+    // follows it in the same moment must reach the server in that order, or it is left showing
+    // the item as playing. The queue is closed, not cancelled, with the service, so the stop
+    // report sent as it goes still gets out; each report is one call, ended by the HTTP
+    // client's timeouts.
+    private val outbox = Channel<Pair<MediaId, PlayReport>>(Channel.UNLIMITED)
     private var watching: Job? = null
 
     @OptIn(UnstableApi::class)
@@ -114,15 +119,26 @@ class PlaybackService : MediaSessionService() {
     /**
      * Tells each item's source how playing it goes, for servers that remember where it was left:
      * on every change the player reports, and every second while it plays so the position is
-     * fresh when the item changes. Reports go out on their own scope; the player is read on main.
+     * fresh when the item changes. Reports go out through [outbox]; the player is read on main.
      */
     private fun watchProgress(player: Player, library: MediaSource) {
-        val sink = PlayReports { id, report -> reportScope.launch { library.report(id, report) } }
+        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+            for ((id, report) in outbox) {
+                try {
+                    library.report(id, report)
+                } catch (e: Exception) {
+                    // One report going wrong must not stop the ones after it.
+                    Log.w("PlaybackService", "a play report failed: ${e.javaClass.simpleName}")
+                }
+            }
+        }
+        val sink = PlayReports { id, report -> outbox.trySend(id to report) }
         reports = sink
         fun look() = sink.observe(
             player.currentMediaItem?.mediaId?.let(MediaId::decode),
             PlaybackRules.knownTime(player.currentPosition),
             player.isPlaying,
+            !player.playWhenReady,
             SystemClock.elapsedRealtime(),
         )
         player.addListener(object : Player.Listener {
@@ -165,6 +181,7 @@ class PlaybackService : MediaSessionService() {
     override fun onDestroy() {
         watching?.cancel()
         reports?.stop()
+        outbox.close()
         session?.run {
             player.release()
             release()

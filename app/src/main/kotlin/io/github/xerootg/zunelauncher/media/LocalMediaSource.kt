@@ -39,6 +39,10 @@ class LocalMediaSource(private val context: Context) : MediaSource {
 
     @Volatile
     private var library: LocalLibrary? = null
+
+    // The phone's videos in name order, read once per change like the music.
+    @Volatile
+    private var videoList: List<Video>? = null
     private var pendingChange: Job? = null
 
     private val _access = MutableStateFlow(SourceAccess(audio = false, video = false))
@@ -105,6 +109,7 @@ class LocalMediaSource(private val context: Context) : MediaSource {
         synchronized(cacheLock) {
             // Clear first: a reader woken by the new revision must not find the old copy.
             if (!keepMusic) library = null
+            videoList = null
             _revision.value += 1
         }
     }
@@ -125,11 +130,20 @@ class LocalMediaSource(private val context: Context) : MediaSource {
 
     override suspend fun genres() = withContext(Dispatchers.Default) { library().genres() }
 
-    // A page is a slice of the whole list: the phone's videos are few, and MediaStore reads them fast.
+    // A page is a slice of the whole list, which is read once and kept until something changes.
     override suspend fun videoPage(shelf: Shelf, from: Int, count: Int): List<Video> =
         if (shelf == Shelf.Clips) LocalLibrary.pageOf(videos(), from, count) else emptyList()
 
-    private suspend fun videos(): List<Video> = withContext(Dispatchers.IO) {
+    private suspend fun videos(): List<Video> {
+        videoList?.let { return it }
+        val seen = _revision.value
+        val read = readVideos()
+        // As for the music: a change that landed mid-read makes this copy stale.
+        synchronized(cacheLock) { if (_revision.value == seen) videoList = read }
+        return read
+    }
+
+    private suspend fun readVideos(): List<Video> = withContext(Dispatchers.IO) {
         if (!_access.value.video) return@withContext emptyList()
         val found = ArrayList<Video>()
         query(

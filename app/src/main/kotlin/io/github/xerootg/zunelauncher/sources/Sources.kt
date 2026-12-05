@@ -68,6 +68,14 @@ class Sources(
     /** Each saved account's source by account id, for showing how it is doing. */
     val servers: StateFlow<Map<String, ServerSource>> = _servers
 
+    private val _ready = MutableStateFlow(false)
+
+    /**
+     * Whether the saved accounts' sources have been built at least once, so a page laid out by
+     * what the sources list can wait for that rather than change its layout under the owner.
+     */
+    val ready: StateFlow<Boolean> = _ready
+
     /**
      * Goes up when covers may have changed, so remembered ones are dropped: the phone's music
      * changing, or an account signing in or out. A server recovering does not count.
@@ -161,6 +169,7 @@ class Sources(
         }
         _servers.value = built.mapValues { it.value.second }
         entries.value = listOf(LabelledSource(local, LOCAL_LABEL)) + servers
+        _ready.value = true
     }
 
     // A sign-in that cannot be opened leaves the source signed out, not missing.

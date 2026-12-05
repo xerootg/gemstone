@@ -14,12 +14,12 @@ object JellyfinCanned {
                 2 -> """{"PlaybackPositionTicks":0,"Played":true}"""
                 else -> """{"PlaybackPositionTicks":0,"Played":false}"""
             }
-            """{"Name":"$name","Id":"m-$i","Type":"Movie","ProductionYear":${1990 + i},"RunTimeTicks":67230000000,"ImageTags":{"Primary":"tag$i"},"UserData":$data}"""
+            """{"Name":"$name","SortName":"${sortName(name)}","Id":"m-$i","Type":"Movie","ProductionYear":${1990 + i},"RunTimeTicks":67230000000,"ImageTags":{"Primary":"tag$i"},"UserData":$data}"""
         },
     )
 
     fun shows(vararg names: String) = items(
-        names.mapIndexed { i, name -> """{"Name":"$name","Id":"sh-$i","Type":"Series","ProductionYear":2008,"ImageTags":{"Primary":"p$i"}}""" },
+        names.mapIndexed { i, name -> """{"Name":"$name","SortName":"${sortName(name)}","Id":"sh-$i","Type":"Series","ProductionYear":2008,"ImageTags":{"Primary":"p$i"}}""" },
     )
 
     val seasons = items(
@@ -43,6 +43,9 @@ object JellyfinCanned {
             """"TranscodingUrl":"/videos/m-0/master.m3u8?DeviceId=d&MediaSourceId=ms-1&PlaySessionId=ps-2","TranscodingSubProtocol":"hls","TranscodingContainer":"ts"}],"PlaySessionId":"ps-2"}"""
 
     val notAllowed = """{"MediaSources":[],"ErrorCode":"NotAllowed"}"""
+
+    /** The sort name the server makes by default: lower case, without a leading article. */
+    fun sortName(name: String) = name.lowercase().removePrefix("the ").removePrefix("an ").removePrefix("a ")
 
     private fun items(list: List<String>) = """{"Items":[${list.joinToString(",")}],"TotalRecordCount":${list.size},"StartIndex":0}"""
 }

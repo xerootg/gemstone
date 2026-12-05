@@ -11,15 +11,18 @@ import io.github.xerootg.zunelauncher.media.PlayReport.Stage
 class PlayReports(private val send: (MediaId, PlayReport) -> Unit) {
     private var current: MediaId? = null
     private var started = false
-    private var playing = false
+    private var paused = false
     private var positionMs = 0L
     private var sentAt = 0L
 
     /**
-     * What the player shows now: its item, its position in that item and whether it is heard.
-     * Called on every change and every second or so while playing.
+     * What the player shows now: its item, its position in that item, whether it is heard
+     * ([playing]) and whether the owner paused it ([paused]). The two differ while it loads or
+     * waits for data: that is not a pause, so only [paused] goes into reports, and only the
+     * first time an item is heard does it count as started. Called on every change and every
+     * second or so while playing.
      */
-    fun observe(id: MediaId?, positionMs: Long, playing: Boolean, nowMs: Long) {
+    fun observe(id: MediaId?, positionMs: Long, playing: Boolean, paused: Boolean, nowMs: Long) {
         if (id != current) {
             // The position given is the new item's; the old one stopped where it was last seen.
             stop()
@@ -32,13 +35,13 @@ class PlayReports(private val send: (MediaId, PlayReport) -> Unit) {
                 sentAt = nowMs
                 send(id, PlayReport(Stage.Started, positionMs, paused = false))
             }
-            started && (playing != this.playing || nowMs - sentAt >= EVERY_MS) -> {
+            started && (paused != this.paused || nowMs - sentAt >= EVERY_MS) -> {
                 sentAt = nowMs
-                send(id, PlayReport(Stage.Progress, positionMs, paused = !playing))
+                send(id, PlayReport(Stage.Progress, positionMs, paused))
             }
         }
         this.positionMs = positionMs
-        this.playing = playing
+        this.paused = paused
     }
 
     /**
@@ -49,7 +52,7 @@ class PlayReports(private val send: (MediaId, PlayReport) -> Unit) {
         val id = current ?: return
         if (started) send(id, PlayReport(Stage.Stopped, positionMs, paused = true))
         started = false
-        playing = false
+        paused = false
     }
 
     companion object {

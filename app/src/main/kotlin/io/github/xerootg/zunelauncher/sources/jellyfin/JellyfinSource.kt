@@ -130,7 +130,10 @@ class JellyfinSource internal constructor(
 
     override suspend fun report(id: MediaId, report: PlayReport) {
         if (auth == null || id.source != name || id.kind != MediaId.Kind.Video) return
-        val play = synchronized(plays) { plays[id.key] }
+        val stopped = report.stage == PlayReport.Stage.Stopped
+        // A stopped play is let go before the report goes out, so the item opened again while
+        // it is on its way asks for a play of its own rather than reusing this one.
+        val play = synchronized(plays) { if (stopped) plays.remove(id.key) else plays[id.key] }
         val path = when (report.stage) {
             PlayReport.Stage.Started -> "Sessions/Playing"
             PlayReport.Stage.Progress -> "Sessions/Playing/Progress"
@@ -142,11 +145,8 @@ class JellyfinSource internal constructor(
             // A missed report only leaves the place a little behind; not worth troubling the owner.
             warn("could not report playing: ${e.message}")
         }
-        if (report.stage == PlayReport.Stage.Stopped) {
-            // The next play asks afresh, and lists show where this one was left.
-            synchronized(plays) { plays.remove(id.key) }
-            calls.changed()
-        }
+        // Lists show where this play was left.
+        if (stopped) calls.changed()
     }
 
     private fun reportBody(item: String, report: PlayReport, play: Play?): JsonObject = buildJsonObject {
@@ -242,7 +242,7 @@ class JellyfinSource internal constructor(
         const val HLS = "application/x-mpegURL"
         const val DIRECT = "DirectPlay"
         const val TRANSCODE = "Transcode"
-        const val FIELDS = "ChildCount"
+        const val FIELDS = "SortName,ChildCount"
         private val IMAGE_PARAMS = listOf("EnableImageTypes" to "Primary", "ImageTypeLimit" to "1")
 
         /**

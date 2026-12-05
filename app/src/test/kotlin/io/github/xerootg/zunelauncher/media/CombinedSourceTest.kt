@@ -63,7 +63,7 @@ class CombinedSourceTest {
         val combined = CombinedSource(MutableStateFlow(listOf(LabelledSource(phone, "this phone"), LabelledSource(server, "navidrome"))))
         settle { combined.troubles.value.isNotEmpty() && combined.withMusic.value.isNotEmpty() }
         assertNull(combined.labelOf(phone.tracks[0].id))
-        assertEquals(listOf(SourceProblem("navidrome", SourceTrouble.Unreachable, setOf(Shelf.Music))), combined.troubles.value)
+        assertEquals(listOf(SourceProblem("navidrome", SourceTrouble.Unreachable, setOf(Shelf.Music), "subsonic-1")), combined.troubles.value)
     }
 
     @Test

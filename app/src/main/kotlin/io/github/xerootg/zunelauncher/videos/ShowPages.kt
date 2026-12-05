@@ -3,6 +3,8 @@ package io.github.xerootg.zunelauncher.videos
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import io.github.xerootg.zunelauncher.Screen
 import io.github.xerootg.zunelauncher.ZuneApp
@@ -15,6 +17,7 @@ import io.github.xerootg.zunelauncher.music.ListHeading
 import io.github.xerootg.zunelauncher.music.countOf
 import io.github.xerootg.zunelauncher.music.rememberMedia
 import io.github.xerootg.zunelauncher.music.rememberPlace
+import io.github.xerootg.zunelauncher.sources.troubleLine
 import io.github.xerootg.zunelauncher.ui.ToolbarAction
 import io.github.xerootg.zunelauncher.ui.ZuneIcon
 import io.github.xerootg.zunelauncher.ui.ZuneItemPage
@@ -34,7 +37,7 @@ fun ShowPage(app: ZuneApp, show: Series, open: (Screen, HeroOrigin?) -> Unit) {
             picture = { AlbumArt(show.artwork, zuneUnits(295f), placeholder = false) },
         ) {
             val list = seasons ?: return@ZuneItemPage
-            if (list.isEmpty()) item { EmptyLine("no seasons of this show on the server") }
+            if (list.isEmpty()) item { EmptyLine(emptyOrTrouble(app, show.id.source, "no seasons of this show on the server")) }
             items(list, key = { it.id.encoded }) { season ->
                 val name = rememberPlace()
                 val cover = rememberPlace()
@@ -47,7 +50,7 @@ fun ShowPage(app: ZuneApp, show: Series, open: (Screen, HeroOrigin?) -> Unit) {
 /**
  * One season, as an item page: its picture behind the header, the show's name under its own,
  * a play button for the whole season, and its episodes. Tapping an episode plays the season on
- * from it, each from where it was left.
+ * from it: that episode from where it was left, the ones after it from their starts.
  */
 @Composable
 fun SeasonPage(app: ZuneApp, season: Series, show: Series, open: (Screen, HeroOrigin?) -> Unit) {
@@ -65,7 +68,7 @@ fun SeasonPage(app: ZuneApp, season: Series, show: Series, open: (Screen, HeroOr
                 ZuneToolbar(listOf(ToolbarAction(ZuneIcon.Play, "play the season", enabled = list.isNotEmpty()) { actions.play(list, 0) }))
             }
             if (list.isEmpty()) {
-                item { EmptyLine("no episodes of this season on the server") }
+                item { EmptyLine(emptyOrTrouble(app, season.id.source, "no episodes of this season on the server")) }
                 return@ZuneItemPage
             }
             item { ListHeading(countOf(list.size, "episode", "episodes")) }
@@ -74,4 +77,14 @@ fun SeasonPage(app: ZuneApp, season: Series, show: Series, open: (Screen, HeroOr
             }
         }
     }
+}
+
+/**
+ * What an empty list inside one server's item says: why the server cannot be read, when it
+ * cannot, since then the list is empty for that reason and not because the item has nothing.
+ */
+@Composable
+private fun emptyOrTrouble(app: ZuneApp, source: String, empty: String): String {
+    val troubles by app.library.troubles.collectAsState()
+    return troubles.firstOrNull { it.source == source }?.let { troubleLine(it.trouble) } ?: empty
 }

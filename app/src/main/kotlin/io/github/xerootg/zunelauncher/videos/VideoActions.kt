@@ -2,6 +2,7 @@ package io.github.xerootg.zunelauncher.videos
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import io.github.xerootg.zunelauncher.Screen
 import io.github.xerootg.zunelauncher.ZuneApp
@@ -37,5 +38,5 @@ class VideoActions(private val app: ZuneApp, private val open: (Screen, HeroOrig
 fun rememberVideoActions(app: ZuneApp, open: (Screen, HeroOrigin?) -> Unit): VideoActions {
     val overlay = LocalOverlay.current
     val departing by rememberUpdatedState(LocalTransition.current.departing)
-    return VideoActions(app, open, { departing }, overlay::show)
+    return remember(app, open, overlay) { VideoActions(app, open, { departing }, overlay::show) }
 }

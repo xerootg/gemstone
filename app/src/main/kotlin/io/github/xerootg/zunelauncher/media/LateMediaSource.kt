@@ -62,13 +62,17 @@ private class LateMediaSource(
     private var child: MediaSource? = null
     private var asking: Future<*>? = null
     private var error: IOException? = null
-    private var released = false
+
+    // Counts prepares and releases, on the player's thread. An answer is used only if nothing
+    // happened since it was asked for: a source released and prepared again while an ask was
+    // under way gets two answers, and only the newer may make the child.
+    private var generation = 0
 
     override fun getMediaItem() = item
 
     override fun prepareSourceInternal(mediaTransferListener: TransferListener?) {
         super.prepareSourceInternal(mediaTransferListener)
-        released = false
+        val asked = ++generation
         val handler: Handler = Util.createHandlerForCurrentLooper()
         asking = worker.submit {
             val type = try {
@@ -78,7 +82,7 @@ private class LateMediaSource(
                 Result.failure(IOException("cannot ask what kind of stream this is: ${e.javaClass.simpleName}"))
             }
             handler.post {
-                if (released) return@post
+                if (generation != asked) return@post
                 type.fold(
                     onSuccess = { mime ->
                         val made = makeChild(if (mime == null) item else item.buildUpon().setMimeType(mime).build())
@@ -109,7 +113,7 @@ private class LateMediaSource(
     }
 
     override fun releaseSourceInternal() {
-        released = true
+        generation++
         asking?.cancel(false)
         asking = null
         child = null

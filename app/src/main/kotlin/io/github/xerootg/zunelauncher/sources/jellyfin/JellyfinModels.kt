@@ -32,6 +32,8 @@ internal class ItemList(@SerialName("Items") val items: List<Item> = emptyList()
 internal class Item(
     @SerialName("Id") val id: String,
     @SerialName("Name") val name: String? = null,
+    /** The name the server orders lists by: by default without a leading "the", "a" or "an". */
+    @SerialName("SortName") val sortName: String? = null,
     @SerialName("Type") val type: String? = null,
     @SerialName("ProductionYear") val productionYear: Int? = null,
     /** Ten-millionths of a second, as the API counts time. */

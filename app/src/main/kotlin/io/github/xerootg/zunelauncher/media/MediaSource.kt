@@ -204,6 +204,9 @@ data class Track(
  * A film, an episode or a clip. [subtitle] is the player's second line (an episode's show);
  * [line] is the row's own detail (a film's year, an episode's number); [resumeMs] is where the
  * owner left off on a server that remembers it, zero when it starts from the beginning.
+ * [sortName] is the name its source put it in order by, which lists file it under so that a
+ * page read later never lands above one read earlier: a server that files "The Abyss" as
+ * "abyss" lists it among the A's, and so must the screen.
  */
 data class Video(
     override val id: MediaId,
@@ -215,10 +218,12 @@ data class Video(
     override val subtitle: String = "",
     val line: String = "",
     val resumeMs: Long = 0,
+    val sortName: String = title,
 ) : Playable
 
 /**
  * A video that contains videos: a show, which holds seasons, or a season, which holds episodes.
- * [line] is its detail on a row, such as the years a show ran or how many episodes a season has.
+ * [line] is its detail on a row, such as the years a show ran or how many episodes a season has;
+ * [sortName] is as for [Video].
  */
-data class Series(val id: MediaId, val title: String, val line: String, val artwork: String?)
+data class Series(val id: MediaId, val title: String, val line: String, val artwork: String?, val sortName: String = title)
