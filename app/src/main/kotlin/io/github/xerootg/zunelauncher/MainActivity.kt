@@ -82,6 +82,8 @@ import io.github.xerootg.zunelauncher.motion.ZuneNavHost
 import io.github.xerootg.zunelauncher.motion.ZuneNavigator
 import io.github.xerootg.zunelauncher.podcasts.BookPage
 import io.github.xerootg.zunelauncher.podcasts.EpisodePage
+import io.github.xerootg.zunelauncher.navigation.NavigationScreen
+import io.github.xerootg.zunelauncher.navigation.PlaceScreen
 import io.github.xerootg.zunelauncher.podcasts.FeedsScreen
 import io.github.xerootg.zunelauncher.podcasts.PodcastPage
 import io.github.xerootg.zunelauncher.podcasts.PodcastsScreen
@@ -141,6 +143,12 @@ sealed interface Screen {
     data class PodcastShow(val podcast: Podcast) : Screen
     data class PodcastEpisode(val episode: Episode, val podcast: Podcast) : Screen
     data class Audiobook(val book: Book) : Screen
+
+    /** The maps app and the saved places. */
+    data object Navigation : Screen
+
+    /** A saved place's form by id, or adding one when [id] is null with its name set to [suggested]. */
+    data class PlaceForm(val id: String?, val suggested: String = "") : Screen
 
     /** The podcasts subscribed to by feed address, and subscribing to more. */
     data object Feeds : Screen
@@ -407,6 +415,8 @@ private fun ZuneRoot(
                         is Screen.PodcastEpisode -> EpisodePage(app, screen.episode, screen.podcast, open)
                         is Screen.Audiobook -> BookPage(app, screen.book, open)
                         Screen.Feeds -> FeedsScreen(app) { navigator.push(it) }
+                        Screen.Navigation -> NavigationScreen(app) { navigator.push(it) }
+                        is Screen.PlaceForm -> PlaceScreen(app, screen.id, screen.suggested)
                         Screen.Marketplace -> MarketScreen(app, open)
                         Screen.MarketMusic -> MarketMusicScreen(app, open)
                         Screen.MarketTopAlbums -> TopAlbumsScreen(app, open)

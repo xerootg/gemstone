@@ -10,7 +10,7 @@ import androidx.core.content.edit
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
-/** A pinned app or contact on the home quick list. */
+/** A pinned app, contact or saved place on the home quick list. */
 sealed interface Pin {
     val encoded: String
 
@@ -22,12 +22,18 @@ sealed interface Pin {
         override val encoded get() = "contact|$lookup|$id|$name"
     }
 
+    /** A saved place by its id, so the pin follows the place through edits. */
+    data class Place(val id: String) : Pin {
+        override val encoded get() = "place|$id"
+    }
+
     companion object {
         fun decode(text: String): Pin? {
             val parts = text.split('|', limit = 4)
             return when {
                 parts[0] == "app" && parts.size >= 2 -> App(text.substringAfter('|'))
                 parts[0] == "contact" && parts.size == 4 -> parts[2].toLongOrNull()?.let { Contact(parts[1], it, parts[3]) }
+                parts[0] == "place" && parts.size >= 2 -> Place(text.substringAfter('|'))
                 else -> null
             }
         }
@@ -134,6 +140,10 @@ class Prefs(context: Context) {
     fun togglePin(pin: Pin) {
         if (!pins.removeAll { it.encoded == pin.encoded }) pins.add(pin)
         writeList("pins", pins.map { it.encoded })
+    }
+
+    fun unpin(pin: Pin) {
+        if (pins.removeAll { it.encoded == pin.encoded }) writeList("pins", pins.map { it.encoded })
     }
 
     fun noteLaunch(appKey: String) {

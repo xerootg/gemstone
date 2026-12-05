@@ -48,6 +48,16 @@ with Jetpack Compose. Licensed under the GNU GPL v3.
 - **Internet**: opens the phone's default web browser where it was left. Change the default in
   the phone's settings and the launcher follows it the next time it comes to the front. With no
   browser installed the entry stays, greyed, and says so.
+- **Navigation**: "open maps" opens the phone's default maps app where it was left (with several
+  and no default, the system's chooser). Below it, your saved places, each with its name and
+  address; a tap starts directions to it in the maps app. Google Maps and Waze start guidance at
+  once; any other maps app is handed the address as a search. Hold a place to edit it, move it up
+  or down, pin it to home (where a tap also starts directions) or remove it. "add a place" takes
+  a name and an address or a latitude and longitude, kept as typed: nothing is looked up. On an
+  empty list "home" and "work" are offered as names. Places are kept with the launcher's other
+  settings on the phone, and go wherever the phone's backup takes those; the launcher asks for
+  no location permission and never reads where the phone is. With no maps app installed the
+  rows stay, greyed, and say so.
 - **Videos**: the phone's own videos by name, each with its picture and length. Tapping one
   plays the list from it in the player. On Android 14 and later you can share only the videos
   you pick; the page then says so and lets you pick again. Once a Jellyfin server is signed in,

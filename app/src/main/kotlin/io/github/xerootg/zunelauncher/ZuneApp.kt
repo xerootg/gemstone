@@ -16,6 +16,7 @@ import io.github.xerootg.zunelauncher.media.MarketProvider
 import io.github.xerootg.zunelauncher.media.Playback
 import io.github.xerootg.zunelauncher.motion.TiltSensor
 import io.github.xerootg.zunelauncher.music.RatingSaver
+import io.github.xerootg.zunelauncher.navigation.PlaceStore
 import io.github.xerootg.zunelauncher.sources.AccountStore
 import io.github.xerootg.zunelauncher.sources.CatalogueSwitch
 import io.github.xerootg.zunelauncher.sources.KeystoreSecretBox
@@ -53,6 +54,10 @@ class ZuneApp : Application() {
     lateinit var apps: AppsRepo
         private set
     lateinit var contacts: ContactsRepo
+        private set
+
+    /** The places saved for directions. */
+    lateinit var places: PlaceStore
         private set
     lateinit var localMedia: LocalMediaSource
         private set
@@ -101,6 +106,8 @@ class ZuneApp : Application() {
         prefs = Prefs(this)
         apps = AppsRepo(this)
         contacts = ContactsRepo(this)
+        // Beside the other settings, so the places go wherever the phone's backup takes those.
+        places = PlaceStore(PreferenceValues(getSharedPreferences("zune", MODE_PRIVATE)))
         localMedia = LocalMediaSource(this)
         val http = sourceHttpClient()
         // Sign-ins are kept apart from the other settings, so the backup rules can leave them out.

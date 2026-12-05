@@ -47,6 +47,15 @@ enum class EntryKind(val options: KeyboardOptions, val oneLine: Boolean) {
     /** A user name, typed as it is. */
     Name(KeyboardOptions(autoCorrectEnabled = false, keyboardType = KeyboardType.Ascii, imeAction = ImeAction.Next), oneLine = true),
 
+    /** A short line of ordinary words, such as a place's name. */
+    Line(KeyboardOptions(imeAction = ImeAction.Next), oneLine = true),
+
+    /**
+     * Where a place is, a street address or coordinates, kept as typed so nothing is corrected.
+     * It ends its form, so the keyboard's key closes the keyboard.
+     */
+    Location(KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Done), oneLine = true),
+
     /** Words to look for: one line, and the keyboard's search key acts on them. */
     Search(KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Search), oneLine = true),
 

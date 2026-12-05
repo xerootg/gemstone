@@ -48,6 +48,8 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.toSize
 import androidx.compose.ui.util.lerp
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import io.github.xerootg.zunelauncher.motion.Away
 import io.github.xerootg.zunelauncher.motion.LocalBack
 import io.github.xerootg.zunelauncher.motion.Move
@@ -474,6 +476,9 @@ fun ZuneMenuOverlay(state: OverlayState) {
                 clipRect(bottom = size.height * e) { this@drawWithContent.drawContent() }
             }
             .background(palette.text)
+            // On a short screen (a phone on its side) a long menu scrolls inside the panel, so
+            // every action can still be reached.
+            .verticalScroll(rememberScrollState())
             .padding(vertical = zuneUnits(7f)),
     ) {
         ZuneText(
