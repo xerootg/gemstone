@@ -102,10 +102,10 @@ fun SettingsScreen(app: ZuneApp, requestContacts: () -> Unit, openSources: () ->
             }
             item {
                 ZuneRow(
-                    "music sources",
+                    "media sources",
                     Modifier.zuneItem(7),
                     detail = when (accounts.size) {
-                        0 -> "this phone; tap to add a navidrome or other subsonic server"
+                        0 -> "this phone; tap to add a music server such as navidrome, or a jellyfin server"
                         1 -> "this phone and one server"
                         else -> "this phone and ${countWord(accounts.size)} servers"
                     },

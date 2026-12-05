@@ -1,9 +1,9 @@
 package io.github.xerootg.zunelauncher.sources.subsonic
 
 import io.github.xerootg.zunelauncher.media.SourceTrouble
+import io.github.xerootg.zunelauncher.sources.ServerAddress
 import io.github.xerootg.zunelauncher.sources.troubleLine
 import okhttp3.HttpUrl
-import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 
 /** How a sign-in ended: with what to keep for the account, or with one line saying why not. */
@@ -20,17 +20,15 @@ internal sealed interface SignIn {
  */
 internal object SubsonicSignIn {
     const val NO_KEYS = "this server does not offer api keys: sign in with a password"
-    const val BAD_ADDRESS = "that is not a web address"
-    const val NO_HTTPS = "cannot reach the server over https: if it only speaks plain http, type http:// before the address"
 
     suspend fun signIn(http: OkHttpClient, address: String, user: String, secret: String, useKey: Boolean): SignIn {
-        val base = addressOf(address) ?: return SignIn.Refused(BAD_ADDRESS)
+        val base = addressOf(address) ?: return SignIn.Refused(ServerAddress.BAD_ADDRESS)
         return try {
             if (useKey) withKey(http, base, secret) else withPassword(http, base, user, secret)
         } catch (e: SubsonicException) {
             // An address typed without a scheme was tried as https; a home server often has none.
-            val guessed = "://" !in address
-            SignIn.Refused(if (guessed && e.trouble == SourceTrouble.Unreachable) NO_HTTPS else troubleLine(e.trouble))
+            val guessed = ServerAddress.guessedHttps(address)
+            SignIn.Refused(if (guessed && e.trouble == SourceTrouble.Unreachable) ServerAddress.NO_HTTPS else troubleLine(e.trouble))
         }
     }
 
@@ -67,21 +65,6 @@ internal object SubsonicSignIn {
     /** What the owner sees the server called: its own name for itself, or else its host. */
     fun labelOf(type: String?, base: HttpUrl): String = type?.trim()?.lowercase()?.takeIf { it.isNotEmpty() } ?: base.host
 
-    /**
-     * The server's address as typed, made whole: https when no scheme is given, and without the
-     * API's own "/rest", a trailing slash or a name and password in the address itself (those go
-     * in the form's own boxes), so the calls can add their own path. Null when it
-     * is not a web address at all.
-     */
-    fun addressOf(typed: String): HttpUrl? {
-        val text = typed.trim()
-        if (text.isEmpty() || text.any { it.isWhitespace() }) return null
-        val withScheme = if ("://" in text) text else "https://$text"
-        val url = withScheme.toHttpUrlOrNull() ?: return null
-        val segments = url.pathSegments.filter { it.isNotEmpty() }.let { if (it.lastOrNull() == "rest") it.dropLast(1) else it }
-        return url.newBuilder().username("").password("").query(null).fragment(null).encodedPath("/").apply { segments.forEach(::addPathSegment) }.build()
-    }
-
-    /** Whether what was typed would travel without encryption: plain http. */
-    fun isPlain(typed: String): Boolean = addressOf(typed)?.isHttps == false
+    /** The server's address as typed, made whole (see [ServerAddress.of]), without the API's own "/rest". */
+    fun addressOf(typed: String): HttpUrl? = ServerAddress.of(typed) { if (it.lastOrNull() == "rest") it.dropLast(1) else it }
 }

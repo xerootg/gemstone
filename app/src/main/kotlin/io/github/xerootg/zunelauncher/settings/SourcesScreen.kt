@@ -13,6 +13,7 @@ import androidx.compose.ui.Modifier
 import io.github.xerootg.zunelauncher.Screen
 import io.github.xerootg.zunelauncher.ZuneApp
 import io.github.xerootg.zunelauncher.motion.zuneItem
+import io.github.xerootg.zunelauncher.sources.Account
 import io.github.xerootg.zunelauncher.sources.Sources
 import io.github.xerootg.zunelauncher.ui.LocalOverlay
 import io.github.xerootg.zunelauncher.ui.MenuAction
@@ -20,9 +21,9 @@ import io.github.xerootg.zunelauncher.ui.ZuneRow
 import io.github.xerootg.zunelauncher.ui.ZuneScreen
 
 /**
- * Where music comes from: the phone itself, each signed-in server with how it is doing, and a
- * row to add a server. Tapping a server opens its sign-in to change it; holding it offers sign
- * out. Later kinds of server join this list as further accounts.
+ * Where music and video come from: the phone itself, each signed-in server with how it is doing,
+ * and a row to add each kind of server. Tapping a server opens its sign-in to change it; holding
+ * it offers sign out. Later kinds of server join this list as further accounts.
  */
 @Composable
 fun SourcesScreen(app: ZuneApp, requestMusic: () -> Unit, onOpen: (Screen) -> Unit) {
@@ -32,7 +33,7 @@ fun SourcesScreen(app: ZuneApp, requestMusic: () -> Unit, onOpen: (Screen) -> Un
     // unchanged account, and the row must follow the new one.
     val servers by app.sources.servers.collectAsState()
     val overlay = LocalOverlay.current
-    ZuneScreen("music sources") {
+    ZuneScreen("media sources") {
         LazyColumn(Modifier.fillMaxSize(), contentPadding = WindowInsets.navigationBars.asPaddingValues()) {
             item {
                 ZuneRow(
@@ -51,14 +52,21 @@ fun SourcesScreen(app: ZuneApp, requestMusic: () -> Unit, onOpen: (Screen) -> Un
                     onLongClick = {
                         overlay.show(account.label, listOf(MenuAction("sign out") { app.sources.remove(account.id) }))
                     },
-                ) { onOpen(Screen.Account(account.id)) }
+                ) { onOpen(Screen.Account(account.id, account.kind)) }
             }
             item {
                 ZuneRow(
-                    "add a server",
+                    "add a music server",
                     Modifier.zuneItem(accounts.size + 1),
                     detail = "navidrome, or another server with the subsonic api",
-                ) { onOpen(Screen.Account(null)) }
+                ) { onOpen(Screen.Account(null, Account.SUBSONIC)) }
+            }
+            item {
+                ZuneRow(
+                    "add a film and television server",
+                    Modifier.zuneItem(accounts.size + 2),
+                    detail = "jellyfin",
+                ) { onOpen(Screen.Account(null, Account.JELLYFIN)) }
             }
         }
     }

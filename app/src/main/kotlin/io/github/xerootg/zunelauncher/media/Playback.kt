@@ -136,7 +136,8 @@ class Playback(private val context: Context) {
         future.addListener({ connected(future) }, main)
     }
 
-    fun play(items: List<Playable>, startIndex: Int = 0) {
+    /** Plays [items] from [startIndex], [startMs] into that item. */
+    fun play(items: List<Playable>, startIndex: Int = 0, startMs: Long = 0) {
         if (items.isEmpty()) return
         _starting.value = true
         command {
@@ -147,18 +148,19 @@ class Playback(private val context: Context) {
                 delay(START_WAIT_MS)
                 _starting.value = false
             }
-            it.setMediaItems(items.map(Playable::toMediaItem), startIndex.coerceIn(items.indices), 0)
+            it.setMediaItems(items.map(Playable::toMediaItem), startIndex.coerceIn(items.indices), startMs.coerceAtLeast(0))
             it.prepare()
             it.play()
         }
     }
 
     /**
-     * Plays [items] from [startIndex] as videos, in order, with shuffle and repeat off. Whatever
+     * Plays [items] from [startIndex] as videos, in order, with shuffle and repeat off, the first
+     * from [startMs] in (where the owner left off, say). Whatever
      * music was queued is put aside with its place and its shuffle and repeat, for [closeVideo]
      * to put back. Playing more videos while videos play keeps the music that was put aside first.
      */
-    fun playVideos(items: List<Video>, startIndex: Int = 0) {
+    fun playVideos(items: List<Video>, startIndex: Int = 0, startMs: Long = 0) {
         if (items.isEmpty()) return
         _videoSession.update { it + 1 }
         command {
@@ -169,7 +171,7 @@ class Playback(private val context: Context) {
             it.shuffleModeEnabled = false
             it.repeatMode = Player.REPEAT_MODE_OFF
         }
-        play(items, startIndex)
+        play(items, startIndex, startMs)
     }
 
     /**

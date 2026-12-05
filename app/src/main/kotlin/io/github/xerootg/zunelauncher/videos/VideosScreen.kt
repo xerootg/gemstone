@@ -1,114 +1,164 @@
 package io.github.xerootg.zunelauncher.videos
 
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.ui.Alignment
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clipToBounds
 import io.github.xerootg.zunelauncher.Screen
 import io.github.xerootg.zunelauncher.ZuneApp
+import io.github.xerootg.zunelauncher.media.Series
+import io.github.xerootg.zunelauncher.media.Shelf
 import io.github.xerootg.zunelauncher.media.Video
 import io.github.xerootg.zunelauncher.motion.HeroOrigin
-import io.github.xerootg.zunelauncher.motion.LocalTransition
-import io.github.xerootg.zunelauncher.motion.rememberHold
-import io.github.xerootg.zunelauncher.motion.zuneHold
+import io.github.xerootg.zunelauncher.motion.HoldTiming
 import io.github.xerootg.zunelauncher.motion.zuneItem
-import io.github.xerootg.zunelauncher.music.AlbumArt
+import io.github.xerootg.zunelauncher.motion.zunePress
 import io.github.xerootg.zunelauncher.music.EmptyLine
-import io.github.xerootg.zunelauncher.music.RowText
-import io.github.xerootg.zunelauncher.music.brightenWith
-import io.github.xerootg.zunelauncher.music.rememberMedia
+import io.github.xerootg.zunelauncher.music.LoadingLine
+import io.github.xerootg.zunelauncher.music.letteredPages
+import io.github.xerootg.zunelauncher.music.rememberPages
+import io.github.xerootg.zunelauncher.music.rememberPlace
+import io.github.xerootg.zunelauncher.sources.troubleLine
 import io.github.xerootg.zunelauncher.ui.LetteredList
 import io.github.xerootg.zunelauncher.ui.LocalPalette
 import io.github.xerootg.zunelauncher.ui.TitleSlotTop
+import io.github.xerootg.zunelauncher.ui.ZunePivot
 import io.github.xerootg.zunelauncher.ui.ZuneRow
 import io.github.xerootg.zunelauncher.ui.ZuneScreen
-import io.github.xerootg.zunelauncher.ui.ZuneType
+import io.github.xerootg.zunelauncher.ui.groupLetter
 import io.github.xerootg.zunelauncher.ui.lettered
-import io.github.xerootg.zunelauncher.ui.zuneUnits
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
- * The videos on the phone by name, under letter tiles. Tapping one plays the list from it in
- * the player. Without access the page shows one row that asks for it; with access to only the
- * videos the owner picked, a row on top says so and lets them pick again.
+ * The videos page. With only the phone's own videos it is one list of them by name; once a
+ * source lists films or television it becomes a twist page of films, television and the
+ * phone's videos, with a line over the first two for each such source that cannot be read now.
+ * Every list is read a page at a time as it nears its end.
  */
 @Composable
 fun VideosScreen(app: ZuneApp, requestAccess: () -> Unit, open: (Screen, HeroOrigin?) -> Unit) {
-    val source = app.localMedia
-    val access by source.access.collectAsState()
-    // Its own tall picture rows start at the title slot; it is not a plain list page.
-    ZuneScreen("videos", contentTop = TitleSlotTop) {
-        if (!access.video) {
-            ZuneRow(
-                title = "allow video access",
-                detail = "needed to list the videos on this phone",
-                modifier = Modifier.zuneItem(0),
-                onClick = requestAccess,
-            )
-            return@ZuneScreen
-        }
-        if (access.videoLimited) {
-            ZuneRow(
-                title = "showing the videos you picked",
-                detail = "tap to pick others, or to allow all videos",
-                modifier = Modifier.zuneItem(0),
-                onClick = requestAccess,
-            )
-        }
-        val list = rememberMedia(source) { lettered(videos(), Video::title) { it.id.encoded } } ?: return@ZuneScreen
-        if (list.ordered.isEmpty()) {
-            EmptyLine(if (access.videoLimited) "no videos among what you picked" else "no videos on this phone yet")
-            return@ZuneScreen
-        }
-        // Once this page is on its way out the player is already coming; starting videos again
-        // from here would hand the one player a second set it never opened.
-        val departing = LocalTransition.current.departing
-        LetteredList(list, Modifier.weight(1f)) { video, slot ->
-            VideoRow(video, slot) {
-                if (departing) return@VideoRow
-                app.playback.playVideos(list.ordered, list.ordered.indexOf(video))
-                open(Screen.VideoPlayer, null)
+    val offered by app.library.offered.collectAsState()
+    val actions = rememberVideoActions(app, open)
+    if (Shelf.Films !in offered && Shelf.Television !in offered) {
+        // Its own tall picture rows start at the title slot; it is not a plain list page.
+        ZuneScreen("videos", contentTop = TitleSlotTop) { PhoneVideos(app, actions, requestAccess) }
+        return
+    }
+    val troubles by app.library.troubles.collectAsState()
+    val palette = LocalPalette.current
+    ZuneScreen("videos", contentTop = 65f) {
+        HoldTiming {
+            ZunePivot(listOf("films", "television", "phone")) { page ->
+                Column(Modifier.fillMaxSize()) {
+                    if (page < 2) {
+                        // Tapping a server's line asks it again at once.
+                        for (problem in troubles) {
+                            if (Shelf.Films !in problem.shelves && Shelf.Television !in problem.shelves) continue
+                            EmptyLine(
+                                "${problem.label}: ${troubleLine(problem.trouble)}",
+                                Modifier.zunePress(highlight = palette.text, onClick = app.sources::retry),
+                                maxLines = 2,
+                            )
+                        }
+                    }
+                    Box(Modifier.weight(1f)) {
+                        when (page) {
+                            0 -> Films(app, actions)
+                            1 -> Shows(app, open)
+                            else -> Column { PhoneVideos(app, actions, requestAccess) }
+                        }
+                    }
+                }
             }
         }
     }
 }
 
+/** Films by name; tapping one plays it from where it was left. */
+@Composable
+private fun Films(app: ZuneApp, actions: VideoActions) {
+    val pages = rememberPages(app.library) { from, count -> videoPage(Shelf.Films, from, count) }
+    val list = letteredPages(pages, Video::title) { it.id.encoded } ?: return LoadingLine()
+    if (list.ordered.isEmpty()) return if (pages.done) EmptyLine("no films on your servers yet") else LoadingLine()
+    LetteredList(list, onNearEnd = pages::more, onSeek = { letter -> pages.seek(letter) { groupLetter(it.title) } }) { film, slot ->
+        val one = listOf(film)
+        VideoRow(film, slot, onLongClick = { actions.menu(one, 0) }) { actions.play(one, 0) }
+    }
+}
+
+/** Shows by name; tapping one opens its seasons. */
+@Composable
+private fun Shows(app: ZuneApp, open: (Screen, HeroOrigin?) -> Unit) {
+    val pages = rememberPages(app.library) { from, count -> showPage(from, count) }
+    val list = letteredPages(pages, Series::title) { it.id.encoded } ?: return LoadingLine()
+    if (list.ordered.isEmpty()) return if (pages.done) EmptyLine("no television on your servers yet") else LoadingLine()
+    LetteredList(list, onNearEnd = pages::more, onSeek = { letter -> pages.seek(letter) { groupLetter(it.title) } }) { show, slot ->
+        val name = rememberPlace()
+        val cover = rememberPlace()
+        SeriesRow(show, name, cover, slot) { open(Screen.VideoShow(show), HeroOrigin(show.id.encoded, name.rect, cover.rect)) }
+    }
+}
+
 /**
- * A video in the look of an album row: its picture at the left, cropped square, the name in
- * bold and how long it runs. Held, the name glows and the length brightens. Without a picture
- * the name stands in a faint square, as an album's does.
+ * The phone's own videos by name. Tapping one plays the list from it. Without access the page
+ * shows one row that asks for it; with access to only the videos the owner picked, a row on top
+ * says so and lets them pick again.
  */
 @Composable
-private fun VideoRow(video: Video, modifier: Modifier, onClick: () -> Unit) {
-    val palette = LocalPalette.current
-    val hold = rememberHold()
-    Row(modifier.fillMaxWidth().height(zuneUnits(132f)).zuneHold(hold, onLongClick = null, onClick = onClick)) {
-        AlbumArt(video.artwork, zuneUnits(128f), Modifier.padding(top = zuneUnits(2f))) {
-            RowText(
-                video.title,
-                ZuneType.BigLight,
-                palette.text,
-                Modifier.align(Alignment.BottomStart).padding(zuneUnits(6f)),
-                maxLines = 2,
-            )
-        }
-        Column(Modifier.padding(start = zuneUnits(8f), top = zuneUnits(2f))) {
-            RowText(
-                video.title,
-                ZuneType.NameTight,
-                palette.text,
-                Modifier.heightIn(max = zuneUnits(35f)).clipToBounds(),
-                maxLines = 2,
-                glow = hold::level,
-            )
-            RowText(lengthLine(video.durationMs), ZuneType.Line, palette.text, Modifier.brightenWith(hold))
+private fun ColumnScope.PhoneVideos(app: ZuneApp, actions: VideoActions, requestAccess: () -> Unit) {
+    val access by app.localMedia.access.collectAsState()
+    if (!access.video) {
+        ZuneRow(
+            title = "allow video access",
+            detail = "needed to list the videos on this phone",
+            modifier = Modifier.zuneItem(0),
+            onClick = requestAccess,
+        )
+        return
+    }
+    if (access.videoLimited) {
+        ZuneRow(
+            title = "showing the videos you picked",
+            detail = "tap to pick others, or to allow all videos",
+            modifier = Modifier.zuneItem(0),
+            onClick = requestAccess,
+        )
+    }
+    val pages = rememberPages(app.library) { from, count -> videoPage(Shelf.Clips, from, count) }
+    val list = letteredPages(pages, Video::title) { it.id.encoded } ?: return LoadingLine()
+    if (list.ordered.isEmpty()) {
+        if (!pages.done) return LoadingLine()
+        return EmptyLine(if (access.videoLimited) "no videos among what you picked" else "no videos on this phone yet")
+    }
+    val scope = rememberCoroutineScope()
+    // Reading the rest of a long list takes a moment; a second tap meanwhile is dropped.
+    var starting by remember { mutableStateOf(false) }
+    LetteredList(list, Modifier.weight(1f), onNearEnd = pages::more, onSeek = { letter -> pages.seek(letter) { groupLetter(it.title) } }) { video, slot ->
+        VideoRow(video, slot) {
+            if (starting) return@VideoRow
+            starting = true
+            scope.launch {
+                try {
+                    // The whole list plays, not just the part scrolled through so far.
+                    val ordered = withContext(Dispatchers.Default) { lettered(pages.upTo(QUEUE_LIMIT), Video::title) { it.id.encoded }.ordered }
+                    actions.play(ordered, ordered.indexOf(video).coerceAtLeast(0))
+                } finally {
+                    starting = false
+                }
+            }
         }
     }
 }
+
+/** The most videos playing from the phone's list queues. */
+private const val QUEUE_LIMIT = 2000

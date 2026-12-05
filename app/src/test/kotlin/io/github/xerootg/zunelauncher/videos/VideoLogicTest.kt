@@ -54,4 +54,12 @@ class VideoLogicTest {
         assertFalse(keepsScreenOn(PlayState.Ended))
         assertFalse(keepsScreenOn(PlayState.Idle))
     }
+
+    @Test
+    fun videoLinesSayWhereAPartlyWatchedVideoWasLeft() {
+        assertEquals("2004 · 1:52:03", videoLine("2004", 6_723_000, 0))
+        assertEquals("2004 · 42:10 of 1:52:03", videoLine("2004", 6_723_000, 2_530_000))
+        assertEquals("episode 2 · from 10:00", videoLine("episode 2", 0, 600_000))
+        assertEquals("", videoLine("", 0, 0))
+    }
 }

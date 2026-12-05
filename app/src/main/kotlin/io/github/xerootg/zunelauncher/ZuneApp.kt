@@ -1,6 +1,7 @@
 package io.github.xerootg.zunelauncher
 
 import android.app.Application
+import android.os.Build
 import io.github.xerootg.zunelauncher.data.AppsRepo
 import io.github.xerootg.zunelauncher.data.ContactsRepo
 import io.github.xerootg.zunelauncher.data.Prefs
@@ -12,6 +13,7 @@ import io.github.xerootg.zunelauncher.sources.AccountStore
 import io.github.xerootg.zunelauncher.sources.KeystoreSecretBox
 import io.github.xerootg.zunelauncher.sources.PreferenceValues
 import io.github.xerootg.zunelauncher.sources.Sources
+import io.github.xerootg.zunelauncher.sources.jellyfin.JellyfinClientInfo
 import io.github.xerootg.zunelauncher.sources.sourceHttpClient
 
 class ZuneApp : Application() {
@@ -26,11 +28,11 @@ class ZuneApp : Application() {
     lateinit var artwork: Artwork
         private set
 
-    /** The phone's music and every signed-in server; see [library]. */
+    /** The phone's music and videos and every signed-in server; see [library]. */
     lateinit var sources: Sources
         private set
 
-    /** Every source as one: what the music screens and the player read. */
+    /** Every source as one: what the music and video screens and the player read. */
     val library: CombinedSource get() = sources.library
 
     /** Connects to the playback service on first use, not at startup. */
@@ -46,7 +48,9 @@ class ZuneApp : Application() {
         val http = sourceHttpClient()
         // Sign-ins are kept apart from the other settings, so the backup rules can leave them out.
         val accounts = AccountStore(PreferenceValues(getSharedPreferences("sources", MODE_PRIVATE)), KeystoreSecretBox())
-        sources = Sources(localMedia, accounts, http)
+        // Servers are told honestly which app and phone are asking.
+        val version = packageManager.getPackageInfo(packageName, 0).versionName ?: "unknown"
+        sources = Sources(localMedia, accounts, http, JellyfinClientInfo(version, Build.MODEL))
         artwork = Artwork(this, sources.coversChanged, library::cover, http)
         playback = Playback(this)
         apps.refresh()

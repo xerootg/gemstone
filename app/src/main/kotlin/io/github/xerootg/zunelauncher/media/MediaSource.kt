@@ -13,13 +13,20 @@ import kotlinx.coroutines.flow.StateFlow
  * loading, so nothing that carries a password or token ever sits in a list, the queue or the
  * media session.
  *
- * Lists that can be very long on a server (every album, every song) are only asked for a page
- * at a time, in name order. Lists inside one thing (an artist, an album, a genre) come whole,
- * but a server may cap them at [WITHIN_LIMIT]; the phone's own library never does.
+ * Lists that can be very long on a server (every album, every song, every film) are only asked
+ * for a page at a time, in name order. Lists inside one thing (an artist, an album, a genre, a
+ * season) come whole, but a server may cap them at [WITHIN_LIMIT]; the phone's own library
+ * never does.
+ *
+ * The video calls have empty answers by default, so a source of music alone need not mention
+ * them; [shelves] says which kinds of thing a source lists at all.
  */
 interface MediaSource {
     /** The source part of every [MediaId] this source hands out. */
     val name: String
+
+    /** The kinds of thing this source can list, whether or not it has any of them right now. */
+    val shelves: Set<Shelf>
 
     /** Whether music and video can be read right now, and if not, why. */
     val access: StateFlow<SourceAccess>
@@ -44,7 +51,17 @@ interface MediaSource {
 
     suspend fun genres(): List<Genre>
 
-    suspend fun videos(): List<Video>
+    /** [count] videos on [shelf] (films or clips), from place [from] in name order; fewer means the end. */
+    suspend fun videoPage(shelf: Shelf, from: Int, count: Int): List<Video> = emptyList()
+
+    /** [count] shows of all of them, from place [from] in name order; fewer means the end. */
+    suspend fun showPage(from: Int, count: Int): List<Series> = emptyList()
+
+    /** The seasons of [show], in their own order. */
+    suspend fun seasons(show: MediaId): List<Series> = emptyList()
+
+    /** The videos inside [within], a season: its episodes in their own order. */
+    suspend fun videos(within: MediaId): List<Video> = emptyList()
 
     /**
      * The real address of a track or video this source handed out with a [LateAddress], with
@@ -60,14 +77,25 @@ interface MediaSource {
     /** Tells the source a track was played to its end, for servers that keep play counts. */
     suspend fun played(id: MediaId) {}
 
+    /**
+     * Tells the source how playing an item is going, for servers that remember where each
+     * item was left so that another device can carry on from there. Sources that keep no such
+     * thing need not answer.
+     */
+    suspend fun report(id: MediaId, report: PlayReport) {}
+
     companion object {
         /** The most a server source returns for one artist, album or genre. */
         const val WITHIN_LIMIT = 500
     }
 }
 
-/** A real address to load, with the request headers it needs. Lives only inside a load. */
-class Stream(val uri: String, val headers: Map<String, String> = emptyMap()) {
+/**
+ * A real address to load, with the request headers it needs. Lives only inside a load. [type]
+ * is the MIME type when the address alone does not tell the player how to read it, as for a
+ * server's adaptive stream; null to let the player find out from what it loads.
+ */
+class Stream(val uri: String, val headers: Map<String, String> = emptyMap(), val type: String? = null) {
     // A stream address may carry a token; keep it out of anything that prints this object.
     override fun toString() = "Stream"
 }
@@ -83,6 +111,29 @@ data class SourceAccess(
     val videoLimited: Boolean = false,
     val trouble: SourceTrouble? = null,
 )
+
+/**
+ * The kinds of thing sources list, each a section of its own on screen: the phone lists music
+ * and its own clips, a music server music, a film server films and television.
+ */
+enum class Shelf {
+    Music,
+    Films,
+
+    /** Shows, their seasons and episodes. */
+    Television,
+
+    /** Videos with no catalogue behind them: what the phone recorded or was given. */
+    Clips,
+}
+
+/**
+ * How playing an item is going: it [Stage.Started], is going on (sent now and then, and
+ * whenever it pauses or resumes), or [Stage.Stopped], with the position it was at then.
+ */
+data class PlayReport(val stage: Stage, val positionMs: Long, val paused: Boolean) {
+    enum class Stage { Started, Progress, Stopped }
+}
 
 /** Why a source has nothing to give right now; each is one plain line on screen. */
 enum class SourceTrouble {
@@ -149,12 +200,25 @@ data class Track(
     override val subtitle get() = artist
 }
 
+/**
+ * A film, an episode or a clip. [subtitle] is the player's second line (an episode's show);
+ * [line] is the row's own detail (a film's year, an episode's number); [resumeMs] is where the
+ * owner left off on a server that remembers it, zero when it starts from the beginning.
+ */
 data class Video(
     override val id: MediaId,
     override val title: String,
     override val durationMs: Long,
     override val artwork: String?,
     override val uri: String,
-) : Playable {
-    override val subtitle get() = ""
-}
+    val shelf: Shelf = Shelf.Clips,
+    override val subtitle: String = "",
+    val line: String = "",
+    val resumeMs: Long = 0,
+) : Playable
+
+/**
+ * A video that contains videos: a show, which holds seasons, or a season, which holds episodes.
+ * [line] is its detail on a row, such as the years a show ran or how many episodes a season has.
+ */
+data class Series(val id: MediaId, val title: String, val line: String, val artwork: String?)

@@ -1,6 +1,7 @@
 package io.github.xerootg.zunelauncher.sources.subsonic
 
 import io.github.xerootg.zunelauncher.media.SourceTrouble
+import io.github.xerootg.zunelauncher.sources.ServerException
 import io.github.xerootg.zunelauncher.sources.fetch
 import io.github.xerootg.zunelauncher.sources.troubleOf
 import kotlinx.coroutines.CancellationException
@@ -10,17 +11,12 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 
 /**
- * A failed call, as the screens will describe it. Its message names only the kind of trouble
- * and the API's error code, never an address, so it is safe to log.
+ * A failed call. Its message names only the kind of trouble and the API's error code, never an
+ * address, so it is safe to log. An error the API gave about the one thing asked for (a [code]
+ * that is not about signing in) does not say the whole server is out of use.
  */
-internal class SubsonicException(val trouble: SourceTrouble, val code: Int? = null) : Exception("subsonic call failed: $trouble ${code ?: ""}") {
-    /**
-     * Whether this says the whole server cannot be used now: no answer, an untrusted
-     * certificate, a refused sign-in, or an answer that is not the API at all. An error the
-     * API gave about the one thing asked for is not.
-     */
-    val aboutServer: Boolean get() = code == null || trouble != SourceTrouble.Failed
-}
+internal class SubsonicException(trouble: SourceTrouble, val code: Int? = null) :
+    ServerException(trouble, aboutServer = code == null || trouble != SourceTrouble.Failed, "subsonic call failed: $trouble ${code ?: ""}")
 
 /**
  * Builds and makes calls to one server's API. Every call has the shared client's timeouts and
@@ -79,7 +75,7 @@ internal class SubsonicClient(private val http: OkHttpClient, val base: HttpUrl,
         /**
          * The API's error codes: 40 wrong credentials, 41 and 42 refused method, 43 both a key
          * and a user, 44 bad key, 50 not allowed. Any other code is about the one question
-         * asked (70, not found, say), not the server as a whole; see [SubsonicException.aboutServer].
+         * asked (70, not found, say), not the server as a whole; see [ServerException.aboutServer].
          */
         fun troubleForCode(code: Int?): SourceTrouble = when (code) {
             40, 41, 42, 43, 44, 50 -> SourceTrouble.WrongSignIn

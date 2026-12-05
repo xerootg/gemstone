@@ -3,6 +3,7 @@ package io.github.xerootg.zunelauncher.sources.subsonic
 import io.github.xerootg.zunelauncher.media.LateAddress
 import io.github.xerootg.zunelauncher.media.MediaId
 import io.github.xerootg.zunelauncher.media.SourceTrouble
+import io.github.xerootg.zunelauncher.sources.ServerCalls
 import kotlinx.coroutines.runBlocking
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
@@ -27,7 +28,7 @@ class SubsonicSourceTest {
     private var now = 1_000_000L
 
     private fun later() {
-        now += SubsonicSource.FAIL_FAST_MS + 1
+        now += ServerCalls.FAIL_FAST_MS + 1
     }
 
     @Before

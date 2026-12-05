@@ -12,4 +12,10 @@ interface ServerSource : MediaSource {
 
     /** Asks the server again at once if it is in trouble: the owner asked to try again. */
     fun retry()
+
+    /**
+     * Tells the server this phone is signing out, where its sign-in is a token the server can
+     * revoke. Best effort: the account is forgotten on the phone whether or not this reaches it.
+     */
+    suspend fun signOut() {}
 }

@@ -28,6 +28,8 @@ import kotlinx.coroutines.withContext
 class LocalMediaSource(private val context: Context) : MediaSource {
     override val name = "local"
 
+    override val shelves = setOf(Shelf.Music, Shelf.Clips)
+
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val loadLock = Mutex()
 
@@ -123,7 +125,11 @@ class LocalMediaSource(private val context: Context) : MediaSource {
 
     override suspend fun genres() = withContext(Dispatchers.Default) { library().genres() }
 
-    override suspend fun videos(): List<Video> = withContext(Dispatchers.IO) {
+    // A page is a slice of the whole list: the phone's videos are few, and MediaStore reads them fast.
+    override suspend fun videoPage(shelf: Shelf, from: Int, count: Int): List<Video> =
+        if (shelf == Shelf.Clips) LocalLibrary.pageOf(videos(), from, count) else emptyList()
+
+    private suspend fun videos(): List<Video> = withContext(Dispatchers.IO) {
         if (!_access.value.video) return@withContext emptyList()
         val found = ArrayList<Video>()
         query(

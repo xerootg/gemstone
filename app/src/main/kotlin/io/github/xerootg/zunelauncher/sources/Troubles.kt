@@ -24,9 +24,9 @@ private fun Throwable.causes(): Sequence<Throwable> = generateSequence(cause) { 
 
 /** The one line a screen shows for [trouble]. */
 fun troubleLine(trouble: SourceTrouble): String = when (trouble) {
-    SourceTrouble.SignedOut -> "signed out: sign in again in settings, under music sources"
+    SourceTrouble.SignedOut -> "signed out: sign in again in settings, under media sources"
     SourceTrouble.WrongSignIn -> "the server turned down the user name, password or key"
     SourceTrouble.Unreachable -> "cannot reach the server: check the address and that the phone is online"
     SourceTrouble.Untrusted -> "the server's certificate is not trusted by this phone"
-    SourceTrouble.Failed -> "the server answered with an error, or is not a music server"
+    SourceTrouble.Failed -> "the server answered with an error, or is not a media server"
 }

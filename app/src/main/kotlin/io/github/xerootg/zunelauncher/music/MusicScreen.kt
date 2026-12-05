@@ -20,7 +20,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -30,6 +29,7 @@ import io.github.xerootg.zunelauncher.ZuneApp
 import io.github.xerootg.zunelauncher.media.Album
 import io.github.xerootg.zunelauncher.media.Artist
 import io.github.xerootg.zunelauncher.media.Genre
+import io.github.xerootg.zunelauncher.media.Shelf
 import io.github.xerootg.zunelauncher.motion.HeroOrigin
 import io.github.xerootg.zunelauncher.motion.HoldTiming
 import io.github.xerootg.zunelauncher.motion.zuneItem
@@ -89,9 +89,10 @@ fun MusicScreen(app: ZuneApp, requestAccess: () -> Unit, open: (Screen, HeroOrig
                     }
                     // Tapping a server's line asks it again at once, rather than waiting for the
                     // app to come back.
-                    for ((label, trouble) in troubles) {
+                    for (problem in troubles) {
+                        if (Shelf.Music !in problem.shelves) continue
                         EmptyLine(
-                            "$label: ${troubleLine(trouble)}",
+                            "${problem.label}: ${troubleLine(problem.trouble)}",
                             Modifier.zunePress(highlight = palette.text, onClick = app.sources::retry),
                             maxLines = 2,
                         )
@@ -108,16 +109,6 @@ fun MusicScreen(app: ZuneApp, requestAccess: () -> Unit, open: (Screen, HeroOrig
             }
         }
     }
-}
-
-/** A paged list cut into letter groups off the main thread; null until the first page is in. */
-@Composable
-private fun <T> letteredPages(pages: Pages<T>, name: (T) -> String, key: (T) -> String): Lettered<T>? {
-    val items = pages.items
-    val done = pages.done
-    return produceState<Lettered<T>?>(null, items, done) {
-        if (items != null) value = withContext(Dispatchers.Default) { lettered(items, name, done, key) }
-    }.value
 }
 
 @Composable

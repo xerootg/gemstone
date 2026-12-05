@@ -20,7 +20,8 @@ import androidx.compose.ui.Modifier
 import io.github.xerootg.zunelauncher.ZuneApp
 import io.github.xerootg.zunelauncher.motion.LocalBack
 import io.github.xerootg.zunelauncher.motion.zuneItem
-import io.github.xerootg.zunelauncher.sources.subsonic.SubsonicSignIn
+import io.github.xerootg.zunelauncher.sources.Account
+import io.github.xerootg.zunelauncher.sources.ServerAddress
 import io.github.xerootg.zunelauncher.ui.EntryKind
 import io.github.xerootg.zunelauncher.ui.LocalPalette
 import io.github.xerootg.zunelauncher.ui.ZuneIcon
@@ -34,14 +35,15 @@ import io.github.xerootg.zunelauncher.ui.zuneUnits
 import kotlinx.coroutines.launch
 
 /**
- * Signing in to a Subsonic server, such as Navidrome: its address, the user name, and a
- * password or an API key. A new account when [id] is null, otherwise the saved one, whose
- * address and user name are filled in; the password is always typed afresh, since it was never
- * kept. Signing in proves the sign-in with the server before anything is saved, and the page
- * says in one line why when it does not work. What is typed lives only in this page's memory.
+ * Signing in to a server of [kind]: its address, the user name, and a password, or for a
+ * Subsonic server such as Navidrome an API key instead. A Jellyfin server takes a password only,
+ * exchanged for a token. A new account when [id] is null, otherwise the saved one, whose address
+ * and user name are filled in; the password is always typed afresh, since it was never kept.
+ * Signing in proves the sign-in with the server before anything is saved, and the page says in
+ * one line why when it does not work. What is typed lives only in this page's memory.
  */
 @Composable
-fun AccountScreen(app: ZuneApp, id: String?) {
+fun AccountScreen(app: ZuneApp, id: String?, kind: String) {
     val accounts by app.sources.accounts.collectAsState()
     val existing = remember(id) { accounts.firstOrNull { it.id == id } }
     val back = LocalBack.current
@@ -49,6 +51,7 @@ fun AccountScreen(app: ZuneApp, id: String?) {
     var address by remember { mutableStateOf(existing?.address.orEmpty()) }
     var user by remember { mutableStateOf(existing?.user.orEmpty()) }
     var secret by remember { mutableStateOf("") }
+    val jellyfin = kind == Account.JELLYFIN
     var useKey by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var problem by remember { mutableStateOf<String?>(null) }
@@ -67,13 +70,15 @@ fun AccountScreen(app: ZuneApp, id: String?) {
             Modifier.fillMaxSize().imePadding(),
             contentPadding = WindowInsets.navigationBars.asPaddingValues(),
         ) {
-            item(key = "about") { Note("a server with the subsonic api, such as navidrome", Modifier.zuneItem(0)) }
+            item(key = "about") {
+                Note(if (jellyfin) "a jellyfin server, for films and television" else "a server with the subsonic api, such as navidrome", Modifier.zuneItem(0))
+            }
             item(key = "address") {
                 ZuneTextBox(address, { address = it; problem = null }, "server address", Modifier.zuneItem(1), kind = EntryKind.Address)
             }
             item(key = "plain") {
                 // Always present, so the boxes below do not jump as the address is typed.
-                Note(if (SubsonicSignIn.isPlain(address)) "not https: the sign-in and your music cross the network unencrypted" else "", Modifier.zuneItem(2))
+                Note(if (ServerAddress.isPlain(address)) "not https: the sign-in and what you play cross the network unencrypted" else "", Modifier.zuneItem(2))
             }
             item(key = "user") {
                 ZuneTextBox(
@@ -85,11 +90,17 @@ fun AccountScreen(app: ZuneApp, id: String?) {
                 )
             }
             item(key = "way") {
+                // A Jellyfin server has no key a user can make for themselves: the choice stays
+                // in its place, greyed, saying so.
                 ZuneRow(
                     "sign in with",
                     Modifier.zuneItem(4),
-                    detail = if (useKey) "an api key made on the server, for servers that offer them; tap for a password"
-                    else "a password, exchanged for a token where the server allows it; tap for an api key",
+                    enabled = !jellyfin,
+                    detail = when {
+                        jellyfin -> "a password, exchanged for a token and then forgotten; jellyfin signs in no other way here"
+                        useKey -> "an api key made on the server, for servers that offer them; tap for a password"
+                        else -> "a password, exchanged for a token where the server allows it; tap for an api key"
+                    },
                 ) { useKey = !useKey; problem = null }
             }
             item(key = "secret") {
@@ -106,7 +117,11 @@ fun AccountScreen(app: ZuneApp, id: String?) {
                     busy = true
                     problem = null
                     scope.launch {
-                        problem = app.sources.signInSubsonic(existing?.id, address, user.trim(), secret, useKey)
+                        problem = if (jellyfin) {
+                            app.sources.signInJellyfin(existing?.id, address, user.trim(), secret)
+                        } else {
+                            app.sources.signInSubsonic(existing?.id, address, user.trim(), secret, useKey)
+                        }
                         busy = false
                         if (problem == null) {
                             secret = ""

@@ -6,11 +6,14 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import io.github.xerootg.zunelauncher.media.MediaSource
 import io.github.xerootg.zunelauncher.ui.IndexLetters
+import io.github.xerootg.zunelauncher.ui.Lettered
+import io.github.xerootg.zunelauncher.ui.lettered
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -147,4 +150,14 @@ fun <T> rememberPages(source: MediaSource, fetch: suspend MediaSource.(from: Int
     val pages = remember(source, scope) { Pages(scope) { from, count -> source.fetch(from, count) } }
     LaunchedEffect(pages, revision) { pages.restart() }
     return pages
+}
+
+/** A paged list cut into letter groups off the main thread; null until the first page is in. */
+@Composable
+fun <T> letteredPages(pages: Pages<T>, name: (T) -> String, key: (T) -> String): Lettered<T>? {
+    val items = pages.items
+    val done = pages.done
+    return produceState<Lettered<T>?>(null, items, done) {
+        if (items != null) value = withContext(Dispatchers.Default) { lettered(items, name, done, key) }
+    }.value
 }

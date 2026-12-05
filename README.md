@@ -29,7 +29,10 @@ with Jetpack Compose. Licensed under the GNU GPL v3.
   tap alone. On a tall phone the controls sit at the foot of the screen.
 - **Videos**: the phone's own videos by name, each with its picture and length. Tapping one
   plays the list from it in the player. On Android 14 and later you can share only the videos
-  you pick; the page then says so and lets you pick again.
+  you pick; the page then says so and lets you pick again. Once a Jellyfin server is signed in,
+  the page becomes a twist of films, television and the phone's videos. A film plays from where
+  it was left off (hold it to play from the start); a show opens to its seasons, and a season to
+  its episodes, each with its picture.
 - **Video player**: the picture fitted to the screen, turned to landscape if you turn the
   phone. A tap shows or hides the controls (back, previous, play or pause, next, and a line
   you drag to move through the video); they hide by themselves while a video plays. The
@@ -50,26 +53,30 @@ with Jetpack Compose. Licensed under the GNU GPL v3.
   action once, on your tap and never otherwise; what you see after that is whatever the app's
   own notification shows. Nothing about messages is written to storage or to the log.
 - **Phone**: opens the dialer.
-- **Music sources**: under settings, the phone itself and any server that speaks the Subsonic
-  API, such as Navidrome. Add one with its address, user name and a password (exchanged for a
+- **Media sources**: under settings, the phone itself, any server that speaks the Subsonic
+  API, such as Navidrome, and Jellyfin servers for films and television. Add one with its address, user name and a password (exchanged for a
   token where the server allows it, and not kept) or an API key where the server offers them.
   The music page then lists the phone and every signed-in server together; once more than one
   has music, each row names where it comes from after its detail line. A server that cannot be
   reached, or turns the sign-in down, says so in one line over the music page. Server tracks
   play through the same player, and the server is told when a track was played to its end.
+  A Jellyfin server is signed in to with a user name and password, exchanged for a token that is
+  kept and the password not. Its videos play the file itself when the phone can decode it and
+  the server's transcoded stream when it cannot, and the server is told when a video starts, how
+  far it has got and where it stopped, so "continue watching" on its other apps is right.
 - **Settings**: default home, theme (follows the system, dark, light), accent colour, icons,
-  now playing controls (always shown, or on touch), music sources.
+  now playing controls (always shown, or on touch), media sources.
 
 Podcasts are on the menu but greyed out until they are built. The plan is
-built-in players for local files, plus Audiobookshelf, gpodder sync, and Jellyfin for films
-and television as further sources.
+built-in players for local files, plus Audiobookshelf and gpodder sync as further sources.
 
 ## Media engine
 
 Playback, queue and library live in `media/`; the music screens in `music/` only read from
 it, and so do the video screens in `videos/`. Every place media comes from implements one small interface,
 `MediaSource`: artists, the albums and tracks within an artist, album or genre, every album and
-every track a page at a time, genres and videos, plus whether access is granted (and if not,
+every track a page at a time, genres, films and clips and shows a page at a time, a show's
+seasons and a season's episodes, which kinds of thing it lists at all (its shelves), plus whether access is granted (and if not,
 why: signed out, wrong sign-in, unreachable, untrusted certificate, or a server error) and a
 revision number that goes up when the content changes. Every item carries a `MediaId` of
 source, kind and key, so the same album number from two sources never collides, and tracks and
@@ -79,7 +86,11 @@ A server's real stream and cover addresses carry its sign-in, so its items carry
 address instead (`zunemedia:` and the item's id, `zuneart:` and the source's cover key). The
 playback service asks the source for the real address only at the moment it loads, and the
 artwork loader does the same for covers: queued items, the media session and the notification
-never hold a token. `CombinedSource` puts every source together as one `MediaSource`, merging
+never hold a token. Where a server decides only at that moment whether to send a file or an
+adaptive stream, the player first asks the source which kind it will be, then reads it as that
+kind, the queued item still naming nothing but itself. The service tells each item's source when
+it starts, how it goes and where it stops, for servers that remember where things were left.
+`CombinedSource` puts every source together as one `MediaSource`, merging
 the paged lists in name order and sending anything about one item to the source named in its
 id; the music screens and the player use it and never learn where an item came from.
 

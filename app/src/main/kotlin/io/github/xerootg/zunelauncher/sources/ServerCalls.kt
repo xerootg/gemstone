@@ -1,0 +1,159 @@
+package io.github.xerootg.zunelauncher.sources
+
+import io.github.xerootg.zunelauncher.media.SourceAccess
+import io.github.xerootg.zunelauncher.media.SourceTrouble
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.update
+
+/**
+ * A failed server call, as the screens will describe it. [aboutServer] says the whole server
+ * cannot be used now (no answer, an untrusted certificate, a refused sign-in, an answer that is
+ * not its API); an error about the one thing asked for is not. The message names only the kind
+ * of trouble, never an address, so it is safe to log.
+ */
+open class ServerException(val trouble: SourceTrouble, val aboutServer: Boolean, message: String) : Exception(message)
+
+/**
+ * How one server source is doing, shared by every kind of server: its access and revision for
+ * the screens, recent answers kept for a few minutes so the rows of a list asking for the same
+ * thing do not each ask the server, and the rules for trouble.
+ *
+ * A call failing in a way that says the server cannot be used puts the source in trouble; an
+ * error about one item only empties that answer. The trouble ends when one of the calls that
+ * failed answers again, or on [refresh] or [retry], and only then are screens told to ask
+ * again: other calls succeeding meanwhile say nothing about the server as a whole, and treating
+ * them as recovery would reload every list each time a row loads on a flaky link. For
+ * [FAIL_FAST_MS] after a call says the server cannot be used, every call that would go to the
+ * server fails at once the same way instead, and the app coming back does not ask it again
+ * either, so a server out of reach (the phone away from home, say) does not make each list wait
+ * out a timeout before the phone's own content shows; answers kept from before still serve, and
+ * [retry] asks at once. [onAskAgain] lets the source drop what it worked out from old answers.
+ */
+class ServerCalls(
+    private val signedIn: Boolean,
+    private val ready: SourceAccess,
+    private val clock: () -> Long,
+    private val onAskAgain: () -> Unit = {},
+) {
+    private val _access = MutableStateFlow(if (signedIn) ready else SourceAccess(false, false, trouble = SourceTrouble.SignedOut))
+    val access: StateFlow<SourceAccess> = _access
+
+    private val _revision = MutableStateFlow(0)
+    val revision: StateFlow<Int> = _revision
+
+    private class Recent(val at: Long, val answer: Any)
+
+    // Recent answers by call, least used dropped first.
+    private val recent = object : LinkedHashMap<String, Recent>(RECENT, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Recent>?) = size > RECENT
+    }
+
+    // The calls whose failure put the source in trouble, and when and how the server last
+    // failed; all guarded by [failing].
+    private val failing = HashSet<String>()
+    private var failedAt = 0L
+    private var failure: ServerException? = null
+
+    @Volatile
+    private var askedAt = clock()
+
+    /**
+     * Asks everything again when the server was in trouble, or when what was asked is getting
+     * old: the app coming back is when the owner may have fixed the server or added to it. A
+     * server that failed only moments ago is left alone; asking it straight away would only make
+     * the lists wait for it again.
+     */
+    fun refresh() {
+        if (!signedIn) return
+        val now = clock()
+        if (_access.value.trouble != null) {
+            if (synchronized(failing) { now - failedAt < FAIL_FAST_MS }) return
+        } else if (now - askedAt <= STALE_MS) {
+            return
+        }
+        forgetAnswers()
+        askAgain()
+    }
+
+    /** Asks the server again at once when it is in trouble: the owner tapped the line saying so. */
+    fun retry() {
+        if (signedIn && _access.value.trouble != null) askAgain()
+    }
+
+    /** Drops every kept answer and tells screens to ask again: what the server holds has changed. */
+    fun changed() {
+        forgetAnswers()
+        _revision.update { it + 1 }
+    }
+
+    private fun forgetAnswers() = synchronized(recent) { recent.clear() }
+
+    // Asked afresh, the server shows whether it is still in trouble.
+    private fun askAgain() {
+        synchronized(failing) {
+            failing.clear()
+            failure = null
+            _access.value = ready
+        }
+        onAskAgain()
+        askedAt = clock()
+        _revision.update { it + 1 }
+    }
+
+    /**
+     * The answer to the call named [key], kept for a few minutes, or asked of the server with
+     * [ask] and kept. Fails at once while the server is known to be out of use.
+     */
+    @Suppress("UNCHECKED_CAST")
+    suspend fun <R : Any> call(key: String, ask: suspend () -> R): R {
+        val now = clock()
+        synchronized(recent) { recent[key]?.takeIf { now - it.at < RECENT_MS } }?.let { return it.answer as R }
+        synchronized(failing) { failure?.takeIf { now - failedAt < FAIL_FAST_MS }?.let { throw it } }
+        val answer = try {
+            ask()
+        } catch (e: ServerException) {
+            if (e.aboutServer) {
+                synchronized(failing) {
+                    failing += key
+                    failure = e
+                    failedAt = clock()
+                    _access.value = SourceAccess(audio = false, video = false, trouble = e.trouble)
+                }
+            }
+            throw e
+        }
+        synchronized(recent) { recent[key] = Recent(now, answer) }
+        // One of the calls that failed answering is the end of the trouble; lists shown empty
+        // meanwhile are asked again, once.
+        val over = synchronized(failing) {
+            failing.remove(key).also {
+                if (it) {
+                    failing.clear()
+                    failure = null
+                    _access.value = ready
+                }
+            }
+        }
+        if (over) _revision.update { it + 1 }
+        return answer
+    }
+
+    /** Runs a call, turning a failure into [empty]; [call] has already said why, where it matters. */
+    suspend fun <T> guard(empty: T, warn: (String) -> Unit, block: suspend () -> T): T {
+        if (!signedIn) return empty
+        return try {
+            block()
+        } catch (e: ServerException) {
+            warn(e.message.orEmpty())
+            empty
+        }
+    }
+
+    companion object {
+        const val RECENT = 64
+        const val RECENT_MS = 5 * 60 * 1000L
+        const val STALE_MS = 15 * 60 * 1000L
+        const val FAIL_FAST_MS = 60 * 1000L
+    }
+}

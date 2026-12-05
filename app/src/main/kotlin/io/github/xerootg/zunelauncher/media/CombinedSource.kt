@@ -19,6 +19,9 @@ import kotlinx.coroutines.launch
 /** One source as the combined library knows it, with the name the owner sees for it. */
 class LabelledSource(val source: MediaSource, val label: String)
 
+/** A source that cannot give its content now: the name the owner knows it by, why, and what it lists. */
+data class SourceProblem(val label: String, val trouble: SourceTrouble, val shelves: Set<Shelf>)
+
 /**
  * Every source at once, as one [MediaSource]: the phone's own music and every signed-in
  * server. Lists of everything are merged in name order; anything asked about one item goes to
@@ -32,6 +35,13 @@ class LabelledSource(val source: MediaSource, val label: String)
 class CombinedSource(private val entries: StateFlow<List<LabelledSource>>) : MediaSource {
     override val name = "all"
 
+    private val _shelves = MutableStateFlow<Set<Shelf>>(emptySet())
+
+    /** Every kind of thing some source lists; follows sources being added and removed. */
+    val offered: StateFlow<Set<Shelf>> = _shelves
+
+    override val shelves: Set<Shelf> get() = _shelves.value
+
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
     private val _revision = MutableStateFlow(0)
@@ -42,10 +52,10 @@ class CombinedSource(private val entries: StateFlow<List<LabelledSource>>) : Med
     /** Music can be read when any source has it; [SourceAccess.trouble] is left to [troubles]. */
     override val access: StateFlow<SourceAccess> = _access
 
-    private val _troubles = MutableStateFlow<List<Pair<String, SourceTrouble>>>(emptyList())
+    private val _troubles = MutableStateFlow<List<SourceProblem>>(emptyList())
 
-    /** Each source that cannot give its content now, by the name the owner knows it by. */
-    val troubles: StateFlow<List<Pair<String, SourceTrouble>>> = _troubles
+    /** Each source that cannot give its content now; a screen shows those that list what it shows. */
+    val troubles: StateFlow<List<SourceProblem>> = _troubles
 
     private val _withMusic = MutableStateFlow<Set<String>>(emptySet())
 
@@ -58,6 +68,12 @@ class CombinedSource(private val entries: StateFlow<List<LabelledSource>>) : Med
     @Volatile
     private var trackPages = MergedPages<Track>(emptyList(), Track::title)
 
+    @Volatile
+    private var videoPages = emptyMap<Shelf, MergedPages<Video>>()
+
+    @Volatile
+    private var showPages = MergedPages<Series>(emptyList(), Series::title)
+
     init {
         scope.launch {
             // Any source's content changing starts the merged lists over. Which sources have
@@ -69,10 +85,17 @@ class CombinedSource(private val entries: StateFlow<List<LabelledSource>>) : Med
             }.collect { list ->
                 albumPages = MergedPages(list.map { e -> { from: Int, count: Int -> e.source.albumPage(from, count) } }, Album::title)
                 trackPages = MergedPages(list.map { e -> { from: Int, count: Int -> e.source.trackPage(from, count) } }, Track::title)
+                videoPages = VIDEO_SHELVES.associateWith { shelf ->
+                    MergedPages(list.map { e -> { from: Int, count: Int -> e.source.videoPage(shelf, from, count) } }, Video::title)
+                }
+                showPages = MergedPages(list.map { e -> { from: Int, count: Int -> e.source.showPage(from, count) } }, Series::title)
                 _revision.value += 1
                 asking?.cancel()
                 asking = launch { _withMusic.value = list.filter { it.source.trackPage(0, 1).isNotEmpty() }.mapTo(HashSet()) { it.source.name } }
             }
+        }
+        scope.launch {
+            entries.collect { list -> _shelves.value = list.flatMapTo(HashSet()) { it.source.shelves } }
         }
         scope.launch {
             entries.flatMapLatest { list ->
@@ -83,7 +106,9 @@ class CombinedSource(private val entries: StateFlow<List<LabelledSource>>) : Med
                     video = states.any { it.second.video },
                     videoLimited = states.any { it.second.videoLimited },
                 )
-                _troubles.value = states.mapNotNull { (entry, access) -> access.trouble?.let { entry.label to it } }
+                _troubles.value = states.mapNotNull { (entry, access) ->
+                    access.trouble?.let { SourceProblem(entry.label, it, entry.source.shelves) }
+                }
             }
         }
     }
@@ -113,7 +138,13 @@ class CombinedSource(private val entries: StateFlow<List<LabelledSource>>) : Med
 
     override suspend fun genres() = fromAll { genres() }.sortedBy { LocalLibrary.sortKey(it.name) }
 
-    override suspend fun videos() = fromAll { videos() }.sortedBy { LocalLibrary.sortKey(it.title) }
+    override suspend fun videoPage(shelf: Shelf, from: Int, count: Int) = videoPages[shelf]?.get(from, count).orEmpty()
+
+    override suspend fun showPage(from: Int, count: Int) = showPages.get(from, count)
+
+    override suspend fun seasons(show: MediaId) = sourceOf(show.source)?.seasons(show).orEmpty()
+
+    override suspend fun videos(within: MediaId) = sourceOf(within.source)?.videos(within).orEmpty()
 
     override suspend fun stream(id: MediaId) = sourceOf(id.source)?.stream(id)
 
@@ -122,5 +153,14 @@ class CombinedSource(private val entries: StateFlow<List<LabelledSource>>) : Med
 
     override suspend fun played(id: MediaId) {
         sourceOf(id.source)?.played(id)
+    }
+
+    override suspend fun report(id: MediaId, report: PlayReport) {
+        sourceOf(id.source)?.report(id, report)
+    }
+
+    private companion object {
+        // The shelves listed as plain videos; television is listed as shows.
+        val VIDEO_SHELVES = listOf(Shelf.Films, Shelf.Clips)
     }
 }

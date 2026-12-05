@@ -20,7 +20,12 @@ import androidx.media3.datasource.ResolvingDataSource
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import io.github.xerootg.zunelauncher.MainActivity
 import io.github.xerootg.zunelauncher.ZuneApp
+import android.os.SystemClock
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import java.util.concurrent.Executors
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
@@ -36,6 +41,15 @@ class PlaybackService : MediaSessionService() {
     private var artworkLoader: LateArtworkLoader? = null
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
+    // Asks sources what kind of stream a late item is, one at a time, off the player's thread.
+    private val streamTypes = Executors.newSingleThreadExecutor()
+    private var reports: PlayReports? = null
+
+    // Not cancelled with the service: the stop report sent as it goes must still reach the
+    // server. Each report is one call, ended by the HTTP client's timeouts.
+    private val reportScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private var watching: Job? = null
+
     @OptIn(UnstableApi::class)
     override fun onCreate() {
         super.onCreate()
@@ -50,7 +64,7 @@ class PlaybackService : MediaSessionService() {
             .setReadTimeoutMs(NETWORK_TIMEOUT_MS)
         val loading = ResolvingDataSource.Factory(DefaultDataSource.Factory(this, http), LateStreamResolver(app.library))
         val player = ExoPlayer.Builder(this)
-            .setMediaSourceFactory(DefaultMediaSourceFactory(loading))
+            .setMediaSourceFactory(LateMediaSourceFactory(DefaultMediaSourceFactory(loading), app.library, streamTypes))
             // True hands audio focus to the player: it ducks, pauses for calls and resumes after.
             .setAudioAttributes(attributesFor(null), true)
             // Pause when headphones are pulled out instead of playing out of the speaker.
@@ -87,6 +101,7 @@ class PlaybackService : MediaSessionService() {
                 scope.launch { app.library.played(id) }
             }
         })
+        watchProgress(player, app.library)
         val pictures = LateArtworkLoader(DataSourceBitmapLoader.Builder(this).build(), app.artwork)
         artworkLoader = pictures
         session = MediaSession.Builder(this, player)
@@ -94,6 +109,39 @@ class PlaybackService : MediaSessionService() {
             .setSessionActivity(openApp)
             .setCallback(SessionCallback())
             .build()
+    }
+
+    /**
+     * Tells each item's source how playing it goes, for servers that remember where it was left:
+     * on every change the player reports, and every second while it plays so the position is
+     * fresh when the item changes. Reports go out on their own scope; the player is read on main.
+     */
+    private fun watchProgress(player: Player, library: MediaSource) {
+        val sink = PlayReports { id, report -> reportScope.launch { library.report(id, report) } }
+        reports = sink
+        fun look() = sink.observe(
+            player.currentMediaItem?.mediaId?.let(MediaId::decode),
+            PlaybackRules.knownTime(player.currentPosition),
+            player.isPlaying,
+            SystemClock.elapsedRealtime(),
+        )
+        player.addListener(object : Player.Listener {
+            override fun onEvents(player: Player, events: Player.Events) {
+                look()
+                // At the end of the queue nothing more is heard: the last item stopped there.
+                if (events.contains(Player.EVENT_PLAYBACK_STATE_CHANGED) &&
+                    (player.playbackState == Player.STATE_ENDED || player.playbackState == Player.STATE_IDLE)
+                ) {
+                    sink.stop()
+                }
+            }
+        })
+        watching = CoroutineScope(Dispatchers.Main).launch {
+            while (isActive) {
+                delay(PROGRESS_LOOK_MS)
+                if (player.isPlaying) look()
+            }
+        }
     }
 
     private fun attributesFor(item: MediaItem?): AudioAttributes = AudioAttributes.Builder()
@@ -115,18 +163,22 @@ class PlaybackService : MediaSessionService() {
     }
 
     override fun onDestroy() {
+        watching?.cancel()
+        reports?.stop()
         session?.run {
             player.release()
             release()
         }
         session = null
         artworkLoader?.release()
+        streamTypes.shutdown()
         scope.cancel()
         super.onDestroy()
     }
 
     private companion object {
         const val NETWORK_TIMEOUT_MS = 20_000
+        const val PROGRESS_LOOK_MS = 1_000L
     }
 
     private inner class SessionCallback : MediaSession.Callback {
