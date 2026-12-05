@@ -11,7 +11,9 @@ name: Release
 #                 VERSION_SERIES file at the repository root. Bump it by hand for a new series.
 #   tag         = "v" + versionName
 #
-# A merge whose commit message contains "[skip release]" is not published.
+# A merge whose commit subject line (the first line of the message) contains "[skip release]"
+# is not published. The body does not count: a squash merge's body is the pull request
+# description, which may merely mention the marker.
 on:
   push:
     branches: [main]
@@ -34,12 +36,41 @@ env:
   EXPECTED_CERT_SHA256: "DF:56:C5:78:7E:AB:39:59:E8:38:67:05:43:DE:0A:59:DA:0C:E2:FE:C4:20:F4:EA:35:D2:DF:C6:5B:E6:AF:0E"
 
 jobs:
+  # Decides whether to publish. Expressions cannot split a string into lines, so the subject
+  # line is read in the shell, from an environment variable rather than interpolated into the
+  # script. When it says to skip, the release job below is skipped, not failed.
+  gate:
+    # Only in this repository; forks have no signing secrets.
+    if: github.repository == 'xerootg/zune-launcher'
+    runs-on: ubuntu-latest
+    permissions: {}
+    outputs:
+      publish: ${{ steps.check.outputs.publish }}
+    steps:
+      - name: Check the skip marker in the subject line
+        id: check
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          HEAD_MESSAGE: ${{ github.event.head_commit.message }}
+        run: |
+          # A manual run has no head commit and is never skipped.
+          if [[ "$EVENT_NAME" == "workflow_dispatch" ]]; then
+            echo "Manual run: publishing."
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          subject=${HEAD_MESSAGE%%$'\n'*}
+          subject=${subject%$'\r'}
+          if [[ "$subject" == *"[skip release]"* ]]; then
+            echo "The subject line asks to skip the release: not publishing."
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+          fi
+
   release:
-    # Only in this repository (forks have no signing secrets), and not when the merge asks
-    # to skip. A manual run has no head commit, so it is never skipped.
-    if: >-
-      github.repository == 'xerootg/zune-launcher' &&
-      !contains(github.event.head_commit.message, '[skip release]')
+    needs: gate
+    if: needs.gate.outputs.publish == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
