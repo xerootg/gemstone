@@ -69,6 +69,7 @@ fun ConversationScreen(app: ZuneApp, screen: Screen.Conversation) {
     // only in memory, never in saved state.
     var draft by remember { mutableStateOf("") }
     var problem by remember { mutableStateOf<String?>(null) }
+    var readProblem by remember { mutableStateOf<String?>(null) }
 
     Box(Modifier.fillMaxSize()) {
         PageHeader(titleOf(screen.who, entry).lowercase())
@@ -113,7 +114,9 @@ fun ConversationScreen(app: ZuneApp, screen: Screen.Conversation) {
                         if (text.isBlank()) return@Reply
                         // Cleared before sending, so a second tap finds nothing to send.
                         draft = ""
-                        problem = when (NotificationService.reply(key, text)) {
+                        // The page's own identity goes with the send, so the service can refuse
+                        // when the app has since moved this notification onto someone else.
+                        problem = when (NotificationService.reply(key, screen.id, screen.who, text)) {
                             ReplyResult.Sent -> null
                             ReplyResult.Gone -> "not sent: the notification has gone. open $name to reply"
                             ReplyResult.Failed -> "not sent: $name did not take the reply. open it to reply"
@@ -125,13 +128,22 @@ fun ConversationScreen(app: ZuneApp, screen: Screen.Conversation) {
             }
             item(key = "open") { ZuneRow("open in $name", onClick = { openIn(app, live, entry) }) }
             item(key = "read") {
-                val key = live.markReadKey
-                ZuneRow(
-                    title = "mark as read",
-                    enabled = key != null,
-                    detail = if (key == null) "only when $name offers it on its notification" else null,
-                    onClick = { key?.let(NotificationService::markRead) },
-                )
+                Column {
+                    val key = live.markReadKey
+                    ZuneRow(
+                        title = "mark as read",
+                        enabled = key != null,
+                        detail = if (key == null) "only when $name offers it on its notification" else null,
+                        onClick = {
+                            readProblem = when (key?.let { NotificationService.markRead(it, screen.id, screen.who) }) {
+                                ReplyResult.Gone -> "not marked as read: the notification has gone. open $name to read it there"
+                                ReplyResult.Failed -> "not marked as read: $name did not take it. open it to read it there"
+                                else -> null
+                            }
+                        },
+                    )
+                    readProblem?.let { Note(it) }
+                }
             }
         }
     }

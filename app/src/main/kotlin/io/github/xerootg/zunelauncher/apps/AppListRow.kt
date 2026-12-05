@@ -1,6 +1,5 @@
 package io.github.xerootg.zunelauncher.apps
 
-import android.util.Log
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -54,18 +53,10 @@ fun AppListRow(app: ZuneApp, entry: AppEntry, notes: List<Note>?, modifier: Modi
             overlay.show(entry.label, actions)
         },
         onClick = {
-            val open = current.firstOrNull()?.open?.takeIf { opensNotification }
-            if (open == null) {
-                launchApp(app, entry)
-            } else {
-                try {
-                    open.send()
-                    app.prefs.noteLaunch(entry.key)
-                } catch (e: Exception) {
-                    Log.w("AppListRow", "notification intent failed, opening the app instead", e)
-                    launchApp(app, entry)
-                }
-            }
+            // Through the service, which lets the app's screen open from the background; the app
+            // itself opens when the notification leads nowhere or has gone.
+            val key = current.firstOrNull()?.key?.takeIf { opensNotification }
+            if (key != null && NotificationService.open(key)) app.prefs.noteLaunch(entry.key) else launchApp(app, entry)
         },
     )
 }

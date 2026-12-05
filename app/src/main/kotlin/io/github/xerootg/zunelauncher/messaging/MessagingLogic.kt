@@ -61,7 +61,17 @@ fun conversationsOf(notes: List<MessageNote>, chosen: Set<String>): List<Convers
  * key, and some apps reuse one notification for whoever wrote last; there a different name means
  * a different person, so the page must not carry on as if it were the same conversation.
  */
-fun stillOpenFor(live: Conversation?, title: String): Conversation? = live?.takeIf { it.filed || it.title == title }
+fun stillOpenFor(live: Conversation?, title: String): Conversation? = live?.takeIf { samePerson(it.filed, it.title, title) }
+
+/**
+ * Whether [note] is still part of the conversation [id] that a page was opened for with [title],
+ * by the same rule as [stillOpenFor]. The notification service asks this of the notification as
+ * it is at the moment of a reply or mark-as-read, so the action cannot reach someone else.
+ */
+fun noteIsFor(note: MessageNote, id: String, title: String): Boolean =
+    conversationId(note) == id && samePerson(note.shortcut != null, note.title, title)
+
+private fun samePerson(filed: Boolean, liveTitle: String, title: String): Boolean = filed || liveTitle == title
 
 /**
  * One key per message that stays with it as new messages arrive and old ones drop off, so a
