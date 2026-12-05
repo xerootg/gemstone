@@ -35,6 +35,7 @@ import io.github.xerootg.zunelauncher.ZuneApp
 import io.github.xerootg.zunelauncher.media.Playback
 import io.github.xerootg.zunelauncher.media.PlaybackRules
 import io.github.xerootg.zunelauncher.motion.LocalTransition
+import io.github.xerootg.zunelauncher.motion.PauseTilt
 import io.github.xerootg.zunelauncher.motion.Settle
 import io.github.xerootg.zunelauncher.motion.ZuneMotion
 import io.github.xerootg.zunelauncher.motion.watchHeld
@@ -52,6 +53,8 @@ import kotlinx.coroutines.delay
  */
 @Composable
 fun VideoPlayerScreen(app: ZuneApp) {
+    // The picture stays square to the viewer; the sensor rests while it plays.
+    PauseTilt()
     val playback = app.playback
     val current by playback.current.collectAsState()
     val state by playback.state.collectAsState()

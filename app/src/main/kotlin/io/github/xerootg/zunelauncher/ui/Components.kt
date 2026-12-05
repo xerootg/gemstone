@@ -57,9 +57,11 @@ import io.github.xerootg.zunelauncher.motion.Moves
 import io.github.xerootg.zunelauncher.motion.ZuneMotion
 import io.github.xerootg.zunelauncher.motion.zuneMotion
 import io.github.xerootg.zunelauncher.motion.LocalTransition
+import io.github.xerootg.zunelauncher.motion.LocalTilt
 import io.github.xerootg.zunelauncher.motion.Phase
 import io.github.xerootg.zunelauncher.motion.Settle
 import io.github.xerootg.zunelauncher.motion.rememberArrival
+import io.github.xerootg.zunelauncher.motion.turnInDepth
 import io.github.xerootg.zunelauncher.motion.units
 import io.github.xerootg.zunelauncher.motion.zuneContent
 import io.github.xerootg.zunelauncher.motion.zuneItem
@@ -71,6 +73,13 @@ import kotlin.math.abs
 fun LayoutCoordinates.rootRect(): Rect = Rect(positionInRoot(), size.toSize())
 
 private const val HeaderRestAlpha = 0.4f
+
+/**
+ * How far the header sits in front of the page's content, in units (negative depth), so the
+ * two separate as the screen turns: about 6 units at the full turn, the other way from parts
+ * behind the glass.
+ */
+private const val HeaderDepth = -64f
 private const val HeaderFlightAlpha = 0.6f
 
 /** How much further the header grows when the user goes deeper, and how far it drifts (units). */
@@ -87,6 +96,7 @@ private const val HeaderDeepUp = 148f
 fun GiantHeader(text: String, modifier: Modifier = Modifier) {
     val transition = LocalTransition.current
     val palette = LocalPalette.current
+    val tilt = LocalTilt.current
     var rest by remember { mutableStateOf<Rect?>(null) }
     // The word flies only when there is a tapped word to fly from (or back to).
     val flying = transition.phase == Phase.EnterForward || transition.phase == Phase.ExitBack
@@ -123,6 +133,8 @@ fun GiantHeader(text: String, modifier: Modifier = Modifier) {
                     translationX = lerp(from.left - at.left, 0f, e)
                     translationY = lerp(from.center.y - at.center.y, 0f, e)
                     alpha = lerp(HeaderFlightAlpha, HeaderRestAlpha, e)
+                    // The menu word it flies from is at the glass.
+                    turnInDepth(tilt, HeaderDepth * e, width)
                     return@graphicsLayer
                 }
                 val p = transition.progress()
@@ -145,6 +157,9 @@ fun GiantHeader(text: String, modifier: Modifier = Modifier) {
                         alpha = HeaderRestAlpha * (1f - away)
                     }
                 }
+                // Growing as the user goes deeper is the word swelling as it fades, not a move in
+                // depth, so its shift stays that of its fixed depth.
+                turnInDepth(tilt, HeaderDepth, width)
             },
     )
 }
@@ -371,6 +386,13 @@ class OverlayState {
 val LocalOverlay = staticCompositionLocalOf { OverlayState() }
 
 /**
+ * How much larger than the screen a dimming scrim is drawn. It turns with the screen as a card,
+ * and at the full turn the far edge draws up to about 3% nearer the middle; a screen-sized scrim
+ * would leave a strip of undimmed content there.
+ */
+const val ScrimOvershoot = 1.1f
+
+/**
  * Context menu: the screen dims and a light panel slides up into place near the top while it
  * unrolls downward.
  */
@@ -383,7 +405,11 @@ fun ZuneMenuOverlay(state: OverlayState) {
     Box(
         Modifier
             .fillMaxSize()
-            .graphicsLayer { alpha = Settle.Standard.transform(arrival()) }
+            .graphicsLayer {
+                alpha = Settle.Standard.transform(arrival())
+                scaleX = ScrimOvershoot
+                scaleY = ScrimOvershoot
+            }
             .background(palette.background.copy(alpha = 0.8f))
             .clickable(remember { MutableInteractionSource() }, indication = null) { state.dismiss() },
     )

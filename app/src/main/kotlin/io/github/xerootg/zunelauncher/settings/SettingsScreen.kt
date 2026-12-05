@@ -83,8 +83,19 @@ fun SettingsScreen(app: ZuneApp, requestContacts: () -> Unit, openSources: () ->
             }
             item {
                 ZuneRow(
-                    "contacts access",
+                    "tilt",
                     Modifier.zuneItem(5),
+                    detail = when {
+                        !prefs.tilt -> "off"
+                        app.tilt.animationsRemoved -> "off while animations are removed in system settings"
+                        else -> "on"
+                    },
+                ) { prefs.toggleTilt() }
+            }
+            item {
+                ZuneRow(
+                    "contacts access",
+                    Modifier.zuneItem(6),
                     detail = if (contactsGranted) "allowed" else "tap to allow",
                     onClick = if (contactsGranted) ({}) else requestContacts,
                 )
@@ -94,7 +105,7 @@ fun SettingsScreen(app: ZuneApp, requestContacts: () -> Unit, openSources: () ->
                 val allowed = NotificationManagerCompat.getEnabledListenerPackages(context).contains(context.packageName)
                 ZuneRow(
                     "notifications",
-                    Modifier.zuneItem(6),
+                    Modifier.zuneItem(7),
                     detail = if (allowed) "shown under each app; tap to change" else "tap to allow, then each app shows its own",
                 ) {
                     context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
@@ -103,7 +114,7 @@ fun SettingsScreen(app: ZuneApp, requestContacts: () -> Unit, openSources: () ->
             item {
                 ZuneRow(
                     "media sources",
-                    Modifier.zuneItem(7),
+                    Modifier.zuneItem(8),
                     detail = when (accounts.size) {
                         0 -> "this phone; tap to add a music server such as navidrome, or a jellyfin server"
                         1 -> "this phone and one server"
@@ -115,7 +126,7 @@ fun SettingsScreen(app: ZuneApp, requestContacts: () -> Unit, openSources: () ->
             item {
                 ZuneRow(
                     "about",
-                    Modifier.zuneItem(8),
+                    Modifier.zuneItem(9),
                     detail = "version $version · GPL v3 · Selawik font under the SIL Open Font License",
                 ) {}
             }

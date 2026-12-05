@@ -64,7 +64,9 @@ import io.github.xerootg.zunelauncher.messaging.rememberInbox
 import io.github.xerootg.zunelauncher.motion.HeroOrigin
 import io.github.xerootg.zunelauncher.music.AlbumArt
 import io.github.xerootg.zunelauncher.music.nowPlayingLine
+import io.github.xerootg.zunelauncher.motion.LocalTilt
 import io.github.xerootg.zunelauncher.motion.LocalTransition
+import io.github.xerootg.zunelauncher.motion.turnInDepth
 import io.github.xerootg.zunelauncher.motion.Phase
 import io.github.xerootg.zunelauncher.motion.Settle
 import io.github.xerootg.zunelauncher.motion.ZuneMotion
@@ -105,6 +107,18 @@ private class MenuEntry(
 
 private const val NextBuild = "arrives in the next build"
 
+// How far behind the glass the layer at the back sits, in units, so it separates a little from
+// the one in front as the screen turns. The layers are shrunk to fit beside each other, not by
+// distance, so their size says nothing about depth. The menu at the back slides about 6 units at
+// the full turn. The quick list at the back sits against the left edge, its tiles only 2.4 units
+// in, so it sits shallower and slides about 2 units, never past the edge.
+private const val MenuBackDepth = 80f
+private const val QuickListBackDepth = 25f
+
+// The depth of each layer for a reveal of 0..1; the layer in front is at the glass.
+private fun quickListDepth(reveal: Float) = lerp(QuickListBackDepth, 0f, reveal)
+private fun menuDepth(reveal: Float) = lerp(0f, MenuBackDepth, reveal)
+
 @Composable
 fun HomeScreen(
     app: ZuneApp,
@@ -135,6 +149,7 @@ fun HomeScreen(
         )
     }
 
+    val tilt = LocalTilt.current
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val widthPx = constraints.maxWidth.toFloat()
         val stripWidth = maxWidth * (52f / 272f)
@@ -165,6 +180,7 @@ fun HomeScreen(
                         scaleX = scale
                         scaleY = scale
                         alpha = lerp(0.6f, 1f, r)
+                        turnInDepth(tilt, quickListDepth(r), widthPx)
                     }
                     .padding(end = menuButtonWidth),
             )
@@ -182,16 +198,25 @@ fun HomeScreen(
                         scaleY = scale
                         translationX = lerp(0f, widthPx * (190f / 272f), r)
                         alpha = lerp(1f, 0.6f, r)
+                        turnInDepth(tilt, menuDepth(r), widthPx)
                     }
                     .padding(start = stripWidth),
             )
             // Whichever layer is in the background acts as one big button that brings it forward.
+            // It shifts with its layer as the screen turns, so it stays over what it stands for.
             val quiet = remember { MutableInteractionSource() }
             if (state.reveal.value < 0.5f) {
-                Box(Modifier.fillMaxHeight().width(stripWidth).clickable(quiet, indication = null) { scope.launch { state.open() } })
+                Box(
+                    Modifier
+                        .graphicsLayer { turnInDepth(tilt, quickListDepth(state.reveal.value), widthPx) }
+                        .fillMaxHeight().width(stripWidth)
+                        .clickable(quiet, indication = null) { scope.launch { state.open() } },
+                )
             } else {
                 Box(
-                    Modifier.align(Alignment.CenterEnd).fillMaxHeight().width(menuButtonWidth)
+                    Modifier.align(Alignment.CenterEnd)
+                        .graphicsLayer { turnInDepth(tilt, menuDepth(state.reveal.value), widthPx) }
+                        .fillMaxHeight().width(menuButtonWidth)
                         .clickable(quiet, indication = null) { scope.launch { state.close() } },
                 )
             }

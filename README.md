@@ -65,7 +65,7 @@ with Jetpack Compose. Licensed under the GNU GPL v3.
   the server's transcoded stream when it cannot, and the server is told when a video starts, how
   far it has got and where it stopped, so "continue watching" on its other apps is right.
 - **Settings**: default home, theme (follows the system, dark, light), accent colour, icons,
-  now playing controls (always shown, or on touch), media sources.
+  now playing controls (always shown, or on touch), tilt (on or off), media sources.
 
 Podcasts are on the menu but greyed out until they are built. The plan is
 built-in players for local files, plus Audiobookshelf and gpodder sync as further sources.
@@ -140,6 +140,16 @@ toward you), not sideways.
   of people and messages take a shorter first stage and menu wait.
 - `ZuneWideButton`, `ZuneTextBox`, `Hairline`: the full-width action row (send), the
   translucent box to type into, and the faint feathered line between blocks.
+- `Modifier.zuneCard()` / `TiltSensor`: the whole screen turns as one card as the device is
+  moved, up to 5 degrees about axes in the screen, then settles flat when it is held still.
+  Parts placed in depth (the page header in front, home's back layer, parts mid-transition)
+  shift across the card by their depth, so the layers separate. It reads the device's whole
+  orientation where it can (game rotation vector, then rotation vector where a gyroscope backs
+  it), so turning an upright phone left and right swings it too; otherwise the gravity sensor,
+  then the accelerometer, smoothed. It listens only while the launcher is in front, and a still
+  screen redraws nothing (the sensor still reads sixty times a second).
+  The card sits once at the root, so every screen and the menus over them turn together; the
+  video player rests it (`PauseTilt`), and leaving the front lets a swing already moving settle.
 - `Modifier.zunePress`: a highlight while held that fades on release; nothing moves.
 - Context menu and letter picker overlays with their own short arrivals.
 

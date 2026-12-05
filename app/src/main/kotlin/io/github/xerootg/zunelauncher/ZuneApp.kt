@@ -9,6 +9,7 @@ import io.github.xerootg.zunelauncher.media.Artwork
 import io.github.xerootg.zunelauncher.media.CombinedSource
 import io.github.xerootg.zunelauncher.media.LocalMediaSource
 import io.github.xerootg.zunelauncher.media.Playback
+import io.github.xerootg.zunelauncher.motion.TiltSensor
 import io.github.xerootg.zunelauncher.sources.AccountStore
 import io.github.xerootg.zunelauncher.sources.KeystoreSecretBox
 import io.github.xerootg.zunelauncher.sources.PreferenceValues
@@ -35,6 +36,10 @@ class ZuneApp : Application() {
     /** Every source as one: what the music and video screens and the player read. */
     val library: CombinedSource get() = sources.library
 
+    /** Listens only while the activity is in front and asks for it. */
+    lateinit var tilt: TiltSensor
+        private set
+
     /** Connects to the playback service on first use, not at startup. */
     lateinit var playback: Playback
         private set
@@ -53,6 +58,7 @@ class ZuneApp : Application() {
         sources = Sources(localMedia, accounts, http, JellyfinClientInfo(version, Build.MODEL))
         artwork = Artwork(this, sources.coversChanged, library::cover, http)
         playback = Playback(this)
+        tilt = TiltSensor(this)
         apps.refresh()
         contacts.refresh()
     }
