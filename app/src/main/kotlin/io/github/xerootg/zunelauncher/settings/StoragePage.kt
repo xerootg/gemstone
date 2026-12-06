@@ -26,6 +26,7 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import io.github.xerootg.zunelauncher.ZuneApp
 import io.github.xerootg.zunelauncher.media.MediaId
+import io.github.xerootg.zunelauncher.offline.KeepService
 import io.github.xerootg.zunelauncher.offline.KeepState
 import io.github.xerootg.zunelauncher.offline.KeepStates
 import io.github.xerootg.zunelauncher.offline.KeptBook
@@ -111,15 +112,15 @@ private fun Heading(text: String) {
 /**
  * The download notification needs the owner's yes from Android 13. Asked for here, where keeping
  * offline is set up, rather than at the first keep. When asking can show nothing (refused for
- * good, or the launcher's notifications switched off in system settings, as they can be on any
- * version), the row opens the launcher's notification page there instead. Read again each time
+ * good, or the launcher's notifications, or only its download channel, switched off in system
+ * settings, as they can be on any version), the row opens the launcher's notification page there instead. Read again each time
  * the launcher comes back, so the row follows what was chosen there.
  */
 @Composable
 private fun NotificationRow(app: ZuneApp) {
     val context = LocalContext.current
     val activity = LocalActivity.current
-    val allowed = readOnResume { NotificationManagerCompat.from(context).areNotificationsEnabled() }
+    val allowed = readOnResume { downloadNotificationShown(NotificationManagerCompat.from(context)) }
     // The answer is read on coming back, as the question's own screen closes.
     val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
     SettingRow("show download progress", blocked = if (allowed) "already shown in a notification." else null) {
@@ -138,6 +139,12 @@ private fun NotificationRow(app: ZuneApp) {
         }
     }
 }
+
+// The launcher's notifications on, and the download channel not switched off by itself. Before
+// the keep service first runs the channel does not exist yet, and only the first counts.
+private fun downloadNotificationShown(notifications: NotificationManagerCompat): Boolean =
+    notifications.areNotificationsEnabled() &&
+        notifications.getNotificationChannelCompat(KeepService.CHANNEL)?.importance != NotificationManagerCompat.IMPORTANCE_NONE
 
 /**
  * Every kept album, playlist and podcast, then each item kept by itself, with its state. An item

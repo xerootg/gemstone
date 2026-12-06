@@ -249,7 +249,7 @@ class Offline(
         scope.launch {
             store.change { it.keep(keepable.map(KeptItem::of), group) to Unit }
             // A kept item tried again starts from a clean slate, so a failure left in the index does not stand.
-            val missing = keepable.map { it.id to missingParts(it.id, partsOf(it.id)) }
+            val missing = keepable.map { it.id to missingParts(it.id, partsOf(it.id), again = true) }
             withContext(Dispatchers.Main) {
                 missing.forEach { (id, keys) -> ask(id, keys, start = true) }
                 refreshStates()
@@ -263,11 +263,22 @@ class Offline(
         scope.launch { removeIds(store.change { it.remove(key) }) }
     }
 
-    /** Keeps again every member of the kept group [key] whose download failed. */
+    /**
+     * Tries again every member of the kept group [key] whose download failed: their failures are
+     * cleared and their downloads asked for anew. The group itself is left as it is, so its order
+     * stays the album's.
+     */
     fun retryFailed(key: String) {
-        val book = store.book.value
-        val group = book.groups[key] ?: return
-        keep(group.members.filter { _states.value[it] is KeepState.Failed }.mapNotNull { book.items[it]?.playable() }, group)
+        val failed = store.book.value.groups[key]?.members.orEmpty().filter { _states.value[it] is KeepState.Failed }
+        if (failed.isEmpty()) return
+        scope.launch {
+            store.change { book -> failed.fold(book) { kept, id -> kept.failed(id, null) } to Unit }
+            val missing = failed.mapNotNull(MediaId::decode).map { it to missingParts(it, partsOf(it), again = true) }
+            withContext(Dispatchers.Main) {
+                missing.forEach { (id, keys) -> ask(id, keys, start = true) }
+                refreshStates()
+            }
+        }
     }
 
     /** Empties the automatic cache; kept items stay. */
@@ -308,10 +319,11 @@ class Offline(
     }
 
     // The keys of [id]'s first [count] files that need asking for: those the download index does
-    // not hold, those being removed, a failed one unless [again] is false, and one the index calls
+    // not hold, those being removed, a failed one only when tried [again] (the owner keeping or
+    // retrying it, not a file found by the way), and one the index calls
     // done whose file is no longer on the phone. Reads the index and the store, so off the main
     // thread, where the store may be busy opening.
-    private fun missingParts(id: MediaId, count: Int, again: Boolean = true): List<String> {
+    private fun missingParts(id: MediaId, count: Int, again: Boolean = false): List<String> {
         if (!store.book.value.isKept(id.encoded)) return emptyList()
         return List(count) { OfflineRules.keyOf(id, it) }.filter { key ->
             val have = try {
@@ -370,7 +382,7 @@ class Offline(
             Log.w(TAG, "cannot read the downloads: ${e.javaClass.simpleName}")
             emptyList()
         }
-        val missing = book.items.values.mapNotNull { item -> item.mediaId?.let { it to missingParts(it, partsOf(it), again = false) } }
+        val missing = book.items.values.mapNotNull { item -> item.mediaId?.let { it to missingParts(it, partsOf(it)) } }
         withContext(Dispatchers.Main) {
             stray.forEach(downloads::removeDownload)
             var asked = false
@@ -389,6 +401,15 @@ class Offline(
 
     // Named only by its late address, which is also its key: the persisted request holds nothing else.
     private fun requestOf(key: String) = DownloadRequest.Builder(key, key.toUri()).setCustomCacheKey(key).build()
+
+    // Whether the index holds every one of [id]'s [count] files as done. Off the main thread.
+    private fun allDone(id: MediaId, count: Int): Boolean = (0 until count).all { part ->
+        try {
+            downloads.downloadIndex.getDownload(OfflineRules.keyOf(id, part))?.state == Download.STATE_COMPLETED
+        } catch (e: Exception) {
+            false
+        }
+    }
 
     // How many files [id] is in, as far as the store knows.
     private fun partsOf(id: MediaId) = storedShape(id)?.let(OfflineRules::partsOf) ?: 1
@@ -501,12 +522,14 @@ class Offline(
                 if (download.state == Download.STATE_FAILED) note(id, OfflineRules.failureLine(finalException))
                 if (download.state == Download.STATE_COMPLETED) {
                     // Its first file done, an item's other files are asked for, its shape known by now.
+                    // Its failure is let go only once every file is done, so a chapter that
+                    // failed keeps its reason while the others finish.
                     scope.launch {
-                        val shape = storedShape(id) ?: return@launch
-                        val missing = missingParts(id, OfflineRules.partsOf(shape))
+                        val count = storedShape(id)?.let(OfflineRules::partsOf) ?: 1
+                        val missing = missingParts(id, count)
+                        if (store.book.value.items[id.encoded]?.failure != null && allDone(id, count)) note(id, null)
                         withContext(Dispatchers.Main) { ask(id, missing, start = false) }
                     }
-                    if (store.book.value.items[id.encoded]?.failure != null) note(id, null)
                 }
             }
             refreshStates()

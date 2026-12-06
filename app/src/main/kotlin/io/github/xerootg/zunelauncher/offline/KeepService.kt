@@ -59,7 +59,8 @@ class KeepService : DownloadService(NOTIFICATION_ID, DEFAULT_FOREGROUND_NOTIFICA
 
     companion object {
         private const val NOTIFICATION_ID = 0x4b45
-        private const val CHANNEL = "keeping"
+        /** The download notification's channel. */
+        internal const val CHANNEL = "keeping"
 
         /**
          * Starts the service now, or, when Android does not allow that (the app is in the
