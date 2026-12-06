@@ -59,11 +59,7 @@ object CommandForm {
     const val EDGE_SPACE = "it starts or ends with a space: tasker finds it only if its name does too"
     const val NO_ADDRESS = "type the address to open"
     const val BAD_ADDRESS = "that is not an address: it starts with a scheme, such as https: or an app's own"
-    const val NO_CALLS = "addresses that call, text or email cannot be added here"
 }
-
-// Schemes whose app would start a call or a message; none of them is ever opened from here.
-private val CALLING = setOf("tel", "sms", "smsto", "mms", "mmsto", "mailto", "callto", "sip", "sips", "voicemail", "imto")
 
 private val LEADING_SCHEME = Regex("^[A-Za-z][A-Za-z0-9+.-]*:")
 
@@ -78,7 +74,6 @@ fun linkProblem(name: String, address: String): String? {
         name.isBlank() -> CommandForm.NO_NAME
         text.isEmpty() -> CommandForm.NO_ADDRESS
         scheme == null || text.length == scheme.length + 1 || text.any { it.isWhitespace() } -> CommandForm.BAD_ADDRESS
-        scheme in CALLING -> CommandForm.NO_CALLS
         else -> null
     }
 }

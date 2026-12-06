@@ -1,5 +1,6 @@
 package io.github.xerootg.zunelauncher.automation
 
+import android.content.Context
 import android.content.Intent
 import android.content.pm.ShortcutInfo
 import android.net.Uri
@@ -177,8 +178,8 @@ fun <T : Command> CommandSettings(app: ZuneApp, kind: CommandActions<T>, open: (
 /**
  * What Tasker still needs before it takes a task, by the [line] of the latest look: nothing shown
  * once it is ready. The run-tasks permission is asked for here in one tap (or, once Android will
- * no longer ask, the tap opens this launcher's page in the phone's settings); external access is
- * Tasker's own preference, which a row opens.
+ * no longer ask, the tap opens this launcher's page in the phone's settings); switching Tasker on
+ * and external access are Tasker's own, which a row opens.
  */
 @Composable
 private fun TaskerAccess(app: ZuneApp, line: String?) {
@@ -200,17 +201,32 @@ private fun TaskerAccess(app: ZuneApp, line: String?) {
                 )
             }
         }
+        taskerLine(TaskerStatus.Off) -> {
+            SettingHint(line, top = 4f)
+            SettingRow("open tasker", detail = if (unopened) "tasker would not open: open it from its icon" else null) {
+                unopened = !openTasker(context, prefs = false)
+            }
+        }
         taskerLine(TaskerStatus.NoAccess) -> {
             SettingHint(line, top = 4f)
             SettingRow("open tasker's preferences", detail = if (unopened) "tasker would not open: open it from its icon" else null) {
-                val prefs = Intent(Tasker.ACTION_OPEN_PREFS).putExtra(Tasker.EXTRA_PREFS_TAB, Tasker.MISC_TAB).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                // A Tasker without that page opens at its start instead.
-                val start = Tasker.PACKAGES.firstNotNullOfOrNull { context.packageManager.getLaunchIntentForPackage(it) }?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                unopened = listOfNotNull(prefs, start).none { runCatching { context.startActivity(it) }.isSuccess }
+                unopened = !openTasker(context, prefs = true)
             }
         }
         else -> SettingHint(line, top = 4f)
     }
+}
+
+/**
+ * Opens the installed Tasker, on its preferences' misc tab when [prefs] (sent to that package
+ * only, so no other app can take it), else or failing that at its start; false when neither opened.
+ */
+private fun openTasker(context: Context, prefs: Boolean): Boolean {
+    val installed = Tasker.PACKAGES.firstOrNull { context.packageManager.getLaunchIntentForPackage(it) != null } ?: return false
+    val tab = Intent(Tasker.ACTION_OPEN_PREFS).setPackage(installed).putExtra(Tasker.EXTRA_PREFS_TAB, Tasker.MISC_TAB)
+        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).takeIf { prefs }
+    val start = context.packageManager.getLaunchIntentForPackage(installed)?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    return listOfNotNull(tab, start).any { runCatching { context.startActivity(it) }.isSuccess }
 }
 
 /**
@@ -247,7 +263,7 @@ fun ShortcutPickerScreen(app: ZuneApp, open: (Screen) -> Unit) {
             )
         }
     }
-    ZuneScreen("choose a shortcut") {
+    ZuneScreen("add an app shortcut") {
         val read = offered ?: return@ZuneScreen LoadingLine()
         val list = read.list ?: return@ZuneScreen EmptyLine(shortcutBlockedLine(ShortcutState.NotHome, null).orEmpty())
         if (list.isEmpty()) return@ZuneScreen EmptyLine("no app on this phone offers a shortcut")
@@ -340,7 +356,11 @@ private fun LinkForm(app: ZuneApp, id: String?, close: () -> Unit) {
         about = "opened with the app that handles it each time you fire it; kept sealed on this phone",
         fields = listOf(
             { m -> ZuneTextBox(name, { name = it }, "name", m, kind = EntryKind.Line) },
-            { m -> ZuneTextBox(address, { address = it }, "address, such as https:// or an app's own", m, kind = EntryKind.Address) },
+            { m ->
+                // Two boxes in a row stand apart, as in the web hook form.
+                Spacer(Modifier.height(zuneUnits(8f)))
+                ZuneTextBox(address, { address = it }, "address, such as https:// or an app's own", m, kind = EntryKind.PrivateAddress)
+            },
             // Always present, so nothing below jumps as the address is typed.
             { m -> FormNote(if (problem == null) "listed as ${shownLink(address)}" else "", m) },
         ),

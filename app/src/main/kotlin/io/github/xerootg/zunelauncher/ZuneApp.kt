@@ -11,6 +11,7 @@ import io.github.xerootg.zunelauncher.automation.ActionHttp
 import io.github.xerootg.zunelauncher.automation.Automation
 import io.github.xerootg.zunelauncher.automation.commands.LinkOpener
 import io.github.xerootg.zunelauncher.automation.commands.Openers
+import io.github.xerootg.zunelauncher.automation.commands.PhoneShortcuts
 import io.github.xerootg.zunelauncher.automation.commands.ShortcutOpener
 import io.github.xerootg.zunelauncher.automation.commands.TaskerOpener
 import io.github.xerootg.zunelauncher.data.AppsRepo
@@ -165,7 +166,7 @@ class ZuneApp : Application() {
         val sealedPrefs = PreferenceValues(getSharedPreferences("sources", MODE_PRIVATE))
         val accounts = AccountStore(sealedPrefs, secrets)
         // Beside the sign-ins, so the backup rules leave the sealed web hooks and commands out with them.
-        val openers = Openers(TaskerOpener(this), ShortcutOpener(shortcuts), LinkOpener(this))
+        val openers = Openers(TaskerOpener(this), ShortcutOpener(PhoneShortcuts(shortcuts)), LinkOpener(this))
         automation = Automation(accounts, sealedPrefs, secrets, ActionHttp(http), openers) { matches ->
             // The pins are screen state, changed on the main thread only.
             withContext(Dispatchers.Main) {
@@ -179,7 +180,8 @@ class ZuneApp : Application() {
             automation.appShortcuts.store.items.collect { items ->
                 if (items == null || automation.appShortcuts.store.unreadable.value) return@collect
                 val now = items.map { it.appKey }.toSet()
-                (before + now).forEach(::keepShortcutsPinned)
+                val waiting = waitingToPin.toSet().also { waitingToPin.clear() }
+                (before + now + waiting).forEach(::keepShortcutsPinned)
                 before = now
             }
         }
@@ -235,13 +237,23 @@ class ZuneApp : Application() {
         contacts.refresh()
     }
 
+    // Apps whose pins changed while the chosen shortcuts could not be read; told once they can.
+    private val waitingToPin = mutableSetOf<String>()
+
     /**
      * Tells the system every shortcut of [appKey]'s app and profile kept here, on home or chosen
-     * as an action. While the chosen ones cannot be read, home's alone are told.
+     * as an action. Telling it home's alone would unpin the chosen ones, and one the app has
+     * since dropped could never be pinned again, so while the chosen ones are not read yet (or
+     * cannot be) the app waits until they are. Main thread only.
      */
     fun keepShortcutsPinned(appKey: String) {
         val store = automation.appShortcuts.store
-        val chosen = store.items.value.orEmpty().takeUnless { store.unreadable.value }.orEmpty().map { it.appKey to it.shortcutId }
+        val items = store.items.value
+        if (items == null || store.unreadable.value) {
+            waitingToPin += appKey
+            return
+        }
+        val chosen = items.map { it.appKey to it.shortcutId }
         shortcuts.keepPinned(appKey, AppChoices.keptShortcuts(appKey, prefs.pins.filterIsInstance<Pin.Shortcut>(), chosen))
     }
 

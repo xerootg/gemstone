@@ -82,10 +82,9 @@ with Jetpack Compose. Licensed under the GNU GPL v3.
   picked, on a tap. With no app to go with the rows stay, greyed, and say why.
 - **Automation**: the actions you chose, ready to use, as a twist with one section for each kind
   that has any (scenes, locks, web hooks, tasker, app shortcuts, links), each in your order.
-  Choosing and setting up are in
-  settings, automation: the Home Assistant server (signed in with its address and a long-lived
-  access token made on your Home Assistant profile page, under security; it is the same account
-  media sources lists, so there is only ever one), "choose scenes" and "choose locks", which
+  Choosing and setting up are in settings, automation: the Home Assistant server (signed in
+  with its address and a long-lived access token made on your Home Assistant profile page, under
+  security; it is the same account media sources lists, so there is only ever one), "choose scenes" and "choose locks", which
   switch each one the server reports on or off and, holding one that is on, move it, and the web
   hooks, which are added, edited, moved and removed there. With nothing chosen yet the
   automation page holds one row that opens settings, automation. Holding an action on the page
@@ -129,11 +128,10 @@ with Jetpack Compose. Licensed under the GNU GPL v3.
   from every app's list and named. A chosen shortcut is pinned like one on home, so it keeps
   working after the app stops listing it among its recent ones; one the app withdraws or disables
   stays, greyed, saying so, and like the hold menus' shortcuts they open only while this launcher
-  is the home app. Links
-  are a name and an address with any scheme an installed app opens, such as an app's own link;
-  firing opens it in that app, or says in one line that no app does. Addresses that would call,
-  text or email are not taken. A link's address is kept sealed and listed with everything after
-  its scheme and host hidden. Tasker tasks and app shortcuts are kept sealed the same way.
+  is the home app. Links are a name and an address with any scheme an installed app opens, such
+  as an app's own link; firing opens it in that app, or says in one line that no app does. A
+  link's address is kept sealed, typed on a keyboard that learns nothing from it, and listed with
+  everything after its scheme and host hidden. Tasker tasks and app shortcuts are kept sealed the same way.
 - **Videos**: the phone's own videos by name, each with its picture and length. Tapping one
   plays the list from it in the player. On Android 14 and later you can share only the videos
   you pick; the page then says so and lets you pick again. Once a Jellyfin server is signed in,

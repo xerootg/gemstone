@@ -6,9 +6,6 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.util.Log
 import androidx.core.net.toUri
-import io.github.xerootg.zunelauncher.apps.ShortcutState
-import io.github.xerootg.zunelauncher.apps.shortcutBlockedLine
-import io.github.xerootg.zunelauncher.apps.shortcutState
 import io.github.xerootg.zunelauncher.automation.Fired
 import io.github.xerootg.zunelauncher.data.AppShortcuts
 import io.github.xerootg.zunelauncher.data.Pin
@@ -73,35 +70,12 @@ class TaskerOpener(private val context: Context) : Opener<TaskerTask> {
     }
 }
 
-/**
- * The line for a chosen shortcut that cannot be started, by its [state]; [appName] is the app's
- * name when it was chosen. Null when it can be started.
- */
-fun shortcutLine(state: ShortcutState, appName: String): String? =
-    if (state == ShortcutState.Gone) "$appName no longer offers this shortcut" else shortcutBlockedLine(state, appName)
-
-/**
- * Starts apps' shortcuts through [shortcuts], which can read and start them only while this
- * launcher is the home app.
- */
-class ShortcutOpener(private val shortcuts: AppShortcuts) : Opener<ShortcutCommand> {
-    override fun look(commands: List<ShortcutCommand>): Look {
-        if (!shortcuts.available) return Look(all = shortcutBlockedLine(ShortcutState.NotHome, null))
-        val each = commands.mapNotNull { command -> shortcutLine(stateOf(command), command.appName)?.let { command.id to it } }
-        return Look(each = each.toMap())
-    }
-
-    override fun open(command: ShortcutCommand): Fired = when {
-        shortcuts.start(command.appKey, command.shortcutId) -> Fired.Done("opened")
-        !shortcuts.available -> Fired.Failed(shortcutBlockedLine(ShortcutState.NotHome, null).orEmpty())
-        else -> Fired.Failed("the app would not open it just now")
-    }
-
-    private fun stateOf(command: ShortcutCommand): ShortcutState {
-        val found = shortcuts.find(Pin.Shortcut(command.appKey, command.shortcutId, command.name))
-        val info = found.getOrNull()
-        return shortcutState(home = true, readable = found.isSuccess, offered = info != null, enabled = info?.isEnabled == true)
-    }
+/** [AppShortcuts] as the shortcut opener asks it. */
+class PhoneShortcuts(private val shortcuts: AppShortcuts) : ShortcutAccess {
+    override val available get() = shortcuts.available
+    override fun enabled(appKey: String, shortcutId: String): Result<Boolean?> =
+        shortcuts.find(Pin.Shortcut(appKey, shortcutId, "")).map { it?.isEnabled }
+    override fun start(appKey: String, shortcutId: String) = shortcuts.start(appKey, shortcutId)
 }
 
 /** Opens links with the app that handles them. Nothing of an address is ever logged. */
@@ -110,7 +84,7 @@ class LinkOpener(private val context: Context) : Opener<LinkCommand> {
     override fun look(commands: List<LinkCommand>) = Look()
 
     override fun open(command: LinkCommand): Fired {
-        // Checked again, so a link kept before a scheme was refused still never calls or messages.
+        // Checked again, so a stored address that cannot be read fails with a line instead of a guess.
         linkProblem(command.name, command.address)?.let { return Fired.Failed("not opened: $it") }
         val intent = Intent(Intent.ACTION_VIEW, openedAddress(command.address).toUri()).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         return try {

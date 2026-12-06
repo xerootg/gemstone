@@ -13,6 +13,8 @@ import io.github.xerootg.zunelauncher.automation.commands.TaskerStatus
 import io.github.xerootg.zunelauncher.automation.commands.TaskerTask
 import io.github.xerootg.zunelauncher.automation.commands.linkProblem
 import io.github.xerootg.zunelauncher.automation.commands.openedAddress
+import io.github.xerootg.zunelauncher.automation.commands.ShortcutAccess
+import io.github.xerootg.zunelauncher.automation.commands.ShortcutOpener
 import io.github.xerootg.zunelauncher.automation.commands.shortcutLine
 import io.github.xerootg.zunelauncher.automation.commands.shownLink
 import io.github.xerootg.zunelauncher.automation.commands.taskerCall
@@ -184,6 +186,40 @@ class CommandsTest {
     }
 
     @Test
+    fun theShortcutOpenerReadsWhatThePhoneSays() {
+        val answers = mutableMapOf<String, Result<Boolean?>>()
+        var home = true
+        val started = mutableListOf<String>()
+        val phone = object : ShortcutAccess {
+            override val available get() = home
+            override fun enabled(appKey: String, shortcutId: String) = answers.getValue(shortcutId)
+            override fun start(appKey: String, shortcutId: String) = home.also { if (it) started += shortcutId }
+        }
+        val opener = ShortcutOpener(phone)
+        fun chosen(id: String) = ShortcutCommand(id, id, "com.example/.Main#0", "Haven", id)
+        answers["ready"] = Result.success(true)
+        answers["dropped"] = Result.success(null)
+        answers["disabled"] = Result.success(false)
+        answers["locked"] = Result.failure(IllegalStateException())
+        val look = opener.look(listOf("ready", "dropped", "disabled", "locked").map(::chosen))
+        assertNull(look.all)
+        assertEquals(
+            mapOf(
+                "dropped" to "Haven no longer offers this shortcut",
+                "disabled" to "Haven no longer offers this shortcut",
+                "locked" to shortcutLine(ShortcutState.Unreadable, "Haven"),
+            ),
+            look.each,
+        )
+        assertEquals(Fired.Done("opened"), opener.open(chosen("ready")))
+        // Not the home app: every shortcut greys with one line for them all, and none starts.
+        home = false
+        assertEquals(shortcutLine(ShortcutState.NotHome, "Haven"), opener.look(listOf(chosen("ready"))).all)
+        assertTrue(opener.open(chosen("ready")) is Fired.Failed)
+        assertEquals(listOf("ready"), started)
+    }
+
+    @Test
     fun aTaskMadeGuardedWhileThePhoneIsAskedIsNotStartedFromAPlainTap() {
         val opened = java.util.concurrent.atomic.AtomicInteger()
         lateinit var kind: CommandActions<TaskerTask>
@@ -243,7 +279,8 @@ class CommandsTest {
         assertEquals(CommandForm.BAD_ADDRESS, linkProblem("a", "example.org"))
         assertEquals(CommandForm.BAD_ADDRESS, linkProblem("a", "https:"))
         assertEquals(CommandForm.BAD_ADDRESS, linkProblem("a", "https://exa mple.org"))
-        for (calling in listOf("tel:123", "SMS:123", "smsto:1", "mailto:a@b.c", "sip:x@y")) assertEquals(calling, CommandForm.NO_CALLS, linkProblem("a", calling))
+        // Any scheme an installed app handles is taken; guarded is how to keep one from firing by accident.
+        for (scheme in listOf("tel:123", "SMS:123", "mailto:a@b.c", "geo:0,0")) assertNull(scheme, linkProblem("a", scheme))
     }
 
     @Test

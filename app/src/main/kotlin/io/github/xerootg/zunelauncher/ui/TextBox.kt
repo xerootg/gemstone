@@ -44,6 +44,12 @@ enum class EntryKind(val options: KeyboardOptions, val oneLine: Boolean) {
     /** A web address: its own keyboard, nothing corrected or capitalised. */
     Address(KeyboardOptions(autoCorrectEnabled = false, keyboardType = KeyboardType.Uri, imeAction = ImeAction.Next), oneLine = true),
 
+    /**
+     * An address that can carry a token, such as an app's own link: one line, nothing corrected,
+     * and a password-class keyboard so nothing typed is suggested or learned. Shown as typed.
+     */
+    PrivateAddress(KeyboardOptions(autoCorrectEnabled = false, keyboardType = KeyboardType.Password, imeAction = ImeAction.Next), oneLine = true),
+
     /** A user name, typed as it is. */
     Name(KeyboardOptions(autoCorrectEnabled = false, keyboardType = KeyboardType.Ascii, imeAction = ImeAction.Next), oneLine = true),
 
