@@ -235,8 +235,8 @@ class ZuneApp : Application() {
         market = sources.market.map { it + fdroid }.stateIn(CoroutineScope(SupervisorJob() + Dispatchers.Default), SharingStarted.Eagerly, sources.market.value + fdroid)
         playback = Playback(this)
         // The player's queue is read and changed on the main thread.
-        mixes = Mixes(market, playback::addToQueue).also {
-            it.watch(CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate), playback.queue, playback.currentIndex)
+        mixes = Mixes(market, playback.queue, playback::addToQueue).also {
+            it.watch(CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate), playback.currentIndex)
         }
         // Earbuds' keys go in a file of their own, so the backup rules can leave them out.
         val earbudsKeys = EarbudsKeys(PreferenceValues(getSharedPreferences("earbuds_keys", MODE_PRIVATE)), secrets)

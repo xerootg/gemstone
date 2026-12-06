@@ -49,6 +49,9 @@ import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
@@ -593,7 +596,8 @@ private fun MenuEntry(action: MenuAction, palette: ZunePalette, dismiss: () -> U
             ZuneText(
                 action.blocked,
                 ZuneType.Sub,
-                Modifier.hangFrom(MenuReasonTop, ZuneType.Sub).padding(bottom = zuneUnits(8f)),
+                // Polite, so a reason that changes while the menu is open (an answer that came back) is read out.
+                Modifier.hangFrom(MenuReasonTop, ZuneType.Sub).padding(bottom = zuneUnits(8f)).semantics { liveRegion = LiveRegionMode.Polite },
                 color = palette.background.copy(alpha = ReasonAlpha),
                 maxLines = AllLines,
             )

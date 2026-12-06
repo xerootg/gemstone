@@ -244,7 +244,8 @@ private fun LazyListScope.toolbar(actions: MusicActions, artist: Artist, mixBloc
         Column(Modifier.padding(top = zuneUnits(16f))) {
             // The heading over the list follows the toolbar directly.
             ZuneToolbar(listOf(mix) + playAndQueue(actions, artist.id), gap = 0f)
-            if (mixBlocked != null) EmptyLine(mixBlocked, color = LocalPalette.current.text.copy(alpha = 0.4f))
+            // The greyed button already speaks the reason; the line is for the eye only, not read twice.
+            if (mixBlocked != null) EmptyLine(mixBlocked, Modifier.clearAndSetSemantics {}, color = LocalPalette.current.text.copy(alpha = 0.4f))
         }
     }
 }

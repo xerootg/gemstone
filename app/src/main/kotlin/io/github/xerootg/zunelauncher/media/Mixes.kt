@@ -50,7 +50,7 @@ const val MIX_AHEAD = 3
 
 /**
  * Starts mixes, and keeps the one playing going. Starting only asks: the screen that was tapped
- * queues what comes back and then [follow]s it. From then on, each time the queue or its place
+ * queues what comes back and then [follow]s it. From then on, each time [queue] or its place
  * changes, [topUp] asks the catalogue quietly for more once the mix is nearly over and adds it to
  * the end of the queue through [append].
  *
@@ -62,6 +62,7 @@ const val MIX_AHEAD = 3
  */
 class Mixes(
     private val providers: StateFlow<List<MarketProvider>>,
+    private val queue: StateFlow<List<Playable>>,
     private val append: (List<Playable>) -> Unit,
     private val work: CoroutineContext = Dispatchers.Default,
     private val timeoutMs: Long = MARKET_TIMEOUT_MS,
@@ -104,9 +105,9 @@ class Mixes(
     }
 
     /** Asks for more of the mix playing when [queue], playing at [index], is nearly through it; see [Mixes]. */
-    suspend fun topUp(queue: List<Playable>, index: Int) {
+    suspend fun topUp(index: Int) {
         val mix = running ?: return
-        val ids = queue.map { it.id.encoded }
+        val ids = queue.value.map { it.id.encoded }
         val last = ids.lastIndexOf(mix.last)
         if (last < 0) {
             if (mix.seen) running = null
@@ -123,12 +124,20 @@ class Mixes(
         val answer = withContext(work) { marketCall(timeoutMs) { mixes.moreMix(token) } }
         // Another mix started, or this one ended, while it was asked.
         if (running !== mix) return
+        // The queue may have changed while the catalogue was asked, and [topUp] is not called again
+        // until this returns: if the owner played something else meanwhile, the mix is over, and
+        // nothing may be added to the end of what they chose.
+        val live = queue.value.map { it.id.encoded }.toSet()
+        if (mix.last !in live) {
+            running = null
+            return
+        }
         when (answer) {
             // A catalogue that cannot be reached is asked again as the next song starts.
             is MarketResult.Refused -> if (!answer.trouble.retryable) running = null
             is MarketResult.Found -> {
                 mix.more = answer.value.more
-                val fresh = answer.value.songs.filter { it.id.encoded !in ids }.distinctBy { it.id.encoded }
+                val fresh = answer.value.songs.filter { it.id.encoded !in live }.distinctBy { it.id.encoded }
                 if (fresh.isEmpty()) {
                     if (mix.more == null) running = null
                     return
@@ -141,7 +150,7 @@ class Mixes(
     }
 
     /** Calls [topUp] in [scope] whenever [queue] or [index] changes, one at a time. */
-    fun watch(scope: CoroutineScope, queue: StateFlow<List<Playable>>, index: StateFlow<Int>) {
-        scope.launch { combine(queue, index, ::Pair).collect { (q, i) -> topUp(q, i) } }
+    fun watch(scope: CoroutineScope, index: StateFlow<Int>) {
+        scope.launch { combine(queue, index) { _, i -> i }.collect { topUp(it) } }
     }
 }

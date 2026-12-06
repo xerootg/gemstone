@@ -86,7 +86,7 @@ class MixActions(
 
     /** Asks for a mix from [seed], its menu named [title], and plays it if it comes while that menu is still open. */
     fun start(title: String, seed: MixSeed) {
-        val waiting = listOf(MenuAction(MixEntry, blocked = "asking for a mix...") {})
+        val waiting = listOf(MenuAction(MixEntry, blocked = "asking for a mix") {})
         overlay.show(title, waiting)
         scope.launch {
             try {

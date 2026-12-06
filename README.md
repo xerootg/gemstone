@@ -243,7 +243,8 @@ with Jetpack Compose. Licensed under the GNU GPL v3.
   update, the menu says so in one line, with "try again" where that can help. While YouTube Music
   is off, the button and the entries stay in place, greyed, saying to switch it on in settings.
   Signed in, mixes are asked for with the account, so they are your own; signed out, they are
-  anyone's. With shuffle on, the next piece may come a little early or late.
+  anyone's. With shuffle on, the next piece may come a little early or late. The mix is kept going
+  only while the launcher runs: after Android closes it, the queue it put back plays to its end.
 - **Signing in to YouTube Music** (optional, while it is on): its settings page offers "sign in", which first
   says plainly what it is (not an official sign-in; it keeps a session for your Google account on this phone;
   using it is outside the service's terms and carries some risk of the account being restricted; signing
