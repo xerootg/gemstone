@@ -77,7 +77,7 @@ object BackupFile {
     private const val PREFIX = 8 + 1 + 2
 
     /** The largest file taken; far beyond any real settings, and small enough to read whole. */
-    const val MOST_BYTES = 64 * 1024 * 1024
+    const val MOST_BYTES = 16 * 1024 * 1024
 
     @Serializable
     private data class Header(

@@ -46,6 +46,7 @@ import io.github.xerootg.zunelauncher.ui.ZuneWideButton
 import io.github.xerootg.zunelauncher.ui.listFoot
 import io.github.xerootg.zunelauncher.ui.scrollBar
 import io.github.xerootg.zunelauncher.ui.zuneUnits
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
@@ -239,27 +240,34 @@ fun ImportScreen(app: ZuneApp) {
                             said = null
                             val passphrase = typed.toCharArray()
                             scope.launch {
-                                // A file that makes opening fail in any way, even by asking for
-                                // more memory than the phone gives, is damaged: one line, not a crash.
-                                val restore = try {
-                                    withContext(Dispatchers.Default) { app.backup.open(now.file, passphrase) }
+                                // Opened and summed up together off the main thread, as the
+                                // summary reads the settings through again, and still busy until
+                                // both are done. A file that makes either fail in any way, even by
+                                // asking for more memory than the phone gives, is damaged: one
+                                // line, not a crash.
+                                val (restore, preview) = try {
+                                    withContext(Dispatchers.Default) {
+                                        val opened = app.backup.open(now.file, passphrase)
+                                        opened to (opened as? Restore.Ready)?.let { preview(it.snapshot) }
+                                    }
+                                } catch (e: CancellationException) {
+                                    // The page was left: there is nothing to say.
+                                    throw e
                                 } catch (e: Throwable) {
-                                    Restore.WrongOrDamaged
+                                    Restore.WrongOrDamaged to null
                                 } finally {
                                     passphrase.fill('\u0000')
                                 }
                                 busy = false
                                 when (restore) {
-                                    is Restore.Ready -> {
+                                    // Always summed up when ready; were it not, the page still says so.
+                                    is Restore.Ready -> if (preview != null) {
                                         typed = ""
-                                        step = ImportStep.Open(
-                                            restore.snapshot,
-                                            BackupSummary.of(restore.snapshot),
-                                            ownFonts = BackupSummary.ownFonts(restore.snapshot),
-                                            shortcuts = BackupSummary.shortcuts(restore.snapshot) > 0,
-                                        )
+                                        step = preview
+                                    } else {
+                                        said = NotOpened
                                     }
-                                    Restore.WrongOrDamaged -> said = "wrong passphrase, or the file is damaged: nothing was changed"
+                                    Restore.WrongOrDamaged -> said = NotOpened
                                     Restore.Newer -> said = "this file is from a newer version of the launcher: update this one first. nothing was changed"
                                     Restore.NotSettings -> said = "this is not a settings file: nothing was changed"
                                 }
@@ -295,6 +303,14 @@ fun ImportScreen(app: ZuneApp) {
     }
 }
 
+/** The confirm step for [snapshot]: its counts by area, and which of the extra lines it needs. */
+private fun preview(snapshot: Snapshot) = ImportStep.Open(
+    snapshot,
+    BackupSummary.of(snapshot),
+    ownFonts = BackupSummary.ownFonts(snapshot),
+    shortcuts = BackupSummary.shortcuts(snapshot) > 0,
+)
+
 /**
  * The confirm step: what the file holds, what replacing means, and the one button that does it.
  * The counts are a list of short sentences that wrap, so they take the paragraph type, dimmed,
@@ -325,6 +341,9 @@ private fun LazyListScope.confirm(open: ImportStep.Open, busy: Boolean, said: St
         ZuneWideButton(ZuneIcon.Install, if (busy) "replacing…" else "replace and restart", Modifier.zuneItem(after + 2), enabled = !busy, onClick = replace)
     }
 }
+
+// Said when a file does not open: a wrong passphrase and a damaged file cannot be told apart.
+private const val NotOpened = "wrong passphrase, or the file is damaged: nothing was changed"
 
 // Said before an import and after it, when the file has the owner's fonts chosen or holds shortcuts.
 private const val FontsLeftOut = "your font files are not in the file: pick them again on the typeface page. until then selawik is in use."

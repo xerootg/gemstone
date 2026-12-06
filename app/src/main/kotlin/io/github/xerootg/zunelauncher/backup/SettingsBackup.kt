@@ -142,8 +142,11 @@ class SettingsBackup(
      * Gives how it ended, or null when nothing waited. Throws when a file cannot be written; the
      * import then stays for the next start, but only for [MOST_TRIES] starts in all, so one that
      * can never be written does not go over the owner's later changes at every start.
+     * [beforeDone] runs once everything is written and before the import is dropped, so work
+     * that follows from it is never lost to the process ending between the two; it runs again if
+     * the import is written again, so it must be safe to repeat.
      */
-    fun applyStaged(): Applied? {
+    fun applyStaged(beforeDone: () -> Unit = {}): Applied? {
         val text = staged.read(STAGED) ?: return null
         // Counted before trying, so a start that dies part way counts too.
         val tries = (staged.read(TRIES)?.toIntOrNull() ?: 0) + 1
@@ -176,6 +179,7 @@ class SettingsBackup(
             file.replace((own as Map<String, Any>) + incoming)
         }
         texts[FileAreas.LISTENS]?.write(snapshot.files[FileAreas.LISTENS])
+        beforeDone()
         drop()
         return Applied.Done
     }
@@ -188,20 +192,31 @@ class SettingsBackup(
     // Whether every value the key store seals here comes as a secret, as this launcher's exports
     // carry them: one in plain under such a key would be written to the phone unsealed. A value
     // with one sealed field may come in plain only as an object without that field, as one
-    // signed out is kept.
+    // signed out is kept. One carried with a field opened must name the very field sealed under
+    // its key and hold it as text: staging seals only the field the value names, so any other
+    // name would let the real one through in plain.
     private fun carriesSecretsOpened(snapshot: Snapshot): Boolean = SettingAreas.all { area ->
         snapshot.settings[area.file].orEmpty().all { (key, value) ->
             val field = area.sealedFields[key]
             when {
                 area.sealed(key) -> value is Stored.Secret
-                field != null -> value is Stored.SecretIn || (value is Stored.Text && lacks(value.value, field))
-                else -> true
+                field != null -> when (value) {
+                    is Stored.SecretIn -> value.field == field && holdsText(value.json, field)
+                    is Stored.Text -> lacks(value.value, field)
+                    else -> false
+                }
+                // Nothing else is sealed, so a secret under any other key is not this launcher's.
+                else -> value !is Stored.Secret && value !is Stored.SecretIn
             }
         }
     }
 
-    private fun lacks(text: String, field: String): Boolean =
-        runCatching { json.parseToJsonElement(text).jsonObject }.getOrNull()?.let { field !in it } ?: false
+    private fun holdsText(text: String, field: String): Boolean =
+        objectOf(text)?.get(field)?.let { it is JsonPrimitive && it.isString } ?: false
+
+    private fun lacks(text: String, field: String): Boolean = objectOf(text)?.let { field !in it } ?: false
+
+    private fun objectOf(text: String): JsonObject? = runCatching { json.parseToJsonElement(text).jsonObject }.getOrNull()
 
     // A sealed field opened in place, or null when it cannot be opened.
     private fun openField(value: String, field: String): Stored? {

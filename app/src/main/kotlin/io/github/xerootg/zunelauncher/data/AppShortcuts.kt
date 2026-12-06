@@ -119,15 +119,21 @@ class AppShortcuts(context: Context) {
 
     /**
      * Tells the system which of the app [appKey]'s shortcuts are pinned here, [ids] being all of
-     * them, so a pinned one keeps working after the app stops listing it.
+     * them, so a pinned one keeps working after the app stops listing it. False when it cannot be
+     * told now but may be later: this launcher is not the home app, or the profile is paused or
+     * locked. A profile that is gone, or a refusal, is done with: asking again would not help.
      */
-    fun keepPinned(appKey: String, ids: List<String>) {
-        val user = userOf(appKey) ?: return
-        if (!available) return
-        try {
+    fun keepPinned(appKey: String, ids: List<String>): Boolean {
+        val user = userOf(appKey) ?: return true
+        if (!available) return false
+        // Inside the try as well: a profile removed meanwhile throws from any of these.
+        return try {
+            if (userManager.isQuietModeEnabled(user) || !userManager.isUserUnlocked(user)) return false
             launcherApps.pinShortcuts(packageOf(appKey), ids, user)
+            true
         } catch (e: Exception) {
             Log.w("AppShortcuts", "pinning refused (${e.javaClass.simpleName})")
+            true
         }
     }
 

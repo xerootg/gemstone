@@ -277,6 +277,20 @@ class SettingsBackupTest {
     }
 
     @Test
+    fun `work that follows an import runs with everything written and the import still waiting`() {
+        val new = Install("b")
+        val restore = new.backup.open(filled("a").backup.export(passphrase, FastKdf).bytes, passphrase) as Restore.Ready
+        new.backup.stage(restore.snapshot)
+        // A start that ends inside it leaves the import to be written again, and the work run again.
+        assertTrue(runCatching { new.backup.applyStaged { error("process ended") } }.isFailure)
+        var seen: Pair<Boolean, Any?>? = null
+        assertEquals(Applied.Done, new.backup.applyStaged { seen = new.backup.hasStaged() to new.settings.map[Prefs.KEY_PINS] })
+        assertEquals(true, seen?.first)
+        assertTrue((seen?.second as String).contains("shortcut|org.example/.Main#0"))
+        assertFalse(new.backup.hasStaged())
+    }
+
+    @Test
     fun `an import that cannot be written is tried at three starts, then dropped`() {
         val old = filled("a")
         val new = Install("b")
@@ -398,6 +412,58 @@ class SettingsBackupTest {
         assertEquals(Restore.WrongOrDamaged, new.backup.open(withAccount("""{"user":"listener","$token":"plain-token"}"""), passphrase))
         assertEquals(Restore.WrongOrDamaged, new.backup.open(withAccount("not an object"), passphrase))
         assertTrue(new.backup.open(withAccount("""{"user":"listener"}"""), passphrase) is Restore.Ready)
+    }
+
+    @Test
+    fun `a value carried with some other field opened than the one sealed under its key is refused in every area`() {
+        val areas = SettingAreas.flatMap { area -> area.sealedFields.map { (key, field) -> Triple(area.file, key, field) } }
+        assertTrue(areas.isNotEmpty())
+        for ((file, key, field) in areas) {
+            fun carrying(value: Stored) = BackupFile.seal(
+                kotlinx.serialization.json.Json.encodeToString(Snapshot.serializer(), Snapshot(mapOf(file to mapOf(key to value)))).toByteArray(),
+                passphrase,
+                FastKdf,
+            )
+            val new = used("b")
+            val before = new.everything()
+            val crafted = listOf(
+                // Another field named: staging would seal that one and write the real one in plain.
+                Stored.SecretIn("""{"$field":"plain-secret"}""", "unused"),
+                Stored.SecretIn("""{"user":"listener","$field":"plain-secret"}""", "user"),
+                // The right field, but not as text: it could not be sealed as one.
+                Stored.SecretIn("""{"$field":{"inner":"plain-secret"}}""", field),
+                Stored.SecretIn("not an object", field),
+            )
+            for (value in crafted) {
+                val restore = new.backup.open(carrying(value), passphrase)
+                assertEquals("$file/$key $value", Restore.WrongOrDamaged, restore)
+            }
+            assertEquals(before, new.everything())
+            // The field it should name, as text, still comes through and is sealed on the way in.
+            val good = new.backup.open(carrying(Stored.SecretIn("""{"$field":"plain-secret"}""", field)), passphrase)
+            assertTrue(good is Restore.Ready)
+            new.backup.stage((good as Restore.Ready).snapshot)
+            new.backup.applyStaged()
+            assertFalse(new.file(file).map[key].toString().contains("plain-secret"))
+        }
+    }
+
+    @Test
+    fun `a secret under a key that is never sealed is refused`() {
+        val new = used("b")
+        val before = new.everything()
+        for (value in listOf(Stored.Secret("ciphertext"), Stored.SecretIn("""{"token":"plain-secret"}""", "token"))) {
+            val crafted = BackupFile.seal(
+                kotlinx.serialization.json.Json.encodeToString(
+                    Snapshot.serializer(),
+                    Snapshot(mapOf(StoredFiles.SETTINGS to mapOf(Prefs.KEY_PINS to value))),
+                ).toByteArray(),
+                passphrase,
+                FastKdf,
+            )
+            assertEquals("$value", Restore.WrongOrDamaged, new.backup.open(crafted, passphrase))
+        }
+        assertEquals(before, new.everything())
     }
 
     @Test

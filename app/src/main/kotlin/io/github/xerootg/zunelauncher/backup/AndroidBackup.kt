@@ -17,6 +17,7 @@ import io.github.xerootg.zunelauncher.sources.feeds.FeedStore
 import io.github.xerootg.zunelauncher.sources.feeds.FileBlobs
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.InputStream
 import java.time.LocalDate
 
 /** A preference file on the phone; a replacement is committed before it returns. */
@@ -79,22 +80,34 @@ fun removeDocument(context: Context, uri: Uri) {
     runCatching { DocumentsContract.deleteDocument(context.contentResolver, uri) }
 }
 
-/** The document at [uri], or null when it cannot be read or is too large to be a settings file. */
+/**
+ * The document at [uri], or null when it cannot be read or is too large to be a settings file.
+ * Running out of memory on the way is one more way it cannot be read: the launcher is the home
+ * screen and must not fall over.
+ */
 fun readDocument(context: Context, uri: Uri): ByteArray? = try {
-    context.contentResolver.openInputStream(uri)?.use { input ->
-        // Read in pieces and stopped past the limit, so a huge file is never read whole.
-        val out = ByteArrayOutputStream()
-        val piece = ByteArray(64 * 1024)
-        while (out.size() <= BackupFile.MOST_BYTES) {
-            val n = input.read(piece)
-            if (n < 0) break
-            out.write(piece, 0, n)
-        }
-        out.takeIf { it.size() <= BackupFile.MOST_BYTES }?.toByteArray()
-    }
+    context.contentResolver.openInputStream(uri)?.use { readLimited(it) }
 } catch (e: Exception) {
     Log.w("SettingsBackup", "a settings file could not be read: ${e.javaClass.simpleName}")
     null
+} catch (e: OutOfMemoryError) {
+    Log.w("SettingsBackup", "a settings file could not be read: out of memory")
+    null
+}
+
+/**
+ * All of [input], or null when it holds more than [most] bytes. Never asks for more than one byte
+ * past the limit, so a huge file is refused without being read whole.
+ */
+internal fun readLimited(input: InputStream, most: Int = BackupFile.MOST_BYTES): ByteArray? {
+    val out = ByteArrayOutputStream()
+    val piece = ByteArray(64 * 1024)
+    while (out.size() <= most) {
+        val n = input.read(piece, 0, minOf(piece.size, most + 1 - out.size()))
+        if (n < 0) break
+        out.write(piece, 0, n)
+    }
+    return out.takeIf { it.size() <= most }?.toByteArray()
 }
 
 /**
