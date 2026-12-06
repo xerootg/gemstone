@@ -232,9 +232,10 @@ with Jetpack Compose. Licensed under the GNU GPL v3.
 - **Mixes** (while YouTube Music is on): the artist page's mix button and "start a mix from this
   song" in every song's hold menu ask YouTube Music for its radio, the endless queue it builds from
   a song or an artist. A menu named after the song or artist opens at once while it is asked;
-  closing it lets the mix go. What comes back replaces the queue and plays, and as the queue gets
-  within three songs of the mix's end the next piece is asked for quietly and added to the end, for
-  as long as the service has more. The mix ends when something else is played, when YouTube Music
+  closing it lets the mix go. What comes back replaces the queue and plays, and once fewer than three
+  of the mix's own songs are left after the one playing (songs you put among them do not count) the
+  next piece is asked for quietly and added to the end, for as long as the service has more. Taking
+  some of its songs out does not end it. The mix ends when something else is played, when YouTube Music
   is switched off, or when the service has no more; nothing is asked for it after that, and a mix
   only ever starts from a tap. A song from YouTube Music seeds its own mix; one from the phone or a
   server is searched for by its title and artist, and only a song of the same title by the same

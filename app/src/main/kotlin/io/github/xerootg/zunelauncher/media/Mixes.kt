@@ -39,14 +39,18 @@ fun mixable(song: Playable): Boolean = song.id.kind == MediaId.Kind.Track && !so
 fun artistOf(song: Playable): String = (song as? Track)?.artist ?: song.subtitle
 
 /**
- * Whether a mix whose last song is queued at [last] wants more while the queue plays at [index]:
- * once fewer than [MIX_AHEAD] of its songs are left after the one playing. Counted in the queue's
- * own order, so with shuffle on more may come a little early or late.
+ * Whether a mix with [left] of its songs still queued after the one playing wants more: once
+ * fewer than [MIX_AHEAD] are. Only the mix's own songs count, not ones the owner put among them,
+ * and they are counted in the queue's own order, so with shuffle on more may come a little early
+ * or late.
  */
-fun mixWantsMore(last: Int, index: Int): Boolean = last >= 0 && index >= 0 && last - index < MIX_AHEAD
+fun mixWantsMore(left: Int): Boolean = left < MIX_AHEAD
 
 /** How many songs of a mix are left after the one playing before more are asked for. */
 const val MIX_AHEAD = 3
+
+/** How many pieces of only songs already queued are skipped through in one go before giving up until the next song. */
+private const val MIX_EMPTY_PIECES = 3
 
 /**
  * Starts mixes, and keeps the one playing going. Starting only asks: the screen that was tapped
@@ -67,9 +71,10 @@ class Mixes(
     private val work: CoroutineContext = Dispatchers.Default,
     private val timeoutMs: Long = MARKET_TIMEOUT_MS,
 ) {
-    // [seen] once the queue has shown [last]: until then a queue without it is one that has not
-    // caught up yet, not one the mix has left.
-    private class Running(val providerId: String, var more: String?, var last: String, var seen: Boolean = false)
+    // [songs] are every song the mix has queued. [awaiting] is the last one queued until the queue
+    // shows it: till then a queue without the mix's songs is one that has not caught up yet, not
+    // one the mix has left, and asking again would only ask twice.
+    private class Running(val providerId: String, var more: String?, val songs: MutableSet<String>, var awaiting: String?)
 
     private var running: Running? = null
 
@@ -101,50 +106,62 @@ class Mixes(
 
     /** Keeps [started] going from now on, in place of any mix before it; called as its songs are queued. */
     fun follow(started: MixStart.Started) {
-        running = Running(started.providerId, started.mix.more, started.mix.songs.last().id.encoded)
+        val songs = started.mix.songs.map { it.id.encoded }
+        running = Running(started.providerId, started.mix.more, songs.toMutableSet(), songs.last())
     }
 
     /** Asks for more of the mix playing when [queue], playing at [index], is nearly through it; see [Mixes]. */
     suspend fun topUp(index: Int) {
         val mix = running ?: return
         val ids = queue.value.map { it.id.encoded }
-        val last = ids.lastIndexOf(mix.last)
-        if (last < 0) {
-            if (mix.seen) running = null
-            return
+        if (mix.awaiting != null) {
+            if (mix.awaiting !in ids) return
+            mix.awaiting = null
         }
-        mix.seen = true
-        if (!mixWantsMore(last, index)) return
-        val token = mix.more
-        val mixes = providers.value.firstOrNull { it.id == mix.providerId }?.mixes
-        if (token == null || mixes == null) {
+        if (ids.none { it in mix.songs }) {
             running = null
             return
         }
-        val answer = withContext(work) { marketCall(timeoutMs) { mixes.moreMix(token) } }
-        // Another mix started, or this one ended, while it was asked.
-        if (running !== mix) return
-        // The queue may have changed while the catalogue was asked, and [topUp] is not called again
-        // until this returns: if the owner played something else meanwhile, the mix is over, and
-        // nothing may be added to the end of what they chose.
-        val live = queue.value.map { it.id.encoded }.toSet()
-        if (mix.last !in live) {
-            running = null
-            return
-        }
-        when (answer) {
-            // A catalogue that cannot be reached is asked again as the next song starts.
-            is MarketResult.Refused -> if (!answer.trouble.retryable) running = null
-            is MarketResult.Found -> {
-                mix.more = answer.value.more
-                val fresh = answer.value.songs.filter { it.id.encoded !in live }.distinctBy { it.id.encoded }
-                if (fresh.isEmpty()) {
-                    if (mix.more == null) running = null
+        if (index < 0 || !mixWantsMore(ids.drop(index + 1).count { it in mix.songs })) return
+        var token = mix.more
+        // A piece of only songs already queued says nothing new will show to call this again, so
+        // the next piece is asked for at once; a few times at most, and never twice for one token.
+        repeat(MIX_EMPTY_PIECES) {
+            val mixes = providers.value.firstOrNull { it.id == mix.providerId }?.mixes
+            if (token == null || mixes == null) {
+                running = null
+                return
+            }
+            val asked = token
+            val answer = withContext(work) { marketCall(timeoutMs) { mixes.moreMix(asked) } }
+            // Another mix started, or this one ended, while it was asked.
+            if (running !== mix) return
+            // The queue may have changed while the catalogue was asked, and [topUp] is not called
+            // again until this returns: if the owner played something else meanwhile, or switched
+            // the catalogue off, the mix is over, and nothing may be added to what they chose.
+            val live = queue.value.map { it.id.encoded }.toSet()
+            if (live.none { it in mix.songs } || providers.value.none { it.id == mix.providerId }) {
+                running = null
+                return
+            }
+            when (answer) {
+                // A catalogue that cannot be reached is asked again as the next song starts.
+                is MarketResult.Refused -> {
+                    if (!answer.trouble.retryable) running = null
                     return
                 }
-                mix.last = fresh.last().id.encoded
-                mix.seen = false
-                append(fresh)
+                is MarketResult.Found -> {
+                    val next = answer.value.more?.takeIf { it != asked }
+                    mix.more = next
+                    token = next
+                    val fresh = answer.value.songs.filter { it.id.encoded !in live }.distinctBy { it.id.encoded }
+                    if (fresh.isNotEmpty()) {
+                        mix.songs += fresh.map { it.id.encoded }
+                        mix.awaiting = fresh.last().id.encoded
+                        append(fresh)
+                        return
+                    }
+                }
             }
         }
     }

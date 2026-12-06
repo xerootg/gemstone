@@ -178,11 +178,45 @@ class MixesTest {
     }
 
     @Test
+    fun onlyTheMixsOwnSongsCountAndTakingOneOutDoesNotEndIt() = runBlocking {
+        val first = mixSongs("a", "b", "c", "d", "e")
+        catalogue.first = MarketResult.Found(MarketMix(first, more = "t1"))
+        mixes.follow(mixes.start(MixSeed.Artist("Air")) as MixStart.Started)
+        at(first, 0)
+        // The owner takes the mix's last song out and puts two of their own among its songs: three
+        // of its songs are left after the one playing, so nothing is asked yet, and the mix goes on.
+        val mine = listOf(song("phone", "1"), song("phone", "2"))
+        val edited = first.take(2) + mine + first.subList(2, 4)
+        at(edited, 0)
+        assertEquals(listOf("artist Air"), catalogue.asked)
+        // Two of its own left, though four songs follow: more is asked for.
+        catalogue.more += MarketResult.Found(MarketMix(mixSongs("f"), more = "t2"))
+        at(edited, 1)
+        assertEquals(listOf(listOf("f")), appended.map { list -> list.map { it.id.key } })
+    }
+
+    @Test
+    fun aPieceOfOnlyQueuedSongsIsSkippedAtOnceButNotForever() = runBlocking {
+        val first = mixSongs("a", "b")
+        catalogue.first = MarketResult.Found(MarketMix(first, more = "t1"))
+        mixes.follow(mixes.start(MixSeed.Artist("Air")) as MixStart.Started)
+        catalogue.more += MarketResult.Found(MarketMix(mixSongs("a", "b"), more = "t2"))
+        catalogue.more += MarketResult.Found(MarketMix(mixSongs("c"), more = "t3"))
+        at(first, 1)
+        assertEquals(listOf("artist Air", "more t1", "more t2"), catalogue.asked)
+        assertEquals(listOf(listOf("c")), appended.map { list -> list.map { it.id.key } })
+        // A catalogue that keeps handing back the same token ends the mix rather than loop.
+        val longer = first + appended.single()
+        catalogue.more += MarketResult.Found(MarketMix(mixSongs("a"), more = "t3"))
+        at(longer, 2)
+        at(longer, 2)
+        assertEquals(listOf("artist Air", "more t1", "more t2", "more t3"), catalogue.asked)
+    }
+
+    @Test
     fun moreIsWantedOnceFewerThanThreeAreLeft() {
-        assertTrue(!mixWantsMore(last = 9, index = 6))
-        assertTrue(mixWantsMore(last = 9, index = 7))
-        assertTrue(mixWantsMore(last = 9, index = 9))
-        assertTrue(!mixWantsMore(last = -1, index = 0))
-        assertTrue(!mixWantsMore(last = 3, index = -1))
+        assertTrue(!mixWantsMore(left = 3))
+        assertTrue(mixWantsMore(left = 2))
+        assertTrue(mixWantsMore(left = 0))
     }
 }
