@@ -14,6 +14,7 @@ import io.github.xerootg.zunelauncher.media.Playable
 import io.github.xerootg.zunelauncher.media.marketCall
 import io.github.xerootg.zunelauncher.motion.HeroOrigin
 import io.github.xerootg.zunelauncher.music.MusicActions
+import io.github.xerootg.zunelauncher.music.SongMixEntry
 import io.github.xerootg.zunelauncher.offline.KeptGroup
 import io.github.xerootg.zunelauncher.offline.groupEntries
 import io.github.xerootg.zunelauncher.music.rememberMusicActions
@@ -53,7 +54,7 @@ internal class MarketActions(
 
     /** A song's menu: the library's own for a song that can be played, else its entries greyed. */
     fun songMenu(song: MarketSong) {
-        val track = song.track ?: return overlay.show(song.title, blocked(Unplayable))
+        val track = song.track ?: return overlay.show(song.title, blockedSong(Unplayable))
         music.songMenu(track)
     }
 
@@ -97,6 +98,9 @@ internal class MarketActions(
 
     // The queueing and keeping entries, in their places but greyed, with [why] under each.
     private fun blocked(why: String) = listOf(MenuAction("play next", blocked = why) {}, MenuAction("add to queue", blocked = why) {}, MenuAction("keep offline", blocked = why) {})
+
+    // A song's entries as [blocked], with the mix entry where a song's menu has it.
+    private fun blockedSong(why: String) = blocked(why).let { it.take(2) + MenuAction(SongMixEntry, blocked = why) {} + it.drop(2) }
 }
 
 /** What keeping a catalogue's album or playlist whole is filed as: the catalogue's own key for it, under the catalogue. */

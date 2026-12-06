@@ -30,6 +30,7 @@ import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -49,6 +50,9 @@ import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
@@ -436,13 +440,15 @@ private fun PivotStrip(tabs: List<String>, pager: PagerState, modifier: Modifier
 /**
  * One entry of a context menu. [blocked] says why it cannot be used, and how to make it usable.
  * [hold], where given, is what holding the entry does: it opens a further menu about that entry,
- * which [holdLabel] names for screen readers.
+ * which [holdLabel] names for screen readers. [live] marks a reason that may change while the
+ * menu is open (through [OverlayState.update]), so screen readers read the new one out.
  */
 class MenuAction(
     val label: String,
     val blocked: String? = null,
     val hold: (() -> Unit)? = null,
     val holdLabel: String? = null,
+    val live: Boolean = false,
     val run: () -> Unit,
 )
 
@@ -453,9 +459,23 @@ class OverlayState {
     var actions by mutableStateOf<List<MenuAction>?>(null)
         private set
 
+    // Goes up with every menu shown, so a menu changed in place keeps its panel; see [update].
+    var opened by mutableIntStateOf(0)
+        private set
+
     fun show(title: String, actions: List<MenuAction>) {
         this.title = title
         this.actions = actions
+        opened++
+    }
+
+    /**
+     * Changes the open menu's entries in place: the panel stays without arriving again, and each
+     * entry keeps its place, so a [MenuAction.live] reason reads as changed rather than new.
+     * Does nothing when no menu is open.
+     */
+    fun update(actions: List<MenuAction>) {
+        if (this.actions != null) this.actions = actions
     }
 
     fun dismiss(): Boolean {
@@ -481,8 +501,8 @@ const val ScrimOvershoot = 1.1f
 @Composable
 fun ZuneMenuOverlay(state: OverlayState) {
     val actions = state.actions ?: return
-    // A menu opened from another one's entry arrives afresh in its place.
-    key(actions) { MenuPanel(state, actions) }
+    // A menu opened from another one's entry arrives afresh in its place; one updated stays.
+    key(state.opened) { MenuPanel(state, actions) }
 }
 
 // The menu's places, in units: where the panel rests, the title's line top within its first 36
@@ -593,7 +613,11 @@ private fun MenuEntry(action: MenuAction, palette: ZunePalette, dismiss: () -> U
             ZuneText(
                 action.blocked,
                 ZuneType.Sub,
-                Modifier.hangFrom(MenuReasonTop, ZuneType.Sub).padding(bottom = zuneUnits(8f)),
+                // Only a reason that may change while the menu is open is a live region, so the
+                // rest are read once, as the menu opens.
+                Modifier.hangFrom(MenuReasonTop, ZuneType.Sub).padding(bottom = zuneUnits(8f)).then(
+                    if (action.live) Modifier.semantics { liveRegion = LiveRegionMode.Polite } else Modifier,
+                ),
                 color = palette.background.copy(alpha = ReasonAlpha),
                 maxLines = AllLines,
             )

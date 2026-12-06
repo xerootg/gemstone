@@ -16,4 +16,7 @@ the same place follows InnerTune's way of signing in: the owner signs in to thei
 in a browser view on the service's own pages, starting from the same address, and each call is
 then signed with the session's cookies and an Authorization header made from the SAPISID cookie
 ("SAPISIDHASH <time>_<SHA-1 of '<time> <SAPISID> https://music.youtube.com'>"), and the account's
-name is read from the account menu. The code itself is written for this app.
+name is read from the account menu. Mixes follow InnerTune's way of asking for a radio queue: the
+"next" call with a playlist, an artist's mix under the playlist their page's start radio button
+names, and more of it read from the queue's continuation (nextRadioContinuationData, answered as a
+playlistPanelContinuation). The code itself is written for this app.

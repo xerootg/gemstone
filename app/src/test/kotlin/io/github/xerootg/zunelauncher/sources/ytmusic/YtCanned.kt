@@ -132,6 +132,30 @@ internal object YtCanned {
                 "longBylineText":{"runs":[${artistRun("Air", "UC-air")},$DOT,{"text":"Moon Safari","navigationEndpoint":${browse("MPREb_a1", "MUSIC_PAGE_TYPE_ALBUM")}},$DOT,{"text":"1998"}]},
                 "lengthText":{"runs":[{"text":"7:09"}]},"thumbnail":{"thumbnails":[{"url":"https://i.ytimg.com/vi/s-1/sd.jpg"}]}}}]}}}}}}]}}}}}"""
 
+    // One entry of a queue: a song, its artist, its album and its length.
+    private fun panelEntry(videoId: String, title: String, artist: String) =
+        """{"playlistPanelVideoRenderer":{"videoId":"$videoId","title":{"runs":[{"text":"$title"}]},
+            "longBylineText":{"runs":[${artistRun(artist, "UC-$artist")},$DOT,{"text":"Some Album","navigationEndpoint":${browse("MPREb_$videoId", "MUSIC_PAGE_TYPE_ALBUM")}},$DOT,{"text":"2001"}]},
+            "lengthText":{"runs":[{"text":"3:30"}]},"thumbnail":{"thumbnails":[{"url":"https://i.ytimg.com/vi/$videoId/sd.jpg"}]}}}"""
+
+    private fun panel(songs: List<Pair<String, String>>, artist: String, token: String?) =
+        """"contents":[${songs.joinToString(",") { (id, title) -> panelEntry(id, title, artist) }},
+            {"automixPreviewVideoRenderer":{"content":{"automixPlaylistVideoRenderer":{"navigationEndpoint":{"watchPlaylistEndpoint":{"playlistId":"RDAMVMauto"}}}}}}]
+            ${token?.let { ""","continuations":[{"nextRadioContinuationData":{"continuation":"$it"}}]""" } ?: ""}"""
+
+    /** The first piece of a mix: [songs] (each an id and a title) by [artist], with [token] for more when given. */
+    fun mix(songs: List<Pair<String, String>>, artist: String, token: String?) =
+        """{"responseContext":{},"contents":{"singleColumnMusicWatchNextResultsRenderer":{"tabbedRenderer":{"watchNextTabbedResultsRenderer":{"tabs":[
+            {"tabRenderer":{"content":{"musicQueueRenderer":{"content":{"playlistPanelRenderer":{${panel(songs, artist, token)}}}}}}}]}}}}}"""
+
+    /** A further piece of a mix, as the answer to its token. */
+    fun mixMore(songs: List<Pair<String, String>>, artist: String, token: String?) =
+        """{"responseContext":{},"continuationContents":{"playlistPanelContinuation":{${panel(songs, artist, token)}}}}"""
+
+    /** Songs found by a search, each an id, a title and its artist. */
+    fun songsFound(vararg songs: Triple<String, String, String>) =
+        searchShelf(songs.joinToString(",") { (id, title, artist) -> songRow(id, title, artist, null, "3:30") }, token = null)
+
     /** A browsed page with nothing on it: an empty answer, not a changed one. */
     val emptyPage = singleColumn("")
 
@@ -203,9 +227,17 @@ internal object YtCanned {
         albums = """{"musicTwoRowItemRendererV2":{"title":{"runs":[{"text":"Moon Safari"}]}}}""",
     )
 
-    private fun artistPageOf(name: String, songs: String, albums: String) =
+    /** An artist's page whose header offers their mix under [playlistId]. */
+    fun artistPageWithRadio(name: String, playlistId: String) = artistPageOf(
+        name,
+        songs = songRow("a-1", "Sexy Boy", "Air", "MPREb_a1" to "Moon Safari", null),
+        albums = ownAlbumTile("MPREb_a1", "Moon Safari", "1998"),
+        radio = """"startRadioButton":{"buttonRenderer":{"navigationEndpoint":{"watchPlaylistEndpoint":{"playlistId":"$playlistId","params":"wAEB"}}}},""",
+    )
+
+    private fun artistPageOf(name: String, songs: String, albums: String, radio: String = "") =
         """{"responseContext":{},
-            "header":{"musicImmersiveHeaderRenderer":{"title":{"runs":[{"text":"$name"}]},"description":{"runs":[{"text":"A short line."}]},
+            "header":{"musicImmersiveHeaderRenderer":{$radio"title":{"runs":[{"text":"$name"}]},"description":{"runs":[{"text":"A short line."}]},
                 "thumbnail":{"musicThumbnailRenderer":{"thumbnail":{"thumbnails":[
                     {"url":"https://lh3.googleusercontent.com/air-face=w540-h225","width":540},
                     {"url":"https://lh3.googleusercontent.com/air-face=w1080-h450","width":1080}]}}}}},

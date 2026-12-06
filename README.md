@@ -44,8 +44,9 @@ with Jetpack Compose. Licensed under the GNU GPL v3.
   artist that you do not have, a few at first and the rest under the expand button; they open
   and play as in the marketplace. Nobody knowing the artist leaves each section greyed, saying
   what would fill it.
-  Tapping a song plays that list from it; long-press
-  for play next, add to queue, like and dislike. While something is queued, home shows it under "music" and
+  Over an artist's albums and songs stand mix, play and add: mix starts a mix of the artist (see
+  YouTube Music below). Tapping a song plays that list from it; long-press
+  for play next, add to queue, start a mix from this song, like and dislike. While something is queued, home shows it under "music" and
   at the top of the quick list.
 - **Now playing**: the artist's picture dim behind the page where their server has one (or, failing
   that, a switched-on catalogue that knows them), the artist's name (a long one takes a second
@@ -57,7 +58,7 @@ with Jetpack Compose. Licensed under the GNU GPL v3.
   the heart greyed with a line saying why. Tap the cover for the transport: play or pause, previous and next, and the phone's
   media volume up and down; it closes on back, on a tap beside it, or by itself after a few
   seconds untouched. Swipe the cover to skip, tap the title for the song list, where
-  long-press moves a song or takes it out of the queue. By default previous, play or pause
+  long-press moves a song, takes it out of the queue or starts a mix from it. By default previous, play or pause
   and next also stand in a row above shuffle and repeat; settings can leave them to the cover
   tap alone. On a tall phone the controls sit at the foot of the screen.
 - **Internet**: opens the phone's default web browser where it was left. Change the default in
@@ -228,6 +229,23 @@ with Jetpack Compose. Licensed under the GNU GPL v3.
   each answer is kept in memory until the app is closed. Nothing about what is browsed or played
   is logged, and nothing is stored apart from the audio of what plays or is kept (see offline
   listening); the last few answers are kept in memory for a few minutes. Saving its playlists to your own servers is not built.
+- **Mixes** (while YouTube Music is on): the artist page's mix button and "start a mix from this
+  song" in every song's hold menu ask YouTube Music for its radio, the endless queue it builds from
+  a song or an artist. A menu named after the song or artist opens at once while it is asked;
+  closing it lets the mix go. What comes back replaces the queue and plays, and once fewer than three
+  of the mix's own songs are left after the one playing (songs you put among them do not count) the
+  next piece is asked for quietly and added to the end, for as long as the service has more. Taking
+  some of its songs out does not end it. The mix ends when something else is played, when YouTube Music
+  is switched off, or when the service has no more; nothing is asked for it after that, and a mix
+  only ever starts from a tap. A song from YouTube Music seeds its own mix; one from the phone or a
+  server is searched for by its title and artist, and only a song of the same title by the same
+  artist, by the rule artist pages use, seeds it; an artist is found as their page finds them.
+  With no sure match, an untagged artist, a service that cannot be reached or one that needs an
+  update, the menu says so in one line, with "try again" where that can help. While YouTube Music
+  is off, the button and the entries stay in place, greyed, saying to switch it on in settings.
+  Signed in, mixes are asked for with the account, so they are your own; signed out, they are
+  anyone's. With shuffle on, the next piece may come a little early or late. The mix is kept going
+  only while the launcher runs: after Android closes it, the queue it put back plays to its end.
 - **Signing in to YouTube Music** (optional, while it is on): its settings page offers "sign in", which first
   says plainly what it is (not an official sign-in; it keeps a session for your Google account on this phone;
   using it is outside the service's terms and carries some risk of the account being restricted; signing
@@ -237,8 +255,8 @@ with Jetpack Compose. Licensed under the GNU GPL v3.
   lands on the service's page, only the cookies a call is signed with are taken, proved by asking the
   account's name, sealed with the Keystore key the server sign-ins use, and the browser view's cookies,
   storage and cache are wiped, so no second copy stays; backing out keeps nothing, and if the app stops in
-  the middle of a sign-in the browser view is wiped at the next start. The page then names the account. Signed in, the home page (and so picks, mixes and playlists), album and playlist pages and songs
-  are asked for with the session, sent only to the service's own host over https, never along a redirect;
+  the middle of a sign-in the browser view is wiped at the next start. The page then names the account. Signed in, the home page (and so picks, mixes and playlists), album and playlist pages, songs and
+  started mixes are asked for with the session, sent only to the service's own host over https, never along a redirect;
   charts, new releases, genres, search and artist lookups stay anonymous. The marketplace's music twist gains
   "library": your liked songs (your "liked music" playlist, with play), playlists and saved albums (which
   open and play like any album) and followed artists (each opening your own artist of that name, greyed

@@ -28,7 +28,26 @@ interface MarketProvider {
     val apps: AppShelves? get() = null
     val artistLookup: ArtistLookup? get() = null
     val library: MusicLibrary? get() = null
+    val mixes: MusicMixes? get() = null
 }
+
+/**
+ * Mixes: the endless queue a catalogue builds from one song or one artist, a page at a time.
+ * Each answer carries a token for more while the catalogue has more to give. A song from the
+ * catalogue itself is named by its key; a song from anywhere else, and an artist, are found by
+ * name under the same rule artist pages use ([ArtistNames]), and the answer is null when nothing
+ * matches surely enough. Asking tells the catalogue what is being played from, so it is asked
+ * only on the owner's tap and, once a mix plays, for more of it.
+ */
+interface MusicMixes {
+    suspend fun songMix(key: String): MarketResult<MarketMix>
+    suspend fun matchedSongMix(title: String, artist: String): MarketResult<MarketMix?>
+    suspend fun artistMix(name: String): MarketResult<MarketMix?>
+    suspend fun moreMix(token: String): MarketResult<MarketMix>
+}
+
+/** Some of a mix, ready to queue, and the token for more of it when there is more. */
+data class MarketMix(val songs: List<Playable>, val more: String?)
 
 /**
  * The owner's own library on a catalogue they can sign in to: their liked songs, their

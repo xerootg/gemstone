@@ -66,6 +66,12 @@ internal object YtMusicInterface {
     const val NEW_RELEASES = "FEmusic_new_releases_albums"
     const val MOODS_AND_GENRES = "FEmusic_moods_and_genres"
 
+    /**
+     * What a song's mix is asked for under: this, then the song's video id, as the playlist the
+     * song plays in. An artist's mix is asked for under the playlist their page's radio button names.
+     */
+    const val SONG_MIX_PREFIX = "RDAMVM"
+
     // Search narrowed to one kind of result.
     const val SEARCH_SONGS = "EgWKAQIIAWoKEAkQBRAKEAMQBA%3D%3D"
     const val SEARCH_ALBUMS = "EgWKAQIYAWoKEAkQChAFEAMQBA%3D%3D"

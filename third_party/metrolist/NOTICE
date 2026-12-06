@@ -10,5 +10,7 @@ zunelauncher/sources/ytmusic/ follows Metrolist's way of telling an answer made 
 in (the web client's loggedOut flag and the logged_in tracking parameter), of finding the owner's
 rating of a song in an answer (like buttons that name their song, or sit in a song row's menu),
 and the browse ids of the owner's library (the liked music playlist, playlists, albums, followed
-artists).
+artists). Mixes follow Metrolist's way of asking for a song's radio (the playlist "RDAMVM" followed
+by the song's id), of sending a continuation token in the body of the "next" call, and of reading
+queue entries wrapped in a playlistPanelVideoWrapperRenderer.
 The code itself is written for this app.

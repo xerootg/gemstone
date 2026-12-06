@@ -142,6 +142,25 @@ internal class YtMusicClient(
     }
 
     /**
+     * A mix: what the interface queues in [playlistId], from the song [videoId] where one is
+     * given, with the [params] the playlist was named with. Asked afresh every time and never
+     * kept, so starting the same mix again gets a new one rather than a copy of the last.
+     */
+    suspend fun mix(videoId: String?, playlistId: String, params: String?, signed: Boolean): JsonObject =
+        call(YtMusicInterface.NEXT, signed = signed, fresh = true) {
+            if (videoId != null) put("videoId", videoId)
+            put("playlistId", playlistId)
+            if (params != null) put("params", params)
+            put("isAudioOnly", true)
+        }
+
+    /** More of a mix, from the [token] its last answer handed out: sent in the body, as this call takes it. Never kept. */
+    suspend fun mixMore(token: String, signed: Boolean): JsonObject = call(YtMusicInterface.NEXT, signed = signed, fresh = true) {
+        put("continuation", token)
+        put("isAudioOnly", true)
+    }
+
+    /**
      * The name of the account [session] belongs to, asked with that session alone, before it is
      * kept anywhere: what proves a sign-in worked. Never kept.
      */

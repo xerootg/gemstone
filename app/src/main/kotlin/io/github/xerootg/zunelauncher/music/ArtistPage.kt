@@ -58,6 +58,8 @@ import io.github.xerootg.zunelauncher.media.CatalogueAnswer
 import io.github.xerootg.zunelauncher.media.MarketAlbum
 import io.github.xerootg.zunelauncher.media.MarketProvider
 import io.github.xerootg.zunelauncher.media.MarketSong
+import io.github.xerootg.zunelauncher.media.MixSeed
+import io.github.xerootg.zunelauncher.media.mixerOf
 import io.github.xerootg.zunelauncher.media.RelatedArtist
 import io.github.xerootg.zunelauncher.market.MarketActions
 import io.github.xerootg.zunelauncher.market.PartHeading
@@ -81,6 +83,7 @@ import io.github.xerootg.zunelauncher.ui.RoundSpec
 import io.github.xerootg.zunelauncher.ui.ZuneIcon
 import io.github.xerootg.zunelauncher.ui.ZunePivot
 import io.github.xerootg.zunelauncher.ui.ZuneScreen
+import io.github.xerootg.zunelauncher.ui.ToolbarAction
 import io.github.xerootg.zunelauncher.ui.ZuneToolbar
 import io.github.xerootg.zunelauncher.ui.ZuneType
 import io.github.xerootg.zunelauncher.ui.zuneUnits
@@ -137,6 +140,9 @@ fun ArtistPage(app: ZuneApp, artist: Artist, open: (Screen, HeroOrigin?) -> Unit
     val trouble = troubles.firstOrNull { it.source == artist.id.source }?.trouble
     val own = SourceSide(knows, info != null, info?.info, trouble)
     val catalogue = rememberCatalogue(app, artist.name)
+    // Read with the catalogues, so switching the one that makes mixes on or off lights or greys the button.
+    val catalogues by app.market.collectAsState()
+    val mixBlocked = remember(catalogues, artist.name) { mixBlocked(MixSeed.Artist(artist.name), mixerOf(catalogues)?.id) }
     // The owner's own artists, to link a catalogue's related artists to; read only once there are some to link.
     val linking = catalogue.side.known.any { (_, details) -> details.related.isNotEmpty() }
     val library = rememberMedia(source, linking) { if (linking) artists() else emptyList() }
@@ -156,12 +162,12 @@ fun ArtistPage(app: ZuneApp, artist: Artist, open: (Screen, HeroOrigin?) -> Unit
                 ZunePivot(Sections, caption = artist.name) { page ->
                     when (page) {
                         0 -> Listing {
-                            toolbar(actions, artist)
+                            toolbar(actions, artist, mixBlocked)
                             albums?.let { albumRows(actions, it) }
                             storeAlbums(market, ArtistFill.albums(catalogue.side, albums), catalogue.retry)
                         }
                         1 -> Listing {
-                            toolbar(actions, artist)
+                            toolbar(actions, artist, mixBlocked)
                             tracks?.let { songRows(actions, it, onPhone) }
                             storeSongs(market, ArtistFill.songs(catalogue.side, tracks), catalogue.retry)
                         }
@@ -226,9 +232,22 @@ internal fun arrived(transition: TransitionScope, curve: (Float) -> Float): Floa
     }
 }
 
-private fun LazyListScope.toolbar(actions: MusicActions, artist: Artist) {
-    // The heading over the list follows the toolbar directly.
-    item { ZuneToolbar(playAndQueue(actions, artist.id), Modifier.padding(top = zuneUnits(16f)), gap = 0f) }
+/**
+ * Mix, then play and add, over the albums and the songs alike. While a mix cannot be started the
+ * button stays in its place, greyed, and the line under the toolbar says why.
+ */
+private fun LazyListScope.toolbar(actions: MusicActions, artist: Artist, mixBlocked: String?) {
+    val mix = ToolbarAction(ZuneIcon.Mix, mixBlocked?.let { "start a mix, unavailable: $it" } ?: "start a mix of this artist", enabled = mixBlocked == null) {
+        actions.mix.start(artist.name, MixSeed.Artist(artist.name))
+    }
+    item {
+        Column(Modifier.padding(top = zuneUnits(16f))) {
+            // The heading over the list follows the toolbar directly.
+            ZuneToolbar(listOf(mix) + playAndQueue(actions, artist.id), gap = 0f)
+            // The greyed button already speaks the reason; the line is for the eye only, not read twice.
+            if (mixBlocked != null) EmptyLine(mixBlocked, Modifier.clearAndSetSemantics {}, color = LocalPalette.current.text.copy(alpha = 0.4f))
+        }
+    }
 }
 
 @Composable
