@@ -232,6 +232,19 @@ class MixesTest {
     }
 
     @Test
+    fun aTokenHandedBackAgainEndsTheMixEvenAfterAnother() = runBlocking {
+        val first = mixSongs("a", "b")
+        catalogue.first = MarketResult.Found(MarketMix(first, more = "t1"))
+        startMix()
+        catalogue.more += MarketResult.Found(MarketMix(mixSongs("a"), more = "t2"))
+        catalogue.more += MarketResult.Found(MarketMix(mixSongs("b"), more = "t1"))
+        at(first, 1)
+        at(first, 1)
+        assertEquals(listOf("artist Air", "more t1", "more t2"), catalogue.asked)
+        assertTrue(appended.isEmpty())
+    }
+
+    @Test
     fun whatTheOwnerPlaysIsTheirsEvenWhenItHoldsTheMixsSongs() = runBlocking {
         val first = mixSongs("a", "b", "c", "d", "e")
         catalogue.first = MarketResult.Found(MarketMix(first, more = "t1"))

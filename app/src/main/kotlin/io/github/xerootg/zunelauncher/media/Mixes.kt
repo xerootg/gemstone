@@ -84,7 +84,8 @@ class Mixes(
     // something else. [songs] are every song the mix has queued, to count those left. [awaiting]
     // is the last one queued until the queue shows it: till then a queue without the mix's songs
     // is one that has not caught up yet, and asking again would only ask twice. [retried] says a
-    // catalogue out of reach was already asked once more since it last answered.
+    // catalogue out of reach was already asked once more since it last answered. [used] are the
+    // tokens the catalogue has answered, so one handed back again ends the mix instead of looping.
     private class Running(
         val providerId: String,
         val play: Long,
@@ -92,6 +93,7 @@ class Mixes(
         val songs: MutableSet<String>,
         var awaiting: String?,
         var retried: Boolean = false,
+        val used: MutableSet<String> = mutableSetOf(),
     )
 
     private var running: Running? = null
@@ -197,7 +199,8 @@ class Mixes(
                 }
                 is MarketResult.Found -> {
                     mix.retried = false
-                    val next = answer.value.more?.takeIf { it != asked }
+                    mix.used += asked
+                    val next = answer.value.more?.takeIf { it !in mix.used }
                     mix.more = next
                     token = next
                     val fresh = answer.value.songs.filter { it.id.encoded !in live }.distinctBy { it.id.encoded }
