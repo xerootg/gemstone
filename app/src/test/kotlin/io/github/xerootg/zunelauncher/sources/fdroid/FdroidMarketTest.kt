@@ -3,6 +3,7 @@ package io.github.xerootg.zunelauncher.sources.fdroid
 import io.github.xerootg.zunelauncher.media.InstallStep
 import io.github.xerootg.zunelauncher.media.MarketResult
 import io.github.xerootg.zunelauncher.media.MarketTrouble
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -24,6 +25,7 @@ import org.junit.Test
 import java.io.File
 import java.nio.file.Files
 import java.util.concurrent.TimeUnit
+import kotlin.coroutines.CoroutineContext
 
 /** The provider's rules for its copy and its installs, against a server on this machine and a clock of its own. */
 class FdroidMarketTest {
@@ -32,6 +34,16 @@ class FdroidMarketTest {
     private val dir: File = Files.createTempDirectory("fdroid").toFile()
     private val store = CatalogueStore(File(dir, "kept"))
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    // Runs what is launched at once, in the caller, up to its first suspension, so a test can put
+    // what the installer does ahead of the moment install returns. A dispatcher that says it needs
+    // no dispatch (Dispatchers.Unconfined among them) would instead queue a launch made from inside
+    // one of its own coroutines until that one suspends.
+    private val inline = CoroutineScope(
+        SupervisorJob() + object : CoroutineDispatcher() {
+            override fun dispatch(context: CoroutineContext, block: Runnable) = block.run()
+        },
+    )
     private var now = 1_700_000_000_000L
 
     @Before
@@ -42,10 +54,16 @@ class FdroidMarketTest {
     @After
     fun stop() {
         scope.cancel()
+        inline.cancel()
         server.shutdown()
     }
 
-    private fun market(installer: Installs = Installs { _, _, _, _ -> }, installed: InstalledApps = InstalledApps { null }, unmetered: Boolean = false) = FdroidMarket(
+    private fun market(
+        installer: Installs = Installs { _, _, _, _ -> },
+        installed: InstalledApps = InstalledApps { null },
+        unmetered: Boolean = false,
+        scope: CoroutineScope = this.scope,
+    ) = FdroidMarket(
         store,
         CatalogueFetcher(
             http, File(dir, "cache"), store, IndexParser(FdroidCanned.phone), FdroidCanned.TEST_PIN,
@@ -282,5 +300,77 @@ class FdroidMarketTest {
         assertEquals(1, synchronized(asked) { asked.size })
         synchronized(asked) { answers.getValue("org.example.notes") }(InstallStep.Done)
         until { synchronized(asked) { asked.size == 2 } }
+    }
+
+    @Test
+    fun updatingAllGoesOnWhenTheAppItWaitsOnIsInstalledAgainFromItsPage() = runBlocking {
+        val onPhone = mapOf("org.example.notes" to InstalledVersion("2.0", 20), "org.example.calculator" to InstalledVersion("4", 4))
+        val asked = mutableListOf<String>()
+        val market = market(
+            installer = Installs { name, _, _, step ->
+                val first = synchronized(asked) { asked += name; asked.size == 1 }
+                // The first question never reaches the owner, and the installer drops that session
+                // without a word when the app is tapped again; the second try goes through.
+                step(if (first) InstallStep.Confirming else InstallStep.Done)
+            },
+            installed = InstalledApps { onPhone[it] },
+        )
+        market.firstCopy()
+        market.checkUpdates(onPhone.keys)
+        market.updateAll()
+        market.installing("org.example.notes").first { it == InstallStep.Confirming }
+        market.install("org.example.notes")
+        until { synchronized(asked) { asked.size == 3 } && !market.updatingAll.value }
+        assertEquals(listOf("org.example.notes", "org.example.notes", "org.example.calculator"), synchronized(asked) { asked.toList() })
+    }
+
+    // Both of these run the installer inside install, so each app's install has ended and its
+    // page's step has been let go before updating all first looks at how it went.
+
+    @Test
+    fun updatingAllGoesOnWhenANewWorkingOutOfTheUpdatesLetsAFinishedInstallGoBeforeItLooks() = runBlocking {
+        val onPhone = mapOf("org.example.notes" to InstalledVersion("2.0", 20), "org.example.calculator" to InstalledVersion("4", 4))
+        val asked = mutableListOf<String>()
+        val shown = mutableListOf<InstallStep>()
+        lateinit var market: FdroidMarket
+        market = market(
+            installer = Installs { name, _, _, step ->
+                step(InstallStep.Done)
+                // The app on the phone looks just as it was, so the updates worked out again still list it.
+                runBlocking { market.checkUpdates(onPhone.keys) }
+                synchronized(asked) { asked += name; shown += market.installing(name).value }
+            },
+            installed = InstalledApps { onPhone[it] },
+            scope = inline,
+        )
+        market.firstCopy()
+        market.checkUpdates(onPhone.keys)
+        market.updateAll()
+        until { synchronized(asked) { asked.size == 2 } && !market.updatingAll.value }
+        assertEquals(listOf("org.example.notes", "org.example.calculator"), synchronized(asked) { asked.toList() })
+        assertEquals(listOf(InstallStep.Idle, InstallStep.Idle), synchronized(asked) { shown.toList() })
+    }
+
+    @Test
+    fun updatingAllGoesOnWhenAnAppsPageLetsAFailedInstallGoBeforeItLooks() = runBlocking {
+        val onPhone = mapOf("org.example.notes" to InstalledVersion("2.0", 20), "org.example.calculator" to InstalledVersion("4", 4))
+        val asked = mutableListOf<String>()
+        val shown = mutableListOf<InstallStep>()
+        lateinit var market: FdroidMarket
+        market = market(
+            installer = Installs { name, _, _, step ->
+                step(InstallStep.Failed("the system could not install it"))
+                market.forget(name)
+                synchronized(asked) { asked += name; shown += market.installing(name).value }
+            },
+            installed = InstalledApps { onPhone[it] },
+            scope = inline,
+        )
+        market.firstCopy()
+        market.checkUpdates(onPhone.keys)
+        market.updateAll()
+        until { synchronized(asked) { asked.size == 2 } && !market.updatingAll.value }
+        assertEquals(listOf("org.example.notes", "org.example.calculator"), synchronized(asked) { asked.toList() })
+        assertEquals(listOf(InstallStep.Idle, InstallStep.Idle), synchronized(asked) { shown.toList() })
     }
 }
