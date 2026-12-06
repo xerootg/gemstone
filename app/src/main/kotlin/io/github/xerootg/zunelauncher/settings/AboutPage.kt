@@ -59,6 +59,7 @@ fun AboutPage() {
                 ZuneText(
                     "free software under the GNU GPL v3. the Selawik font is used under the SIL Open Font License. " +
                         "YouTube Music songs are played with NewPipe Extractor (GPL v3), and its client and sign-in follow InnerTune and Metrolist (both GPL v3). " +
+                        "the settings export is sealed with Bouncy Castle's Argon2id (MIT licence). " +
                         "AirPods and Beats are read the way CAPod (GPL v3) reads them.",
                     ZuneType.InfoBody,
                     Modifier.hangFrom(57f, ZuneType.InfoBody),

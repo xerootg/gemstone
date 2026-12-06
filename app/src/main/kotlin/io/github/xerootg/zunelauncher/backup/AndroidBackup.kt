@@ -12,7 +12,7 @@ import io.github.xerootg.zunelauncher.MainActivity
 import io.github.xerootg.zunelauncher.data.StoredFiles
 import io.github.xerootg.zunelauncher.offline.KeptStore
 import io.github.xerootg.zunelauncher.scrobbling.ListenQueue
-import io.github.xerootg.zunelauncher.sources.KeystoreSecretBox
+import io.github.xerootg.zunelauncher.sources.SecretBox
 import io.github.xerootg.zunelauncher.sources.feeds.FeedStore
 import io.github.xerootg.zunelauncher.sources.feeds.FileBlobs
 import java.io.ByteArrayOutputStream
@@ -42,10 +42,10 @@ class PreferenceFile(private val prefs: SharedPreferences) : SettingFile {
 }
 
 /**
- * The export and import over this install's own files and key store. An import waiting is kept
- * outside backups, beside the other files that hold what was played.
+ * The export and import over this install's own files and [box], the one seal every stored secret
+ * uses. An import waiting is kept outside backups, beside the other files that hold what was played.
  */
-fun settingsBackup(context: Context): SettingsBackup {
+fun settingsBackup(context: Context, box: SecretBox): SettingsBackup {
     val noBackup = context.noBackupFilesDir
     return SettingsBackup(
         files = SettingAreas.associate { it.file to PreferenceFile(context.getSharedPreferences(it.file, Context.MODE_PRIVATE)) },
@@ -54,7 +54,7 @@ fun settingsBackup(context: Context): SettingsBackup {
             FileAreas.LISTENS to TextFile(FileBlobs(File(noBackup, StoredFiles.LISTENS_DIR)), ListenQueue.NAME),
             FileAreas.KEPT to TextFile(FileBlobs(File(noBackup, StoredFiles.KEPT_DIR)), KeptStore.FILE),
         ),
-        box = KeystoreSecretBox(),
+        box = box,
         staged = FileBlobs(File(noBackup, "restore")),
         warn = { Log.w("SettingsBackup", it) },
     )
@@ -70,8 +70,13 @@ fun writeDocument(context: Context, uri: Uri, bytes: ByteArray): Boolean = try {
     true
 } catch (e: Exception) {
     Log.w("SettingsBackup", "an export could not be written: ${e.javaClass.simpleName}")
-    runCatching { DocumentsContract.deleteDocument(context.contentResolver, uri) }
+    removeDocument(context, uri)
     false
+}
+
+/** Removes the document at [uri], if the place it is in lets it be removed. */
+fun removeDocument(context: Context, uri: Uri) {
+    runCatching { DocumentsContract.deleteDocument(context.contentResolver, uri) }
 }
 
 /** The document at [uri], or null when it cannot be read or is too large to be a settings file. */

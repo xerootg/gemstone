@@ -15,7 +15,7 @@ object Passphrase {
     fun hint(typed: CharSequence): String {
         val varied = typed.toSet().size >= VARIED
         return when {
-            typed.isEmpty() -> "at least $SHORTEST characters. a few unrelated words are easy to remember and hard to guess."
+            typed.isEmpty() -> "at least $SHORTEST characters: a few unrelated words work well"
             typed.length < SHORTEST -> "too short: ${SHORTEST - typed.length} more characters at least"
             !varied -> "too repetitive: use different words"
             typed.length < STRONG -> "fair: another word or two makes it much harder to guess"
@@ -23,12 +23,15 @@ object Passphrase {
         }
     }
 
+    /** Whether [typed] is too short or too repetitive to use, which the hint already says. */
+    fun weak(typed: CharSequence) = typed.length < SHORTEST || typed.toSet().size < VARIED
+
     /** What stops [typed] and [again] being used, or null when nothing does. */
     fun problem(typed: CharSequence, again: CharSequence): String? = when {
         typed.length < SHORTEST -> "the passphrase needs at least $SHORTEST characters"
         typed.toSet().size < VARIED -> "the passphrase is too repetitive"
         again.isEmpty() -> "type the passphrase again below it"
-        !typed.contentEquals(again) ->"the two passphrases are not the same"
+        !typed.contentEquals(again) -> "the two passphrases are not the same"
         else -> null
     }
 }

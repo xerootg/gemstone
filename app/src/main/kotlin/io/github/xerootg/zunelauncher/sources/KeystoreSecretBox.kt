@@ -34,11 +34,11 @@ class KeystoreSecretBox : SecretBox {
         null
     }
 
-    // Synchronized so two first uses at once cannot each make a key, one replacing the other.
-    @Synchronized
-    private fun key(): SecretKey {
+    // Under one lock for every box, so two first uses at once, even through two boxes, cannot
+    // each make a key, one replacing the other.
+    private fun key(): SecretKey = synchronized(KeystoreSecretBox::class.java) {
         val store = KeyStore.getInstance(KEYSTORE).apply { load(null) }
-        (store.getKey(ALIAS, null) as? SecretKey)?.let { return it }
+        (store.getKey(ALIAS, null) as? SecretKey)?.let { return@synchronized it }
         val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, KEYSTORE)
         generator.init(
             KeyGenParameterSpec.Builder(ALIAS, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
@@ -47,7 +47,7 @@ class KeystoreSecretBox : SecretBox {
                 .setKeySize(256)
                 .build(),
         )
-        return generator.generateKey()
+        generator.generateKey()
     }
 
     private companion object {

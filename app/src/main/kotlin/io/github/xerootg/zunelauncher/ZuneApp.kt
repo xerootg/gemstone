@@ -15,6 +15,7 @@ import io.github.xerootg.zunelauncher.automation.commands.Openers
 import io.github.xerootg.zunelauncher.automation.commands.PhoneShortcuts
 import io.github.xerootg.zunelauncher.automation.commands.ShortcutOpener
 import io.github.xerootg.zunelauncher.automation.commands.TaskerOpener
+import io.github.xerootg.zunelauncher.backup.Applied
 import io.github.xerootg.zunelauncher.backup.SettingsBackup
 import io.github.xerootg.zunelauncher.backup.settingsBackup
 import io.github.xerootg.zunelauncher.data.AppsRepo
@@ -193,15 +194,26 @@ class ZuneApp : Application() {
     lateinit var backup: SettingsBackup
         private set
 
+    /** How an import waiting ended at this start, for the backup page to say; null when none waited. */
+    var imported: Applied? = null
+        private set
+    private var importedShown = false
+
+    /** Whether the backup page should open to say how the import ended: true once a start. */
+    fun showImported(): Boolean = (imported != null && !importedShown).also { importedShown = true }
+
     override fun onCreate() {
         super.onCreate()
+        // One box for every sealed secret, the backup's too: it makes its key on first use, under one lock.
+        val secrets = KeystoreSecretBox()
         // An import waiting is written before anything reads a setting, so every part starts
         // from the imported ones. One that cannot be written stays, to be tried at the next start.
-        backup = settingsBackup(this)
-        try {
+        backup = settingsBackup(this, secrets)
+        imported = try {
             backup.applyStaged()
         } catch (e: Exception) {
             Log.w("SettingsBackup", "an import waiting could not be written: ${e.javaClass.simpleName}")
+            null
         }
         prefs = Prefs(this)
         apps = AppsRepo(this, prefs.appNames, prefs::forgetApp)
@@ -212,8 +224,6 @@ class ZuneApp : Application() {
         localMedia = LocalMediaSource(this)
         val http = sourceHttpClient()
         // Sign-ins are kept apart from the other settings, so the backup rules can leave them out.
-        // One box for every sealed secret: it makes its key on first use, under its own lock.
-        val secrets = KeystoreSecretBox()
         val sealedPrefs = PreferenceValues(getSharedPreferences(StoredFiles.SIGN_INS, MODE_PRIVATE))
         val accounts = AccountStore(sealedPrefs, secrets)
         // Beside the sign-ins, so the backup rules leave the sealed web hooks and commands out with them.

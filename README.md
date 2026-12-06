@@ -481,7 +481,8 @@ with Jetpack Compose. Licensed under the GNU GPL v3.
   file holds the server sign-ins (Immich, Home Assistant and the media servers), the YouTube
   Music session, the ListenBrainz token and its listens waiting, every automation action and
   chosen scene and lock, saved places and navigation apps, pins, app names and hiding, the look,
-  podcast subscriptions with the places in their episodes, ratings, what is kept offline (the
+  podcast subscriptions with the places in their episodes, ratings (which match songs only on
+  the phone they were made on), what is kept offline (the
   audio is downloaded again), the offline and scrobbling choices and earbuds' keys. The key is
   made from the passphrase with Argon2id (its parameters and a random salt in the file's plain
   header) and the rest is sealed with AES-256-GCM, the header bound to it, so nothing in the file
@@ -490,7 +491,8 @@ with Jetpack Compose. Licensed under the GNU GPL v3.
   before anything is written. Import asks for the file and the passphrase, then shows one page
   of what the file would put in place, counted by area with nothing secret shown; confirming
   replaces what is set up (nothing is merged) and restarts the launcher, which writes it before
-  anything reads a setting. A wrong passphrase, a damaged file or one from a newer version is
+  anything reads a setting, then opens the backup page with a line saying how it went (font
+  files picked for the typeface are not in the file and are picked again). A wrong passphrase, a damaged file or one from a newer version is
   one line, and nothing changes. Left out: whether each permission was asked for, the release
   check, caches, the feeds' episode lists, the app catalogue and the browser view's data. The
   file goes only where it is saved.
@@ -727,6 +729,9 @@ Needs the Android SDK with platform 36; put its path in `local.properties` as `s
 - Songs from YouTube Music are played with streams found by
   [NewPipe Extractor](https://github.com/TeamNewPipe/NewPipeExtractor), GPL v3 or later, used as a
   library with its own dependencies (`third_party/newpipe-extractor/NOTICE`).
+- The settings export's key is made from its passphrase with Argon2id from the
+  [Bouncy Castle](https://www.bouncycastle.org) Crypto APIs for Java, used as a library under the
+  Bouncy Castle licence, an MIT licence (`third_party/bouncycastle/LICENSE`).
 
 ## Not affiliated with Microsoft
 

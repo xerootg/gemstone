@@ -43,11 +43,13 @@ object BackupSummary {
         val accounts = text(signIns, AccountStore.LIST)?.let {
             runCatching { json.decodeFromString(ListSerializer(Account.serializer()), it) }.getOrNull()
         }.orEmpty()
-        val servers = if (accounts.isEmpty()) {
+        // A server whose sign-in could not be opened where the file was made comes without it.
+        val (signedIn, bare) = accounts.partition { signIns[AccountStore.SECRET + it.id] != null }
+        val servers = if (signedIn.isEmpty()) {
             "no servers signed in"
         } else {
-            countOf(accounts.size, "server signed in", "servers signed in") + ": " + accounts.map { kindName(it.kind) }.distinct().joinToString(", ")
-        }
+            countOf(signedIn.size, "server signed in", "servers signed in") + ": " + signedIn.map { kindName(it.kind) }.distinct().joinToString(", ")
+        } + if (bare.isEmpty()) "" else ", " + countOf(bare.size, "server without its sign-in", "servers without their sign-ins")
 
         val chosen = signIns.keys.filter { it.startsWith(ChoiceStore.PREFIX) }.sumOf { listSize(signIns, it) }
         val automation = listOf(
@@ -83,7 +85,8 @@ object BackupSummary {
                 countOf(AppChoices.hidden(names).size, "hidden app", "hidden apps"),
             ).joinToString(", "),
             countOf(subscriptions, "podcast", "podcasts") + ", " + countOf(places, "place in an episode", "places in episodes"),
-            countOf(ratings, "rating of the phone's songs", "ratings of the phone's songs"),
+            // Ratings name songs by the phone's own media ids, which only mean the same songs there.
+            countOf(ratings, "rating of the phone's songs", "ratings of the phone's songs") + if (ratings > 0) ", matching only on the phone they came from" else "",
             countOf(kept, "item kept offline", "items kept offline") + if (kept > 0) ", downloaded again" else "",
             countOf(earbuds, "set of earbuds' keys", "sets of earbuds' keys"),
             "theme, accent and every other choice",

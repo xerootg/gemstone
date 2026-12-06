@@ -229,7 +229,7 @@ class SettingsBackupTest {
         assertEquals("1 saved place", lines[4])
         assertEquals("2 pins, 1 renamed app, 1 hidden app", lines[5])
         assertEquals("1 podcast, 1 place in an episode", lines[6])
-        assertEquals("1 rating of the phone's songs", lines[7])
+        assertEquals("1 rating of the phone's songs, matching only on the phone they came from", lines[7])
         assertEquals("1 item kept offline, downloaded again", lines[8])
         assertEquals("1 set of earbuds' keys", lines[9])
         val all = lines.joinToString("\n")
@@ -243,9 +243,71 @@ class SettingsBackupTest {
         val new = used("b")
         new.staged.write("restore.json", "{ not json")
         val before = new.everything()
-        new.backup.applyStaged()
+        assertEquals(Applied.Dropped, new.backup.applyStaged())
         assertFalse(new.backup.hasStaged())
         assertNotNull(new.settings.map[SettingValues.KEY_THEME])
         assertEquals((before as List<*>).take(2), (new.everything() as List<*>).take(2))
+    }
+
+    @Test
+    fun `a payload that opens but holds a kind of value this version does not know is from a newer one`() {
+        val new = used("b")
+        val before = new.everything()
+        val later = BackupFile.seal(
+            """{"settings":{"zune":{"theme":{"type":"colour","value":"#fff"}}}}""".toByteArray(),
+            passphrase,
+            FastKdf,
+        )
+        assertEquals(Restore.Newer, new.backup.open(later, passphrase))
+        assertEquals(before, new.everything())
+    }
+
+    @Test
+    fun `an import is applied once and says so, then nothing waits`() {
+        val new = Install("b")
+        val restore = new.backup.open(filled("a").backup.export(passphrase, FastKdf).bytes, passphrase) as Restore.Ready
+        new.backup.stage(restore.snapshot)
+        assertEquals(Applied.Done, new.backup.applyStaged())
+        assertTrue(new.staged.map.isEmpty())
+        assertNull(new.backup.applyStaged())
+    }
+
+    @Test
+    fun `an import that cannot be written is tried at three starts, then dropped`() {
+        val old = filled("a")
+        val new = Install("b")
+        val stuck = object : SettingFile {
+            override fun read(): Map<String, *> = emptyMap<String, Any>()
+            override fun replace(values: Map<String, Any>) = error("refused")
+        }
+        val backup = SettingsBackup(new.files + (StoredFiles.SETTINGS to stuck), emptyMap(), new.box, new.staged)
+        val restore = backup.open(old.backup.export(passphrase, FastKdf).bytes, passphrase) as Restore.Ready
+        backup.stage(restore.snapshot)
+        repeat(3) { start ->
+            assertTrue("start ${start + 1} throws", runCatching { backup.applyStaged() }.isFailure)
+            assertTrue(backup.hasStaged())
+        }
+        assertEquals(Applied.Dropped, backup.applyStaged())
+        assertFalse(backup.hasStaged())
+        assertTrue(new.staged.map.isEmpty())
+    }
+
+    @Test
+    fun `a sign-in carried in plain instead of as a secret is refused, so it never lands unsealed`() {
+        val new = Install("b")
+        val plain = BackupFile.seal(
+            """{"settings":{"${StoredFiles.SIGN_INS}":{"${AccountStore.SECRET}x":{"type":"text","value":"key"}}}}""".toByteArray(),
+            passphrase,
+            FastKdf,
+        )
+        assertEquals(Restore.WrongOrDamaged, new.backup.open(plain, passphrase))
+    }
+
+    @Test
+    fun `a server whose sign-in stayed out is counted apart`() {
+        val old = filled("a")
+        old.signIns.put(AccountStore.SECRET + immich.id, InstallBox().seal("from a reset key store"))
+        val restore = Install("b").backup.open(old.backup.export(passphrase, FastKdf).bytes, passphrase) as Restore.Ready
+        assertEquals("2 servers signed in: jellyfin, home assistant, 1 server without its sign-in", BackupSummary.of(restore.snapshot)[0])
     }
 }

@@ -26,7 +26,9 @@ data class KdfParams(val memoryKiB: Int, val iterations: Int, val parallelism: I
         /** 64 MiB and three passes: about a second or two on a phone, and costly to guess at in bulk. */
         val Default = KdfParams(memoryKiB = 64 * 1024, iterations = 3, parallelism = 1)
 
-        private val MEMORY = 8 * 1024..256 * 1024
+        // At most twice the default: more than this launcher's heap can spare is refused before
+        // it is asked for, rather than run out of memory part way.
+        private val MEMORY = 8 * 1024..128 * 1024
         private val ITERATIONS = 1..10
         private val PARALLELISM = 1..4
     }
@@ -59,6 +61,10 @@ sealed interface Opened {
  * (big-endian), the header as JSON, then the ciphertext with its tag.
  */
 object BackupFile {
+    /**
+     * The format's version. Raised whenever a file made by this version could not be read by an
+     * older one: a new header field it needs, or a new kind of stored value in the payload.
+     */
     const val VERSION = 1
 
     private val MAGIC = "HOMESETS".toByteArray(Charsets.US_ASCII)

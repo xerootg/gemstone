@@ -20,14 +20,19 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import io.github.xerootg.zunelauncher.Screen
 import io.github.xerootg.zunelauncher.ZuneApp
+import io.github.xerootg.zunelauncher.backup.Applied
 import io.github.xerootg.zunelauncher.backup.BackupSummary
 import io.github.xerootg.zunelauncher.backup.Passphrase
 import io.github.xerootg.zunelauncher.backup.Restore
 import io.github.xerootg.zunelauncher.backup.Snapshot
 import io.github.xerootg.zunelauncher.backup.exportName
 import io.github.xerootg.zunelauncher.backup.readDocument
+import io.github.xerootg.zunelauncher.backup.removeDocument
 import io.github.xerootg.zunelauncher.backup.restartLauncher
 import io.github.xerootg.zunelauncher.backup.writeDocument
 import io.github.xerootg.zunelauncher.motion.zuneItem
@@ -44,9 +49,15 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** The backup page: what an export is, then the two ways through it. */
+/** The backup page: how an import just ended, if one did, what an export is, then the two ways through it. */
 @Composable
-internal fun ColumnScope.BackupSettings(open: (Screen) -> Unit) {
+internal fun ColumnScope.BackupSettings(app: ZuneApp, open: (Screen) -> Unit) {
+    when (app.imported) {
+        Applied.Done -> SettingHint("settings imported. font files you picked were not in the file: pick them again.")
+        Applied.Dropped -> SettingHint("the import could not be finished: some settings may still be from before it. import the file again.")
+        null -> Unit
+    }
+    if (app.imported != null) Spacer(Modifier.height(zuneUnits(8f)))
     SettingHint("an export holds every setting, server sign-in and automation action, sealed with a passphrase you choose. it goes only where you save it.")
     Spacer(Modifier.height(zuneUnits(8f)))
     SettingRow("export settings", detail = "to a file, sealed with a passphrase") { open(Screen.BackupExport) }
@@ -72,7 +83,16 @@ fun ExportScreen(app: ZuneApp) {
     val problem = Passphrase.problem(typed, again)
 
     val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(FILE_TYPE)) { uri ->
-        val (bytes, leftOut) = sealed ?: return@rememberLauncherForActivityResult
+        val (bytes, leftOut) = sealed ?: run {
+            // The launcher was closed while the place was chosen, and the sealed file went with
+            // it: the empty document the picker made is removed rather than left looking saved.
+            busy = false
+            if (uri != null) {
+                scope.launch(Dispatchers.IO + NonCancellable) { removeDocument(context, uri) }
+                said = "not saved: the launcher closed while the place was chosen. save again"
+            }
+            return@rememberLauncherForActivityResult
+        }
         sealed = null
         if (uri == null) {
             busy = false
@@ -107,8 +127,9 @@ fun ExportScreen(app: ZuneApp) {
             }
             item(key = "hint") { FormNote(Passphrase.hint(typed), Modifier.zuneItem(3)) }
             item(key = "status") {
-                // Always present, so the button stays put as the lines change.
-                FormNote(said ?: problem.takeUnless { busy || typed.isEmpty() }.orEmpty(), Modifier.zuneItem(4))
+                // Always present, so the button stays put as the lines change; what the hint
+                // already says about the passphrase is not said again here.
+                StatusNote(said ?: problem.takeUnless { busy || Passphrase.weak(typed) }.orEmpty(), Modifier.zuneItem(4))
             }
             item(key = "go") {
                 ZuneWideButton(ZuneIcon.Remove, if (busy) "sealing…" else "save to a file", Modifier.zuneItem(5), enabled = !busy && problem == null) {
@@ -116,9 +137,11 @@ fun ExportScreen(app: ZuneApp) {
                     said = null
                     val passphrase = typed.toCharArray()
                     scope.launch {
+                        // Anything at all, running out of memory too, is one line: the launcher is
+                        // the home screen and must not fall over.
                         val exported = try {
                             withContext(Dispatchers.Default) { app.backup.export(passphrase) }
-                        } catch (e: Exception) {
+                        } catch (e: Throwable) {
                             null
                         } finally {
                             passphrase.fill('\u0000')
@@ -181,7 +204,7 @@ fun ImportScreen(app: ZuneApp) {
                     item(key = "about") {
                         FormNote("choose a file exported from this launcher, on this phone or another, by this build or another.", Modifier.zuneItem(0))
                     }
-                    item(key = "status") { FormNote(said.orEmpty(), Modifier.zuneItem(1)) }
+                    item(key = "status") { StatusNote(said.orEmpty(), Modifier.zuneItem(1)) }
                     item(key = "go") {
                         ZuneWideButton(ZuneIcon.Install, if (busy) "reading…" else "choose the file", Modifier.zuneItem(2), enabled = !busy) {
                             pick.launch(arrayOf(ANY_TYPE))
@@ -193,15 +216,19 @@ fun ImportScreen(app: ZuneApp) {
                     item(key = "typed") {
                         ZuneTextBox(typed, { typed = it; said = null }, "passphrase", Modifier.zuneItem(1), kind = EntryKind.Secret)
                     }
-                    item(key = "status") { FormNote(said.orEmpty(), Modifier.zuneItem(2)) }
+                    item(key = "status") { StatusNote(said.orEmpty(), Modifier.zuneItem(2)) }
                     item(key = "go") {
                         ZuneWideButton(ZuneIcon.Open, if (busy) "opening…" else "open", Modifier.zuneItem(3), enabled = !busy && typed.isNotEmpty()) {
                             busy = true
                             said = null
                             val passphrase = typed.toCharArray()
                             scope.launch {
+                                // A file that makes opening fail in any way, even by asking for
+                                // more memory than the phone gives, is damaged: one line, not a crash.
                                 val restore = try {
                                     withContext(Dispatchers.Default) { app.backup.open(now.file, passphrase) }
+                                } catch (e: Throwable) {
+                                    Restore.WrongOrDamaged
                                 } finally {
                                     passphrase.fill('\u0000')
                                 }
@@ -262,10 +289,16 @@ private fun LazyListScope.confirm(open: ImportStep.Open, busy: Boolean, said: St
             Modifier.zuneItem(after),
         )
     }
-    item(key = "status") { FormNote(said.orEmpty(), Modifier.zuneItem(after + 1)) }
+    item(key = "status") { StatusNote(said.orEmpty(), Modifier.zuneItem(after + 1)) }
     item(key = "go") {
         ZuneWideButton(ZuneIcon.Install, if (busy) "replacing…" else "replace and restart", Modifier.zuneItem(after + 2), enabled = !busy, onClick = replace)
     }
+}
+
+/** A form note whose changes are read out, so a screen reader hears each result as it comes. */
+@Composable
+private fun StatusNote(text: String, modifier: Modifier = Modifier) {
+    FormNote(text, modifier.semantics { liveRegion = LiveRegionMode.Polite })
 }
 
 /** A form's scrolling list, clear of the keyboard, starting where every settings page does. */

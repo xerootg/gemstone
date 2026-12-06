@@ -1,5 +1,6 @@
 package io.github.xerootg.zunelauncher.backup
 
+import io.github.xerootg.zunelauncher.data.StoredFiles
 import io.github.xerootg.zunelauncher.sources.SecretBox
 import io.github.xerootg.zunelauncher.sources.feeds.Blobs
 import kotlinx.serialization.json.Json
@@ -37,6 +38,9 @@ sealed interface Restore {
     data object Newer : Restore
     data object WrongOrDamaged : Restore
 }
+
+/** How an import waiting ended at start: written in full, or given up on. */
+enum class Applied { Done, Dropped }
 
 /**
  * Exports every setting to one file sealed with the owner's passphrase, and imports one back.
@@ -99,10 +103,12 @@ class SettingsBackup(
         Opened.Newer -> Restore.Newer
         Opened.WrongOrDamaged -> Restore.WrongOrDamaged
         is Opened.Plain -> try {
-            Restore.Ready(json.decodeFromString(Snapshot.serializer(), String(opened.bytes, Charsets.UTF_8)))
+            val snapshot = json.decodeFromString(Snapshot.serializer(), String(opened.bytes, Charsets.UTF_8))
+            if (carriesSecretsOpened(snapshot)) Restore.Ready(snapshot) else Restore.WrongOrDamaged
         } catch (e: Exception) {
-            // Sealed by the right passphrase but not readable: made by something else, so damaged.
-            Restore.WrongOrDamaged
+            // It opened, so the passphrase was right and nothing was changed on the way: a
+            // payload this version cannot read was made by a later one.
+            Restore.Newer
         } finally {
             opened.bytes.fill(0)
         }
@@ -128,17 +134,32 @@ class SettingsBackup(
      * Writes an import that waits over every file it covers, then drops it; call at start, before
      * anything reads a setting. A file this version knows that the import does not hold is
      * emptied, as it was empty where the export was made; values only this install keeps stay.
+     * Gives how it ended, or null when nothing waited. Throws when a file cannot be written; the
+     * import then stays for the next start, but only for [MOST_TRIES] starts in all, so one that
+     * can never be written does not go over the owner's later changes at every start.
      */
-    fun applyStaged() {
-        val text = staged.read(STAGED) ?: return
+    fun applyStaged(): Applied? {
+        val text = staged.read(STAGED) ?: return null
+        // Counted before trying, so a start that dies part way counts too.
+        val tries = (staged.read(TRIES)?.toIntOrNull() ?: 0) + 1
+        if (tries > MOST_TRIES) {
+            warn("an import waiting failed $MOST_TRIES starts in a row and was dropped")
+            drop()
+            return Applied.Dropped
+        }
+        staged.write(TRIES, tries.toString())
         val snapshot = try {
             json.decodeFromString(Snapshot.serializer(), text)
         } catch (e: Exception) {
             warn("an import waiting could not be read: ${e.javaClass.simpleName}")
-            staged.write(STAGED, null)
-            return
+            drop()
+            return Applied.Dropped
         }
-        for (area in SettingAreas) {
+        // The whole files and the plain settings first and the sign-ins last, so a start that
+        // fails part way leaves the old sign-ins beside new data rather than new sign-ins beside
+        // old data, such as old listens reported to a newly imported account.
+        texts.forEach { (name, file) -> file.write(snapshot.files[name]) }
+        for (area in SettingAreas.sortedBy { it.file == StoredFiles.SIGN_INS }) {
             val file = files[area.file] ?: continue
             val own = file.read().filterKeys(area.leftOut)
             val incoming = snapshot.settings[area.file].orEmpty().filterKeys { !area.leftOut(it) }
@@ -146,8 +167,25 @@ class SettingsBackup(
             @Suppress("UNCHECKED_CAST")
             file.replace((own as Map<String, Any>) + incoming)
         }
-        texts.forEach { (name, file) -> file.write(snapshot.files[name]) }
+        drop()
+        return Applied.Done
+    }
+
+    private fun drop() {
         staged.write(STAGED, null)
+        staged.write(TRIES, null)
+    }
+
+    // Whether every value the key store seals here comes as a secret, as this launcher's exports
+    // carry them: one in plain under such a key would be written to the phone unsealed.
+    private fun carriesSecretsOpened(snapshot: Snapshot): Boolean = SettingAreas.all { area ->
+        snapshot.settings[area.file].orEmpty().all { (key, value) ->
+            when {
+                area.sealed(key) -> value is Stored.Secret
+                key in area.sealedFields -> value is Stored.SecretIn || value is Stored.Text
+                else -> true
+            }
+        }
     }
 
     // A sealed field opened in place, or null when it cannot be opened.
@@ -170,6 +208,8 @@ class SettingsBackup(
 
     private companion object {
         const val STAGED = "restore.json"
+        const val TRIES = "restore.tries"
+        const val MOST_TRIES = 3
         val json = Json { ignoreUnknownKeys = true }
 
         // A preference's value as carried; one of a type preferences cannot hold is left out.

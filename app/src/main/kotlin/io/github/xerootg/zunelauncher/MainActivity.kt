@@ -495,6 +495,8 @@ private fun ZuneRoot(
             }
         }
     }
+    // Straight after an import's restart, the backup page says how it went.
+    LaunchedEffect(Unit) { if (app.showImported()) navigator.push(Screen.Setting(SettingPage.Backup)) }
     val open: (Screen, HeroOrigin?) -> Unit = { target, hero -> navigator.push(target, hero) }
     // Kept the same from frame to frame, so providing it never redraws the screens.
     val openPlain = remember<(Screen) -> Unit> { { navigator.push(it) } }

@@ -1,7 +1,9 @@
 package io.github.xerootg.zunelauncher.backup
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class PassphraseTest {
@@ -11,6 +13,14 @@ class PassphraseTest {
         assertEquals("too repetitive: use different words", Passphrase.hint("aaaaaaaaaaaaaaaa"))
         assertEquals("fair: another word or two makes it much harder to guess", Passphrase.hint("purple lantern"))
         assertEquals("strong", Passphrase.hint("purple lantern quietly"))
+    }
+
+    @Test
+    fun `too short or too repetitive is weak, which the hint covers`() {
+        assertTrue(Passphrase.weak(""))
+        assertTrue(Passphrase.weak("short"))
+        assertTrue(Passphrase.weak("abababababababab"))
+        assertFalse(Passphrase.weak("purple lantern"))
     }
 
     @Test

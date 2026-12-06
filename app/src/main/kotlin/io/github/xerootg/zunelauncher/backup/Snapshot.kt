@@ -3,7 +3,10 @@ package io.github.xerootg.zunelauncher.backup
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
-/** One stored value as a settings file holds it, by its type there. */
+/**
+ * One stored value as a settings file holds it, by its type there. A new kind here is one an older
+ * version cannot read, so adding one raises [BackupFile.VERSION].
+ */
 @Serializable
 sealed interface Stored {
     @Serializable @SerialName("text")
