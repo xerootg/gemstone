@@ -38,13 +38,17 @@ import java.util.concurrent.ConcurrentHashMap
  * version, comes from [installed].
  *
  * Its updates are worked out from the kept copy and the apps on the phone whenever it is told
- * which those are ([checkUpdates]), never by asking the network.
+ * which those are ([checkUpdates]), never by asking the network. A copy made by an older version
+ * of the app, or for the phone as it was, may not name the keys an update must be signed with, so
+ * it gives no updates until it has been read anew; that read starts at once on an [unmetered]
+ * network, and otherwise when the apps section or an app's page opens.
  */
 class FdroidMarket(
     private val store: CatalogueStore,
     private val fetcher: CatalogueFetcher,
     private val installed: InstalledApps,
     private val installer: Installs,
+    private val unmetered: () -> Boolean,
     private val scope: CoroutineScope,
     private val clock: () -> Long = System::currentTimeMillis,
 ) : MarketProvider, AppShelves {
@@ -75,8 +79,9 @@ class FdroidMarket(
 
     private val installs = ConcurrentHashMap<String, MutableStateFlow<InstallStep>>()
 
-    private val _updates = MutableStateFlow<List<MarketUpdate>>(emptyList())
-    override val updates: StateFlow<List<MarketUpdate>> = _updates
+    // Null until worked out from a copy that names the keys updates are signed with.
+    private val _updates = MutableStateFlow<List<MarketUpdate>?>(null)
+    override val updates: StateFlow<List<MarketUpdate>?> = _updates
 
     private val _updatingAll = MutableStateFlow(false)
     override val updatingAll: StateFlow<Boolean> = _updatingAll
@@ -88,18 +93,31 @@ class FdroidMarket(
     @Volatile
     private var phonePackages: Set<String>? = null
 
+    // Whether a copy that does not suit has already been sent for unasked, so a read that keeps
+    // failing is not started again each time the apps on the phone change.
+    @Volatile
+    private var unsuitedReadStarted = false
+
     /**
      * Works the updates out again for the apps on the phone named by [packages] (package names in
-     * the owner's own profile, where installs from here go). With no copy yet there are none; the
-     * copy is read from disk the first time, but nothing is downloaded.
+     * the owner's own profile, where installs from here go). With no copy yet they are not known;
+     * the copy is read from disk the first time, but nothing is downloaded for a first copy. A
+     * copy that does not suit gives none either, and is read anew once, unasked, on an unmetered
+     * network.
      */
     suspend fun checkUpdates(packages: Set<String>) = updatesLock.withLock {
         phonePackages = packages
         val copy = copy()
-        _updates.value = if (copy == null) {
-            emptyList()
-        } else {
-            withContext(Dispatchers.IO) { findUpdates(copy.byId, packages, installed) }.map { found ->
+        _updates.value = when {
+            copy == null -> null
+            !fetcher.suits(copy.head) -> {
+                if (!unsuitedReadStarted && unmetered()) {
+                    unsuitedReadStarted = true
+                    freshen(force = false)
+                }
+                null
+            }
+            else -> withContext(Dispatchers.IO) { findUpdates(copy.byId, packages, installed) }.map { found ->
                 val entry = found.entry
                 MarketUpdate(
                     app = shown(entry),
@@ -122,12 +140,16 @@ class FdroidMarket(
             if (_updatingAll.value) return
             _updatingAll.value = true
         }
-        val keys = _updates.value.filter { it.blocked == null }.map { it.app.key }
+        val keys = _updates.value.orEmpty().filter { it.blocked == null }.map { it.app.key }
         scope.launch {
             try {
                 for (key in keys) {
                     if (install(key) !is MarketResult.Found) continue
-                    val end = withTimeoutOrNull(OWNER_WAIT_MS) { flowOf(key).first { it == InstallStep.Done || it is InstallStep.Failed || it == InstallStep.Idle } }
+                    val step = flowOf(key)
+                    // The download and its check end on their own (a stalled download times out),
+                    // so only the wait on the owner's answer is bounded here.
+                    val handed = step.first { !it.busy }
+                    val end = if (handed == InstallStep.Confirming) withTimeoutOrNull(OWNER_WAIT_MS) { step.first { it.ended } } else handed
                     if (end == null || (end as? InstallStep.Failed)?.cancelled == true) break
                 }
             } finally {
@@ -200,6 +222,9 @@ class FdroidMarket(
         val app = withContext(Dispatchers.IO) { copy.app(key) } ?: return MarketResult.Refused(MarketTrouble.Failed)
         val version = app.version
         val onPhone = installed.version(app.id)
+        // A copy that does not suit may not name the keys, so it cannot say whether the update would be taken.
+        val suits = fetcher.suits(copy.head)
+        if (!suits) freshen(force = false)
         val check = updateCheck(version?.let { OfferedVersion(it.name, it.code, it.signers) }, onPhone, if (isNewer(version?.code, onPhone?.code)) installed.signers(app.id) else emptyList())
         return MarketResult.Found(
             MarketAppDetails(
@@ -218,6 +243,7 @@ class FdroidMarket(
                 blocked = when {
                     version == null -> "no version of it suits this phone"
                     check == UpdateCheck.Elsewhere -> ELSEWHERE
+                    check != UpdateCheck.None && !suits -> REREADING
                     else -> null
                 },
                 source = githubRepository(app.sourceCode),
@@ -295,7 +321,8 @@ class FdroidMarket(
     private suspend fun read(force: Boolean): Outcome {
         val kept = copy()
         val checked = withContext(Dispatchers.IO) { store.checkedAt() }
-        if (!force && kept != null && checked != null && clock() - checked in 0 until DAY_MS) {
+        // A copy that does not suit is read anew whatever its age.
+        if (!force && kept != null && fetcher.suits(kept.head) && checked != null && clock() - checked in 0 until DAY_MS) {
             // A forced read that failed leaves nothing to warn of while the copy is still current.
             return Outcome(_status.value?.takeUnless { it.failed }, askAgain = false)
         }
@@ -339,6 +366,9 @@ class FdroidMarket(
 
         /** Why an app with a newer version in the catalogue cannot be updated from here. */
         const val ELSEWHERE = "the copy on this phone came from elsewhere, so it cannot be updated from here"
+
+        /** Why an update waits while the catalogue's copy does not suit and is to be read anew. */
+        const val REREADING = "the catalogue has to be read again before this can be updated"
 
         private fun lineFor(step: FetchStep) = when (step) {
             FetchStep.Entry -> "checking for a new catalogue"

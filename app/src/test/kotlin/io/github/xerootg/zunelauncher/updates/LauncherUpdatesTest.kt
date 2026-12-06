@@ -38,7 +38,7 @@ class LauncherUpdatesTest {
         server.shutdown()
     }
 
-    private fun updates(code: Long = 9) = LauncherUpdates(http, values, code, scope, { now }, server.url("/latest").toString())
+    private fun updates(code: Long = 9) = LauncherUpdates(http, values, code, "0.2.9", scope, { now }, server.url("/latest").toString())
 
     @Test
     fun aNewerReleaseIsFoundAndShownAgainAfterARestart() = runBlocking {
@@ -77,5 +77,19 @@ class LauncherUpdatesTest {
         updates.check()
         val failed = withTimeout(5_000) { updates.state.first { it is ReleaseState.Failed } }
         assertEquals(ReleaseState.Failed("github has no release to compare with yet"), failed)
+    }
+
+    @Test
+    fun theOwnerOpeningThePageDuringAnUnaskedCheckSeesItsOutcome() = runBlocking {
+        server.enqueue(MockResponse().setResponseCode(500).setHeadersDelay(300, TimeUnit.MILLISECONDS))
+        val updates = updates()
+        updates.checkIfDue(unmetered = true)
+        withTimeout(5_000) { while (server.requestCount < 1) delay(10) }
+        updates.check()
+        assertEquals(ReleaseState.Checking, updates.state.value)
+        val failed = withTimeout(5_000) { updates.state.first { it is ReleaseState.Failed } }
+        assertEquals(ReleaseState.Failed("github answered with an error"), failed)
+        // The page's ask was taken by the one already out, not sent again.
+        assertEquals(1, server.requestCount)
     }
 }

@@ -9,6 +9,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
@@ -17,6 +18,8 @@ import io.github.xerootg.zunelauncher.sources.fdroid.PhoneApps
 import io.github.xerootg.zunelauncher.updates.LauncherRepo
 import io.github.xerootg.zunelauncher.updates.Obtainium
 import io.github.xerootg.zunelauncher.updates.ReleaseState
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /**
  * The launcher's own updates: asks GitHub for the newest release as the page opens, and says in
@@ -31,9 +34,12 @@ internal fun ColumnScope.UpdatesSettings(app: ZuneApp) {
     LaunchedEffect(Unit) { updates.check() }
     val state by updates.state.collectAsState()
     val obtainium = readOnResume { Obtainium.installed(context) }
-    // Asked once: the key a copy is signed with does not change while it runs.
-    val releaseSigned = remember { LauncherRepo.RELEASE_SIGNER in PhoneApps(context.packageManager).signers(context.packageName) }
-    val running = remember { context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "unknown" }
+    // Asked once, off the main thread: the key a copy is signed with does not change while it
+    // runs. Until the answer is in, the line about it is left out rather than shown wrongly.
+    val releaseSigned by produceState(true) {
+        value = withContext(Dispatchers.Default) { LauncherRepo.RELEASE_SIGNER in PhoneApps(context.packageManager).signers(context.packageName) }
+    }
+    val running = updates.runningName
     var failed by remember { mutableStateOf<String?>(null) }
     SettingHint(releaseLine(state, running))
     val newer = state as? ReleaseState.Newer

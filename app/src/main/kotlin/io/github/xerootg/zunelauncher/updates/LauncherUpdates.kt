@@ -19,12 +19,15 @@ import java.io.IOException
  * or the release page to take over.
  *
  * The newest release's tag and when it was last asked are kept in [values] (nothing secret), so
- * what was found shows again after a restart without asking.
+ * what was found shows again after a restart without asking. The time is kept as the ask starts,
+ * so a daily check that fails counts as that day's check and is not tried again until the next.
+ * [runningName] is the running copy's version name, for the page to show.
  */
 class LauncherUpdates(
     private val http: OkHttpClient,
     private val values: KeyValues,
     private val versionCode: Long,
+    val runningName: String,
     private val scope: CoroutineScope,
     private val clock: () -> Long = System::currentTimeMillis,
     private val address: String = LauncherRepo.LATEST,
@@ -32,8 +35,10 @@ class LauncherUpdates(
     private val _state = MutableStateFlow(kept())
     val state: StateFlow<ReleaseState> = _state
 
-    // Guarded by this object, so two checks never run at once.
+    // Both guarded by this object: whether an ask is out, so two never run at once, and whether
+    // the owner is waiting on it, so its outcome is shown even if it was started unasked.
     private var asking = false
+    private var shownWanted = false
 
     /** Asks now, whatever the network, as the owner opened the page; a failure is shown. */
     fun check() = ask(shown = true)
@@ -44,21 +49,31 @@ class LauncherUpdates(
     }
 
     private fun ask(shown: Boolean) {
-        synchronized(this) {
+        val before = synchronized(this) {
+            if (shown) shownWanted = true
+            val before = _state.value
+            if (shown) _state.value = ReleaseState.Checking
+            // The owner asking while an unasked check is out waits on that one's answer.
             if (asking) return
             asking = true
+            before
         }
         values.put(CHECKED_AT, clock().toString())
-        val before = _state.value
-        if (shown) _state.value = ReleaseState.Checking
         scope.launch {
             try {
                 val found = latest()
                 found.release?.let { values.put(TAG, it.tag) }
-                // A check the owner did not ask for leaves what was shown before when it fails.
-                _state.value = if (shown || found !is ReleaseState.Failed) found else before
+                // A check nobody is waiting on leaves what was shown before when it fails.
+                synchronized(this@LauncherUpdates) {
+                    _state.value = if (shownWanted || found !is ReleaseState.Failed) found else before
+                }
             } finally {
-                synchronized(this@LauncherUpdates) { asking = false }
+                synchronized(this@LauncherUpdates) {
+                    asking = false
+                    shownWanted = false
+                    // Nothing may leave the page checking for ever.
+                    if (_state.value == ReleaseState.Checking) _state.value = ReleaseState.Failed("the check stopped before github answered")
+                }
             }
         }
     }
@@ -80,6 +95,9 @@ class LauncherUpdates(
         throw e
     } catch (e: IOException) {
         ReleaseState.Failed("github cannot be reached right now")
+    } catch (e: Exception) {
+        // Anything else stays a line on the page rather than ending the launcher.
+        ReleaseState.Failed("github's answer could not be read")
     }
 
     // What was found last time, as it stands against the running copy.

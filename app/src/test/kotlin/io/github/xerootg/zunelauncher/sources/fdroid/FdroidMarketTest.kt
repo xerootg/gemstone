@@ -45,7 +45,7 @@ class FdroidMarketTest {
         server.shutdown()
     }
 
-    private fun market(installer: Installs = Installs { _, _, _, _ -> }, installed: InstalledApps = InstalledApps { null }) = FdroidMarket(
+    private fun market(installer: Installs = Installs { _, _, _, _ -> }, installed: InstalledApps = InstalledApps { null }, unmetered: Boolean = false) = FdroidMarket(
         store,
         CatalogueFetcher(
             http, File(dir, "cache"), store, IndexParser(FdroidCanned.phone), FdroidCanned.TEST_PIN,
@@ -54,6 +54,7 @@ class FdroidMarketTest {
         ),
         installed,
         installer,
+        { unmetered },
         scope,
         clock = { now },
     )
@@ -154,14 +155,14 @@ class FdroidMarketTest {
         // Notes is on the phone at 2.0 and calculator at its newest; armonly has no version for this phone.
         val onPhone = mapOf("org.example.notes" to InstalledVersion("2.0", 20), "org.example.calculator" to InstalledVersion("5", 5), "org.example.armonly" to InstalledVersion("0", 0))
         val market = market(installed = InstalledApps { onPhone[it] })
-        // With no copy yet there are none, and nothing is downloaded for them.
+        // With no copy yet they are not known, and nothing is downloaded for them.
         market.checkUpdates(onPhone.keys)
-        assertEquals(emptyList<Any>(), market.updates.value)
+        assertNull(market.updates.value)
         assertEquals(0, server.requestCount)
 
         market.firstCopy()
         market.checkUpdates(onPhone.keys)
-        val update = market.updates.value.single()
+        val update = market.updates.value!!.single()
         assertEquals("org.example.notes", update.app.key)
         assertEquals("3.0", update.version)
         assertEquals("2.0", update.installedVersion)
@@ -186,7 +187,7 @@ class FdroidMarketTest {
         )
         market.firstCopy()
         market.checkUpdates(onPhone.keys)
-        assertEquals(2, market.updates.value.size)
+        assertEquals(2, market.updates.value?.size)
         market.updateAll()
         until { !market.updatingAll.value && synchronized(asked) { asked.isNotEmpty() } }
         assertEquals(listOf("org.example.notes"), synchronized(asked) { asked.toList() })
@@ -209,5 +210,52 @@ class FdroidMarketTest {
         until { synchronized(asked) { asked.size == 2 } && !market.updatingAll.value }
         // Notes ("Beispiel-Notizen" in the owner's language) comes first by name.
         assertEquals(listOf("org.example.notes", "org.example.calculator"), synchronized(asked) { asked.toList() })
+    }
+
+    // Makes the kept copy look like one an older version of the app made, before it kept the
+    // keys versions are signed with: its head names the phone without the copy's format.
+    private fun ageTheCopy() {
+        val file = File(dir, "kept/catalogue.jsonl")
+        val head = Regex("\"madeFor\":\"\\d+;")
+        assertTrue(head.containsMatchIn(file.readText()))
+        file.writeText(file.readText().replace(head, "\"madeFor\":\""))
+    }
+
+    @Test
+    fun aCopyFromAnOlderVersionGivesNoUpdatesAndIsReadAnewOnAnUnmeteredNetwork() = runBlocking {
+        val onPhone = mapOf("org.example.notes" to InstalledVersion("2.0", 20))
+        market().firstCopy()
+        ageTheCopy()
+
+        // On mobile data nothing is downloaded unasked, and still no update is offered.
+        val metered = market(installed = InstalledApps { onPhone[it] })
+        metered.checkUpdates(onPhone.keys)
+        assertNull(metered.updates.value)
+        delay(300)
+        assertEquals(2, server.requestCount)
+
+        // Unmetered, the read starts at once though the copy was confirmed current today.
+        serveCatalogue()
+        val market = market(installed = InstalledApps { onPhone[it] }, unmetered = true)
+        market.checkUpdates(onPhone.keys)
+        assertNull(market.updates.value)
+        market.revision.first { it == 1 }
+        assertEquals(4, server.requestCount)
+        market.checkUpdates(onPhone.keys)
+        assertEquals("org.example.notes", market.updates.value!!.single().app.key)
+    }
+
+    @Test
+    fun anAppPageOnACopyFromAnOlderVersionHoldsItsUpdateBackAndReadsTheCopyAnew() = runBlocking {
+        val onPhone = mapOf("org.example.notes" to InstalledVersion("2.0", 20))
+        market().firstCopy()
+        ageTheCopy()
+        serveCatalogue()
+        val market = market(installed = InstalledApps { onPhone[it] })
+        val details = (market.app("org.example.notes") as MarketResult.Found).value
+        assertTrue(details.update)
+        assertEquals(FdroidMarket.REREADING, details.blocked)
+        market.revision.first { it == 1 }
+        assertNull((market.app("org.example.notes") as MarketResult.Found).value.blocked)
     }
 }

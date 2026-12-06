@@ -134,9 +134,9 @@ private fun Details(app: ZuneApp, provider: MarketProvider, shelves: AppShelves,
         onPauseOrDispose { }
     }
     val allowed by produceState(true, resumes) { value = withContext(Dispatchers.Default) { InstallPermission.allowed(context) } }
-    // Obtainium may be installed or removed while away, so this too is read on every return.
-    // Read at once, a quick question to the package manager, so the toolbar never shows it wrongly first.
-    val obtainium = remember(resumes) { Obtainium.installed(context) }
+    // Obtainium may be installed or removed while away, so this too is read on every return. Until
+    // the first read is in (null), add to Obtainium is greyed without a line, not called missing.
+    val obtainium by produceState<Boolean?>(null, resumes) { value = withContext(Dispatchers.Default) { Obtainium.installed(context) } }
     var obtainiumFailed by remember { mutableStateOf(false) }
     var askedToAllow by remember { mutableStateOf(false) }
     var refused by remember { mutableStateOf<MarketTrouble?>(null) }
@@ -154,11 +154,11 @@ private fun Details(app: ZuneApp, provider: MarketProvider, shelves: AppShelves,
     }
     Listing {
         item {
-            val follow = details?.source?.let { source -> ToolbarAction(ZuneIcon.Add, "add to obtainium", enabled = obtainium) { obtainiumFailed = !Obtainium.add(context, source) } }
+            val follow = details?.source?.let { source -> ToolbarAction(ZuneIcon.Add, "add to obtainium", enabled = obtainium == true) { obtainiumFailed = !Obtainium.add(context, source) } }
             ZuneToolbar(actions(details, step, launch != null, install) { launch?.let { launchApp(app, it) } } + listOfNotNull(follow), Modifier.padding(top = zuneUnits(16f)), gap = 20f)
         }
         details?.let { blockedLine(it, launch != null) }
-        if (details?.source != null && !obtainium) item { EmptyLine(Obtainium.NotInstalled, color = LocalPalette.current.text.copy(alpha = 0.6f)) }
+        if (details?.source != null && obtainium == false) item { EmptyLine(Obtainium.NotInstalled, color = LocalPalette.current.text.copy(alpha = 0.6f)) }
         if (obtainiumFailed) item { EmptyLine("obtainium could not be opened") }
         if (askedToAllow && !allowed) item { EmptyLine("allow this launcher to install apps on the screen that opened, then tap install again") }
         stepLine(step, details?.installed, install)

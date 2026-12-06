@@ -132,7 +132,8 @@ interface MusicSearch {
  * phone's own installer, which asks the owner.
  *
  * [updates] lists the apps on the phone the catalogue has a newer version of, worked out from
- * its own copy without asking the network, and follows that copy and the apps on the phone.
+ * its own copy without asking the network, and follows that copy and the apps on the phone; it is
+ * null while they cannot be worked out yet (no copy, or one still to be read anew).
  * [updateAll] installs every one that can be updated from here, one at a time, each through the
  * phone's installer as [install] does, while [updatingAll] says it is going on. [repository] is
  * the GitHub repository the catalogue says an app on the phone is built from, where it says so.
@@ -140,7 +141,7 @@ interface MusicSearch {
 interface AppShelves {
     val status: StateFlow<CatalogueStatus?> get() = NoStatus
     val revision: StateFlow<Int> get() = NoRevision
-    val updates: StateFlow<List<MarketUpdate>> get() = NoUpdates
+    val updates: StateFlow<List<MarketUpdate>?> get() = NoUpdates
     val updatingAll: StateFlow<Boolean> get() = NotUpdatingAll
 
     fun updateAll() {}
@@ -172,7 +173,7 @@ data class CatalogueStatus(val line: String, val failed: Boolean = false)
 private val NoStatus: StateFlow<CatalogueStatus?> = MutableStateFlow(null)
 private val NoRevision: StateFlow<Int> = MutableStateFlow(0)
 private val NotInstalling: StateFlow<InstallStep> = MutableStateFlow(InstallStep.Idle)
-private val NoUpdates: StateFlow<List<MarketUpdate>> = MutableStateFlow(emptyList())
+private val NoUpdates: StateFlow<List<MarketUpdate>?> = MutableStateFlow(emptyList())
 private val NotUpdatingAll: StateFlow<Boolean> = MutableStateFlow(false)
 
 /**
@@ -181,8 +182,8 @@ private val NotUpdatingAll: StateFlow<Boolean> = MutableStateFlow(false)
  */
 data class MarketUpdate(val app: MarketApp, val version: String, val installedVersion: String, val blocked: String? = null)
 
-/** How many of [updates] can be updated from here, which is what a count of updates shows. */
-fun updatableCount(updates: List<MarketUpdate>): Int = updates.count { it.blocked == null }
+/** How many of [updates] can be updated from here, which is what a count of updates shows; none while not known. */
+fun updatableCount(updates: List<MarketUpdate>?): Int = updates.orEmpty().count { it.blocked == null }
 
 /** Where installing one app has got; each but [Idle] is one line on its page. */
 sealed interface InstallStep {
@@ -203,6 +204,9 @@ sealed interface InstallStep {
      * should the installer's question never show, install can be tapped again.
      */
     val busy: Boolean get() = this is Downloading || this == Checking
+
+    /** Whether the install is over, one way or the other, or was let go of. */
+    val ended: Boolean get() = this == Done || this is Failed || this == Idle
 }
 
 /** [count] items from place [from] of a long list. */
