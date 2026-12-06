@@ -22,6 +22,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * The one object screens use for playback: state to read and commands to send. It talks to
@@ -153,6 +154,33 @@ class Playback(private val context: Context) {
         future.addListener({ connected(future) }, main)
     }
 
+    // Set while a shuffle's songs are being gathered, so a second tap does not start another.
+    private var gathering = false
+
+    // Counts every request that replaces the queue, so a shuffle still gathering can tell it has
+    // been overtaken.
+    private val queueRequests = Overtaken()
+
+    /**
+     * Gathers the songs [load] returns off the main thread and plays them shuffled. It runs in
+     * playback's own scope, not the asking screen's, so leaving that screen while a large
+     * library is still being read does not drop the shuffle. A call made while one is still
+     * gathering is ignored, and the songs are dropped if anything else was played meanwhile.
+     */
+    fun shuffle(load: suspend () -> List<Playable>) {
+        if (gathering) return
+        gathering = true
+        val asked = queueRequests.ask()
+        scope.launch {
+            try {
+                val songs = withContext(Dispatchers.Default) { load().shuffled() }
+                if (queueRequests.isLatest(asked)) play(songs)
+            } finally {
+                gathering = false
+            }
+        }
+    }
+
     /**
      * Plays [items] from [startIndex], [startMs] into that item. Spoken word plays in order and
      * once, so shuffle and repeat are turned off for it; see [PlaybackRules.isSpokenQueue].
@@ -162,6 +190,7 @@ class Playback(private val context: Context) {
      */
     fun play(items: List<Playable>, startIndex: Int = 0, startMs: Long = 0, resume: Boolean = false) {
         if (items.isEmpty()) return
+        queueRequests.ask()
         _starting.value = true
         val spoken = PlaybackRules.isSpokenQueue(items)
         val start = startIndex.coerceIn(items.indices)
@@ -194,6 +223,7 @@ class Playback(private val context: Context) {
      */
     fun playVideos(items: List<Video>, startIndex: Int = 0, startMs: Long = 0) {
         if (items.isEmpty()) return
+        queueRequests.ask()
         _videoSession.update { it + 1 }
         command {
             if (setAside == null) setAside = setAsideFrom(it)

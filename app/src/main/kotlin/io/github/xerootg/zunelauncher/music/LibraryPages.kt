@@ -18,6 +18,7 @@ import io.github.xerootg.zunelauncher.ui.ZuneItemPage
 import io.github.xerootg.zunelauncher.ui.ZuneToolbar
 import io.github.xerootg.zunelauncher.ui.ZuneType
 import io.github.xerootg.zunelauncher.ui.zuneUnits
+import androidx.compose.ui.unit.sp
 
 /** Play everything in [within], or add it all to the queue. */
 internal fun playAndQueue(actions: MusicActions, within: MediaId) = listOf(
@@ -37,7 +38,8 @@ fun AlbumPage(app: ZuneApp, album: Album, open: (Screen, HeroOrigin?) -> Unit) {
             subtitle = listOfNotNull(album.artist, album.year?.toString()).joinToString(" · "),
             picture = { AlbumArt(album.artwork, zuneUnits(295f), placeholder = false) },
         ) {
-            item { ZuneToolbar(playAndQueue(actions, album.id)) }
+            // The songs follow the toolbar directly.
+            item { ZuneToolbar(playAndQueue(actions, album.id), gap = 0f) }
             val songs = tracks ?: return@ZuneItemPage
             itemsIndexed(songs, key = { _, it -> it.id.encoded }) { index, track ->
                 SongRow(
@@ -63,12 +65,16 @@ fun GenrePage(app: ZuneApp, genre: Genre, open: (Screen, HeroOrigin?) -> Unit) {
             title = genre.name,
             // An empty line until the albums are counted, so the list does not jump down.
             subtitle = albums?.let { countOf(it.size, "album", "albums") } ?: "",
+            titleStyle = GenreTitle,
         ) {
-            item { ZuneToolbar(playAndQueue(actions, genre.id)) }
+            item { ZuneToolbar(playAndQueue(actions, genre.id), gap = 0f) }
             albums?.let { albumRows(actions, it, heading = false) }
         }
     }
 }
+
+/** A genre's title, set a size smaller than an album's. */
+private val GenreTitle = ZuneType.Title.copy(fontSize = 32.sp)
 
 internal fun LazyListScope.albumRows(actions: MusicActions, albums: List<Album>, heading: Boolean = true) {
     if (heading) item { ListHeading(countOf(albums.size, "album", "albums")) }
@@ -89,7 +95,7 @@ internal fun LazyListScope.albumRows(actions: MusicActions, albums: List<Album>,
 }
 
 internal fun LazyListScope.songRows(actions: MusicActions, tracks: List<Track>) {
-    item { ListHeading(countOf(tracks.size, "song", "songs")) }
+    item { ListHeading(countOf(tracks.size, "song", "songs"), room = SongHeadingRoom) }
     itemsIndexed(tracks, key = { _, it -> it.id.encoded }) { index, track ->
         SongRow(
             title = track.title,

@@ -7,11 +7,11 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.tappableElement
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredSize
@@ -30,6 +30,9 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.util.lerp
 import io.github.xerootg.zunelauncher.motion.Away
 import io.github.xerootg.zunelauncher.motion.LocalTransition
@@ -84,11 +87,23 @@ private const val LongTitlePitch = 30f
 const val RunOut = 64f
 
 /**
+ * How far the foot of a list keeps clear of the bottom of the screen: the navigation bar's
+ * height, or that of a taller bar the system reports only as tappable, whichever is more.
+ */
+@Composable
+fun listFoot(): Dp {
+    val density = LocalDensity.current
+    val bottom = maxOf(WindowInsets.navigationBars.getBottom(density), WindowInsets.tappableElement.getBottom(density))
+    return with(density) { bottom.toDp() }
+}
+
+/**
  * A page about one thing (an album, a genre): the giant header, a bold title line and an
  * optional second line, then a list that may start with a toolbar. [picture] becomes a large
  * faint picture behind the top of the page. [look] sets how the title stands; only a
  * [ItemTitle.Standard] title has a second line, and only it is cut at the screen's edge when too
- * long. The title and second line start 8 units in and run to the edge.
+ * long; [titleStyle] lets a page set its standard title a size smaller. The title and second line
+ * start 8 units in and run to the edge.
  */
 @Composable
 fun ZuneItemPage(
@@ -97,16 +112,17 @@ fun ZuneItemPage(
     subtitle: String?,
     picture: (@Composable () -> Unit)? = null,
     look: ItemTitle = ItemTitle.Standard,
+    titleStyle: TextStyle = ZuneType.Title,
     content: LazyListScope.() -> Unit,
 ) {
     val palette = LocalPalette.current
-    val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val bottom = listFoot()
     val inset = Modifier.padding(start = zuneUnits(8f))
     Box(Modifier.fillMaxSize()) {
         if (picture != null) HeaderPicture(content = picture)
         PageHeader(header)
         if (look == ItemTitle.Standard) {
-            ZuneText(title, ZuneType.Title, inset.hangFrom(look.top, ZuneType.Title).zuneMotion(TitleMoves))
+            ZuneText(title, titleStyle, inset.hangFrom(look.top, titleStyle).zuneMotion(TitleMoves))
         } else {
             // Measured in the width it is drawn in, whatever side inset the page has.
             BoxWithConstraints(inset.zuneMotion(TitleMoves)) {

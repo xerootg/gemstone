@@ -6,12 +6,8 @@ import io.github.xerootg.zunelauncher.ui.hangFrom
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.snap
 import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.collectIsPressedAsState
-import androidx.compose.foundation.text.BasicText
-import androidx.compose.ui.graphics.Shadow
 import io.github.xerootg.zunelauncher.ui.zuneUnits
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -30,13 +26,13 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
@@ -53,7 +49,6 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.util.lerp
 import androidx.lifecycle.compose.LifecycleResumeEffect
@@ -96,13 +91,37 @@ import io.github.xerootg.zunelauncher.ui.LocalOverlay
 import io.github.xerootg.zunelauncher.ui.LocalPalette
 import io.github.xerootg.zunelauncher.ui.MenuAction
 import io.github.xerootg.zunelauncher.ui.rememberPullDown
-import io.github.xerootg.zunelauncher.ui.SectionLabel
 import io.github.xerootg.zunelauncher.ui.ZuneRow
 import io.github.xerootg.zunelauncher.ui.ZuneText
 import io.github.xerootg.zunelauncher.ui.ZuneType
 import io.github.xerootg.zunelauncher.ui.rootRect
-import io.github.xerootg.zunelauncher.ui.onCanvas
 import kotlinx.coroutines.launch
+import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.DpOffset
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.sp
+import io.github.xerootg.zunelauncher.media.PlayState
+import io.github.xerootg.zunelauncher.media.Playable
+import io.github.xerootg.zunelauncher.motion.rememberHold
+import io.github.xerootg.zunelauncher.motion.units
+import io.github.xerootg.zunelauncher.motion.zuneHold
+import io.github.xerootg.zunelauncher.ui.RoundButton
+import io.github.xerootg.zunelauncher.ui.RoundSpec
+import io.github.xerootg.zunelauncher.ui.RowText
+import io.github.xerootg.zunelauncher.ui.RunOut
+import io.github.xerootg.zunelauncher.ui.ZuneIcon
+import kotlin.math.roundToInt
 
 /** 0 = main menu in front, 1 = quick list in front. */
 class HomeState {
@@ -140,8 +159,8 @@ private class MenuEntry(
 // How far behind the glass the layer at the back sits, in units, so it separates a little from
 // the one in front as the screen turns. The layers are shrunk to fit beside each other, not by
 // distance, so their size says nothing about depth. The menu at the back slides about 6 units at
-// the full turn. The quick list at the back sits against the left edge, its tiles only 2.4 units
-// in, so it sits shallower and slides about 2 units, never past the edge.
+// the full turn. The quick list at the back sits against the left edge, its rows only about 5
+// units in, so it sits shallower and slides about 2 units, never past the edge.
 private const val MenuBackDepth = 80f
 private const val QuickListBackDepth = 25f
 
@@ -162,8 +181,14 @@ fun HomeScreen(
     val scope = rememberCoroutineScope()
     val playing by app.playback.current.collectAsState()
     val queued by app.playback.queue.collectAsState()
-    // What is playing shows under "music" for as long as anything is queued.
-    val musicLine = playing?.takeIf { queued.isNotEmpty() }?.let(::nowPlayingLine)
+    val ongoing by app.playback.ongoing.collectAsState()
+    // What is playing shows under "music" for as long as anything is queued; with nothing queued,
+    // why the play button beside it cannot shuffle the library, if it cannot.
+    val anyMusic by app.library.anyMusic.collectAsState()
+    val readable by app.library.musicReadable.collectAsState()
+    val musicTrouble by app.library.musicTrouble.collectAsState()
+    val reach = musicReach(anyMusic, readable, musicTrouble)
+    val musicLine = playing?.takeIf { queued.isNotEmpty() }?.let(::nowPlayingLine) ?: reach.line
     // How many conversations are new, in words, under "messaging".
     val inbox = rememberInbox(app)
     val messagingLine = if (inbox.access) newConversationsLine(inbox.conversations.size) else null
@@ -213,13 +238,29 @@ fun HomeScreen(
     }
 
     val tilt = LocalTilt.current
+    val menuScroll = rememberScrollState()
+    val menuTop = rememberMenuTop()
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val widthPx = constraints.maxWidth.toFloat()
+        val heightPx = constraints.maxHeight.toFloat()
         val stripWidth = maxWidth * (52f / 272f)
         val menuButtonWidth = maxWidth * 0.3f
         val drag = rememberDraggableState { delta ->
             scope.launch { state.reveal.snapTo((state.reveal.value + delta / (widthPx * 0.7f)).coerceIn(0f, 1f)) }
         }
+        // Playback gathers the shuffle in its own scope, so neither a swipe that takes the button
+        // away nor an app opening part way through gathering the songs drops it.
+        val stripTap: () -> Unit = {
+            when {
+                queuedKind(playing, queued) == Queued.Audio -> app.playback.playPause()
+                // The music page asks for access and says what is wrong with a source, so the
+                // button leads there.
+                reach == MusicReach.NoAccess || reach == MusicReach.Unreachable -> onOpen(Screen.Music, HeroOrigin("strip", null))
+                else -> app.playback.shuffle { app.library.trackPage(0, StripShuffle) }
+            }
+        }
+        // Gone once it has faded out, so an unseen button never takes a tap meant for the strip.
+        val stripShown by remember { derivedStateOf { state.reveal.value < StripFadeEnd } }
         Box(
             Modifier.fillMaxSize().draggable(
                 state = drag,
@@ -230,27 +271,31 @@ fun HomeScreen(
                 },
             ),
         ) {
-            QuickList(
-                app = app,
-                onOpenScreen = { onOpen(it, HeroOrigin("pin", null)) },
-                onOpenContact = onOpenContact,
-                onOpenNowPlaying = onOpenNowPlaying,
-                onOpenEarbuds = onOpenEarbuds,
-                modifier = Modifier
+            // The quick list's window fades in at its top edge while it is at the back. The fade is
+            // drawn over the whole screen, not the list's own layer: that layer is the list's
+            // unscaled height, several screens tall at the back, far too large to draw apart.
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    // Full size here, so the screen's own turn pivots where the menu's does.
                     .zuneHomeContent()
-                    .graphicsLayer {
-                        val r = state.reveal.value
-                        transformOrigin = TransformOrigin(0f, 0.5f)
-                        val scale = lerp(0.3f, 1f, r)
-                        scaleX = scale
-                        scaleY = scale
-                        alpha = lerp(0.6f, 1f, r)
+                    .quickListWindow({ state.reveal.value }, widthPx),
+            ) {
+                QuickList(
+                    app = app,
+                    reveal = { state.reveal.value },
+                    onOpenScreen = { onOpen(it, HeroOrigin("pin", null)) },
+                    onOpenContact = onOpenContact,
+                    onOpenNowPlaying = onOpenNowPlaying,
+                    onOpenEarbuds = onOpenEarbuds,
+                    modifier = Modifier.quickListPlace({ state.reveal.value }, widthPx, heightPx) { r ->
                         turnInDepth(tilt, quickListDepth(r), widthPx)
-                    }
-                    .padding(end = menuButtonWidth),
-            )
+                    },
+                )
+            }
             MainMenu(
                 entries = entries,
+                scroll = menuScroll,
                 onOpen = onOpen,
                 expandNotifications = expandNotifications,
                 modifier = Modifier
@@ -258,10 +303,10 @@ fun HomeScreen(
                     .graphicsLayer {
                         val r = state.reveal.value
                         transformOrigin = TransformOrigin(0f, 0.5f)
-                        val scale = lerp(1f, 0.5f, r)
+                        val scale = HomeLayers.menuScale(r)
                         scaleX = scale
                         scaleY = scale
-                        translationX = lerp(0f, widthPx * (190f / 272f), r)
+                        translationX = units(HomeLayers.menuShift(r), widthPx)
                         alpha = lerp(1f, 0.6f, r)
                         turnInDepth(tilt, menuDepth(r), widthPx)
                     }
@@ -277,7 +322,21 @@ fun HomeScreen(
                         .fillMaxHeight().width(stripWidth)
                         .clickable(quiet, indication = null) { scope.launch { state.open() } },
                 )
+                // Over the strip, so it takes its own taps, and level with the first menu word as
+                // the menu scrolls and as the screen turns.
+                if (stripShown) {
+                    StripPlay(
+                        stripState(queuedKind(playing, queued) == Queued.Audio, ongoing, reach),
+                        Modifier.zuneHomeContent()
+                            .offset { IntOffset(0, menuTop() - menuScroll.value) }
+                            .graphicsLayer { turnInDepth(tilt, menuDepth(state.reveal.value), widthPx) },
+                        alpha = { 1f - state.reveal.value / StripFadeEnd },
+                        onClick = stripTap,
+                    )
+                }
             } else {
+                // The quick list's rows in front reach a few units under this, but only with the
+                // blank inset past their content, so a touch there closes the list on purpose.
                 Box(
                     Modifier.align(Alignment.CenterEnd)
                         .graphicsLayer { turnInDepth(tilt, menuDepth(state.reveal.value), widthPx) }
@@ -289,44 +348,79 @@ fun HomeScreen(
     }
 }
 
-// Where the line under a menu word goes, in units from its row's top left.
+// The menu's first row starts this far from the top of the screen, and blank space follows its
+// last row, in units.
+private const val MenuTop = 70f
+private const val MenuFoot = 68f
+
+/** Where the menu's first row starts, in pixels: [MenuTop] units down, or under the status bar if that is lower. */
+@Composable
+private fun rememberMenuTop(): Density.() -> Int {
+    val unit = zuneUnits(1f)
+    val statusBar = WindowInsets.statusBars
+    return { maxOf((unit * MenuTop).roundToPx(), statusBar.getTop(this)) }
+}
+
+// How far in from the strip a menu word starts, in units.
+private const val WordLeft = 8f
+
+// Where the line under a menu word goes, in units from its row's top and its word's left, and how
+// wide it may run.
 private const val LineTop = 44f
 private const val LineLeft = 8f
+private const val LineWidth = 147f
 
+// How a held menu word's glow builds and goes, in frames, and how far it spreads, in units.
+private const val GlowIn = 28
+private const val GlowOut = 8
+private const val GlowSpread = 8f
+
+/**
+ * The menu: one word to a 64-unit row, each hung from its row's top so every word keeps the same
+ * place whether or not a line sits under it. A word longer than the room runs on to the screen's
+ * edge and is cut there, never wrapped, shrunk or ended with an ellipsis; the line under it keeps
+ * to [LineWidth] units. Every row takes a touch across the whole width beside the strip.
+ */
 @Composable
 private fun MainMenu(
     entries: List<MenuEntry>,
+    scroll: ScrollState,
     onOpen: (Screen, HeroOrigin) -> Unit,
     expandNotifications: () -> Unit,
     modifier: Modifier,
 ) {
     val palette = LocalPalette.current
     val transition = LocalTransition.current
+    val density = LocalDensity.current
     // Pulling down past the top of the menu opens the notification shade.
     val pull = rememberPullDown(expandNotifications)
+    val menuTop = rememberMenuTop()
+    val top = with(density) { density.menuTop().toDp() }
     Column(
         modifier
             .fillMaxSize()
             .nestedScroll(pull)
-            .verticalScroll(rememberScrollState())
-            .statusBarsPadding()
+            .verticalScroll(scroll)
             .navigationBarsPadding()
-            .padding(start = zuneUnits(8f), top = zuneUnits(60f), bottom = 48.dp),
+            .padding(top = top, bottom = zuneUnits(MenuFoot)),
     ) {
         for (entry in entries) {
             var bounds by remember { mutableStateOf(Rect.Zero) }
             val source = remember { MutableInteractionSource() }
             val pressed by source.collectIsPressedAsState()
-            // The word glows while pressed, and the glow dies away over eight frames.
-            val glow by animateFloatAsState(
-                if (pressed) 1f else 0f,
-                if (pressed) snap() else tween(ZuneMotion.frames(8), easing = LinearEasing),
-                label = "glow",
-            )
+            // The word's glow builds while it is held and dies away once let go.
+            val glow = remember { Animatable(0f) }
+            LaunchedEffect(pressed) {
+                glow.animateTo(if (pressed) 1f else 0f, tween(ZuneMotion.frames(if (pressed) GlowIn else GlowOut), easing = LinearEasing))
+            }
             val line = entry.blocked ?: entry.detail
-            val lineInset = zuneUnits(LineLeft)
+            // The word and line stand in from the row's start, so the row's touch reaches the strip.
+            val wordLeft = zuneUnits(WordLeft)
+            val lineLeft = zuneUnits(WordLeft + LineLeft)
+            val lineWidth = zuneUnits(LineWidth)
             Layout(
                 modifier = Modifier
+                    .fillMaxWidth()
                     .height(zuneUnits(64f))
                     .combinedClickable(
                         source,
@@ -339,42 +433,117 @@ private fun MainMenu(
                         entry.target?.let { onOpen(it, HeroOrigin(entry.key, bounds)) }
                     },
                 content = {
-                    BasicText(
+                    RowText(
                         entry.label,
+                        ZuneType.Menu,
+                        if (entry.blocked == null) palette.text else palette.faint,
                         Modifier
+                            .hangFrom(0f, ZuneType.Menu)
+                            // The word's own box, where it hangs in the row, for the header to fly from.
                             .onGloballyPositioned { bounds = it.rootRect() }
                             // The flying header stands in for this word during its transition.
                             .graphicsLayer { alpha = if (transition.phase != Phase.Idle && transition.hiddenHeroKey == entry.key) 0f else 1f },
-                        style = ZuneType.Menu.copy(
-                            color = if (entry.blocked == null) palette.text else palette.faint,
-                            shadow = if (glow > 0f) Shadow(palette.text.copy(alpha = 0.9f * glow), blurRadius = 28f) else null,
-                        ).onCanvas(),
-                        maxLines = 1,
+                        glow = { glow.value },
+                        glowBlur = GlowSpread,
                     )
                     if (line != null) {
                         ZuneText(line, ZuneType.MenuLine, Modifier.hangFrom(LineTop, ZuneType.MenuLine), color = palette.text.copy(alpha = 0.4f))
                     }
                 },
             ) { measurables, constraints ->
-                // Every row is the same height and every word sits centred in its row, so the menu
-                // keeps one rhythm; the line under a word is fitted in below it without moving it.
-                val loose = constraints.copy(minWidth = 0, minHeight = 0)
-                val word = measurables[0].measure(loose)
-                val lineLeft = lineInset.roundToPx()
-                val under = measurables.getOrNull(1)?.measure(loose.copy(maxWidth = (loose.maxWidth - lineLeft).coerceAtLeast(0)))
-                val height = constraints.maxHeight
-                layout(maxOf(word.width, (under?.width ?: 0) + lineLeft), height) {
-                    word.place(0, ((height - word.height) / 2).coerceAtLeast(0))
-                    under?.place(lineLeft, 0)
+                // The word is measured with no width limit, so a long one runs past the edge rather
+                // than breaking; the line keeps to its own width.
+                val room = constraints.maxHeight
+                val word = measurables[0].measure(Constraints(maxHeight = room))
+                val under = measurables.getOrNull(1)?.measure(Constraints(maxWidth = lineWidth.roundToPx(), maxHeight = room))
+                layout(constraints.maxWidth, room) {
+                    word.place(wordLeft.roundToPx(), 0)
+                    under?.place(lineLeft.roundToPx(), 0)
                 }
             }
         }
     }
 }
 
+/** How many of the library's songs the strip's play button shuffles, at most, when nothing is queued. */
+private const val StripShuffle = 5000
+
+/** The reveal by which the strip's play button has faded out as the quick list comes forward. */
+private const val StripFadeEnd = 0.25f
+
+/**
+ * The round play button in the strip beside the first menu word: it plays or pauses what is
+ * queued, showing the pause mark while a tap would pause, or with nothing queued plays the
+ * whole library in a shuffled order. With no music anywhere it stays, greyed, and the line under
+ * "music" says why. [alpha] fades it out as the quick list comes forward.
+ */
+@Composable
+private fun StripPlay(strip: StripState, modifier: Modifier, alpha: () -> Float, onClick: () -> Unit) {
+    RoundButton(
+        if (strip.pauses) ZuneIcon.Pause else ZuneIcon.Play,
+        RoundSpec.Strip,
+        modifier.graphicsLayer { this.alpha = alpha() },
+        enabled = strip.enabled,
+        description = strip.description,
+        // The ring's middle 30 units in, though the cell starts at the screen's edge.
+        iconOffset = DpOffset(zuneUnits(StripPlayShift), zuneUnits(0f)),
+        onClick = onClick,
+    )
+}
+
+/** How far right of its cell's middle the strip's play button is drawn, in units. */
+private const val StripPlayShift = 4f
+
+// A quick-list heading's band and where its text hangs in it, in units, and how far in it starts
+// from a row's own edge.
+private const val HeadingBand = 92f
+private const val HeadingTop = 30f
+private const val HeadingLeft = 4f
+
+/** Blank space above the quick list's first entry in front, in units, before its scale. */
+private const val QuickTop = 34f
+
+/** A heading over a part of the quick list: a large dim word in a tall band. */
+@Composable
+private fun QuickHeading(text: String) {
+    Box(Modifier.fillMaxWidth().height(zuneUnits(HeadingBand)).semantics { heading() }) {
+        ZuneText(
+            text,
+            ZuneType.QuickHeading,
+            Modifier.padding(start = zuneUnits(HeadingLeft)).hangFrom(HeadingTop, ZuneType.QuickHeading),
+            color = LocalPalette.current.text.copy(alpha = 0.4f),
+        )
+    }
+}
+
+/** The caption under the cover of what is playing. */
+private val NowCaption = ZuneType.Strong.copy(fontSize = 26.sp, lineHeight = 30.sp)
+
+/** What is playing, as a cover as wide as the quick list with its song under it; a tap opens now playing. */
+@Composable
+private fun NowPlayingTile(now: Playable, onOpen: () -> Unit) {
+    val hold = rememberHold()
+    val song = nowPlayingLine(now)
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .zuneHold(hold, null, onOpen)
+            // Spoken as one line saying what it is, not the caption alone.
+            .clearAndSetSemantics { contentDescription = "now playing, $song" }
+            .padding(horizontal = zuneUnits(8f)),
+    ) {
+        AlbumArt(now.artwork, zuneUnits(TileCover))
+        RowText(song, NowCaption, LocalPalette.current.text, Modifier.hangFrom(4f, NowCaption), glow = hold::level)
+    }
+}
+
+/** The width of the quick list's content, and of the cover of what is playing, in units. */
+private const val TileCover = 164f
+
 @Composable
 private fun QuickList(
     app: ZuneApp,
+    reveal: () -> Float,
     onOpenScreen: (Screen) -> Unit,
     onOpenContact: (Contact) -> Unit,
     onOpenNowPlaying: () -> Unit,
@@ -385,6 +554,7 @@ private fun QuickList(
     val overlay = LocalOverlay.current
     val playing by app.playback.current.collectAsState()
     val queued by app.playback.queue.collectAsState()
+    val playState by app.playback.state.collectAsState()
     val apps by app.apps.apps.collectAsState()
     val notes by NotificationService.notes.collectAsState()
     val places by app.places.places.collectAsState()
@@ -411,47 +581,48 @@ private fun QuickList(
     val shown = quickList(app.prefs.pins, app.prefs.recents, hidden)
     // A package can have several launcher activities; the first stands for it.
     val byOwner = remember(apps) { apps.asReversed().associateBy { it.owner } }
+    val unit = zuneUnits(1f)
+    val statusBar = WindowInsets.statusBars
     Column(
         modifier
-            .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .statusBarsPadding()
             .navigationBarsPadding()
-            .padding(top = 72.dp, bottom = 48.dp),
+            .padding(bottom = zuneUnits(RunOut)),
     ) {
+        // In front the list starts near the top, clear of the status bar; at the back it starts
+        // further down its window, past the fading edge. Read while laying out, so the switch
+        // does not compose the list again every frame.
+        Spacer(
+            Modifier.fillMaxWidth().layout { measurable, constraints ->
+                val front = maxOf(QuickTop * unit.toPx(), statusBar.getTop(this) / HomeLayers.QuickFrontScale)
+                val height = (HomeLayers.quickContentTop(reveal(), front / unit.toPx()) * unit.toPx()).roundToInt()
+                val placeable = measurable.measure(constraints.copy(minHeight = height, maxHeight = height))
+                layout(placeable.width, height) { placeable.place(0, 0) }
+            },
+        )
         // The connected earbuds come first, and only while connected.
         val earbudsOn by app.earbuds.connected.collectAsState()
-        if (earbudsOn) {
-            EarbudsQuickRow(app.earbuds, onOpenEarbuds)
-            Spacer(Modifier.height(zuneUnits(18f)))
-        }
+        if (earbudsOn) EarbudsQuickRow(app.earbuds, onOpenEarbuds)
         val now = playing
         if (now != null && queued.isNotEmpty()) {
-            ZuneRow(
-                title = "now playing",
-                detail = nowPlayingLine(now),
-                leading = { AlbumArt(now.artwork, zuneUnits(RowPicture)) },
-                onClick = onOpenNowPlaying,
-            )
-            Spacer(Modifier.height(zuneUnits(18f)))
+            QuickHeading(if (playState == PlayState.Playing || playState == PlayState.Buffering) "playing" else "paused")
+            NowPlayingTile(now, onOpenNowPlaying)
         }
         // Apps with something new come first, each carrying its own notification.
         val fresh = remember(notes, byOwner) {
             notes.entries.sortedByDescending { it.value.first().time }.mapNotNull { byOwner[it.key] }
         }
         if (fresh.isNotEmpty()) {
-            SectionLabel("new", Modifier.padding(start = zuneUnits(8f), bottom = zuneUnits(4f)))
+            QuickHeading("new")
             for (entry in fresh) AppListRow(app, entry, notes[entry.owner])
-            Spacer(Modifier.height(zuneUnits(18f)))
         }
-        SectionLabel("pins", Modifier.padding(start = zuneUnits(8f), bottom = zuneUnits(4f)))
+        QuickHeading("pins")
         if (shown.pins.isEmpty()) {
             ZuneText(
                 "long-press an app, a contact, a place or an action to pin it here",
-                ZuneType.Detail,
-                Modifier.padding(horizontal = zuneUnits(8f)),
-                color = palette.dim,
-                maxLines = 3,
+                PinsHint,
+                Modifier.padding(start = zuneUnits(8f)).width(zuneUnits(TileCover)),
+                maxLines = AllLines,
             )
         }
         // Each pin keeps its own state, so removing one never hands its icon to the next.
@@ -521,12 +692,14 @@ private fun QuickList(
         }
         val recents = shown.history.mapNotNull { byKey[it] }
         if (recents.isNotEmpty()) {
-            Spacer(Modifier.height(zuneUnits(18f)))
-            SectionLabel("history", Modifier.padding(start = zuneUnits(8f), bottom = zuneUnits(4f)))
+            QuickHeading("history")
             for (entry in recents) AppListRow(app, entry, notes[entry.owner])
         }
     }
 }
+
+/** The line shown in place of pins when there are none, its lines set close. */
+private val PinsHint = ZuneType.Note.copy(lineHeight = 22.sp)
 
 @Composable
 fun InitialTile(name: String) {

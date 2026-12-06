@@ -5,13 +5,14 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -28,6 +29,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.sp
+import kotlin.math.ceil
 
 const val IndexLetters = "#ABCDEFGHIJKLMNOPQRSTUVWXYZ"
 
@@ -65,6 +67,46 @@ private fun scrubberTouchWidth(): Dp = maxOf(zuneUnits(ScrubberTouch), 32.dp)
 /** How wide the index takes touches, in units, before the narrow-phone floor. */
 private const val ScrubberTouch = 24f
 
+/** The index's letters: semibold so they hold up small, set solid so a letter is exactly as tall as its size. */
+private val IndexLetter = ZuneType.Sub.copy(fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center, lineHeight = ZuneType.Sub.fontSize)
+
+/**
+ * How the index's 27 letters fit the height it is given, in canvas units. Every letter keeps an
+ * equal share of the height, the share a touch there resolves to; what changes with the height is
+ * how large the letters are drawn and, on a very short list, how many of them.
+ */
+object IndexFit {
+    /** The smallest a letter is drawn, in units; below it a letter cannot be read. */
+    const val FloorUnits = 5f
+
+    /** Each letter's share of an index [height] tall whose letters stand [inset] in from its top and foot. */
+    fun cell(height: Float, inset: Float): Float = ((height - 2f * inset) / IndexLetters.length).coerceAtLeast(0f)
+
+    /**
+     * Every how many letters one is drawn, for shares [cell] tall: every letter while a share holds
+     * a readable one, else as few as leave each drawn letter the room of that many shares, its
+     * undrawn neighbours lending theirs.
+     */
+    fun step(cell: Float): Int =
+        if (cell <= 0f) IndexLetters.length else ceil(FloorUnits / cell).toInt().coerceIn(1, IndexLetters.length)
+
+    /** The size, in sp, a drawn letter takes for shares [cell] tall: the room [step] gives it, never above [fullSp]. */
+    fun letterSp(cell: Float, fullSp: Float): Float = minOf(fullSp, cell * step(cell) / TypeRule.UnitsPerSp)
+
+    /** Whether the letter at [index] is drawn for shares [cell] tall: the first always is, unless there is no room at all. */
+    fun drawn(index: Int, cell: Float): Boolean = cell > 0f && index % step(cell) == 0
+
+    /**
+     * Which letter a touch [y] down an index [height] tall picks, its letters standing [inset] in
+     * from its top and foot; a touch in the inset picks the first or last letter. Any one unit.
+     */
+    fun letterAt(y: Float, height: Float, inset: Float): Int {
+        val span = height - 2f * inset
+        if (span <= 0f) return 0
+        return ((y - inset) / span * IndexLetters.length).toInt().coerceIn(0, IndexLetters.lastIndex)
+    }
+}
+
 /**
  * The index down the right edge of a list. Touch it and drag: the list follows the letter
  * under the finger, and a marker beside the finger shows which letter that is. Letters with
@@ -79,16 +121,27 @@ fun AlphabetScrubber(present: Set<String>, modifier: Modifier = Modifier, onLett
     var active by remember { mutableStateOf<String?>(null) }
     var fingerY by remember { mutableFloatStateOf(0f) }
 
-    Box(modifier.fillMaxHeight()) {
+    // The letters' column stands this far in from the index's top and foot.
+    val inset = zuneUnits(3f)
+    BoxWithConstraints(modifier.fillMaxHeight()) {
+        // The letters are sized to their share of the height, so all 27 shares show a letter
+        // over the touch it stands for, however short the list.
+        val unit = zuneUnits(1f)
+        val cell = IndexFit.cell(if (constraints.hasBoundedHeight) maxHeight / unit else Float.POSITIVE_INFINITY, inset / unit)
+        val letterSize = IndexFit.letterSp(cell, ZuneType.Sub.fontSize.value).sp
+        val style = IndexLetter.copy(fontSize = letterSize, lineHeight = letterSize)
         Column(
             Modifier
                 .align(Alignment.CenterEnd)
                 .fillMaxHeight()
                 .width(scrubberTouchWidth())
+                // Outside the padding, so a touch on the index's very top or foot still picks the
+                // first or last letter; the inset is taken off inside, so a touch's share of the
+                // height is exactly its letter's cell.
                 .pointerInput(Unit) {
                     fun pick(y: Float) {
                         fingerY = y
-                        val index = (y / size.height * IndexLetters.length).toInt().coerceIn(0, IndexLetters.lastIndex)
+                        val index = IndexFit.letterAt(y, size.height.toFloat(), inset.toPx())
                         val letter = nearestLetter(IndexLetters[index].toString(), currentPresent) ?: return
                         if (letter != active) {
                             active = letter
@@ -110,22 +163,28 @@ fun AlphabetScrubber(present: Set<String>, modifier: Modifier = Modifier, onLett
                         active = null
                     }
                 }
-                .padding(vertical = zuneUnits(3f)),
-            verticalArrangement = Arrangement.SpaceBetween,
+                .padding(vertical = inset),
             horizontalAlignment = Alignment.End,
         ) {
-            for (char in IndexLetters) {
+            // Each letter in the middle of an equal share of the height, the same share a touch
+            // resolves to, so the letters never drift from their touches. A letter drawn larger
+            // than its share, on a list too short for all 27, reaches into its undrawn neighbours'.
+            IndexLetters.forEachIndexed { index, char ->
                 val letter = char.toString()
-                ZuneText(
-                    letter,
-                    ZuneType.Sub.copy(fontSize = 13.sp, lineHeight = 15.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center),
-                    Modifier.width(scrubberWidth()),
-                    color = when {
-                        letter == active -> palette.accent
-                        letter in present -> palette.text
-                        else -> palette.faint
-                    },
-                )
+                Box(Modifier.weight(1f).width(scrubberWidth()), contentAlignment = Alignment.Center) {
+                    if (IndexFit.drawn(index, cell)) {
+                        ZuneText(
+                            letter,
+                            style,
+                            Modifier.wrapContentHeight(unbounded = true),
+                            color = when {
+                                letter == active -> palette.accent
+                                letter in present -> palette.text
+                                else -> palette.faint
+                            },
+                        )
+                    }
+                }
             }
         }
         active?.let { letter ->

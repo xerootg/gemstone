@@ -91,6 +91,9 @@ object ZuneType {
     val Giant = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.Light, fontSize = 256.sp, lineHeight = 256.sp)
     val Menu = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.Light, fontSize = 64.sp, lineHeight = 64.sp)
 
+    /** A heading of home's quick list: larger than a menu word, and dimmed. */
+    val QuickHeading = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.Light, fontSize = 70.sp, lineHeight = 93.sp)
+
     /** The small dim line under a menu word. */
     val MenuLine = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, lineHeight = 21.sp)
 
@@ -100,7 +103,6 @@ object ZuneType {
 
     val Action = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.Light, fontSize = 22.sp, lineHeight = 28.sp)
     val Sub = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.Light, fontSize = 16.sp, lineHeight = 19.sp)
-    val Label = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.SemiBold, fontSize = 20.sp, lineHeight = 24.sp, letterSpacing = 0.5.sp)
 
     /** A context menu's title, and its entries in the heaviest weight. */
     val MenuTitle = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.Light, fontSize = 28.sp, lineHeight = 37.sp)

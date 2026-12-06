@@ -20,6 +20,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import android.graphics.BlurMaskFilter
@@ -46,7 +47,9 @@ enum class ZuneIcon { Play, Pause, Add, Back, Shuffle, Repeat, Previous, Next, S
  * Sizes of one kind of round button, in units: the touch cell, the icon's box, the hairline
  * ring inside it and the halo that lights up on press. A ring of zero draws none. [look] says
  * where the ring sits in its box and how the halo lights; [shadow] is how dark a ring of the
- * page's colour is drawn just outside the white one, to part it from a picture behind.
+ * page's colour is drawn just outside the white one, to part it from a picture behind, and
+ * [backRing] a wider, softer one behind the button that reads as its drop shadow. [glowOut] is
+ * how many frames the halo takes to fade once let go.
  */
 class RoundSpec(
     val cellWidth: Float,
@@ -56,6 +59,8 @@ class RoundSpec(
     val halo: Float,
     val look: RingLook = RingLook.Toolbar,
     val shadow: Float = 0f,
+    val backRing: BackRing? = null,
+    val glowOut: Int = 7,
 ) {
     companion object {
         /** Play, add and the like in a page's toolbar. */
@@ -63,13 +68,20 @@ class RoundSpec(
 
         /**
          * The play button at the left of artist and genre rows: small, its middle above the
-         * row's. Its touch cell stops where the name starts, so a tap on the name's first
-         * letters opens the row instead of playing it.
+         * row's, drawn a little larger as it stands slightly in front of the row. Its touch cell
+         * stops where the name starts, so a tap on the name's first letters opens the row instead
+         * of playing it. A faint dark ring wider than the button lies behind it.
          */
-        val Row = RoundSpec(52f, 64f, 44f, 36f, 60f, RingLook.Inset, shadow = 0.15f)
+        val Row = RoundSpec(52f, 64f, 45f, 37f, 60f, RingLook.Inset, backRing = BackRing(48f, 0.15f))
 
-        /** The small play button in an album's corner. */
-        val Corner = RoundSpec(48f, 48f, 48f, 40f, 64f, RingLook.Inset, shadow = 0.2f)
+        /**
+         * The small play button in an album's corner: a dark ring hugging the white one, and a
+         * wider one dropped a little down and to the right, so it stands out on a white cover.
+         */
+        val Corner = RoundSpec(48f, 48f, 48f, 40f, 64f, RingLook.Inset, shadow = 0.2f, backRing = BackRing(48f, 0.15f, dx = 2f, dy = 3f))
+
+        /** A strip's play button: a 40-unit ring in a cell as tall as the menu row beside it. */
+        val Strip = RoundSpec(52f, 64f, 48f, 40f, 64f, glowOut = 8)
 
         /**
          * Now playing's back button. It rests a little in front of the page, so its icon, ring
@@ -132,11 +144,11 @@ class RoundSpec(
 /**
  * The one recipe every icon button follows: an icon inside a thin ring, and on press a soft
  * halo around it. The halo lights at the touch (or [glowDelay] frames into it) and fades over
- * seven frames when released. [iconAlpha] and [ringAlpha] carry states such as "off". The icon
- * stands in the middle of its cell unless [iconAlignment] and [iconPadding] place it elsewhere,
- * as in a tall cell whose icon keeps to the side nearer the middle of the screen. [caption] is a
- * few characters in the middle of the ring, over the icon or, with no [icon], alone: the seconds
- * a jump covers, or the speed spoken word plays at. [iconOffset] moves the drawn button off the
+ * the spec's [RoundSpec.glowOut] frames when released. [iconAlpha] and [ringAlpha] carry states
+ * such as "off". The icon stands in the middle of its cell unless [iconAlignment] and
+ * [iconPadding] place it elsewhere, as in a tall cell whose icon keeps to the side nearer the
+ * middle of the screen. [caption] is a few characters in the middle of the ring, over the icon
+ * or, with no [icon], alone: the seconds a jump covers, or the speed spoken word plays at. [iconOffset] moves the drawn button off the
  * middle of its cell, for a button that rests partly off the screen while its cell stays whole.
  */
 @Composable
@@ -165,7 +177,7 @@ fun RoundButton(
             if (glowDelay > 0) delay(ZuneMotion.frames(glowDelay).toLong())
             glow.snapTo(1f)
         } else {
-            glow.animateTo(0f, tween(ZuneMotion.frames(7), easing = LinearEasing))
+            glow.animateTo(0f, tween(ZuneMotion.frames(spec.glowOut), easing = LinearEasing))
         }
     }
     val dim = if (enabled) 1f else 0.4f
@@ -221,6 +233,12 @@ fun RoundGlyph(icon: ZuneIcon?, spec: RoundSpec, color: Color, glow: () -> Float
                     val stops = spec.look.halo.map { (at, alpha) -> at to color.copy(alpha = alpha * g) }.toTypedArray()
                     drawCircle(Brush.radialGradient(*stops, center = center, radius = size.minDimension / 2f), radius = size.minDimension / 2f)
                 }
+                spec.backRing?.let { back ->
+                    val size = back.size * unit
+                    val at = Offset(center.x + back.dx * unit, center.y + back.dy * unit)
+                    // Its outer edge, before the soft fall-off, is the size given.
+                    drawRing(shade.copy(alpha = back.alpha), size / 2f - size * RingThickness, size * RingThickness, unit * BackRingFeather, at)
+                }
                 if (spec.ring > 0f) {
                     val radius = ring.toPx() / 2f * spec.look.ringAt
                     val half = ring.toPx() * RingThickness / 2f
@@ -236,6 +254,15 @@ fun RoundGlyph(icon: ZuneIcon?, spec: RoundSpec, color: Color, glow: () -> Float
     )
 }
 
+/**
+ * A soft ring of the page's colour behind a round button, as its shadow: [size] units across,
+ * [alpha] dark, its middle [dx] and [dy] units right of and below the button's.
+ */
+class BackRing(val size: Float, val alpha: Float, val dx: Float = 0f, val dy: Float = 0f)
+
+/** How soft a back ring's edges are, in units. */
+private const val BackRingFeather = 2f
+
 /** How bright and how wide, in units, a ring-less button's glowing icon is. */
 private const val GlowAlpha = 0.8f
 private const val GlowBlur = 6f
@@ -244,8 +271,11 @@ private const val GlowBlur = 6f
 private const val RingThickness = 0.043f
 private const val RingFeather = 1f
 
-/** A ring of [colour] whose middle is [radius] from the centre, [half] thick to either side, softened over [feather] at each edge. */
-private fun DrawScope.drawRing(colour: Color, radius: Float, half: Float, feather: Float) {
+/**
+ * A ring of [colour] whose middle is [radius] from [at] (the middle of the space drawn in unless
+ * given), [half] thick to either side, softened over [feather] at each edge.
+ */
+private fun DrawScope.drawRing(colour: Color, radius: Float, half: Float, feather: Float, at: Offset = center) {
     val ring = RingStops(radius, half, feather)
     drawCircle(
         Brush.radialGradient(
@@ -253,10 +283,11 @@ private fun DrawScope.drawRing(colour: Color, radius: Float, half: Float, feathe
             ring.solidFrom to colour,
             ring.solidTo to colour,
             1f to colour.copy(alpha = 0f),
-            center = center,
+            center = at,
             radius = ring.outer,
         ),
         radius = ring.outer,
+        center = at,
     )
 }
 

@@ -38,7 +38,7 @@ class RingTest {
         // The transport's play button is left out: its halo is barely wider than its ring, so
         // the shared stops put the brightest part just inside it.
         val specs = with(RoundSpec) {
-            listOf(Toolbar, Row, Corner, Back, Control, NowPlayingSkip, NowPlayingPlay, VideoPlay, VideoBack, Wide, Expand)
+            listOf(Toolbar, Row, Corner, Strip, Back, Control, NowPlayingSkip, NowPlayingPlay, VideoPlay, VideoBack, Wide, Expand)
         }
         for (spec in specs) {
             // The ring's middle as a share of the halo's radius, which is where the stops are measured.

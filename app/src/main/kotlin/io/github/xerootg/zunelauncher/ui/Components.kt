@@ -228,12 +228,6 @@ fun PageHeader(title: String) {
     )
 }
 
-/** Small uppercase section label in the accent colour. */
-@Composable
-fun SectionLabel(text: String, modifier: Modifier = Modifier) {
-    ZuneText(text.uppercase(), ZuneType.Label, modifier, color = LocalPalette.current.accent)
-}
-
 /** A row's [ZuneRow] leading picture, an app's icon, a cover or an initial, in units square. */
 const val RowPicture = 29f
 
