@@ -39,8 +39,32 @@ fun shouldScan(granted: Boolean, bluetoothOn: Boolean, counted: Boolean, inFront
 /** How long listening goes on after the launcher leaves the front with the screen on. */
 const val HoldMs = 5_000L
 
-/** What [ScanGate.decide] found: whether the set counts as connected, whether to listen, and when to look again. */
-class ScanDecision(val counted: Boolean, val listen: Boolean, val pending: Boolean, val nextMs: Long?)
+/**
+ * What [ScanGate.decide] found: whether the set counts as connected, whether to listen, whether a
+ * resume is pending, whether the launcher counts as in [front] (on show, or within the hold after
+ * it), and when to look again.
+ */
+class ScanDecision(val counted: Boolean, val listen: Boolean, val pending: Boolean, val nextMs: Long?, val front: Boolean = false)
+
+/**
+ * The listen decision and every input it was made from, in one line for the log, so a scan that
+ * does not start can be traced to the input that held it back. [audioProfiles] is how many of the
+ * two audio profiles Android has handed over and [audioDevices] how many devices they report
+ * connected; [connected] is whether one of those is AirPods or Beats. Never an address.
+ */
+fun scanLine(
+    listen: Boolean,
+    granted: Boolean,
+    bluetoothOn: Boolean,
+    audioProfiles: Int,
+    audioDevices: Int,
+    connected: Boolean,
+    counted: Boolean,
+    front: Boolean,
+    watching: Boolean,
+    resumePending: Boolean,
+): String = "listen=$listen granted=$granted bluetoothOn=$bluetoothOn audioProfiles=$audioProfiles audioDevices=$audioDevices " +
+    "setConnected=$connected counted=$counted inFront=$front pauseWatching=$watching resumePending=$resumePending"
 
 /**
  * When to listen, with every time limit kept as a stamp of the time since boot, sleep included.
@@ -88,7 +112,7 @@ class ScanGate {
         val resumeUntil = resumeUntilMs?.takeIf { connected && nowMs < it }
         val listen = shouldScan(granted, bluetoothOn, counts, inFront || holdUntil != null, watching, resumeUntil != null)
         nextMs = listOfNotNull(lingerUntil, holdUntil, resumeUntil).minOrNull()
-        return ScanDecision(counts, listen, resumeUntil != null, nextMs)
+        return ScanDecision(counts, listen, resumeUntil != null, nextMs, front = inFront || holdUntil != null)
     }
 
     /** Whether a limit found at the last [decide] has passed by [nowMs], so it must be decided again. */

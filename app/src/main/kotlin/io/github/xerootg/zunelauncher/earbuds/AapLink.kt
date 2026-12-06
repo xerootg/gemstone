@@ -11,17 +11,22 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.IOException
+import java.util.concurrent.atomic.AtomicBoolean
 
 /** How long the set has to answer before the connection counts as failed. */
 private const val AnswerMs = 10_000L
 
 /** How long a new session waits for the last one to finish closing. */
 private const val SettleMs = 2_000L
+
+/** How long after the set first answers its keys may take before they are asked for once more. */
+private const val KeyRetryMs = 3_000L
 
 /** What the link hands on as it hears it: the model number the set gives, and its keys. */
 interface LinkListener {
@@ -35,9 +40,17 @@ interface LinkListener {
  * The direct connection to the connected set, open only while the earbuds page is. On opening it
  * sends what the set expects in order (the session, the notification requests, the extended
  * setup and the request for the set's keys) and then reads the set's settings as it reports them,
- * changing them on request. Nothing it hears is logged, and only the listener sees the keys.
+ * changing them on request. A set that has not answered the key request [keyRetryMs] after it first
+ * answered is asked once more, as a request sent before the set has taken the session may go
+ * unheard. Only the listener sees the keys; [log] hears when they were asked for and which came
+ * back, never a key, a frame or the set's address.
  */
-class AapLink(private val scope: CoroutineScope, private val answerMs: Long = AnswerMs) {
+class AapLink(
+    private val scope: CoroutineScope,
+    private val answerMs: Long = AnswerMs,
+    private val keyRetryMs: Long = KeyRetryMs,
+    private val log: (String) -> Unit = {},
+) {
     private val _state = MutableStateFlow<LinkState>(LinkState.Closed)
     val state: StateFlow<LinkState> = _state
 
@@ -103,6 +116,9 @@ class AapLink(private val scope: CoroutineScope, private val answerMs: Long = An
             try {
                 made.connect()
                 for (frame in Aap.opening) made.write(frame)
+                log("key request sent")
+                val keysHeard = AtomicBoolean(false)
+                launch { askKeysAgain(mine, writes, keysHeard) }
                 // One writer, after the opening: changes reach the set in the order they were asked for.
                 launch {
                     for (frames in writes) {
@@ -122,6 +138,7 @@ class AapLink(private val scope: CoroutineScope, private val answerMs: Long = An
                     val event = Aap.read(buffer.copyOf(length))
                     // The set ending the session ends the connection.
                     if (event == AapEvent.Closed) break
+                    if (event is AapEvent.Keys) keysHeard.set(true)
                     hear(mine, event, listener)
                     if (_state.value is LinkState.Failed) break
                 }
@@ -134,6 +151,16 @@ class AapLink(private val scope: CoroutineScope, private val answerMs: Long = An
                 made.close()
             }
         }
+    }
+
+    // Once the set has first answered, waits [keyRetryMs]; when no keys have come by then, the
+    // request goes once more, through the writer so it keeps its place among the changes.
+    private suspend fun askKeysAgain(mine: Any, writes: Channel<List<ByteArray>>, keysHeard: AtomicBoolean) {
+        val answered = state.first { it !is LinkState.Opening || !isCurrent(mine) }
+        if (answered !is LinkState.Open || !isCurrent(mine)) return
+        delay(keyRetryMs)
+        if (keysHeard.get() || !isCurrent(mine) || state.value !is LinkState.Open) return
+        if (writes.trySend(listOf(Aap.keyRequest)).isSuccess) log("no key reply yet, key request sent again")
     }
 
     /** Closes the connection, if open; the state goes back to closed. */
@@ -200,8 +227,10 @@ class AapLink(private val scope: CoroutineScope, private val answerMs: Long = An
                 opened(mine) { it }
                 listener.onModelNumber(event.number)
             }
+            is AapEvent.Batteries -> opened(mine) { it.copy(batteries = event.over(it.batteries)) }
             is AapEvent.Keys -> {
                 opened(mine) { it }
+                log("key reply received: identity key ${saidAs(event.identity != null)}, encryption key ${saidAs(event.encryption != null)}")
                 if (isCurrent(mine)) listener.onKeys(event.identity, event.encryption)
             }
         }
@@ -217,6 +246,8 @@ class AapLink(private val scope: CoroutineScope, private val answerMs: Long = An
     }
 
     private fun isCurrent(mine: Any) = synchronized(lock) { session === mine }
+
+    private fun saidAs(present: Boolean) = if (present) "present" else "missing"
 
     // Changes the state only while [mine] is still the current session, under the lock that
     // close takes: a session closed a moment ago must not leave its last word on a closed link.

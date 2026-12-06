@@ -40,6 +40,7 @@ import io.github.xerootg.zunelauncher.earbuds.partLines
 import io.github.xerootg.zunelauncher.earbuds.settingGroups
 import io.github.xerootg.zunelauncher.earbuds.settingName
 import io.github.xerootg.zunelauncher.earbuds.settingsLine
+import io.github.xerootg.zunelauncher.earbuds.withLinkBatteries
 import io.github.xerootg.zunelauncher.ui.AllLines
 import io.github.xerootg.zunelauncher.ui.LocalPalette
 import io.github.xerootg.zunelauncher.ui.ZuneText
@@ -119,7 +120,7 @@ internal fun EarbudsPage(app: ZuneApp, requestAccess: () -> Unit) {
     // Never cut short: the page scrolls, and long model names wrap at large system font sizes.
     ZuneText(earbudsName(model).lowercase(), ZuneType.InfoMain, facts, maxLines = AllLines)
     if (connected) {
-        for (line in partLines(model, broadcast)) {
+        for (line in partLines(model, withLinkBatteries(broadcast, model, link))) {
             ZuneText(batteryLine(line), ZuneType.SettingLine, facts, color = if (line.battery == null) palette.faint else palette.text, maxLines = AllLines)
         }
         for (line in earLines(broadcast)) ZuneText(line, ZuneType.SettingLine, facts, color = palette.text.copy(alpha = 0.6f), maxLines = AllLines)
@@ -264,7 +265,7 @@ private fun KeysSection(earbuds: Earbuds, present: Boolean, keys: KeptKeys, choi
             keys == KeptKeys.Encryption -> "only the key for exact batteries is kept, sealed on this phone and never backed up. without the identity key the launcher cannot tell your earbuds' broadcasts from others nearby, so it cannot use it, and batteries show in tens."
             forgotten -> "forgotten. they are asked for again the next time this page connects to the earbuds."
             cannot -> "without the connection the earbuds cannot hand them over, so batteries show in tens and a set of the same model nearby can be taken for yours."
-            link is LinkState.Open -> "asked for, and not handed over so far, so batteries show in tens and a set of the same model nearby can be taken for yours."
+            link is LinkState.Open -> "asked for, and not handed over so far. while this page is connected the earbuds report each battery to the percent themselves; elsewhere batteries show in tens and a set of the same model nearby can be taken for yours."
             else -> "while this page is connected to your earbuds it asks for their keys. with them the launcher knows your earbuds from others nearby and shows each battery to the percent."
         },
     )

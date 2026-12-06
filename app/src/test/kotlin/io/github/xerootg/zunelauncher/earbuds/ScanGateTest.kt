@@ -132,4 +132,19 @@ class ScanGateTest {
         now += ResumeMs
         assertEquals(false, heard(connected = true, resumeUntilMs = pause.resumeUntilMs()))
     }
+
+    @Test
+    fun aConnectedSetWithTheLauncherOnShowIsListenedFor() {
+        // Until told the launcher is on show, a connected set alone is no reason to listen.
+        val before = decide(connected = true)
+        assertFalse(before.front)
+        assertFalse(before.listen)
+        gate.setInFront(true, interactive = true, nowMs = now)
+        val shown = decide(connected = true)
+        assertTrue(shown.front)
+        assertTrue(shown.listen)
+        // Within the hold after leaving it still counts as in front.
+        gate.setInFront(false, interactive = true, nowMs = now)
+        assertTrue(decide(connected = true).front)
+    }
 }

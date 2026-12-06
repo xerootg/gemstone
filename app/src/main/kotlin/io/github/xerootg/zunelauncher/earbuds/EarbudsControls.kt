@@ -1,5 +1,6 @@
 package io.github.xerootg.zunelauncher.earbuds
 
+import io.github.xerootg.zunelauncher.earbuds.capod.AapEvent
 import io.github.xerootg.zunelauncher.earbuds.capod.Battery
 import io.github.xerootg.zunelauncher.earbuds.capod.Broadcast
 import io.github.xerootg.zunelauncher.earbuds.capod.BudSetting
@@ -30,9 +31,15 @@ sealed interface LinkState {
     /**
      * Open. [mode] is the set's noise control once it has said; [settings] its other settings in
      * plain terms (see [BudSetting]), each once it has said or been changed from here; [anyInEar]
-     * whether a bud is worn, null until it says.
+     * whether a bud is worn, null until it says; [batteries] each part's charge to the percent, the
+     * last reading of each part kept, null until the set first reports them.
      */
-    data class Open(val mode: ListeningMode? = null, val settings: Map<BudSetting, Int> = emptyMap(), val anyInEar: Boolean? = null) : LinkState {
+    data class Open(
+        val mode: ListeningMode? = null,
+        val settings: Map<BudSetting, Int> = emptyMap(),
+        val anyInEar: Boolean? = null,
+        val batteries: AapEvent.Batteries? = null,
+    ) : LinkState {
         /** Whether the set lets "off" be chosen, null until it says. */
         val allowOff: Boolean? get() = settings[BudSetting.AllowOff]?.let { it != 0 }
     }
@@ -161,6 +168,23 @@ fun partLines(model: EarbudModel?, broadcast: Broadcast?): List<PartLine> {
             PartLine(Part.Case, "case", broadcast?.case),
         )
     }
+}
+
+/**
+ * What the page shows of the set: the [broadcast], with each battery the direct connection reports
+ * ([link]) in place of the broadcast's, as the set's own report is to the percent and needs neither
+ * its keys nor a broadcast heard. With no broadcast yet the link's readings stand alone, under the
+ * [model] known. Whether each bud is worn still comes from the broadcast.
+ */
+fun withLinkBatteries(broadcast: Broadcast?, model: EarbudModel?, link: LinkState): Broadcast? {
+    val read = (link as? LinkState.Open)?.batteries ?: return broadcast
+    val base = broadcast ?: Broadcast(model)
+    return base.copy(
+        left = read.left ?: base.left,
+        right = read.right ?: base.right,
+        case = read.case ?: base.case,
+        headset = read.single ?: base.headset,
+    )
 }
 
 /** A part's charge in plain form, "80%", or null when there is no reading. */

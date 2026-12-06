@@ -49,6 +49,7 @@ import io.github.xerootg.zunelauncher.contacts.ContactDetailScreen
 import io.github.xerootg.zunelauncher.contacts.ContactsScreen
 import io.github.xerootg.zunelauncher.data.Contact
 import io.github.xerootg.zunelauncher.data.SettingValues
+import io.github.xerootg.zunelauncher.earbuds.FrontObserver
 import io.github.xerootg.zunelauncher.home.HomeScreen
 import io.github.xerootg.zunelauncher.home.HomePressAction
 import io.github.xerootg.zunelauncher.home.HomeState
@@ -290,6 +291,8 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
+        // The earbuds scan follows the page being on show, which is from started, not resumed.
+        lifecycle.addObserver(FrontObserver(app.earbuds::setInFront))
         if (app.prefs.ownFonts) {
             // Read off the main thread from now, while the window comes up; the first frame
             // waits for them rather than flashing the bundled typeface and then swapping it.
@@ -340,7 +343,6 @@ class MainActivity : ComponentActivity() {
         app.localMedia.refresh()
         app.sources.refresh()
         app.tilt.resume(ContextCompat.getDisplayOrDefault(this))
-        app.earbuds.setInFront(true)
         app.offline.startIfPending()
         app.launcherUpdates.checkIfDue(onUnmeteredNetwork(this))
         // Becoming the home app again happens elsewhere, so pins that could not be told are told here.
@@ -358,7 +360,6 @@ class MainActivity : ComponentActivity() {
     override fun onStop() {
         inFront = false
         app.tilt.stop()
-        app.earbuds.setInFront(false)
         super.onStop()
     }
 
