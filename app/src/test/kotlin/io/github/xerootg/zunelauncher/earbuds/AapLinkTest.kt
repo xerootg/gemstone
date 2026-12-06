@@ -333,4 +333,37 @@ class AapLinkTest {
         assertEquals(Battery(79, true), open.batteries?.right)
         assertEquals(Battery(48, true), open.batteries?.case)
     }
+
+    @Test
+    fun aPartTheSetCannotReachLosesItsReading() {
+        val inCase = hex("04 00 04 00 04 00 03 04 01 50 05 01 02 01 4F 05 01 08 01 30 01 01")
+        val caseGone = hex("04 00 04 00 04 00 03 02 01 4D 02 01 04 01 50 02 01 08 01 00 04 01")
+        val set = ScriptedSet { frame ->
+            when {
+                frame.contentEquals(Aap.open) -> listOf(accepted)
+                frame.contentEquals(Aap.initExt) -> listOf(inCase, caseGone)
+                else -> emptyList()
+            }
+        }
+        val link = AapLink(scope)
+        link.open({ set }, Heard())
+        val open = waitFor(link) { it is LinkState.Open && it.batteries?.left?.percent == 80 && it.batteries?.right?.percent == 77 } as LinkState.Open
+        assertNull(open.batteries?.case)
+    }
+
+    @Test
+    fun aFrameWithTheNotedCommandIsLoggedByItsIdAlone() {
+        val noted = hex("04 00 04 00 32 00 01 AB CD EF")
+        val set = ScriptedSet { frame ->
+            when {
+                frame.contentEquals(Aap.open) -> listOf(accepted, noted)
+                else -> emptyList()
+            }
+        }
+        val said = Collections.synchronizedList(mutableListOf<String>())
+        val link = AapLink(scope, log = { said += it })
+        link.open({ set }, Heard())
+        runBlocking { withTimeout(5_000) { while ("unhandled frame: command 0x32" !in said) delay(10) } }
+        assertTrue(said.none { it.contains("AB", ignoreCase = true) || it.contains("EF", ignoreCase = true) })
+    }
 }

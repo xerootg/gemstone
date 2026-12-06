@@ -9,6 +9,7 @@ package io.github.xerootg.zunelauncher.earbuds.capod
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** Frames as CAPod's tests and captures show them (https://github.com/d4rken-org/capod, GPL v3); see third_party/capod/NOTICE. */
@@ -277,6 +278,28 @@ class AapTest {
         assertEquals(Battery(77, false), worn.right)
         assertEquals(Battery(80, false), worn.left)
         assertNull(worn.case)
+        assertEquals(setOf(AapEvent.Batteries.Part.Case), worn.away)
+        // A report naming only a part out of reach still says something.
+        val caseGone = Aap.read(hex("04 00 04 00 04 00 01 08 01 00 04 01")) as AapEvent.Batteries
+        assertEquals(setOf(AapEvent.Batteries.Part.Case), caseGone.away)
+    }
+
+    @Test
+    fun aPartOutOfReachDropsItsLastReadingUntilItIsReadAgain() {
+        val inCase = AapEvent.Batteries(Battery(80, true), Battery(79, true), Battery(48, true), null)
+        val caseGone = AapEvent.Batteries(Battery(78, false), null, null, null, away = setOf(AapEvent.Batteries.Part.Case))
+        val worn = caseGone.over(inCase)
+        assertEquals(Battery(78, false), worn.left)
+        assertEquals(Battery(79, true), worn.right)
+        // Neither its last percent nor its charging is kept.
+        assertNull(worn.case)
+        // A later report that leaves the case out keeps it away; one that reads it brings it back.
+        val later = AapEvent.Batteries(null, Battery(77, false), null, null).over(worn)
+        assertNull(later.case)
+        assertEquals(setOf(AapEvent.Batteries.Part.Case), later.away)
+        val back = AapEvent.Batteries(null, null, Battery(47, true), null).over(later)
+        assertEquals(Battery(47, true), back.case)
+        assertTrue(back.away.isEmpty())
     }
 
     @Test

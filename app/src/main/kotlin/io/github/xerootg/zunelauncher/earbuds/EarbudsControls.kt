@@ -35,7 +35,8 @@ sealed interface LinkState {
      * Open. [mode] is the set's noise control once it has said; [settings] its other settings in
      * plain terms (see [BudSetting]), each once it has said or been changed from here; [anyInEar]
      * whether a bud is worn, null until it says; [batteries] each part's charge to the percent, the
-     * last reading of each part kept, null until the set first reports them.
+     * last reading of each part kept until the set says it is out of reach, null until the set first
+     * reports them.
      */
     data class Open(
         val mode: ListeningMode? = null,
@@ -176,17 +177,29 @@ fun partLines(model: EarbudModel?, broadcast: Broadcast?): List<PartLine> {
 /**
  * What the page shows of the set: the [broadcast], with each battery the direct connection reports
  * ([link]) in place of the broadcast's, as the set's own report is to the percent and needs neither
- * its keys nor a broadcast heard. With no broadcast yet the link's readings stand alone, under the
- * [model] known. Whether each bud is worn still comes from the broadcast.
+ * its keys nor a broadcast heard. A part the connection says is out of reach shows no reading, even
+ * where the broadcast still has one. Whether each bud is worn still comes from the broadcast.
+ * The connection speaks for the connected set, so a broadcast of the other kind (a headset's while
+ * the connection reports buds, or the reverse) is another set's and is left out entirely: without
+ * the set's identity key the broadcast taken may be a neighbour's. With no broadcast, or only
+ * another set's, the link's readings stand alone, under the [model] known.
  */
 fun withLinkBatteries(broadcast: Broadcast?, model: EarbudModel?, link: LinkState): Broadcast? {
     val read = (link as? LinkState.Open)?.batteries ?: return broadcast
-    val base = broadcast ?: Broadcast(model)
+    val named = AapEvent.Batteries.Part.entries.filter { read.of(it) != null || it in read.away }
+    val linkHeadset = AapEvent.Batteries.Part.Single in named
+    val linkBuds = named.any { it != AapEvent.Batteries.Part.Single }
+    val otherSet = broadcast != null && (
+        (linkBuds && broadcast.headset != null) ||
+            (linkHeadset && (broadcast.left != null || broadcast.right != null || broadcast.case != null))
+        )
+    val base = broadcast?.takeUnless { otherSet } ?: Broadcast(model)
+    fun pick(part: AapEvent.Batteries.Part, fallback: Battery?) = if (part in read.away) null else read.of(part) ?: fallback
     return base.copy(
-        left = read.left ?: base.left,
-        right = read.right ?: base.right,
-        case = read.case ?: base.case,
-        headset = read.single ?: base.headset,
+        left = pick(AapEvent.Batteries.Part.Left, base.left),
+        right = pick(AapEvent.Batteries.Part.Right, base.right),
+        case = pick(AapEvent.Batteries.Part.Case, base.case),
+        headset = pick(AapEvent.Batteries.Part.Single, base.headset),
     )
 }
 

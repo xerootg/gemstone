@@ -28,13 +28,38 @@ sealed interface AapEvent {
 
     /**
      * Each part's charge to the percent, as the set reports it on opening and after each change: the
-     * buds and the case, or [single] for a headset. A report may name only some parts, and a part
-     * the set cannot reach (a case away from the buds) is left out, as it is no reading.
+     * buds and the case, or [single] for a headset. A report may name only some parts. A part the
+     * set says it cannot reach (a case away from the buds) has no reading and is listed in [away],
+     * so its last reading is dropped rather than shown as if it were still true.
      */
-    data class Batteries(val left: Battery?, val right: Battery?, val case: Battery?, val single: Battery?) : AapEvent {
-        /** These readings over [previous]: a part this report leaves out keeps its last reading. */
-        fun over(previous: Batteries?): Batteries =
-            if (previous == null) this else Batteries(left ?: previous.left, right ?: previous.right, case ?: previous.case, single ?: previous.single)
+    data class Batteries(
+        val left: Battery?,
+        val right: Battery?,
+        val case: Battery?,
+        val single: Battery?,
+        val away: Set<Part> = emptySet(),
+    ) : AapEvent {
+        /** The parts a report can name. */
+        enum class Part { Left, Right, Case, Single }
+
+        /** The reading of [part], null when there is none. */
+        fun of(part: Part): Battery? = when (part) {
+            Part.Left -> left
+            Part.Right -> right
+            Part.Case -> case
+            Part.Single -> single
+        }
+
+        /**
+         * These readings over [previous]: a part this report reads or puts [away] takes that, and a
+         * part it leaves out keeps what [previous] said of it, a reading or away.
+         */
+        fun over(previous: Batteries?): Batteries {
+            if (previous == null) return this
+            fun pick(part: Part) = of(part) ?: previous.of(part)?.takeIf { part !in away }
+            val stillAway = previous.away.filter { of(it) == null } + away
+            return Batteries(pick(Part.Left), pick(Part.Right), pick(Part.Case), pick(Part.Single), stillAway.toSet())
+        }
     }
 
     /** The model number the set gives for itself; its name and serial, sent alongside, are not read. */
@@ -120,20 +145,39 @@ object Aap {
     }
 
     // A count, then five bytes for each part: which part, a byte, its percent, whether it charges,
-    // and a byte. Above 100 is no reading, and so is a part reported as out of reach.
+    // and a byte. Above 100 is no reading and says nothing of the part; a part reported as out of
+    // reach is put away.
     private fun batteries(payload: ByteArray): AapEvent.Batteries? {
         if (payload.isEmpty()) return null
-        val read = mutableMapOf<Int, Battery>()
+        val read = mutableMapOf<AapEvent.Batteries.Part, Battery>()
+        val away = mutableSetOf<AapEvent.Batteries.Part>()
         for (index in 0 until (payload[0].u())) {
             val at = 1 + index * 5
             if (at + 5 > payload.size) break
+            val part = partOf(payload[at].u()) ?: continue
             val percent = payload[at + 2].u()
             val state = payload[at + 3].u()
-            if (percent > 100 || state == CHARGE_OUT_OF_REACH) continue
-            read[payload[at].u()] = Battery(percent, chargingOf(state))
+            when {
+                state == CHARGE_OUT_OF_REACH -> away += part
+                percent <= 100 -> read[part] = Battery(percent, chargingOf(state))
+            }
         }
-        if (read.isEmpty()) return null
-        return AapEvent.Batteries(read[PART_LEFT], read[PART_RIGHT], read[PART_CASE], read[PART_SINGLE])
+        if (read.isEmpty() && away.isEmpty()) return null
+        return AapEvent.Batteries(
+            read[AapEvent.Batteries.Part.Left],
+            read[AapEvent.Batteries.Part.Right],
+            read[AapEvent.Batteries.Part.Case],
+            read[AapEvent.Batteries.Part.Single],
+            away - read.keys,
+        )
+    }
+
+    private fun partOf(wire: Int): AapEvent.Batteries.Part? = when (wire) {
+        PART_LEFT -> AapEvent.Batteries.Part.Left
+        PART_RIGHT -> AapEvent.Batteries.Part.Right
+        PART_CASE -> AapEvent.Batteries.Part.Case
+        PART_SINGLE -> AapEvent.Batteries.Part.Single
+        else -> null
     }
 
     // Charging, charging held back to spare the battery (still charging), and not charging; any
@@ -191,6 +235,10 @@ object Aap {
 
     private val ModelNumberShape = Regex("A[0-9]{4}")
 
+    /** The command a message frame carries, or null for a frame of another type or cut short. */
+    fun commandOf(frame: ByteArray): Int? =
+        if (frame.size >= 6 && le16(frame, 0) == TYPE_MESSAGE) le16(frame, 4) else null
+
     /** A message frame for [command] with [payload]. */
     internal fun messageFrame(command: Int, vararg payload: Int): ByteArray = bytes(0x04, 0x00, 0x04, 0x00, command, 0x00, *payload)
 
@@ -212,6 +260,9 @@ object Aap {
     private const val COMMAND_INFORMATION = 0x001D
     private const val COMMAND_KEY_REQUEST = 0x0030
     private const val COMMAND_KEYS = 0x0031
+
+    /** A command not read here, noted in the log by its id alone, as it may help tell why a set hands over no keys. */
+    const val COMMAND_NOTED = 0x0032
     private const val LISTEN_MODE = 0x0D
     private const val KEY_IDENTITY = 0x01
     private const val KEY_ENCRYPTION = 0x04

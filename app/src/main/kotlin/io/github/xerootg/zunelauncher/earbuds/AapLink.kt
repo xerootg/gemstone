@@ -43,7 +43,7 @@ interface LinkListener {
  * changing them on request. A set that has not answered the key request [keyRetryMs] after it first
  * answered is asked once more, as a request sent before the set has taken the session may go
  * unheard. Only the listener sees the keys; [log] hears when they were asked for and which came
- * back, never a key, a frame or the set's address.
+ * back, and the id of one command not read here, never a key, a frame or the set's address.
  */
 class AapLink(
     private val scope: CoroutineScope,
@@ -135,7 +135,9 @@ class AapLink(
                     if (length < 0) break
                     // A frame still arriving on a channel just closed must not move a newer session on.
                     if (channel !== made) break
-                    val event = Aap.read(buffer.copyOf(length))
+                    val frame = buffer.copyOf(length)
+                    val event = Aap.read(frame)
+                    if (event == null && Aap.commandOf(frame) == Aap.COMMAND_NOTED) log("unhandled frame: command 0x32")
                     // The set ending the session ends the connection.
                     if (event == AapEvent.Closed) break
                     if (event is AapEvent.Keys) keysHeard.set(true)
@@ -154,13 +156,17 @@ class AapLink(
     }
 
     // Once the set has first answered, waits [keyRetryMs]; when no keys have come by then, the
-    // request goes once more, through the writer so it keeps its place among the changes.
+    // request goes once more, through the writer so it keeps its place among the changes. The line
+    // is logged before the request is queued, as the writer may send it and the reply be logged
+    // before this coroutine runs again.
     private suspend fun askKeysAgain(mine: Any, writes: Channel<List<ByteArray>>, keysHeard: AtomicBoolean) {
         val answered = state.first { it !is LinkState.Opening || !isCurrent(mine) }
         if (answered !is LinkState.Open || !isCurrent(mine)) return
         delay(keyRetryMs)
         if (keysHeard.get() || !isCurrent(mine) || state.value !is LinkState.Open) return
-        if (writes.trySend(listOf(Aap.keyRequest)).isSuccess) log("no key reply yet, key request sent again")
+        log("no key reply yet, key request sent again")
+        // Refused only by a session that has just closed, which asks for nothing more.
+        writes.trySend(listOf(Aap.keyRequest))
     }
 
     /** Closes the connection, if open; the state goes back to closed. */
