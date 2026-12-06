@@ -73,7 +73,8 @@ with Jetpack Compose. Licensed under the GNU GPL v3.
   and an app that cannot be handed a place just opens. A tap on a place takes its default way;
   hold a place for every way ("walk with Maps", "open OneBusAway" and so on), "default: …" to
   choose the way a tap takes, and edit, move up or down, pin to home (where a tap takes the
-  default way too) or remove. A new place starts with the last default chosen. "add a place"
+  default way too) or remove. A new place starts with the last default chosen; a place with
+  no default of its own drives with the first app when it can, else takes that app's way. "add a place"
   takes a name and an address or a latitude and longitude, kept as typed: nothing is looked up.
   On an empty list "home" and "work" are offered as names. Places are kept with the launcher's
   other settings on the phone, and go wherever the phone's backup takes those; the launcher asks

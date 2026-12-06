@@ -60,28 +60,45 @@ class WaysTest {
     private val walk = Way(GOOGLE_MAPS, Mode.Walk)
     private val transit = Way(GOOGLE_MAPS, Mode.Transit)
     private val open = Way(bus, Mode.Open)
-    private val offered = listOf(walk, transit, Way(GOOGLE_MAPS, Mode.Drive), open)
+    private val drive = Way(GOOGLE_MAPS, Mode.Drive)
+    private val offered = listOf(walk, transit, drive, open)
 
     @Test
-    fun theDefaultIsThePlacesOwnThenTheLastThenTheFirst() {
-        assertEquals(open, defaultWay(open, offered, transit))
-        assertEquals(transit, defaultWay(null, offered, transit))
-        assertEquals(walk, defaultWay(null, offered, null))
+    fun theDefaultIsThePlacesOwnElseTheFirstAppsDrivingWay() {
+        assertEquals(open, defaultWay(open, offered))
+        assertEquals(transit, defaultWay(transit, offered))
+        // A place saved before defaults existed drives, as a tap on a place always did.
+        assertEquals(drive, defaultWay(null, offered))
         // A default whose app is no longer chosen is passed over.
-        assertEquals(transit, defaultWay(Way(WAZE, Mode.Drive), offered, transit))
-        assertEquals(walk, defaultWay(Way(WAZE, Mode.Drive), offered, Way(osm, Mode.Show)))
-        assertNull(defaultWay(open, emptyList(), transit))
+        assertEquals(drive, defaultWay(Way(WAZE, Mode.Drive), offered))
+        assertNull(defaultWay(open, emptyList()))
+    }
+
+    @Test
+    fun aPlaceWithNoDefaultTakesTheFirstAppsOnlyWay() {
+        assertEquals(Way(WAZE, Mode.Drive), defaultWay(null, listOf(Way(WAZE, Mode.Drive), open)))
+        assertEquals(Way(osm, Mode.Show), defaultWay(null, listOf(Way(osm, Mode.Show), walk, drive)))
+        assertEquals(open, defaultWay(null, listOf(open)))
+    }
+
+    @Test
+    fun anAddedAppThatNowTakesAPlaceKeepsItsPlaces() {
+        // Kept as opening the app, which now shows the place instead.
+        val shows = Way(bus, Mode.Show)
+        assertEquals(shows, defaultWay(open, listOf(walk, transit, drive, shows)))
+        // And back again.
+        assertEquals(open, defaultWay(shows, offered))
     }
 
     @Test
     fun aTapGoesTheDefaultWayOrSaysWhyNot() {
-        assertEquals(PlaceTap.Go(open), placeTap(open, offered, null, saved = true, chooser = false))
-        assertEquals(PlaceTap.Go(walk), placeTap(null, offered, null, saved = false, chooser = true))
+        assertEquals(PlaceTap.Go(open), placeTap(open, offered, saved = true, chooser = false))
+        assertEquals(PlaceTap.Go(drive), placeTap(null, offered, saved = false, chooser = true))
         // Before any choice, several maps apps and no default ask the system.
-        assertEquals(PlaceTap.Chooser, placeTap(null, emptyList(), null, saved = false, chooser = true))
-        assertEquals(PlaceTap.Blocked(NO_MAPS), placeTap(null, emptyList(), null, saved = false, chooser = false))
+        assertEquals(PlaceTap.Chooser, placeTap(null, emptyList(), saved = false, chooser = true))
+        assertEquals(PlaceTap.Blocked(NO_MAPS), placeTap(null, emptyList(), saved = false, chooser = false))
         // Once chosen, the choice holds even with nothing of it installed.
-        assertEquals(PlaceTap.Blocked(NO_APP_CHOSEN), placeTap(walk, emptyList(), walk, saved = true, chooser = true))
+        assertEquals(PlaceTap.Blocked(NO_APP_CHOSEN), placeTap(walk, emptyList(), saved = true, chooser = true))
     }
 
     @Test

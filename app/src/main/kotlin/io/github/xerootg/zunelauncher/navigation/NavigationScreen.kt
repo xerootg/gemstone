@@ -35,14 +35,14 @@ const val NO_MAPS = "no maps app is installed"
 private val Suggested = listOf("home", "work")
 
 /**
- * The owner's maps app as the launcher should treat it now. The default is changed in system
+ * The owner's maps apps as the launcher should treat them now. The default is changed in system
  * settings, so it is asked for again each time the launcher comes back to the front, and when
- * the apps change. Null until the apps list has arrived, and when no maps app is installed;
- * [mapsKnown] tells the two apart. When not [wanted], as on a home list with no place pinned,
+ * the apps change. The maps app is null until the apps list has arrived, and when no maps app is
+ * installed; [mapsKnown] tells the two apart. When not [wanted], as on a home list with no place pinned,
  * the system is not asked at all.
  */
 @Composable
-fun rememberMaps(app: ZuneApp, wanted: Boolean = true): Maps? {
+fun rememberMaps(app: ZuneApp, wanted: Boolean = true): MapsApps {
     val context = LocalContext.current
     val apps by app.apps.apps.collectAsState()
     var resumes by remember { mutableIntStateOf(0) }
@@ -52,7 +52,7 @@ fun rememberMaps(app: ZuneApp, wanted: Boolean = true): Maps? {
         if (first[0]) first[0] = false else resumes++
         onPauseOrDispose { }
     }
-    return remember(apps, resumes, wanted) { if (wanted) defaultMaps(context, apps) else null }
+    return remember(apps, resumes, wanted) { if (wanted) lookUpMaps(context, apps) else MapsApps(null, emptySet()) }
 }
 
 /**

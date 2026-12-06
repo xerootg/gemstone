@@ -6,14 +6,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
-import androidx.compose.ui.platform.LocalContext
 import io.github.xerootg.zunelauncher.ZuneApp
 import io.github.xerootg.zunelauncher.data.AppEntry
 
 /**
  * The owner's navigation apps as the launcher should treat them now: the [maps] default, the
  * apps of the owner's own profile ([installed], one entry a package), which of them take a map
- * address ([takesGeo]), the [saved] choice of apps and the [last] default way chosen. [known] is
+ * address ([takesGeo]) and the [saved] choice of apps. [known] is
  * false until the apps list has arrived, so nothing is greyed before it is known to be missing.
  */
 class Navigation(
@@ -21,7 +20,6 @@ class Navigation(
     val installed: List<AppEntry>,
     val takesGeo: Set<String>,
     val saved: Set<String>?,
-    val last: Way?,
     val known: Boolean,
 ) {
     /** The default maps app's package, which stands in for the choice until the owner makes one. */
@@ -44,7 +42,7 @@ class Navigation(
 
     fun label(way: Way): String = wayLabel(way.mode, byPkg[way.pkg]?.label ?: way.pkg)
 
-    fun tap(place: Place): PlaceTap = placeTap(place.way, ways, last, saved != null, maps == Maps.Chooser)
+    fun tap(place: Place): PlaceTap = placeTap(place.way, ways, saved != null, maps == Maps.Chooser)
 
     /** Why [place] cannot be reached, once that is known; null while it can, or while unknown. */
     fun blocked(place: Place): String? = if (known) (tap(place) as? PlaceTap.Blocked)?.reason else null
@@ -70,14 +68,11 @@ class Navigation(
  */
 @Composable
 fun rememberNavigation(app: ZuneApp, wanted: Boolean = true): Navigation {
-    val context = LocalContext.current
     val apps by app.apps.apps.collectAsState()
     val saved by app.places.apps.collectAsState()
-    val last by app.places.lastWay.collectAsState()
     val maps = rememberMaps(app, wanted)
     val known = mapsKnown(app)
     // Ways are only ever started in the owner's own profile, where the defaults are set.
     val installed = remember(apps) { apps.filter { it.user == Process.myUserHandle() }.distinctBy { it.component.packageName } }
-    val takesGeo = remember(apps, wanted) { if (wanted) mapsHandlers(context) else emptySet() }
-    return remember(maps, installed, takesGeo, saved, last, known) { Navigation(maps, installed, takesGeo, saved, last, known) }
+    return remember(maps, installed, saved, known) { Navigation(maps.maps, installed, maps.handlers, saved, known) }
 }

@@ -77,12 +77,21 @@ fun wayAddresses(way: Way, name: String, destination: Destination): List<String>
 }
 
 /**
- * The way a tap on a place takes among the [offered] ways: the place's [own] default, else the
- * [last] default the owner chose for any place, else the first offered. A default whose app is no
- * longer chosen or installed is passed over, so it comes back if the app does.
+ * The way a tap on a place takes among the [offered] ways, which start with the default maps
+ * app's. The place's [own] default comes first. One kept for an app that offers a single way
+ * which has since changed between showing and opening (an added app that now takes a map
+ * address, say) takes that app's way. A default whose app is no longer chosen or installed is
+ * passed over, so it comes back if the app does. A place with no default of its own goes as
+ * places always went: the first app's driving way if it drives, else its only way.
  */
-fun defaultWay(own: Way?, offered: List<Way>, last: Way?): Way? =
-    own?.takeIf { it in offered } ?: last?.takeIf { it in offered } ?: offered.firstOrNull()
+fun defaultWay(own: Way?, offered: List<Way>): Way? {
+    own?.takeIf { it in offered }?.let { return it }
+    if (own != null && (own.mode == Mode.Open || own.mode == Mode.Show)) {
+        offered.filter { it.pkg == own.pkg }.singleOrNull()?.let { return it }
+    }
+    val first = offered.firstOrNull() ?: return null
+    return offered.firstOrNull { it.pkg == first.pkg && it.mode == Mode.Drive } ?: first
+}
 
 /** Said where a place cannot be reached because the owner's chosen navigation apps are all gone. */
 const val NO_APP_CHOSEN = "no navigation app chosen: choose one under navigation apps"
@@ -99,12 +108,12 @@ sealed interface PlaceTap {
 }
 
 /**
- * The tap on a place with default [own], given the [offered] ways and the [last] default chosen.
+ * The tap on a place with default [own], given the [offered] ways.
  * Until the owner has [saved] a choice of apps, several maps apps with no default ([chooser]) go
  * to the system's chooser, as "open maps" does.
  */
-fun placeTap(own: Way?, offered: List<Way>, last: Way?, saved: Boolean, chooser: Boolean): PlaceTap {
-    val way = defaultWay(own, offered, last)
+fun placeTap(own: Way?, offered: List<Way>, saved: Boolean, chooser: Boolean): PlaceTap {
+    val way = defaultWay(own, offered)
     return when {
         way != null -> PlaceTap.Go(way)
         saved -> PlaceTap.Blocked(NO_APP_CHOSEN)

@@ -32,10 +32,10 @@ fun NavigationAppsScreen(app: ZuneApp, open: (Screen) -> Unit) {
     val on = nav.chosen.mapTo(HashSet()) { it.component.packageName }
     ZuneScreen("navigation apps") {
         ZuneText(
-            if (nav.saved != null) {
-                "the places offer every way the apps switched on can take them there"
-            } else {
-                "the places offer every way the apps switched on can take them there. your default maps app is on until you change one"
+            when {
+                nav.saved != null -> "the places offer every way the apps switched on can take them there"
+                nav.standIn.isEmpty() -> "the places offer every way the apps switched on can take them there. switch one on to choose"
+                else -> "the places offer every way the apps switched on can take them there. your default maps app is on until you change one"
             },
             ZuneType.Detail,
             Modifier.padding(horizontal = zuneUnits(8f)).hangFrom(8f, ZuneType.Detail).padding(bottom = zuneUnits(8f)),
@@ -54,7 +54,7 @@ fun NavigationAppsScreen(app: ZuneApp, open: (Screen) -> Unit) {
             ZuneRow(
                 title = entry.label,
                 modifier = slot,
-                detail = appLine(chosen, pkg in nav.standIn, modesFor(pkg, pkg in nav.takesGeo), entry.label),
+                detail = appLine(chosen, pkg in nav.standIn, modesFor(pkg, pkg in nav.takesGeo)),
                 titleColor = if (chosen) palette.accent else Color.Unspecified,
                 leading = if (app.prefs.showIcons) ({ AppIcon(app.apps, entry, zuneUnits(RowPictureLarge)) }) else null,
                 pictureRow = true,
@@ -64,9 +64,12 @@ fun NavigationAppsScreen(app: ZuneApp, open: (Screen) -> Unit) {
     }
 }
 
-/** An app's line in the picker: whether it is on, whether it is the default, and what it can do. */
-private fun appLine(on: Boolean, default: Boolean, modes: List<Mode>, label: String): String =
-    (if (on) "on" else "off") + (if (default) " · default maps app" else "") + " · " + modes.joinToString(", ") { wayLabel(it, label) }
+/**
+ * An app's line in the picker: whether it is on, whether it is the default, and what it can do,
+ * as bare modes, since the app's name is the row's title.
+ */
+private fun appLine(on: Boolean, default: Boolean, modes: List<Mode>): String =
+    (if (on) "on" else "off") + (if (default) " · default maps app" else "") + " · " + modes.joinToString(", ") { it.key }
 
 /** Every app of the owner's own profile not yet on the picker; a tap adds it, switched on. */
 @Composable

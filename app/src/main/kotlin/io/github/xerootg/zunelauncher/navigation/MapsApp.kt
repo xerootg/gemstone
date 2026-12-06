@@ -29,27 +29,35 @@ sealed interface Maps {
 }
 
 /**
- * The owner's maps app among [apps], or null when no app opens map addresses. Asked of the
- * system each time, so a change of default is picked up. Only the owner's own profile is looked
- * at, where the default is set.
+ * The owner's [maps] app, null when no app opens map addresses, and every package that takes a
+ * map address ([handlers]), so can be handed a place. Both come from one question to the system.
  */
-fun defaultMaps(context: Context, apps: List<AppEntry>): Maps? {
+class MapsApps(val maps: Maps?, val handlers: Set<String>)
+
+/**
+ * The owner's maps apps among [apps]. Asked of the system each time, so a change of default is
+ * picked up; the system makes no request and reads nothing about where the phone is. Only the
+ * owner's own profile is looked at, where the default is set.
+ */
+fun lookUpMaps(context: Context, apps: List<AppEntry>): MapsApps {
     val mine = apps.filter { it.user == Process.myUserHandle() }
     val probe = viewIntent(MAP_ADDRESS)
     val pm = context.packageManager
+    var handlers = emptyList<String>()
     val pick = try {
         val resolved = pm.resolveActivity(probe, PackageManager.MATCH_DEFAULT_ONLY)?.activityInfo?.packageName
-        val handlers = pm.queryIntentActivities(probe, PackageManager.MATCH_DEFAULT_ONLY).map { it.activityInfo.packageName }.distinct()
+        handlers = pm.queryIntentActivities(probe, PackageManager.MATCH_DEFAULT_ONLY).map { it.activityInfo.packageName }.distinct()
         pickDefaultApp(resolved, handlers, mine.mapTo(HashSet()) { it.component.packageName })
     } catch (e: Exception) {
         Log.w("MapsApp", "cannot resolve the maps app (${e.javaClass.simpleName})")
         AppPick.None
     }
-    return when (pick) {
+    val maps = when (pick) {
         is AppPick.Use -> mine.firstOrNull { it.component.packageName == pick.pkg }?.let { Maps.App(it) }
         AppPick.Chooser -> Maps.Chooser
         AppPick.None -> null
     }
+    return MapsApps(maps, handlers.toSet())
 }
 
 /**
@@ -60,18 +68,6 @@ fun defaultMaps(context: Context, apps: List<AppEntry>): Maps? {
  */
 fun openMapsChooser(context: Context) {
     start(context, viewIntent(MAP_ADDRESS))
-}
-
-/**
- * The packages that take a map address, so can be handed a place. Asked of the system, which
- * makes no request and reads nothing about where the phone is.
- */
-fun mapsHandlers(context: Context): Set<String> = try {
-    context.packageManager.queryIntentActivities(viewIntent(MAP_ADDRESS), PackageManager.MATCH_DEFAULT_ONLY)
-        .mapTo(HashSet()) { it.activityInfo.packageName }
-} catch (e: Exception) {
-    Log.w("MapsApp", "cannot list the maps apps (${e.javaClass.simpleName})")
-    emptySet()
 }
 
 /**
