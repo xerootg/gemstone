@@ -9,10 +9,11 @@ import java.io.DataOutputStream
  * tests that need one stand in for with their own loader.
  */
 object TestFonts {
-    fun font(family: String, style: String, unitsPerEm: Int = 1000, lineAscent: Int = 800, windowsAscent: Int = 900): ByteArray {
+    fun font(family: String, style: String, unitsPerEm: Int = 1000, lineAscent: Int = 800, windowsAscent: Int = 900, os2Length: Int = 78): ByteArray {
         val head = table(54) { it.putShort(18, unitsPerEm) }
         val hhea = table(36) { it.putShort(4, lineAscent) }
-        val os2 = table(78) { it.putShort(74, windowsAscent) }
+        // An old, short OS/2 table ends before the Windows ascent.
+        val os2 = table(os2Length) { if (os2Length >= 76) it.putShort(74, windowsAscent) }
         val tables = sortedMapOf(
             "OS/2" to os2,
             "glyf" to ByteArray(4),

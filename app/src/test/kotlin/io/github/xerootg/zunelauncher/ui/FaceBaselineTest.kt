@@ -1,6 +1,7 @@
 package io.github.xerootg.zunelauncher.ui
 
 import android.app.Application
+import android.graphics.Typeface
 import android.os.Looper
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -11,9 +12,13 @@ import androidx.compose.ui.layout.FirstBaseline
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
+import io.github.xerootg.zunelauncher.data.OwnFonts
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
@@ -24,12 +29,17 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = Application::class)
 class FaceBaselineTest {
+    @get:Rule
+    val folder = TemporaryFolder()
+
     private class Seen(var baseline: Float = Float.NaN, var expected: Float = Float.NaN)
 
     /** Hangs a line of [ZuneType.Item] 10 units down in a face of [ascent] ems, and reports where its baseline landed and where it should. */
-    private fun hang(ascent: Float): Seen {
+    private fun hang(ascent: Float): Seen = hang(ZuneFace(Selawik, FaceSlot.entries.associateWith { ascent }), ascent)
+
+    /** Hangs a line of [ZuneType.Item] 10 units down in [face], and reports where its baseline landed and where an [ascent] puts it. */
+    private fun hang(face: ZuneFace, ascent: Float): Seen {
         val seen = Seen()
-        val face = ZuneFace(Selawik, FaceSlot.entries.associateWith { ascent })
         val controller = Robolectric.buildActivity(ComponentActivity::class.java).setup()
         try {
             controller.get().setContent {
@@ -59,6 +69,17 @@ class FaceBaselineTest {
         assertEquals(bundled.expected, bundled.baseline, 1f)
         assertEquals(taller.expected, taller.baseline, 1f)
         assertTrue(taller.baseline - bundled.baseline > 5f)
+    }
+
+    @Test
+    fun anOwnFontFileHangsByTheAscentItStates() {
+        // A file stating a 1.3 em ascent, kept and drawn as the owner's font.
+        val fonts = OwnFonts(folder.newFolder("fonts")) { Typeface.DEFAULT }
+        runBlocking { fonts.add(FaceSlot.Regular) { TestFonts.font("Plain Sans", "Regular", windowsAscent = 1300).inputStream() } }
+        val own = hang(fonts.faceFor(chosen = true), 1.3f)
+        val bundled = hang(ZuneFace.BuiltInAscent)
+        assertEquals(own.expected, own.baseline, 1f)
+        assertTrue(own.baseline - bundled.baseline > 5f)
     }
 
     @Test

@@ -89,9 +89,11 @@ class ZuneApp : Application() {
     lateinit var apps: AppsRepo
         private set
 
-    /** The owner's own font files, kept in no-backup storage as they are theirs, not settings. */
-    lateinit var ownFonts: OwnFonts
-        private set
+    /**
+     * The owner's own font files, kept in no-backup storage as they are theirs, not settings.
+     * Made when first asked for, so a start for a service alone never touches them.
+     */
+    val ownFonts by lazy { OwnFonts(File(noBackupFilesDir, "fonts")) }
 
     /** Other apps' shortcuts, which only the home app can read. */
     lateinit var shortcuts: AppShortcuts
@@ -187,7 +189,6 @@ class ZuneApp : Application() {
     override fun onCreate() {
         super.onCreate()
         prefs = Prefs(this)
-        ownFonts = OwnFonts(File(noBackupFilesDir, "fonts"))
         apps = AppsRepo(this, prefs.appNames, prefs::forgetApp)
         shortcuts = AppShortcuts(this)
         contacts = ContactsRepo(this)

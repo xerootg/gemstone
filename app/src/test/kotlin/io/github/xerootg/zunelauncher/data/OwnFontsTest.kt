@@ -1,6 +1,7 @@
 package io.github.xerootg.zunelauncher.data
 
 import android.app.Application
+import android.graphics.Typeface
 import androidx.compose.ui.text.font.FontWeight
 import io.github.xerootg.zunelauncher.ui.FaceSlot
 import io.github.xerootg.zunelauncher.ui.TestFonts
@@ -19,7 +20,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import java.io.File
 
-// Under Robolectric, as a face made of a file loads it as it is made.
+// Under Robolectric, for the typefaces the faces are made of.
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = Application::class)
 class OwnFontsTest {
@@ -29,7 +30,12 @@ class OwnFontsTest {
     private val dir get() = File(folder.root, "fonts")
 
     // The test fonts are not ones Android could draw with, so loading is decided here.
-    private fun fonts(canLoad: (File) -> Boolean = { true }) = OwnFonts(dir, canLoad)
+    private fun fonts(load: (File) -> Typeface? = { Typeface.DEFAULT }) = OwnFonts(dir, load)
+
+    /** The fonts as the launcher finds them when it starts. */
+    private suspend fun started(load: (File) -> Typeface? = { Typeface.DEFAULT }) = fonts(load).also { it.load() }
+
+    private suspend fun OwnFonts.add(slot: FaceSlot, bytes: ByteArray) = add(slot) { bytes.inputStream() }
 
     @Test
     fun aKeptFontIsCopiedAndNamedByWhatItSays() = runTest {
@@ -37,8 +43,12 @@ class OwnFontsTest {
         assertEquals(OwnFonts.Added.Kept, fonts.add(FaceSlot.Light, TestFonts.font("Plain Sans", "Light")))
         assertEquals("Plain Sans Light", fonts.stored.getValue(FaceSlot.Light).info!!.label)
         assertEquals(1, dir.listFiles()!!.size)
-        // Read again as the launcher starts.
-        assertEquals("Plain Sans Light", fonts().stored.getValue(FaceSlot.Light).info!!.label)
+        // Nothing is read until asked for, then it is as it was left.
+        val later = fonts()
+        assertFalse(later.ready)
+        assertTrue(later.stored.isEmpty())
+        later.load()
+        assertEquals("Plain Sans Light", later.stored.getValue(FaceSlot.Light).info!!.label)
     }
 
     @Test
@@ -55,8 +65,17 @@ class OwnFontsTest {
     }
 
     @Test
+    fun aFileThatCannotBeReadIsRefusedAndNothingChanges() = runTest {
+        val fonts = fonts()
+        assertEquals(OwnFonts.Added.Unreadable, fonts.add(FaceSlot.Light) { null })
+        assertEquals(OwnFonts.Added.Unreadable, fonts.add(FaceSlot.Light) { throw SecurityException("gone") })
+        assertTrue(fonts.stored.isEmpty())
+        assertTrue(dir.listFiles().orEmpty().isEmpty())
+    }
+
+    @Test
     fun aFontAndroidCannotLoadIsRefusedAndNotKept() = runTest {
-        val fonts = fonts(canLoad = { false })
+        val fonts = fonts(load = { null })
         assertEquals(OwnFonts.Added.NotAFont, fonts.add(FaceSlot.Light, TestFonts.font("Plain Sans", "Light")))
         assertTrue(fonts.stored.isEmpty())
         assertTrue(dir.listFiles().orEmpty().isEmpty())
@@ -85,7 +104,7 @@ class OwnFontsTest {
     @Test
     fun aStoredFontThatNoLongerLoadsFallsBackToTheBuiltInFace() = runTest {
         fonts().add(FaceSlot.Regular, TestFonts.font("Plain Sans", "Regular"))
-        val later = fonts(canLoad = { false })
+        val later = started(load = { null })
         assertTrue(later.broken)
         assertNull(later.stored.getValue(FaceSlot.Regular).info)
         assertSame(ZuneFace.BuiltIn, later.faceFor(chosen = true))
@@ -97,7 +116,30 @@ class OwnFontsTest {
     fun aDamagedStoredFileFallsBackToTheBuiltInFace() = runTest {
         fonts().add(FaceSlot.Regular, TestFonts.font("Plain Sans", "Regular"))
         dir.listFiles()!!.single().writeBytes("damaged".toByteArray())
-        assertSame(ZuneFace.BuiltIn, fonts().faceFor(chosen = true))
+        assertSame(ZuneFace.BuiltIn, started().faceFor(chosen = true))
+    }
+
+    @Test
+    fun eachFileIsLoadedOnceHoweverManyWeightsItDraws() = runTest {
+        val loads = mutableListOf<File>()
+        val fonts = fonts { loads += it; Typeface.DEFAULT }
+        fonts.add(FaceSlot.Light, TestFonts.font("Plain Sans", "Light"))
+        fonts.add(FaceSlot.Bold, TestFonts.font("Plain Sans", "Bold"))
+        assertEquals(2, loads.size)
+        loads.clear()
+        started { loads += it; Typeface.DEFAULT }.also { assertEquals(2, loads.size) }
+    }
+
+    @Test
+    fun leftoversOfAnInterruptedCopyOrReplaceAreClearedAway() = runTest {
+        fonts().add(FaceSlot.Light, TestFonts.font("Plain Sans", "Light"))
+        val kept = dir.listFiles()!!.single()
+        File(dir, "Light-1.font").writeBytes(TestFonts.font("Old Sans", "Light"))
+        File(dir, "Bold.part").writeBytes(TestFonts.font("Half Sans", "Bold").copyOf(40))
+        val fonts = started()
+        assertEquals("Plain Sans Light", fonts.stored.getValue(FaceSlot.Light).info!!.label)
+        assertEquals(setOf(FaceSlot.Light), fonts.stored.keys)
+        assertEquals(listOf(kept), dir.listFiles()!!.toList())
     }
 
     @Test

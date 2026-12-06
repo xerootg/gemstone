@@ -1,11 +1,10 @@
 package io.github.xerootg.zunelauncher.settings
 
-import android.content.Context
-import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -14,23 +13,22 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import io.github.xerootg.zunelauncher.ZuneApp
 import io.github.xerootg.zunelauncher.data.OwnFonts
 import io.github.xerootg.zunelauncher.ui.FaceSlot
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import java.io.ByteArrayOutputStream
-import java.io.IOException
 
 /**
  * The typeface page: the bundled typeface or the owner's own font files, then a row for each
  * weight the launcher draws with, naming the file picked for it, and a row that deletes them.
  * A weight left empty is drawn from the nearest one picked. Picking a file copies it into the
  * launcher's own storage once it is known to be a font Android can load; anything else is
- * refused with a line, and nothing changes.
+ * refused with a line, and nothing changes. Picking a file does not by itself switch to the
+ * owner's fonts: that stays the choice at the top.
  */
 @Composable
 internal fun ColumnScope.TypefaceSettings(app: ZuneApp) {
@@ -41,21 +39,22 @@ internal fun ColumnScope.TypefaceSettings(app: ZuneApp) {
     var refused by remember { mutableStateOf<String?>(null) }
     // Kept if the launcher is recreated while the picker is open.
     var picking by rememberSaveable { mutableStateOf<FaceSlot?>(null) }
+    // Read here too, so the page names the stored files when the bundled typeface is in use.
+    LaunchedEffect(fonts) { fonts.load() }
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         val slot = picking ?: return@rememberLauncherForActivityResult
         if (uri == null) return@rememberLauncherForActivityResult
         scope.launch {
-            val bytes = withContext(Dispatchers.IO) { readFont(context, uri) }
-            refused = when {
-                bytes == null -> "that file could not be read, so nothing changed."
-                fonts.add(slot, bytes) == OwnFonts.Added.NotAFont -> "that file is not a font android can load, so nothing changed."
-                else -> null
+            refused = when (fonts.add(slot) { context.contentResolver.openInputStream(uri) }) {
+                OwnFonts.Added.Unreadable -> "that file could not be read, or is too large to be a font, so nothing changed."
+                OwnFonts.Added.NotAFont -> "that file is not a font android can load, so nothing changed."
+                OwnFonts.Added.Kept -> null
             }
         }
     }
 
     val stored = fonts.stored
-    if (prefs.ownFonts) {
+    if (prefs.ownFonts && fonts.ready) {
         when {
             fonts.broken -> SettingHint("one of your fonts can no longer be loaded, so selawik is in use. pick it again or remove these fonts.")
             stored.isEmpty() -> SettingHint("no fonts are picked yet, so selawik is in use.")
@@ -65,7 +64,8 @@ internal fun ColumnScope.TypefaceSettings(app: ZuneApp) {
 
     SettingHint("your fonts", Modifier.semantics { heading() }, top = 24f)
     SettingHint("a truetype or opentype file for each weight, from your phone. a weight left empty uses the nearest one picked.", top = 4f)
-    refused?.let { SettingHint(it, top = 4f) }
+    // Read out when it appears, as the owner arrives back from the picker to find it.
+    refused?.let { SettingHint(it, Modifier.semantics { liveRegion = LiveRegionMode.Polite }, top = 4f) }
     for (slot in FaceSlot.entries) {
         val font = stored[slot]
         val line = when {
@@ -84,7 +84,7 @@ internal fun ColumnScope.TypefaceSettings(app: ZuneApp) {
         clickLabel = "delete the copies of your fonts",
     ) {
         refused = null
-        fonts.removeAll()
+        scope.launch { fonts.removeAll() }
     }
 }
 
@@ -102,24 +102,3 @@ private val FontTypes = arrayOf(
     "application/vnd.ms-opentype",
     "application/octet-stream",
 )
-
-/** The largest font file taken; anything bigger is refused rather than read into memory. */
-private const val MaxFontBytes = 48 * 1024 * 1024
-
-/** The picked file's bytes, or null when it cannot be read or is too large to be a font. */
-private fun readFont(context: Context, uri: Uri): ByteArray? = try {
-    context.contentResolver.openInputStream(uri)?.use { input ->
-        val out = ByteArrayOutputStream()
-        val chunk = ByteArray(64 * 1024)
-        while (out.size() <= MaxFontBytes) {
-            val read = input.read(chunk)
-            if (read < 0) break
-            out.write(chunk, 0, read)
-        }
-        out.takeIf { it.size() <= MaxFontBytes }?.toByteArray()
-    }
-} catch (_: IOException) {
-    null
-} catch (_: SecurityException) {
-    null
-}

@@ -23,6 +23,29 @@ class FontFileTest {
     }
 
     @Test
+    fun aShortOs2TableIsNotReadPastItsEnd() {
+        // The bytes after a 68-byte table are the next table's, never an ascent.
+        assertEquals(0.8f, FontFile.read(TestFonts.font("Plain Sans", "Regular", os2Length = 68))!!.ascent, 1e-6f)
+    }
+
+    @Test
+    fun aFaceWithAnAscentNoRealFaceHasIsRefused() {
+        assertNull(FontFile.read(TestFonts.font("Plain Sans", "Regular", windowsAscent = 60000)))
+        assertNull(FontFile.read(TestFonts.font("Plain Sans", "Regular", lineAscent = 0, windowsAscent = 0)))
+        assertNull(FontFile.read(TestFonts.font("Plain Sans", "Regular", lineAscent = -200, windowsAscent = 0)))
+    }
+
+    @Test
+    fun aFileIsReadAsItsBytesAre() {
+        val file = File.createTempFile("face", ".font").apply { deleteOnExit() }
+        file.writeBytes(TestFonts.font("Plain Sans", "Bold"))
+        assertEquals("Plain Sans Bold", FontFile.read(file)!!.label)
+        file.writeBytes("not a font".toByteArray())
+        assertNull(FontFile.read(file))
+        assertNull(FontFile.read(File(file.parentFile, "missing-${file.name}")))
+    }
+
+    @Test
     fun theBuiltInAscentIsTheBundledFacesOwn() {
         for (name in listOf("light", "semilight", "regular", "semibold", "bold")) {
             val info = FontFile.read(File("src/main/res/font/selawik_$name.ttf").readBytes())!!

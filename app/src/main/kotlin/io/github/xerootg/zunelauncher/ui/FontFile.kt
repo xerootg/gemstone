@@ -1,7 +1,11 @@
 package io.github.xerootg.zunelauncher.ui
 
+import java.io.File
+import java.io.IOException
+import java.io.RandomAccessFile
 import java.nio.BufferUnderflowException
 import java.nio.ByteBuffer
+import java.nio.channels.FileChannel
 
 /**
  * What the launcher needs to know of one font file before it trusts it: the names the file
@@ -20,12 +24,30 @@ data class FontFileInfo(val family: String, val style: String, val ascent: Float
  */
 object FontFile {
     /**
-     * Reads [bytes]; null for anything that is not a single, whole font. The ascent is the
-     * Windows ascent the file states for laying out lines, or its line ascent where it gives
-     * none, over its units per em.
+     * Reads [file] without loading it whole: it is mapped, so only the pages holding the table
+     * directory and the few tables read here are touched. Null for anything that is not a
+     * single, whole font, or that cannot be read.
      */
-    fun read(bytes: ByteArray): FontFileInfo? = try {
-        parse(ByteBuffer.wrap(bytes))
+    fun read(file: File): FontFileInfo? = try {
+        RandomAccessFile(file, "r").use { read(it.channel.map(FileChannel.MapMode.READ_ONLY, 0, it.length())) }
+    } catch (_: IOException) {
+        null
+    } catch (_: IllegalArgumentException) {
+        // Larger than a mapping can be, so no font.
+        null
+    }
+
+    /** [read] for a font already in memory. */
+    fun read(bytes: ByteArray): FontFileInfo? = read(ByteBuffer.wrap(bytes))
+
+    /**
+     * Reads [buffer]; null for anything that is not a single, whole font. The ascent is the
+     * Windows ascent the file states for laying out lines, or its line ascent where it gives
+     * none, over its units per em; a face whose ascent is far outside what any real face has
+     * is refused, as it would hang every line off its box.
+     */
+    private fun read(buffer: ByteBuffer): FontFileInfo? = try {
+        parse(buffer)
     } catch (_: BufferUnderflowException) {
         null
     } catch (_: IndexOutOfBoundsException) {
@@ -38,31 +60,44 @@ object FontFile {
     private const val APPLE_TRUE_TYPE = 0x74727565 // "true"
     private const val OPEN_TYPE = 0x4F54544F // "OTTO"
 
+    /** The bytes of each table read here that it must have to hold the fields read. */
+    private const val HEAD_LENGTH = 20
+    private const val HHEA_LENGTH = 6
+
+    /** An OS/2 table holds the Windows ascent only from this length; the oldest ones stop short of it. */
+    private const val OS2_WITH_WINDOWS_ASCENT = 78
+
+    /** The ascents, in ems, of faces worth drawing with. */
+    private val SaneAscent = 0.5f..2f
+
     private fun parse(buffer: ByteBuffer): FontFileInfo? {
         val tag = buffer.getInt(0)
         if (tag != TRUE_TYPE && tag != APPLE_TRUE_TYPE && tag != OPEN_TYPE) return null
         val count = buffer.getShort(4).toInt() and 0xFFFF
-        val tables = HashMap<String, Int>()
+        // Each table's offset and length.
+        val tables = HashMap<String, Pair<Int, Int>>()
         for (index in 0 until count) {
             val record = 12 + index * 16
             val name = String(ByteArray(4) { buffer.get(record + it) }, Charsets.US_ASCII)
             val offset = buffer.getInt(record + 8)
             val length = buffer.getInt(record + 12)
             require(offset >= 0 && length >= 0 && offset.toLong() + length <= buffer.limit())
-            tables[name] = offset
+            tables[name] = offset to length
         }
-        val head = tables["head"] ?: return null
-        val hhea = tables["hhea"] ?: return null
-        val names = tables["name"] ?: return null
+        val head = tables["head"]?.takeIf { it.second >= HEAD_LENGTH }?.first ?: return null
+        val hhea = tables["hhea"]?.takeIf { it.second >= HHEA_LENGTH }?.first ?: return null
+        val names = tables["name"]?.first ?: return null
         // A real font needs outlines of one kind or the other.
         if ("glyf" !in tables && "CFF " !in tables && "CFF2" !in tables) return null
         val unitsPerEm = buffer.getShort(head + 18).toInt() and 0xFFFF
         if (unitsPerEm == 0) return null
         val lineAscent = buffer.getShort(hhea + 4).toInt()
-        val windowsAscent = tables["OS/2"]?.let { buffer.getShort(it + 74).toInt() and 0xFFFF } ?: 0
+        val windowsAscent = tables["OS/2"]?.takeIf { it.second >= OS2_WITH_WINDOWS_ASCENT }?.let { buffer.getShort(it.first + 74).toInt() and 0xFFFF } ?: 0
+        val ascent = (if (windowsAscent > 0) windowsAscent else lineAscent).toFloat() / unitsPerEm
+        if (ascent !in SaneAscent) return null
         val family = name(buffer, names, 16) ?: name(buffer, names, 1) ?: return null
         val style = name(buffer, names, 17) ?: name(buffer, names, 2).orEmpty()
-        return FontFileInfo(family, style, (if (windowsAscent > 0) windowsAscent else lineAscent).toFloat() / unitsPerEm)
+        return FontFileInfo(family, style, ascent)
     }
 
     /**
