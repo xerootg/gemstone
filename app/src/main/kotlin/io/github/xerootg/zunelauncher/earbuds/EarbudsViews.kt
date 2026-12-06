@@ -1,10 +1,19 @@
 package io.github.xerootg.zunelauncher.earbuds
 
+import android.os.Build
+import android.os.SystemClock
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -17,11 +26,18 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.em
+import androidx.lifecycle.compose.LifecycleStartEffect
+import io.github.xerootg.zunelauncher.earbuds.capod.ListeningMode
 import io.github.xerootg.zunelauncher.ui.LocalPalette
+import io.github.xerootg.zunelauncher.ui.RoundButton
+import io.github.xerootg.zunelauncher.ui.RoundSpec
+import io.github.xerootg.zunelauncher.ui.ZuneIcon
 import io.github.xerootg.zunelauncher.ui.ZuneRow
 import io.github.xerootg.zunelauncher.ui.ZuneType
 import io.github.xerootg.zunelauncher.ui.baselineAt
 import io.github.xerootg.zunelauncher.ui.onCanvas
+import io.github.xerootg.zunelauncher.ui.zuneUnits
+import kotlinx.coroutines.delay
 
 /**
  * The quick list's row for the connected set: its name, and each part's battery in plain form,
@@ -80,4 +96,77 @@ fun EarbudsMark(earbuds: Earbuds, modifier: Modifier) {
         overflow = TextOverflow.Clip,
         autoSize = TextAutoSize.StepBased(minFontSize = ZuneType.Tiny.fontSize.onCanvas(), maxFontSize = ZuneType.UpNext.fontSize.onCanvas()),
     )
+}
+
+/** The icon for each noise control mode. */
+fun modeIcon(mode: ListeningMode): ZuneIcon = when (mode) {
+    ListeningMode.Off -> ZuneIcon.NoiseOff
+    ListeningMode.NoiseCancelling -> ZuneIcon.NoiseCancelling
+    ListeningMode.Transparency -> ZuneIcon.NoiseTransparency
+    ListeningMode.Adaptive -> ZuneIcon.NoiseAdaptive
+}
+
+// The room the control takes at the top right of now playing, in units: the button's cell at its
+// right end, and to its left the line that says why it is greyed, ending a little short of the ring.
+private const val ToggleRoomWidth = 172f
+private const val ToggleLineWidth = 114f
+
+/**
+ * Now playing's noise control, in a room [ToggleRoomWidth] by a control cell's height placed by
+ * [modifier]. It holds the direct connection open while now playing is up and a set is connected,
+ * as the set reports its mode only over it; it draws nothing, and takes no room or focus, until
+ * [noiseToggle] has a control to show. A tap moves to the next mode of the set's press-and-hold
+ * cycle and shows it at once; the icon then follows what the set reports, so a press on the stem
+ * shows here too. While a tap waits for the set further taps are ignored, and one the set does
+ * not take goes back to the mode it reports once the wait runs out.
+ */
+@Composable
+fun EarbudsNoiseToggle(earbuds: Earbuds, modifier: Modifier) {
+    val access by earbuds.access.collectAsState()
+    val present by earbuds.present.collectAsState()
+    val model by earbuds.model.collectAsState()
+    val link by earbuds.link.state.collectAsState()
+    LifecycleStartEffect(present, access) {
+        if (present && access == EarbudsAccess.Granted) earbuds.openLink(LinkUser.NowPlaying)
+        onStopOrDispose { earbuds.closeLink(LinkUser.NowPlaying) }
+    }
+    val reported = (link as? LinkState.Open)?.mode
+    var pending by remember { mutableStateOf<ModeTap?>(null) }
+    // A tap settles when the set reports a change or the connection goes; failing that, when the
+    // wait runs out. Either way the set's own report is shown from then on.
+    LaunchedEffect(pending, reported) {
+        val tap = pending ?: return@LaunchedEffect
+        if (!tap.settled(reported, SystemClock.uptimeMillis())) delay(tap.atMs + ModeTapWaitMs - SystemClock.uptimeMillis())
+        pending = null
+    }
+    val toggle = noiseToggle(present, access, model, link, Build.VERSION.SDK_INT) ?: return
+    val palette = LocalPalette.current
+    val shown = shownMode(pending, toggle.mode, SystemClock.uptimeMillis())
+    val changing = pending != null && shown != toggle.mode
+    Box(modifier.size(zuneUnits(ToggleRoomWidth), zuneUnits(RoundSpec.Control.cellHeight))) {
+        toggle.blocked?.let { why ->
+            BasicText(
+                why,
+                Modifier.align(Alignment.CenterStart).size(zuneUnits(ToggleLineWidth), zuneUnits(RoundSpec.Control.cellHeight)).clearAndSetSemantics {},
+                // Said by the control itself for a screen reader. Drawn by BasicText for its
+                // step-down sizing, which draws no shade, so it asks for none.
+                style = ZuneType.Line.copy(color = palette.text, textAlign = TextAlign.End, shadow = null).onCanvas(),
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                autoSize = TextAutoSize.StepBased(minFontSize = ZuneType.Tiny.fontSize.onCanvas(), maxFontSize = ZuneType.Line.fontSize.onCanvas()),
+            )
+        }
+        RoundButton(
+            modeIcon(shown),
+            RoundSpec.Control,
+            Modifier.align(Alignment.CenterEnd),
+            enabled = toggle.blocked == null,
+            ringAlpha = 0.6f,
+            description = noiseToggleLabel(shown, toggle, changing),
+        ) {
+            tapMode(pending, toggle, SystemClock.uptimeMillis())?.let { tap ->
+                if (earbuds.setMode(tap.target)) pending = tap
+            }
+        }
+    }
 }

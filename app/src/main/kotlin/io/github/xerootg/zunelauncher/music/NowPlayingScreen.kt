@@ -68,6 +68,7 @@ import io.github.xerootg.zunelauncher.Screen
 import io.github.xerootg.zunelauncher.ZuneApp
 import io.github.xerootg.zunelauncher.earbuds.Earbuds
 import io.github.xerootg.zunelauncher.earbuds.EarbudsMark
+import io.github.xerootg.zunelauncher.earbuds.EarbudsNoiseToggle
 import io.github.xerootg.zunelauncher.media.MediaSource
 import io.github.xerootg.zunelauncher.media.PlayState
 import io.github.xerootg.zunelauncher.media.Playable
@@ -134,6 +135,15 @@ private val BackdropMoves = Moves(
     exitForward = Move(Away(), Accel.Firm),
     enterBack = Move(Away(z = -300f), Settle.Standard),
     exitBack = Move(Away(z = 300f), Settle.Soft),
+)
+
+// Noise control, across from the back button, moves as the back button does, mirrored: going
+// on to the song list it drifts up and out toward its own corner.
+private val ToggleMoves = Moves(
+    enterForward = BackMoves.enterForward,
+    exitForward = Move(Away(x = 8f, y = -12f, z = -300f), Settle.Standard),
+    enterBack = BackMoves.enterBack,
+    exitBack = BackMoves.exitBack,
 )
 
 /** How far the art must be dragged, as a share of the screen, before letting go skips. */
@@ -269,6 +279,11 @@ private fun NowPlayingPage(
         PlayStateMark(state, Modifier.offset(x = zuneUnits(MarkLeft), y = zuneUnits(MarkTop)).size(zuneUnits(MarkWidth), zuneUnits(MarkHeight)))
         // The strip's last place, after the play mark, holds the earbuds' lower battery while they are connected.
         EarbudsMark(earbuds, Modifier.offset(x = zuneUnits(237f), y = zuneUnits(2f)).size(zuneUnits(22f), zuneUnits(16f)))
+        // Noise control stands under the strip's right end, on the rating's column, in the corner
+        // the back button leaves free across from it: above the artist's name however many lines
+        // that takes, and clear of the cover, the title and the controls, whose touches it never
+        // takes. Its room reaches left of the button for the line that says why it is greyed.
+        EarbudsNoiseToggle(earbuds, Modifier.offset(x = zuneUnits(ToggleLeft), y = zuneUnits(ToggleTop)).zuneMotion(ToggleMoves))
         val item = current
         if (item == null) {
             // Just after a play command the player has not reported its item yet: say nothing.
@@ -387,6 +402,12 @@ private val ReasonLineEnd = ControlColumns[2] + RoundSpec.Control.ring * RoundSp
 private const val BackRoom = 120f
 private const val BackShiftX = -10.2f
 private const val BackShiftY = -21.8f
+
+// Where noise control's room starts, in units: its button's cell ends 4 short of the right edge,
+// centred on the rating's column, and starts 2 below the status strip; the artist's name starts
+// 4 below it.
+private const val ToggleLeft = 96f
+private const val ToggleTop = 20f
 
 // The play state mark's box in the top right corner, in units.
 private const val MarkLeft = 218f

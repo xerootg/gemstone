@@ -1,0 +1,140 @@
+package io.github.xerootg.zunelauncher.earbuds
+
+import io.github.xerootg.zunelauncher.earbuds.capod.BudSetting
+import io.github.xerootg.zunelauncher.earbuds.capod.EarbudModel
+import io.github.xerootg.zunelauncher.earbuds.capod.ListeningMode
+import io.github.xerootg.zunelauncher.earbuds.capod.ListeningMode.Adaptive
+import io.github.xerootg.zunelauncher.earbuds.capod.ListeningMode.NoiseCancelling
+import io.github.xerootg.zunelauncher.earbuds.capod.ListeningMode.Off
+import io.github.xerootg.zunelauncher.earbuds.capod.ListeningMode.Transparency
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Test
+
+class NoiseToggleTest {
+    private val sdk = 37
+    private val granted = EarbudsAccess.Granted
+
+    private fun cycleOf(vararg modes: ListeningMode) = modes.fold(0) { mask, mode -> mask or BudSetting.cycleBit(mode) }
+
+    private fun open(mode: ListeningMode?, settings: Map<BudSetting, Int> = emptyMap(), inEar: Boolean? = true) =
+        LinkState.Open(mode = mode, settings = settings, anyInEar = inEar)
+
+    @Test
+    fun theChosenCycleIsFollowedInOrder() {
+        val settings = mapOf(BudSetting.ModeCycle to cycleOf(Off, NoiseCancelling, Transparency))
+        val cycle = noiseCycle(EarbudModel.AirPodsPro2, settings)
+        assertEquals(listOf(Off, NoiseCancelling, Transparency), cycle)
+        assertEquals(Transparency, nextMode(NoiseCancelling, cycle))
+        assertEquals(Off, nextMode(Transparency, cycle))
+        assertEquals(NoiseCancelling, nextMode(Off, cycle))
+    }
+
+    @Test
+    fun anUnknownCycleFallsBackToEveryModeTheSetHas() {
+        assertEquals(ListeningMode.entries, noiseCycle(EarbudModel.AirPodsPro2, emptyMap()))
+        assertEquals(listOf(Off, NoiseCancelling, Transparency), noiseCycle(EarbudModel.AirPodsPro, emptyMap()))
+        assertEquals(listOf(Off, NoiseCancelling), noiseCycle(EarbudModel.BeatsStudio3, emptyMap()))
+        // A model without a cycle setting has nothing chosen to follow.
+        assertEquals(listOf(Off, NoiseCancelling, Transparency), noiseCycle(EarbudModel.BeatsStudioPro, mapOf(BudSetting.ModeCycle to cycleOf(Off, NoiseCancelling))))
+        // A set not yet recognised is taken to have the plain three.
+        assertEquals(listOf(Off, NoiseCancelling, Transparency), noiseCycle(null, emptyMap()))
+    }
+
+    @Test
+    fun offIsLeftOutWhileTheSetLeavesItOut() {
+        assertEquals(listOf(NoiseCancelling, Transparency, Adaptive), noiseCycle(EarbudModel.AirPodsPro2, mapOf(BudSetting.AllowOff to 0)))
+        val settings = mapOf(BudSetting.AllowOff to 0, BudSetting.ModeCycle to cycleOf(Off, NoiseCancelling, Adaptive))
+        assertEquals(listOf(NoiseCancelling, Adaptive), noiseCycle(EarbudModel.AirPodsPro2, settings))
+    }
+
+    @Test
+    fun aChosenCycleKeepsToTheModesTheModelHas() {
+        val settings = mapOf(BudSetting.ModeCycle to cycleOf(NoiseCancelling, Adaptive))
+        // The model has no adaptive, so one mode would be left: every mode it has stands in.
+        assertEquals(listOf(Off, NoiseCancelling, Transparency), noiseCycle(EarbudModel.AirPodsPro, settings))
+    }
+
+    @Test
+    fun aModeMissingFromTheCycleMovesToTheNextOneInIt() {
+        val cycle = listOf(NoiseCancelling, Adaptive)
+        assertEquals(Adaptive, nextMode(Transparency, cycle))
+        assertEquals(NoiseCancelling, nextMode(Off, cycle))
+        assertEquals(NoiseCancelling, nextMode(Adaptive, cycle))
+        assertNull(nextMode(NoiseCancelling, listOf(NoiseCancelling)))
+        assertNull(nextMode(Off, emptyList()))
+    }
+
+    @Test
+    fun nothingIsShownWithoutAConnectedSet() {
+        assertNull(noiseToggle(false, granted, EarbudModel.AirPodsPro2, open(NoiseCancelling), sdk))
+        assertNull(noiseToggle(true, EarbudsAccess.BluetoothOff, EarbudModel.AirPodsPro2, open(NoiseCancelling), sdk))
+    }
+
+    @Test
+    fun nothingIsShownUntilTheSetSaysItsMode() {
+        assertNull(noiseToggle(true, granted, EarbudModel.AirPodsPro2, LinkState.Closed, sdk))
+        assertNull(noiseToggle(true, granted, EarbudModel.AirPodsPro2, LinkState.Opening, sdk))
+        assertNull(noiseToggle(true, granted, EarbudModel.AirPodsPro2, LinkState.Failed(LinkFailure.NoAnswer), sdk))
+        assertNull(noiseToggle(true, granted, EarbudModel.AirPodsPro2, open(null), sdk))
+        // A model with no noise control never shows one.
+        assertNull(noiseToggle(true, granted, EarbudModel.AirPods2, open(Off), sdk))
+    }
+
+    @Test
+    fun aConnectedSetThatSaidItsModeShowsIt() {
+        val toggle = noiseToggle(true, granted, EarbudModel.AirPodsPro2, open(Transparency), sdk)
+        assertEquals(NoiseToggle(Transparency, Adaptive, null), toggle)
+        // A set not yet recognised still shows the mode it reports.
+        assertEquals(NoiseCancelling, noiseToggle(true, granted, null, open(NoiseCancelling), sdk)?.mode)
+    }
+
+    @Test
+    fun aSetNotWornIsGreyedWithTheReason() {
+        val buds = noiseToggle(true, granted, EarbudModel.AirPodsPro2, open(NoiseCancelling, inEar = false), sdk)
+        assertEquals("put an earbud in to change noise control.", buds?.blocked)
+        val headset = noiseToggle(true, granted, EarbudModel.AirPodsMax, open(NoiseCancelling, inEar = false), sdk)
+        assertEquals("put the headphones on to change noise control.", headset?.blocked)
+        assertNull(tapMode(null, buds!!, 0L))
+    }
+
+    @Test
+    fun tapsWhileOneIsInFlightAreIgnored() {
+        val toggle = NoiseToggle(NoiseCancelling, Transparency, null)
+        val first = tapMode(null, toggle, 1_000L)
+        assertEquals(ModeTap(Transparency, NoiseCancelling, 1_000L), first)
+        assertNull(tapMode(first, toggle, 1_500L))
+        assertEquals(Transparency, shownMode(first, NoiseCancelling, 1_500L))
+    }
+
+    @Test
+    fun aTapTheSetTookLetsTheNextOneThrough() {
+        val first = ModeTap(Transparency, NoiseCancelling, 1_000L)
+        assertEquals(Transparency, shownMode(first, Transparency, 1_200L))
+        val after = NoiseToggle(Transparency, Adaptive, null)
+        assertEquals(ModeTap(Adaptive, Transparency, 1_200L), tapMode(first, after, 1_200L))
+    }
+
+    @Test
+    fun aRefusedTapGoesBackToTheReportedModeOnceTheWaitRunsOut() {
+        val first = ModeTap(Transparency, NoiseCancelling, 1_000L)
+        val waited = 1_000L + ModeTapWaitMs
+        assertEquals(NoiseCancelling, shownMode(first, NoiseCancelling, waited))
+        assertNotNull(tapMode(first, NoiseToggle(NoiseCancelling, Transparency, null), waited))
+    }
+
+    @Test
+    fun aChangeOnTheStemOrADroppedConnectionSettlesTheTap() {
+        val first = ModeTap(Transparency, NoiseCancelling, 1_000L)
+        assertEquals(Off, shownMode(first, Off, 1_100L))
+        assertEquals(true, first.settled(null, 1_100L))
+    }
+
+    @Test
+    fun theLabelNamesTheModeAndWhatATapDoes() {
+        val toggle = NoiseToggle(NoiseCancelling, Transparency, null)
+        assertEquals("noise control is noise cancelling; tap for transparency", noiseToggleLabel(NoiseCancelling, toggle, changing = false))
+        assertEquals("changing noise control to transparency", noiseToggleLabel(Transparency, toggle, changing = true))
+    }
+}
