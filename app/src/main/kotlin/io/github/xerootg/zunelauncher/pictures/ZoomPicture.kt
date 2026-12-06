@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -70,6 +71,11 @@ class Zoom {
         if (next > SHARP_FROM) deep = true
     }
 
+    /** Keeps the picture covering a screen that changed size (the phone turned), at the same zoom. */
+    fun keepWithin(content: Size, box: Size) {
+        offset = clamp(offset, scale, content, box)
+    }
+
     /** A double tap: zoomed out, it zooms in about [focus]; zoomed in, it goes back to fitted. */
     fun toggle(focus: Offset, content: Size, box: Size) = if (zoomed) fit() else transform(focus, DOUBLE_TAP, Offset.Zero, content, box)
 
@@ -124,6 +130,7 @@ fun ZoomPicture(picture: Picture, zoom: Zoom, full: Stream?, loader: FullPicture
         val height = with(density) { content.height.toDp() }
         val screen = with(density) { minOf(box.width, box.height).toDp() }
         val tap by rememberUpdatedState(onTap)
+        LaunchedEffect(zoom, box) { zoom.keepWithin(content, box) }
         val wantsFull = full != null && zoom.deep
         val sharp by produceState<ImageBitmap?>(null, picture.id, wantsFull) {
             value = null

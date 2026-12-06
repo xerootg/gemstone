@@ -23,6 +23,9 @@ class SharedFilesTest {
         assertEquals("picture.jpg", SharedFiles.safeName("", "image/jpeg"))
         assertEquals("picture.png", SharedFiles.safeName("...", "image/png"))
         assertEquals("scan.webp", SharedFiles.safeName("scan", "image/webp"))
+        // A copy in another type takes that type's extension in place of the original's, dots in its name or not.
+        assertEquals("trip.2025.jpg", SharedFiles.safeName("trip.2025.NEF", "image/jpeg", retyped = true))
+        assertEquals("DSC_1.webp", SharedFiles.safeName("DSC_1.dng", "image/webp", retyped = true))
         // A very long name is cut, keeping its extension.
         val long = SharedFiles.safeName("a".repeat(300) + ".jpeg", "image/jpeg")
         assertTrue(long.length <= 96)

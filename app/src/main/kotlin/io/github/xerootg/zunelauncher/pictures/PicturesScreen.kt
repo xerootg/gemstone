@@ -1,9 +1,11 @@
 package io.github.xerootg.zunelauncher.pictures
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -110,8 +112,11 @@ private fun FolderSection(app: ZuneApp, source: ImmichSource, albums: Boolean, o
             PictureGrid(list.size, line = empty?.let { { EmptyLine(it) } }) { index ->
                 val folder = list[index]
                 val name = rememberPlace()
-                val cover by produceState(folder.cover, source, folder.key) {
-                    if (value == null) value = try {
+                // Started afresh for each folder and cover, as a row may be reused for another
+                // folder and a refresh may bring a new cover.
+                var cover by remember(source, folder.key, folder.cover) { mutableStateOf(folder.cover) }
+                LaunchedEffect(source, folder.key, folder.cover) {
+                    if (cover == null) cover = try {
                         source.coverOf(folder)
                     } catch (e: ServerException) {
                         null

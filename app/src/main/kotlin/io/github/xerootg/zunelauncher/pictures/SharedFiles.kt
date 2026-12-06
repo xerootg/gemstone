@@ -10,8 +10,12 @@ import java.io.File
  * removed the next time anything is shared. The cache is also the system's to clear.
  */
 class SharedFiles(private val dir: File, private val clock: () -> Long = System::currentTimeMillis) {
-    /** Where the picture [id] goes, named after [original] (the name it was uploaded with) and of type [mime]. */
-    fun fileFor(id: String, original: String, mime: String?): File = File(File(dir, folderName(id)), safeName(original, mime))
+    /**
+     * Where the picture [id] goes, named after [original] (the name it was uploaded with) and of
+     * type [mime]; [retyped] when the file is a copy in another type than the original.
+     */
+    fun fileFor(id: String, original: String, mime: String?, retyped: Boolean = false): File =
+        File(File(dir, folderName(id)), safeName(original, mime, retyped))
 
     /** Removes what has waited long enough, as the rule above says; [keep] is a file just made, which stays. */
     fun cleanUp(keep: File? = null) {
@@ -37,13 +41,14 @@ class SharedFiles(private val dir: File, private val clock: () -> Long = System:
         /**
          * [original] as a file name that cannot leave its folder or upset the app receiving it:
          * only its last path part, safe characters, not starting with a dot, at most [LONGEST]
-         * long with its extension kept, and given one from [mime] when it has none.
+         * long with its extension kept, and given one from [mime] when it has none. A [retyped]
+         * copy (a raw picture shared as a JPEG) drops the original's extension for its own type's.
          */
-        fun safeName(original: String, mime: String?): String {
+        fun safeName(original: String, mime: String?, retyped: Boolean = false): String {
             val last = original.substringAfterLast('/').substringAfterLast('\\')
             val clean = UNSAFE.replace(last, "_").trimStart('.', '_').ifEmpty { "picture" }
             val dot = clean.lastIndexOf('.')
-            val extension = if (dot > 0) clean.substring(dot + 1).take(8) else extensionOf(mime)
+            val extension = if (dot > 0 && !retyped) clean.substring(dot + 1).take(8) else extensionOf(mime)
             val stem = (if (dot > 0) clean.substring(0, dot) else clean).take(LONGEST - extension.length - 1).ifEmpty { "picture" }
             return if (extension.isEmpty()) stem else "$stem.$extension"
         }

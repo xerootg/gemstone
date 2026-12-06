@@ -166,7 +166,9 @@ private fun BoxScope.PictureStrip(
         val zoom = remember(picture.id) { Zoom() }
         LaunchedEffect(current) { if (!current) zoom.reset() }
         if (current) LaunchedEffect(zoom) { snapshotFlow { zoom.zoomed }.collect { zoomed = it } }
-        Box(Modifier.fillMaxSize().graphicsLayer { alpha = if (current && fadingFrom != null) fade.value else 1f }) {
+        // The incoming picture stays opaque under the outgoing one fading away, so the screen
+        // never dims between two pictures.
+        Box(Modifier.fillMaxSize()) {
             ZoomPicture(
                 picture,
                 zoom,

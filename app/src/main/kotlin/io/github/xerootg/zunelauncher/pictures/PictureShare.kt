@@ -84,9 +84,8 @@ class PictureShare(context: Context) {
             if (body.contentLength() > MOST_BYTES) return@shareFile Kept.TooLarge
             val sent = body.contentType()?.let { "${it.type}/${it.subtype}" }
             val mime = (if (asUploaded) asset.originalMimeType else sent) ?: sent ?: DEFAULT_MIME
-            // The copy keeps the picture's name but takes the extension of its own type.
-            val name = if (asUploaded) asset.originalFileName else asset.originalFileName.substringBeforeLast('.')
-            val file = files.fileFor(id, name, mime)
+            // A copy in another type keeps the picture's name but takes the extension of its own type.
+            val file = files.fileFor(id, asset.originalFileName, mime, retyped = !asUploaded)
             // Its own name for each download, so two shares of one picture never write one file.
             val partial = File(file.parentFile, "${file.name}.${System.nanoTime()}$PARTIAL")
             val out = try {
