@@ -1,0 +1,70 @@
+package io.github.xerootg.zunelauncher.ui
+
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Test
+import java.io.File
+
+class FontFileTest {
+    @Test
+    fun readsTheNamesAndAscentAFileGivesItself() {
+        val info = FontFile.read(TestFonts.font("Plain Sans", "Light", unitsPerEm = 2000, lineAscent = 1800, windowsAscent = 2100))!!
+        assertEquals("Plain Sans", info.family)
+        assertEquals("Light", info.style)
+        assertEquals("Plain Sans Light", info.label)
+        assertEquals(1.05f, info.ascent, 1e-6f)
+    }
+
+    @Test
+    fun aFaceWithNoWindowsAscentHangsByItsLineAscent() {
+        assertEquals(0.8f, FontFile.read(TestFonts.font("Plain Sans", "Regular", windowsAscent = 0))!!.ascent, 1e-6f)
+    }
+
+    @Test
+    fun theBuiltInAscentIsTheBundledFacesOwn() {
+        for (name in listOf("light", "semilight", "regular", "semibold", "bold")) {
+            val info = FontFile.read(File("src/main/res/font/selawik_$name.ttf").readBytes())!!
+            assertEquals("Selawik", info.family)
+            assertEquals(ZuneFace.BuiltInAscent, info.ascent, 1e-6f)
+        }
+    }
+
+    @Test
+    fun anythingButASingleWholeFontIsRefused() {
+        val font = TestFonts.font("Plain Sans", "Regular")
+        assertNull(FontFile.read(ByteArray(0)))
+        assertNull(FontFile.read("this is a text file, not a font".toByteArray()))
+        // A collection of fonts.
+        assertNull(FontFile.read(byteArrayOf(0x74, 0x74, 0x63, 0x66) + font.copyOfRange(4, font.size)))
+        // Cut short, so its tables point past its end.
+        assertNull(FontFile.read(font.copyOf(font.size - 20)))
+    }
+
+    @Test
+    fun anEmptyWeightIsDrawnFromTheNearestSuppliedTheLighterOnATie() {
+        val supplied = setOf(FaceSlot.Light, FaceSlot.Bold)
+        assertEquals(FaceSlot.Light, FaceSlot.nearest(FaceSlot.Light, supplied))
+        assertEquals(FaceSlot.Light, FaceSlot.nearest(FaceSlot.SemiLight, supplied))
+        assertEquals(FaceSlot.Light, FaceSlot.nearest(FaceSlot.Regular, supplied))
+        assertEquals(FaceSlot.Bold, FaceSlot.nearest(FaceSlot.SemiBold, supplied))
+        assertEquals(FaceSlot.SemiBold, FaceSlot.nearest(FaceSlot.Light, setOf(FaceSlot.SemiBold)))
+        assertNull(FaceSlot.nearest(FaceSlot.Regular, emptySet()))
+    }
+
+    @Test
+    fun theRampsFamilyIsDrawnByTheFacesInUse() {
+        val own = ZuneFace(FontFamily.Serif, FaceSlot.entries.associateWith { 1f })
+        assertEquals(FontFamily.Serif, ZuneType.Item.inFace(own).fontFamily)
+        assertEquals(Selawik, ZuneType.Item.inFace(ZuneFace.BuiltIn).fontFamily)
+        // A style that names another family keeps it.
+        assertEquals(FontFamily.Monospace, ZuneType.Item.copy(fontFamily = FontFamily.Monospace).inFace(own).fontFamily)
+    }
+
+    @Test
+    fun theBlackWeightIsDrawnFromTheBoldFace() {
+        assertEquals(FaceSlot.Bold, FaceSlot.of(FontWeight.Black))
+        assertEquals(FaceSlot.Regular, FaceSlot.of(FontWeight.Medium))
+    }
+}

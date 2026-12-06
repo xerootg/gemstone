@@ -144,7 +144,8 @@ fun LetterMarker(
             val em = shape.letterSize.value * TypeRule.UnitsPerSp
             val letterSize = with(LocalDensity.current) { (unit * em).toSp() }
             val style = ZuneType.Marker.copy(fontSize = letterSize, color = palette.text.copy(alpha = if (active) 1f else 0.25f)).onCanvas()
-            val hang = Modifier.baselineAtPx { (unit * TypeRule.baselineBelow(0f, shape.letterSize.value)).toPx() }
+            val baseline = TypeRule.baselineBelow(0f, shape.letterSize.value, LocalZuneFace.current.ascent(ZuneType.Marker.fontWeight))
+            val hang = Modifier.baselineAtPx { (unit * baseline).toPx() }
             Box(
                 Modifier
                     .offset(unit * shape.letterX, unit * shape.letterY)

@@ -54,6 +54,7 @@ val ZuneAccents = listOf(
 
 val LocalPalette = staticCompositionLocalOf { zunePalette(true, ZuneAccents[0].second) }
 
+/** The ramp's one family, the bundled typeface. Where the owner has chosen their own fonts, those draw in its place (see inFace). */
 val Selawik = FontFamily(
     Font(R.font.selawik_light, FontWeight.Light),
     Font(R.font.selawik_semilight, FontWeight.Normal),

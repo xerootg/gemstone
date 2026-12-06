@@ -17,6 +17,7 @@ import io.github.xerootg.zunelauncher.automation.commands.ShortcutOpener
 import io.github.xerootg.zunelauncher.automation.commands.TaskerOpener
 import io.github.xerootg.zunelauncher.data.AppsRepo
 import io.github.xerootg.zunelauncher.data.ContactsRepo
+import io.github.xerootg.zunelauncher.data.OwnFonts
 import io.github.xerootg.zunelauncher.data.Pin
 import io.github.xerootg.zunelauncher.data.Prefs
 import io.github.xerootg.zunelauncher.earbuds.Earbuds
@@ -86,6 +87,10 @@ class ZuneApp : Application() {
     lateinit var prefs: Prefs
         private set
     lateinit var apps: AppsRepo
+        private set
+
+    /** The owner's own font files, kept in no-backup storage as they are theirs, not settings. */
+    lateinit var ownFonts: OwnFonts
         private set
 
     /** Other apps' shortcuts, which only the home app can read. */
@@ -182,6 +187,7 @@ class ZuneApp : Application() {
     override fun onCreate() {
         super.onCreate()
         prefs = Prefs(this)
+        ownFonts = OwnFonts(File(noBackupFilesDir, "fonts"))
         apps = AppsRepo(this, prefs.appNames, prefs::forgetApp)
         shortcuts = AppShortcuts(this)
         contacts = ContactsRepo(this)

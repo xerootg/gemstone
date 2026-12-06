@@ -86,10 +86,10 @@ class TypeRuleTest {
     fun linesHangWithTheirBaselineAnAscentBelowTheirTop() {
         // A 17-point title at 70, a 16-point song name 8 into its row, an 18-point one 14 in,
         // and an 11-point detail 33 in.
-        assertEquals(94.5f, TypeRule.baselineBelow(70f, 34f), near)
-        assertEquals(31.0f, TypeRule.baselineBelow(8f, 32f), near)
-        assertEquals(39.9f, TypeRule.baselineBelow(14f, 36f), near)
-        assertEquals(48.8f, TypeRule.baselineBelow(33f, 22f), near)
+        assertEquals(94.5f, TypeRule.baselineBelow(70f, 34f, ZuneFace.BuiltInAscent), near)
+        assertEquals(31.0f, TypeRule.baselineBelow(8f, 32f, ZuneFace.BuiltInAscent), near)
+        assertEquals(39.9f, TypeRule.baselineBelow(14f, 36f, ZuneFace.BuiltInAscent), near)
+        assertEquals(48.8f, TypeRule.baselineBelow(33f, 22f, ZuneFace.BuiltInAscent), near)
     }
 
     @Test

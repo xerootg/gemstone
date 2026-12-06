@@ -117,6 +117,7 @@ import io.github.xerootg.zunelauncher.settings.YtMusicWarningScreen
 import io.github.xerootg.zunelauncher.settings.contactsTap
 import io.github.xerootg.zunelauncher.ui.LocalOverlay
 import io.github.xerootg.zunelauncher.ui.LocalPalette
+import io.github.xerootg.zunelauncher.ui.LocalZuneFace
 import io.github.xerootg.zunelauncher.ui.OverlayState
 import io.github.xerootg.zunelauncher.ui.ZuneAccents
 import io.github.xerootg.zunelauncher.ui.ZuneMenuOverlay
@@ -439,6 +440,7 @@ private fun ZuneRoot(
         resolveAccent(prefs.accent, fixedAccents, system, !dark),
     )
     SideEffect { applyBars(dark, palette.background.toArgb()) }
+    val face = app.ownFonts.faceFor(prefs.ownFonts)
     LaunchedEffect(prefs.tilt) { app.tilt.wanted = prefs.tilt }
 
     val scope = rememberCoroutineScope()
@@ -482,6 +484,7 @@ private fun ZuneRoot(
 
     CompositionLocalProvider(
         LocalPalette provides palette,
+        LocalZuneFace provides face,
         LocalOverlay provides overlay,
         LocalBack provides { navigator.pop() },
         LocalOpen provides openPlain,

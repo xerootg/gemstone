@@ -127,7 +127,7 @@ fun ZuneItemPage(
             // Measured in the width it is drawn in, whatever side inset the page has.
             BoxWithConstraints(inset.zuneMotion(TitleMoves)) {
                 val lines = rememberWrapLines(title, LongTitle, maxWidth, maxLines = 2)
-                val first = TypeRule.baselineBelow(look.top, LongTitle.fontSize.value)
+                val first = baselineBelow(look.top, LongTitle)
                 WrapScrollText(lines, title, LongTitle, palette.text, first, LongTitlePitch)
             }
         }

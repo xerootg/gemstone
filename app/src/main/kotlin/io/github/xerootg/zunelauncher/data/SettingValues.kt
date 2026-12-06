@@ -43,6 +43,8 @@ data class SettingValues(
     val tilt: Boolean = true,
     /** Whether the YouTube Music catalogue is in the marketplace. Off until the owner turns it on. */
     val ytMusic: Boolean = false,
+    /** Whether the owner's own font files draw the launcher's type instead of the bundled typeface. */
+    val ownFonts: Boolean = false,
 ) {
     companion object {
         const val THEME_SYSTEM = "system"
@@ -56,6 +58,7 @@ data class SettingValues(
         const val KEY_TRANSPORT_ALWAYS = "transportAlways"
         const val KEY_TILT = "tilt"
         const val KEY_YT_MUSIC = "ytMusic"
+        const val KEY_OWN_FONTS = "ownFonts"
 
         /** Reads [stored], everything the preferences hold, by key. */
         fun read(stored: Map<String, *>): SettingValues {
@@ -71,6 +74,7 @@ data class SettingValues(
                 transportAlways = flag(KEY_TRANSPORT_ALWAYS, defaults.transportAlways),
                 tilt = flag(KEY_TILT, defaults.tilt),
                 ytMusic = flag(KEY_YT_MUSIC, defaults.ytMusic),
+                ownFonts = flag(KEY_OWN_FONTS, defaults.ownFonts),
             )
         }
     }

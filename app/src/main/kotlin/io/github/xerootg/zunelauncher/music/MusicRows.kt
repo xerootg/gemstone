@@ -48,11 +48,11 @@ import io.github.xerootg.zunelauncher.ui.GlyphMark
 import io.github.xerootg.zunelauncher.ui.RoundButton
 import io.github.xerootg.zunelauncher.ui.RoundSpec
 import io.github.xerootg.zunelauncher.ui.RowText
-import io.github.xerootg.zunelauncher.ui.TypeRule
 import io.github.xerootg.zunelauncher.ui.TypeText
 import io.github.xerootg.zunelauncher.ui.ZuneIcon
 import io.github.xerootg.zunelauncher.ui.ZuneType
 import io.github.xerootg.zunelauncher.ui.baselineAt
+import io.github.xerootg.zunelauncher.ui.baselineBelow
 import io.github.xerootg.zunelauncher.ui.brightenWith
 import io.github.xerootg.zunelauncher.ui.hangFrom
 import io.github.xerootg.zunelauncher.ui.rootRect
@@ -103,7 +103,7 @@ fun SongRow(
             Modifier.padding(start = zuneUnits(left)).then(
                 // Alone, the name keeps one baseline whatever its size, so a smaller name sits
                 // where the album page's larger one does rather than riding up.
-                if (detail == null) Modifier.baselineAt(LoneNameBaseline) else Modifier.hangFrom(8f, style),
+                if (detail == null) Modifier.baselineAt(baselineBelow(LoneNameTop, ZuneType.AlbumSong)) else Modifier.hangFrom(8f, style),
             ),
             glow = hold::level,
         )
@@ -147,8 +147,8 @@ internal const val KeptMarkDrop = 6f
 private const val KeptMarkLineDrop = 5f
 private const val KeptMarkAloneTop = 46f
 
-/** Where a song row's name sits with no detail under it: the album page's names hung 14 down. */
-private val LoneNameBaseline = TypeRule.baselineBelow(14f, ZuneType.AlbumSong.fontSize.value)
+/** Where a song row's name hangs with no detail under it: as the album page's names do, 14 down. */
+private const val LoneNameTop = 14f
 
 /**
  * An artist or a genre: a round play button at the left, the name in the heaviest weight, and

@@ -33,12 +33,12 @@ import io.github.xerootg.zunelauncher.ui.LocalPalette
 import io.github.xerootg.zunelauncher.ui.NoteText
 import io.github.xerootg.zunelauncher.ui.Shaded
 import io.github.xerootg.zunelauncher.ui.ToolbarAction
-import io.github.xerootg.zunelauncher.ui.TypeRule
 import io.github.xerootg.zunelauncher.ui.WrapScrollText
 import io.github.xerootg.zunelauncher.ui.ZuneIcon
 import io.github.xerootg.zunelauncher.ui.ZuneItemPage
 import io.github.xerootg.zunelauncher.ui.ZuneToolbar
 import io.github.xerootg.zunelauncher.ui.ZuneType
+import io.github.xerootg.zunelauncher.ui.baselineBelow
 import io.github.xerootg.zunelauncher.ui.hangFrom
 import io.github.xerootg.zunelauncher.ui.rememberWrapLines
 import io.github.xerootg.zunelauncher.ui.zuneUnits
@@ -180,7 +180,7 @@ fun BookPage(app: ZuneApp, book: Book, open: (Screen, HeroOrigin?) -> Unit) {
                     if (fresh.author.isNotEmpty()) {
                         BoxWithConstraints {
                             val lines = rememberWrapLines(fresh.author, Author, maxWidth, maxLines = 1)
-                            val baseline = TypeRule.baselineBelow(AuthorTop, Author.fontSize.value)
+                            val baseline = baselineBelow(AuthorTop, Author)
                             WrapScrollText(lines, fresh.author, Author, LocalPalette.current.text, baseline, pitch = 0f)
                         }
                     }
