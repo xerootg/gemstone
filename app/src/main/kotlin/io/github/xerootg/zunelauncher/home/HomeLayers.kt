@@ -1,5 +1,6 @@
 package io.github.xerootg.zunelauncher.home
 
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.util.lerp
 import io.github.xerootg.zunelauncher.motion.canvasPx
 import kotlin.math.roundToInt
@@ -48,31 +49,11 @@ object HomeLayers {
     /** How far right the menu has moved for [reveal]. */
     fun menuShift(reveal: Float): Float = lerp(0f, MenuBackShift, reveal)
 
-    /**
-     * Slack past the quick list's right edge, in units, for the little it slides as the screen
-     * turns and for the glow of a held word.
-     */
-    const val QuickRightSlack = 6f
-
     /** The quick list's scale for [reveal]. */
     fun quickScale(reveal: Float): Float = lerp(QuickBackScale, QuickFrontScale, reveal)
 
     /** How far the quick list's left edge is from the screen's, for [reveal]. */
     fun quickLeft(reveal: Float): Float = lerp(QuickBackLeft, QuickFrontLeft, reveal)
-
-    /**
-     * How far from the screen's left edge the quick list's drawing can reach for [reveal], slack
-     * included: the width of the layer it is drawn apart in, while it is anywhere but in front.
-     */
-    fun quickRight(reveal: Float): Float = quickLeft(reveal) + QuickWidth * quickScale(reveal) + QuickRightSlack
-
-    /**
-     * How wide, in pixels, the layer the quick list is drawn in is on a screen [screenPx] wide for
-     * [reveal]: the whole screen once it is in front, and otherwise only as far as [quickRight],
-     * starting at the screen's left edge.
-     */
-    fun layerWidth(reveal: Float, screenPx: Int): Int =
-        if (reveal >= 1f) screenPx else minOf(screenPx, canvasPx(quickRight(reveal), screenPx.toFloat()).roundToInt())
 
     /** How far down a screen [height] tall the quick list's top stands for [reveal]; any unit. */
     fun quickTop(reveal: Float, height: Float): Float = lerp(WindowTop * height, 0f, reveal)
@@ -82,6 +63,22 @@ object HomeLayers {
      * top for [reveal] to the foot of a screen [height] tall; any unit.
      */
     fun quickHeight(reveal: Float, height: Float): Float = (height - quickTop(reveal, height)) / quickScale(reveal)
+
+    /**
+     * What the quick list is measured with on a screen [screenWidthPx] by [screenHeightPx] for
+     * [reveal]: exactly its rows' width and [quickHeight], from the screen's size alone, never
+     * from whatever room the node around it is offered, which may be unbounded. Sizes too large to
+     * represent are cut down, keeping the width, rather than failing to measure.
+     */
+    fun quickConstraints(reveal: Float, screenWidthPx: Float, screenHeightPx: Float): Constraints {
+        val width = whole(canvasPx(QuickWidth, screenWidthPx))
+        val height = whole(quickHeight(reveal, screenHeightPx))
+        return Constraints.fitPrioritizingWidth(width, width, height, height)
+    }
+
+    // A length in whole pixels, never negative and never the unbounded marker.
+    private fun whole(px: Float): Int =
+        if (px.isNaN()) 0 else px.coerceIn(0f, (Constraints.Infinity - 1).toFloat()).roundToInt().coerceAtMost(Constraints.Infinity - 1)
 
     /**
      * The blank space above the quick list's first entry, before its scale, for [reveal]: [front]

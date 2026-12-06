@@ -1,8 +1,10 @@
 package io.github.xerootg.zunelauncher.home
 
+import androidx.compose.ui.unit.Constraints
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import kotlin.math.roundToInt
 
 class HomeLayersTest {
     private val near = 0.5f
@@ -62,28 +64,28 @@ class HomeLayersTest {
     }
 
     @Test
-    fun theQuickListsLayerCoversItsRowsAndStaysANarrowStripAtTheBack() {
+    fun theQuickListIsMeasuredFromTheScreenAtEveryReveal() {
+        val width = 1080f
+        val tall = 2400f
         for (step in 0..10) {
             val r = step / 10f
-            val rows = HomeLayers.quickLeft(r) + HomeLayers.QuickWidth * HomeLayers.quickScale(r)
-            assertTrue("at $r", HomeLayers.quickRight(r) > rows)
-            assertTrue("at $r", HomeLayers.quickRight(r) <= 272f)
+            val c = HomeLayers.quickConstraints(r, width, tall)
+            assertTrue("at $r", c.hasFixedWidth && c.hasFixedHeight)
+            assertEquals("at $r", (180f * width / 272f).roundToInt(), c.maxWidth)
+            assertEquals("at $r", HomeLayers.quickHeight(r, tall).roundToInt(), c.maxHeight)
         }
-        // At the back the layer is about a quarter of the screen's width, clear of the menu's words.
-        assertTrue(HomeLayers.quickRight(0f) < 64f)
     }
 
     @Test
-    fun theQuickListsLayerIsNarrowedOnlyBehindAndNeverPastTheScreen() {
-        val screen = 1080
-        for (step in 0..9) {
-            val r = step / 10f
-            val width = HomeLayers.layerWidth(r, screen)
-            // Wide enough for the list's rows where they are drawn, and narrower than the screen.
-            val rows = (HomeLayers.quickLeft(r) + HomeLayers.QuickWidth * HomeLayers.quickScale(r)) * screen / 272f
-            assertTrue("at $r", width > rows)
-            assertTrue("at $r", width < screen)
+    fun aScreenTooLargeToRepresentIsCutDownRatherThanFailing() {
+        // Room handed down unbounded reads as the largest Int; measuring with it must not throw.
+        val unbounded = Constraints.Infinity.toFloat()
+        for (r in listOf(0f, 0.5f, 1f)) {
+            for ((w, h) in listOf(unbounded to 2400f, 1080f to unbounded, unbounded to unbounded, Float.NaN to 2400f, -5f to -5f)) {
+                val c = HomeLayers.quickConstraints(r, w, h)
+                assertTrue("at $r for $w x $h", c.maxWidth != Constraints.Infinity)
+                assertTrue("at $r for $w x $h", c.maxHeight != Constraints.Infinity)
+            }
         }
-        assertEquals(screen, HomeLayers.layerWidth(1f, screen))
     }
 }

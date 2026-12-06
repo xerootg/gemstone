@@ -61,6 +61,8 @@ android {
     kotlinOptions { jvmTarget = "17" }
     sourceSets["main"].java.srcDirs("src/main/kotlin")
     sourceSets["test"].java.srcDirs("src/test/kotlin")
+    // Compose tests run on the JVM under Robolectric, which needs the merged manifest and resources.
+    testOptions { unitTests { isIncludeAndroidResources = true } }
 }
 
 dependencies {
@@ -95,4 +97,7 @@ dependencies {
     testImplementation("net.sf.kxml:kxml2:2.3.0")
     // Virtual time for coroutine tests, so they never wait on the clock. Apache 2.0.
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.10.2")
+    // Lays real Compose nodes out in JVM tests, so a screen that fails to measure fails a test
+    // instead of the phone. MIT licence.
+    testImplementation("org.robolectric:robolectric:4.16")
 }

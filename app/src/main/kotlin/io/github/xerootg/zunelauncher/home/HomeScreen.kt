@@ -27,7 +27,6 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
@@ -43,7 +42,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
@@ -102,11 +100,6 @@ import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.statusBars
-import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.BlendMode
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -120,7 +113,6 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.sp
 import io.github.xerootg.zunelauncher.media.PlayState
 import io.github.xerootg.zunelauncher.media.Playable
-import io.github.xerootg.zunelauncher.motion.canvasPx
 import io.github.xerootg.zunelauncher.motion.rememberHold
 import io.github.xerootg.zunelauncher.motion.units
 import io.github.xerootg.zunelauncher.motion.zuneHold
@@ -287,36 +279,7 @@ fun HomeScreen(
                     .fillMaxSize()
                     // Full size here, so the screen's own turn pivots where the menu's does.
                     .zuneHomeContent()
-                    // Lets the node below be narrower than the screen and keeps it at the left
-                    // edge; a node held to the full width would be centred instead.
-                    .wrapContentWidth(Alignment.Start, unbounded = true)
-                    // While the list is drawn apart, its layer is only as wide as the list reaches,
-                    // so the buffer redrawn on every turn of the screen is a strip, not the screen.
-                    .layout { measurable, constraints ->
-                        val placeable = measurable.measure(Constraints.fixed(constraints.maxWidth, constraints.maxHeight))
-                        val width = HomeLayers.layerWidth(state.reveal.value, placeable.width)
-                        layout(width, placeable.height) { placeable.place(0, 0) }
-                    }
-                    .graphicsLayer {
-                        // Drawn apart, so the fade takes from the list alone; gone once it is in front.
-                        // The list's dimming at the back is here too, so it never needs a layer of its own.
-                        val r = state.reveal.value
-                        compositingStrategy = if (r < 1f) CompositingStrategy.Offscreen else CompositingStrategy.Auto
-                        alpha = lerp(0.6f, 1f, r)
-                    }
-                    .drawWithContent {
-                        drawContent()
-                        val r = state.reveal.value
-                        if (r >= 1f) return@drawWithContent
-                        val top = HomeLayers.quickTop(r, size.height)
-                        val fade = canvasPx(HomeLayers.FadeUnits, widthPx)
-                        drawRect(
-                            Brush.verticalGradient(0f to Color.Black.copy(alpha = r), 1f to Color.Black, startY = top, endY = top + fade),
-                            topLeft = Offset(0f, top),
-                            size = Size(size.width, fade),
-                            blendMode = BlendMode.DstIn,
-                        )
-                    },
+                    .quickListWindow({ state.reveal.value }, widthPx),
             ) {
                 QuickList(
                     app = app,
@@ -325,26 +288,9 @@ fun HomeScreen(
                     onOpenContact = onOpenContact,
                     onOpenNowPlaying = onOpenNowPlaying,
                     onOpenEarbuds = onOpenEarbuds,
-                    modifier = Modifier
-                        // Laid out as tall as it must be for its scaled window to reach the foot of
-                        // the screen, and as wide as its rows, whatever the reveal.
-                        .layout { measurable, constraints ->
-                            val r = state.reveal.value
-                            val width = canvasPx(HomeLayers.QuickWidth, widthPx).roundToInt()
-                            val height = HomeLayers.quickHeight(r, heightPx).roundToInt()
-                            val placeable = measurable.measure(Constraints.fixed(width, height))
-                            layout(constraints.maxWidth, constraints.maxHeight) { placeable.place(0, 0) }
-                        }
-                        .graphicsLayer {
-                            val r = state.reveal.value
-                            transformOrigin = TransformOrigin(0f, 0f)
-                            val scale = HomeLayers.quickScale(r)
-                            scaleX = scale
-                            scaleY = scale
-                            translationX = units(HomeLayers.quickLeft(r), widthPx)
-                            translationY = HomeLayers.quickTop(r, heightPx)
-                            turnInDepth(tilt, quickListDepth(r), widthPx)
-                        },
+                    modifier = Modifier.quickListPlace({ state.reveal.value }, widthPx, heightPx) { r ->
+                        turnInDepth(tilt, quickListDepth(r), widthPx)
+                    },
                 )
             }
             MainMenu(
@@ -377,16 +323,20 @@ fun HomeScreen(
                         .clickable(quiet, indication = null) { scope.launch { state.open() } },
                 )
                 // Over the strip, so it takes its own taps, and level with the first menu word as
-                // the menu scrolls.
+                // the menu scrolls and as the screen turns.
                 if (stripShown) {
                     StripPlay(
                         stripState(queuedKind(playing, queued) == Queued.Audio, ongoing, reach),
-                        Modifier.zuneHomeContent().offset { IntOffset(0, menuTop() - menuScroll.value) },
+                        Modifier.zuneHomeContent()
+                            .offset { IntOffset(0, menuTop() - menuScroll.value) }
+                            .graphicsLayer { turnInDepth(tilt, menuDepth(state.reveal.value), widthPx) },
                         alpha = { 1f - state.reveal.value / StripFadeEnd },
                         onClick = stripTap,
                     )
                 }
             } else {
+                // The quick list's rows in front reach a few units under this, but only with the
+                // blank inset past their content, so a touch there closes the list on purpose.
                 Box(
                     Modifier.align(Alignment.CenterEnd)
                         .graphicsLayer { turnInDepth(tilt, menuDepth(state.reveal.value), widthPx) }
