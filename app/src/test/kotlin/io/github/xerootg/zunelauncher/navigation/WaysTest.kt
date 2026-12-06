@@ -108,4 +108,38 @@ class WaysTest {
         assertEquals("Maps, your default maps app; tap to choose more", navigationAppsLine(saved = false, chosen = listOf("Maps")))
         assertEquals("tap to choose the apps you travel with", navigationAppsLine(saved = false, chosen = emptyList()))
     }
+
+    @Test
+    fun onlyTheStoredDefaultIsGreyed() {
+        val walk = Way(GOOGLE_MAPS, Mode.Walk)
+        val drive = Way(GOOGLE_MAPS, Mode.Drive)
+        val open = Way(bus, Mode.Open)
+        val offered = listOf(walk, Way(GOOGLE_MAPS, Mode.Transit), drive, open)
+        // A place with nothing stored taps through to driving, yet every way can be kept.
+        assertEquals(offered.map { it to null }, defaultChoices(null, offered))
+        assertEquals(listOf(walk to null, offered[1] to null, drive to null, open to "already the default"), defaultChoices(open, offered))
+        // A stored way offered now in another form is not the default as offered, so it can be kept.
+        assertEquals(offered.map { it to null }, defaultChoices(Way(bus, Mode.Show), offered))
+    }
+
+    @Test
+    fun theDefaultMapsAppComesFirstThenTheRestByName() {
+        val installed = listOf("b.waze" to "waze", "a.zmaps" to "Zmaps", "c.bus" to "OneBusAway", "d.osm" to "OsmAnd")
+        val pick = { saved: Set<String>?, standIn: Set<String> -> chosenApps(installed, saved, standIn, { it.first }, { it.second }).map { it.first } }
+        assertEquals(listOf("a.zmaps"), pick(null, setOf("a.zmaps")))
+        assertEquals(listOf("a.zmaps", "c.bus", "d.osm", "b.waze"), pick(setOf("b.waze", "c.bus", "d.osm", "a.zmaps"), setOf("a.zmaps")))
+        // The default maps app not chosen stays out; a chosen app no longer installed is skipped.
+        assertEquals(listOf("c.bus", "d.osm"), pick(setOf("c.bus", "d.osm", "gone.app"), setOf("a.zmaps")))
+        assertEquals(emptyList<String>(), pick(null, emptySet()))
+    }
+
+    @Test
+    fun thePickerStartsFromTheDefaultMapsApp() {
+        val maps = setOf(GOOGLE_MAPS)
+        assertEquals(setOf(GOOGLE_MAPS, bus), choiceAfter(null, maps, bus, on = true))
+        assertEquals(emptySet<String>(), choiceAfter(null, maps, GOOGLE_MAPS, on = false))
+        assertEquals(setOf(bus), choiceAfter(setOf(bus, osm), maps, osm, on = false))
+        // Once saved, the default maps app is no longer added back.
+        assertEquals(setOf(bus, osm), choiceAfter(setOf(bus), maps, osm, on = true))
+    }
 }

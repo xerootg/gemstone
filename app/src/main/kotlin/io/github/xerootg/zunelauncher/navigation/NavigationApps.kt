@@ -26,9 +26,7 @@ class Navigation(
     val standIn: Set<String> = setOfNotNull((maps as? Maps.App)?.entry?.component?.packageName)
 
     /** The chosen apps that are installed: the default maps app first, then by name. */
-    val chosen: List<AppEntry> = (saved ?: standIn).let { pkgs ->
-        installed.filter { it.component.packageName in pkgs }.sortedBy { it.component.packageName !in standIn }
-    }
+    val chosen: List<AppEntry> = chosenApps(installed, saved, standIn, { it.component.packageName }, AppEntry::label)
 
     /** Every way the chosen apps offer, app by app. */
     val ways: List<Way> = chosen.flatMap { entry ->

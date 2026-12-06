@@ -5,6 +5,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import io.github.xerootg.zunelauncher.Screen
 import io.github.xerootg.zunelauncher.ZuneApp
 import io.github.xerootg.zunelauncher.apps.AppIcon
@@ -71,10 +72,14 @@ fun NavigationAppsScreen(app: ZuneApp, open: (Screen) -> Unit) {
 private fun appLine(on: Boolean, default: Boolean, modes: List<Mode>): String =
     (if (on) "on" else "off") + (if (default) " · default maps app" else "") + " · " + modes.joinToString(", ") { it.key }
 
-/** Every app of the owner's own profile not yet on the picker; a tap adds it, switched on. */
+/**
+ * Every app of the owner's own profile not yet on the picker; a tap adds it, switched on. The
+ * launcher itself is left out: going to a place with it would open it over itself.
+ */
 @Composable
 fun NavigationAppAddScreen(app: ZuneApp) {
     val nav = rememberNavigation(app)
+    val self = LocalContext.current.packageName
     val back = LocalBack.current
     val palette = LocalPalette.current
     val on = nav.chosen.mapTo(HashSet()) { it.component.packageName }
@@ -86,7 +91,7 @@ fun NavigationAppAddScreen(app: ZuneApp) {
             color = palette.dim,
             maxLines = 4,
         )
-        val rest = nav.installed.filter { it.component.packageName !in nav.takesGeo && it.component.packageName !in on }
+        val rest = nav.installed.filter { it.component.packageName.let { pkg -> pkg != self && pkg !in nav.takesGeo && pkg !in on } }
         val list = remember(rest) { lettered(rest, AppEntry::label) { it.component.packageName } }
         LetteredList(list, Modifier.weight(1f)) { entry, slot ->
             ZuneRow(

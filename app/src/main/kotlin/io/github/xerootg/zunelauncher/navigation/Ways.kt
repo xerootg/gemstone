@@ -93,6 +93,34 @@ fun defaultWay(own: Way?, offered: List<Way>): Way? {
     return offered.firstOrNull { it.pkg == first.pkg && it.mode == Mode.Drive } ?: first
 }
 
+/**
+ * The entries of a place's "default" menu: every [offered] way, each with why it cannot be
+ * chosen, or null. Only the place's [own] stored default is greyed. A way a tap merely falls
+ * back to is not kept anywhere and can move to another app when the system default changes, so
+ * it stays choosable, to be kept for good.
+ */
+fun defaultChoices(own: Way?, offered: List<Way>): List<Pair<Way, String?>> =
+    offered.map { it to if (it == own) "already the default" else null }
+
+/**
+ * The chosen apps among [installed] (one entry a package): the [saved] choice, or until there is
+ * one the [standIn] default maps app. The default maps app comes first, then the rest by name.
+ * A chosen app that is no longer installed is left out, and comes back if it is reinstalled.
+ */
+fun <T> chosenApps(installed: List<T>, saved: Set<String>?, standIn: Set<String>, pkg: (T) -> String, label: (T) -> String): List<T> {
+    val pkgs = saved ?: standIn
+    return installed.filter { pkg(it) in pkgs }.sortedWith(compareBy({ pkg(it) !in standIn }, { label(it).lowercase() }))
+}
+
+/**
+ * The choice of apps after [pkg] is switched [on] or off. The first change starts from the
+ * [standIn], so the default maps app stays on unless that change is to switch it off.
+ */
+fun choiceAfter(saved: Set<String>?, standIn: Set<String>, pkg: String, on: Boolean): Set<String> {
+    val base = saved ?: standIn
+    return if (on) base + pkg else base - pkg
+}
+
 /** Said where a place cannot be reached because the owner's chosen navigation apps are all gone. */
 const val NO_APP_CHOSEN = "no navigation app chosen: choose one under navigation apps"
 

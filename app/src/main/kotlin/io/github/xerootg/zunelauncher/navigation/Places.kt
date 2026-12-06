@@ -98,8 +98,7 @@ class PlaceStore(private val values: KeyValues, private val newId: () -> String 
      */
     @Synchronized
     fun chooseApp(pkg: String, on: Boolean, standIn: Set<String>) {
-        val base = _apps.value ?: standIn
-        val apps = if (on) base + pkg else base - pkg
+        val apps = choiceAfter(_apps.value, standIn, pkg, on)
         values.put(KEY_APPS, apps.sorted().joinToString("\n"))
         _apps.value = apps
     }

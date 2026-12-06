@@ -109,6 +109,8 @@ fun NavigationScreen(app: ZuneApp, open: (Screen) -> Unit) {
                     "navigation apps",
                     Modifier.zuneItem(1),
                     detail = navigationAppsLine(nav.saved != null, nav.chosen.map { it.label }),
+                    // It names every app chosen, so it shows whole.
+                    detailLines = AllLines,
                 ) { open(Screen.NavigationApps) }
             }
             itemsIndexed(places, key = { _, it -> it.id }) { index, place ->
@@ -167,8 +169,8 @@ fun NavigationScreen(app: ZuneApp, open: (Screen) -> Unit) {
 /**
  * The hold menu's entry for [place]'s default way, naming the way a tap takes now. It opens a
  * further menu, through [choose], of every way, each made the default with [setDefault]; the
- * current default stays in place there, greyed. With no way to choose the entry stays too,
- * greyed, saying why.
+ * place's stored default stays in place there, greyed. With no way to choose the entry stays
+ * too, greyed, saying why.
  */
 private fun defaultEntry(
     nav: Navigation,
@@ -183,10 +185,8 @@ private fun defaultEntry(
     }
     return MenuAction("default: ${nav.label(current)}") {
         choose(
-            nav.ways.map { way ->
-                MenuAction(nav.label(way), blocked = if (way == current) "already the default" else null) {
-                    setDefault(way)
-                }
+            defaultChoices(place.way, nav.ways).map { (way, why) ->
+                MenuAction(nav.label(way), blocked = why) { setDefault(way) }
             },
         )
     }
