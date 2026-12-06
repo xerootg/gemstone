@@ -22,6 +22,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * The one object screens use for playback: state to read and commands to send. It talks to
@@ -151,6 +152,27 @@ class Playback(private val context: Context) {
             .buildAsync()
         connecting = future
         future.addListener({ connected(future) }, main)
+    }
+
+    // Set while a shuffle's songs are being gathered, so a second tap does not start another.
+    private var gathering = false
+
+    /**
+     * Gathers the songs [load] returns off the main thread and plays them shuffled. It runs in
+     * playback's own scope, not the asking screen's, so leaving that screen while a large
+     * library is still being read does not drop the shuffle. A call made while one is still
+     * gathering is ignored.
+     */
+    fun shuffle(load: suspend () -> List<Playable>) {
+        if (gathering) return
+        gathering = true
+        scope.launch {
+            try {
+                play(withContext(Dispatchers.Default) { load().shuffled() })
+            } finally {
+                gathering = false
+            }
+        }
     }
 
     /**

@@ -5,7 +5,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class IndexFitTest {
-    private val full = 16f
+    private val full = ZuneType.Sub.fontSize.value
 
     /** How tall a letter of [sp] stands, in units. */
     private fun units(sp: Float) = sp * TypeRule.UnitsPerSp
@@ -55,10 +55,22 @@ class IndexFitTest {
     }
 
     @Test
-    fun noRoomDrawsOnlyTheFirstLetter() {
+    fun noRoomDrawsNoLetter() {
         val cell = IndexFit.cell(height = 4f, inset = 3f)
         assertEquals(0f, cell, 0f)
         assertEquals(IndexLetters.length, IndexFit.step(cell))
-        assertTrue(IndexFit.drawn(0, cell))
+        assertTrue(IndexLetters.indices.none { IndexFit.drawn(it, cell) })
+    }
+
+    @Test
+    fun aTouchPicksTheLetterWhoseShareItIsIn() {
+        val height = 3f + 27f * 10f + 3f
+        // The insets pick the first and last letters.
+        assertEquals(0, IndexFit.letterAt(0f, height, inset = 3f))
+        assertEquals(IndexLetters.lastIndex, IndexFit.letterAt(height, height, inset = 3f))
+        // The middle of each share picks its own letter.
+        for (index in IndexLetters.indices) assertEquals(index, IndexFit.letterAt(3f + index * 10f + 5f, height, inset = 3f))
+        // No room still resolves to a letter.
+        assertEquals(0, IndexFit.letterAt(2f, 4f, inset = 3f))
     }
 }

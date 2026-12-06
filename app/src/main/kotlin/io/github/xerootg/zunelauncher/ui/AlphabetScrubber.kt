@@ -93,8 +93,18 @@ object IndexFit {
     /** The size, in sp, a drawn letter takes for shares [cell] tall: the room [step] gives it, never above [fullSp]. */
     fun letterSp(cell: Float, fullSp: Float): Float = minOf(fullSp, cell * step(cell) / TypeRule.UnitsPerSp)
 
-    /** Whether the letter at [index] is drawn for shares [cell] tall; the first always is. */
-    fun drawn(index: Int, cell: Float): Boolean = index % step(cell) == 0
+    /** Whether the letter at [index] is drawn for shares [cell] tall: the first always is, unless there is no room at all. */
+    fun drawn(index: Int, cell: Float): Boolean = cell > 0f && index % step(cell) == 0
+
+    /**
+     * Which letter a touch [y] down an index [height] tall picks, its letters standing [inset] in
+     * from its top and foot; a touch in the inset picks the first or last letter. Any one unit.
+     */
+    fun letterAt(y: Float, height: Float, inset: Float): Int {
+        val span = height - 2f * inset
+        if (span <= 0f) return 0
+        return ((y - inset) / span * IndexLetters.length).toInt().coerceIn(0, IndexLetters.lastIndex)
+    }
 }
 
 /**
@@ -125,13 +135,13 @@ fun AlphabetScrubber(present: Set<String>, modifier: Modifier = Modifier, onLett
                 .align(Alignment.CenterEnd)
                 .fillMaxHeight()
                 .width(scrubberTouchWidth())
-                // Inside the padding, so a touch's share of the height is exactly its letter's cell.
-                .padding(vertical = inset)
+                // Outside the padding, so a touch on the index's very top or foot still picks the
+                // first or last letter; the inset is taken off inside, so a touch's share of the
+                // height is exactly its letter's cell.
                 .pointerInput(Unit) {
                     fun pick(y: Float) {
-                        // The marker is placed in the whole index, past the inset.
-                        fingerY = y + inset.toPx()
-                        val index = (y / size.height * IndexLetters.length).toInt().coerceIn(0, IndexLetters.lastIndex)
+                        fingerY = y
+                        val index = IndexFit.letterAt(y, size.height.toFloat(), inset.toPx())
                         val letter = nearestLetter(IndexLetters[index].toString(), currentPresent) ?: return
                         if (letter != active) {
                             active = letter
@@ -152,7 +162,8 @@ fun AlphabetScrubber(present: Set<String>, modifier: Modifier = Modifier, onLett
                         }
                         active = null
                     }
-                },
+                }
+                .padding(vertical = inset),
             horizontalAlignment = Alignment.End,
         ) {
             // Each letter in the middle of an equal share of the height, the same share a touch

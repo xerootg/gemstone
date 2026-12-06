@@ -16,14 +16,20 @@ enum class MusicReach(
 
     /** Nothing that lists music can be read, so an empty library says nothing. */
     NoAccess("allow music access"),
+
+    /** Nothing that lists music can be read, and a source that would is in trouble, as a server that is down. */
+    Unreachable("can't reach your music"),
 }
 
 /**
  * Reads whether any source has music ([any]) against whether any source that lists music can be
- * read ([readable]), each null until known. "None" is claimed only when music could be read.
+ * read ([readable]), each null until known, and whether one that lists music is in trouble
+ * ([troubled]). "None" is claimed only when music could be read; with nothing readable, a source
+ * in trouble is the likelier reason, so it is named before access.
  */
-fun musicReach(any: Boolean?, readable: Boolean?): MusicReach = when {
+fun musicReach(any: Boolean?, readable: Boolean?, troubled: Boolean = false): MusicReach = when {
     any == true -> MusicReach.Some
+    readable == false && troubled -> MusicReach.Unreachable
     readable == false -> MusicReach.NoAccess
     any == false && readable == true -> MusicReach.None
     else -> MusicReach.Unknown
@@ -44,5 +50,6 @@ fun stripState(audio: Boolean, ongoing: Boolean, reach: MusicReach): StripState 
     audio && ongoing -> StripState(true, "pause", pauses = true)
     audio -> StripState(true, "play")
     reach == MusicReach.NoAccess -> StripState(true, "allow music access")
+    reach == MusicReach.Unreachable -> StripState(true, "see why your music can't be reached")
     else -> StripState(reach != MusicReach.None, "shuffle all music")
 }

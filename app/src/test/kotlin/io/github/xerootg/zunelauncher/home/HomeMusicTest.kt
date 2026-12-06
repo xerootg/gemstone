@@ -41,4 +41,14 @@ class HomeMusicTest {
         assertTrue(stripState(audio = false, ongoing = false, MusicReach.Unknown).enabled)
         assertTrue(stripState(audio = false, ongoing = false, MusicReach.NoAccess).enabled)
     }
+
+    @Test
+    fun aSourceInTroubleIsNamedBeforeAccessWhenNothingCanBeRead() {
+        assertEquals(MusicReach.Unreachable, musicReach(any = false, readable = false, troubled = true))
+        assertEquals(MusicReach.Unreachable, musicReach(any = null, readable = false, troubled = true))
+        // Music found, or another source readable, says more than the trouble.
+        assertEquals(MusicReach.Some, musicReach(any = true, readable = false, troubled = true))
+        assertEquals(MusicReach.None, musicReach(any = false, readable = true, troubled = true))
+        assertTrue(stripState(audio = false, ongoing = false, MusicReach.Unreachable).enabled)
+    }
 }

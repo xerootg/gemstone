@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
@@ -128,8 +129,6 @@ import io.github.xerootg.zunelauncher.ui.RoundSpec
 import io.github.xerootg.zunelauncher.ui.RowText
 import io.github.xerootg.zunelauncher.ui.RunOut
 import io.github.xerootg.zunelauncher.ui.ZuneIcon
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 
 /** 0 = main menu in front, 1 = quick list in front. */
@@ -195,7 +194,8 @@ fun HomeScreen(
     // why the play button beside it cannot shuffle the library, if it cannot.
     val anyMusic by app.library.anyMusic.collectAsState()
     val readable by app.library.musicReadable.collectAsState()
-    val reach = musicReach(anyMusic, readable)
+    val musicTrouble by app.library.musicTrouble.collectAsState()
+    val reach = musicReach(anyMusic, readable, musicTrouble)
     val musicLine = playing?.takeIf { queued.isNotEmpty() }?.let(::nowPlayingLine) ?: reach.line
     // How many conversations are new, in words, under "messaging".
     val inbox = rememberInbox(app)
@@ -256,25 +256,15 @@ fun HomeScreen(
         val drag = rememberDraggableState { delta ->
             scope.launch { state.reveal.snapTo((state.reveal.value + delta / (widthPx * 0.7f)).coerceIn(0f, 1f)) }
         }
-        // The strip's button shuffles the library from here, so a swipe that takes the button away
-        // part way through gathering the songs does not drop the shuffle.
-        var shuffling by remember { mutableStateOf(false) }
+        // Playback gathers the shuffle in its own scope, so neither a swipe that takes the button
+        // away nor an app opening part way through gathering the songs drops it.
         val stripTap: () -> Unit = {
             when {
                 queuedKind(playing, queued) == Queued.Audio -> app.playback.playPause()
-                // The music page asks for access, so the button leads there.
-                reach == MusicReach.NoAccess -> onOpen(Screen.Music, HeroOrigin("strip", null))
-                !shuffling -> {
-                    shuffling = true
-                    scope.launch {
-                        try {
-                            val all = withContext(Dispatchers.Default) { app.library.trackPage(0, StripShuffle).shuffled() }
-                            app.playback.play(all)
-                        } finally {
-                            shuffling = false
-                        }
-                    }
-                }
+                // The music page asks for access and says what is wrong with a source, so the
+                // button leads there.
+                reach == MusicReach.NoAccess || reach == MusicReach.Unreachable -> onOpen(Screen.Music, HeroOrigin("strip", null))
+                else -> app.playback.shuffle { app.library.trackPage(0, StripShuffle) }
             }
         }
         // Gone once it has faded out, so an unseen button never takes a tap meant for the strip.
@@ -295,15 +285,18 @@ fun HomeScreen(
             Box(
                 Modifier
                     .fillMaxSize()
+                    // Full size here, so the screen's own turn pivots where the menu's does.
+                    .zuneHomeContent()
+                    // Lets the node below be narrower than the screen and keeps it at the left
+                    // edge; a node held to the full width would be centred instead.
+                    .wrapContentWidth(Alignment.Start, unbounded = true)
                     // While the list is drawn apart, its layer is only as wide as the list reaches,
                     // so the buffer redrawn on every turn of the screen is a strip, not the screen.
                     .layout { measurable, constraints ->
-                        val placeable = measurable.measure(constraints)
-                        val r = state.reveal.value
-                        val width = if (r >= 1f) placeable.width else minOf(placeable.width, canvasPx(HomeLayers.quickRight(r), widthPx).roundToInt())
+                        val placeable = measurable.measure(Constraints.fixed(constraints.maxWidth, constraints.maxHeight))
+                        val width = HomeLayers.layerWidth(state.reveal.value, placeable.width)
                         layout(width, placeable.height) { placeable.place(0, 0) }
                     }
-                    .zuneHomeContent()
                     .graphicsLayer {
                         // Drawn apart, so the fade takes from the list alone; gone once it is in front.
                         // The list's dimming at the back is here too, so it never needs a layer of its own.

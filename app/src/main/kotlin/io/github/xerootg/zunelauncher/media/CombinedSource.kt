@@ -90,6 +90,11 @@ class CombinedSource(private val entries: StateFlow<List<LabelledSource>>, priva
      */
     val musicReadable: StateFlow<Boolean?> = _musicReadable
 
+    private val _musicTrouble = MutableStateFlow(false)
+
+    /** Whether any source that lists music is in trouble, such as a music server that is down. */
+    val musicTrouble: StateFlow<Boolean> = _musicTrouble
+
     private val _ratings = MutableStateFlow(Ratings.None)
 
     /** Every source's ratings at once, each track looked up in the source named in its id. */
@@ -152,6 +157,7 @@ class CombinedSource(private val entries: StateFlow<List<LabelledSource>>, priva
                     videoLimited = states.any { it.second.videoLimited },
                 )
                 _musicReadable.value = states.any { (entry, access) -> Shelf.Music in entry.source.shelves && access.audio && access.trouble == null }
+                _musicTrouble.value = states.any { (entry, access) -> Shelf.Music in entry.source.shelves && access.trouble != null }
                 _troubles.value = states.mapNotNull { (entry, access) ->
                     access.trouble?.let { SourceProblem(entry.label, it, entry.source.shelves, entry.source.name) }
                 }

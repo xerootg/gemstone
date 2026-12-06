@@ -72,4 +72,18 @@ class HomeLayersTest {
         // At the back the layer is about a quarter of the screen's width, clear of the menu's words.
         assertTrue(HomeLayers.quickRight(0f) < 64f)
     }
+
+    @Test
+    fun theQuickListsLayerIsNarrowedOnlyBehindAndNeverPastTheScreen() {
+        val screen = 1080
+        for (step in 0..9) {
+            val r = step / 10f
+            val width = HomeLayers.layerWidth(r, screen)
+            // Wide enough for the list's rows where they are drawn, and narrower than the screen.
+            val rows = (HomeLayers.quickLeft(r) + HomeLayers.QuickWidth * HomeLayers.quickScale(r)) * screen / 272f
+            assertTrue("at $r", width > rows)
+            assertTrue("at $r", width < screen)
+        }
+        assertEquals(screen, HomeLayers.layerWidth(1f, screen))
+    }
 }

@@ -1,6 +1,8 @@
 package io.github.xerootg.zunelauncher.home
 
 import androidx.compose.ui.util.lerp
+import io.github.xerootg.zunelauncher.motion.canvasPx
+import kotlin.math.roundToInt
 
 /**
  * Where home's two layers stand for a reveal of 0 (the menu in front) to 1 (the quick list in
@@ -63,6 +65,14 @@ object HomeLayers {
      * included: the width of the layer it is drawn apart in, while it is anywhere but in front.
      */
     fun quickRight(reveal: Float): Float = quickLeft(reveal) + QuickWidth * quickScale(reveal) + QuickRightSlack
+
+    /**
+     * How wide, in pixels, the layer the quick list is drawn in is on a screen [screenPx] wide for
+     * [reveal]: the whole screen once it is in front, and otherwise only as far as [quickRight],
+     * starting at the screen's left edge.
+     */
+    fun layerWidth(reveal: Float, screenPx: Int): Int =
+        if (reveal >= 1f) screenPx else minOf(screenPx, canvasPx(quickRight(reveal), screenPx.toFloat()).roundToInt())
 
     /** How far down a screen [height] tall the quick list's top stands for [reveal]; any unit. */
     fun quickTop(reveal: Float, height: Float): Float = lerp(WindowTop * height, 0f, reveal)
