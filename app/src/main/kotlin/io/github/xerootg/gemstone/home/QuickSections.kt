@@ -24,6 +24,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.semantics.Role
@@ -63,6 +64,10 @@ import io.github.xerootg.gemstone.ui.hangFrom
 private const val HeadingBand = 92f
 private const val HeadingTop = 30f
 private const val HeadingLeft = 4f
+
+// How far short of the list's right edge a heading's chevron must end, in units: as far as rows
+// keep from it, so the whole chevron is clear of the menu's button beside the list.
+private const val HeadingRight = 8f
 
 // The fold mark's box, in units. A glyph draws a third of its box across (the rest is room for a
 // ring it does not have here), so the chevron shows about 14 units wide.
@@ -124,17 +129,35 @@ private fun QuickHeading(text: String, count: Int?, folded: Boolean, onToggle: (
             if (count != null) RowText(count.toString(), CountType, dim, Modifier.baselineAt(baseline), glow = hold::level)
         },
     ) { measurables, constraints ->
-        // The word is measured with no width limit, so a long one runs on rather than breaking,
-        // as menu words do; the count and the chevron follow it.
+        // The word is measured with no width limit, so it never breaks or clips; the count and the
+        // chevron follow it. The chevron must end short of the list's right edge, as rows do, or
+        // part of it would sit under the menu's button beside the list and a tap there would close
+        // the list instead of folding the part. A word too long for that shrinks to fit, on its
+        // baseline, rather than pushing the chevron past.
         val room = constraints.maxHeight
         val word = measurables[0].measure(Constraints(maxHeight = room))
         val mark = measurables[1].measure(Constraints())
         val figure = measurables.getOrNull(2)?.measure(Constraints(maxHeight = room))
         val gap = (unit * HeadingGap).roundToPx()
+        val left = (unit * HeadingLeft).roundToPx()
+        val chevron = (mark.width * MarkShare).toInt()
+        val trail = gap + (figure?.let { it.width + gap } ?: 0) + chevron
+        val wordRoom = constraints.maxWidth - (unit * HeadingRight).roundToPx() - left - trail
+        val shrink = if (word.width > wordRoom && word.width > 0) (wordRoom.toFloat() / word.width).coerceAtLeast(0f) else 1f
+        val baselinePx = (unit * baseline).toPx()
         layout(constraints.maxWidth, room) {
-            var x = (unit * HeadingLeft).roundToPx()
-            word.place(x, 0)
-            x += word.width + gap
+            var x = left
+            if (shrink < 1f) {
+                val pivot = TransformOrigin(0f, if (word.height > 0) baselinePx / word.height else 0f)
+                word.placeWithLayer(x, 0) {
+                    scaleX = shrink
+                    scaleY = shrink
+                    transformOrigin = pivot
+                }
+            } else {
+                word.place(x, 0)
+            }
+            x += (word.width * shrink).toInt() + gap
             if (figure != null) {
                 figure.place(x, 0)
                 x += figure.width + gap
