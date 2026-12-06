@@ -1,6 +1,7 @@
 package io.github.xerootg.gemstone.settings
 
 import io.github.xerootg.gemstone.data.AccentPick
+import io.github.xerootg.gemstone.data.NotesView
 import io.github.xerootg.gemstone.data.SettingValues
 
 /** The settings that open a page of their own, by the name their row and header show. */
@@ -10,6 +11,7 @@ enum class SettingPage(val title: String) {
     Typeface("typeface"),
     Icons("app icons"),
     HiddenApps("hidden apps"),
+    HomeSections("home sections"),
     Transport("now playing controls"),
     Tilt("tilt"),
     Earbuds("earbuds"),
@@ -36,6 +38,12 @@ val ThemeChoices = listOf(
 
 /** Whether the owner's own font files draw the launcher's type. */
 val TypefaceChoices = listOf(Choice("selawik (built in)", false), Choice("your own fonts", true))
+
+/** How home's "new" part shows notifications. */
+val NotesViewChoices = listOf(
+    Choice("newest per app", NotesView.NewestPerApp, heard = "each app with its newest notification"),
+    Choice("grouped by app", NotesView.GroupedByApp, heard = "each app folding out to all its notifications"),
+)
 
 val IconChoices = listOf(Choice("shown in lists", true), Choice("hidden", false))
 

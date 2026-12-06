@@ -37,6 +37,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -72,6 +73,10 @@ import io.github.xerootg.gemstone.apps.launchApp
 import io.github.xerootg.gemstone.data.NotificationService
 import io.github.xerootg.gemstone.data.Contact
 import io.github.xerootg.gemstone.data.Pin
+import io.github.xerootg.gemstone.data.AppEntry
+import io.github.xerootg.gemstone.data.HomeSection
+import io.github.xerootg.gemstone.data.Note
+import io.github.xerootg.gemstone.data.NotesView
 import io.github.xerootg.gemstone.earbuds.EarbudsQuickRow
 import io.github.xerootg.gemstone.messaging.newConversationsLine
 import io.github.xerootg.gemstone.messaging.rememberInbox
@@ -103,7 +108,6 @@ import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
@@ -496,27 +500,8 @@ private fun StripPlay(strip: StripState, modifier: Modifier, alpha: () -> Float,
 /** How far right of its cell's middle the strip's play button is drawn, in units. */
 private const val StripPlayShift = 4f
 
-// A quick-list heading's band and where its text hangs in it, in units, and how far in it starts
-// from a row's own edge.
-private const val HeadingBand = 92f
-private const val HeadingTop = 30f
-private const val HeadingLeft = 4f
-
 /** Blank space above the quick list's first entry in front, in units, before its scale. */
 private const val QuickTop = 34f
-
-/** A heading over a part of the quick list: a large dim word in a tall band. */
-@Composable
-private fun QuickHeading(text: String) {
-    Box(Modifier.fillMaxWidth().height(gemUnits(HeadingBand)).semantics { heading() }) {
-        GemText(
-            text,
-            GemType.QuickHeading,
-            Modifier.padding(start = gemUnits(HeadingLeft)).hangFrom(HeadingTop, GemType.QuickHeading),
-            color = LocalPalette.current.text.copy(alpha = 0.4f),
-        )
-    }
-}
 
 /** The caption under the cover of what is playing. */
 private val NowCaption = GemType.Strong.copy(fontSize = 26.sp, lineHeight = 30.sp)
@@ -552,15 +537,12 @@ private fun QuickList(
     onOpenEarbuds: () -> Unit,
     modifier: Modifier,
 ) {
-    val palette = LocalPalette.current
-    val overlay = LocalOverlay.current
     val playing by app.playback.current.collectAsState()
     val queued by app.playback.queue.collectAsState()
     val playState by app.playback.state.collectAsState()
     val apps by app.apps.apps.collectAsState()
     val notes by NotificationService.notes.collectAsState()
     val places by app.places.places.collectAsState()
-    val nav = rememberNavigation(app, wanted = app.prefs.pins.any { it is Pin.Place })
     // A pin for a place that is no longer saved would sit unseen with no way to unpin it. A list
     // that could not be read is left alone, so its pins are still there if it reads again.
     LaunchedEffect(places) {
@@ -569,15 +551,12 @@ private fun QuickList(
     }
     // Followed so the pinned actions are asked again whenever anything about them changes.
     val automationNow by app.automation.updates.collectAsState()
-    val fired by app.automation.firer.feedback.collectAsState()
     // A pin for an action that no longer exists goes with it. Each source says Gone only when it
     // is sure: not before its list is read, and not while its list cannot be read.
     LaunchedEffect(automationNow) {
         app.prefs.pins.filter { it is Pin.Action && app.automation.pinned(it) == Pinned.Gone }.forEach(app.prefs::unpin)
     }
-    val context = LocalContext.current
     val hidden by app.prefs.hiddenApps.collectAsState()
-    val shortcuts = rememberPinnedShortcuts(app, app.prefs.pins.filterIsInstance<Pin.Shortcut>())
     val byKey = remember(apps) { apps.associateBy { it.key } }
     val shown = quickList(app.prefs.pins, app.prefs.recents, hidden)
     // A package can have several launcher activities; the first stands for it.
@@ -601,102 +580,143 @@ private fun QuickList(
                 layout(placeable.width, height) { placeable.place(0, 0) }
             },
         )
-        // The connected earbuds come first, and only while connected.
         val earbudsOn by app.earbuds.connected.collectAsState()
-        if (earbudsOn) EarbudsQuickRow(app.earbuds, onOpenEarbuds)
-        val now = playing
-        if (now != null && queued.isNotEmpty()) {
-            QuickHeading(if (playState == PlayState.Playing || playState == PlayState.Buffering) "playing" else "paused")
-            NowPlayingTile(now, onOpenNowPlaying)
-        }
-        // Apps with something new come first, each carrying its own notification.
-        val fresh = remember(notes, byOwner) {
-            notes.entries.sortedByDescending { it.value.first().time }.mapNotNull { byOwner[it.key] }
-        }
-        if (fresh.isNotEmpty()) {
-            QuickHeading("new")
-            for (entry in fresh) AppListRow(app, entry, notes[entry.owner])
-        }
-        QuickHeading("pins")
-        if (shown.pins.isEmpty()) {
-            GemText(
-                "long-press an app, a contact, a place or an action to pin it here",
-                PinsHint,
-                Modifier.padding(start = gemUnits(8f)).width(gemUnits(TileCover)),
-                maxLines = AllLines,
-            )
-        }
-        // Each pin keeps its own state, so removing one never hands its icon to the next.
-        for (pin in shown.pins) key(pin.identity) {
-            when (pin) {
-                is Pin.App -> {
-                    val entry = byKey[pin.key] ?: continue
-                    AppListRow(app, entry, notes[entry.owner])
+        val now = playing?.takeIf { queued.isNotEmpty() }
+        // Apps with something new, the newest first, each carrying its own notifications.
+        val groups = remember(notes, byOwner) { noteGroups(notes).mapNotNull { g -> byOwner[g.owner]?.let { it to g } } }
+        val grouped = app.prefs.notesView == NotesView.GroupedByApp
+        // The apps opened out in the grouped view, kept only while they have notifications.
+        val openApps = remember { mutableStateListOf<String>() }
+        LaunchedEffect(groups) { openApps.retainAll(groups.map { it.second.owner }.toSet()) }
+        val recents = shown.history.mapNotNull { byKey[it] }
+        val folded = app.prefs.homeFolded
+        // Each part in the owner's order; one with nothing to show is left out, as before.
+        for (section in app.prefs.homeOrder) key(section) {
+            val fold = section in folded
+            val toggle = { app.prefs.toggleHomeFolded(section) }
+            when (section) {
+                // The connected earbuds, only while connected.
+                HomeSection.Earbuds -> if (earbudsOn) {
+                    QuickSection("earbuds", fold, null, toggle) { EarbudsQuickRow(app.earbuds, onOpenEarbuds) }
                 }
-                is Pin.Shortcut -> ShortcutPinRow(app, pin, byKey[pin.appKey], shortcuts)
-                is Pin.Contact -> {
-                    val contact = Contact(pin.id, pin.lookup, pin.name, starred = false)
-                    GemRow(
-                        title = pin.name,
-                        leading = { InitialTile(pin.name) },
-                        onLongClick = {
-                            overlay.show(pin.name, listOf(MenuAction("unpin from home") { app.prefs.togglePin(pin) }))
-                        },
-                        onClick = { onOpenContact(contact) },
-                    )
+                HomeSection.Playing -> if (now != null) {
+                    val heading = if (playState == PlayState.Playing || playState == PlayState.Buffering) "playing" else "paused"
+                    QuickSection(heading, fold, null, toggle) { NowPlayingTile(now, onOpenNowPlaying) }
                 }
-                is Pin.Place -> {
-                    val place = places.firstOrNull { it.id == pin.id } ?: continue
-                    val unpin = { overlay.show(place.name, listOf(MenuAction("unpin from home") { app.prefs.togglePin(pin) })) }
-                    // A tap takes the place's default way; with nothing to take it there the pin
-                    // stays, greyed, saying why.
-                    val blocked = nav.blocked(place)
-                    GemRow(
-                        title = place.name,
-                        detail = blocked ?: place.address,
-                        detailLines = if (blocked != null) AllLines else 2,
-                        titleColor = if (blocked != null) palette.faint else Color.Unspecified,
-                        leading = { InitialTile(place.name) },
-                        onLongClick = unpin,
-                        onClick = { nav.go(app, context, place) },
-                    )
-                }
-                is Pin.Action -> {
-                    val what = app.automation.pinned(pin)
-                    val name = when (what) {
-                        is Pinned.Known -> what.action.name
-                        is Pinned.Opens -> what.name
-                        is Pinned.Unavailable -> what.name
-                        Pinned.Gone -> continue
+                HomeSection.New -> if (groups.isNotEmpty()) {
+                    QuickSection("new", fold, groups.size, toggle) {
+                        if (grouped) {
+                            GroupedNotes(app, groups, openApps.toSet()) { owner -> if (!openApps.remove(owner)) openApps.add(owner) }
+                        } else {
+                            for ((entry, group) in groups) AppListRow(app, entry, group.notes)
+                        }
                     }
-                    val known = (what as? Pinned.Known)?.action
-                    val line = when (what) {
-                        is Pinned.Known -> actionLine(what.action, fired[pin.id], pinnedLine(what.action))
-                        is Pinned.Opens -> what.line
-                        is Pinned.Unavailable -> what.line
-                        Pinned.Gone -> null
+                }
+                HomeSection.Pins -> QuickSection("pins", fold, shown.pins.size, toggle) {
+                    PinRows(app, shown.pins, byKey, notes, onOpenScreen, onOpenContact)
+                }
+                HomeSection.History -> if (recents.isNotEmpty()) {
+                    QuickSection("history", fold, recents.size, toggle) {
+                        for (entry in recents) AppListRow(app, entry, notes[entry.owner])
                     }
-                    GemRow(
-                        title = name,
-                        detail = line,
-                        titleColor = if (what is Pinned.Unavailable) palette.faint else Color.Unspecified,
-                        leading = { InitialTile(name) },
-                        onLongClick = { overlay.show(name, listOf(MenuAction("unpin from home") { app.prefs.togglePin(pin) })) },
-                        onClick = {
-                            // Only a plain action fires from here; anything else opens its page.
-                            when (val decided = pinTap(known)) {
-                                is PinTap.Fire -> app.automation.firer.fire(decided.request)
-                                PinTap.OpenPage -> onOpenScreen(Screen.Automation(pin.id))
-                            }
-                        },
-                    )
                 }
             }
         }
-        val recents = shown.history.mapNotNull { byKey[it] }
-        if (recents.isNotEmpty()) {
-            QuickHeading("history")
-            for (entry in recents) AppListRow(app, entry, notes[entry.owner])
+    }
+}
+
+/** The pins, or a line saying how to pin something while there are none. */
+@Composable
+private fun PinRows(
+    app: GemApp,
+    pins: List<Pin>,
+    byKey: Map<String, AppEntry>,
+    notes: Map<String, List<Note>>,
+    onOpenScreen: (Screen) -> Unit,
+    onOpenContact: (Contact) -> Unit,
+) {
+    val palette = LocalPalette.current
+    val overlay = LocalOverlay.current
+    val context = LocalContext.current
+    val places by app.places.places.collectAsState()
+    val nav = rememberNavigation(app, wanted = pins.any { it is Pin.Place })
+    val fired by app.automation.firer.feedback.collectAsState()
+    // Read so the pinned actions are asked again whenever anything about them changes.
+    app.automation.updates.collectAsState().value
+    val shortcuts = rememberPinnedShortcuts(app, pins.filterIsInstance<Pin.Shortcut>())
+    if (pins.isEmpty()) {
+        GemText(
+            "long-press an app, a contact, a place or an action to pin it here",
+            PinsHint,
+            Modifier.padding(start = gemUnits(8f)).width(gemUnits(TileCover)),
+            maxLines = AllLines,
+        )
+    }
+    // Each pin keeps its own state, so removing one never hands its icon to the next.
+    for (pin in pins) key(pin.identity) {
+        when (pin) {
+            is Pin.App -> {
+                val entry = byKey[pin.key] ?: continue
+                AppListRow(app, entry, notes[entry.owner])
+            }
+            is Pin.Shortcut -> ShortcutPinRow(app, pin, byKey[pin.appKey], shortcuts)
+            is Pin.Contact -> {
+                val contact = Contact(pin.id, pin.lookup, pin.name, starred = false)
+                GemRow(
+                    title = pin.name,
+                    leading = { InitialTile(pin.name) },
+                    onLongClick = {
+                        overlay.show(pin.name, listOf(MenuAction("unpin from home") { app.prefs.togglePin(pin) }))
+                    },
+                    onClick = { onOpenContact(contact) },
+                )
+            }
+            is Pin.Place -> {
+                val place = places.firstOrNull { it.id == pin.id } ?: continue
+                val unpin = { overlay.show(place.name, listOf(MenuAction("unpin from home") { app.prefs.togglePin(pin) })) }
+                // A tap takes the place's default way; with nothing to take it there the pin
+                // stays, greyed, saying why.
+                val blocked = nav.blocked(place)
+                GemRow(
+                    title = place.name,
+                    detail = blocked ?: place.address,
+                    detailLines = if (blocked != null) AllLines else 2,
+                    titleColor = if (blocked != null) palette.faint else Color.Unspecified,
+                    leading = { InitialTile(place.name) },
+                    onLongClick = unpin,
+                    onClick = { nav.go(app, context, place) },
+                )
+            }
+            is Pin.Action -> {
+                val what = app.automation.pinned(pin)
+                val name = when (what) {
+                    is Pinned.Known -> what.action.name
+                    is Pinned.Opens -> what.name
+                    is Pinned.Unavailable -> what.name
+                    Pinned.Gone -> continue
+                }
+                val known = (what as? Pinned.Known)?.action
+                val line = when (what) {
+                    is Pinned.Known -> actionLine(what.action, fired[pin.id], pinnedLine(what.action))
+                    is Pinned.Opens -> what.line
+                    is Pinned.Unavailable -> what.line
+                    Pinned.Gone -> null
+                }
+                GemRow(
+                    title = name,
+                    detail = line,
+                    titleColor = if (what is Pinned.Unavailable) palette.faint else Color.Unspecified,
+                    leading = { InitialTile(name) },
+                    onLongClick = { overlay.show(name, listOf(MenuAction("unpin from home") { app.prefs.togglePin(pin) })) },
+                    onClick = {
+                        // Only a plain action fires from here; anything else opens its page.
+                        when (val decided = pinTap(known)) {
+                            is PinTap.Fire -> app.automation.firer.fire(decided.request)
+                            PinTap.OpenPage -> onOpenScreen(Screen.Automation(pin.id))
+                        }
+                    },
+                )
+            }
         }
     }
 }

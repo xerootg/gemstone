@@ -48,7 +48,7 @@ class SettingChoicesTest {
     fun theTopListNamesEverySettingInOrder() {
         assertEquals(
             listOf(
-                "home screen", "theme", "accent", "typeface", "app icons", "hidden apps", "now playing controls", "tilt",
+                "home screen", "theme", "accent", "typeface", "app icons", "hidden apps", "home sections", "now playing controls", "tilt",
                 "contacts access", "notifications", "earbuds", "youtube music", "scrobbling", "storage", "automation", "media sources",
                 "backup", "updates", "about",
             ),

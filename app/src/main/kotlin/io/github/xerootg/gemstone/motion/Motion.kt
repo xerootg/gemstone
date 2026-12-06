@@ -53,6 +53,9 @@ object GemMotion {
     /** Moving between sections of a twist page: the old one slides off as the new one slides in. */
     val SectionChange = frames(14)
 
+    /** A part of a list folding away under its heading, or opening out again. */
+    val Fold = frames(15)
+
     /** How far section content slides when the section changes, in units. */
     const val SectionSlide = 80f
 

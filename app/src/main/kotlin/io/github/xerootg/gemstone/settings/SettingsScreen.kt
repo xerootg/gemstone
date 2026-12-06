@@ -40,6 +40,7 @@ internal val SettingsEntries: List<SettingsEntry> = listOf(
     page(SettingPage.Typeface),
     page(SettingPage.Icons),
     page(SettingPage.HiddenApps),
+    page(SettingPage.HomeSections),
     page(SettingPage.Transport),
     page(SettingPage.Tilt),
     SettingsEntry.Acts(SystemSetting.Contacts),

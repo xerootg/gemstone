@@ -116,6 +116,18 @@ class Prefs(context: Context) {
     var ownFonts by mutableStateOf(stored.ownFonts)
         private set
 
+    /** The order of home's quick list parts, top to bottom. */
+    var homeOrder by mutableStateOf(stored.homeOrder)
+        private set
+
+    /** The quick list parts showing only their heading. */
+    var homeFolded by mutableStateOf(stored.homeFolded)
+        private set
+
+    /** How the quick list's "new" part shows notifications. */
+    var notesView by mutableStateOf(stored.notesView)
+        private set
+
     private val _ytMusic = MutableStateFlow(stored.ytMusic)
 
     /**
@@ -195,6 +207,21 @@ class Prefs(context: Context) {
     fun chooseYtMusic(value: Boolean) {
         _ytMusic.value = value
         store.edit { putBoolean(SettingValues.KEY_YT_MUSIC, value) }
+    }
+
+    fun moveHomeSection(section: HomeSection, by: Int) {
+        homeOrder = HomeSections.moved(homeOrder, section, by)
+        store.edit { putString(SettingValues.KEY_HOME_ORDER, HomeSections.encode(homeOrder)) }
+    }
+
+    fun toggleHomeFolded(section: HomeSection) {
+        homeFolded = HomeSections.toggled(homeFolded, section)
+        store.edit { putString(SettingValues.KEY_HOME_FOLDED, HomeSections.encode(homeFolded)) }
+    }
+
+    fun chooseNotesView(view: NotesView) {
+        notesView = view
+        store.edit { putString(SettingValues.KEY_NOTES_VIEW, view.id) }
     }
 
     fun chooseSpokenSpeed(speed: Float) {
