@@ -64,15 +64,22 @@ with Jetpack Compose. Licensed under the GNU GPL v3.
   the phone's settings and the launcher follows it the next time it comes to the front. With no
   browser installed the entry stays, greyed, and says so.
 - **Navigation**: "open maps" opens the phone's default maps app where it was left (with several
-  and no default, the system's chooser). Below it, your saved places, each with its name and
-  address; a tap starts directions to it in the maps app. Google Maps and Waze start guidance at
-  once; any other maps app is handed the address as a search. Hold a place to edit it, move it up
-  or down, pin it to home (where a tap also starts directions) or remove it. "add a place" takes
-  a name and an address or a latitude and longitude, kept as typed: nothing is looked up. On an
-  empty list "home" and "work" are offered as names. Places are kept with the launcher's other
-  settings on the phone, and go wherever the phone's backup takes those; the launcher asks for
-  no location permission and never reads where the phone is. With no maps app installed the
-  rows stay, greyed, and say so.
+  and no default, the system's chooser). "navigation apps" chooses the apps the places offer:
+  every installed app that takes a map address, switched on or off, plus any other app added
+  from "add an app" there; until the first change the default maps app is the one on. Below
+  it, your saved places, each with its name and address. Each chosen app offers its own ways:
+  Google Maps walks, takes transit or drives (walking and driving start guidance at once,
+  transit opens the plan), Waze drives, any other app that takes a map address shows the place,
+  and an app that cannot be handed a place just opens. A tap on a place takes its default way;
+  hold a place for every way ("walk with Maps", "open OneBusAway" and so on), "default: …" to
+  choose the way a tap takes, and edit, move up or down, pin to home (where a tap takes the
+  default way too) or remove. A new place starts with the last default chosen; a place with
+  no default of its own drives with the first app when it can, else takes that app's way. "add a place"
+  takes a name and an address or a latitude and longitude, kept as typed: nothing is looked up.
+  On an empty list "home" and "work" are offered as names. Places are kept with the launcher's
+  other settings on the phone, and go wherever the phone's backup takes those; the launcher asks
+  for no location permission, never reads where the phone is, and hands a place only to the app
+  picked, on a tap. With no app to go with the rows stay, greyed, and say why.
 - **Automation**: the actions you chose, ready to use, as a twist with one section for each kind
   that has any (scenes, locks, web hooks, tasker, app shortcuts, links), each in your order.
   Choosing and setting up are in
