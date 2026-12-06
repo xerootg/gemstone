@@ -225,7 +225,7 @@ class ZuneApp : Application() {
             // They are queued before the import is let go, so no start can lose them. The chosen
             // ones' apps are told at every start anyway, when their list is first read.
             backup.applyStaged {
-                waitingToPin.addAll(Prefs.shortcutApps(getSharedPreferences(StoredFiles.SETTINGS, MODE_PRIVATE)))
+                waitingToPin.addAllNow(Prefs.shortcutApps(getSharedPreferences(StoredFiles.SETTINGS, MODE_PRIVATE)))
             }
         } catch (e: Exception) {
             Log.w("SettingsBackup", "an import waiting could not be written: ${e.javaClass.simpleName}")

@@ -152,4 +152,17 @@ class PinQueueTest {
         start().flush()
         assertEquals(listOf("org.example/.Mail#0", "org.example/.Maps#0"), told.sorted())
     }
+
+    @Test
+    fun `pins kept now are on disk before the call returns, whatever writes wait`() {
+        val later = mutableListOf<Runnable>()
+        val queue = PinQueue(blobs, { home }, { told += it; true }, { later += it })
+        queue.keep("org.example/.Chat#0")
+        queue.addAllNow(listOf("org.example/.Mail#0"))
+        // The process ends before any waiting write runs: the next start still has both.
+        home = true
+        start().flush()
+        assertEquals(listOf("org.example/.Chat#0", "org.example/.Mail#0"), told.sorted())
+        later.forEach(Runnable::run)
+    }
 }

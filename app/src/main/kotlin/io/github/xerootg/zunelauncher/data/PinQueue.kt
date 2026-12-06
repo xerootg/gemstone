@@ -36,7 +36,7 @@ class PinQueue(
 ) {
     private val waiting: MutableSet<String>
 
-    // What the file holds, or null when that is not known; touched by the writes alone.
+    // What the file holds, or null when that is not known; touched by the writes alone, under the lock.
     private var stored: Set<String>?
 
     // The set the next write takes, or null when no write is waiting.
@@ -59,6 +59,17 @@ class PinQueue(
         if (waiting.addAll(appKeys)) save()
     }
 
+    /**
+     * Keeps every app in [appKeys] waiting like [addAll], but on disk before it returns, for a
+     * caller about to let go of the only other record of them (an import being dropped).
+     */
+    fun addAllNow(appKeys: Collection<String>) {
+        if (waiting.addAll(appKeys)) {
+            newest.set(waiting.toSet())
+            write()
+        }
+    }
+
     /** Tells the system about every app waiting, if it can be told now. */
     fun flush() {
         if (waiting.isNotEmpty() && ready()) tell(waiting.toList())
@@ -79,6 +90,8 @@ class PinQueue(
         if (newest.getAndSet(waiting.toSet()) == null) writes.execute(::write)
     }
 
+    // Locked, as a write made now may meet one running on [writes].
+    @Synchronized
     private fun write() {
         val set = newest.getAndSet(null) ?: return
         if (set == stored) return
