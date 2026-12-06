@@ -69,6 +69,7 @@ import io.github.xerootg.zunelauncher.ZuneApp
 import io.github.xerootg.zunelauncher.earbuds.Earbuds
 import io.github.xerootg.zunelauncher.earbuds.EarbudsMark
 import io.github.xerootg.zunelauncher.earbuds.EarbudsNoiseToggle
+import io.github.xerootg.zunelauncher.earbuds.rememberNoiseToggle
 import io.github.xerootg.zunelauncher.media.MediaSource
 import io.github.xerootg.zunelauncher.media.PlayState
 import io.github.xerootg.zunelauncher.media.Playable
@@ -280,10 +281,11 @@ private fun NowPlayingPage(
         // The strip's last place, after the play mark, holds the earbuds' lower battery while they are connected.
         EarbudsMark(earbuds, Modifier.offset(x = zuneUnits(237f), y = zuneUnits(2f)).size(zuneUnits(22f), zuneUnits(16f)))
         // Noise control stands under the strip's right end, on the rating's column, in the corner
-        // the back button leaves free across from it: above the artist's name however many lines
-        // that takes, and clear of the cover, the title and the controls, whose touches it never
-        // takes. Its room reaches left of the button for the line that says why it is greyed.
-        EarbudsNoiseToggle(earbuds, Modifier.offset(x = zuneUnits(ToggleLeft), y = zuneUnits(ToggleTop)).zuneMotion(ToggleMoves))
+        // the back button leaves free across from it: above a one-line artist's name, and clear of
+        // the cover, the title and the controls, whose touches it never takes. Its room reaches
+        // left of the button for the line that says why it is greyed.
+        val noise = rememberNoiseToggle(earbuds)
+        EarbudsNoiseToggle(earbuds, noise, Modifier.offset(x = zuneUnits(ToggleLeft), y = zuneUnits(ToggleTop)).zuneMotion(ToggleMoves))
         val item = current
         if (item == null) {
             // Just after a play command the player has not reported its item yet: say nothing.
@@ -293,9 +295,16 @@ private fun NowPlayingPage(
         }
         // The artist's name wraps to a second line and then scrolls; the album's line keeps its
         // place clear of the cover and the name stands directly above it (see [topLines]).
-        val artist = rememberWrapLines(item.subtitle, ZuneType.BigHeavy, zuneUnits(256f), maxLines = 2)
+        // A two-line name grows up toward noise control; where it would reach it, its first line
+        // wraps short of the control's column instead, and the second keeps the whole width.
+        val wide = rememberWrapLines(item.subtitle, ZuneType.BigHeavy, zuneUnits(256f), maxLines = 2)
+        val artist = if (noise != null && artistMeetsToggle(wide.lines.size, top, ToggleBottom)) {
+            rememberWrapLines(item.subtitle, ZuneType.BigHeavy, zuneUnits(256f), maxLines = 2, firstWidth = zuneUnits(ArtistShortEnd - 16f))
+        } else {
+            wide
+        }
         val lines = topLines(artist.lines.size)
-        Box(Modifier.offset(x = zuneUnits(16f), y = zuneUnits(88f + top)).width(zuneUnits(256f)).zuneMotion(TextMoves)) {
+        Box(Modifier.offset(x = zuneUnits(16f), y = zuneUnits(ArtistTop + top)).width(zuneUnits(256f)).zuneMotion(TextMoves)) {
             WrapScrollText(artist, item.subtitle, ZuneType.BigHeavy, palette.text, lines.artistBaselines.first(), ArtistLinePitch)
             RowText(item.album.orEmpty(), ZuneType.Big.copy(shadow = Shaded), palette.text, Modifier.baselineAt(lines.albumBaseline))
         }
@@ -404,10 +413,14 @@ private const val BackShiftX = -10.2f
 private const val BackShiftY = -21.8f
 
 // Where noise control's room starts, in units: its button's cell ends 4 short of the right edge,
-// centred on the rating's column, and starts 2 below the status strip; the artist's name starts
-// 4 below it.
+// centred on the rating's column, and starts 2 below the status strip.
 private const val ToggleLeft = 96f
 private const val ToggleTop = 20f
+
+// Where the halo noise control lights on press ends below, and where an artist's first line that
+// has to keep clear of it ends, 4 short of that halo's left side, in units.
+private val ToggleBottom = ToggleTop + (RoundSpec.Control.cellHeight + RoundSpec.Control.halo) / 2f
+private val ArtistShortEnd = ControlColumns[2] - RoundSpec.Control.halo / 2f - 4f
 
 // The play state mark's box in the top right corner, in units.
 private const val MarkLeft = 218f

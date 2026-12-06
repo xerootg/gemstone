@@ -289,19 +289,21 @@ class Earbuds(private val context: Context, private val playback: Playback, priv
         }
     }
 
-    // Which screens want the direct connection now, on the main thread; a set connecting in its
-    // place while any of them is up then gets one of its own.
-    private val linkUsers = mutableSetOf<LinkUser>()
+    // How many holds each screen has on the direct connection now, on the main thread; a set
+    // connecting in its place while any is held then gets one of its own. Counted rather than
+    // flagged, so a copy of a screen leaving while another copy arrives lets go of its own hold only.
+    private val linkUsers = mutableMapOf<LinkUser, Int>()
 
     /** Opens the direct connection to the connected set, if any, while [user] is up. */
     fun openLink(user: LinkUser) {
-        linkUsers += user
+        linkUsers[user] = (linkUsers[user] ?: 0) + 1
         openLinkNow()
     }
 
-    /** Lets go of the direct connection for [user]; it closes once no screen wants it. */
+    /** Lets go of one hold [user] has on the direct connection; it closes once none is left. */
     fun closeLink(user: LinkUser) {
-        linkUsers -= user
+        val left = (linkUsers[user] ?: 0) - 1
+        if (left > 0) linkUsers[user] = left else linkUsers -= user
         if (linkUsers.isEmpty()) link.close()
     }
 

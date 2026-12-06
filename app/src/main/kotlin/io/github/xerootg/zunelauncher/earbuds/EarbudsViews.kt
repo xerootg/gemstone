@@ -19,6 +19,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -27,6 +28,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.em
 import androidx.lifecycle.compose.LifecycleStartEffect
+import io.github.xerootg.zunelauncher.earbuds.capod.EarbudModel
 import io.github.xerootg.zunelauncher.earbuds.capod.ListeningMode
 import io.github.xerootg.zunelauncher.ui.LocalPalette
 import io.github.xerootg.zunelauncher.ui.RoundButton
@@ -112,34 +114,44 @@ private const val ToggleRoomWidth = 172f
 private const val ToggleLineWidth = 114f
 
 /**
- * Now playing's noise control, in a room [ToggleRoomWidth] by a control cell's height placed by
- * [modifier]. It holds the direct connection open while now playing is up and a set is connected,
- * as the set reports its mode only over it; it draws nothing, and takes no room or focus, until
- * [noiseToggle] has a control to show. A tap moves to the next mode of the set's press-and-hold
- * cycle and shows it at once; the icon then follows what the set reports, so a press on the stem
- * shows here too. While a tap waits for the set further taps are ignored, and one the set does
- * not take goes back to the mode it reports once the wait runs out.
+ * What now playing's noise control shows, or null while it shows nothing (see [noiseToggle]). It
+ * holds the direct connection open while now playing is up and a set that takes noise control is
+ * connected, as the set reports its mode only over it; a model known to have none never opens it.
  */
 @Composable
-fun EarbudsNoiseToggle(earbuds: Earbuds, modifier: Modifier) {
+fun rememberNoiseToggle(earbuds: Earbuds): NoiseToggle? {
     val access by earbuds.access.collectAsState()
     val present by earbuds.present.collectAsState()
     val model by earbuds.model.collectAsState()
     val link by earbuds.link.state.collectAsState()
-    LifecycleStartEffect(present, access) {
-        if (present && access == EarbudsAccess.Granted) earbuds.openLink(LinkUser.NowPlaying)
+    val takesNoise = model?.noise != EarbudModel.Noise.None
+    LifecycleStartEffect(present, access, takesNoise) {
+        if (present && access == EarbudsAccess.Granted && takesNoise) earbuds.openLink(LinkUser.NowPlaying)
         onStopOrDispose { earbuds.closeLink(LinkUser.NowPlaying) }
     }
-    val reported = (link as? LinkState.Open)?.mode
+    return noiseToggle(present, access, model, link, Build.VERSION.SDK_INT)
+}
+
+/**
+ * Now playing's noise control for [toggle] from [rememberNoiseToggle], in a room [ToggleRoomWidth]
+ * by a control cell's height placed by [modifier]; it draws nothing, and takes no room or focus,
+ * while [toggle] is null. A tap moves to the next mode of the set's press-and-hold cycle and shows
+ * it at once; the icon then follows what the set reports, so a press on the stem shows here too.
+ * While a tap waits for the set further taps are ignored, and one the set does not take goes back
+ * to the mode it reports once the wait runs out.
+ */
+@Composable
+fun EarbudsNoiseToggle(earbuds: Earbuds, toggle: NoiseToggle?, modifier: Modifier) {
+    val reported = toggle?.mode
     var pending by remember { mutableStateOf<ModeTap?>(null) }
-    // A tap settles when the set reports a change or the connection goes; failing that, when the
+    // A tap settles when the set reports a change or the control goes; failing that, when the
     // wait runs out. Either way the set's own report is shown from then on.
     LaunchedEffect(pending, reported) {
         val tap = pending ?: return@LaunchedEffect
         if (!tap.settled(reported, SystemClock.uptimeMillis())) delay(tap.atMs + ModeTapWaitMs - SystemClock.uptimeMillis())
         pending = null
     }
-    val toggle = noiseToggle(present, access, model, link, Build.VERSION.SDK_INT) ?: return
+    if (toggle == null) return
     val palette = LocalPalette.current
     val shown = shownMode(pending, toggle.mode, SystemClock.uptimeMillis())
     val changing = pending != null && shown != toggle.mode
@@ -159,10 +171,10 @@ fun EarbudsNoiseToggle(earbuds: Earbuds, modifier: Modifier) {
         RoundButton(
             modeIcon(shown),
             RoundSpec.Control,
-            Modifier.align(Alignment.CenterEnd),
+            Modifier.align(Alignment.CenterEnd).semantics { stateDescription = noiseToggleState(shown, changing) },
             enabled = toggle.blocked == null,
             ringAlpha = 0.6f,
-            description = noiseToggleLabel(shown, toggle, changing),
+            description = noiseToggleLabel(toggle),
         ) {
             tapMode(pending, toggle, SystemClock.uptimeMillis())?.let { tap ->
                 if (earbuds.setMode(tap.target)) pending = tap

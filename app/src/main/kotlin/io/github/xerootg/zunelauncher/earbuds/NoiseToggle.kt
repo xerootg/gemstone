@@ -13,14 +13,16 @@ const val ModeTapWaitMs = 2_000L
 
 /**
  * The modes pressing and holding a stem moves through, in their fixed order: the cycle chosen on
- * the earbuds page (sent from this phone, as sets never report it), kept to the modes the [model]
- * has. Where no cycle has been chosen, or the model has none, every mode the model has stands in.
- * Off is left out while the set's own setting leaves it out of the modes. A chosen cycle that
- * would leave fewer than two modes is not taken.
+ * the earbuds page (sent from this phone, as sets never report it), or the one sets come with
+ * while none has been sent, kept to the modes the [model] has, as the earbuds page shows it. Where
+ * the model has no cycle setting, or the cycle would leave fewer than two modes, every mode the
+ * model has stands in. Off is left out while the set's own setting ([LinkState.Open.allowOff])
+ * leaves it out of the modes.
  */
-fun noiseCycle(model: EarbudModel?, settings: Map<BudSetting, Int>): List<ListeningMode> {
-    val offered = ListeningMode.entries.filter { modeOnModel(it, model) && (it != ListeningMode.Off || settings[BudSetting.AllowOff] != 0) }
-    val chosen = settings[BudSetting.ModeCycle]?.takeIf { model?.settings?.contains(BudSetting.ModeCycle) == true } ?: return offered
+fun noiseCycle(model: EarbudModel?, open: LinkState.Open): List<ListeningMode> {
+    val offered = ListeningMode.entries.filter { modeOnModel(it, model) && (it != ListeningMode.Off || open.allowOff != false) }
+    if (model?.settings?.contains(BudSetting.ModeCycle) != true) return offered
+    val chosen = open.settings[BudSetting.ModeCycle] ?: BudSetting.DEFAULT_CYCLE
     return offered.filter { chosen and BudSetting.cycleBit(it) != 0 }.takeIf { it.size >= 2 } ?: offered
 }
 
@@ -52,7 +54,7 @@ fun noiseToggle(present: Boolean, access: EarbudsAccess, model: EarbudModel?, li
     if (!present || access != EarbudsAccess.Granted || model?.noise == EarbudModel.Noise.None) return null
     val open = link as? LinkState.Open ?: return null
     val mode = open.mode ?: return null
-    val next = nextMode(mode, noiseCycle(model, open.settings)) ?: return null
+    val next = nextMode(mode, noiseCycle(model, open)) ?: return null
     val headset = model?.form == EarbudModel.Form.Headset
     return NoiseToggle(mode, next, linkBlocked(headset, access, connected = true, link, sdk, needsEar = true, what = "noise control"))
 }
@@ -84,9 +86,14 @@ fun tapMode(pending: ModeTap?, toggle: NoiseToggle, nowMs: Long): ModeTap? {
 fun shownMode(pending: ModeTap?, reported: ListeningMode, nowMs: Long): ListeningMode =
     pending?.takeUnless { it.settled(reported, nowMs) }?.target ?: reported
 
-/** What a screen reader says for the control: the mode shown, and what a tap does or why it cannot. */
-fun noiseToggleLabel(shown: ListeningMode, toggle: NoiseToggle, changing: Boolean): String = when {
-    changing -> "changing noise control to ${modeLabel(shown)}"
-    toggle.blocked != null -> "noise control is ${modeLabel(shown)}; ${toggle.blocked}"
-    else -> "noise control is ${modeLabel(shown)}; tap for ${modeLabel(toggle.next)}"
-}
+/**
+ * What a screen reader says for the control: [noiseToggleLabel] names it and what a tap does or
+ * why it cannot, and [noiseToggleState] the mode shown, kept apart so a change of mode, on the stem
+ * as much as by a tap, is spoken while focus rests on the control.
+ */
+fun noiseToggleLabel(toggle: NoiseToggle): String =
+    "noise control; " + (toggle.blocked ?: "tap for ${modeLabel(toggle.next)}")
+
+/** The mode the control shows, for a screen reader: see [noiseToggleLabel]. */
+fun noiseToggleState(shown: ListeningMode, changing: Boolean): String =
+    if (changing) "changing to ${modeLabel(shown)}" else modeLabel(shown)

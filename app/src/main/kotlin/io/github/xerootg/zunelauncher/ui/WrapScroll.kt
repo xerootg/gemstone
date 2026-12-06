@@ -49,12 +49,13 @@ private val LineBreaks = Regex("""\s*[\r\n\u2028\u2029]+\s*""")
 
 /**
  * Lays [text] out in [style] across [width] and decides how it wraps and scrolls; see
- * [wrapThenScroll]. It measures the way drawn text lays out: at the stock density from the
- * provided numbers, in the style [onCanvas] corrects for that, so the decision matches what
- * is drawn whatever the font scale.
+ * [wrapThenScroll]. The first line alone may be held to a narrower [firstWidth], to keep it clear
+ * of something beside it, and the rest then wraps across [width]. It measures the way drawn text
+ * lays out: at the stock density from the provided numbers, in the style [onCanvas] corrects for
+ * that, so the decision matches what is drawn whatever the font scale.
  */
 @Composable
-fun rememberWrapLines(text: String, style: TextStyle, width: Dp, maxLines: Int): WrapLines {
+fun rememberWrapLines(text: String, style: TextStyle, width: Dp, maxLines: Int, firstWidth: Dp = width): WrapLines {
     val resolver = LocalFontFamilyResolver.current
     val density = LocalDensity.current
     val direction = LocalLayoutDirection.current
@@ -63,10 +64,15 @@ fun rememberWrapLines(text: String, style: TextStyle, width: Dp, maxLines: Int):
     }
     val shown = style.onCanvas()
     val room = with(density) { width.roundToPx() }
-    return remember(measurer, text, shown, room, maxLines) {
-        val layout = measurer.measure(text, shown, constraints = Constraints(maxWidth = room.coerceAtLeast(0)))
-        val ends = (0 until layout.lineCount).map { layout.getLineEnd(it) }
-        wrapThenScroll(text, ends, maxLines)
+    val firstRoom = with(density) { firstWidth.roundToPx() }
+    return remember(measurer, text, shown, room, firstRoom, maxLines) {
+        fun ends(from: Int, across: Int): List<Int> {
+            val layout = measurer.measure(text.substring(from), shown, constraints = Constraints(maxWidth = across.coerceAtLeast(0)))
+            return (0 until layout.lineCount).map { from + layout.getLineEnd(it) }
+        }
+        val first = ends(0, firstRoom)
+        val all = if (firstRoom == room || first.size < 2) first else listOf(first[0]) + ends(first[0], room)
+        wrapThenScroll(text, all, maxLines)
     }
 }
 
