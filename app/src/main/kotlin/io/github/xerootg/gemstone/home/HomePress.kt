@@ -30,13 +30,16 @@ fun queuedKind(current: Playable?, queue: List<Playable>): Queued = when {
 
 /**
  * Pressing home while the launcher is in front flips between the home menu and now playing, so
- * now playing is always one press away. Coming back from another app always lands on the menu,
- * since the owner asked for home, not for whatever was open last. A video queue never opens
- * anything from the menu: leaving the video player closes it, so there is none to go back to,
- * and a press must not start one.
+ * now playing is always one press away. Coming back from another app lands on the menu, since
+ * the owner asked for home, not for whatever was open last, unless a form is on top
+ * ([formOnTop]): home is the only way back to a home app, so leaving to copy something into a
+ * form and returning must find the form as it was left. A video queue never opens anything from
+ * the menu: leaving the video player closes it, so there is none to go back to, and a press must
+ * not start one.
  * Opening now playing only shows the screen; playback is left as it is.
  */
-fun homePress(atHome: Boolean, quickListOpen: Boolean, queued: Queued, wasInFront: Boolean): HomePressAction = when {
+fun homePress(atHome: Boolean, quickListOpen: Boolean, queued: Queued, wasInFront: Boolean, formOnTop: Boolean = false): HomePressAction = when {
+    !atHome && formOnTop && !wasInFront -> HomePressAction.Stay
     !atHome -> HomePressAction.PopToMenu
     quickListOpen || !wasInFront -> HomePressAction.CloseQuickList
     queued == Queued.Audio -> HomePressAction.OpenNowPlaying
