@@ -111,9 +111,12 @@ class AccountStore(private val values: KeyValues, private val box: SecretBox) {
         _accounts.value = accounts
     }
 
-    private companion object {
+    internal companion object {
+        /** The plain list of accounts. */
         const val LIST = "accounts"
+
+        /** Each account's sealed sign-in is kept under this and its id. */
         const val SECRET = "secret:"
-        val json = Json { ignoreUnknownKeys = true }
+        private val json = Json { ignoreUnknownKeys = true }
     }
 }

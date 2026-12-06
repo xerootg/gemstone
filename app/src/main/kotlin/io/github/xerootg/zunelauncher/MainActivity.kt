@@ -112,6 +112,8 @@ import io.github.xerootg.zunelauncher.podcasts.PodcastsScreen
 import io.github.xerootg.zunelauncher.settings.AccountScreen
 import io.github.xerootg.zunelauncher.settings.ContactsTap
 import io.github.xerootg.zunelauncher.settings.ScrobbleAccountScreen
+import io.github.xerootg.zunelauncher.settings.ExportScreen
+import io.github.xerootg.zunelauncher.settings.ImportScreen
 import io.github.xerootg.zunelauncher.settings.SettingPage
 import io.github.xerootg.zunelauncher.settings.SettingPageScreen
 import io.github.xerootg.zunelauncher.settings.SettingsScreen
@@ -168,6 +170,10 @@ sealed interface Screen {
 
     /** The ListenBrainz token that plays are reported with. */
     data object ScrobbleAccount : Screen
+
+    /** Exporting every setting to a file sealed with a passphrase, and importing one. */
+    data object BackupExport : Screen
+    data object BackupImport : Screen
     data object Music : Screen
     data class MusicArtist(val artist: Artist) : Screen
     data class MusicAlbum(val album: Album) : Screen
@@ -489,6 +495,8 @@ private fun ZuneRoot(
             }
         }
     }
+    // Straight after an import's restart, the backup page says how it went.
+    LaunchedEffect(Unit) { if (app.showImported()) navigator.push(Screen.Setting(SettingPage.Backup)) }
     val open: (Screen, HeroOrigin?) -> Unit = { target, hero -> navigator.push(target, hero) }
     // Kept the same from frame to frame, so providing it never redraws the screens.
     val openPlain = remember<(Screen) -> Unit> { { navigator.push(it) } }
@@ -562,6 +570,8 @@ private fun ZuneRoot(
                         Screen.Sources -> SourcesScreen(app, requestMusic) { navigator.push(it) }
                         is Screen.Account -> AccountScreen(app, screen.id, screen.kind)
                         Screen.ScrobbleAccount -> ScrobbleAccountScreen(app)
+                        Screen.BackupExport -> ExportScreen(app)
+                        Screen.BackupImport -> ImportScreen(app)
                         Screen.Music -> MusicScreen(app, requestMusic, open)
                         is Screen.MusicArtist -> ArtistPage(app, screen.artist, open)
                         is Screen.MusicAlbum -> AlbumPage(app, screen.album, open)

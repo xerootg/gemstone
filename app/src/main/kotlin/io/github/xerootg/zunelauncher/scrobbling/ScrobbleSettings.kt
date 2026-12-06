@@ -203,10 +203,12 @@ class ScrobbleSettings(private val choices: KeyValues, private val account: KeyV
         const val PODCASTS = "scrobble.podcasts"
         const val AUDIOBOOKS = "scrobble.audiobooks"
         private const val KEYS = "scrobble.keys"
-        private const val ACCOUNT = "scrobble.account"
+        /** The account as one plain value, its token sealed inside it under [TOKEN_FIELD]. */
+        internal const val ACCOUNT = "scrobble.account"
+        internal const val TOKEN_FIELD = "token"
 
         // The account as an earlier version kept it, one value apiece; only ever read once.
-        private const val OLD_TOKEN = "scrobble.token"
+        internal const val OLD_TOKEN = "scrobble.token"
         private const val OLD_ADDRESS = "scrobble.address"
         private const val OLD_USER = "scrobble.user"
         private const val OLD_REFUSED = "scrobble.refused"

@@ -11,6 +11,7 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import java.io.File
 import java.io.FileNotFoundException
 import java.security.MessageDigest
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 
 /** Named texts kept on the phone; files there, a map in tests. */
@@ -24,19 +25,25 @@ interface Blobs {
     fun write(name: String, text: String?)
 }
 
-/** Each text a file in [dir], written whole or not at all, so a write cut short leaves the last one. */
+/**
+ * Each text a file in [dir], written whole or not at all, so a write cut short leaves the last one.
+ * Every read and write of one file goes under one lock for that file, shared by every instance:
+ * reading a file mid-write would otherwise let the reader's recovery undo the writer's work, and
+ * the settings export reads these files beside the stores that write them.
+ */
 class FileBlobs(private val dir: File) : Blobs {
-    override fun read(name: String): String? = try {
-        AtomicFile(File(dir, name)).readFully().toString(Charsets.UTF_8)
-    } catch (e: FileNotFoundException) {
-        null
+    override fun read(name: String): String? = locked(name) {
+        try {
+            it.readFully().toString(Charsets.UTF_8)
+        } catch (e: FileNotFoundException) {
+            null
+        }
     }
 
-    override fun has(name: String) = AtomicFile(File(dir, name)).baseFile.exists()
+    override fun has(name: String) = locked(name) { it.baseFile.exists() }
 
-    override fun write(name: String, text: String?) {
-        val file = AtomicFile(File(dir, name))
-        if (text == null) return file.delete()
+    override fun write(name: String, text: String?) = locked(name) { file ->
+        if (text == null) return@locked file.delete()
         dir.mkdirs()
         val out = file.startWrite()
         try {
@@ -46,6 +53,15 @@ class FileBlobs(private val dir: File) : Blobs {
             file.failWrite(out)
             throw e
         }
+    }
+
+    private fun <T> locked(name: String, use: (AtomicFile) -> T): T {
+        val file = File(dir, name)
+        return synchronized(locks.computeIfAbsent(file.absolutePath) { Any() }) { use(AtomicFile(file)) }
+    }
+
+    private companion object {
+        val locks = ConcurrentHashMap<String, Any>()
     }
 }
 
@@ -382,7 +398,8 @@ internal class FeedStore(private val state: Blobs, private val lists: Blobs, pri
     private fun listName(url: String) = "feed-${keyOf(url)}.json"
 
     companion object {
-        private const val STATE = "feeds.json"
+        /** The subscriptions, places in episodes and what waits for sync, as one file. */
+        internal const val STATE = "feeds.json"
 
         /** Where a state file that could not be decoded is kept, rather than lost. */
         const val SET_ASIDE = "feeds.json.bad"

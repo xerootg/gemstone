@@ -17,6 +17,7 @@ enum class SettingPage(val title: String) {
     Scrobbling("scrobbling"),
     Storage("storage"),
     Automation("automation"),
+    Backup("backup"),
     Updates("updates"),
     About("about"),
 }

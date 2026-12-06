@@ -118,7 +118,8 @@ class EarbudsKeys(private val values: KeyValues, private val box: SecretBox) {
         return ByteArray(ProximityKeys.KEY_BYTES) { text.substring(it * 2, it * 2 + 2).toIntOrNull(16)?.toByte() ?: return null }
     }
 
-    private companion object {
+    internal companion object {
+        /** Everything kept, sealed as one value. */
         const val KEY = "keys"
     }
 }

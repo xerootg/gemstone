@@ -99,21 +99,21 @@ class Automation(
     /** The Tasker tasks the owner added by name. */
     val tasker = CommandActions(
         TASKER_PROVIDER, "tasker task", "tasker", "run",
-        SealedList(values, box, "commands:tasker", TaskerTask.serializer(), TaskerTask::id, { it, id -> it.copy(id = id) }),
+        SealedList(values, box, "${COMMANDS}tasker", TaskerTask.serializer(), TaskerTask::id, { it, id -> it.copy(id = id) }),
         openers.tasker,
     ) { "tasker task" }
 
     /** Apps' shortcuts the owner chose, each named by them. */
     val appShortcuts = CommandActions(
         SHORTCUT_PROVIDER, "app shortcut", "app shortcuts", "open",
-        SealedList(values, box, "commands:shortcuts", ShortcutCommand.serializer(), ShortcutCommand::id, { it, id -> it.copy(id = id) }),
+        SealedList(values, box, "${COMMANDS}shortcuts", ShortcutCommand.serializer(), ShortcutCommand::id, { it, id -> it.copy(id = id) }),
         openers.shortcuts,
     ) { it.appName }
 
     /** Addresses opened with the app that handles them; shown with everything after the host hidden. */
     val links = CommandActions(
         LINK_PROVIDER, "link", "links", "open",
-        SealedList(values, box, "commands:links", LinkCommand.serializer(), LinkCommand::id, { it, id -> it.copy(id = id) }),
+        SealedList(values, box, "${COMMANDS}links", LinkCommand.serializer(), LinkCommand::id, { it, id -> it.copy(id = id) }),
         openers.links,
     ) { shownLink(it.address) }
 
@@ -315,6 +315,9 @@ class Automation(
     companion object {
         const val ONE_SERVER = "one home assistant server at a time: sign out of the one there first"
         private const val TAG = "Automation"
+
+        /** Each kind of command's sealed list is kept under this and the kind's name. */
+        internal const val COMMANDS = "commands:"
 
         // The address of the server Home Assistant pins were made on; an address is no secret.
         private const val LAST_SERVER = "ha:server"

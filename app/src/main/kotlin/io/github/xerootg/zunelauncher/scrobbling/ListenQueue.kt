@@ -144,7 +144,8 @@ class ListenQueue(private val blobs: Blobs, private val cap: Int = CAP) {
          * service takes in one request.
          */
         const val CAP = 1000
-        private const val NAME = "listens.json"
+        /** The listens waiting, as one file. */
+        internal const val NAME = "listens.json"
 
         // Missing fields are left out of the file rather than written as null.
         private val json = Json {

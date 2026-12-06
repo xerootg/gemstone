@@ -43,8 +43,9 @@ internal class KeptStore(private val blobs: Blobs) {
         answer
     }
 
-    private companion object {
+    companion object {
+        /** Everything kept and why, as one file. */
         const val FILE = "kept.json"
-        val json = Json { ignoreUnknownKeys = true }
+        private val json = Json { ignoreUnknownKeys = true }
     }
 }
