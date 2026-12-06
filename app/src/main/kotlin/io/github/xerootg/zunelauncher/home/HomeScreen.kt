@@ -53,6 +53,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.util.lerp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import io.github.xerootg.zunelauncher.Screen
+import io.github.xerootg.zunelauncher.market.appUpdatesLine
+import io.github.xerootg.zunelauncher.market.rememberUpdateCount
 import io.github.xerootg.zunelauncher.ZuneApp
 import io.github.xerootg.zunelauncher.apps.AppListRow
 import io.github.xerootg.zunelauncher.automation.PinTap
@@ -189,6 +191,8 @@ fun HomeScreen(
     // How many conversations are new, in words, under "messaging".
     val inbox = rememberInbox(app)
     val messagingLine = if (inbox.access) newConversationsLine(inbox.conversations.size) else null
+    // How many apps the marketplace can update, in words, under "marketplace".
+    val marketLine = appUpdatesLine(rememberUpdateCount(app))
     // The default browser is changed in system settings, so it is asked for again each time the
     // launcher comes back to the front, and when the apps change.
     val context = LocalContext.current
@@ -201,12 +205,12 @@ fun HomeScreen(
     }
     val browser = remember(apps, resumes) { defaultBrowser(context, apps) }
     val appsLoaded = apps.isNotEmpty()
-    val entries = remember(musicLine, messagingLine, browser, appsLoaded) {
+    val entries = remember(musicLine, messagingLine, marketLine, browser, appsLoaded) {
         listOf(
             MenuEntry("music", "music", target = Screen.Music, detail = musicLine),
             MenuEntry("videos", "videos", target = Screen.Videos),
             MenuEntry("podcasts", "podcasts", target = Screen.Podcasts),
-            MenuEntry("marketplace", "marketplace", target = Screen.Marketplace),
+            MenuEntry("marketplace", "marketplace", target = Screen.Marketplace, detail = marketLine),
             MenuEntry(
                 "internet",
                 "internet",

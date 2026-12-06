@@ -409,7 +409,7 @@ private fun Modifier.upright(): Modifier = layout { measurable, constraints ->
  * a podcast, a book): the picture at the left, cropped square, the name in bold and its [detail]
  * line. Held, the name glows, the detail brightens and the picture lights. Without a picture the
  * name stands in a faint square, as an album's does. [onPlay] puts the small play button in the
- * picture's corner, and [texture] fills the space under the text with tiny type, as an album's
+ * picture's corner ([cornerIcon] and [cornerDescription] make it another action's button), and [texture] fills the space under the text with tiny type, as an album's
  * song names do. An item kept on the phone ([onPhone]) has the small dimmed mark before its line.
  */
 @Composable
@@ -424,6 +424,8 @@ fun PictureRow(
     onPhone: Boolean = false,
     onPlay: (() -> Unit)? = null,
     onLongClick: (() -> Unit)? = null,
+    cornerIcon: ZuneIcon = ZuneIcon.Play,
+    cornerDescription: String = "play $title",
     onClick: () -> Unit,
 ) {
     val palette = LocalPalette.current
@@ -436,10 +438,10 @@ fun PictureRow(
             }
             if (onPlay != null) {
                 RoundButton(
-                    ZuneIcon.Play,
+                    cornerIcon,
                     RoundSpec.Corner,
                     Modifier.align(Alignment.TopEnd).offset(y = zuneUnits(2f)),
-                    description = "play $title",
+                    description = cornerDescription,
                     onClick = onPlay,
                 )
             }

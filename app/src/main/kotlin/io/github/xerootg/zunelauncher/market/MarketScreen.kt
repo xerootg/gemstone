@@ -92,7 +92,7 @@ fun MarketScreen(app: ZuneApp, open: (Screen, HeroOrigin?) -> Unit) {
             Box(Modifier.fillMaxSize().imePadding()) {
                 Column(Modifier.fillMaxWidth().restOnFoot().scrollBar(scroll).verticalScroll(scroll).navigationBarsPadding()) {
                     Entry("music", "market-music") { open(Screen.MarketMusic, it) }
-                    Entry("apps", "market-apps", blocked = NoApps.takeUnless { withApps }) { open(Screen.MarketApps, it) }
+                    Entry("apps", "market-apps", blocked = NoApps.takeUnless { withApps }, detail = appUpdatesLine(rememberUpdateCount(app))) { open(Screen.MarketApps, it) }
                     Box(Modifier.fillMaxWidth().height(zuneUnits(SearchRow)).onGloballyPositioned { searchBox = it.rootRect() }) {
                         // Wider than the other pages' boxes, 4 in from each side, its word larger.
                         ZuneTextBox(
@@ -117,11 +117,11 @@ fun MarketScreen(app: ZuneApp, open: (Screen, HeroOrigin?) -> Unit) {
 /**
  * One word, 64 units tall, that glows while pressed and grows into the page it opens. One that
  * cannot be used is greyed, with [blocked] under it saying why, in as many lines as it takes: the
- * entry grows to hold them. A screen
- * reader hears the word, the reason, and that it is disabled.
+ * entry grows to hold them. [detail] is a small line under a usable word, in the same place (how
+ * many updates there are). A screen reader hears the word, the line, and whether it is disabled.
  */
 @Composable
-private fun Entry(word: String, key: String, blocked: String? = null, onOpen: (HeroOrigin) -> Unit) {
+private fun Entry(word: String, key: String, blocked: String? = null, detail: String? = null, onOpen: (HeroOrigin) -> Unit) {
     val palette = LocalPalette.current
     val transition = LocalTransition.current
     var bounds by remember { mutableStateOf<Rect?>(null) }
@@ -142,6 +142,7 @@ private fun Entry(word: String, key: String, blocked: String? = null, onOpen: (H
                 .graphicsLayer { alpha = if (transition.phase != Phase.Idle && transition.hiddenHeroKey == key) 0f else 1f },
             onClick = if (blocked == null) ({ onOpen(HeroOrigin(key, bounds)) }) else null,
         )
-        if (blocked != null) ZuneText(blocked, ZuneType.Sub, Modifier.padding(bottom = zuneUnits(4f)), color = palette.text.copy(alpha = ReasonAlpha), maxLines = AllLines)
+        val line = blocked ?: detail
+        if (line != null) ZuneText(line, ZuneType.Sub, Modifier.padding(bottom = zuneUnits(4f)), color = palette.text.copy(alpha = ReasonAlpha), maxLines = AllLines)
     }
 }

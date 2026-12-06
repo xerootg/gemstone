@@ -3,7 +3,8 @@ package io.github.xerootg.zunelauncher.sources.fdroid
 import java.util.Locale
 
 /**
- * What the lists, categories and search need of one app, held in memory for every app; the rest
+ * What the lists, categories, search and the update check need of one app, held in memory for
+ * every app ([update] is the version it would be updated to, [sourceCode] where its source is); the rest
  * (description, version, screenshots) stays on disk at [offset], [length] bytes long, and is read
  * only for the one app whose page is open.
  */
@@ -18,11 +19,16 @@ data class CatalogueEntry(
     val author: String?,
     val offset: Long = 0,
     val length: Int = 0,
+    val update: OfferedVersion? = null,
+    val sourceCode: String? = null,
 )
+
+/** What the update check needs of the version an app would be updated to: its name, number and signers. */
+data class OfferedVersion(val name: String, val code: Long, val signers: List<String>)
 
 /** The kept copy as the provider reads it: the head and every app's [CatalogueEntry], and how to read one app in full. */
 class Catalogue(val head: CatalogueHead, val entries: List<CatalogueEntry>, private val read: (CatalogueEntry) -> CatalogueApp?) {
-    private val byId = entries.associateBy { it.id }
+    val byId: Map<String, CatalogueEntry> = entries.associateBy { it.id }
 
     val recentlyUpdated: List<CatalogueEntry> by lazy { entries.sortedWith(compareByDescending<CatalogueEntry> { it.updated }.thenBy { it.name.lowercase(Locale.ROOT) }) }
     val newlyAdded: List<CatalogueEntry> by lazy { entries.sortedWith(compareByDescending<CatalogueEntry> { it.added }.thenBy { it.name.lowercase(Locale.ROOT) }) }

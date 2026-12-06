@@ -3,6 +3,7 @@ package io.github.xerootg.zunelauncher
 import android.app.Application
 import android.os.Build
 import android.os.LocaleList
+import android.os.Process
 import android.util.Log
 import android.util.Xml
 import io.github.xerootg.zunelauncher.data.AppChoices
@@ -61,11 +62,14 @@ import io.github.xerootg.zunelauncher.sources.ytmusic.clearBrowserData
 import io.github.xerootg.zunelauncher.sources.ytmusic.clearBrowserDataLeftBehind
 import io.github.xerootg.zunelauncher.sources.ytmusic.ytMusicAccount
 import io.github.xerootg.zunelauncher.sources.ytmusic.ytMusicCatalogue
+import io.github.xerootg.zunelauncher.updates.LauncherUpdates
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -107,6 +111,10 @@ class ZuneApp : Application() {
 
     /** F-Droid's official repository, the marketplace's app catalogue. */
     lateinit var fdroid: FdroidMarket
+        private set
+
+    /** Whether a newer release of the launcher itself is out. */
+    lateinit var launcherUpdates: LauncherUpdates
         private set
 
     /** What hands F-Droid's apps to the phone's installer, and hears its answers. */
@@ -232,6 +240,14 @@ class ZuneApp : Application() {
         ratingSaver = RatingSaver(library, CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate), retry = sources::retry)
         artwork = Artwork(this, sources.coversChanged, sources.coversReplaced, library::cover, http)
         fdroid = fdroidMarket(http)
+        watchUpdates()
+        // Kept beside the other settings: only the newest release's tag and when it was asked.
+        launcherUpdates = LauncherUpdates(
+            http,
+            PreferenceValues(getSharedPreferences("updates", MODE_PRIVATE)),
+            packageManager.getPackageInfo(packageName, 0).longVersionCode,
+            CoroutineScope(SupervisorJob() + Dispatchers.IO),
+        )
         market = sources.market.map { it + fdroid }.stateIn(CoroutineScope(SupervisorJob() + Dispatchers.Default), SharingStarted.Eagerly, sources.market.value + fdroid)
         playback = Playback(this)
         // The player's queue is read and changed on the main thread.
@@ -275,6 +291,16 @@ class ZuneApp : Application() {
     private companion object {
         /** The name every listen sent to ListenBrainz carries as its player. */
         const val PLAYER_NAME = "Zune Launcher"
+    }
+
+    // The catalogue's updates are worked out again whenever its copy or the apps on the phone
+    // change; only this profile's apps count, as installs from here go to it.
+    private fun watchUpdates() {
+        val me = Process.myUserHandle()
+        CoroutineScope(SupervisorJob() + Dispatchers.Default).launch {
+            combine(apps.apps, fdroid.revision) { list, _ -> list.filter { it.user == me }.mapTo(HashSet()) { it.component.packageName } }
+                .collectLatest { fdroid.checkUpdates(it) }
+        }
     }
 
     // Its catalogue is kept outside backups, as it can always be read again, and downloads go to

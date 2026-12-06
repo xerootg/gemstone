@@ -10,16 +10,20 @@ import io.github.xerootg.zunelauncher.media.MarketPage
 import io.github.xerootg.zunelauncher.media.MarketProvider
 import io.github.xerootg.zunelauncher.media.MarketResult
 import io.github.xerootg.zunelauncher.media.MarketTrouble
+import io.github.xerootg.zunelauncher.media.MarketUpdate
 import io.github.xerootg.zunelauncher.media.PageAsk
+import io.github.xerootg.zunelauncher.updates.githubRepository
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
 
@@ -32,6 +36,9 @@ import java.util.concurrent.ConcurrentHashMap
  * Its lists are the recently updated and the newly added apps; its categories each list their
  * apps by name. Installing goes through [installer]; whether an app is on the phone, and which
  * version, comes from [installed].
+ *
+ * Its updates are worked out from the kept copy and the apps on the phone whenever it is told
+ * which those are ([checkUpdates]), never by asking the network.
  */
 class FdroidMarket(
     private val store: CatalogueStore,
@@ -47,6 +54,7 @@ class FdroidMarket(
 
     private val lock = Mutex()
     private var loaded = false
+    @Volatile
     private var catalogue: Catalogue? = null
 
     // Whether a read is out, and whether a pull came in while it was, both guarded by this object.
@@ -66,6 +74,70 @@ class FdroidMarket(
     override val revision: StateFlow<Int> = _revision
 
     private val installs = ConcurrentHashMap<String, MutableStateFlow<InstallStep>>()
+
+    private val _updates = MutableStateFlow<List<MarketUpdate>>(emptyList())
+    override val updates: StateFlow<List<MarketUpdate>> = _updates
+
+    private val _updatingAll = MutableStateFlow(false)
+    override val updatingAll: StateFlow<Boolean> = _updatingAll
+
+    // One working-out of the updates at a time, so an older one cannot land after a newer one.
+    private val updatesLock = Mutex()
+
+    // The apps on the phone the updates were last worked out for, so a finished install can work them out again.
+    @Volatile
+    private var phonePackages: Set<String>? = null
+
+    /**
+     * Works the updates out again for the apps on the phone named by [packages] (package names in
+     * the owner's own profile, where installs from here go). With no copy yet there are none; the
+     * copy is read from disk the first time, but nothing is downloaded.
+     */
+    suspend fun checkUpdates(packages: Set<String>) = updatesLock.withLock {
+        phonePackages = packages
+        val copy = copy()
+        _updates.value = if (copy == null) {
+            emptyList()
+        } else {
+            withContext(Dispatchers.IO) { findUpdates(copy.byId, packages, installed) }.map { found ->
+                val entry = found.entry
+                MarketUpdate(
+                    app = shown(entry),
+                    version = entry.update?.name?.ifEmpty { null } ?: "unnamed",
+                    installedVersion = found.installed.name.ifEmpty { "unnamed" },
+                    blocked = if (found.elsewhere) ELSEWHERE else null,
+                )
+            }
+        }
+    }
+
+    /**
+     * Installs every update that can be made from here, one after another: each goes through the
+     * phone's installer, which asks the owner, and the next starts only once that one has ended.
+     * The owner saying no to one stops the rest; one that fails otherwise is passed over. One left
+     * waiting on the owner for long stops the run too, so it never hangs; it can be tapped again.
+     */
+    override fun updateAll() {
+        synchronized(this) {
+            if (_updatingAll.value) return
+            _updatingAll.value = true
+        }
+        val keys = _updates.value.filter { it.blocked == null }.map { it.app.key }
+        scope.launch {
+            try {
+                for (key in keys) {
+                    if (install(key) !is MarketResult.Found) continue
+                    val end = withTimeoutOrNull(OWNER_WAIT_MS) { flowOf(key).first { it == InstallStep.Done || it is InstallStep.Failed || it == InstallStep.Idle } }
+                    if (end == null || (end as? InstallStep.Failed)?.cancelled == true) break
+                }
+            } finally {
+                _updatingAll.value = false
+            }
+        }
+    }
+
+    // Only from a copy already read, so an app's menu never waits on the disk for it.
+    override fun repository(packageName: String): String? = catalogue?.byId?.get(packageName)?.sourceCode?.let(::githubRepository)
 
     override fun freshen(force: Boolean) {
         synchronized(this) {
@@ -128,6 +200,7 @@ class FdroidMarket(
         val app = withContext(Dispatchers.IO) { copy.app(key) } ?: return MarketResult.Refused(MarketTrouble.Failed)
         val version = app.version
         val onPhone = installed.version(app.id)
+        val check = updateCheck(version?.let { OfferedVersion(it.name, it.code, it.signers) }, onPhone, if (isNewer(version?.code, onPhone?.code)) installed.signers(app.id) else emptyList())
         return MarketResult.Found(
             MarketAppDetails(
                 app = MarketApp(app.id, app.name, app.author.orEmpty(), app.icon?.let(FdroidRepo::address)),
@@ -141,8 +214,13 @@ class FdroidMarket(
                 warnings = version?.warnings.orEmpty().map { warning -> warningLine(warning, copy.head) },
                 packageName = app.id,
                 installedVersion = onPhone?.name?.ifEmpty { "unnamed" },
-                update = isNewer(version?.code, onPhone?.code),
-                blocked = if (version == null) "no version of it suits this phone" else null,
+                update = check != UpdateCheck.None,
+                blocked = when {
+                    version == null -> "no version of it suits this phone"
+                    check == UpdateCheck.Elsewhere -> ELSEWHERE
+                    else -> null
+                },
+                source = githubRepository(app.sourceCode),
             ),
         )
     }
@@ -165,7 +243,11 @@ class FdroidMarket(
         scope.launch {
             // Nothing that goes wrong may leave the step busy, nor reach a scope that would end the launcher over it.
             try {
-                installer.install(app.id, version, updating = installed.version(app.id) != null) { step.value = it }
+                installer.install(app.id, version, updating = installed.version(app.id) != null) {
+                    step.value = it
+                    // An app updated in place may leave the phone's app list looking just as it was, so the updates are worked out here too.
+                    if (it == InstallStep.Done) phonePackages?.let { packages -> scope.launch { checkUpdates(packages) } }
+                }
             } catch (e: CancellationException) {
                 step.value = InstallStep.Idle
                 throw e
@@ -251,6 +333,12 @@ class FdroidMarket(
         private const val ADDED = "added"
         private const val CATEGORY = "category:"
         private const val DAY_MS = 24L * 60 * 60 * 1000
+
+        /** How long updating all waits on the owner's answer to one app before it stops. */
+        private const val OWNER_WAIT_MS = 10L * 60 * 1000
+
+        /** Why an app with a newer version in the catalogue cannot be updated from here. */
+        const val ELSEWHERE = "the copy on this phone came from elsewhere, so it cannot be updated from here"
 
         private fun lineFor(step: FetchStep) = when (step) {
             FetchStep.Entry -> "checking for a new catalogue"

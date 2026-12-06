@@ -51,12 +51,15 @@ internal const val NoAppCatalogue = "no app catalogue is set up"
 /** The section after the named lists, listing each catalogue's categories. */
 private const val Categories = "categories"
 
+/** The last section, after the categories: the apps on the phone the catalogues have newer versions of. */
+private const val Updates = "updates"
+
 /** Each app catalogue's named lists, or why it could not give them. */
 private class Lists(val provider: MarketProvider, val lists: List<MarketAppList>, val trouble: MarketTrouble?)
 
 /**
  * The apps section: a twist of the named lists the app catalogues keep, each list a section of
- * its own, and then their categories. A list that two catalogues both keep shows them one after
+ * its own, then their categories, then the updates for apps on the phone. A list that two catalogues both keep shows them one after
  * another under their names. A catalogue whose lists could not be read says why over every
  * section, and so does one whose own copy is being read or failed to read; tapping that line
  * reads it again. Opening the section brings each catalogue's copy up to date when it is old,
@@ -95,13 +98,15 @@ fun MarketAppsScreen(app: ZuneApp, open: (Screen, HeroOrigin?) -> Unit) {
                 withApps.isEmpty() -> StripPageLine { if (ready) EmptyLine(NoAppCatalogue) else LoadingLine() }
                 all == null -> StripPageLine { LoadingLine() }
                 else -> HoldTiming {
-                    val names = all.flatMap { it.lists.map(MarketAppList::name) }.distinct() + Categories
+                    val names = all.flatMap { it.lists.map(MarketAppList::name) }.distinct() + Categories + Updates
                     ZunePivot(names, stripMoves = ChartStripMoves) { page ->
                         Column(Modifier.fillMaxSize().nestedScroll(pull)) {
                             CatalogueLines(withApps)
                             TroubleLines(all, retry, recovery.signIn)
                             if (names[page] == Categories) {
                                 CategoryList(app, withApps, revision, open)
+                            } else if (names[page] == Updates) {
+                                UpdatesList(withApps, open)
                             } else {
                                 AppList(app, all, names[page], revision, open)
                             }

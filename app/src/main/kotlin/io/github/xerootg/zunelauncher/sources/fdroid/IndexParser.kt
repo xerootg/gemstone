@@ -4,6 +4,7 @@ import com.google.gson.stream.JsonReader
 import com.google.gson.stream.JsonToken
 import io.github.xerootg.zunelauncher.sources.plainText
 import java.io.Reader
+import java.util.Locale
 
 /**
  * Reads F-Droid's index (format version 2) as a stream, one app at a time, never holding the
@@ -94,6 +95,7 @@ class IndexParser(val device: Device) {
                 "license" -> app.copy(license = json.stringOrNull())
                 "authorName" -> app.copy(author = json.stringOrNull())
                 "screenshots" -> app.copy(screenshots = phoneScreenshots(json))
+                "sourceCode" -> app.copy(sourceCode = json.stringOrNull()?.trim()?.ifEmpty { null })
                 else -> app.also { json.skipValue() }
             }
         }
@@ -143,7 +145,8 @@ class IndexParser(val device: Device) {
         val suits = device.sdk in minSdk..maxSdk && (native.isEmpty() || native.any { it in device.abis }) &&
             targetSdk?.let(::refusedAsTooOld) != true
         if (!suits || beta || code < 0) return null
-        return Signed(CatalogueVersion(versionName, code, path, sha256, size, permissions.distinct(), warnings), signers)
+        val prints = signers.map { it.lowercase(Locale.ROOT) }
+        return Signed(CatalogueVersion(versionName, code, path, sha256, size, permissions.distinct(), warnings, prints), prints)
     }
 
     // A version with the fingerprints of the keys its APK is signed with.

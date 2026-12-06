@@ -75,6 +75,7 @@ fun SettingPageScreen(
             SettingPage.YtMusic -> YtMusicSettings(app, open)
             SettingPage.Scrobbling -> ScrobblingSettings(app, open)
             SettingPage.Storage -> StorageSettings(app)
+            SettingPage.Updates -> UpdatesSettings(app)
             SettingPage.About, SettingPage.Automation -> Unit
         }
     }

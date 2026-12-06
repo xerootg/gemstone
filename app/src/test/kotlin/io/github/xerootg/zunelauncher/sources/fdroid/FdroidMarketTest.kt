@@ -45,14 +45,14 @@ class FdroidMarketTest {
         server.shutdown()
     }
 
-    private fun market(installer: Installs = Installs { _, _, _, _ -> }) = FdroidMarket(
+    private fun market(installer: Installs = Installs { _, _, _, _ -> }, installed: InstalledApps = InstalledApps { null }) = FdroidMarket(
         store,
         CatalogueFetcher(
             http, File(dir, "cache"), store, IndexParser(FdroidCanned.phone), FdroidCanned.TEST_PIN,
             entryAddress = server.url("/entry.jar").toString(),
             address = { server.url(it).toString() },
         ),
-        InstalledApps { null },
+        installed,
         installer,
         scope,
         clock = { now },
@@ -147,5 +147,67 @@ class FdroidMarketTest {
         market.installing("org.example.notes").first { it is InstallStep.Failed }
         market.forget("org.example.notes")
         assertEquals(InstallStep.Idle, market.installing("org.example.notes").value)
+    }
+
+    @Test
+    fun updatesFollowTheCopyAndTheAppsOnThePhone() = runBlocking {
+        // Notes is on the phone at 2.0 and calculator at its newest; armonly has no version for this phone.
+        val onPhone = mapOf("org.example.notes" to InstalledVersion("2.0", 20), "org.example.calculator" to InstalledVersion("5", 5), "org.example.armonly" to InstalledVersion("0", 0))
+        val market = market(installed = InstalledApps { onPhone[it] })
+        // With no copy yet there are none, and nothing is downloaded for them.
+        market.checkUpdates(onPhone.keys)
+        assertEquals(emptyList<Any>(), market.updates.value)
+        assertEquals(0, server.requestCount)
+
+        market.firstCopy()
+        market.checkUpdates(onPhone.keys)
+        val update = market.updates.value.single()
+        assertEquals("org.example.notes", update.app.key)
+        assertEquals("3.0", update.version)
+        assertEquals("2.0", update.installedVersion)
+        assertNull(update.blocked)
+
+        market.checkUpdates(setOf("org.example.calculator"))
+        assertEquals(emptyList<Any>(), market.updates.value)
+    }
+
+    @Test
+    fun updatingAllInstallsOneAtATimeAndStopsWhenTheOwnerSaysNo() = runBlocking {
+        val onPhone = mapOf("org.example.notes" to InstalledVersion("2.0", 20), "org.example.calculator" to InstalledVersion("4", 4))
+        val asked = mutableListOf<String>()
+        val market = market(
+            installer = Installs { name, _, updating, step ->
+                assertTrue(updating)
+                synchronized(asked) { asked += name }
+                // The first (by name) the owner turns down; nothing after it is asked.
+                step(InstallStep.Failed("not installed: it was cancelled", cancelled = true))
+            },
+            installed = InstalledApps { onPhone[it] },
+        )
+        market.firstCopy()
+        market.checkUpdates(onPhone.keys)
+        assertEquals(2, market.updates.value.size)
+        market.updateAll()
+        until { !market.updatingAll.value && synchronized(asked) { asked.isNotEmpty() } }
+        assertEquals(listOf("org.example.notes"), synchronized(asked) { asked.toList() })
+    }
+
+    @Test
+    fun updatingAllGoesOnPastAFailureThatIsNotARefusal() = runBlocking {
+        val onPhone = mapOf("org.example.notes" to InstalledVersion("2.0", 20), "org.example.calculator" to InstalledVersion("4", 4))
+        val asked = mutableListOf<String>()
+        val market = market(
+            installer = Installs { name, _, _, step ->
+                synchronized(asked) { asked += name }
+                step(if (name == "org.example.notes") InstallStep.Failed("the system could not install it") else InstallStep.Done)
+            },
+            installed = InstalledApps { onPhone[it] },
+        )
+        market.firstCopy()
+        market.checkUpdates(onPhone.keys)
+        market.updateAll()
+        until { synchronized(asked) { asked.size == 2 } && !market.updatingAll.value }
+        // Notes ("Beispiel-Notizen" in the owner's language) comes first by name.
+        assertEquals(listOf("org.example.notes", "org.example.calculator"), synchronized(asked) { asked.toList() })
     }
 }

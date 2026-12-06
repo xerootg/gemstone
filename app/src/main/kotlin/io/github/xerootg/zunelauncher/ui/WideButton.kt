@@ -25,12 +25,12 @@ import androidx.compose.ui.semantics.Role
 import io.github.xerootg.zunelauncher.motion.ZuneMotion
 
 /**
- * A full-width action row 64 units tall: a round icon at the left edge and a bold label after
- * it. Pressed, the icon and its halo light and the label gains a soft glow, all at the touch,
+ * A full-width action row, 64 units tall unless [height] says otherwise (a row that acts on a
+ * whole list is 72): a round icon at the left edge and a bold label after it. Pressed, the icon and its halo light and the label gains a soft glow, all at the touch,
  * and they fade over seven frames on release. Disabled, the whole row stands at 0.4.
  */
 @Composable
-fun ZuneWideButton(icon: ZuneIcon, label: String, modifier: Modifier = Modifier, enabled: Boolean = true, onClick: () -> Unit) {
+fun ZuneWideButton(icon: ZuneIcon, label: String, modifier: Modifier = Modifier, enabled: Boolean = true, height: Float = 64f, onClick: () -> Unit) {
     val palette = LocalPalette.current
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsPressedAsState()
@@ -42,7 +42,7 @@ fun ZuneWideButton(icon: ZuneIcon, label: String, modifier: Modifier = Modifier,
     Box(
         modifier
             .fillMaxWidth()
-            .height(zuneUnits(64f))
+            .height(zuneUnits(height))
             .clickable(source, indication = null, enabled = enabled, role = Role.Button, onClick = onClick),
     ) {
         // The icon stands 2 units above the row's middle, its ring clear of the row's foot.

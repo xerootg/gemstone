@@ -62,6 +62,7 @@ import io.github.xerootg.zunelauncher.ui.ZuneToolbar
 import io.github.xerootg.zunelauncher.ui.ZuneType
 import io.github.xerootg.zunelauncher.ui.zuneUnits
 import io.github.xerootg.zunelauncher.ui.onCanvas
+import io.github.xerootg.zunelauncher.updates.Obtainium
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.collectLatest
@@ -108,7 +109,8 @@ fun MarketAppPage(app: ZuneApp, providerId: String, entry: MarketApp, open: (Scr
  * phone's own installer, which asks the owner; the first time this launcher is not yet allowed to
  * ask, the tap leads to the system switch for that instead, and a line says what to do there.
  * How an install goes is one line under the toolbar; a failed one is tapped to try again. An
- * action that cannot be used stays greyed with a line saying why.
+ * app whose source is a GitHub repository also has add to Obtainium, which hands that repository
+ * to Obtainium's own add screen. An action that cannot be used stays greyed with a line saying why.
  *
  * Then the facts (version, size, licence, publisher, what is on the phone), what the catalogue
  * warns of the app, its summary and description, and what it can reach on the phone. It is read
@@ -132,6 +134,10 @@ private fun Details(app: ZuneApp, provider: MarketProvider, shelves: AppShelves,
         onPauseOrDispose { }
     }
     val allowed by produceState(true, resumes) { value = withContext(Dispatchers.Default) { InstallPermission.allowed(context) } }
+    // Obtainium may be installed or removed while away, so this too is read on every return.
+    // Read at once, a quick question to the package manager, so the toolbar never shows it wrongly first.
+    val obtainium = remember(resumes) { Obtainium.installed(context) }
+    var obtainiumFailed by remember { mutableStateOf(false) }
     var askedToAllow by remember { mutableStateOf(false) }
     var refused by remember { mutableStateOf<MarketTrouble?>(null) }
     val install: () -> Unit = {
@@ -148,9 +154,12 @@ private fun Details(app: ZuneApp, provider: MarketProvider, shelves: AppShelves,
     }
     Listing {
         item {
-            ZuneToolbar(actions(details, step, launch != null, install) { launch?.let { launchApp(app, it) } }, Modifier.padding(top = zuneUnits(16f)), gap = 20f)
+            val follow = details?.source?.let { source -> ToolbarAction(ZuneIcon.Add, "add to obtainium", enabled = obtainium) { obtainiumFailed = !Obtainium.add(context, source) } }
+            ZuneToolbar(actions(details, step, launch != null, install) { launch?.let { launchApp(app, it) } } + listOfNotNull(follow), Modifier.padding(top = zuneUnits(16f)), gap = 20f)
         }
         details?.let { blockedLine(it, launch != null) }
+        if (details?.source != null && !obtainium) item { EmptyLine(Obtainium.NotInstalled, color = LocalPalette.current.text.copy(alpha = 0.6f)) }
+        if (obtainiumFailed) item { EmptyLine("obtainium could not be opened") }
         if (askedToAllow && !allowed) item { EmptyLine("allow this launcher to install apps on the screen that opened, then tap install again") }
         stepLine(step, details?.installed, install)
         // Tapping the line tries the install again.
@@ -218,19 +227,22 @@ private fun LazyListScope.blockedLine(details: MarketAppDetails, opens: Boolean)
  * says so only while the app is still on the phone ([installed]).
  */
 private fun LazyListScope.stepLine(step: InstallStep, installed: Boolean?, install: () -> Unit) {
-    val line = when (step) {
-        InstallStep.Idle -> return
-        InstallStep.Done -> if (installed == true) "installed" else return
-        is InstallStep.Downloading -> "downloading, ${step.percent}%"
-        InstallStep.Checking -> "checking the download"
-        InstallStep.Confirming -> "confirm in the phone's installer"
-        is InstallStep.Failed -> step.line
-    }
+    val line = stepWords(step, installed) ?: return
     item {
         val palette = LocalPalette.current
         val tap = if (step is InstallStep.Failed) Modifier.zunePress(highlight = palette.text, role = Role.Button, onClick = install) else Modifier
         EmptyLine(line, tap.spokenAsStage(line))
     }
+}
+
+/** An install's step as its one line; nothing while idle, nor once done unless the app is still on the phone ([installed]). */
+internal fun stepWords(step: InstallStep, installed: Boolean?): String? = when (step) {
+    InstallStep.Idle -> null
+    InstallStep.Done -> if (installed == true) "installed" else null
+    is InstallStep.Downloading -> "downloading, ${step.percent}%"
+    InstallStep.Checking -> "checking the download"
+    InstallStep.Confirming -> "confirm in the phone's installer"
+    is InstallStep.Failed -> step.line
 }
 
 private fun LazyListScope.facts(details: MarketAppDetails) {
