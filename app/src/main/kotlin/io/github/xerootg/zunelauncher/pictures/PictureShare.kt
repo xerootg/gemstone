@@ -15,10 +15,10 @@ import java.io.IOException
 
 /**
  * Hands a picture to Android's share sheet, so the owner can pick any app to receive it. The
- * original is downloaded into the app's cache ([SharedFiles]) and offered at a content address of
- * the app's own file provider, readable only by the app the owner picks (and the share sheet,
- * which shows it while choosing); nothing is sent anywhere until a target is picked, and then by
- * that app. Only the kind of a failure is logged, never a name or an address.
+ * original (or, for a raw or other unusual type, the server's full-size copy) is downloaded into
+ * the app's cache ([SharedFiles]) and offered at a content address of the app's own file
+ * provider, readable only by the app the owner picks (and the share sheet, which shows it while
+ * choosing); nothing is sent anywhere until a target is picked, and then by that app. Only the kind of a failure is logged, never a name or an address.
  */
 class PictureShare(context: Context) {
     private val files = SharedFiles(File(context.cacheDir, FOLDER))
@@ -55,22 +55,26 @@ class PictureShare(context: Context) {
         }
     }
 
-    /** How keeping the original went; the network failing comes out as a [ServerException] instead. */
+    /** How keeping the file went; the network failing comes out as a [ServerException] instead. */
     private sealed interface Kept {
         class Done(val file: File, val mime: String) : Kept
         data object TooLarge : Kept
         data object NotKept : Kept
     }
 
-    // The original into its folder, written beside itself first so a half-read file is never
+    // The file into its folder, written beside itself first so a half-read file is never
     // offered. Reading from the network may fail as any call does; writing here is told apart.
     private suspend fun download(source: ImmichSource, id: String): Kept {
         val asset = source.asset(id)
-        return source.original(id) { reply ->
-            val body = reply.body ?: return@original Kept.NotKept
-            if (body.contentLength() > MOST_BYTES) return@original Kept.TooLarge
-            val mime = asset.originalMimeType?.takeIf { it.isNotBlank() } ?: body.contentType()?.let { "${it.type}/${it.subtype}" } ?: DEFAULT_MIME
-            val file = files.fileFor(id, asset.originalFileName, mime)
+        val asUploaded = ImmichSource.sharesAsUploaded(asset.originalMimeType)
+        return source.shareFile(id, asUploaded) { reply ->
+            val body = reply.body ?: return@shareFile Kept.NotKept
+            if (body.contentLength() > MOST_BYTES) return@shareFile Kept.TooLarge
+            val sent = body.contentType()?.let { "${it.type}/${it.subtype}" }
+            val mime = (if (asUploaded) asset.originalMimeType else sent) ?: sent ?: DEFAULT_MIME
+            // The copy keeps the picture's name but takes the extension of its own type.
+            val name = if (asUploaded) asset.originalFileName else asset.originalFileName.substringBeforeLast('.')
+            val file = files.fileFor(id, name, mime)
             val partial = File(file.parentFile, file.name + PARTIAL)
             val out = try {
                 files.cleanUp(keep = file)
@@ -78,7 +82,7 @@ class PictureShare(context: Context) {
                 partial.outputStream()
             } catch (e: IOException) {
                 Log.w(TAG, "cannot keep the picture to share: ${e.javaClass.simpleName}")
-                return@original Kept.NotKept
+                return@shareFile Kept.NotKept
             }
             var outcome: Kept = Kept.NotKept
             try {
@@ -90,12 +94,12 @@ class PictureShare(context: Context) {
                         val read = input.read(buffer)
                         if (read < 0) break
                         total += read
-                        if (total > MOST_BYTES) return@original Kept.TooLarge
+                        if (total > MOST_BYTES) return@shareFile Kept.TooLarge
                         try {
                             out.write(buffer, 0, read)
                         } catch (e: IOException) {
                             Log.w(TAG, "cannot keep the picture to share: ${e.javaClass.simpleName}")
-                            return@original Kept.NotKept
+                            return@shareFile Kept.NotKept
                         }
                     }
                 }

@@ -109,8 +109,10 @@ fun PictureTile(
             .size(zuneUnits(TileWidth), zuneUnits(TileHeight))
             // A held tile's highlight reaches over its neighbours rather than under them.
             .zIndex(if (hold.level > 0f) 1f else 0f)
-            .clearAndSetSemantics { contentDescription = description }
-            .zuneHold(hold, onLongClick, onClick),
+            // The hold before the clearing: semantics gather from the inside out, so a clearing
+            // modifier outside the click would drop its actions from a screen reader.
+            .zuneHold(hold, onLongClick, onClick, onClickLabel = "open", onLongClickLabel = onLongClick?.let { "more" })
+            .clearAndSetSemantics { contentDescription = description },
     ) {
         Box(
             photo.drawBehind {

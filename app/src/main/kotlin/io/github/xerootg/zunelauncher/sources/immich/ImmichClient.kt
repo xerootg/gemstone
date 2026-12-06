@@ -42,7 +42,7 @@ internal class ImmichClient(http: OkHttpClient, val base: HttpUrl, private val k
     fun headers(): Map<String, String> = key?.let { mapOf(KEY_HEADER to it) }.orEmpty()
 
     suspend fun <T> get(path: String, params: List<Pair<String, String>>, reader: KSerializer<T>, withKey: Boolean = true): T =
-        call(url(path, params), withKey) { reply ->
+        call(url(path, params), withKey, wantsJson = true) { reply ->
             val text = reply.body?.string() ?: throw ImmichException(SourceTrouble.Failed)
             json.decodeFromString(reader, text)
         }
@@ -51,11 +51,15 @@ internal class ImmichClient(http: OkHttpClient, val base: HttpUrl, private val k
      * Opens [url] and hands the successful answer to [read], on the IO dispatcher; for the files
      * themselves, which are read as a stream rather than as text.
      */
-    suspend fun <T> open(url: HttpUrl, read: (Response) -> T): T = call(url, withKey = true, read)
+    suspend fun <T> open(url: HttpUrl, read: (Response) -> T): T = call(url, withKey = true, wantsJson = false, read)
 
-    private suspend fun <T> call(url: HttpUrl, withKey: Boolean, read: (Response) -> T): T {
+    // Only a call that wants JSON says so: a file is asked for as whatever kind it is.
+    private suspend fun <T> call(url: HttpUrl, withKey: Boolean, wantsJson: Boolean, read: (Response) -> T): T {
         if (withKey && key == null) throw ImmichException(SourceTrouble.SignedOut)
-        val request = Request.Builder().url(url).apply { if (withKey) headers().forEach { (k, v) -> header(k, v) } }.header("Accept", "application/json").build()
+        val request = Request.Builder().url(url).apply {
+            if (withKey) headers().forEach { (k, v) -> header(k, v) }
+            if (wantsJson) header("Accept", "application/json")
+        }.build()
         return try {
             http.fetch(request) { reply ->
                 when (reply.code) {

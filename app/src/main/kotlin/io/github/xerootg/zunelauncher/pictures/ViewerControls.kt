@@ -43,17 +43,26 @@ import io.github.xerootg.zunelauncher.ui.ZuneType
 import io.github.xerootg.zunelauncher.ui.hangFrom
 import io.github.xerootg.zunelauncher.ui.zuneUnits
 
-/** Where the controls stand on the canvas, in units, upright (272 by 480) or turned (480 by 272). */
+/** Where the controls stand on the canvas, in units. */
 private class ViewerPlaces(val playLeft: Float, val playTop: Float, val stripLeft: Float, val stripTop: Float)
 
-private val Upright = ViewerPlaces(playLeft = 82f, playTop = 184f, stripLeft = 0f, stripTop = 430f)
-private val Turned = ViewerPlaces(playLeft = 186f, playTop = 80f, stripLeft = 30f, stripTop = 220f)
+/**
+ * Upright, on a canvas 272 wide and 480 tall plus [spareHeight]: play stays in the middle of the
+ * whole height and the strip on the bottom edge.
+ */
+private fun uprightPlaces(spareHeight: Float) = ViewerPlaces(playLeft = 82f, playTop = 184f + spareHeight / 2f, stripLeft = 0f, stripTop = 430f + spareHeight)
+
+/**
+ * Turned, on a canvas 272 tall and 480 wide plus [spareWidth]: play stays in the middle of the
+ * whole width; the strip keeps its place near the left, beside back rather than centred.
+ */
+private fun turnedPlaces(spareWidth: Float) = ViewerPlaces(playLeft = 186f + spareWidth / 2f, playTop = 80f, stripLeft = 30f, stripTop = 220f)
 
 // The action strip along the foot, its label's place in it, and the line above it saying how a share goes.
 private const val StripWidth = 272f
 private const val StripHeight = 50f
 private const val LabelLeft = 40f
-private const val LabelTop = 14f
+private const val LabelTop = 18f
 private const val LabelWidth = 232f
 private const val LineAbove = 44f
 
@@ -73,8 +82,9 @@ private val StripLabel = ZuneType.Strong.copy(fontSize = 24.sp, fontWeight = Fon
  * itself a button that hides them ([onHide]); back in the top left corner, drawn up and out so the
  * corner cuts its ring; the slideshow's play or pause in the middle; and along the foot a strip
  * with share, greyed with [shareBlocked] saying why where the picture cannot be shared. [shareLine]
- * is how a share is going, above the strip. Turned, play moves to the middle of the wider screen
- * and the strip keeps its width.
+ * is how a share is going, above the strip. The canvas takes the whole screen at the usual unit,
+ * so on a tall or wide phone play stays in the middle and the strip on the bottom edge; turned,
+ * play moves to the middle of the wider screen and the strip keeps its width.
  */
 @Composable
 fun ViewerControls(
@@ -93,10 +103,11 @@ fun ViewerControls(
         modifier
             .fillMaxSize()
             .background(palette.background.copy(alpha = 0.4f))
-            .clickable(remember { MutableInteractionSource() }, indication = null, onClickLabel = "hide the controls", onClick = onHide),
+            .clickable(remember { MutableInteractionSource() }, indication = null, onClickLabel = "hide the controls", onClick = onHide)
+            .semantics { contentDescription = "controls" },
     ) {
         val canvas: @Composable ZuneCanvasScope.() -> Unit = {
-            val at = if (upright) Upright else Turned
+            val at = if (upright) uprightPlaces(spareHeight) else turnedPlaces(spareWidth)
             Box(Modifier.size(zuneUnits(BackRoom)).clipToBounds()) {
                 RoundButton(
                     ZuneIcon.Back,
@@ -127,9 +138,9 @@ fun ViewerControls(
             ShareStrip(shareBlocked == null, Modifier.offset(zuneUnits(at.stripLeft), zuneUnits(at.stripTop)), onShare)
         }
         if (upright) {
-            ZuneCanvas(480f, alignment = Alignment.TopCenter, content = canvas)
+            ZuneCanvas(480f, alignment = Alignment.TopCenter, fillHeight = true, content = canvas)
         } else {
-            ZuneCanvas(272f, width = 480f, alignment = Alignment.Center, content = canvas)
+            ZuneCanvas(272f, width = 480f, alignment = Alignment.Center, fillWidth = true, content = canvas)
         }
     }
 }

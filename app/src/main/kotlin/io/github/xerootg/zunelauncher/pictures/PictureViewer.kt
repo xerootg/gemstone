@@ -1,10 +1,13 @@
 package io.github.xerootg.zunelauncher.pictures
 
+import android.content.res.Configuration
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.fillMaxSize
@@ -24,6 +27,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import io.github.xerootg.zunelauncher.Screen
 import io.github.xerootg.zunelauncher.ZuneApp
@@ -52,8 +56,15 @@ private const val SlideMs = 5000L
 /** The crossfade from one picture to the next in place, in frames. */
 private const val CrossFade = 18
 
-/** Pictures either side of the one in view that are laid out ready, so a swipe shows them at once. */
-private const val Neighbours = 2
+/**
+ * Pictures either side of the one in view that are laid out ready, so a swipe shows them at once.
+ * One each way: every preview laid out is a screenful of pixels in the artwork cache the music
+ * covers share, and more would push those out for little gain.
+ */
+private const val Neighbours = 1
+
+/** How long a line saying a share went wrong stays before it clears by itself. */
+const val ShareLineMs = 6000L
 
 /**
  * The full-screen viewer over the pictures of [folder], starting at [start]: each picture whole,
@@ -100,6 +111,12 @@ private fun BoxScope.PictureStrip(
     var zoomed by remember { mutableStateOf(false) }
     var shareLine by remember { mutableStateOf<String?>(null) }
     val context = LocalContext.current
+    val upright = LocalConfiguration.current.orientation != Configuration.ORIENTATION_LANDSCAPE
+    LaunchedEffect(shareLine) {
+        if (shareLine == null || shareLine == Sharing) return@LaunchedEffect
+        delay(ShareLineMs)
+        shareLine = null
+    }
 
     // Reads on as the owner nears the end of what is in.
     LaunchedEffect(list) {
@@ -150,6 +167,7 @@ private fun BoxScope.PictureStrip(
                 zoom,
                 full = if (picture.video) null else source.fullSize(picture.id),
                 loader = loader,
+                description = "${if (picture.video) "video" else "picture"} ${index + 1}${if (list.done) " of ${items.size}" else ""}",
                 onTap = { shown = true },
             )
             if (picture.video) {
@@ -162,19 +180,26 @@ private fun BoxScope.PictureStrip(
     }
     fadingFrom?.let { old ->
         Box(Modifier.fillMaxSize().graphicsLayer { alpha = 1f - fade.value }) {
-            ZoomPicture(old, remember { Zoom() }, full = null, loader = loader, onTap = {})
+            ZoomPicture(old, remember { Zoom() }, full = null, loader = loader, description = null, onTap = {})
         }
     }
 
+    // With no picture to tap (still loading, in trouble, or an empty folder), the screen itself
+    // shows the controls, so back and the rest are never out of reach.
+    if (items.isEmpty()) {
+        Box(Modifier.fillMaxSize().clickable(remember { MutableInteractionSource() }, indication = null, onClickLabel = "show the controls") { shown = true })
+    }
     val trouble = list.trouble
     when {
         trouble != null -> Box(Modifier.align(Alignment.Center)) { EmptyLine(troubleLine(trouble)) }
         list.items == null -> Box(Modifier.align(Alignment.Center)) { LoadingLine() }
+        items.isEmpty() && list.done -> Box(Modifier.align(Alignment.Center)) { EmptyLine("nothing in here") }
     }
 
     val controls by animateFloatAsState(
         if (shown) 1f else 0f,
-        tween(ZuneMotion.frames(if (shown) 10 else 9), easing = Settle.Standard),
+        // A frame longer to show on a turned phone, the same to hide.
+        tween(ZuneMotion.frames(if (!shown) 9 else if (upright) 10 else 11), easing = Settle.Standard),
         label = "controls",
     )
     val present by remember { derivedStateOf { shown || controls > 0f } }
@@ -190,7 +215,8 @@ private fun BoxScope.PictureStrip(
                 if (!playing) shown = false
             },
             onShare = {
-                if (picture != null) {
+                // One share at a time: a second of the same picture would write over the first's file.
+                if (picture != null && shareLine != Sharing) {
                     shareLine = Sharing
                     scope.launch { shareLine = app.pictureShare.share(context, source, picture.id) }
                 }

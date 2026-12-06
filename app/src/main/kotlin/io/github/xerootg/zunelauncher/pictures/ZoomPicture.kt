@@ -30,6 +30,9 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.semantics
 import io.github.xerootg.zunelauncher.media.Stream
 import io.github.xerootg.zunelauncher.music.CroppedArt
 import io.github.xerootg.zunelauncher.sources.immich.Picture
@@ -49,6 +52,13 @@ class Zoom {
     val zoomed: Boolean get() = scale > 1f
 
     /**
+     * Whether the picture has been zoomed past [SHARP_FROM] since it came into view: the full-size
+     * picture is wanted from then on, and kept through zooming back out until [reset].
+     */
+    var deep by mutableStateOf(false)
+        private set
+
+    /**
      * Zooms by [factor] about [focus] (from the middle of the screen) and moves by [pan], for a
      * picture drawn [content] large when fitted into a screen [box] large.
      */
@@ -57,12 +67,19 @@ class Zoom {
         val grown = next / scale
         offset = clamp(focus - (focus - offset) * grown + pan, next, content, box)
         scale = next
+        if (next > SHARP_FROM) deep = true
     }
 
     /** A double tap: zoomed out, it zooms in about [focus]; zoomed in, it goes back to fitted. */
-    fun toggle(focus: Offset, content: Size, box: Size) = if (zoomed) reset() else transform(focus, DOUBLE_TAP, Offset.Zero, content, box)
+    fun toggle(focus: Offset, content: Size, box: Size) = if (zoomed) fit() else transform(focus, DOUBLE_TAP, Offset.Zero, content, box)
 
+    /** Back to fitted and forgetting [deep]: the picture has left view. */
     fun reset() {
+        fit()
+        deep = false
+    }
+
+    private fun fit() {
         scale = 1f
         offset = Offset.Zero
     }
@@ -70,6 +87,9 @@ class Zoom {
     companion object {
         const val MOST = 4f
         const val DOUBLE_TAP = 2.5f
+
+        /** Zoomed in past this, the screen-sized preview is no longer sharp. */
+        const val SHARP_FROM = 1.5f
 
         /** [offset] held so a picture [content] large at [scale] still covers [box] wherever it overhangs it. */
         fun clamp(offset: Offset, scale: Float, content: Size, box: Size): Offset {
@@ -86,18 +106,16 @@ class Zoom {
     }
 }
 
-/** Zoomed in past this, the screen-sized preview is no longer sharp, and the full-size picture is loaded. */
-private const val FullFrom = 1.5f
-
 /**
  * One picture of the viewer, shown whole in the middle of the screen at its screen-sized preview.
  * Pinching zooms it about the fingers and, once zoomed, one finger moves it; a double tap zooms in
  * where it lands, or back out; a single tap is [onTap]. While it is not zoomed one finger is left
- * to the strip of pictures to swipe. Zoomed in past [FullFrom], [full] is loaded through
- * [loader] and drawn over the preview once it arrives.
+ * to the strip of pictures to swipe. Once zoomed past [Zoom.SHARP_FROM], [full] is loaded through
+ * [loader] and drawn over the preview when it arrives, and kept until the picture leaves view.
+ * A screen reader hears [description] (none for a copy only fading away) and can tap it too.
  */
 @Composable
-fun ZoomPicture(picture: Picture, zoom: Zoom, full: Stream?, loader: FullPictures, onTap: () -> Unit, modifier: Modifier = Modifier) {
+fun ZoomPicture(picture: Picture, zoom: Zoom, full: Stream?, loader: FullPictures, description: String?, onTap: () -> Unit, modifier: Modifier = Modifier) {
     BoxWithConstraints(modifier.fillMaxSize().clipToBounds()) {
         val box = Size(constraints.maxWidth.toFloat(), constraints.maxHeight.toFloat())
         val content = Zoom.fitted(picture.ratio, box)
@@ -106,7 +124,7 @@ fun ZoomPicture(picture: Picture, zoom: Zoom, full: Stream?, loader: FullPicture
         val height = with(density) { content.height.toDp() }
         val screen = with(density) { minOf(box.width, box.height).toDp() }
         val tap by rememberUpdatedState(onTap)
-        val wantsFull = full != null && zoom.scale > FullFrom
+        val wantsFull = full != null && zoom.deep
         val sharp by produceState<ImageBitmap?>(null, picture.id, wantsFull) {
             value = null
             if (wantsFull && full != null) value = loader.load(full)
@@ -114,6 +132,16 @@ fun ZoomPicture(picture: Picture, zoom: Zoom, full: Stream?, loader: FullPicture
         Box(
             Modifier
                 .fillMaxSize()
+                .then(
+                    if (description == null) {
+                        Modifier
+                    } else {
+                        Modifier.semantics {
+                            contentDescription = description
+                            onClick(label = "show the controls") { tap(); true }
+                        }
+                    },
+                )
                 .pointerInput(picture.id, box) {
                     detectTapGestures(
                         onTap = { tap() },

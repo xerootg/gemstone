@@ -4,7 +4,9 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import io.github.xerootg.zunelauncher.sources.immich.Picture
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ViewerRulesTest {
@@ -47,6 +49,25 @@ class ViewerRulesTest {
         zoom.toggle(Offset(100f, 50f), content, screen)
         assertEquals(1f, zoom.scale)
         assertEquals(Offset.Zero, zoom.offset)
+    }
+
+    @Test
+    fun theFullSizePictureIsKeptThroughZoomingBackOutUntilThePictureLeavesView() {
+        val content = Zoom.fitted(1.5f, screen)
+        val zoom = Zoom()
+        zoom.transform(Offset.Zero, 1.4f, Offset.Zero, content, screen)
+        assertFalse(zoom.deep)
+        zoom.transform(Offset.Zero, 1.2f, Offset.Zero, content, screen)
+        assertTrue(zoom.deep)
+        // Pinching back across the line, or a double tap back to fitted, keeps it.
+        zoom.transform(Offset.Zero, 0.5f, Offset.Zero, content, screen)
+        assertTrue(zoom.deep)
+        zoom.toggle(Offset.Zero, content, screen)
+        zoom.toggle(Offset.Zero, content, screen)
+        assertEquals(1f, zoom.scale)
+        assertTrue(zoom.deep)
+        zoom.reset()
+        assertFalse(zoom.deep)
     }
 
     @Test

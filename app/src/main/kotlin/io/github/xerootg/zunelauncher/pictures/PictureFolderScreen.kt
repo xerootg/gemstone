@@ -41,6 +41,7 @@ import io.github.xerootg.zunelauncher.ui.ZuneText
 import io.github.xerootg.zunelauncher.ui.ZuneType
 import io.github.xerootg.zunelauncher.ui.hangFrom
 import io.github.xerootg.zunelauncher.ui.zuneUnits
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /** The folder's name under the header: a bold line a size below an item page's title. */
@@ -99,9 +100,18 @@ private fun FolderGrid(app: ZuneApp, source: ImmichSource, folder: PictureFolder
     var shareLine by remember { mutableStateOf<String?>(null) }
     val items = list.items.orEmpty()
     val trouble = list.trouble
+    // One share at a time: a second of the same picture would write over the first's file.
     val share: (Picture) -> Unit = { picture ->
-        shareLine = Sharing
-        scope.launch { shareLine = app.pictureShare.share(context, source, picture.id) }
+        if (shareLine != Sharing) {
+            shareLine = Sharing
+            scope.launch { shareLine = app.pictureShare.share(context, source, picture.id) }
+        }
+    }
+    // A line saying a share went wrong clears by itself, or at the next tap on a picture.
+    LaunchedEffect(shareLine) {
+        if (shareLine == null || shareLine == Sharing) return@LaunchedEffect
+        delay(ShareLineMs)
+        shareLine = null
     }
     val line: (@Composable () -> Unit)? = when {
         shareLine != null -> { { EmptyLine(shareLine.orEmpty()) } }
@@ -120,6 +130,9 @@ private fun FolderGrid(app: ZuneApp, source: ImmichSource, folder: PictureFolder
                 val blocked = if (picture.video) NoVideoShare else null
                 overlay.show(folder.name, listOf(MenuAction("share", blocked) { share(picture) }))
             },
-        ) { open(Screen.PictureViewer(folder, index, slideshow = false), null) }
+        ) {
+            if (shareLine != Sharing) shareLine = null
+            open(Screen.PictureViewer(folder, index, slideshow = false), null)
+        }
     }
 }

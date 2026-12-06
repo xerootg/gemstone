@@ -151,11 +151,16 @@ class ImmichSource internal constructor(
         return signedIn().get("assets/$id", emptyList(), ImmichAsset.serializer())
     }
 
-    /** Opens the original file of [id] and hands the answer to [read]; for sharing only. */
-    internal suspend fun <T> original(id: String, read: (okhttp3.Response) -> T): T {
+    /**
+     * Opens the file of [id] to share and hands the answer to [read]: the original as uploaded
+     * when [asUploaded], otherwise the server's full-size copy, which is in a type any app takes
+     * where a raw original would be refused by many. For sharing only.
+     */
+    internal suspend fun <T> shareFile(id: String, asUploaded: Boolean, read: (okhttp3.Response) -> T): T {
         require(isAssetId(id))
         val client = signedIn()
-        return client.open(client.url("assets/$id/original"), read)
+        val url = if (asUploaded) client.url("assets/$id/original") else client.url("assets/$id/thumbnail", listOf("size" to "fullsize"))
+        return client.open(url, read)
     }
 
     private suspend fun buckets(album: String?): List<ImmichBucket> = calls.call("buckets|${album.orEmpty()}") {
@@ -185,6 +190,12 @@ class ImmichSource internal constructor(
 
         private const val ASSET = "asset/"
         private val UUID = Regex("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
+
+        // Picture types that messaging and other apps commonly take as they are.
+        private val WIDELY_TAKEN = setOf("image/jpeg", "image/png", "image/heic", "image/heif", "image/webp", "image/gif")
+
+        /** Whether a picture uploaded as [mime] is shared as it is, rather than as the full-size copy. */
+        fun sharesAsUploaded(mime: String?): Boolean = mime?.lowercase()?.trim() in WIDELY_TAKEN
 
         /** Whether [id] has the form of an asset or album id, the only text that goes into a path. */
         fun isAssetId(id: String): Boolean = UUID.matches(id)

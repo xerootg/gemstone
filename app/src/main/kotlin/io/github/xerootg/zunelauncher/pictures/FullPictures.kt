@@ -8,6 +8,8 @@ import io.github.xerootg.zunelauncher.media.Stream
 import io.github.xerootg.zunelauncher.sources.fetch
 import io.github.xerootg.zunelauncher.sources.sameServerOnly
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.util.concurrent.TimeUnit
@@ -36,7 +38,8 @@ class FullPictures(http: OkHttpClient) {
                 else -> body.source().readByteArray()
             }
         }
-        bytes?.let(::decode)
+        // Decoding a large picture takes a while: off the main thread, once the answer is let go.
+        bytes?.let { withContext(Dispatchers.Default) { decode(it) } }
     } catch (e: CancellationException) {
         throw e
     } catch (t: Throwable) {

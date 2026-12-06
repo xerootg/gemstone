@@ -186,6 +186,25 @@ class ImmichSourceTest {
     }
 
     @Test
+    fun aCommonPictureIsSharedAsUploadedAndARawOneAsTheFullSizeCopy() = runBlocking {
+        assertTrue(ImmichSource.sharesAsUploaded("image/jpeg"))
+        assertTrue(ImmichSource.sharesAsUploaded("IMAGE/HEIC"))
+        assertFalse(ImmichSource.sharesAsUploaded("image/x-nikon-nef"))
+        assertFalse(ImmichSource.sharesAsUploaded("image/dng"))
+        assertFalse(ImmichSource.sharesAsUploaded(null))
+
+        answers = { MockResponse().setBody("bytes").setHeader("Content-Type", "image/jpeg") }
+        val source = source()
+        assertEquals("bytes", source.shareFile(P1, asUploaded = true) { it.body!!.string() })
+        assertEquals("bytes", source.shareFile(P1, asUploaded = false) { it.body!!.string() })
+        assertEquals("/api/assets/$P1/original", asked[0].requestUrl!!.encodedPath)
+        assertEquals("/api/assets/$P1/thumbnail?size=fullsize", asked[1].path)
+        // A file is asked for with the key in its header, and not as JSON.
+        assertEquals(KEY, asked[1].getHeader("x-api-key"))
+        assertNull(asked[1].getHeader("Accept"))
+    }
+
+    @Test
     fun aRefusedKeyPutsTheSourceInTroubleAndSaysWhy() = runBlocking {
         answers = { json("""{"message":"Invalid API key"}""", code = 401) }
         val source = source()
