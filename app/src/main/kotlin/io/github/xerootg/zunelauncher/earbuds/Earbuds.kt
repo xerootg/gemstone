@@ -101,7 +101,7 @@ class Earbuds(private val context: Context, private val playback: Playback, priv
     /** The set's model as last known, kept across starts; null until one has been heard. */
     val model: StateFlow<EarbudModel?> = _model
 
-    /** The direct connection for the set's settings, opened by the earbuds page. */
+    /** The direct connection for the set's settings, opened by the earbuds page and by now playing. */
     val link = AapLink(scope, log = { Log.d(KeysTag, it) })
 
     private val _keysKept = MutableStateFlow(KeptKeys.None)
@@ -289,19 +289,22 @@ class Earbuds(private val context: Context, private val playback: Playback, priv
         }
     }
 
-    // Whether the earbuds page wants the direct connection; a set connecting in its place while
-    // the page is up then gets one of its own.
-    private var linkWanted = false
+    // How many holds each screen has on the direct connection now, on the main thread; a set
+    // connecting in its place while any is held then gets one of its own. Counted rather than
+    // flagged, so a copy of a screen leaving while another copy arrives lets go of its own hold only.
+    private val linkUsers = mutableMapOf<LinkUser, Int>()
 
-    /** Opens the direct connection to the connected set while the earbuds page is up. */
-    fun openLink() {
-        linkWanted = true
+    /** Opens the direct connection to the connected set, if any, while [user] is up. */
+    fun openLink(user: LinkUser) {
+        linkUsers[user] = (linkUsers[user] ?: 0) + 1
         openLinkNow()
     }
 
-    fun closeLink() {
-        linkWanted = false
-        link.close()
+    /** Lets go of one hold [user] has on the direct connection; it closes once none is left. */
+    fun closeLink(user: LinkUser) {
+        val left = (linkUsers[user] ?: 0) - 1
+        if (left > 0) linkUsers[user] = left else linkUsers -= user
+        if (linkUsers.isEmpty()) link.close()
     }
 
     private fun openLinkNow() {
@@ -472,7 +475,7 @@ class Earbuds(private val context: Context, private val playback: Playback, priv
         }
         device = set
         if (changed && set != null) loadKeys(set)
-        if (changed && set != null && linkWanted) openLinkNow()
+        if (changed && set != null && linkUsers.isNotEmpty()) openLinkNow()
         _present.value = set != null
         val watching = prefs.earbudsPause && earPauseBlocked(_model.value) == null && ownPlaying()
         val decision = gate.decide(

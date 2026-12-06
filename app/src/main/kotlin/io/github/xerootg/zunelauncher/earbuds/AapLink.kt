@@ -37,7 +37,7 @@ interface LinkListener {
 }
 
 /**
- * The direct connection to the connected set, open only while the earbuds page is. On opening it
+ * The direct connection to the connected set, open only while a screen that needs it is up. On opening it
  * sends what the set expects in order (the session, the notification requests, the extended
  * setup and the request for the set's keys) and then reads the set's settings as it reports them,
  * changing them on request. A set that has not answered the key request [keyRetryMs] after it first

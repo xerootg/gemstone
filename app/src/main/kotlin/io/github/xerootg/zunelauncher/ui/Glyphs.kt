@@ -94,6 +94,40 @@ object Glyphs {
                 band(listOf(pt(0.05f, 0f), pt(-0.13f, 0.18f), pt(0.1f, 0.32f), pt(0f, 0.44f)), Half * 0.75f),
         )
         ZuneIcon.Mix -> mix()
+        ZuneIcon.NoiseOff -> noiseOff()
+        // The listener walled in by a closed ring: sound kept out.
+        ZuneIcon.NoiseCancelling -> Glyph(listOf(listener()) + band(arc(pt(0f, 0f), NoiseRing, 0f, 360f).dropLast(1), Half, closed = true))
+        // The ring broken all round, so sound passes through.
+        ZuneIcon.NoiseTransparency -> Glyph(listOf(listener()) + dashes((0 until 8).map { 22.5f + 45f * it }))
+        // Half of each: closed on the left, broken on the right, as the mode moves between the two.
+        ZuneIcon.NoiseAdaptive -> Glyph(listOf(listener()) + band(arc(pt(0f, 0f), NoiseRing, 90f, 270f), Half) + dashes(listOf(-45f, 0f, 45f)))
+    }
+
+    // Noise control's four icons share one picture: a dot for the listener inside a ring for what
+    // stands between them and the world, its radius [NoiseRing]. The ring is broken into dashes of
+    // [DashSpan] degrees each where sound comes through.
+    private const val NoiseRing = 1f
+    private const val DashSpan = 18f
+
+    private fun listener(): GlyphOutline = arc(pt(0f, 0f), 0.32f, 0f, 360f).dropLast(1)
+
+    /** Short pieces of the noise ring, one centred on each of [centres] degrees. */
+    private fun dashes(centres: List<Float>): List<GlyphOutline> =
+        centres.flatMap { c -> band(arc(pt(0f, 0f), NoiseRing, c - DashSpan / 2f, c + DashSpan / 2f, steps = 8), Half) }
+
+    /**
+     * Off: the ring struck through by a slash from upper left to lower right, with no listener
+     * inside. The ring stops short either side of the slash, so no line lies over another.
+     */
+    private fun noiseOff(): Glyph {
+        val gap = 30f
+        val reach = 1.15f
+        val d = reach / sqrt(2f)
+        return Glyph(
+            band(arc(pt(0f, 0f), NoiseRing, 45f + gap, 225f - gap), Half) +
+                band(arc(pt(0f, 0f), NoiseRing, 225f + gap, 405f - gap), Half) +
+                band(listOf(pt(-d, -d), pt(d, d)), Half),
+        )
     }
 
     /**

@@ -156,6 +156,25 @@ fun topLines(artistLines: Int): TopLines {
     return TopLines(List(count) { i -> last - ArtistLinePitch * (count - 1 - i) }, AlbumBaseline)
 }
 
+/** Where now playing's block from the artist down starts, in units from the canvas top, before the spare height moves it. */
+const val ArtistTop = 88f
+
+// How far above its baseline the artist's tallest marks reach, accented capitals included: nine
+// tenths of its 40-unit type.
+private const val ArtistReach = 36f
+
+// The least gap kept between the artist's marks and noise control's lit halo, in units.
+private const val ToggleClearance = 2f
+
+/**
+ * Whether the first line of an artist's name of [artistLines] lines, with the block moved down
+ * [blockShift], reaches up into noise control, whose lit halo ends [toggleBottom] units down. A
+ * one-line name never does; a two-line name grows upward and does unless a taller screen has moved
+ * the block far enough down. While it does, the first line wraps short of the control's column.
+ */
+fun artistMeetsToggle(artistLines: Int, blockShift: Float, toggleBottom: Float): Boolean =
+    ArtistTop + blockShift + topLines(artistLines).artistBaselines.first() - ArtistReach < toggleBottom + ToggleClearance
+
 /** Units the always-shown row of previous, play and next adds above shuffle and repeat. */
 const val TransportRowHeight = 80f
 
