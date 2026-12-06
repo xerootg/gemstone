@@ -21,7 +21,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.LifecycleStartEffect
 import io.github.xerootg.zunelauncher.ZuneApp
-import io.github.xerootg.zunelauncher.earbuds.ChannelSdk
 import io.github.xerootg.zunelauncher.earbuds.Earbuds
 import io.github.xerootg.zunelauncher.earbuds.EarbudsAccess
 import io.github.xerootg.zunelauncher.earbuds.KeptKeys
@@ -191,7 +190,7 @@ internal fun EarbudsPage(app: ZuneApp, requestAccess: () -> Unit) {
     }
     Spacer(Modifier.height(zuneUnits(24f)))
 
-    KeysSection(earbuds, present, keysKept, choicesKept, link, access, sdk)
+    KeysSection(earbuds, present, keysKept, choicesKept, link, access)
     Spacer(Modifier.height(zuneUnits(24f)))
 
     if (model == null) {
@@ -250,12 +249,12 @@ private fun BudSettings(earbuds: Earbuds, line: String?, groups: List<SettingGro
  * forgotten, or not asked for at all because the connection cannot be made.
  */
 @Composable
-private fun KeysSection(earbuds: Earbuds, present: Boolean, keys: KeptKeys, choicesKept: Boolean, link: LinkState, access: EarbudsAccess, sdk: Int) {
+private fun KeysSection(earbuds: Earbuds, present: Boolean, keys: KeptKeys, choicesKept: Boolean, link: LinkState, access: EarbudsAccess) {
     val kept = keys != KeptKeys.None
     // Forgotten on this visit: the set handed them over before, so "not handed over" would be wrong.
     var forgotten by remember { mutableStateOf(false) }
     LaunchedEffect(kept) { if (kept) forgotten = false }
-    val cannot = sdk < ChannelSdk || access != EarbudsAccess.Granted || link is LinkState.Failed
+    val cannot = access != EarbudsAccess.Granted || link is LinkState.Failed
     // One paragraph, its first words naming the section, as the rows below it are only one.
     SettingHint(
         "your earbuds' keys: " + when {

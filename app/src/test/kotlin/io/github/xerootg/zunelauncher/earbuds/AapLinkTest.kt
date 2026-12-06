@@ -139,7 +139,7 @@ class AapLinkTest {
         link.open({ set }, Heard())
         val failed = waitFor(link) { it is LinkState.Failed } as LinkState.Failed
         assertEquals(LinkFailure.NoAnswer, failed.why)
-        assertEquals(1, failureLine(failed.why, ChannelSdk).lines().size)
+        assertEquals(1, failureLine(failed.why).lines().size)
     }
 
     @Test
@@ -158,9 +158,9 @@ class AapLinkTest {
         assertEquals(LinkFailure.NoAnswer, failed.why)
         assertNull(heard.identity)
         // Nothing can be changed then: one line says so, and every row only greys.
-        assertEquals(failureLine(LinkFailure.NoAnswer, ChannelSdk), settingsLine(EarbudModel.AirPodsPro2, EarbudsAccess.Granted, true, failed, ChannelSdk))
-        val rows = settingGroups(EarbudModel.AirPodsPro2, EarbudsAccess.Granted, true, failed, ChannelSdk).flatMap { it.rows }
-        assertEquals(setOf(failureLine(LinkFailure.NoAnswer, ChannelSdk)), rows.map { it.blocked }.toSet())
+        assertEquals(failureLine(LinkFailure.NoAnswer), settingsLine(EarbudModel.AirPodsPro2, EarbudsAccess.Granted, true, failed, 37))
+        val rows = settingGroups(EarbudModel.AirPodsPro2, EarbudsAccess.Granted, true, failed, 37).flatMap { it.rows }
+        assertEquals(setOf(failureLine(LinkFailure.NoAnswer)), rows.map { it.blocked }.toSet())
         assertTrue(rows.all { it.saidAbove })
     }
 
@@ -229,7 +229,7 @@ class AapLinkTest {
         // The value last sent from this phone stands in for what the set never says.
         assertEquals(0x07, open.settings[BudSetting.ModeCycle])
         val pro2 = EarbudModel.AirPodsPro2
-        val groups = settingGroups(pro2, EarbudsAccess.Granted, true, open, ChannelSdk).associateBy { it.setting }
+        val groups = settingGroups(pro2, EarbudsAccess.Granted, true, open, 37).associateBy { it.setting }
         val strength = groups.getValue(BudSetting.AdaptiveStrength).rows.first()
         assertNull(groups.getValue(BudSetting.AllowOff).rows.first().blocked)
         // Disallowing off strikes it from the cycle first, then turns it off; then one strength tap.

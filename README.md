@@ -375,8 +375,11 @@ with Jetpack Compose. Licensed under the GNU GPL v3.
   seconds after), or pausing is on and the launcher's own music is playing; with none connected
   nothing listens. The settings and the keys use a direct Bluetooth connection, open only while the
   earbuds page is, which opens as the sets expect: the session, the requests to be told of changes,
-  the setup that turns on the newer sets' features, then the request for the keys. Android allows
-  apps this connection from Android 17; on earlier versions those rows say so. A set that turns
+  the setup that turns on the newer sets' features, then the request for the keys. Android's public
+  socket settings do not take the classic channel the sets use, so where they refuse it the
+  launcher opens it through the platform's own hidden call, with only the Bluetooth classes let past
+  the hidden-interface check; a phone that refuses both leaves one line on the page saying so, and
+  the reason in the log under `EarbudsChannel`. A set that turns
   any of it down leaves one line on the page saying so. It needs the nearby devices permissions,
   asked for only from the earbuds page; on Android 12 and later the scan is declared as not used
   for location. On Android 9 to 11 it needs location access instead and location turned on, the
@@ -728,7 +731,13 @@ Needs the Android SDK with platform 36; put its path in `local.properties` as `s
   the key request and every setting) follow [CAPod](https://github.com/d4rken-org/capod) by
   Matthias Urhahn (d4rken), GPL v3, kept in their own package (`earbuds/capod/`,
   `third_party/capod/NOTICE`); its tests use broadcasts, keys and frames from CAPod's test suite,
-  including the opening and key answers it captured from real sets.
+  including the opening and key answers it captured from real sets. Opening the direct connection
+  through the hidden classic channel call, when the public socket settings refuse it, follows
+  CAPod's approach.
+- The hidden-interface exemption for the Bluetooth classes is CAPod's, kept with its other code in
+  `earbuds/capod/`; CAPod's is based on
+  [AndroidHiddenApiBypass](https://github.com/LSPosed/AndroidHiddenApiBypass) by LSPosed, Apache
+  License 2.0 (`third_party/hiddenapibypass/NOTICE`).
 - Signing in to YouTube Music follows InnerTune's browser-view sign-in and request signing, and
   [Metrolist](https://github.com/MetrolistGroup/Metrolist) (GPL v3, derived from InnerTune) for telling
   signed-out answers, reading ratings from answers and the library's pages (`third_party/metrolist/NOTICE`).

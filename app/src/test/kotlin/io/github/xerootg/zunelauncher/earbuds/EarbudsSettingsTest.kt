@@ -10,7 +10,7 @@ import org.junit.Test
 
 class EarbudsSettingsTest {
     private val granted = EarbudsAccess.Granted
-    private val sdk = ChannelSdk
+    private val sdk = 37
     private val everything = BudSetting.entries.associateWith { if (it == BudSetting.ModeCycle) 0x0E else 1 }
     private val ready = LinkState.Open(mode = ListeningMode.Adaptive, settings = everything, anyInEar = true)
 
@@ -44,11 +44,9 @@ class EarbudsSettingsTest {
     }
 
     @Test
-    fun anOldPhoneOrAFailedConnectionGreysEverySettingWithOneLine() {
-        val old = groups(EarbudModel.AirPodsPro2, sdk = ChannelSdk - 1).values.flatMap { it.rows }.map { it.blocked }.toSet()
-        assertEquals(setOf(failureLine(LinkFailure.PhoneCannot, ChannelSdk - 1)), old)
+    fun aFailedConnectionGreysEverySettingWithOneLine() {
         val failed = groups(EarbudModel.AirPodsPro2, LinkState.Failed(LinkFailure.PhoneCannot)).values.flatMap { it.rows }.map { it.blocked }.toSet()
-        assertEquals(setOf(failureLine(LinkFailure.PhoneCannot, sdk)), failed)
+        assertEquals(setOf(failureLine(LinkFailure.PhoneCannot)), failed)
     }
 
     @Test
@@ -150,9 +148,9 @@ class EarbudsSettingsTest {
     }
 
     @Test
-    fun anOldPhoneAFailedOrAnOpeningConnectionIsSaidOnce() {
-        assertEquals(failureLine(LinkFailure.PhoneCannot, ChannelSdk - 1), settingsLine(EarbudModel.AirPodsPro2, granted, true, ready, ChannelSdk - 1))
-        assertEquals(failureLine(LinkFailure.NoAnswer, sdk), settingsLine(EarbudModel.AirPodsPro2, granted, true, LinkState.Failed(LinkFailure.NoAnswer), sdk))
+    fun aFailedOrAnOpeningConnectionIsSaidOnce() {
+        assertEquals(failureLine(LinkFailure.PhoneCannot), settingsLine(EarbudModel.AirPodsPro2, granted, true, LinkState.Failed(LinkFailure.PhoneCannot), sdk))
+        assertEquals(failureLine(LinkFailure.NoAnswer), settingsLine(EarbudModel.AirPodsPro2, granted, true, LinkState.Failed(LinkFailure.NoAnswer), sdk))
         assertEquals("connecting to the earbuds…", settingsLine(EarbudModel.AirPodsPro2, granted, true, LinkState.Opening, sdk))
         assertTrue(groups(EarbudModel.AirPodsPro2, LinkState.Opening).values.flatMap { it.rows }.all { it.saidAbove })
         // Nothing to say while the settings can be changed, or with none to show.

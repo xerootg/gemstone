@@ -39,6 +39,8 @@ android {
     }
     buildTypes {
         release {
+            // Turning shrinking on needs the @Keep classes in earbuds/capod left whole: the
+            // exemption code reads runtime fields by their declared order.
             isMinifyEnabled = false
             if (canSignRelease) signingConfig = signingConfigs.getByName("release")
         }

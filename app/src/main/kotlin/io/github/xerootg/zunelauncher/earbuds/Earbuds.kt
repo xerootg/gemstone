@@ -297,9 +297,6 @@ class Earbuds(private val context: Context, private val playback: Playback, priv
     }
 
     private fun openLinkNow() {
-        // Before the version that lets apps open the channel the rows already say the phone
-        // cannot, so nothing is tried.
-        if (Build.VERSION.SDK_INT < ChannelSdk) return
         val set = device ?: return
         val address = safely { set.address }
         val epoch = keysEpoch
