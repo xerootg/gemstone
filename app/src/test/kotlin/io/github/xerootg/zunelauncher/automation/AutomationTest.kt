@@ -103,6 +103,34 @@ class AutomationTest {
         assertFalse(values.map.keys.any { it.startsWith(ChoiceStore.key("http://home.example/", "")) })
     }
 
+    // Waits for the saved server's status to be [status]; the timeout only stops a hang.
+    private fun waitForStatus(status: Automation.HaStatus) = runBlocking {
+        withTimeout(60_000) { automation.homeAssistantStatus.first { it == status } }
+    }
+
+    @Test
+    fun aTokenThatCannotBeOpenedIsToldApartFromAServerStillBeingMade() {
+        signIn("ha-1", "http://home.example/")
+        // The sealed token no longer opens, as after the key store was lost.
+        values.map["secret:ha-1"] = "cannot be opened"
+        start()
+        waitForStatus(Automation.HaStatus.FAILED)
+        assertNull(automation.homeAssistant.value)
+        assertFalse(automation.signedOutWithChoices())
+    }
+
+    @Test
+    fun signedOutWithChoicesKeptIsToldApartFromNothingChosen() {
+        signIn("ha-1", "http://home.example/")
+        start()
+        waitForStatus(Automation.HaStatus.READY)
+        assertFalse(automation.signedOutWithChoices())
+        automation.choices.toggle("http://home.example/", HaDomain.LOCK, Chosen("lock.front_door", "Front door"), on = true)
+        accounts.remove("ha-1")
+        waitForStatus(Automation.HaStatus.NONE)
+        assertTrue(automation.signedOutWithChoices())
+    }
+
     @Test
     fun webHooksAddedAndEditedFromSettingsAreStoredSealedAsBefore() = runBlocking {
         start()

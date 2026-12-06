@@ -23,14 +23,18 @@ data class Chosen(val id: String, val name: String)
 class ChoiceStore(private val values: KeyValues) {
     private val _lists = MutableStateFlow<Map<String, List<Chosen>?>>(emptyMap())
 
-    /** The chosen list for [account] and [section], or null until the owner has chosen. */
+    /**
+     * The chosen list for [account] and [section], or null until the owner has chosen. Only
+     * reads: a list not changed yet is read from storage each time, so asking from a screen as
+     * it is drawn writes nothing.
+     */
     fun chosen(account: String, section: String): List<Chosen>? {
         val key = key(account, section)
-        if (key !in _lists.value) _lists.update { it + (key to read(key)) }
-        return _lists.value[key]
+        val lists = _lists.value
+        return if (key in lists) lists[key] else read(key)
     }
 
-    /** Every list read so far, for screens to follow. */
+    /** Every list changed so far, for screens to follow. */
     val lists: StateFlow<Map<String, List<Chosen>?>> = _lists
 
     /** Shows [entity] at the end of the list when [on], otherwise takes it out. */

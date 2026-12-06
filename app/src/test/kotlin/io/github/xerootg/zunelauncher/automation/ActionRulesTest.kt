@@ -212,6 +212,23 @@ class ActionRulesTest {
     }
 
     @Test
+    fun whileTheHooksAreBeingOpenedThePageWaitsOnThemRatherThanSayingNone() {
+        assertEquals(listOf("web hooks"), pageSections(sources(null), null).map { it.title })
+    }
+
+    @Test
+    fun anEmptyPageSaysWhyItIsEmpty() {
+        // Unreadable hooks show no section, and the page says so instead of claiming none was chosen.
+        val values = MapValues().apply { put(WebHookStore.KEY, "cannot be opened") }
+        val store = WebHookStore(values, PlainBox).apply { load() }
+        assertEquals(emptyList<Section>(), pageSections(listOf(WebHookActions(store, OkHttpClient())), null))
+        assertEquals("the saved web hooks could not be read: tap for what to do in settings", nothingShownLine(store.unreadable.value, haFailed = false, haSignedOutWithChoices = false))
+        assertEquals("home assistant cannot be used right now: tap to see why in settings", nothingShownLine(false, haFailed = true, haSignedOutWithChoices = false))
+        assertEquals("home assistant is signed out: tap to sign in again in settings", nothingShownLine(false, haFailed = false, haSignedOutWithChoices = true))
+        assertEquals("nothing is chosen yet: tap to set up automation in settings", nothingShownLine(false, haFailed = false, haSignedOutWithChoices = false))
+    }
+
+    @Test
     fun theSectionsComeFromWhatIsChosen() {
         val choices = ChoiceStore(MapValues())
         choices.toggle(SERVER, "scene", Chosen("scene.evening", "Evening"), on = true)

@@ -170,6 +170,7 @@ private fun HaSection(app: ZuneApp, ha: HomeAssistantActions, domain: String, fo
 @Composable
 fun HomeAssistantSettings(app: ZuneApp, open: (Screen) -> Unit) {
     val ha by app.automation.homeAssistant.collectAsState()
+    val status by app.automation.homeAssistantStatus.collectAsState()
     val accounts by app.sources.accounts.collectAsState()
     app.automation.choices.lists.collectAsState().value
     val overlay = LocalOverlay.current
@@ -184,7 +185,8 @@ fun HomeAssistantSettings(app: ZuneApp, open: (Screen) -> Unit) {
         }
     } else {
         val state = when {
-            server == null || view == null -> "its token could not be read on this phone: tap to sign in again"
+            status == Automation.HaStatus.FAILED -> "its token could not be read on this phone: tap to sign in again"
+            server == null || view == null -> "reading…"
             view.problem != null -> view.problem
             !view.read -> "reading…"
             else -> "signed in"
@@ -193,6 +195,7 @@ fun HomeAssistantSettings(app: ZuneApp, open: (Screen) -> Unit) {
             saved.label,
             detail = "${saved.summary(null)} · $state",
             onLongClick = { overlay.show(saved.label, listOf(MenuAction("sign out") { app.sources.remove(saved.id) })) },
+            holdLabel = "sign out",
         ) { open(Screen.Account(saved.id, Account.HOME_ASSISTANT)) }
     }
     for (domain in listOf(HaDomain.SCENE, HaDomain.LOCK)) {
@@ -204,7 +207,11 @@ fun HomeAssistantSettings(app: ZuneApp, open: (Screen) -> Unit) {
                 count == 0 -> "none shown yet: tap to choose"
                 else -> "$count shown on the automation page: tap to choose which, and their order"
             },
-            blocked = if (server == null) "sign in to a home assistant server first" else null,
+            blocked = when {
+                server != null -> null
+                saved != null -> "home assistant cannot be used right now: see the server above"
+                else -> "sign in to a home assistant server first"
+            },
         ) { open(Screen.AutomationChoose(domain)) }
     }
 }

@@ -11,6 +11,11 @@ data class Section(val source: String, val title: String)
  * pin stands for all come from here, so a further kind joins by adding a source, and the page
  * shows its actions through the generic section until it has one of its own. Setting a kind up
  * (signing in, choosing, adding) is done in settings, never on the page.
+ *
+ * The page shows only what the owner chose, and keeping to that is each source's part: its
+ * [sections] name only sections with something chosen, and the generic section lists everything
+ * the provider's actions() returns, so a source shown through it has a provider that lists only
+ * the chosen actions.
  */
 interface ActionSource {
     /** The provider part of every action id it hands out. */
@@ -51,4 +56,17 @@ fun sectionIndex(focus: String?, sections: List<Section>, sources: List<ActionSo
     val title = source.sectionOf(focus.substringAfter(':'))
     val at = sections.indexOfFirst { it.source == source.id && (title == null || it.title == title) }
     return at.coerceAtLeast(0)
+}
+
+/**
+ * The line under the automation page's one row when no source has a section, saying why: the
+ * saved web hooks cannot be read, the saved Home Assistant server cannot be used ([haFailed]),
+ * or it is signed out with its choices kept for signing in again. Only otherwise is it that
+ * nothing was chosen yet, so an owner is never told to set up again what is only out of reach.
+ */
+fun nothingShownLine(hooksUnreadable: Boolean, haFailed: Boolean, haSignedOutWithChoices: Boolean): String = when {
+    hooksUnreadable -> "the saved web hooks could not be read: tap for what to do in settings"
+    haFailed -> "home assistant cannot be used right now: tap to see why in settings"
+    haSignedOutWithChoices -> "home assistant is signed out: tap to sign in again in settings"
+    else -> "nothing is chosen yet: tap to set up automation in settings"
 }

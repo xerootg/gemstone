@@ -53,7 +53,8 @@ fun rememberHold(select: Int = ZuneMotion.HoldSelect, settle: Int = 8): HoldStat
 /**
  * When not [enabled] the element takes no touch but keeps its merged semantics, so a screen
  * reader still hears it as one item and hears that it is disabled. [onClickLabel] tells a screen
- * reader what a tap does where the element's text does not.
+ * reader what a tap does where the element's text does not, and [onLongClickLabel] what holding
+ * it offers, which nothing on screen says.
  */
 @OptIn(ExperimentalFoundationApi::class)
 fun Modifier.zuneHold(
@@ -62,8 +63,16 @@ fun Modifier.zuneHold(
     onClick: () -> Unit,
     enabled: Boolean = true,
     onClickLabel: String? = null,
-): Modifier =
-    combinedClickable(state.source, indication = null, enabled = enabled, onClickLabel = onClickLabel, onLongClick = onLongClick, onClick = onClick)
+    onLongClickLabel: String? = null,
+): Modifier = combinedClickable(
+    state.source,
+    indication = null,
+    enabled = enabled,
+    onClickLabel = onClickLabel,
+    onLongClickLabel = onLongClickLabel,
+    onLongClick = onLongClick,
+    onClick = onClick,
+)
 
 /**
  * Gives [content] a long press that waits for the second hold stage, [menu] millis, so the

@@ -90,7 +90,7 @@ fun WebHookSettings(app: ZuneApp, open: (Screen) -> Unit) {
                         overlay.show("remove ${hook.name}?", listOf(MenuAction("remove it: its address, headers and body are lost") { app.automation.remove(hook.id) }))
                     }
                 key(hook.id) {
-                    SettingRow(hook.name, detail = shownAddress(hook.address) + if (hook.guarded) " · guarded" else " · plain", onLongClick = { overlay.show(hook.name, menu) }) {
+                    SettingRow(hook.name, detail = shownAddress(hook.address) + if (hook.guarded) " · guarded" else " · plain", onLongClick = { overlay.show(hook.name, menu) }, holdLabel = "move or remove") {
                         open(Screen.WebHookForm(hook.id))
                     }
                 }

@@ -19,6 +19,7 @@ import io.github.xerootg.zunelauncher.automation.homeassistant.HA_PROVIDER
 import io.github.xerootg.zunelauncher.automation.webhooks.HOOK_PROVIDER
 import io.github.xerootg.zunelauncher.motion.HoldTiming
 import io.github.xerootg.zunelauncher.motion.zuneItem
+import io.github.xerootg.zunelauncher.music.LoadingLine
 import io.github.xerootg.zunelauncher.settings.SettingPage
 import io.github.xerootg.zunelauncher.ui.ZuneHoldSheet
 import io.github.xerootg.zunelauncher.ui.ZunePivot
@@ -39,6 +40,7 @@ import io.github.xerootg.zunelauncher.ui.ZuneScreen
 @Composable
 fun AutomationScreen(app: ZuneApp, focus: String?, open: (Screen) -> Unit) {
     val updates by app.automation.updates.collectAsState()
+    val haStatus by app.automation.homeAssistantStatus.collectAsState()
     val sections = remember(updates, focus) { app.automation.sections(focus) }
     var confirming by remember { mutableStateOf<Confirmation?>(null) }
     val onConfirm: (Confirmation) -> Unit = { confirming = it }
@@ -47,7 +49,11 @@ fun AutomationScreen(app: ZuneApp, focus: String?, open: (Screen) -> Unit) {
     Box(Modifier.fillMaxSize()) {
         ZuneScreen("automation", contentTop = 65f) {
             HoldTiming {
-                if (sections.isEmpty()) return@HoldTiming NothingChosen(open)
+                // While a saved server is still being made (just after the launcher starts) its
+                // sections are not known yet; waiting for them keeps the twist from starting
+                // without them and then starting over, swipe and all, when they arrive.
+                if (haStatus == Automation.HaStatus.BUILDING) return@HoldTiming LoadingLine()
+                if (sections.isEmpty()) return@HoldTiming NothingChosen(app, haStatus, updates, open)
                 // A new pager when the sections change, so it starts on the right one.
                 key(sections) {
                     val pager = rememberPagerState(app.automation.sectionIndex(focus, sections)) { sections.size }
@@ -77,14 +83,16 @@ fun AutomationScreen(app: ZuneApp, focus: String?, open: (Screen) -> Unit) {
     }
 }
 
-/** The page before anything is chosen: one row to settings, automation, where the choosing is done. */
+/**
+ * The page with nothing to show: one row to settings, automation, where the choosing is done, with
+ * a line saying why it is empty ([updates] follows the hooks and the choices it reads).
+ */
 @Composable
-private fun NothingChosen(open: (Screen) -> Unit) {
-    ZuneRow(
-        "choose what shows here",
-        Modifier.zuneItem(0),
-        detail = "nothing is chosen yet: tap to set up automation in settings",
-    ) { open(Screen.Setting(SettingPage.Automation)) }
+private fun NothingChosen(app: ZuneApp, haStatus: Automation.HaStatus, updates: List<Any?>, open: (Screen) -> Unit) {
+    val line = remember(haStatus, updates) {
+        nothingShownLine(app.automation.hooks.unreadable.value, haStatus == Automation.HaStatus.FAILED, app.automation.signedOutWithChoices())
+    }
+    ZuneRow("choose what shows here", Modifier.zuneItem(0), detail = line) { open(Screen.Setting(SettingPage.Automation)) }
 }
 
 /**
