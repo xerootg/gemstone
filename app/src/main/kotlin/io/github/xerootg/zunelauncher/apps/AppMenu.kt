@@ -2,7 +2,6 @@ package io.github.xerootg.zunelauncher.apps
 
 import io.github.xerootg.zunelauncher.Screen
 import io.github.xerootg.zunelauncher.ZuneApp
-import io.github.xerootg.zunelauncher.data.AppChoices
 import io.github.xerootg.zunelauncher.data.AppEntry
 import io.github.xerootg.zunelauncher.data.NotificationService
 import io.github.xerootg.zunelauncher.data.Note
@@ -74,13 +73,7 @@ private fun pinLabel(app: ZuneApp, pin: Pin) = if (app.prefs.isPinned(pin)) "unp
 /** Pins [pin] to home, or unpins it when it already is. */
 fun pinAction(app: ZuneApp, pin: Pin) = MenuAction(pinLabel(app, pin)) {
     app.prefs.togglePin(pin)
-    if (pin is Pin.Shortcut) {
-        // The system keeps one set of pinned shortcuts per app and profile, so it is told them all.
-        val pkg = pin.appKey.substringBefore('/')
-        val serial = pin.appKey.substringAfterLast('#').toLongOrNull() ?: return@MenuAction
-        val ids = app.prefs.pins.filterIsInstance<Pin.Shortcut>().filter { AppChoices.belongsTo(it.appKey, pkg, serial) }.map { it.id }
-        app.shortcuts.keepPinned(pin.appKey, ids)
-    }
+    if (pin is Pin.Shortcut) app.keepShortcutsPinned(pin.appKey)
 }
 
 /**

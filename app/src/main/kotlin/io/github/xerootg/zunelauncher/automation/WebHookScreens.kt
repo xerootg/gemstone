@@ -160,13 +160,7 @@ fun WebHookFormScreen(app: ZuneApp, id: String?) {
             item(key = "headers") {
                 ZuneTextBox(headers, { headers = it; problem = null }, "extra headers, one per line: name: value", Modifier.zuneItem(7), minLines = 2, kind = EntryKind.Literal)
             }
-            item(key = "risk") {
-                ZuneRow(
-                    if (guarded) "guarded" else "plain",
-                    Modifier.zuneItem(8),
-                    detail = if (guarded) "fires only after a confirmation and a hold" else "fires on one tap",
-                ) { guarded = !guarded }
-            }
+            item(key = "risk") { GuardedRow(guarded, Modifier.zuneItem(8)) { guarded = !guarded } }
             item(key = "riskNote") {
                 FormNote("tap to change; guarded is for anything that should not fire by accident", Modifier.zuneItem(9))
             }

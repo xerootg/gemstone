@@ -5,6 +5,7 @@ import android.os.Build
 import android.os.LocaleList
 import android.util.Log
 import android.util.Xml
+import io.github.xerootg.zunelauncher.data.AppChoices
 import io.github.xerootg.zunelauncher.data.AppShortcuts
 import io.github.xerootg.zunelauncher.automation.ActionHttp
 import io.github.xerootg.zunelauncher.automation.Automation
@@ -171,6 +172,17 @@ class ZuneApp : Application() {
                 prefs.pins.filter { it is Pin.Action && matches(it.id) }.forEach(prefs::unpin)
             }
         }
+        // Chosen shortcuts are pinned like home's, so one keeps working after its app stops
+        // listing it (saved sessions and conversations come and go); one no longer chosen is let go.
+        CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate).launch {
+            var before = emptySet<String>()
+            automation.appShortcuts.store.items.collect { items ->
+                if (items == null || automation.appShortcuts.store.unreadable.value) return@collect
+                val now = items.map { it.appKey }.toSet()
+                (before + now).forEach(::keepShortcutsPinned)
+                before = now
+            }
+        }
         // Servers are told honestly which app and phone are asking.
         val version = packageManager.getPackageInfo(packageName, 0).versionName ?: "unknown"
         // Subscriptions and places go along when moving to a new phone but never to a cloud
@@ -221,6 +233,16 @@ class ZuneApp : Application() {
         tilt = TiltSensor(this)
         apps.refresh()
         contacts.refresh()
+    }
+
+    /**
+     * Tells the system every shortcut of [appKey]'s app and profile kept here, on home or chosen
+     * as an action. While the chosen ones cannot be read, home's alone are told.
+     */
+    fun keepShortcutsPinned(appKey: String) {
+        val store = automation.appShortcuts.store
+        val chosen = store.items.value.orEmpty().takeUnless { store.unreadable.value }.orEmpty().map { it.appKey to it.shortcutId }
+        shortcuts.keepPinned(appKey, AppChoices.keptShortcuts(appKey, prefs.pins.filterIsInstance<Pin.Shortcut>(), chosen))
     }
 
     private companion object {

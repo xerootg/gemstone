@@ -84,13 +84,13 @@ private fun <T : Command> lineOf(kind: CommandActions<T>, command: T, plainToo: 
 /**
  * Looks again at what can be started each time the launcher comes to the front and whenever an
  * app changes its shortcuts, so a row follows what changed elsewhere (Tasker's settings, an app
- * dropping a shortcut, the home app).
+ * dropping a shortcut, the home app). [always] looks even with none saved, for settings.
  */
 @Composable
-private fun LookWhileInFront(app: ZuneApp, kind: CommandActions<*>) {
+private fun LookWhileInFront(app: ZuneApp, kind: CommandActions<*>, always: Boolean = false) {
     val changed by app.shortcuts.changed.collectAsState()
     LifecycleResumeEffect(kind, changed) {
-        app.automation.refreshLater(kind)
+        app.automation.refreshLater(kind, always)
         onPauseOrDispose { }
     }
 }
@@ -104,8 +104,8 @@ private fun LookWhileInFront(app: ZuneApp, kind: CommandActions<*>) {
 fun <T : Command> CommandSection(app: ZuneApp, kind: CommandActions<T>, focus: String?, open: (Screen) -> Unit, onConfirm: (Confirmation) -> Unit) {
     val items = kind.store.items.collectAsState().value ?: return LoadingLine()
     val unreadable by kind.store.unreadable.collectAsState()
-    // Followed so a row greys or comes back as soon as a look says so.
-    kind.look.collectAsState().value
+    // Passed to each row, so a row greys or comes back as soon as a look says so.
+    val look by kind.look.collectAsState()
     LookWhileInFront(app, kind)
     // Only for the moment the section takes to go: what to do about it is in settings.
     if (unreadable) return EmptyLine(kind.unreadableLine)
@@ -113,7 +113,7 @@ fun <T : Command> CommandSection(app: ZuneApp, kind: CommandActions<T>, focus: S
     val state = rememberLazyListState(initialFirstVisibleItemIndex = focused.coerceAtLeast(0))
     LazyColumn(Modifier.fillMaxSize(), state, contentPadding = WindowInsets.navigationBars.asPaddingValues()) {
         itemsIndexed(items, key = { _, it -> it.id }) { index, command ->
-            val action = kind.action(command)
+            val action = kind.action(command, look)
             val menu = listOf(pinEntry(app, action), settingsEntry(open, Screen.CommandForm(kind.id, command.id)))
             ActionRow(app, action, Modifier.zuneItem(index), lineOf(kind, command), menu, onConfirm)
         }
@@ -133,7 +133,7 @@ fun <T : Command> CommandSettings(app: ZuneApp, kind: CommandActions<T>, open: (
     val look by kind.look.collectAsState()
     val overlay = LocalOverlay.current
     val words = wordsOf(kind.id)
-    LookWhileInFront(app, kind)
+    LookWhileInFront(app, kind, always = true)
     if (kind.id == TASKER_PROVIDER) TaskerAccess(app, look?.all)
     val addBlocked = when (kind.id) {
         TASKER_PROVIDER -> look?.all?.takeIf { it == taskerLine(TaskerStatus.NotInstalled) }
@@ -166,7 +166,8 @@ fun <T : Command> CommandSettings(app: ZuneApp, kind: CommandActions<T>, open: (
                     ) { open(Screen.CommandForm(kind.id, command.id)) }
                 }
             }
-            SettingRow(words.add, detail = words.addDetail, blocked = addBlocked) {
+            // Tasker's reason is already said above, by what it needs.
+            SettingRow(words.add, detail = words.addDetail, blocked = addBlocked, showReason = kind.id != TASKER_PROVIDER) {
                 open(if (kind.id == SHORTCUT_PROVIDER) Screen.ShortcutPicker else Screen.CommandForm(kind.id, null))
             }
         }
@@ -183,7 +184,8 @@ fun <T : Command> CommandSettings(app: ZuneApp, kind: CommandActions<T>, open: (
 private fun TaskerAccess(app: ZuneApp, line: String?) {
     val context = LocalContext.current
     val activity = LocalActivity.current
-    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { app.automation.refreshLater(app.automation.tasker) }
+    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { app.automation.refreshLater(app.automation.tasker, always = true) }
+    var unopened by remember { mutableStateOf(false) }
     line ?: return
     when (line) {
         taskerLine(TaskerStatus.NoPermission) -> SettingRow("allow running tasker tasks", detail = "this launcher needs tasker's permission to run its tasks") {
@@ -200,9 +202,11 @@ private fun TaskerAccess(app: ZuneApp, line: String?) {
         }
         taskerLine(TaskerStatus.NoAccess) -> {
             SettingHint(line, top = 4f)
-            SettingRow("open tasker's preferences") {
+            SettingRow("open tasker's preferences", detail = if (unopened) "tasker would not open: open it from its icon" else null) {
                 val prefs = Intent(Tasker.ACTION_OPEN_PREFS).putExtra(Tasker.EXTRA_PREFS_TAB, Tasker.MISC_TAB).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                runCatching { context.startActivity(prefs) }
+                // A Tasker without that page opens at its start instead.
+                val start = Tasker.PACKAGES.firstNotNullOfOrNull { context.packageManager.getLaunchIntentForPackage(it) }?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                unopened = listOfNotNull(prefs, start).none { runCatching { context.startActivity(it) }.isSuccess }
             }
         }
         else -> SettingHint(line, top = 4f)
@@ -233,14 +237,19 @@ fun UnreadableList(line: String, add: String, reload: () -> Unit, startOver: () 
 fun ShortcutPickerScreen(app: ZuneApp, open: (Screen) -> Unit) {
     val entries by app.apps.apps.collectAsState()
     val changed by app.shortcuts.changed.collectAsState()
-    val offered by produceState<List<Pair<AppEntry, ShortcutInfo>>?>(null, entries, changed) {
+    // Null while reading, and also null inside when this launcher may not read them.
+    val offered by produceState<Offered?>(null, entries, changed) {
         value = withContext(Dispatchers.IO) {
-            entries.sortedBy { it.label.lowercase() }.flatMap { entry -> app.shortcuts.offered(entry).map { entry to it } }
+            Offered(
+                app.shortcuts.available.takeIf { it }?.let {
+                    entries.sortedBy { it.label.lowercase() }.flatMap { entry -> app.shortcuts.offered(entry).map { entry to it } }
+                },
+            )
         }
     }
     ZuneScreen("choose a shortcut") {
-        if (!app.shortcuts.available) return@ZuneScreen EmptyLine(shortcutBlockedLine(ShortcutState.NotHome, null).orEmpty())
-        val list = offered ?: return@ZuneScreen LoadingLine()
+        val read = offered ?: return@ZuneScreen LoadingLine()
+        val list = read.list ?: return@ZuneScreen EmptyLine(shortcutBlockedLine(ShortcutState.NotHome, null).orEmpty())
         if (list.isEmpty()) return@ZuneScreen EmptyLine("no app on this phone offers a shortcut")
         LazyColumn(Modifier.fillMaxSize(), contentPadding = WindowInsets.navigationBars.asPaddingValues()) {
             itemsIndexed(list, key = { _, (entry, info) -> "${entry.key}|${info.id}" }) { index, (entry, info) ->
@@ -252,6 +261,9 @@ fun ShortcutPickerScreen(app: ZuneApp, open: (Screen) -> Unit) {
         }
     }
 }
+
+/** The shortcuts the apps offer, as read; [list] is null when this launcher may not read them. */
+private class Offered(val list: List<Pair<AppEntry, ShortcutInfo>>?)
 
 /** A command's form, by the provider id of its [kind]; see each form. [close] leaves once it is saved. */
 @Composable
@@ -275,8 +287,9 @@ private fun TaskerForm(app: ZuneApp, id: String?, close: () -> Unit) {
         about = "sends the task to tasker once each time you fire it",
         fields = listOf(
             { m -> ZuneTextBox(task, { task = it }, "task name", m, kind = EntryKind.Label) },
-            { m -> FormNote("exactly as it is named in tasker: capitals, spaces and all", m) },
+            { m -> FormNote(if (task != task.trim()) CommandForm.EDGE_SPACE else "exactly as it is named in tasker: capitals, spaces and all", m) },
         ),
+        typed = listOf(task, guarded),
         guarded = guarded, onGuarded = { guarded = it },
         missing = if (task.isBlank()) CommandForm.NO_TASK else null,
         adding = existing == null,
@@ -301,6 +314,7 @@ private fun ShortcutForm(app: ZuneApp, id: String?, pick: PickedShortcut?, close
             { m -> ZuneTextBox(name, { name = it }, "name", m, kind = EntryKind.Line) },
             { m -> FormNote(pick?.let { "${it.appName} calls it \"${it.label}\"" }.orEmpty(), m) },
         ),
+        typed = listOf(name, guarded),
         guarded = guarded, onGuarded = { guarded = it },
         missing = if (name.isBlank()) CommandForm.NO_NAME else null,
         adding = existing == null,
@@ -330,6 +344,7 @@ private fun LinkForm(app: ZuneApp, id: String?, close: () -> Unit) {
             // Always present, so nothing below jumps as the address is typed.
             { m -> FormNote(if (problem == null) "listed as ${shownLink(address)}" else "", m) },
         ),
+        typed = listOf(name, address, guarded),
         guarded = guarded, onGuarded = { guarded = it },
         missing = problem,
         adding = existing == null,
@@ -342,6 +357,7 @@ private fun LinkForm(app: ZuneApp, id: String?, close: () -> Unit) {
  * What every command's form shares: a line about it, its own [fields], plain or guarded, what
  * still keeps it from being saved ([missing]), and save. Saved only sealed, off the main thread
  * with the save button waiting meanwhile; what is typed lives only in this page's memory until then.
+ * A failed save's line goes once anything [typed] changes.
  */
 @Composable
 private fun <T : Command> CommandFormFrame(
@@ -350,6 +366,7 @@ private fun <T : Command> CommandFormFrame(
     title: String,
     about: String,
     fields: List<@Composable (Modifier) -> Unit>,
+    typed: List<Any>,
     guarded: Boolean,
     onGuarded: (Boolean) -> Unit,
     missing: String?,
@@ -357,7 +374,7 @@ private fun <T : Command> CommandFormFrame(
     made: () -> T,
     close: () -> Unit,
 ) {
-    var problem by remember { mutableStateOf<String?>(null) }
+    var problem by remember(typed) { mutableStateOf<String?>(null) }
     var saving by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val after = fields.size + 1
@@ -365,13 +382,7 @@ private fun <T : Command> CommandFormFrame(
         LazyColumn(Modifier.fillMaxSize().imePadding(), contentPadding = WindowInsets.navigationBars.asPaddingValues()) {
             item(key = "about") { FormNote(about, Modifier.zuneItem(0)) }
             fields.forEachIndexed { index, field -> item(key = "field$index") { field(Modifier.zuneItem(index + 1)) } }
-            item(key = "risk") {
-                ZuneRow(
-                    if (guarded) "guarded" else "plain",
-                    Modifier.zuneItem(after),
-                    detail = if (guarded) "fires only after a confirmation and a hold" else "fires on one tap",
-                ) { onGuarded(!guarded) }
-            }
+            item(key = "risk") { GuardedRow(guarded, Modifier.zuneItem(after)) { onGuarded(!guarded) } }
             item(key = "riskNote") {
                 FormNote("tap to change; guarded is for anything that should not fire by accident", Modifier.zuneItem(after + 1))
             }

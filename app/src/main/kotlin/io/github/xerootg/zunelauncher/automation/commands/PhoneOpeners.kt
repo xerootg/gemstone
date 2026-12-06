@@ -26,11 +26,8 @@ class TaskerOpener(private val context: Context) : Opener<TaskerTask> {
     override fun open(command: TaskerTask): Fired {
         val (status, packageName) = status()
         if (packageName == null || status != TaskerStatus.Ready) return Fired.Failed("not sent: ${taskerLine(status)}")
-        val call = taskerCall(packageName, command.task, Random.nextLong())
-        val intent = Intent(call.action).setPackage(call.packageName).setData(call.data.toUri())
-        call.extras.forEach { (key, value) -> intent.putExtra(key, value) }
         return try {
-            context.sendBroadcast(intent)
+            context.sendBroadcast(taskerCall(packageName, command.task, Random.nextLong()).toIntent())
             Fired.Done("sent to tasker")
         } catch (e: Exception) {
             Log.w(TAG, "tasker refused the task (${e.javaClass.simpleName})")
@@ -45,11 +42,18 @@ class TaskerOpener(private val context: Context) : Opener<TaskerTask> {
         val permission = context.checkSelfPermission(Tasker.PERMISSION) == PackageManager.PERMISSION_GRANTED
         if (installed == null || !permission) return taskerStatus(installed, permission, null, null, false) to installed
         val receiver = try {
-            packages.queryBroadcastReceivers(Intent(Tasker.ACTION_TASK).setPackage(installed), 0).isNotEmpty()
+            packages.queryBroadcastReceivers(taskerCheck(installed, Random.nextLong()).toIntent(), 0).isNotEmpty()
         } catch (e: Exception) {
             false
         }
         return taskerStatus(installed, true, pref(Tasker.COLUMN_ENABLED), pref(Tasker.COLUMN_ACCESS), receiver) to installed
+    }
+
+    // One way from a call to the broadcast, so the check and the send can never differ.
+    private fun TaskerCall.toIntent(): Intent {
+        val intent = Intent(action).setPackage(packageName).setData(data.toUri())
+        extras.forEach { (key, value) -> intent.putExtra(key, value) }
+        return intent
     }
 
     private fun isInstalled(packages: PackageManager, name: String) = try {
@@ -108,7 +112,7 @@ class LinkOpener(private val context: Context) : Opener<LinkCommand> {
     override fun open(command: LinkCommand): Fired {
         // Checked again, so a link kept before a scheme was refused still never calls or messages.
         linkProblem(command.name, command.address)?.let { return Fired.Failed("not opened: $it") }
-        val intent = Intent(Intent.ACTION_VIEW, command.address.trim().toUri()).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        val intent = Intent(Intent.ACTION_VIEW, openedAddress(command.address).toUri()).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         return try {
             context.startActivity(intent)
             Fired.Done("opened")

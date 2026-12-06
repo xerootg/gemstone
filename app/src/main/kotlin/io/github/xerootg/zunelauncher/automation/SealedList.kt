@@ -95,6 +95,9 @@ open class SealedList<T>(
     @Synchronized
     fun remove(id: String) = write(current().filter { idOf(it) != id })
 
+    /** Runs [block] with no change to the list in between: what it reads stays so until it returns. */
+    fun <R> holding(block: () -> R): R = synchronized(this, block)
+
     private fun current(): List<T> {
         load()
         return _items.value.orEmpty()

@@ -119,8 +119,10 @@ with Jetpack Compose. Licensed under the GNU GPL v3.
   which settings asks for in one tap. Until then, and while Tasker is not installed or switched
   off, the tasks stay in place, greyed, with a line saying exactly what to switch on. App
   shortcuts are any shortcut an app offers (such as a saved session or a conversation), picked
-  from every app's list and named; a shortcut the app no longer offers stays, greyed, saying so,
-  and like the hold menus' shortcuts they open only while this launcher is the home app. Links
+  from every app's list and named. A chosen shortcut is pinned like one on home, so it keeps
+  working after the app stops listing it among its recent ones; one the app withdraws or disables
+  stays, greyed, saying so, and like the hold menus' shortcuts they open only while this launcher
+  is the home app. Links
   are a name and an address with any scheme an installed app opens, such as an app's own link;
   firing opens it in that app, or says in one line that no app does. Addresses that would call,
   text or email are not taken. A link's address is kept sealed and listed with everything after

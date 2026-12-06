@@ -56,6 +56,7 @@ const val LINK_PROVIDER = "link"
 object CommandForm {
     const val NO_NAME = "type a name for it"
     const val NO_TASK = "type the task's name exactly as it is in tasker"
+    const val EDGE_SPACE = "it starts or ends with a space: tasker finds it only if its name does too"
     const val NO_ADDRESS = "type the address to open"
     const val BAD_ADDRESS = "that is not an address: it starts with a scheme, such as https: or an app's own"
     const val NO_CALLS = "addresses that call, text or email cannot be added here"
@@ -80,6 +81,16 @@ fun linkProblem(name: String, address: String): String? {
         scheme in CALLING -> CommandForm.NO_CALLS
         else -> null
     }
+}
+
+/**
+ * [address] as it is opened: trimmed, its scheme in lower case, since apps say which schemes they
+ * open in lower case and the phone matches them exactly; the rest is left as typed.
+ */
+fun openedAddress(address: String): String {
+    val text = address.trim()
+    val scheme = schemeOf(text) ?: return text
+    return scheme + text.substring(scheme.length)
 }
 
 /**

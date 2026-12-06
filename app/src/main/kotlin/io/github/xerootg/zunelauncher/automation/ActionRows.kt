@@ -4,6 +4,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
 import io.github.xerootg.zunelauncher.Screen
 import io.github.xerootg.zunelauncher.ZuneApp
 import io.github.xerootg.zunelauncher.data.Pin
@@ -74,4 +79,21 @@ fun ActionRow(
             is Tap.Wait -> Unit
         }
     }
+}
+
+/**
+ * A form's plain-or-guarded row: a tap switches it. A screen reader hears a switch, on when
+ * [guarded], rather than a button whose name happens to change.
+ */
+@Composable
+fun GuardedRow(guarded: Boolean, modifier: Modifier = Modifier, onSwitch: () -> Unit) {
+    ZuneRow(
+        if (guarded) "guarded" else "plain",
+        modifier.semantics {
+            role = Role.Switch
+            toggleableState = ToggleableState(guarded)
+        },
+        detail = if (guarded) "fires only after a confirmation and a hold" else "fires on one tap",
+        onClick = onSwitch,
+    )
 }

@@ -12,9 +12,11 @@ import io.github.xerootg.zunelauncher.automation.commands.Tasker
 import io.github.xerootg.zunelauncher.automation.commands.TaskerStatus
 import io.github.xerootg.zunelauncher.automation.commands.TaskerTask
 import io.github.xerootg.zunelauncher.automation.commands.linkProblem
+import io.github.xerootg.zunelauncher.automation.commands.openedAddress
 import io.github.xerootg.zunelauncher.automation.commands.shortcutLine
 import io.github.xerootg.zunelauncher.automation.commands.shownLink
 import io.github.xerootg.zunelauncher.automation.commands.taskerCall
+import io.github.xerootg.zunelauncher.automation.commands.taskerCheck
 import io.github.xerootg.zunelauncher.automation.commands.taskerLine
 import io.github.xerootg.zunelauncher.automation.commands.taskerStatus
 import io.github.xerootg.zunelauncher.automation.webhooks.WebHookStore
@@ -53,7 +55,7 @@ class CommandsTest {
     private val values = MapValues()
     private var ids = 0
 
-    private fun tasks(opener: FakeOpener<TaskerTask>) = CommandActions(
+    private fun tasks(opener: Opener<TaskerTask>) = CommandActions(
         "tasker", "tasker task", "tasker", "run",
         SealedList(values, FakeBox(), "commands:tasker", TaskerTask.serializer(), TaskerTask::id, { it, id -> it.copy(id = id) }) { (++ids).toString() },
         opener,
@@ -95,6 +97,40 @@ class CommandsTest {
         // Each call distinct, so two are never taken for one.
         assertFalse(taskerCall("p", odd, 1).data == taskerCall("p", odd, 2).data)
         assertEquals("net.dinglisch.android.tasker.PERMISSION_RUN_TASKS", Tasker.PERMISSION)
+    }
+
+    @Test
+    fun theCheckForTaskersReceiverLooksLikeTheBroadcastItStandsFor() {
+        val check = taskerCheck("net.dinglisch.android.taskerm", 7)
+        val send = taskerCall("net.dinglisch.android.taskerm", "evening", 8)
+        // Tasker's receiver matches only a broadcast with its kind of data, so the check carries it too.
+        assertTrue(check.data.startsWith("id:"))
+        assertEquals(send.data.substringBefore(':'), check.data.substringBefore(':'))
+        assertEquals(send.action, check.action)
+        assertEquals(send.packageName, check.packageName)
+    }
+
+    @Test
+    fun withNoneSavedThePhoneIsAskedNothingExceptForSettings() {
+        val opener = FakeOpener<TaskerTask>(Look(all = taskerLine(TaskerStatus.NoAccess)))
+        val kind = tasks(opener)
+        kind.refresh()
+        assertEquals(0, opener.looked.get())
+        assertEquals(Look(), kind.look.value)
+        kind.refresh(always = true)
+        assertEquals(1, opener.looked.get())
+        assertEquals(taskerLine(TaskerStatus.NoAccess), kind.look.value?.all)
+    }
+
+    @Test
+    fun aRowIsGreyedByTheLookItIsGiven() {
+        val kind = tasks(FakeOpener())
+        val kept = kind.store.add(TaskerTask("", "evening"))
+        kind.refresh()
+        assertNull(kind.action(kept).blocked)
+        val line = taskerLine(TaskerStatus.NoAccess)
+        assertEquals(line, kind.action(kept, Look(all = line)).blocked)
+        assertNull(kind.action(kept, null).blocked)
     }
 
     @Test
@@ -145,6 +181,34 @@ class CommandsTest {
         assertEquals(listOf("app shortcuts"), kind.sections(null).map { it.title })
         assertTrue(kind.pinned(kept.id, "server") is Pinned.Known)
         assertEquals(0, opener.opened.get())
+    }
+
+    @Test
+    fun aTaskMadeGuardedWhileThePhoneIsAskedIsNotStartedFromAPlainTap() {
+        val opened = java.util.concurrent.atomic.AtomicInteger()
+        lateinit var kind: CommandActions<TaskerTask>
+        val opener = object : Opener<TaskerTask> {
+            // The owner saves it as guarded while the phone is being asked.
+            override fun look(commands: List<TaskerTask>): Look {
+                commands.singleOrNull()?.let { if (!it.guarded) kind.store.edit(it.copy(guarded = true)) }
+                return Look()
+            }
+            override fun open(command: TaskerTask): Fired {
+                opened.incrementAndGet()
+                return Fired.Done("sent to tasker")
+            }
+        }
+        kind = tasks(opener)
+        val kept = kind.store.add(TaskerTask("", "evening"))
+        val request = requestFor(kind.action(kept, Look()))
+        assertEquals(Fired.Failed(CommandActions.CHANGED), runBlocking { kind.fire(request) })
+        assertEquals(0, opened.get())
+    }
+
+    @Test
+    fun aLinksSchemeIsOpenedInLowerCaseAndTheRestAsTyped() {
+        assertEquals("https://Example.org/Path?Token=AbC", openedAddress("  HTTPS://Example.org/Path?Token=AbC "))
+        assertEquals("myapp:Open/Session", openedAddress("MyApp:Open/Session"))
     }
 
     @Test

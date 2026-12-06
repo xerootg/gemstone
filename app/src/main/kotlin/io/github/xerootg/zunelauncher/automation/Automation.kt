@@ -208,14 +208,17 @@ class Automation(
         }
     }
 
-    /** Opens [kind]'s list if need be and looks again at what can be started, in the background. */
-    fun refreshLater(kind: CommandActions<*>) {
-        scope.launch { refresh(kind) }
+    /**
+     * Opens [kind]'s list if need be and looks again at what can be started, in the background;
+     * [always] looks even with none saved (see [CommandActions.refresh]).
+     */
+    fun refreshLater(kind: CommandActions<*>, always: Boolean = false) {
+        scope.launch { refresh(kind, always) }
     }
 
-    private fun refresh(kind: CommandActions<*>) {
+    private fun refresh(kind: CommandActions<*>, always: Boolean = false) {
         try {
-            kind.refresh()
+            kind.refresh(always)
         } catch (e: Exception) {
             Log.w(TAG, "cannot look at the ${kind.title}: ${e.javaClass.simpleName}")
         }
@@ -225,12 +228,13 @@ class Automation(
     suspend fun <T : Command> save(kind: CommandActions<T>, command: T, adding: Boolean): Boolean = withContext(Dispatchers.IO) {
         try {
             if (adding) kind.store.add(command) else kind.store.edit(command)
-            kind.refresh()
-            true
         } catch (e: Exception) {
             Log.w(TAG, "cannot seal the ${kind.title}: ${e.javaClass.simpleName}")
-            false
+            return@withContext false
         }
+        // Kept by now whatever the look finds: a look that fails is not a failed save.
+        refresh(kind, always = true)
+        true
     }
 
     /** Removes the command [id] of [kind], and its pin once it is gone; one that cannot be sealed stays, pin and all. */

@@ -72,3 +72,10 @@ fun taskerCall(packageName: String, task: String, nonce: Long): TaskerCall = Tas
     "id:$nonce",
     mapOf(Tasker.EXTRA_VERSION to Tasker.VERSION, Tasker.EXTRA_TASK to task),
 )
+
+/**
+ * The broadcast that asks whether the Tasker at [packageName] takes tasks: the same as a real
+ * one but naming no task, and never sent. Tasker's receiver only matches a broadcast carrying
+ * its kind of data, so the check must carry it too or it would never find the receiver.
+ */
+fun taskerCheck(packageName: String, nonce: Long): TaskerCall = taskerCall(packageName, "", nonce)

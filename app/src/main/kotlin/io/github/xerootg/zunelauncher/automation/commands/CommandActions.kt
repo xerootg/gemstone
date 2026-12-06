@@ -61,13 +61,17 @@ class CommandActions<T : Command>(
     /** The line for a kept list that cannot be read. */
     val unreadableLine = "the saved $title could not be read on this phone"
 
-    fun action(command: T) = AutomationAction(
+    /**
+     * [command] as an action, greyed by [look]; a screen passes the look it follows as state, so
+     * its rows change when the look does.
+     */
+    fun action(command: T, look: Look? = _look.value) = AutomationAction(
         "$id:${command.id}",
         command.name,
         kind,
         if (command.guarded) Risk.Guarded else Risk.Plain,
         verb,
-        blocked = _look.value?.of(command.id),
+        blocked = look?.of(command.id),
     )
 
     override fun sections(visiting: String?): List<Section> {
@@ -84,10 +88,15 @@ class CommandActions<T : Command>(
 
     override val updates: Flow<Any?> = combine(store.items, store.unreadable, _look) { items, unreadable, look -> Triple(items, unreadable, look) }
 
-    /** Opens the list if need be and looks again at what can be started; off the main thread. */
-    fun refresh() {
+    /**
+     * Opens the list if need be and looks again at what can be started; off the main thread.
+     * With none saved there is nothing to grey, so the phone is asked nothing (looking can wake
+     * another app) unless [always], for settings, which says what to set up before adding one.
+     */
+    fun refresh(always: Boolean = false) {
         store.load()
-        _look.value = opener.look(store.items.value.orEmpty())
+        val items = store.items.value.orEmpty()
+        _look.value = if (items.isEmpty() && !always) Look() else opener.look(items)
     }
 
     override suspend fun actions(): Listing {
@@ -101,7 +110,11 @@ class CommandActions<T : Command>(
         // Made guarded since the tap was decided (a pin on home, say): only a confirmation starts it now.
         if (command.guarded && request.action.risk != Risk.Guarded) return Fired.Failed(NOW_GUARDED)
         opener.look(listOf(command)).of(command.id)?.let { return Fired.Failed("not started: $it") }
-        return opener.open(command)
+        // Started only as it was looked at, with no edit in between: one made guarded while the
+        // phone was asked is not started from a plain tap.
+        return store.holding {
+            if (store.items.value?.firstOrNull { it.id == command.id } != command) Fired.Failed(CHANGED) else opener.open(command)
+        }
     }
 
     override suspend fun afterFire(request: FireRequest, result: Fired) = refresh()
@@ -109,5 +122,6 @@ class CommandActions<T : Command>(
     companion object {
         const val GONE = "it is no longer saved"
         const val NOW_GUARDED = "not started: it is guarded now; open it on the automation page"
+        const val CHANGED = "not started: it was changed just now; try again"
     }
 }

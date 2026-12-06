@@ -46,6 +46,18 @@ object AppChoices {
     /** Whether the app key [key] is a launcher entry of [pkg] in the profile with serial [serial]. */
     fun belongsTo(key: String, pkg: String, serial: Long): Boolean = key.startsWith("$pkg/") && key.endsWith("#$serial")
 
+    /**
+     * Every shortcut id of [appKey]'s app and profile this launcher keeps: those pinned on [home]
+     * and those [chosen] as actions (app key to shortcut id). The system keeps one set of pinned
+     * shortcuts per app and profile and replaces it whole, so it is always told all of them.
+     */
+    fun keptShortcuts(appKey: String, home: List<Pin.Shortcut>, chosen: List<Pair<String, String>>): List<String> {
+        val pkg = appKey.substringBefore('/')
+        val serial = appKey.substringAfterLast('#').toLongOrNull() ?: return emptyList()
+        val pinned = home.filter { belongsTo(it.appKey, pkg, serial) }.map { it.id }
+        return (pinned + chosen.filter { belongsTo(it.first, pkg, serial) }.map { it.second }).distinct()
+    }
+
     private val Spaces = Regex(" {2,}")
 
     private fun lines(value: Any?): List<String> = (value as? String).orEmpty().split('\n').filter { it.isNotEmpty() }
