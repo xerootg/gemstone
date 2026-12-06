@@ -179,6 +179,13 @@ private fun Modifier.ignoreInput(): Modifier = this
 
 val LocalBack = staticCompositionLocalOf<() -> Unit> { {} }
 
+/**
+ * Whether the page reading it is still the top of the stack, asked when needed rather than
+ * composed: work a page started can finish after a back pressed meanwhile already took the page
+ * away, and must not then go back once more. See [BackWhenDone].
+ */
+val LocalInFront = staticCompositionLocalOf<() -> Boolean> { { true } }
+
 @Composable
 fun <S> ZuneNavHost(navigator: ZuneNavigator<S>, modifier: Modifier = Modifier, content: @Composable (S) -> Unit) {
     val holder = rememberSaveableStateHolder()
@@ -245,7 +252,12 @@ fun <S> ZuneNavHost(navigator: ZuneNavigator<S>, modifier: Modifier = Modifier, 
                 // Neither page of a flip takes touches: the arriving one is turned edge-on, or still
                 // face down, for much of it, and a tap there would act on a page nobody can see yet.
                 val deaf = leaving || run?.flip == true
-                CompositionLocalProvider(LocalTransition provides scope, LocalEntryKeep provides keeps.getOrPut(entry.id, ::EntryKeep)) {
+                val inFront = remember(entry) { { navigator.top === entry } }
+                CompositionLocalProvider(
+                    LocalTransition provides scope,
+                    LocalEntryKeep provides keeps.getOrPut(entry.id, ::EntryKeep),
+                    LocalInFront provides inFront,
+                ) {
                     holder.SaveableStateProvider(entry.id) {
                         Box(Modifier.fillMaxSize().then(turn).then(if (deaf) Modifier.ignoreInput() else Modifier)) {
                             content(entry.screen)

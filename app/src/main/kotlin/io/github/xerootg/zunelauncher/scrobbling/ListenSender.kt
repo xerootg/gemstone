@@ -12,10 +12,11 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import java.util.concurrent.atomic.AtomicLong
 
 /**
- * Sends what [Scrobbler] finds to the account in [settings]: playing-now reports at once and
- * never again, and listens through [queue], oldest first, in batches.
+ * Sends what [Scrobbler] finds to the account in [settings]: playing-now reports one at a time
+ * and never again, and listens through [queue], oldest first, in batches.
  *
  * A listen is taken off the queue only when the service answers that it took it, with two
  * exceptions. Listens the service turns down as malformed would never be taken, so they are sent
@@ -56,6 +57,17 @@ class ListenSender(
     private var rejected = 0
     private var rejectedFor: Pair<ScrobbleAccount, String>? = null
 
+    // The last flush ended on a batch that went out with no answer back. A connection merely
+    // reported as there does not flush again then: a server that takes requests and never
+    // answers would cost a second batch at once. Touched only while [sending] is held.
+    private var unanswered = false
+
+    // Playing-now reports go one at a time, so an older one cannot land after a newer one and
+    // overwrite it on the profile; [turns] is the latest place in line, and a report whose place
+    // is no longer the latest when its turn comes is dropped.
+    private val announcing = Mutex()
+    private val turns = AtomicLong()
+
     // Flushes asked for and not yet over, waiting for their turn included.
     private val flushing = MutableStateFlow(0)
 
@@ -73,15 +85,36 @@ class ListenSender(
         sending.withLock { sendAll() }
     }
 
-    /** Says [listen] is playing now, once; a failure is let go, as a later song will say it again. */
-    suspend fun playingNow(listen: Listen) {
-        val (client, sentWith) = ready() ?: return
+    /**
+     * A place in line for a playing-now report, taken in the order the reports are made (the
+     * player's thread); every report given an earlier place is dropped from now on. Taken alone
+     * when the player moves to something not reported, so nothing still waiting says an item
+     * plays that no longer does.
+     */
+    fun nextTurn(): Long = turns.incrementAndGet()
+
+    /**
+     * Says [listen] is playing now, once, after any report still on its way, and only if [turn]
+     * is still the latest by then; a failure is let go, as a later song will say it again.
+     */
+    suspend fun playingNow(listen: Listen, turn: Long = nextTurn()) = announcing.withLock {
+        if (turn != turns.get()) return@withLock
+        val (client, sentWith) = ready() ?: return@withLock
         val token = sentWith.second
         if (client.playingNow(token, listen) == Sent.Refused) settings.refuse(sentWith)
     }
 
     /** Sends whatever waits, until the queue is empty or sending stops working for now. */
     suspend fun flush() = whileFlushing { sending.withLock { sendAll() } }
+
+    /**
+     * Sends whatever waits as the phone has a connection; [changed] is whether it is a new one
+     * rather than the one already there being reported. After a batch that went with no answer
+     * only a new one flushes again, or the next listen kept.
+     */
+    suspend fun flushOnConnection(changed: Boolean) = whileFlushing {
+        sending.withLock { if (changed || !unanswered) sendAll() }
+    }
 
     private suspend fun whileFlushing(block: suspend () -> Unit) {
         flushing.update { it + 1 }
@@ -93,6 +126,7 @@ class ListenSender(
     }
 
     private suspend fun sendAll() {
+        unanswered = false
         var most = ListenBrainzClient.MOST
         while (true) {
             currentCoroutineContext().ensureActive()
@@ -122,7 +156,10 @@ class ListenSender(
             }
             when (sent) {
                 Sent.Accepted -> rejected = 0
-                Sent.MaybeSent -> return
+                Sent.MaybeSent -> {
+                    unanswered = true
+                    return
+                }
                 Sent.Refused -> return settings.refuse(sentWith)
                 Sent.NotSent -> return
                 Sent.NotTaken -> return settings.stick(Stuck.NotTaken, sentWith)

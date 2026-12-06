@@ -49,4 +49,15 @@ class PayloadTest {
         // Seconds, and an unknown length and empty album left out.
         assertEquals(Listen("song", "artist", null, null, 1_700_000_000), PlayedItem("local", Reported.Music, " song ", "artist", "", 0).listen(1_700_000_000_999))
     }
+
+    @Test
+    fun aNameThatStandsInForAMissingOneIsNoName() {
+        // The library's word for an untagged artist, and what servers say instead.
+        assertEquals(null, PlayedItem("local", Reported.Music, "song", "unknown", "album", 0).listen(0))
+        assertEquals(null, PlayedItem("subsonic-1", Reported.Music, "song", "[Unknown Artist]", "album", 0).listen(0))
+        assertEquals(null, PlayedItem("local", Reported.Music, "Unknown", "artist", "album", 0).listen(0))
+        // As the album it is left out, and the listen still goes.
+        assertEquals(Listen("song", "artist", null, null, 0), PlayedItem("local", Reported.Music, "song", "artist", "unknown", 0).listen(0))
+        assertEquals(Listen("song", "artist", null, null, 0), PlayedItem("jellyfin-1", Reported.Music, "song", "artist", "[Unknown Artist]", 0).listen(0))
+    }
 }

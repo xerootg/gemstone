@@ -21,6 +21,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.TimeUnit
 
 class ListenSenderTest {
@@ -180,6 +181,78 @@ class ListenSenderTest {
         assertEquals(null, body["payload"]!!.jsonArray[0].jsonObject["listened_at"])
         assertEquals(0, queue.count.value)
         assertTrue(blobs.texts.isEmpty())
+    }
+
+    @Test
+    fun fastSkipsSendPlayingNowInOrderAndDropTheStale() = runBlocking {
+        // The first report is slow to be answered; two skips follow while it is on its way. The
+        // server notes when each request reached it and which song it named.
+        val arrived = CopyOnWriteArrayList<Pair<Long, String>>()
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val track = Json.parseToJsonElement(request.body.readUtf8()).jsonObject["payload"]!!.jsonArray[0]
+                    .jsonObject["track_metadata"]!!.jsonObject["track_name"]!!.jsonPrimitive.content
+                arrived += System.nanoTime() to track
+                return if (arrived.size == 1) ok().setHeadersDelay(500, TimeUnit.MILLISECONDS) else ok()
+            }
+        }
+        val sending = sender(settings, queue)
+        val first = sending.nextTurn()
+        val slow = launch(Dispatchers.IO) { sending.playingNow(listen(1), first) }
+        server.takeRequest(3, TimeUnit.SECONDS)
+        val second = sending.nextTurn()
+        val third = sending.nextTurn()
+        // Started newest first, so only the turns, not the order they start in, keep the order.
+        val newest = launch(Dispatchers.IO) { sending.playingNow(listen(3), third) }
+        val skipped = launch(Dispatchers.IO) { sending.playingNow(listen(2), second) }
+        listOf(slow, newest, skipped).forEach { it.join() }
+        // The skipped song never went, and the newest reached the server only once the slow one
+        // had been answered, not while it was still on its way.
+        assertEquals(listOf("song 1", "song 3"), arrived.map { it.second })
+        assertTrue(arrived[1].first - arrived[0].first >= TimeUnit.MILLISECONDS.toNanos(450))
+    }
+
+    @Test
+    fun aPlayingNowForAnItemNoLongerPlayingIsDropped() = runBlocking {
+        val sending = sender(settings, queue)
+        val turn = sending.nextTurn()
+        // The player moved on to something not reported before the report's turn came.
+        sending.nextTurn()
+        sending.playingNow(listen(1), turn)
+        assertEquals(0, server.requestCount)
+    }
+
+    @Test
+    fun noSecondFlushRightAfterABatchWithNoAnswer() = runBlocking {
+        (1..60).forEach { queue.add(listen(it)) }
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest) = MockResponse().setSocketPolicy(SocketPolicy.NO_RESPONSE)
+        }
+        val sending = sender(settings, queue)
+        sending.flush()
+        assertEquals(1, server.requestCount)
+        // The system answering a new registration with the connection already there is no change.
+        sending.flushOnConnection(changed = false)
+        assertEquals(1, server.requestCount)
+        assertEquals(10, queue.count.value)
+        // A new connection does send again.
+        sending.flushOnConnection(changed = true)
+        assertEquals(2, server.requestCount)
+    }
+
+    @Test
+    fun theNextListenSendsAgainAfterABatchWithNoAnswer() = runBlocking {
+        server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.NO_RESPONSE))
+        repeat(2) { server.enqueue(ok()) }
+        val sending = sender(settings, queue)
+        sending.keep(listen(1))
+        sending.keep(listen(2))
+        assertEquals(2, server.requestCount)
+        assertEquals(0, queue.count.value)
+        // Once a batch was answered, the connection already there flushes as before.
+        queue.add(listen(3))
+        sending.flushOnConnection(changed = false)
+        assertEquals(3, server.requestCount)
     }
 
     @Test
