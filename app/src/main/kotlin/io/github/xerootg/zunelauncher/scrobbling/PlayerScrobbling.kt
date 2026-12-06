@@ -29,7 +29,9 @@ import kotlinx.coroutines.launch
  * Listens left waiting are sent when the phone has a connection: the network is listened to
  * only while some wait and could be sent, and the system tells it of a connection at once if
  * there is one, which is also how they go out as the service starts. After a batch that went
- * with no answer, only a new connection or the next listen sends again (see [ListenSender.flushOnConnection]).
+ * with no answer, only a new connection or the next listen sends again (see [ListenSender.flushOnConnection]):
+ * the first answer to a registration is no change only when it names the connection that was
+ * already up at registration; registered while offline, the connection that later appears is new.
  */
 class PlayerScrobbling(context: Context, private val player: Player, scrobbling: Scrobbling, parent: CoroutineScope) : Player.Listener {
     // Scrobbling going wrong (storage full, the key store refusing) must never stop the music;
@@ -47,14 +49,15 @@ class PlayerScrobbling(context: Context, private val player: Player, scrobbling:
     private var listening = false
     private var closed = false
 
-    // Whether the system has yet to answer a registration with the connection already there:
-    // that first answer is no change, so it does not flush again after a batch that went with
-    // no answer; any later one is the phone moving to a new connection.
-    private var registering = false
+    // The connection that was up when the callback was registered, until the system first
+    // answers: an answer naming it is no change, so it does not flush again after a batch that
+    // went with no answer. Any other network, or any later answer, is the phone moving to a new
+    // connection; registered while offline this is null, so the first connection is new too.
+    private var upAtRegistration: Network? = null
 
     private val connected = object : ConnectivityManager.NetworkCallback() {
         override fun onAvailable(network: Network) {
-            val changed = synchronized(this@PlayerScrobbling) { !registering.also { registering = false } }
+            val changed = synchronized(this@PlayerScrobbling) { (network != upAtRegistration).also { upAtRegistration = null } }
             scope.launch { sender.flushOnConnection(changed) }
         }
     }
@@ -126,7 +129,7 @@ class PlayerScrobbling(context: Context, private val player: Player, scrobbling:
         if (want) {
             // The system can refuse (too many callbacks in this app); then waiting listens go
             // with the next one heard, and this is tried again when the wanting next changes.
-            registering = true
+            upAtRegistration = network.activeNetwork
             if (runCatching { network.registerDefaultNetworkCallback(connected) }.isFailure) return
         } else {
             runCatching { network.unregisterNetworkCallback(connected) }

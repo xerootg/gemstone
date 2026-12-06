@@ -21,6 +21,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.TimeUnit
 
 class ListenSenderTest {
@@ -184,9 +185,17 @@ class ListenSenderTest {
 
     @Test
     fun fastSkipsSendPlayingNowInOrderAndDropTheStale() = runBlocking {
-        // The first report is slow to be answered; two skips follow while it is on its way.
-        server.enqueue(ok().setHeadersDelay(500, TimeUnit.MILLISECONDS))
-        server.enqueue(ok())
+        // The first report is slow to be answered; two skips follow while it is on its way. The
+        // server notes when each request reached it and which song it named.
+        val arrived = CopyOnWriteArrayList<Pair<Long, String>>()
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val track = Json.parseToJsonElement(request.body.readUtf8()).jsonObject["payload"]!!.jsonArray[0]
+                    .jsonObject["track_metadata"]!!.jsonObject["track_name"]!!.jsonPrimitive.content
+                arrived += System.nanoTime() to track
+                return if (arrived.size == 1) ok().setHeadersDelay(500, TimeUnit.MILLISECONDS) else ok()
+            }
+        }
         val sending = sender(settings, queue)
         val first = sending.nextTurn()
         val slow = launch(Dispatchers.IO) { sending.playingNow(listen(1), first) }
@@ -197,11 +206,10 @@ class ListenSenderTest {
         val newest = launch(Dispatchers.IO) { sending.playingNow(listen(3), third) }
         val skipped = launch(Dispatchers.IO) { sending.playingNow(listen(2), second) }
         listOf(slow, newest, skipped).forEach { it.join() }
-        // The skipped song never went, and the newest went only after the slow one was answered.
-        assertEquals(2, server.requestCount)
-        val track = Json.parseToJsonElement(server.takeRequest().body.readUtf8()).jsonObject["payload"]!!.jsonArray[0]
-            .jsonObject["track_metadata"]!!.jsonObject["track_name"]!!.jsonPrimitive.content
-        assertEquals("song 3", track)
+        // The skipped song never went, and the newest reached the server only once the slow one
+        // had been answered, not while it was still on its way.
+        assertEquals(listOf("song 1", "song 3"), arrived.map { it.second })
+        assertTrue(arrived[1].first - arrived[0].first >= TimeUnit.MILLISECONDS.toNanos(450))
     }
 
     @Test

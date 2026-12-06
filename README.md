@@ -333,13 +333,14 @@ with Jetpack Compose. Licensed under the GNU GPL v3.
   audiobooks (those two off until you turn them on); a listen already waiting when its source is
   switched off is still sent. One master choice stops all sending, waiting listens included, and
   keeps the token. Videos are never reported, nor a song whose name or artist only stands in for
-  a missing one ("unknown", "[Unknown Artist]"); such an album name is left out. Listens that cannot be sent wait on the phone, the latest
-  thousand at most, and go out in order, in batches, when there is a connection while the player
-  runs; a batch that went out with no answer back is not sent again, so a listen may be lost but
-  is never counted twice, and sending stops there until the next try, so a server that never
-  answers costs one batch a try rather than the whole queue. A server that keeps turning listens away (a wrong address on a server of
-  your own) makes sending wait, with a line on the page, until the account is saved again or the
-  launcher restarts. Nothing about what was played is logged.
+  a missing one ("unknown", "[Unknown Artist]", "Various Artists"); such an album name is left
+  out. Listens that cannot be sent wait on the phone, the latest thousand at most, and go out in
+  order, in batches, when there is a connection while the player runs; a batch that went out
+  with no answer back is not sent again, so a listen may be lost but is never counted twice, and
+  sending stops there until the next try, so a server that never answers costs one batch a try
+  rather than the whole queue. A server that keeps turning listens away (a wrong address on a
+  server of your own) makes sending wait, with a line on the page, until the account is saved
+  again or the launcher restarts. Nothing about what was played is logged.
 - **Settings**: a plain list of setting names, each opening its own page: home screen, theme
   (follows the system, dark, light), accent colour (follows the system's wallpaper accent on
   Android 12 and later, or one of six fixed colours), app icons, hidden apps, now playing
