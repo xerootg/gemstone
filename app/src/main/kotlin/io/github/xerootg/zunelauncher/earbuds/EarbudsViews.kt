@@ -126,8 +126,10 @@ fun rememberNoiseToggle(earbuds: Earbuds): NoiseToggle? {
     val link by earbuds.link.state.collectAsState()
     val takesNoise = model?.noise != EarbudModel.Noise.None
     LifecycleStartEffect(present, access, takesNoise) {
-        if (present && access == EarbudsAccess.Granted && takesNoise) earbuds.openLink(LinkUser.NowPlaying)
-        onStopOrDispose { earbuds.closeLink(LinkUser.NowPlaying) }
+        // Lets go only of a hold this effect took, so it never spends another copy's hold.
+        val held = present && access == EarbudsAccess.Granted && takesNoise
+        if (held) earbuds.openLink(LinkUser.NowPlaying)
+        onStopOrDispose { if (held) earbuds.closeLink(LinkUser.NowPlaying) }
     }
     return noiseToggle(present, access, model, link, Build.VERSION.SDK_INT)
 }

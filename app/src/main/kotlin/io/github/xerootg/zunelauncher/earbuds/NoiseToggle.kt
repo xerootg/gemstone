@@ -54,7 +54,9 @@ fun noiseToggle(present: Boolean, access: EarbudsAccess, model: EarbudModel?, li
     if (!present || access != EarbudsAccess.Granted || model?.noise == EarbudModel.Noise.None) return null
     val open = link as? LinkState.Open ?: return null
     val mode = open.mode ?: return null
-    val next = nextMode(mode, noiseCycle(model, open)) ?: return null
+    // One mode alone leaves nothing to toggle between, whichever mode the set reports now.
+    val cycle = noiseCycle(model, open).takeIf { it.size >= 2 } ?: return null
+    val next = nextMode(mode, cycle) ?: return null
     val headset = model?.form == EarbudModel.Form.Headset
     return NoiseToggle(mode, next, linkBlocked(headset, access, connected = true, link, sdk, needsEar = true, what = "noise control"))
 }

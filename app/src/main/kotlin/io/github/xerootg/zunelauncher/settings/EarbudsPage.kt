@@ -80,8 +80,10 @@ internal fun EarbudsPage(app: ZuneApp, requestAccess: () -> Unit) {
         onPauseOrDispose {}
     }
     LifecycleStartEffect(present, access) {
-        if (present && access == EarbudsAccess.Granted) earbuds.openLink(LinkUser.Page)
-        onStopOrDispose { earbuds.closeLink(LinkUser.Page) }
+        // Lets go only of a hold this effect took, so it never spends another copy's hold.
+        val held = present && access == EarbudsAccess.Granted
+        if (held) earbuds.openLink(LinkUser.Page)
+        onStopOrDispose { if (held) earbuds.closeLink(LinkUser.Page) }
     }
 
     val sdk = Build.VERSION.SDK_INT

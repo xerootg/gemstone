@@ -88,6 +88,8 @@ class NoiseToggleTest {
         assertNull(noiseToggle(true, granted, EarbudModel.AirPods2, open(Off), sdk))
         // Nor does a set left with one mode to go to, as a cancel-only headset with off left out.
         assertNull(noiseToggle(true, granted, EarbudModel.BeatsStudio3, open(NoiseCancelling, mapOf(BudSetting.AllowOff to 0)), sdk))
+        // Even while it still reports the mode left out.
+        assertNull(noiseToggle(true, granted, EarbudModel.BeatsStudio3, open(Off, mapOf(BudSetting.AllowOff to 0)), sdk))
     }
 
     @Test
