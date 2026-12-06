@@ -129,6 +129,12 @@ private fun HaSection(app: ZuneApp, ha: HomeAssistantActions, domain: String, fo
             view.problem?.let { EmptyLine(it, Modifier.zunePress(highlight = palette.text) { ha.refreshLater(app) }) }
         }
         val visitingAction = visiting?.let { actions[it.entityId] }
+        // Opened from a pin to an entity that is not chosen, with nothing chosen beside it, the
+        // section would otherwise be blank while the server is read, and after a read without it.
+        val pinnedHere = focus?.removePrefix("$HA_PROVIDER:")?.startsWith("$domain.") == true
+        if (list.isEmpty() && visitingAction == null && pinnedHere && view.problem == null) {
+            item(key = "pinned") { if (view.read) EmptyLine(HomeAssistantActions.GONE) else LoadingLine() }
+        }
         val first = if (visitingAction != null) 1 else 0
         if (visitingAction != null) {
             item(key = "visiting") {
