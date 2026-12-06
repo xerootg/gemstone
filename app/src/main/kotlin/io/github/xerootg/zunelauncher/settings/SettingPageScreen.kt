@@ -55,6 +55,7 @@ fun SettingPageScreen(
         when (page) {
             SettingPage.Theme -> Choices(ThemeChoices, prefs.theme, prefs::chooseTheme)
             SettingPage.Accent -> AccentChoices(prefs)
+            SettingPage.Typeface -> TypefaceSettings(app)
             SettingPage.Icons -> Choices(IconChoices, prefs.showIcons, prefs::chooseShowIcons)
             SettingPage.HiddenApps -> HiddenApps(app)
             SettingPage.Transport -> {

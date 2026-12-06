@@ -7,6 +7,7 @@ import io.github.xerootg.zunelauncher.data.SettingValues
 enum class SettingPage(val title: String) {
     Theme("theme"),
     Accent("accent"),
+    Typeface("typeface"),
     Icons("app icons"),
     HiddenApps("hidden apps"),
     Transport("now playing controls"),
@@ -31,6 +32,9 @@ val ThemeChoices = listOf(
     Choice("dark", SettingValues.THEME_DARK),
     Choice("light", SettingValues.THEME_LIGHT),
 )
+
+/** Whether the owner's own font files draw the launcher's type. */
+val TypefaceChoices = listOf(Choice("selawik (built in)", false), Choice("your own fonts", true))
 
 val IconChoices = listOf(Choice("shown in lists", true), Choice("hidden", false))
 

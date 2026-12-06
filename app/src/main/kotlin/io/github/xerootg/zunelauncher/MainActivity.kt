@@ -7,8 +7,11 @@ import android.content.Intent
 import android.graphics.drawable.ColorDrawable
 import android.net.Uri
 import android.os.Bundle
+import android.os.SystemClock
 import android.provider.Settings
 import android.util.Log
+import android.view.View
+import android.view.ViewTreeObserver
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
@@ -33,6 +36,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
+import androidx.lifecycle.lifecycleScope
 import io.github.xerootg.zunelauncher.apps.AppsScreen
 import io.github.xerootg.zunelauncher.apps.RenameAppScreen
 import io.github.xerootg.zunelauncher.automation.AutomationScreen
@@ -117,6 +121,7 @@ import io.github.xerootg.zunelauncher.settings.YtMusicWarningScreen
 import io.github.xerootg.zunelauncher.settings.contactsTap
 import io.github.xerootg.zunelauncher.ui.LocalOverlay
 import io.github.xerootg.zunelauncher.ui.LocalPalette
+import io.github.xerootg.zunelauncher.ui.LocalZuneFace
 import io.github.xerootg.zunelauncher.ui.OverlayState
 import io.github.xerootg.zunelauncher.ui.ZuneAccents
 import io.github.xerootg.zunelauncher.ui.ZuneMenuOverlay
@@ -247,6 +252,9 @@ val LocalOpen = staticCompositionLocalOf<(Screen) -> Unit> { {} }
 /** One press of the phone's home button, and whether the launcher was in front when it came. */
 private class HomeKeyPress(val wasInFront: Boolean)
 
+/** The longest the first frame waits for the owner's fonts. */
+private const val MAX_FIRST_FRAME_WAIT_MS = 500L
+
 class MainActivity : ComponentActivity() {
     private val app get() = application as ZuneApp
     // A new object for each press, so the root acts on every one, even two alike.
@@ -276,6 +284,12 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
+        if (app.prefs.ownFonts) {
+            // Read off the main thread from now, while the window comes up; the first frame
+            // waits for them rather than flashing the bundled typeface and then swapping it.
+            lifecycleScope.launch { app.ownFonts.load() }
+            holdFirstFrameUntil { app.ownFonts.ready }
+        }
         setContent {
             ZuneRoot(
                 app = app,
@@ -288,6 +302,23 @@ class MainActivity : ComponentActivity() {
                 applyBars = ::applyBars,
             )
         }
+    }
+
+    /**
+     * Holds back drawing the window until [ready], or [MAX_FIRST_FRAME_WAIT_MS] at the most, so a
+     * slow phone shows the bundled typeface rather than nothing. Declining a draw schedules the
+     * next frame, which asks again.
+     */
+    private fun holdFirstFrameUntil(ready: () -> Boolean) {
+        val content = findViewById<View>(android.R.id.content)
+        val start = SystemClock.uptimeMillis()
+        content.viewTreeObserver.addOnPreDrawListener(object : ViewTreeObserver.OnPreDrawListener {
+            override fun onPreDraw(): Boolean {
+                if (!ready() && SystemClock.uptimeMillis() - start < MAX_FIRST_FRAME_WAIT_MS) return false
+                content.viewTreeObserver.removeOnPreDrawListener(this)
+                return true
+            }
+        })
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -439,7 +470,10 @@ private fun ZuneRoot(
         resolveAccent(prefs.accent, fixedAccents, system, !dark),
     )
     SideEffect { applyBars(dark, palette.background.toArgb()) }
+    val face = app.ownFonts.faceFor(prefs.ownFonts)
     LaunchedEffect(prefs.tilt) { app.tilt.wanted = prefs.tilt }
+    // Chosen while the launcher runs, the owner's fonts are read then; a second read returns at once.
+    LaunchedEffect(prefs.ownFonts) { if (prefs.ownFonts) app.ownFonts.load() }
 
     val scope = rememberCoroutineScope()
     val navigator = remember {
@@ -482,6 +516,7 @@ private fun ZuneRoot(
 
     CompositionLocalProvider(
         LocalPalette provides palette,
+        LocalZuneFace provides face,
         LocalOverlay provides overlay,
         LocalBack provides { navigator.pop() },
         LocalOpen provides openPlain,

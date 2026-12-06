@@ -17,6 +17,7 @@ import io.github.xerootg.zunelauncher.automation.commands.ShortcutOpener
 import io.github.xerootg.zunelauncher.automation.commands.TaskerOpener
 import io.github.xerootg.zunelauncher.data.AppsRepo
 import io.github.xerootg.zunelauncher.data.ContactsRepo
+import io.github.xerootg.zunelauncher.data.OwnFonts
 import io.github.xerootg.zunelauncher.data.Pin
 import io.github.xerootg.zunelauncher.data.Prefs
 import io.github.xerootg.zunelauncher.earbuds.Earbuds
@@ -87,6 +88,12 @@ class ZuneApp : Application() {
         private set
     lateinit var apps: AppsRepo
         private set
+
+    /**
+     * The owner's own font files, kept in no-backup storage as they are theirs, not settings.
+     * Made when first asked for, so a start for a service alone never touches them.
+     */
+    val ownFonts by lazy { OwnFonts(File(noBackupFilesDir, "fonts")) }
 
     /** Other apps' shortcuts, which only the home app can read. */
     lateinit var shortcuts: AppShortcuts

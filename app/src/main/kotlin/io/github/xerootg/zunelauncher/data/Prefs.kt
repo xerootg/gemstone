@@ -108,6 +108,13 @@ class Prefs(context: Context) {
     var tilt by mutableStateOf(stored.tilt)
         private set
 
+    /**
+     * Whether the owner's own font files (see OwnFonts) draw the launcher's type. Only the choice
+     * is a setting; the files stay on this phone.
+     */
+    var ownFonts by mutableStateOf(stored.ownFonts)
+        private set
+
     private val _ytMusic = MutableStateFlow(stored.ytMusic)
 
     /**
@@ -177,6 +184,11 @@ class Prefs(context: Context) {
     fun chooseTilt(value: Boolean) {
         tilt = value
         store.edit { putBoolean(SettingValues.KEY_TILT, value) }
+    }
+
+    fun chooseOwnFonts(value: Boolean) {
+        ownFonts = value
+        store.edit { putBoolean(SettingValues.KEY_OWN_FONTS, value) }
     }
 
     fun chooseYtMusic(value: Boolean) {

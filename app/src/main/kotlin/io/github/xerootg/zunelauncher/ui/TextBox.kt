@@ -124,7 +124,7 @@ fun ZuneTextBox(
     BasicTextField(
         value = value,
         onValueChange = onValueChange,
-        textStyle = shown,
+        textStyle = shown.forField(),
         cursorBrush = SolidColor(palette.accent),
         minLines = lines,
         singleLine = kind.oneLine,

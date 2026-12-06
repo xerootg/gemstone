@@ -37,6 +37,7 @@ internal val SettingsEntries: List<SettingsEntry> = listOf(
     SettingsEntry.Acts(SystemSetting.HomeScreen),
     page(SettingPage.Theme),
     page(SettingPage.Accent),
+    page(SettingPage.Typeface),
     page(SettingPage.Icons),
     page(SettingPage.HiddenApps),
     page(SettingPage.Transport),

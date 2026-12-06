@@ -464,7 +464,7 @@ with Jetpack Compose. Licensed under the GNU GPL v3.
   again or the launcher restarts. Nothing about what was played is logged.
 - **Settings**: a plain list of setting names, most opening their own page: home screen, theme
   (follows the system, dark, light), accent colour (follows the system's wallpaper accent on
-  Android 12 and later, or one of six fixed colours), app icons, hidden apps, now playing
+  Android 12 and later, or one of six fixed colours), typeface, app icons, hidden apps, now playing
   controls (always shown, or on touch), tilt (on or off), contacts access, notifications,
   earbuds, youtube music (on or off), scrobbling, storage, automation, media sources, updates and about. A page of choices
   marks the current one by showing it at full brightness and the others dimmed; picking one
@@ -472,6 +472,8 @@ with Jetpack Compose. Licensed under the GNU GPL v3.
   the row opens the system's choice of home app, asks for contacts (or, once allowed or refused
   for good, opens this app's page in system settings) or opens notification access, and a line
   under each name says how it stands now, read again on coming back.
+  The typeface page lets the launcher use font files you supply on your own phone instead of
+  its built-in typeface; only Selawik is included with the launcher.
 
 Podcasts and audiobooks stored on the phone itself are not built yet; the plan is to add them
 as a further source.

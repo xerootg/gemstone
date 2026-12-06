@@ -26,16 +26,15 @@ import kotlin.math.roundToInt
  * is 4/3 of a canvas unit. So one sp is 2/3 of a unit, whatever the phone: type keeps its share
  * of the screen's width, as the rows and insets around it do.
  *
- * A line of type hangs from the top of its box with its baseline [Ascent] ems below that top.
- * The bundled faces put their own baseline nearer the top, so text is never left where the face
- * puts it: position-placed lines are moved to their baseline with [baselineAt] or [hangFrom].
+ * A line of type hangs from the top of its box with its baseline the face's ascent below that
+ * top: the ascent the face's file states for laying out lines, read for whichever face is in use
+ * ([ZuneFace]). Android places a face's baseline by another of its metrics, nearer the top for
+ * the bundled faces, so text is never left where the layout puts it: position-placed lines are
+ * moved to their baseline with [baselineAt] or [hangFrom].
  */
 object TypeRule {
     /** Canvas units in one point of type. */
     const val UnitsPerPoint = 4f / 3f
-
-    /** From the top of a line's box to its baseline, in ems. */
-    const val Ascent = 1.08f
 
     /** The units one sp of the ramp stands for: half a point. */
     const val UnitsPerSp = UnitsPerPoint / 2f
@@ -51,8 +50,8 @@ object TypeRule {
     /** An em of [sp] in canvas units. */
     fun emUnits(sp: Float): Float = sp * UnitsPerSp
 
-    /** The baseline, in units, of a line of [sp] type whose box starts [top] units down. */
-    fun baselineBelow(top: Float, sp: Float): Float = top + Ascent * emUnits(sp)
+    /** The baseline, in units, of a line of [sp] type in a face of [ascent] ems whose box starts [top] units down. */
+    fun baselineBelow(top: Float, sp: Float, ascent: Float): Float = top + ascent * emUnits(sp)
 
     /**
      * Where to put a laid-out text whose own first baseline is [ownBaseline] down from its top,
@@ -109,8 +108,23 @@ internal class UnitDensity(override val density: Float, override val fontScale: 
 @Composable
 fun TextStyle.onCanvas(): TextStyle {
     val density = LocalDensity.current
-    return remember(this, density.density, density.fontScale) { linearFor(density.density, density.fontScale) }
+    val face = LocalZuneFace.current
+    return remember(this, density.density, density.fontScale, face) { inFace(face).linearFor(density.density, density.fontScale) }
 }
+
+/**
+ * The [style] for a text field: the plain ramp style, as a field's sp are already linear (see
+ * [onCanvas]), drawn in the faces in use.
+ */
+@Composable
+fun TextStyle.forField(): TextStyle = inFace(LocalZuneFace.current)
+
+/**
+ * This style with the ramp's family drawn by [face]: the one place the faces in use are put in,
+ * so the ramp names one family and nothing that sets type needs to know whose faces draw it.
+ */
+internal fun TextStyle.inFace(face: ZuneFace): TextStyle =
+    if (fontFamily == Selawik && face.family != Selawik) copy(fontFamily = face.family) else this
 
 /** [onCanvas] for a lone size, such as the bounds of step-down sizing. */
 @Composable
@@ -154,10 +168,16 @@ fun Modifier.baselineAt(units: Float): Modifier = composed {
     baselineAtPx { unit.toPx() * units }
 }
 
-/** Places a line of [style] type as if its box began [top] units down: its baseline goes [TypeRule.Ascent] ems below that. */
+/** Places a line of [style] type as if its box began [top] units down: its baseline goes the face's ascent below that. */
 fun Modifier.hangFrom(top: Float, style: TextStyle): Modifier = composed {
     val unit = zuneUnits(1f)
     // The em is taken by the linear rule, the size the text draws at once it goes through onCanvas.
     val em = with(LocalDensity.current) { style.fontSize.toPx() }
-    baselineAtPx { unit.toPx() * top + TypeRule.Ascent * em }
+    val ascent = LocalZuneFace.current.ascent(style.fontWeight)
+    baselineAtPx { unit.toPx() * top + ascent * em }
 }
+
+/** [TypeRule.baselineBelow] for a line of [style], by the face in use that draws it. */
+@Composable
+fun baselineBelow(top: Float, style: TextStyle): Float =
+    TypeRule.baselineBelow(top, style.fontSize.value, LocalZuneFace.current.ascent(style.fontWeight))
