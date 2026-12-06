@@ -46,11 +46,23 @@ object HomeLayers {
     /** How far right the menu has moved for [reveal]. */
     fun menuShift(reveal: Float): Float = lerp(0f, MenuBackShift, reveal)
 
+    /**
+     * Slack past the quick list's right edge, in units, for the little it slides as the screen
+     * turns and for the glow of a held word.
+     */
+    const val QuickRightSlack = 6f
+
     /** The quick list's scale for [reveal]. */
     fun quickScale(reveal: Float): Float = lerp(QuickBackScale, QuickFrontScale, reveal)
 
     /** How far the quick list's left edge is from the screen's, for [reveal]. */
     fun quickLeft(reveal: Float): Float = lerp(QuickBackLeft, QuickFrontLeft, reveal)
+
+    /**
+     * How far from the screen's left edge the quick list's drawing can reach for [reveal], slack
+     * included: the width of the layer it is drawn apart in, while it is anywhere but in front.
+     */
+    fun quickRight(reveal: Float): Float = quickLeft(reveal) + QuickWidth * quickScale(reveal) + QuickRightSlack
 
     /** How far down a screen [height] tall the quick list's top stands for [reveal]; any unit. */
     fun quickTop(reveal: Float, height: Float): Float = lerp(WindowTop * height, 0f, reveal)

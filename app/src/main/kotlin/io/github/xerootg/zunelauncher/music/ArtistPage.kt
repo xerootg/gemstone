@@ -260,18 +260,24 @@ private fun <T> Section(
 ) {
     val palette = LocalPalette.current
     if (fill is Fill.Shown) return content(fill.value, fill.from)
-    Column(Modifier.padding(top = zuneUnits(lineTop))) {
-        if (above != null) {
-            above()
-            Spacer(Modifier.height(zuneUnits(ArtistLayout.NameStandIn)))
-        }
-        when (fill) {
-            is Fill.Shown -> Unit
-            Fill.Loading -> LoadingLine()
-            is Fill.SourceFailed -> EmptyLine(fill.trouble?.let(::troubleLine) ?: CannotRead, Modifier.zunePress(highlight = palette.text, onClick = retrySource))
-            // These lines end with what to do, so they take every line they need.
-            is Fill.CatalogueFailed -> TroubleLine(fill.trouble, retryCatalogue, label = fill.name)
-            is Fill.Missing -> EmptyLine(fill.line, color = palette.text.copy(alpha = 0.4f))
+    // In a list like the content's own, so on a short or turned screen the line and its retry
+    // can still be scrolled to under a tall name.
+    Listing {
+        item {
+            Column(Modifier.padding(top = zuneUnits(lineTop))) {
+                if (above != null) {
+                    above()
+                    Spacer(Modifier.height(zuneUnits(ArtistLayout.NameStandIn)))
+                }
+                when (fill) {
+                    is Fill.Shown -> Unit
+                    Fill.Loading -> LoadingLine()
+                    is Fill.SourceFailed -> EmptyLine(fill.trouble?.let(::troubleLine) ?: CannotRead, Modifier.zunePress(highlight = palette.text, onClick = retrySource))
+                    // These lines end with what to do, so they take every line they need.
+                    is Fill.CatalogueFailed -> TroubleLine(fill.trouble, retryCatalogue, label = fill.name)
+                    is Fill.Missing -> EmptyLine(fill.line, color = palette.text.copy(alpha = 0.4f))
+                }
+            }
         }
     }
 }
@@ -467,7 +473,7 @@ private fun Related(actions: MusicActions, related: List<RelatedArtist>, from: S
 /**
  * One related artist: a picture 128 units tall at the top of a 132-unit tile, the artist's name
  * hanging from 58 down in it. Held, a thin frame and a highlight light over the picture, and the
- * dark box standing in for a missing picture deepens with them.
+ * box standing in for a missing picture deepens with them.
  */
 @Composable
 private fun RelatedTile(actions: MusicActions, related: RelatedArtist) {
@@ -486,8 +492,11 @@ private fun RelatedTile(actions: MusicActions, related: RelatedArtist) {
             })
         }.padding(horizontal = zuneUnits(8f)).clipToBounds(),
     ) {
-        // The stand-in lies under the picture, which covers it once loaded.
-        Box(photo.drawBehind { drawRect(palette.background, alpha = lerp(0.4f, 1f, hold.level)) })
+        // The stand-in lies under the picture, which covers it once loaded. A box of the page's
+        // own colour would vanish on a light page, so there it is the faint grey, dark enough to
+        // deepen visibly while held and light enough for the name over it.
+        val standIn = if (palette.isDark) palette.background else palette.faint
+        Box(photo.drawBehind { drawRect(standIn, alpha = lerp(0.4f, 1f, hold.level)) })
         CroppedArt(related.picture, zuneUnits(256f), zuneUnits(128f), placeholder = false, alignment = RelatedCrop)
         Box(photo.lightWash(palette.background))
         Box(

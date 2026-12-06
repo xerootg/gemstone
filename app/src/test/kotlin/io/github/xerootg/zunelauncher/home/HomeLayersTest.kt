@@ -60,4 +60,16 @@ class HomeLayersTest {
         assertTrue(back < HomeLayers.FadeUnits)
         assertEquals(34f, HomeLayers.quickContentTop(1f, front = 34f), 0f)
     }
+
+    @Test
+    fun theQuickListsLayerCoversItsRowsAndStaysANarrowStripAtTheBack() {
+        for (step in 0..10) {
+            val r = step / 10f
+            val rows = HomeLayers.quickLeft(r) + HomeLayers.QuickWidth * HomeLayers.quickScale(r)
+            assertTrue("at $r", HomeLayers.quickRight(r) > rows)
+            assertTrue("at $r", HomeLayers.quickRight(r) <= 272f)
+        }
+        // At the back the layer is about a quarter of the screen's width, clear of the menu's words.
+        assertTrue(HomeLayers.quickRight(0f) < 64f)
+    }
 }

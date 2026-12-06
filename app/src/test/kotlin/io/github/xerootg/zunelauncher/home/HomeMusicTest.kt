@@ -1,6 +1,5 @@
 package io.github.xerootg.zunelauncher.home
 
-import io.github.xerootg.zunelauncher.media.PlayState
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -30,17 +29,16 @@ class HomeMusicTest {
 
     @Test
     fun theStripButtonSaysWhatATapDoes() {
-        assertEquals(StripState(true, "pause"), stripState(audio = true, PlayState.Playing, MusicReach.Some))
-        assertEquals(StripState(true, "pause"), stripState(audio = true, PlayState.Buffering, MusicReach.Some))
-        assertEquals(StripState(true, "play"), stripState(audio = true, PlayState.Paused, MusicReach.None))
-        assertEquals(StripState(true, "shuffle all music"), stripState(audio = false, PlayState.Idle, MusicReach.Some))
-        assertEquals("allow music access", stripState(audio = false, PlayState.Idle, MusicReach.NoAccess).description)
+        assertEquals(StripState(true, "pause", pauses = true), stripState(audio = true, ongoing = true, MusicReach.Some))
+        assertEquals(StripState(true, "play"), stripState(audio = true, ongoing = false, MusicReach.None))
+        assertEquals(StripState(true, "shuffle all music"), stripState(audio = false, ongoing = false, MusicReach.Some))
+        assertEquals("allow music access", stripState(audio = false, ongoing = false, MusicReach.NoAccess).description)
     }
 
     @Test
     fun theStripButtonGreysOnlyWhenThereIsSurelyNoMusic() {
-        assertFalse(stripState(audio = false, PlayState.Idle, MusicReach.None).enabled)
-        assertTrue(stripState(audio = false, PlayState.Idle, MusicReach.Unknown).enabled)
-        assertTrue(stripState(audio = false, PlayState.Idle, MusicReach.NoAccess).enabled)
+        assertFalse(stripState(audio = false, ongoing = false, MusicReach.None).enabled)
+        assertTrue(stripState(audio = false, ongoing = false, MusicReach.Unknown).enabled)
+        assertTrue(stripState(audio = false, ongoing = false, MusicReach.NoAccess).enabled)
     }
 }

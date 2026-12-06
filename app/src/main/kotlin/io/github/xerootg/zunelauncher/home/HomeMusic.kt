@@ -1,7 +1,5 @@
 package io.github.xerootg.zunelauncher.home
 
-import io.github.xerootg.zunelauncher.media.PlayState
-
 /** What home can tell about the music there is to play, for the line under "music" and the strip's button. */
 enum class MusicReach(
     /** The line under "music" while nothing is queued, if any. */
@@ -31,12 +29,19 @@ fun musicReach(any: Boolean?, readable: Boolean?): MusicReach = when {
     else -> MusicReach.Unknown
 }
 
-/** The strip's play button: whether it can be used, and what a screen reader says it does. */
-data class StripState(val enabled: Boolean, val description: String)
+/**
+ * The strip's play button: whether it can be used, what a screen reader says it does, and whether
+ * it shows the pause mark rather than the play mark.
+ */
+data class StripState(val enabled: Boolean, val description: String, val pauses: Boolean = false)
 
-/** What the strip's play button does now, with an audio queue held or not ([audio]). */
-fun stripState(audio: Boolean, state: PlayState, reach: MusicReach): StripState = when {
-    audio && (state == PlayState.Playing || state == PlayState.Buffering) -> StripState(true, "pause")
+/**
+ * What the strip's play button does now, with an audio queue held or not ([audio]). [ongoing] is
+ * whether play is asked for and will be heard, as the transport's own button reads it, so a queue
+ * held back for a moment by another app still shows pause, which is what a tap does.
+ */
+fun stripState(audio: Boolean, ongoing: Boolean, reach: MusicReach): StripState = when {
+    audio && ongoing -> StripState(true, "pause", pauses = true)
     audio -> StripState(true, "play")
     reach == MusicReach.NoAccess -> StripState(true, "allow music access")
     else -> StripState(reach != MusicReach.None, "shuffle all music")

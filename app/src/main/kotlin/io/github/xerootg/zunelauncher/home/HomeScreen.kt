@@ -190,7 +190,7 @@ fun HomeScreen(
     val scope = rememberCoroutineScope()
     val playing by app.playback.current.collectAsState()
     val queued by app.playback.queue.collectAsState()
-    val playState by app.playback.state.collectAsState()
+    val ongoing by app.playback.ongoing.collectAsState()
     // What is playing shows under "music" for as long as anything is queued; with nothing queued,
     // why the play button beside it cannot shuffle the library, if it cannot.
     val anyMusic by app.library.anyMusic.collectAsState()
@@ -295,6 +295,14 @@ fun HomeScreen(
             Box(
                 Modifier
                     .fillMaxSize()
+                    // While the list is drawn apart, its layer is only as wide as the list reaches,
+                    // so the buffer redrawn on every turn of the screen is a strip, not the screen.
+                    .layout { measurable, constraints ->
+                        val placeable = measurable.measure(constraints)
+                        val r = state.reveal.value
+                        val width = if (r >= 1f) placeable.width else minOf(placeable.width, canvasPx(HomeLayers.quickRight(r), widthPx).roundToInt())
+                        layout(width, placeable.height) { placeable.place(0, 0) }
+                    }
                     .zuneHomeContent()
                     .graphicsLayer {
                         // Drawn apart, so the fade takes from the list alone; gone once it is in front.
@@ -379,7 +387,7 @@ fun HomeScreen(
                 // the menu scrolls.
                 if (stripShown) {
                     StripPlay(
-                        stripState(queuedKind(playing, queued) == Queued.Audio, playState, reach),
+                        stripState(queuedKind(playing, queued) == Queued.Audio, ongoing, reach),
                         Modifier.zuneHomeContent().offset { IntOffset(0, menuTop() - menuScroll.value) },
                         alpha = { 1f - state.reveal.value / StripFadeEnd },
                         onClick = stripTap,
@@ -522,14 +530,14 @@ private const val StripFadeEnd = 0.25f
 
 /**
  * The round play button in the strip beside the first menu word: it plays or pauses what is
- * queued, or with nothing queued plays the whole library in a shuffled order. With no music
- * anywhere it stays, greyed, and the line under "music" says why. [alpha] fades it out as the
- * quick list comes forward.
+ * queued, showing the pause mark while a tap would pause, or with nothing queued plays the
+ * whole library in a shuffled order. With no music anywhere it stays, greyed, and the line under
+ * "music" says why. [alpha] fades it out as the quick list comes forward.
  */
 @Composable
 private fun StripPlay(strip: StripState, modifier: Modifier, alpha: () -> Float, onClick: () -> Unit) {
     RoundButton(
-        ZuneIcon.Play,
+        if (strip.pauses) ZuneIcon.Pause else ZuneIcon.Play,
         RoundSpec.Strip,
         modifier.graphicsLayer { this.alpha = alpha() },
         enabled = strip.enabled,
