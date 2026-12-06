@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Server sign-ins and web hooks are sealed with a key that never leaves this phone, so a copy restored elsewhere could not be opened: leave them out.
+<!-- Server sign-ins, web hooks and the automation page's tasks, shortcuts and links are sealed with a key that never leaves this phone, so a copy restored elsewhere could not be opened: leave them out.
      The phone's own ratings stay on the phone, and are keyed by ids that mean nothing on another one.
      The YouTube Music session is sealed in sources.xml too; what the sign-in's browser view keeps (app_webview) is wiped
      once the session is taken, and left out in case a backup runs before that.

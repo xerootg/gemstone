@@ -51,10 +51,10 @@ fun AutomationScreen(app: ZuneApp, focus: String?, open: (Screen) -> Unit) {
     Box(Modifier.fillMaxSize()) {
         ZuneScreen("automation", contentTop = 65f) {
             HoldTiming {
-                // While a saved server is still being made (just after the launcher starts) its
-                // sections are not known yet; waiting for them keeps the twist from starting
+                // While a saved server is still being made, or a kept list still being opened (just
+                // after the launcher starts), its sections are not known yet; waiting for them keeps the twist from starting
                 // without them and then starting over, swipe and all, when they arrive.
-                if (haStatus == Automation.HaStatus.BUILDING) return@HoldTiming LoadingLine()
+                if (haStatus == Automation.HaStatus.BUILDING || app.automation.listsLoading()) return@HoldTiming LoadingLine()
                 if (sections.isEmpty()) return@HoldTiming NothingChosen(app, haStatus, updates, open)
                 // A new pager when the sections change, so it starts on the right one.
                 key(sections) {
@@ -87,18 +87,18 @@ fun AutomationScreen(app: ZuneApp, focus: String?, open: (Screen) -> Unit) {
 
 /**
  * The page with nothing to show: one row to settings, automation, where the choosing is done, with
- * a line saying why it is empty ([updates] follows the hooks and the choices it reads).
+ * a line saying why it is empty ([updates] follows the kept lists and the choices it reads).
  */
 @Composable
 private fun NothingChosen(app: ZuneApp, haStatus: Automation.HaStatus, updates: List<Any?>, open: (Screen) -> Unit) {
     val line = remember(haStatus, updates) {
-        nothingShownLine(app.automation.hooks.unreadable.value, haStatus.cannotUse, app.automation.signedOutWithChoices())
+        nothingShownLine(app.automation.unreadableList(), haStatus.cannotUse, app.automation.signedOutWithChoices())
     }
     ZuneRow("choose what shows here", Modifier.zuneItem(0), detail = line) { open(Screen.Setting(SettingPage.Automation)) }
 }
 
 /**
- * One section's rows. Home Assistant and the web hooks have pages of their own; any other
+ * One section's rows. Home Assistant, the web hooks and the commands have pages of their own; any other
  * source is shown through the generic section, so a new kind needs nothing here.
  */
 @Composable
@@ -106,6 +106,7 @@ private fun SectionPage(app: ZuneApp, section: Section, focus: String?, open: (S
     when (section.source) {
         HA_PROVIDER -> HaPage(app, section.title, focus, open, onConfirm)
         HOOK_PROVIDER -> WebHookSection(app, focus, open, onConfirm)
+        in app.automation.commands.map { it.id } -> CommandSection(app, app.automation.commands.first { it.id == section.source }, focus, open, onConfirm)
         else -> app.automation.sources.firstOrNull { it.id == section.source }?.let { GenericSection(app, it, focus, open, onConfirm) }
     }
 }

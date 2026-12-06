@@ -5,9 +5,15 @@ import android.os.Build
 import android.os.LocaleList
 import android.util.Log
 import android.util.Xml
+import io.github.xerootg.zunelauncher.data.AppChoices
 import io.github.xerootg.zunelauncher.data.AppShortcuts
 import io.github.xerootg.zunelauncher.automation.ActionHttp
 import io.github.xerootg.zunelauncher.automation.Automation
+import io.github.xerootg.zunelauncher.automation.commands.LinkOpener
+import io.github.xerootg.zunelauncher.automation.commands.Openers
+import io.github.xerootg.zunelauncher.automation.commands.PhoneShortcuts
+import io.github.xerootg.zunelauncher.automation.commands.ShortcutOpener
+import io.github.xerootg.zunelauncher.automation.commands.TaskerOpener
 import io.github.xerootg.zunelauncher.data.AppsRepo
 import io.github.xerootg.zunelauncher.data.ContactsRepo
 import io.github.xerootg.zunelauncher.data.Pin
@@ -87,7 +93,7 @@ class ZuneApp : Application() {
     lateinit var artwork: Artwork
         private set
 
-    /** Actions on other systems: a Home Assistant server's scenes and locks, and web hooks. */
+    /** Actions: a Home Assistant server's scenes and locks, web hooks, Tasker tasks, app shortcuts and links. */
     lateinit var automation: Automation
         private set
 
@@ -159,11 +165,24 @@ class ZuneApp : Application() {
         val secrets = KeystoreSecretBox()
         val sealedPrefs = PreferenceValues(getSharedPreferences("sources", MODE_PRIVATE))
         val accounts = AccountStore(sealedPrefs, secrets)
-        // Beside the sign-ins, so the backup rules leave the sealed web hooks out with them.
-        automation = Automation(accounts, sealedPrefs, secrets, ActionHttp(http)) { matches ->
+        // Beside the sign-ins, so the backup rules leave the sealed web hooks and commands out with them.
+        val openers = Openers(TaskerOpener(this), ShortcutOpener(PhoneShortcuts(shortcuts)), LinkOpener(this))
+        automation = Automation(accounts, sealedPrefs, secrets, ActionHttp(http), openers) { matches ->
             // The pins are screen state, changed on the main thread only.
             withContext(Dispatchers.Main) {
                 prefs.pins.filter { it is Pin.Action && matches(it.id) }.forEach(prefs::unpin)
+            }
+        }
+        // Chosen shortcuts are pinned like home's, so one keeps working after its app stops
+        // listing it (saved sessions and conversations come and go); one no longer chosen is let go.
+        CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate).launch {
+            var before = emptySet<String>()
+            automation.appShortcuts.store.items.collect { items ->
+                if (items == null || automation.appShortcuts.store.unreadable.value) return@collect
+                val now = items.map { it.appKey }.toSet()
+                (before + now).forEach(::keepShortcutsPinned)
+                pinWaiting()
+                before = now
             }
         }
         // Servers are told honestly which app and phone are asking.
@@ -216,6 +235,32 @@ class ZuneApp : Application() {
         tilt = TiltSensor(this)
         apps.refresh()
         contacts.refresh()
+    }
+
+    // Apps whose pins changed while they could not be told; told once they can be.
+    private val waitingToPin = mutableSetOf<String>()
+
+    /**
+     * Tells the system every shortcut of [appKey]'s app and profile kept here, on home or chosen
+     * as an action. Telling it home's alone would unpin the chosen ones, and one the app has
+     * since dropped could never be pinned again, so while the chosen ones are not read yet (or
+     * cannot be) the app waits until they are. It waits too while this launcher is not the home
+     * app, when the system would not listen. Main thread only.
+     */
+    fun keepShortcutsPinned(appKey: String) {
+        val store = automation.appShortcuts.store
+        val items = store.items.value
+        if (items == null || store.unreadable.value || !shortcuts.available) {
+            waitingToPin += appKey
+            return
+        }
+        val chosen = items.map { it.appKey to it.shortcutId }
+        shortcuts.keepPinned(appKey, AppChoices.keptShortcuts(appKey, prefs.pins.filterIsInstance<Pin.Shortcut>(), chosen))
+    }
+
+    /** Tells the system about every app still waiting, once it can be told; see [keepShortcutsPinned]. Main thread only. */
+    fun pinWaiting() {
+        waitingToPin.toList().also { waitingToPin.clear() }.forEach(::keepShortcutsPinned)
     }
 
     private companion object {

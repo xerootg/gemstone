@@ -59,7 +59,13 @@ class AppShortcuts(context: Context) {
         }
 
     /** The shortcuts [entry] offers from its launcher screen, the ones it ranks first. */
-    fun of(entry: AppEntry): List<ShortcutInfo> {
+    fun of(entry: AppEntry): List<ShortcutInfo> = offered(entry).take(MenuShortcuts)
+
+    /**
+     * Every shortcut [entry] offers from its launcher screen now, in its own order: those built
+     * into the app first, then the ones it adds as it goes (saved sessions, conversations).
+     */
+    fun offered(entry: AppEntry): List<ShortcutInfo> {
         if (!available) return emptyList()
         val query = ShortcutQuery()
             .setPackage(entry.component.packageName)
@@ -69,7 +75,6 @@ class AppShortcuts(context: Context) {
             .filter { it.isEnabled }
             // Those built into the app first, then the ones it adds as it goes, each by its rank.
             .sortedWith(compareBy<ShortcutInfo> { !it.isDeclaredInManifest }.thenBy { it.rank })
-            .take(MenuShortcuts)
     }
 
     /**

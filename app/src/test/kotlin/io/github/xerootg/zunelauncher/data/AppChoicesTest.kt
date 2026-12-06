@@ -73,4 +73,14 @@ class AppChoicesTest {
         assertNull(Pin.decode("shortcut|com.example.maps/.Main|home|home"))
         assertNull(Pin.decode("future|something"))
     }
+
+    @Test
+    fun theSystemIsToldEveryShortcutKeptForTheAppHomesAndChosenAlike() {
+        val home = listOf(Pin.Shortcut(maps, "home-1", "a"), Pin.Shortcut(workMaps, "work-1", "b"), Pin.Shortcut("other/x.Main#0", "o", "c"))
+        val chosen = listOf(maps to "session-2", maps to "home-1", workMaps to "work-2")
+        assertEquals(listOf("home-1", "session-2"), AppChoices.keptShortcuts(maps, home, chosen))
+        assertEquals(listOf("work-1", "work-2"), AppChoices.keptShortcuts(workMaps, home, chosen))
+        // None chosen any more: home's alone, so a shortcut no longer chosen is let go.
+        assertEquals(listOf("home-1"), AppChoices.keptShortcuts(maps, home, emptyList()))
+    }
 }

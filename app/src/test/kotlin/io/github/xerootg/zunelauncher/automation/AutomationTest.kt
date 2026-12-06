@@ -53,7 +53,7 @@ class AutomationTest {
     private val pins = listOf(haActionId("scene.evening"), haActionId("lock.front_door"), webHookActionId("abc"))
 
     private fun start() {
-        automation = Automation(accounts, values, FakeBox(), ActionHttp(OkHttpClient())) { matches ->
+        automation = Automation(accounts, values, FakeBox(), ActionHttp(OkHttpClient()), noOpeners()) { matches ->
             dropped += pins.filter(matches) to (made.await().homeAssistant.value != null)
         }
         made.complete(automation)

@@ -6,6 +6,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import io.github.xerootg.zunelauncher.Screen
 import io.github.xerootg.zunelauncher.ZuneApp
+import io.github.xerootg.zunelauncher.automation.CommandSettings
 import io.github.xerootg.zunelauncher.automation.HomeAssistantSettings
 import io.github.xerootg.zunelauncher.automation.WebHookSettings
 import io.github.xerootg.zunelauncher.automation.homeassistant.HA_PROVIDER
@@ -33,6 +34,11 @@ internal fun AutomationPage(app: ZuneApp, open: (Screen) -> Unit) {
                     HOOK_PROVIDER -> {
                         KindHeading("web hooks")
                         WebHookSettings(app, open)
+                    }
+                    in app.automation.commands.map { it.id } -> {
+                        val kind = app.automation.commands.first { it.id == source.id }
+                        KindHeading(kind.title)
+                        CommandSettings(app, kind, open)
                     }
                     // A kind without a part of its own yet is still named, so the way here from
                     // one of its actions never lands on a page that does not mention it.
