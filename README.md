@@ -74,7 +74,8 @@ with Jetpack Compose. Licensed under the GNU GPL v3.
   no location permission and never reads where the phone is. With no maps app installed the
   rows stay, greyed, and say so.
 - **Automation**: the actions you chose, ready to use, as a twist with one section for each kind
-  that has any (scenes, locks, web hooks), each in your order. Choosing and setting up are in
+  that has any (scenes, locks, web hooks, tasker, app shortcuts, links), each in your order.
+  Choosing and setting up are in
   settings, automation: the Home Assistant server (signed in with its address and a long-lived
   access token made on your Home Assistant profile page, under security; it is the same account
   media sources lists, so there is only ever one), "choose scenes" and "choose locks", which
@@ -111,6 +112,19 @@ with Jetpack Compose. Licensed under the GNU GPL v3.
   again (not even when a server answers "try again"). A failure before the request left says
   the server cannot be reached; a timeout or a connection dropped after it left says the action
   may or may not have arrived. Nothing else in the launcher can fire an action.
+  Three more kinds start things on the phone itself, each added in settings, automation, as plain
+  or guarded, and moved, edited and removed there like the web hooks. Tasker tasks are added by
+  their name in Tasker and sent to it once per tap; Tasker takes them only with "allow external
+  access" switched on in its preferences, misc, and with this launcher allowed to run its tasks,
+  which settings asks for in one tap. Until then, and while Tasker is not installed or switched
+  off, the tasks stay in place, greyed, with a line saying exactly what to switch on. App
+  shortcuts are any shortcut an app offers (such as a saved session or a conversation), picked
+  from every app's list and named; a shortcut the app no longer offers stays, greyed, saying so,
+  and like the hold menus' shortcuts they open only while this launcher is the home app. Links
+  are a name and an address with any scheme an installed app opens, such as an app's own link;
+  firing opens it in that app, or says in one line that no app does. Addresses that would call,
+  text or email are not taken. A link's address is kept sealed and listed with everything after
+  its scheme and host hidden. Tasker tasks and app shortcuts are kept sealed the same way.
 - **Videos**: the phone's own videos by name, each with its picture and length. Tapping one
   plays the list from it in the player. On Android 14 and later you can share only the videos
   you pick; the page then says so and lets you pick again. Once a Jellyfin server is signed in,

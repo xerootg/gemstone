@@ -38,6 +38,9 @@ import io.github.xerootg.zunelauncher.apps.RenameAppScreen
 import io.github.xerootg.zunelauncher.automation.AutomationScreen
 import io.github.xerootg.zunelauncher.automation.HaChooseScreen
 import io.github.xerootg.zunelauncher.automation.WebHookFormScreen
+import io.github.xerootg.zunelauncher.automation.CommandFormScreen
+import io.github.xerootg.zunelauncher.automation.ShortcutPickerScreen
+import io.github.xerootg.zunelauncher.automation.commands.PickedShortcut
 import io.github.xerootg.zunelauncher.contacts.ContactDetailScreen
 import io.github.xerootg.zunelauncher.contacts.ContactsScreen
 import io.github.xerootg.zunelauncher.data.Contact
@@ -186,6 +189,15 @@ sealed interface Screen {
 
     /** A web hook's form by id, or adding one when [id] is null. */
     data class WebHookForm(val id: String?) : Screen
+
+    /**
+     * The form of a command of the kind with provider id [kind], by id, or adding one when [id]
+     * is null; a shortcut being added carries the one [pick]ed for it.
+     */
+    data class CommandForm(val kind: String, val id: String?, val pick: PickedShortcut? = null) : Screen
+
+    /** Every shortcut the apps offer, to pick one to add to the automation page. */
+    data object ShortcutPicker : Screen
 
     /** The podcasts subscribed to by feed address, and subscribing to more. */
     data object Feeds : Screen
@@ -519,6 +531,11 @@ private fun ZuneRoot(
                         is Screen.Automation -> AutomationScreen(app, screen.focus) { navigator.push(it) }
                         is Screen.AutomationChoose -> HaChooseScreen(app, screen.domain)
                         is Screen.WebHookForm -> WebHookFormScreen(app, screen.id)
+                        // Saving a picked shortcut goes back past the picker too, to where adding began.
+                        is Screen.CommandForm -> CommandFormScreen(app, screen.kind, screen.id, screen.pick) {
+                            if (navigator.top.screen == screen) navigator.pop(if (screen.pick != null) 2 else 1)
+                        }
+                        Screen.ShortcutPicker -> ShortcutPickerScreen(app) { navigator.push(it) }
                         Screen.Marketplace -> MarketScreen(app, open)
                         Screen.MarketMusic -> MarketMusicScreen(app, open)
                         Screen.MarketTopAlbums -> TopAlbumsScreen(app, open)

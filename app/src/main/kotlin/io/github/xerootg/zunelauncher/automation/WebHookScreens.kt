@@ -81,7 +81,13 @@ fun WebHookSettings(app: ZuneApp, open: (Screen) -> Unit) {
     val overlay = LocalOverlay.current
     when {
         hooks == null -> SettingHint("reading the saved web hooks…", top = 4f)
-        unreadable -> UnreadableHooks(app)
+        unreadable -> UnreadableList(
+            WebHookStore.UNREADABLE,
+            "add a web hook",
+            reload = { app.automation.change { reload() } },
+            startOver = { app.automation.change { startOver() } },
+            lost = "start over: the saved web hooks are lost",
+        )
         else -> {
             hooks.forEachIndexed { index, hook ->
                 val menu = moveEntries(index, hooks.size) { by -> app.automation.change { move(hook.id, by) } } +
@@ -97,22 +103,6 @@ fun WebHookSettings(app: ZuneApp, open: (Screen) -> Unit) {
             }
             SettingRow("add a web hook", detail = "a request to an address of your own, sent when you tap it") { open(Screen.WebHookForm(null)) }
         }
-    }
-}
-
-/**
- * The web hooks in settings while the saved list cannot be read: one line saying so, the add row
- * greyed, and rows to read it again or, only on the owner's word, to start a new list in its
- * place. Nothing is written over the saved list before that.
- */
-@Composable
-private fun UnreadableHooks(app: ZuneApp) {
-    val overlay = LocalOverlay.current
-    SettingHint(WebHookStore.UNREADABLE, top = 4f)
-    SettingRow("add a web hook", blocked = "not until the saved ones are read again or dropped") {}
-    SettingRow("read them again") { app.automation.change { reload() } }
-    SettingRow("start a new list") {
-        overlay.show("start a new list?", listOf(MenuAction("start over: the saved web hooks are lost") { app.automation.change { startOver() } }))
     }
 }
 

@@ -1,6 +1,16 @@
 package io.github.xerootg.zunelauncher.automation
 
 import android.util.Log
+import io.github.xerootg.zunelauncher.automation.commands.CommandActions
+import io.github.xerootg.zunelauncher.automation.commands.Command
+import io.github.xerootg.zunelauncher.automation.commands.LINK_PROVIDER
+import io.github.xerootg.zunelauncher.automation.commands.LinkCommand
+import io.github.xerootg.zunelauncher.automation.commands.Openers
+import io.github.xerootg.zunelauncher.automation.commands.SHORTCUT_PROVIDER
+import io.github.xerootg.zunelauncher.automation.commands.ShortcutCommand
+import io.github.xerootg.zunelauncher.automation.commands.TASKER_PROVIDER
+import io.github.xerootg.zunelauncher.automation.commands.TaskerTask
+import io.github.xerootg.zunelauncher.automation.commands.shownLink
 import io.github.xerootg.zunelauncher.automation.homeassistant.HA_PROVIDER
 import io.github.xerootg.zunelauncher.automation.homeassistant.HaClient
 import io.github.xerootg.zunelauncher.automation.homeassistant.HaDomain
@@ -35,12 +45,13 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 /**
  * The automation page's providers and where their actions are fired. A Home Assistant server
  * is an account like the media servers, kept in the same [accounts] store with its token sealed
- * beside it; one at a time. Web hooks are kept sealed in [values]. Opening either seal reads
- * the key store, so both are opened off the main thread. [dropPins] takes the home pins whose
+ * beside it; one at a time. Web hooks, Tasker tasks, app shortcuts and links are kept sealed in
+ * [values], each kind started on the phone by its part of [openers]. Opening a seal reads the
+ * key store, so every one is opened off the main thread. [dropPins] takes the home pins whose
  * action id matches off home (the app does it on the main thread) and returns once they are
- * gone: pins of a removed web hook, and every Home Assistant pin once a different server, or a
- * server with none on record before it, is signed in, whose entities only share their ids by
- * chance.
+ * gone: pins of a removed web hook or command, and every Home Assistant pin once a different
+ * server, or a server with none on record before it, is signed in, whose entities only share
+ * their ids by chance.
  *
  * The owner's chosen scenes and locks are kept by the server's address, so signing out and back
  * in to the same server finds them again; they are forgotten once a different server signs in.
@@ -50,6 +61,7 @@ class Automation(
     private val values: KeyValues,
     box: SecretBox,
     private val http: ActionHttp,
+    openers: Openers,
     private val dropPins: suspend ((String) -> Boolean) -> Unit,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -84,8 +96,32 @@ class Automation(
         }
     }.stateIn(scope, SharingStarted.Eagerly, HaStatus.BUILDING)
 
+    /** The Tasker tasks the owner added by name. */
+    val tasker = CommandActions(
+        TASKER_PROVIDER, "tasker task", "tasker", "run",
+        SealedList(values, box, "commands:tasker", TaskerTask.serializer(), TaskerTask::id, { it, id -> it.copy(id = id) }),
+        openers.tasker,
+    ) { "tasker task" }
+
+    /** Apps' shortcuts the owner chose, each named by them. */
+    val appShortcuts = CommandActions(
+        SHORTCUT_PROVIDER, "app shortcut", "app shortcuts", "open",
+        SealedList(values, box, "commands:shortcuts", ShortcutCommand.serializer(), ShortcutCommand::id, { it, id -> it.copy(id = id) }),
+        openers.shortcuts,
+    ) { it.appName }
+
+    /** Addresses opened with the app that handles them; shown with everything after the host hidden. */
+    val links = CommandActions(
+        LINK_PROVIDER, "link", "links", "open",
+        SealedList(values, box, "commands:links", LinkCommand.serializer(), LinkCommand::id, { it, id -> it.copy(id = id) }),
+        openers.links,
+    ) { shownLink(it.address) }
+
+    /** The kinds of command, in the order the page and settings show them. */
+    val commands: List<CommandActions<*>> = listOf(tasker, appShortcuts, links)
+
     /** Every kind of action, in the order the page and settings show them. A further kind is added here. */
-    val sources: List<ActionSource> = listOf(HaSource(_homeAssistant, choices), hookActions)
+    val sources: List<ActionSource> = listOf(HaSource(_homeAssistant, choices), hookActions) + commands
 
     /** Every firing goes through here, which holds the exactly-once rule. */
     val firer = ActionFirer(scope) { sources.mapNotNull { it.provider } }
@@ -116,8 +152,18 @@ class Automation(
     // One build at a time, since one may wait for the pins to go.
     private val building = Mutex()
 
+    /** Whether a kept list is still being opened, so the page waits rather than starting without it. */
+    fun listsLoading(): Boolean = commands.any { it.store.items.value == null }
+
+    /** The name of the first kept list that cannot be read, or null when all can. */
+    fun unreadableList(): String? = when {
+        hooks.unreadable.value -> "web hooks"
+        else -> commands.firstOrNull { it.store.unreadable.value }?.title
+    }
+
     init {
         scope.launch { hooks.load() }
+        commands.forEach { kind -> scope.launch { refresh(kind) } }
         // A sign-out anywhere (the accounts page included) shows here as the account going.
         scope.launch { accounts.accounts.collect { build() } }
     }
@@ -162,6 +208,48 @@ class Automation(
         }
     }
 
+    /** Opens [kind]'s list if need be and looks again at what can be started, in the background. */
+    fun refreshLater(kind: CommandActions<*>) {
+        scope.launch { refresh(kind) }
+    }
+
+    private fun refresh(kind: CommandActions<*>) {
+        try {
+            kind.refresh()
+        } catch (e: Exception) {
+            Log.w(TAG, "cannot look at the ${kind.title}: ${e.javaClass.simpleName}")
+        }
+    }
+
+    /** Saves a new command of [kind], or the edited one, sealing it off the main thread; false when the phone could not. */
+    suspend fun <T : Command> save(kind: CommandActions<T>, command: T, adding: Boolean): Boolean = withContext(Dispatchers.IO) {
+        try {
+            if (adding) kind.store.add(command) else kind.store.edit(command)
+            kind.refresh()
+            true
+        } catch (e: Exception) {
+            Log.w(TAG, "cannot seal the ${kind.title}: ${e.javaClass.simpleName}")
+            false
+        }
+    }
+
+    /** Removes the command [id] of [kind], and its pin once it is gone; one that cannot be sealed stays, pin and all. */
+    fun remove(kind: CommandActions<*>, id: String) = change(kind.store) {
+        remove(id)
+        dropPins { it == "${kind.id}:$id" }
+    }
+
+    /** Moves, removes, reloads or starts over one of the kept lists, in the background; a change that cannot be sealed leaves it as it was. */
+    fun <S : SealedList<*>> change(list: S, block: suspend S.() -> Unit) {
+        scope.launch {
+            try {
+                list.block()
+            } catch (e: Exception) {
+                Log.w(TAG, "cannot change a kept list: ${e.javaClass.simpleName}")
+            }
+        }
+    }
+
     /** Removes a web hook, and its pin once it is gone; one that cannot be sealed stays, pin and all. */
     fun remove(id: String) = change {
         remove(id)
@@ -172,15 +260,7 @@ class Automation(
      * Moves, removes, reloads or starts the web hooks over, in the background since each seals
      * or opens the list; a change that cannot be sealed leaves the list as it was.
      */
-    fun change(block: suspend WebHookStore.() -> Unit) {
-        scope.launch {
-            try {
-                hooks.block()
-            } catch (e: Exception) {
-                Log.w(TAG, "cannot change the web hooks: ${e.javaClass.simpleName}")
-            }
-        }
-    }
+    fun change(block: suspend WebHookStore.() -> Unit) = change(hooks, block)
 
     // Makes the provider for the Home Assistant account, if there is one, when it changed.
     private suspend fun build(force: Boolean = false) = building.withLock {

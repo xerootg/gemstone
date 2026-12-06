@@ -8,6 +8,10 @@ import android.util.Xml
 import io.github.xerootg.zunelauncher.data.AppShortcuts
 import io.github.xerootg.zunelauncher.automation.ActionHttp
 import io.github.xerootg.zunelauncher.automation.Automation
+import io.github.xerootg.zunelauncher.automation.commands.LinkOpener
+import io.github.xerootg.zunelauncher.automation.commands.Openers
+import io.github.xerootg.zunelauncher.automation.commands.ShortcutOpener
+import io.github.xerootg.zunelauncher.automation.commands.TaskerOpener
 import io.github.xerootg.zunelauncher.data.AppsRepo
 import io.github.xerootg.zunelauncher.data.ContactsRepo
 import io.github.xerootg.zunelauncher.data.Pin
@@ -87,7 +91,7 @@ class ZuneApp : Application() {
     lateinit var artwork: Artwork
         private set
 
-    /** Actions on other systems: a Home Assistant server's scenes and locks, and web hooks. */
+    /** Actions: a Home Assistant server's scenes and locks, web hooks, Tasker tasks, app shortcuts and links. */
     lateinit var automation: Automation
         private set
 
@@ -159,8 +163,9 @@ class ZuneApp : Application() {
         val secrets = KeystoreSecretBox()
         val sealedPrefs = PreferenceValues(getSharedPreferences("sources", MODE_PRIVATE))
         val accounts = AccountStore(sealedPrefs, secrets)
-        // Beside the sign-ins, so the backup rules leave the sealed web hooks out with them.
-        automation = Automation(accounts, sealedPrefs, secrets, ActionHttp(http)) { matches ->
+        // Beside the sign-ins, so the backup rules leave the sealed web hooks and commands out with them.
+        val openers = Openers(TaskerOpener(this), ShortcutOpener(shortcuts), LinkOpener(this))
+        automation = Automation(accounts, sealedPrefs, secrets, ActionHttp(http), openers) { matches ->
             // The pins are screen state, changed on the main thread only.
             withContext(Dispatchers.Main) {
                 prefs.pins.filter { it is Pin.Action && matches(it.id) }.forEach(prefs::unpin)

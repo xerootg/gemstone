@@ -56,6 +56,10 @@
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
+    <!-- Tasker runs a task another app names only for an app holding its permission, which the
+         owner grants when adding Tasker tasks to the automation page. -->
+    <uses-permission android:name="net.dinglisch.android.tasker.PERMISSION_RUN_TASKS" />
+
     <!-- A launcher has to see every launchable app, including before it is the default home. -->
     <queries>
         <intent>
@@ -73,6 +77,9 @@
             <action android:name="android.intent.action.VIEW" />
             <data android:scheme="geo" />
         </intent>
+        <!-- Tasker, both as sold on the Play Store and directly, to see whether it can take a task. -->
+        <package android:name="net.dinglisch.android.taskerm" />
+        <package android:name="net.dinglisch.android.tasker" />
         <!-- The phone's settings app is never hidden, so it has to be known. -->
         <intent>
             <action android:name="android.settings.SETTINGS" />

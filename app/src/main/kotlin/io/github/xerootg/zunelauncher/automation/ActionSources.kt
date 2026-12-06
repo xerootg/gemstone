@@ -59,13 +59,14 @@ fun sectionIndex(focus: String?, sections: List<Section>, sources: List<ActionSo
 }
 
 /**
- * The line under the automation page's one row when no source has a section, saying why: the
- * saved web hooks cannot be read, the saved Home Assistant server cannot be used ([haFailed]),
- * or it is signed out with its choices kept for signing in again. Only otherwise is it that
- * nothing was chosen yet, so an owner is never told to set up again what is only out of reach.
+ * The line under the automation page's one row when no source has a section, saying why: a
+ * saved list (named by [unreadable]) cannot be read, the saved Home Assistant server cannot be
+ * used ([haFailed]), or it is signed out with its choices kept for signing in again. Only
+ * otherwise is it that nothing was chosen yet, so an owner is never told to set up again what is
+ * only out of reach.
  */
-fun nothingShownLine(hooksUnreadable: Boolean, haFailed: Boolean, haSignedOutWithChoices: Boolean): String = when {
-    hooksUnreadable -> "the saved web hooks could not be read: tap for what to do in settings"
+fun nothingShownLine(unreadable: String?, haFailed: Boolean, haSignedOutWithChoices: Boolean): String = when {
+    unreadable != null -> "the saved $unreadable could not be read: tap for what to do in settings"
     haFailed -> "home assistant cannot be used right now: tap to see why in settings"
     haSignedOutWithChoices -> "home assistant is signed out: tap to sign in again in settings"
     else -> "nothing is chosen yet: tap to set up automation in settings"
