@@ -39,8 +39,11 @@ sealed interface Restore {
     data object WrongOrDamaged : Restore
 }
 
-/** How an import waiting ended at start: written in full, or given up on. */
-enum class Applied { Done, Dropped }
+/**
+ * How an import waiting ended at start: written in full, given up on, or not written this time
+ * and left to be tried again at the next start.
+ */
+enum class Applied { Done, Dropped, Retrying }
 
 /**
  * Exports every setting to one file sealed with the owner's passphrase, and imports one back.
@@ -125,6 +128,8 @@ class SettingsBackup(
             snapshot.files,
         )
         staged.write(STAGED, json.encodeToString(Snapshot.serializer(), sealed))
+        // A new import gets every start it is owed, whatever an earlier one used up.
+        staged.write(TRIES, null)
     }
 
     /** Whether an import waits for the restart. */
@@ -155,10 +160,13 @@ class SettingsBackup(
             drop()
             return Applied.Dropped
         }
-        // The whole files and the plain settings first and the sign-ins last, so a start that
-        // fails part way leaves the old sign-ins beside new data rather than new sign-ins beside
-        // old data, such as old listens reported to a newly imported account.
-        texts.forEach { (name, file) -> file.write(snapshot.files[name]) }
+        // The listens waiting go first and come back last, after the sign-ins they are reported
+        // to, so however far a start gets they never sit beside an account they were not made
+        // for: a start that stops part way leaves none waiting, and the next start writes them.
+        // The other whole files and the plain settings come before the sign-ins, so the old
+        // sign-ins may meet new data, never new sign-ins old data.
+        texts[FileAreas.LISTENS]?.write(null)
+        texts.filterKeys { it != FileAreas.LISTENS }.forEach { (name, file) -> file.write(snapshot.files[name]) }
         for (area in SettingAreas.sortedBy { it.file == StoredFiles.SIGN_INS }) {
             val file = files[area.file] ?: continue
             val own = file.read().filterKeys(area.leftOut)
@@ -167,6 +175,7 @@ class SettingsBackup(
             @Suppress("UNCHECKED_CAST")
             file.replace((own as Map<String, Any>) + incoming)
         }
+        texts[FileAreas.LISTENS]?.write(snapshot.files[FileAreas.LISTENS])
         drop()
         return Applied.Done
     }
@@ -177,16 +186,22 @@ class SettingsBackup(
     }
 
     // Whether every value the key store seals here comes as a secret, as this launcher's exports
-    // carry them: one in plain under such a key would be written to the phone unsealed.
+    // carry them: one in plain under such a key would be written to the phone unsealed. A value
+    // with one sealed field may come in plain only as an object without that field, as one
+    // signed out is kept.
     private fun carriesSecretsOpened(snapshot: Snapshot): Boolean = SettingAreas.all { area ->
         snapshot.settings[area.file].orEmpty().all { (key, value) ->
+            val field = area.sealedFields[key]
             when {
                 area.sealed(key) -> value is Stored.Secret
-                key in area.sealedFields -> value is Stored.SecretIn || value is Stored.Text
+                field != null -> value is Stored.SecretIn || (value is Stored.Text && lacks(value.value, field))
                 else -> true
             }
         }
     }
+
+    private fun lacks(text: String, field: String): Boolean =
+        runCatching { json.parseToJsonElement(text).jsonObject }.getOrNull()?.let { field !in it } ?: false
 
     // A sealed field opened in place, or null when it cannot be opened.
     private fun openField(value: String, field: String): Stored? {

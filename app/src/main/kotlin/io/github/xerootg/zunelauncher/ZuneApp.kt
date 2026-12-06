@@ -213,9 +213,13 @@ class ZuneApp : Application() {
             backup.applyStaged()
         } catch (e: Exception) {
             Log.w("SettingsBackup", "an import waiting could not be written: ${e.javaClass.simpleName}")
-            null
+            Applied.Retrying
         }
         prefs = Prefs(this)
+        // Pins on home belong to each launcher, so imported shortcut pins are told to the system
+        // as this launcher's own, once it is the home app and the chosen ones are read. The
+        // chosen ones' apps are told at every start anyway, when their list is first read.
+        if (imported == Applied.Done) waitingToPin += prefs.pins.filterIsInstance<Pin.Shortcut>().map { it.appKey }
         apps = AppsRepo(this, prefs.appNames, prefs::forgetApp)
         shortcuts = AppShortcuts(this)
         contacts = ContactsRepo(this)

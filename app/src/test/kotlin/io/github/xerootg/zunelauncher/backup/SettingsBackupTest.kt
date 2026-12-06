@@ -33,6 +33,7 @@ class SettingsBackupTest {
     private val hooks = """[{"id":"h1","name":"porch","address":"https://hooks.example/porch?key=hooksecret1"}]"""
     private val tasks = """[{"id":"t1","name":"night","task":"Night"},{"id":"t2","name":"day","task":"Day"}]"""
     private val links = """[{"id":"l1","name":"door","address":"app://door?token=linktoken1"}]"""
+    private val shortcutActions = """[{"id":"s1","name":"chat","appKey":"org.example/.Chat#0","appName":"chat","shortcutId":"chat-1"}]"""
     private val budAddress = "AA:BB:CC:DD:EE:FF"
     private val identity = ByteArray(16) { 1 }
     private val encryption = ByteArray(16) { 2 }
@@ -50,6 +51,7 @@ class SettingsBackupTest {
         signIns.put(WebHookStore.KEY, box.seal(hooks))
         signIns.put("${Automation.COMMANDS}tasker", box.seal(tasks))
         signIns.put("${Automation.COMMANDS}links", box.seal(links))
+        signIns.put("${Automation.COMMANDS}shortcuts", box.seal(shortcutActions))
         ChoiceStore(signIns).toggle(homeAssistant.id, "scenes", Chosen("scene.evening", "evening"), true)
         signIns.put(YtMusicAccount.KEY, box.seal("yt-session"))
         signIns.map[MAY_HOLD_DATA] = true
@@ -66,7 +68,8 @@ class SettingsBackupTest {
                 SettingValues.KEY_TILT to false,
                 SettingValues.KEY_YT_MUSIC to true,
                 "spokenSpeed" to 1.5f,
-                Prefs.KEY_PINS to "app|org.example/.Main#0\nplace|p1",
+                Prefs.KEY_PINS to "app|org.example/.Main#0\nplace|p1\nshortcut|org.example/.Main#0|compose|compose",
+                SettingValues.KEY_OWN_FONTS to true,
                 AppChoices.KEY_NAMES to "org.example/.Main#0|mail",
                 AppChoices.KEY_HIDDEN to "org.example/.Games#0",
                 "${Prefs.ASKED}android.permission.READ_CONTACTS" to true,
@@ -111,6 +114,7 @@ class SettingsBackupTest {
         assertEquals(hooks, new.box.open(new.signIns.get(WebHookStore.KEY)!!))
         assertEquals(tasks, new.box.open(new.signIns.get("${Automation.COMMANDS}tasker")!!))
         assertEquals(links, new.box.open(new.signIns.get("${Automation.COMMANDS}links")!!))
+        assertEquals(shortcutActions, new.box.open(new.signIns.get("${Automation.COMMANDS}shortcuts")!!))
         assertEquals(listOf(Chosen("scene.evening", "evening")), ChoiceStore(new.signIns).chosen(homeAssistant.id, "scenes"))
         assertEquals("yt-session", new.box.open(new.signIns.get(YtMusicAccount.KEY)!!))
         val scrobbling = ScrobbleSettings(new.file(StoredFiles.SCROBBLING), new.signIns, new.box)
@@ -223,11 +227,11 @@ class SettingsBackupTest {
         val restore = Install("b").backup.open(old.backup.export(passphrase, FastKdf).bytes, passphrase) as Restore.Ready
         val lines = BackupSummary.of(restore.snapshot)
         assertEquals("3 servers signed in: immich, jellyfin, home assistant", lines[0])
-        assertEquals("automation: 1 web hook, 2 tasker tasks, 1 link, 1 chosen scene or lock", lines[1])
+        assertEquals("automation: 1 web hook, 2 tasker tasks, 1 app shortcut, 1 link, 1 chosen scene or lock", lines[1])
         assertEquals("youtube music: on, signed in", lines[2])
         assertEquals("listenbrainz: signed in, 0 listens waiting", lines[3])
         assertEquals("1 saved place", lines[4])
-        assertEquals("2 pins, 1 renamed app, 1 hidden app", lines[5])
+        assertEquals("3 pins, 1 renamed app, 1 hidden app", lines[5])
         assertEquals("1 podcast, 1 place in an episode", lines[6])
         assertEquals("1 rating of the phone's songs, matching only on the phone they came from", lines[7])
         assertEquals("1 item kept offline, downloaded again", lines[8])
@@ -301,6 +305,99 @@ class SettingsBackupTest {
             FastKdf,
         )
         assertEquals(Restore.WrongOrDamaged, new.backup.open(plain, passphrase))
+    }
+
+    @Test
+    fun `the own fonts choice comes across, and the confirm says to pick the files again only when it is on`() {
+        val old = filled("a")
+        val new = Install("b")
+        val restore = new.backup.open(old.backup.export(passphrase, FastKdf).bytes, passphrase) as Restore.Ready
+        assertTrue(BackupSummary.ownFonts(restore.snapshot))
+        new.backup.stage(restore.snapshot)
+        new.backup.applyStaged()
+        assertEquals(true, new.settings.map[SettingValues.KEY_OWN_FONTS])
+
+        old.settings.map[SettingValues.KEY_OWN_FONTS] = false
+        val off = Install("c").backup.open(old.backup.export(passphrase, FastKdf).bytes, passphrase) as Restore.Ready
+        assertFalse(BackupSummary.ownFonts(off.snapshot))
+        assertFalse(BackupSummary.ownFonts(Snapshot()))
+    }
+
+    @Test
+    fun `shortcuts on home and chosen as actions are counted for the line on pinning them again`() {
+        val old = filled("a")
+        val restore = Install("b").backup.open(old.backup.export(passphrase, FastKdf).bytes, passphrase) as Restore.Ready
+        assertEquals(2, BackupSummary.shortcuts(restore.snapshot))
+        assertEquals(0, BackupSummary.shortcuts(Snapshot()))
+    }
+
+    @Test
+    fun `a new import gets every start again, whatever an earlier one used up`() {
+        val old = filled("a")
+        val new = Install("b")
+        var refuse = true
+        val flaky = object : SettingFile {
+            val map = mutableMapOf<String, Any>()
+            override fun read(): Map<String, *> = map.toMap()
+            override fun replace(values: Map<String, Any>) {
+                if (refuse) error("refused")
+                map.clear()
+                map.putAll(values)
+            }
+        }
+        val backup = SettingsBackup(new.files + (StoredFiles.SETTINGS to flaky), emptyMap(), new.box, new.staged)
+        val restore = backup.open(old.backup.export(passphrase, FastKdf).bytes, passphrase) as Restore.Ready
+        backup.stage(restore.snapshot)
+        repeat(2) { assertTrue(runCatching { backup.applyStaged() }.isFailure) }
+        // Staged again: three starts again, so two more failures still leave it waiting.
+        backup.stage(restore.snapshot)
+        repeat(2) { assertTrue(runCatching { backup.applyStaged() }.isFailure) }
+        assertTrue(backup.hasStaged())
+        refuse = false
+        assertEquals(Applied.Done, backup.applyStaged())
+        assertEquals(SettingValues.THEME_DARK, flaky.map[SettingValues.KEY_THEME])
+    }
+
+    @Test
+    fun `listens waiting never sit beside an account they were not made for when a start stops part way`() {
+        val old = filled("a").apply { setText(FileAreas.LISTENS, listens) }
+        val new = used("b")
+        val stuck = object : SettingFile {
+            override fun read(): Map<String, *> = new.signIns.read()
+            override fun replace(values: Map<String, Any>) = error("refused")
+        }
+        val backup = SettingsBackup(
+            new.files + (StoredFiles.SIGN_INS to stuck),
+            new.texts,
+            new.box,
+            new.staged,
+        )
+        val restore = backup.open(old.backup.export(passphrase, FastKdf).bytes, passphrase) as Restore.Ready
+        backup.stage(restore.snapshot)
+        assertTrue(runCatching { backup.applyStaged() }.isFailure)
+        // The old sign-in is still here, and neither its own listens nor the imported ones wait beside it.
+        assertEquals("old-password", AccountStore(new.signIns, new.box).secret("old-1"))
+        assertNull(new.text(FileAreas.LISTENS))
+
+        // A start that gets through writes them after the sign-ins.
+        val whole = Install("c")
+        whole.backup.stage(restore.snapshot)
+        whole.backup.applyStaged()
+        assertEquals(listens, whole.text(FileAreas.LISTENS))
+    }
+
+    @Test
+    fun `a listenbrainz account carried in plain with its token in it is refused, one signed out is not`() {
+        val new = Install("b")
+        fun withAccount(json: String) = BackupFile.seal(
+            """{"settings":{"${StoredFiles.SIGN_INS}":{"${ScrobbleSettings.ACCOUNT}":{"type":"text","value":${kotlinx.serialization.json.JsonPrimitive(json)}}}}}""".toByteArray(),
+            passphrase,
+            FastKdf,
+        )
+        val token = ScrobbleSettings.TOKEN_FIELD
+        assertEquals(Restore.WrongOrDamaged, new.backup.open(withAccount("""{"user":"listener","$token":"plain-token"}"""), passphrase))
+        assertEquals(Restore.WrongOrDamaged, new.backup.open(withAccount("not an object"), passphrase))
+        assertTrue(new.backup.open(withAccount("""{"user":"listener"}"""), passphrase) is Restore.Ready)
     }
 
     @Test

@@ -13,6 +13,7 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -35,6 +36,7 @@ import io.github.xerootg.zunelauncher.backup.readDocument
 import io.github.xerootg.zunelauncher.backup.removeDocument
 import io.github.xerootg.zunelauncher.backup.restartLauncher
 import io.github.xerootg.zunelauncher.backup.writeDocument
+import io.github.xerootg.zunelauncher.data.Pin
 import io.github.xerootg.zunelauncher.motion.zuneItem
 import io.github.xerootg.zunelauncher.ui.EntryKind
 import io.github.xerootg.zunelauncher.ui.ZuneIcon
@@ -53,8 +55,19 @@ import kotlinx.coroutines.withContext
 @Composable
 internal fun ColumnScope.BackupSettings(app: ZuneApp, open: (Screen) -> Unit) {
     when (app.imported) {
-        Applied.Done -> SettingHint("settings imported. font files you picked were not in the file: pick them again.")
+        Applied.Done -> {
+            val chosen by app.automation.appShortcuts.store.items.collectAsState()
+            val shortcuts = app.prefs.pins.any { it is Pin.Shortcut } || !chosen.isNullOrEmpty()
+            SettingHint(
+                listOfNotNull(
+                    "settings imported.",
+                    FontsLeftOut.takeIf { app.prefs.ownFonts },
+                    ShortcutsPinnedAgain.takeIf { shortcuts },
+                ).joinToString(" "),
+            )
+        }
         Applied.Dropped -> SettingHint("the import could not be finished: some settings may still be from before it. import the file again.")
+        Applied.Retrying -> SettingHint("the import could not be finished this time: it is tried again when the launcher next starts.")
         null -> Unit
     }
     if (app.imported != null) Spacer(Modifier.height(zuneUnits(8f)))
@@ -132,6 +145,7 @@ fun ExportScreen(app: ZuneApp) {
                 StatusNote(said ?: problem.takeUnless { busy || Passphrase.weak(typed) }.orEmpty(), Modifier.zuneItem(4))
             }
             item(key = "go") {
+                Spacer(Modifier.height(zuneUnits(8f)))
                 ZuneWideButton(ZuneIcon.Remove, if (busy) "sealing…" else "save to a file", Modifier.zuneItem(5), enabled = !busy && problem == null) {
                     busy = true
                     said = null
@@ -168,7 +182,7 @@ private sealed interface ImportStep {
     class Locked(val file: ByteArray) : ImportStep
 
     /** The file is open: what it would put in place is shown, waiting for the owner's word. */
-    class Open(val snapshot: Snapshot, val lines: List<String>) : ImportStep
+    class Open(val snapshot: Snapshot, val lines: List<String>, val ownFonts: Boolean, val shortcuts: Boolean) : ImportStep
 }
 
 /**
@@ -206,6 +220,7 @@ fun ImportScreen(app: ZuneApp) {
                     }
                     item(key = "status") { StatusNote(said.orEmpty(), Modifier.zuneItem(1)) }
                     item(key = "go") {
+                        Spacer(Modifier.height(zuneUnits(8f)))
                         ZuneWideButton(ZuneIcon.Install, if (busy) "reading…" else "choose the file", Modifier.zuneItem(2), enabled = !busy) {
                             pick.launch(arrayOf(ANY_TYPE))
                         }
@@ -218,6 +233,7 @@ fun ImportScreen(app: ZuneApp) {
                     }
                     item(key = "status") { StatusNote(said.orEmpty(), Modifier.zuneItem(2)) }
                     item(key = "go") {
+                        Spacer(Modifier.height(zuneUnits(8f)))
                         ZuneWideButton(ZuneIcon.Open, if (busy) "opening…" else "open", Modifier.zuneItem(3), enabled = !busy && typed.isNotEmpty()) {
                             busy = true
                             said = null
@@ -236,7 +252,12 @@ fun ImportScreen(app: ZuneApp) {
                                 when (restore) {
                                     is Restore.Ready -> {
                                         typed = ""
-                                        step = ImportStep.Open(restore.snapshot, BackupSummary.of(restore.snapshot))
+                                        step = ImportStep.Open(
+                                            restore.snapshot,
+                                            BackupSummary.of(restore.snapshot),
+                                            ownFonts = BackupSummary.ownFonts(restore.snapshot),
+                                            shortcuts = BackupSummary.shortcuts(restore.snapshot) > 0,
+                                        )
                                     }
                                     Restore.WrongOrDamaged -> said = "wrong passphrase, or the file is damaged: nothing was changed"
                                     Restore.Newer -> said = "this file is from a newer version of the launcher: update this one first. nothing was changed"
@@ -274,7 +295,12 @@ fun ImportScreen(app: ZuneApp) {
     }
 }
 
-/** The confirm step: what the file holds, what replacing means, and the one button that does it. */
+/**
+ * The confirm step: what the file holds, what replacing means, and the one button that does it.
+ * The counts are a list of short sentences that wrap, so they take the paragraph type, dimmed,
+ * like every other line on a form page, and the note on replacing stays the one line at full
+ * strength above the button.
+ */
 private fun LazyListScope.confirm(open: ImportStep.Open, busy: Boolean, said: String?, replace: () -> Unit) {
     item(key = "about") { FormNote("the file holds:", Modifier.zuneItem(0)) }
     itemsIndexed(open.lines, key = { index, _ -> "line$index" }) { index, line ->
@@ -284,16 +310,25 @@ private fun LazyListScope.confirm(open: ImportStep.Open, busy: Boolean, said: St
     item(key = "replace") {
         Spacer(Modifier.height(zuneUnits(8f)))
         FormNote(
-            "importing replaces everything set up on this phone with the file's settings: nothing is merged, and what is here now is gone. " +
-                "font files you picked are not in the file: pick them again afterwards. the launcher restarts to finish.",
+            listOfNotNull(
+                "importing replaces everything set up on this phone with the file's settings: nothing is merged, and what is here now is gone.",
+                FontsLeftOut.takeIf { open.ownFonts },
+                ShortcutsPinnedAgain.takeIf { open.shortcuts },
+                "the launcher restarts to finish.",
+            ).joinToString(" "),
             Modifier.zuneItem(after),
         )
     }
     item(key = "status") { StatusNote(said.orEmpty(), Modifier.zuneItem(after + 1)) }
     item(key = "go") {
+        Spacer(Modifier.height(zuneUnits(8f)))
         ZuneWideButton(ZuneIcon.Install, if (busy) "replacing…" else "replace and restart", Modifier.zuneItem(after + 2), enabled = !busy, onClick = replace)
     }
 }
+
+// Said before an import and after it, when the file has the owner's fonts chosen or holds shortcuts.
+private const val FontsLeftOut = "your font files are not in the file: pick them again on the typeface page. until then selawik is in use."
+private const val ShortcutsPinnedAgain = "a shortcut an app pinned to home itself, such as a web page or a contact, has to be pinned again from that app."
 
 /** A form note whose changes are read out, so a screen reader hears each result as it comes. */
 @Composable

@@ -482,20 +482,26 @@ with Jetpack Compose. Licensed under the GNU GPL v3.
   Music session, the ListenBrainz token and its listens waiting, every automation action and
   chosen scene and lock, saved places and navigation apps, pins, app names and hiding, the look,
   podcast subscriptions with the places in their episodes, ratings (which match songs only on
-  the phone they were made on), what is kept offline (the
-  audio is downloaded again), the offline and scrobbling choices and earbuds' keys. The key is
-  made from the passphrase with Argon2id (its parameters and a random salt in the file's plain
-  header) and the rest is sealed with AES-256-GCM, the header bound to it, so nothing in the file
-  depends on the app, its signing key, the phone or its key store. Sign-ins are opened from the
-  key store only while the file is made, and go back into the importing install's key store
-  before anything is written. Import asks for the file and the passphrase, then shows one page
-  of what the file would put in place, counted by area with nothing secret shown; confirming
-  replaces what is set up (nothing is merged) and restarts the launcher, which writes it before
-  anything reads a setting, then opens the backup page with a line saying how it went (font
-  files picked for the typeface are not in the file and are picked again). A wrong passphrase, a damaged file or one from a newer version is
-  one line, and nothing changes. Left out: whether each permission was asked for, the release
-  check, caches, the feeds' episode lists, the app catalogue and the browser view's data. The
-  file goes only where it is saved.
+  the phone they were made on), what is kept offline (the audio is downloaded again), the offline
+  and scrobbling choices, earbuds' keys and whether your own fonts are chosen. The key is made
+  from the passphrase with Argon2id (its parameters and a random salt in the file's plain header)
+  and the rest is sealed with AES-256-GCM, the header bound to it, so nothing in the file depends
+  on the app, its signing key, the phone or its key store. Sign-ins are opened from the key store
+  only while the file is made, and go back into the importing install's key store before
+  anything is written. Import asks for the file and the passphrase, then shows one page of what
+  the file would put in place, counted by area with nothing secret shown; confirming replaces
+  what is set up (nothing is merged) and restarts the launcher, which writes it before anything
+  reads a setting, then opens the backup page with a line saying how it went. Font files picked
+  for the typeface are not in the file: when the file has them chosen, both pages say to pick
+  them again, and until then the launcher draws in Selawik. Shortcuts pinned on home or chosen as
+  actions are pinned again for the importing launcher once it is the home app; one an app pinned
+  to home itself, such as a web page or a contact, has to be pinned again from that app, as
+  Android only lets a launcher pin shortcuts an app still lists or ones it pinned itself. A wrong
+  passphrase, a damaged file or one from a newer version is one line, and nothing changes. Left
+  out: whether each permission was asked for, the release check, caches, the feeds' episode
+  lists, the app catalogue and the browser view's data. What Android grants each app on its own
+  (the home app role, notification access, permissions and battery exemptions) is granted again
+  to the install the file goes into. The file goes only where it is saved.
 
 Podcasts and audiobooks stored on the phone itself are not built yet; the plan is to add them
 as a further source.

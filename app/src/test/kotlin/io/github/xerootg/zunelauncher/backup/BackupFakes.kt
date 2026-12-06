@@ -68,7 +68,8 @@ class Install(val packageName: String) {
     val files = SettingAreas.associate { it.file to MapFile() }
     val blobs = FileAreas.all.associateWith { MapBlobs() }
     val staged = MapBlobs()
-    val backup = SettingsBackup(files, blobs.mapValues { (_, blobs) -> TextFile(blobs, FILE) }, box, staged)
+    val texts = blobs.mapValues { (_, blobs) -> TextFile(blobs, FILE) }
+    val backup = SettingsBackup(files, texts, box, staged)
 
     fun file(name: String) = files.getValue(name)
     val settings get() = file(StoredFiles.SETTINGS)

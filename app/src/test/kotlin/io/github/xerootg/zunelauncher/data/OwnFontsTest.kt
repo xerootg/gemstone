@@ -102,6 +102,16 @@ class OwnFontsTest {
     }
 
     @Test
+    fun chosenWithNoFilesStoredStartsOnTheBuiltInFaceWithNothingBroken() = runTest {
+        // As after importing settings with the owner's fonts chosen: the choice came, the files did not.
+        val fonts = started()
+        assertTrue(fonts.ready)
+        assertTrue(fonts.stored.isEmpty())
+        assertFalse(fonts.broken)
+        assertSame(ZuneFace.BuiltIn, fonts.faceFor(chosen = true))
+    }
+
+    @Test
     fun aStoredFontThatNoLongerLoadsFallsBackToTheBuiltInFace() = runTest {
         fonts().add(FaceSlot.Regular, TestFonts.font("Plain Sans", "Regular"))
         val later = started(load = { null })

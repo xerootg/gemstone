@@ -55,7 +55,7 @@ object BackupSummary {
         val automation = listOf(
             listSize(signIns, WebHookStore.KEY) to ("web hook" to "web hooks"),
             listSize(signIns, "${Automation.COMMANDS}tasker") to ("tasker task" to "tasker tasks"),
-            listSize(signIns, "${Automation.COMMANDS}shortcuts") to ("app shortcut" to "app shortcuts"),
+            listSize(signIns, SHORTCUT_ACTIONS) to ("app shortcut" to "app shortcuts"),
             listSize(signIns, "${Automation.COMMANDS}links") to ("link" to "links"),
             chosen to ("chosen scene or lock" to "chosen scenes and locks"),
         ).filter { it.first > 0 }.joinToString(", ") { (n, words) -> countOf(n, words.first, words.second) }
@@ -92,6 +92,25 @@ object BackupSummary {
             "theme, accent and every other choice",
         )
     }
+
+    /** Whether the file has the owner's own font files chosen, whose files it does not hold. */
+    fun ownFonts(snapshot: Snapshot): Boolean =
+        (snapshot.settings[StoredFiles.SETTINGS]?.get(SettingValues.KEY_OWN_FONTS) as? Stored.Flag)?.value == true
+
+    /**
+     * How many shortcuts the file has pinned on home or chosen as automation actions. A
+     * launcher may only pin a shortcut its app still lists or one it pinned itself, so one an app
+     * pinned to home on its own has to be pinned again from that app after an import.
+     */
+    fun shortcuts(snapshot: Snapshot): Int {
+        val settings = snapshot.settings[StoredFiles.SETTINGS].orEmpty()
+        val pins = ((settings[Prefs.KEY_PINS] as? Stored.Text)?.value).orEmpty().split('\n').count { it.startsWith(SHORTCUT_PIN) }
+        val chosen = (snapshot.settings[StoredFiles.SIGN_INS]?.get(SHORTCUT_ACTIONS) as? Stored.Secret)?.value
+        return pins + ((parse(chosen) as? JsonArray)?.size ?: 0)
+    }
+
+    private const val SHORTCUT_PIN = "shortcut|"
+    private val SHORTCUT_ACTIONS = "${Automation.COMMANDS}shortcuts"
 
     private fun parse(text: String?): JsonElement? = text?.let { runCatching { json.parseToJsonElement(it) }.getOrNull() }
 

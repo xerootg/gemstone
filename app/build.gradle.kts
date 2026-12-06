@@ -89,10 +89,10 @@ dependencies {
     implementation("com.github.TeamNewPipe:NewPipeExtractor:v0.27.1")
     // The newer Java library parts the extractor needs, for phones before Android 13. GPL v2 with
     // the Classpath Exception, so it may be linked into a program under any licence.
+    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs_nio:2.1.5")
     // Argon2id, which makes the key that seals a settings export from the owner's passphrase. Pure
     // Java, so it runs the same on every phone and page size. The Bouncy Castle licence (MIT-style).
     implementation("org.bouncycastle:bcprov-jdk18on:1.87")
-    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs_nio:2.1.5")
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("com.squareup.okhttp3:mockwebserver:4.12.0")
