@@ -13,6 +13,12 @@ with Jetpack Compose. Licensed under the GNU GPL v3.
   in a shuffled order; with no music anywhere it is greyed and the line under "music" says so.
   Without music access the line asks for it, and the button opens the music page to allow it.
   Pull the menu down to open notifications.
+  The quick list's parts (earbuds, playing, new, pins and history) each have a heading; tapping
+  it folds the part down to the heading, with how many it holds, or opens it again. Settings,
+  home sections, puts the parts in any order with move up and move down (hold a part), folds or
+  opens each with a tap, and chooses how "new" shows notifications. Until changed, the parts
+  stand in that order, all open. Earbuds, playing, new and history show only while they hold
+  something.
   The phone's home button, pressed while the launcher is in front, goes back to the menu from
   any screen; on the menu it opens now playing while music or spoken word is queued, so
   pressing it again and again flips between the two. Coming back from another app lands on
@@ -33,7 +39,10 @@ with Jetpack Compose. Licensed under the GNU GPL v3.
   greyed, until removed.
 - **Notifications**: with notification access allowed, each app's row carries its own newest
   notification, and apps with something new are listed first on the quick list. Tapping
-  opens the notification; long-press can clear them.
+  opens the notification; long-press can clear them. Settings, home sections, can group them
+  by app instead: under "new" each app shows once with how many notifications it has, its row
+  opening the app, and the chevron beside it opens out all of them, newest first, each opening
+  its notification. What is opened out folds again once the app's notifications are cleared.
 - **Contacts**: all and favorites as a twist list. A contact opens to call, text and email
   rows. Calling opens the dialer with the number filled in; it never dials by itself.
 - **Music**: the phone's own music as a twist page of artists, albums, songs and genres, with

@@ -45,6 +45,12 @@ data class SettingValues(
     val ytMusic: Boolean = false,
     /** Whether the owner's own font files draw the launcher's type instead of the bundled typeface. */
     val ownFonts: Boolean = false,
+    /** The order of home's quick list parts, top to bottom. */
+    val homeOrder: List<HomeSection> = HomeSections.DefaultOrder,
+    /** The quick list parts folded to their heading; none until the owner folds one. */
+    val homeFolded: Set<HomeSection> = emptySet(),
+    /** How the quick list's "new" part shows notifications. */
+    val notesView: NotesView = NotesView.NewestPerApp,
 ) {
     companion object {
         const val THEME_SYSTEM = "system"
@@ -59,6 +65,9 @@ data class SettingValues(
         const val KEY_TILT = "tilt"
         const val KEY_YT_MUSIC = "ytMusic"
         const val KEY_OWN_FONTS = "ownFonts"
+        const val KEY_HOME_ORDER = "homeOrder"
+        const val KEY_HOME_FOLDED = "homeFolded"
+        const val KEY_NOTES_VIEW = "notesView"
 
         /** Reads [stored], everything the preferences hold, by key. */
         fun read(stored: Map<String, *>): SettingValues {
@@ -75,6 +84,9 @@ data class SettingValues(
                 tilt = flag(KEY_TILT, defaults.tilt),
                 ytMusic = flag(KEY_YT_MUSIC, defaults.ytMusic),
                 ownFonts = flag(KEY_OWN_FONTS, defaults.ownFonts),
+                homeOrder = HomeSections.order(stored[KEY_HOME_ORDER] as? String),
+                homeFolded = HomeSections.folded(stored[KEY_HOME_FOLDED] as? String),
+                notesView = HomeSections.notesView(stored[KEY_NOTES_VIEW] as? String),
             )
         }
     }

@@ -33,7 +33,8 @@ fun summarize(notes: List<Note>): String {
  * and the newest notification shows underneath. Tapping then opens that notification, unless
  * [opensNotification] is false, where a tap always opens the app itself. A [hidden] app, found
  * by its whole name, is greyed with a line saying so, and still opens. With [largeIcon] the
- * icon takes the room of a person's picture, as on the messaging page.
+ * icon takes the room of a person's picture, as on the messaging page. [noteLine] is the line its
+ * notifications make under the name: by default the newest one and how many more are behind it.
  */
 @Composable
 fun AppListRow(
@@ -44,6 +45,7 @@ fun AppListRow(
     opensNotification: Boolean = true,
     hidden: Boolean = false,
     largeIcon: Boolean = false,
+    noteLine: (List<Note>) -> String = ::summarize,
 ) {
     val overlay = LocalOverlay.current
     val open = LocalOpen.current
@@ -56,7 +58,7 @@ fun AppListRow(
         detail = when {
             hidden -> "hidden; hold to show it again"
             current.isEmpty() -> null
-            else -> summarize(current)
+            else -> noteLine(current)
         },
         titleColor = when {
             hidden -> palette.faint

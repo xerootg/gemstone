@@ -58,6 +58,7 @@ fun SettingPageScreen(
             SettingPage.Typeface -> TypefaceSettings(app)
             SettingPage.Icons -> Choices(IconChoices, prefs.showIcons, prefs::chooseShowIcons)
             SettingPage.HiddenApps -> HiddenApps(app)
+            SettingPage.HomeSections -> HomeSectionsSettings(prefs)
             SettingPage.Transport -> {
                 SettingHint("previous, play and next on now playing. on touch, a tap on the cover shows them.")
                 Choices(TransportChoices, prefs.transportAlways, prefs::chooseTransportAlways)
