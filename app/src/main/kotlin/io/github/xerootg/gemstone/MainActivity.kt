@@ -51,9 +51,7 @@ import io.github.xerootg.gemstone.data.Contact
 import io.github.xerootg.gemstone.data.SettingValues
 import io.github.xerootg.gemstone.earbuds.FrontObserver
 import io.github.xerootg.gemstone.home.HomeScreen
-import io.github.xerootg.gemstone.home.HomePressAction
 import io.github.xerootg.gemstone.home.HomeState
-import io.github.xerootg.gemstone.home.homePress
 import io.github.xerootg.gemstone.home.queuedKind
 import io.github.xerootg.gemstone.media.Album
 import io.github.xerootg.gemstone.media.Artist
@@ -141,11 +139,20 @@ import io.github.xerootg.gemstone.videos.VideosScreen
 import kotlinx.coroutines.launch
 
 sealed interface Screen {
+    /**
+     * A page the owner types into before anything is saved. Home is the only way back to a home
+     * app, so a press of it that brings the launcher back from another app (where the owner went
+     * to copy an address or a token, say) leaves a form in place, with what was typed, rather
+     * than going back to the menu. A press while the launcher is in front still goes to the menu.
+     * Each form opts in by being one; see [applyHomePress].
+     */
+    sealed interface Form : Screen
+
     data object Home : Screen
     data object Apps : Screen
 
     /** The launcher's own name for the app with key [key]. */
-    data class RenameApp(val key: String) : Screen
+    data class RenameApp(val key: String) : Form
     data object Contacts : Screen
     data class ContactDetail(val contact: Contact) : Screen
     data object Messaging : Screen
@@ -164,17 +171,17 @@ sealed interface Screen {
 
     /** What signing in to YouTube Music means, then the browser view to sign in with. */
     data object YtMusicWarning : Screen
-    data object YtMusicSignIn : Screen
+    data object YtMusicSignIn : Form
 
     /** A server's sign-in, by account id and kind of server; a null id adds a new server. */
-    data class Account(val id: String?, val kind: String) : Screen
+    data class Account(val id: String?, val kind: String) : Form
 
     /** The ListenBrainz token that plays are reported with. */
-    data object ScrobbleAccount : Screen
+    data object ScrobbleAccount : Form
 
     /** Exporting every setting to a file sealed with a passphrase, and importing one. */
-    data object BackupExport : Screen
-    data object BackupImport : Screen
+    data object BackupExport : Form
+    data object BackupImport : Form
     data object Music : Screen
     data class MusicArtist(val artist: Artist) : Screen
     data class MusicAlbum(val album: Album) : Screen
@@ -201,7 +208,7 @@ sealed interface Screen {
     data object Navigation : Screen
 
     /** A saved place's form by id, or adding one when [id] is null with its name set to [suggested]. */
-    data class PlaceForm(val id: String?, val suggested: String = "") : Screen
+    data class PlaceForm(val id: String?, val suggested: String = "") : Form
 
     /** Choosing the navigation apps, and adding one that cannot be handed a place. */
     data object NavigationApps : Screen
@@ -214,19 +221,19 @@ sealed interface Screen {
     data class AutomationChoose(val domain: String) : Screen
 
     /** A web hook's form by id, or adding one when [id] is null. */
-    data class WebHookForm(val id: String?) : Screen
+    data class WebHookForm(val id: String?) : Form
 
     /**
      * The form of a command of the kind with provider id [kind], by id, or adding one when [id]
      * is null; a shortcut being added carries the one [pick]ed for it.
      */
-    data class CommandForm(val kind: String, val id: String?, val pick: PickedShortcut? = null) : Screen
+    data class CommandForm(val kind: String, val id: String?, val pick: PickedShortcut? = null) : Form
 
     /** Every shortcut the apps offer, to pick one to add to the automation page. */
     data object ShortcutPicker : Screen
 
     /** The podcasts subscribed to by feed address, and subscribing to more. */
-    data object Feeds : Screen
+    data object Feeds : Form
 
     /** The marketplace's front page, its music section and its two charts. */
     data object Marketplace : Screen
@@ -255,9 +262,6 @@ sealed interface Screen {
  * navigation of their own handed to them.
  */
 val LocalOpen = staticCompositionLocalOf<(Screen) -> Unit> { {} }
-
-/** One press of the phone's home button, and whether the launcher was in front when it came. */
-private class HomeKeyPress(val wasInFront: Boolean)
 
 /** The longest the first frame waits for the owner's fonts. */
 private const val MAX_FIRST_FRAME_WAIT_MS = 500L
@@ -506,16 +510,7 @@ private fun GemRoot(
 
     LaunchedEffect(homeKey) {
         val press = homeKey ?: return@LaunchedEffect
-        overlay.dismiss()
-        val queue = queuedKind(app.playback.current.value, app.playback.queue.value)
-        when (homePress(navigator.atRoot, home.quickListOpen, queue, press.wasInFront)) {
-            HomePressAction.PopToMenu -> navigator.popToRoot()
-            // In the root scope, as back does: a second press restarts this effect and would
-            // otherwise cut the close short with home left part way.
-            HomePressAction.CloseQuickList -> scope.launch { home.close() }
-            HomePressAction.OpenNowPlaying -> navigator.push(Screen.NowPlaying)
-            HomePressAction.Stay -> Unit
-        }
+        applyHomePress(press, navigator, overlay, home, queuedKind(app.playback.current.value, app.playback.queue.value), scope)
     }
 
     BackHandler {

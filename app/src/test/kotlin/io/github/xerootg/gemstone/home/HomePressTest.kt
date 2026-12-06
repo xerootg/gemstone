@@ -58,6 +58,38 @@ class HomePressTest {
     }
 
     @Test
+    fun comingBackFromAnotherAppKeepsAForm() {
+        for (q in Queued.entries) {
+            assertEquals(Stay, homePress(atHome = false, quickListOpen = false, queued = q, wasInFront = false, formOnTop = true))
+        }
+    }
+
+    @Test
+    fun aFormGoesToTheMenuWhenTheLauncherWasInFront() {
+        for (q in Queued.entries) {
+            assertEquals(PopToMenu, homePress(atHome = false, quickListOpen = false, queued = q, wasInFront = true, formOnTop = true))
+        }
+    }
+
+    @Test
+    fun anyOtherPageGoesToTheMenuFromAnotherApp() {
+        for (q in Queued.entries) {
+            assertEquals(PopToMenu, homePress(atHome = false, quickListOpen = false, queued = q, wasInFront = false, formOnTop = false))
+        }
+    }
+
+    @Test
+    fun theMenuActsAsBeforeWhateverIsMarked() {
+        // Home itself is never a form; a stray flag must not change what a press on it does.
+        for (inFront in listOf(true, false)) for (open in listOf(true, false)) for (q in Queued.entries) {
+            assertEquals(
+                homePress(atHome = true, quickListOpen = open, queued = q, wasInFront = inFront, formOnTop = false),
+                homePress(atHome = true, quickListOpen = open, queued = q, wasInFront = inFront, formOnTop = true),
+            )
+        }
+    }
+
+    @Test
     fun pressingRepeatedlyFlipsBetweenTheMenuAndNowPlaying() {
         var atHome = true
         val seen = List(4) {

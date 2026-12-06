@@ -15,8 +15,11 @@ with Jetpack Compose. Licensed under the GNU GPL v3.
   Pull the menu down to open notifications.
   The phone's home button, pressed while the launcher is in front, goes back to the menu from
   any screen; on the menu it opens now playing while music or spoken word is queued, so
-  pressing it again and again flips between the two. Coming back from another app always
-  lands on the menu.
+  pressing it again and again flips between the two. Coming back from another app lands on
+  the menu, except on a form (a sign-in, an action or place editor, an app's new name, the
+  feeds' address, a backup passphrase): that stays as it was left, with what was typed, so an
+  address or a token can be copied from another app. A typed token, password or passphrase is
+  held in memory only and is gone if the phone closes the launcher meanwhile.
 - **Apps**: every launchable app across profiles, grouped by letter. Drag along the index on
   the right edge to run through the alphabet, tap a letter marker for the letter picker (its first tile, "back", closes it), type
   in the search row to filter, long-press for pin, rename, hide, app info and uninstall.
