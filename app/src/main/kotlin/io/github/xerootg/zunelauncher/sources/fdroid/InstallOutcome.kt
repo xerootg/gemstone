@@ -10,7 +10,7 @@ import io.github.xerootg.zunelauncher.media.InstallStep
  */
 fun installOutcome(status: Int, updating: Boolean): InstallStep = when (status) {
     PackageInstaller.STATUS_SUCCESS -> InstallStep.Done
-    PackageInstaller.STATUS_FAILURE_ABORTED -> InstallStep.Failed("not installed: it was cancelled")
+    PackageInstaller.STATUS_FAILURE_ABORTED -> InstallStep.Failed("not installed: it was cancelled", cancelled = true)
     PackageInstaller.STATUS_FAILURE_CONFLICT -> InstallStep.Failed(
         if (updating) {
             "the system will not update it: the copy on this phone came from elsewhere and is signed differently"

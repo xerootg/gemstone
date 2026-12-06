@@ -84,6 +84,11 @@
         <intent>
             <action android:name="android.settings.SETTINGS" />
         </intent>
+        <!-- Obtainium, which takes apps to follow through its own links, is offered only when it is installed. -->
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="obtainium" />
+        </intent>
     </queries>
 
     <application

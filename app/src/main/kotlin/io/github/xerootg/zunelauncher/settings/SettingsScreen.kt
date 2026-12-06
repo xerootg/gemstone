@@ -10,6 +10,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
@@ -31,7 +32,7 @@ internal sealed class SettingsEntry(val name: String) {
 
 private fun page(page: SettingPage) = SettingsEntry.Opens(page.title, Screen.Setting(page))
 
-/** The settings list from top to bottom: the settings, media sources, then about. */
+/** The settings list from top to bottom: the settings, media sources, updates, then about. */
 internal val SettingsEntries: List<SettingsEntry> = listOf(
     SettingsEntry.Acts(SystemSetting.HomeScreen),
     page(SettingPage.Theme),
@@ -48,6 +49,7 @@ internal val SettingsEntries: List<SettingsEntry> = listOf(
     page(SettingPage.Storage),
     page(SettingPage.Automation),
     SettingsEntry.Opens("media sources", Screen.Sources),
+    page(SettingPage.Updates),
     page(SettingPage.About),
 )
 
@@ -60,6 +62,8 @@ internal val SettingsEntries: List<SettingsEntry> = listOf(
 @Composable
 fun SettingsScreen(app: ZuneApp, requestContacts: () -> Unit, open: (Screen, HeroOrigin?) -> Unit) {
     val transition = LocalTransition.current
+    // The launcher's own update shows under its row once found, whether on the page or on coming back to the launcher.
+    val release by app.launcherUpdates.state.collectAsState()
     ZuneScreen("settings", contentTop = SettingsTop, contentMotion = { settingsListMotion() }) {
         val scroll = rememberScrollState()
         Column(Modifier.fillMaxSize().scrollBar(scroll).verticalScroll(scroll).navigationBarsPadding()) {
@@ -72,6 +76,7 @@ fun SettingsScreen(app: ZuneApp, requestContacts: () -> Unit, open: (Screen, Her
                         SettingRow(
                             entry.name,
                             nameLines = 1,
+                            detail = if (entry.screen == Screen.Setting(SettingPage.Updates)) releaseRowLine(release) else null,
                             // The header word stands in for the tapped name until the move is over.
                             nameModifier = Modifier.trackPlace(place).graphicsLayer {
                                 alpha = if (transition.phase != Phase.Idle && transition.hiddenHeroKey == entry.name) 0f else 1f

@@ -130,10 +130,22 @@ interface MusicSearch {
  * [install] starts putting the app on the phone and answers once that is under way; how it goes
  * from there is [installing], which outlives the page it was started from. It always ends in the
  * phone's own installer, which asks the owner.
+ *
+ * [updates] lists the apps on the phone the catalogue has a newer version of, worked out from
+ * its own copy without asking the network, and follows that copy and the apps on the phone; it is
+ * null while they cannot be worked out yet (no copy, or one still to be read anew).
+ * [updateAll] installs every one that can be updated from here, one at a time, each through the
+ * phone's installer as [install] does, while [updatingAll] says it is going on. [repository] is
+ * the GitHub repository the catalogue says an app on the phone is built from, where it says so.
  */
 interface AppShelves {
     val status: StateFlow<CatalogueStatus?> get() = NoStatus
     val revision: StateFlow<Int> get() = NoRevision
+    val updates: StateFlow<List<MarketUpdate>?> get() = NoUpdates
+    val updatingAll: StateFlow<Boolean> get() = NotUpdatingAll
+
+    fun updateAll() {}
+    fun repository(packageName: String): String? = null
 
     /** Brings the catalogue's copy up to date: on [force] (a pull) always, otherwise only when it is old. */
     fun freshen(force: Boolean) {}
@@ -161,6 +173,17 @@ data class CatalogueStatus(val line: String, val failed: Boolean = false)
 private val NoStatus: StateFlow<CatalogueStatus?> = MutableStateFlow(null)
 private val NoRevision: StateFlow<Int> = MutableStateFlow(0)
 private val NotInstalling: StateFlow<InstallStep> = MutableStateFlow(InstallStep.Idle)
+private val NoUpdates: StateFlow<List<MarketUpdate>?> = MutableStateFlow(emptyList())
+private val NotUpdatingAll: StateFlow<Boolean> = MutableStateFlow(false)
+
+/**
+ * An app on the phone that its catalogue has a newer [version] of than the [installedVersion] on
+ * the phone; [blocked] says why it cannot be updated from here, when it cannot.
+ */
+data class MarketUpdate(val app: MarketApp, val version: String, val installedVersion: String, val blocked: String? = null)
+
+/** How many of [updates] can be updated from here, which is what a count of updates shows; none while not known. */
+fun updatableCount(updates: List<MarketUpdate>?): Int = updates.orEmpty().count { it.blocked == null }
 
 /** Where installing one app has got; each but [Idle] is one line on its page. */
 sealed interface InstallStep {
@@ -173,13 +196,20 @@ sealed interface InstallStep {
     /** With the phone's installer, waiting for the owner to confirm. */
     data object Confirming : InstallStep
     data object Done : InstallStep
-    data class Failed(val line: String) : InstallStep
+    /** It went wrong, or the owner said no in the installer ([cancelled]). */
+    data class Failed(val line: String, val cancelled: Boolean = false) : InstallStep
 
     /**
      * Whether one is under way, so install is not started twice. Waiting on the owner is not:
      * should the installer's question never show, install can be tapped again.
      */
     val busy: Boolean get() = this is Downloading || this == Checking
+
+    /**
+     * Whether the install is over, one way or the other. [Idle] is not: a step let go of while
+     * the installer still asks is set again by the installer's answer.
+     */
+    val ended: Boolean get() = this == Done || this is Failed
 }
 
 /** [count] items from place [from] of a long list. */
@@ -287,7 +317,8 @@ data class MarketApp(val key: String, val name: String, val publisher: String, v
  * licence, when known. [access] names in plain words what it can reach on the phone, and
  * [warnings] what the catalogue warns of it, one line each. [packageName] is the app on the phone
  * once installed, at [installedVersion]; [update] says the catalogue has a newer version than
- * that. [blocked] says why it cannot be installed here, when it cannot.
+ * that. [blocked] says why it cannot be installed (or updated) here, when it cannot. [source] is
+ * the GitHub repository it is built from, as a web address, where the catalogue says so.
  */
 data class MarketAppDetails(
     val app: MarketApp,
@@ -303,6 +334,7 @@ data class MarketAppDetails(
     val installedVersion: String? = null,
     val update: Boolean = false,
     val blocked: String? = null,
+    val source: String? = null,
 ) {
     val installed: Boolean get() = installedVersion != null
 }

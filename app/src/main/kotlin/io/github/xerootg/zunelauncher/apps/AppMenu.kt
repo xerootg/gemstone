@@ -8,6 +8,7 @@ import io.github.xerootg.zunelauncher.data.Note
 import io.github.xerootg.zunelauncher.data.Pin
 import io.github.xerootg.zunelauncher.ui.MenuAction
 import io.github.xerootg.zunelauncher.ui.OverlayState
+import io.github.xerootg.zunelauncher.updates.Obtainium
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -29,13 +30,15 @@ private const val ShortcutWaitMs = 100L
  * this launcher, then what the launcher does with the app. Holding a shortcut offers to pin it.
  * The shortcuts and the settings apps are asked of the system off the main thread. A slow answer
  * about shortcuts is not waited for, so the menu opens while the finger is still on the row; it
- * opens without them that once.
+ * opens without them that once. An app a catalogue says is built from a GitHub repository can be
+ * added to Obtainium, greyed with the reason while Obtainium is not installed.
  */
 suspend fun showAppMenu(app: ZuneApp, overlay: OverlayState, open: (Screen) -> Unit, entry: AppEntry, notes: List<Note>) {
     val request = ++latestMenu
     // Outside this coroutine, so giving up on it does not wait for the system's answer.
     val asked = ShortcutLookups.async { app.shortcuts.of(entry) }
     val settings = withContext(Dispatchers.IO) { app.apps.settingsPackages() }
+    val obtainium = withContext(Dispatchers.IO) { Obtainium.installed(app) }
     val shortcuts = withTimeoutOrNull(ShortcutWaitMs) { asked.await() }.orEmpty()
     // A later hold, or another menu opened meanwhile, wins over this one.
     if (request != latestMenu || overlay.actions != null) return
@@ -62,6 +65,11 @@ suspend fun showAppMenu(app: ZuneApp, overlay: OverlayState, open: (Screen) -> U
         val launcher = ZuneApp::class.java.name.substringBeforeLast('.')
         val blocked = hideBlocked(entry.component.packageName, launcher, settings)
         MenuAction("hide", blocked = blocked) { app.prefs.hideApp(entry.key, true) }
+    }
+    // Where a catalogue knows the app is built from a GitHub repository, Obtainium can follow it.
+    app.market.value.firstNotNullOfOrNull { it.apps?.repository(entry.component.packageName) }?.let { repository ->
+        val blocked = Obtainium.NotInstalled.takeUnless { obtainium }
+        actions += MenuAction("add to obtainium", blocked = blocked) { Obtainium.add(app, repository) }
     }
     actions += MenuAction("app info") { app.apps.openInfo(entry) }
     actions += MenuAction("uninstall") { app.apps.uninstall(entry) }

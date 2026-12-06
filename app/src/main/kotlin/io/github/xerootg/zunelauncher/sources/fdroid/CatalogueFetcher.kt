@@ -38,6 +38,13 @@ class CatalogueFetcher(
     private val address: (String) -> String = FdroidRepo::address,
 ) {
     /**
+     * Whether a copy with [head] was made by this version of the app for this phone as it is now.
+     * One that was not may lack what this version keeps of each app (the keys an update must be
+     * signed with, say), so it is read anew at the next chance.
+     */
+    fun suits(head: CatalogueHead): Boolean = head.madeFor == parser.device.key
+
+    /**
      * Reads the catalogue if it has changed since [kept] (the kept copy's head), or if the copy was
      * sorted for a phone other than this one is now (after a system update, say); true when a new
      * copy was put in place.
@@ -57,7 +64,7 @@ class CatalogueFetcher(
                 throw CatalogueRefused("the signed entry cannot be read")
             }
             if (kept != null && entry.timestamp < kept.timestamp) throw CatalogueRefused("the catalogue offered is older than the one kept")
-            if (kept != null && entry.timestamp == kept.timestamp && kept.madeFor == parser.device.key) return false
+            if (kept != null && entry.timestamp == kept.timestamp && suits(kept)) return false
             val file = entry.index
             if (!file.name.startsWith("/") || ".." in file.name || file.size !in 1..INDEX_LIMIT) throw CatalogueRefused("the signed entry names no usable index")
             val sha256 = download(address(file.name), index, file.size) { got -> step(FetchStep.Index((got * 100 / file.size).toInt())) }

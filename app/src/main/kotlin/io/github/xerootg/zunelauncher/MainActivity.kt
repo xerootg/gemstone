@@ -72,6 +72,7 @@ import io.github.xerootg.zunelauncher.market.MarketMusicScreen
 import io.github.xerootg.zunelauncher.market.MarketScreen
 import io.github.xerootg.zunelauncher.market.MarketSearchScreen
 import io.github.xerootg.zunelauncher.market.MarketSongPage
+import io.github.xerootg.zunelauncher.updates.onUnmeteredNetwork
 import io.github.xerootg.zunelauncher.market.TopAlbumsScreen
 import io.github.xerootg.zunelauncher.market.TopSongsScreen
 import io.github.xerootg.zunelauncher.messaging.AppPickerScreen
@@ -297,6 +298,7 @@ class MainActivity : ComponentActivity() {
         app.tilt.resume(ContextCompat.getDisplayOrDefault(this))
         app.earbuds.setInFront(true)
         app.offline.startIfPending()
+        app.launcherUpdates.checkIfDue(onUnmeteredNetwork(this))
         // Becoming the home app again happens elsewhere, so pins that could not be told are told here.
         app.pinWaiting()
     }

@@ -293,6 +293,27 @@ with Jetpack Compose. Licensed under the GNU GPL v3.
   leads to the system switch that lets this launcher ask the installer. How an install goes is
   one line on the page, including when the system refuses an update because the copy on the
   phone came from elsewhere.
+- **Updates in the marketplace**: the apps section's last section, updates, lists every app with
+  a launcher icon on the phone that the catalogue has a newer version of (same package, higher
+  version code); apps without one (keyboards, plugins) are not seen. Where the
+  catalogue names the key a version is signed with, it is offered only to a copy signed with that
+  key; a copy signed otherwise is still listed, with one line saying it came from elsewhere and
+  cannot be updated from here, and its page says the same. The corner button on a row updates
+  that app, and "update all" does every one that can be updated, one after another; each goes
+  through the same checked download and the phone's own installer, which asks every time.
+  Saying no to one in the installer stops the rest. The list is worked out from the kept
+  catalogue and the apps on the phone, never from the network, and follows both. Until the
+  catalogue has been read the section says so instead of calling everything up to date, and a
+  catalogue kept by an older version of the launcher gives no updates until it has been read
+  again, which starts at once on an unmetered network and otherwise when the apps section or an
+  app's page opens. While there are
+  updates, their count shows in words under "marketplace" on home and under "apps" on the
+  marketplace's front page, and nothing shows when there are none.
+- **Obtainium**: Obtainium has no way for another app to read what it follows or to start its
+  checks, so the launcher only hands it apps to add, with the link Obtainium offers for that; its
+  own add screen opens with the address filled in. An app whose catalogue entry names a GitHub
+  repository as its source has "add to obtainium" on its marketplace page and in its hold menu
+  on the apps list, greyed with the reason while Obtainium is not installed.
 - **Phone**: opens the dialer.
 - **Earbuds**: AirPods and Beats, while a set is the connected audio device (or was within the
   last minute, so the case can be seen as it closes). The quick list then starts with a row naming
@@ -425,7 +446,7 @@ with Jetpack Compose. Licensed under the GNU GPL v3.
   (follows the system, dark, light), accent colour (follows the system's wallpaper accent on
   Android 12 and later, or one of six fixed colours), app icons, hidden apps, now playing
   controls (always shown, or on touch), tilt (on or off), contacts access, notifications,
-  earbuds, youtube music (on or off), scrobbling, storage, automation, media sources and about. A page of choices
+  earbuds, youtube music (on or off), scrobbling, storage, automation, media sources, updates and about. A page of choices
   marks the current one by showing it at full brightness and the others dimmed; picking one
   applies it at once. Home screen, contacts access and notifications have no page: one tap on
   the row opens the system's choice of home app, asks for contacts (or, once allowed or refused
@@ -604,6 +625,13 @@ them and keep them updated is [Obtainium](https://github.com/ImranR98/Obtainium)
 **Add**. Obtainium follows that repository URL, installs the APK from the newest release and
 offers each new one as an update. You can also download `zune-launcher-<version>.apk` from
 the [releases page](https://github.com/xerootg/zune-launcher/releases) yourself.
+
+Settings, updates, asks GitHub's public releases API (over https, without any sign-in) for the
+newest release whenever the page opens, and otherwise at most once a day when the launcher comes
+to the front on an unmetered network; a daily check that fails is not tried again until the next
+day. When a newer release is out, the page and the settings
+list say which, and the page offers "update with obtainium" (which opens Obtainium on this
+launcher) and "open the release page". The launcher never downloads or installs itself.
 
 Versions are `<series>.<build>`: the series is the one line in `VERSION_SERIES`, bumped by hand
 for a new series, and the build number rises with every release.

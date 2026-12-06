@@ -1,0 +1,95 @@
+package io.github.xerootg.zunelauncher.updates
+
+import io.github.xerootg.zunelauncher.sources.KeyValues
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import okhttp3.OkHttpClient
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.util.concurrent.TimeUnit
+
+/** The release check against a server on this machine standing in for GitHub. */
+class LauncherUpdatesTest {
+    private val server = MockWebServer().apply { start() }
+    private val http = OkHttpClient.Builder().callTimeout(5, TimeUnit.SECONDS).build()
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val values = object : KeyValues {
+        val map = HashMap<String, String>()
+        override fun get(key: String) = map[key]
+        override fun put(key: String, value: String?) {
+            if (value == null) map.remove(key) else map[key] = value
+        }
+    }
+    private var now = 1_700_000_000_000L
+
+    @After
+    fun stop() {
+        scope.cancel()
+        server.shutdown()
+    }
+
+    private fun updates(code: Long = 9) = LauncherUpdates(http, values, code, "0.2.9", scope, { now }, server.url("/latest").toString())
+
+    @Test
+    fun aNewerReleaseIsFoundAndShownAgainAfterARestart() = runBlocking {
+        server.enqueue(MockResponse().setBody("""{"tag_name": "v0.2.10"}"""))
+        val updates = updates()
+        updates.check()
+        withTimeout(5_000) { updates.state.first { it is ReleaseState.Newer } }
+        assertEquals("application/vnd.github+json", server.takeRequest().getHeader("Accept"))
+        // A fresh start knows it without asking.
+        assertTrue(updates().state.value is ReleaseState.Newer)
+        assertEquals(1, server.requestCount)
+    }
+
+    @Test
+    fun theUnaskedCheckWaitsADayAndAFailureLeavesWhatWasShown() = runBlocking {
+        val updates = updates()
+        updates.checkIfDue(unmetered = false)
+        assertEquals(0, server.requestCount)
+
+        server.enqueue(MockResponse().setResponseCode(500))
+        updates.checkIfDue(unmetered = true)
+        withTimeout(5_000) { while (server.requestCount < 1) delay(10) }
+        delay(200)
+        assertEquals(ReleaseState.NotChecked, updates.state.value)
+
+        now += DAY_MS - 1
+        updates.checkIfDue(unmetered = true)
+        delay(200)
+        assertEquals(1, server.requestCount)
+    }
+
+    @Test
+    fun aCheckTheOwnerAskedForSaysWhyItFailed() = runBlocking {
+        server.enqueue(MockResponse().setResponseCode(404))
+        val updates = updates()
+        updates.check()
+        val failed = withTimeout(5_000) { updates.state.first { it is ReleaseState.Failed } }
+        assertEquals(ReleaseState.Failed("github has no release to compare with yet"), failed)
+    }
+
+    @Test
+    fun theOwnerOpeningThePageDuringAnUnaskedCheckSeesItsOutcome() = runBlocking {
+        server.enqueue(MockResponse().setResponseCode(500).setHeadersDelay(300, TimeUnit.MILLISECONDS))
+        val updates = updates()
+        updates.checkIfDue(unmetered = true)
+        withTimeout(5_000) { while (server.requestCount < 1) delay(10) }
+        updates.check()
+        assertEquals(ReleaseState.Checking, updates.state.value)
+        val failed = withTimeout(5_000) { updates.state.first { it is ReleaseState.Failed } }
+        assertEquals(ReleaseState.Failed("github answered with an error"), failed)
+        // The page's ask was taken by the one already out, not sent again.
+        assertEquals(1, server.requestCount)
+    }
+}

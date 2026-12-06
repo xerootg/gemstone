@@ -102,7 +102,11 @@ class CatalogueStore(private val dir: File) {
 }
 
 private fun CatalogueApp.entry(offset: Long, length: Int) =
-    CatalogueEntry(id, name, summary, icon, added, updated, categories, author, offset, length)
+    CatalogueEntry(
+        id, name, summary, icon, added, updated, categories, author, offset, length,
+        update = version?.let { OfferedVersion(it.name, it.code, it.signers) },
+        sourceCode = sourceCode,
+    )
 
 // Every line of [file] with the place it starts at, read a block at a time.
 private inline fun eachLine(file: File, each: (Long, ByteArray) -> Unit) {
