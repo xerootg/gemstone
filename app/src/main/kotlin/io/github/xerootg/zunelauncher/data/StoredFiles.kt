@@ -1,0 +1,37 @@
+package io.github.xerootg.zunelauncher.data
+
+/**
+ * The names of the preference files the launcher keeps, in one place, so the settings export
+ * and the parts that write them always mean the same files.
+ */
+object StoredFiles {
+    /** Home, the look, apps' names and hiding, pins, places and the other small settings. */
+    const val SETTINGS = "zune"
+
+    /** Server sign-ins, automation, and the YouTube Music session: everything sealed with the key store, and the plain parts beside them. */
+    const val SIGN_INS = "sources"
+
+    /** What scrobbling reports; its account sits with the sign-ins. */
+    const val SCROBBLING = "scrobbling"
+
+    /** Offline listening's cache size and network choice. */
+    const val OFFLINE = "offline"
+
+    /** Ratings of the phone's own songs. */
+    const val RATINGS = "ratings"
+
+    /** Earbuds' keys and the settings last sent to them, sealed. */
+    const val EARBUDS_KEYS = "earbuds_keys"
+
+    /** When the launcher's own release was last asked about; asked again whenever it is missing. */
+    const val UPDATES = "updates"
+
+    /** The folder in the app's files of the podcast subscriptions and places; the episode lists have one of the same name outside backups. */
+    const val FEEDS_DIR = "feeds"
+
+    /** The folder outside backups of the listens waiting to be reported. */
+    const val LISTENS_DIR = "scrobbling"
+
+    /** The folder outside backups of the list of what is kept offline. */
+    const val KEPT_DIR = "offline"
+}

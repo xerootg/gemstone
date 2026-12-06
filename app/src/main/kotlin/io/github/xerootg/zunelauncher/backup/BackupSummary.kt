@@ -1,0 +1,99 @@
+package io.github.xerootg.zunelauncher.backup
+
+import io.github.xerootg.zunelauncher.automation.Automation
+import io.github.xerootg.zunelauncher.automation.ChoiceStore
+import io.github.xerootg.zunelauncher.automation.webhooks.WebHookStore
+import io.github.xerootg.zunelauncher.data.AppChoices
+import io.github.xerootg.zunelauncher.data.Prefs
+import io.github.xerootg.zunelauncher.data.SettingValues
+import io.github.xerootg.zunelauncher.data.StoredFiles
+import io.github.xerootg.zunelauncher.earbuds.EarbudsKeys
+import io.github.xerootg.zunelauncher.music.countOf
+import io.github.xerootg.zunelauncher.navigation.PlaceStore
+import io.github.xerootg.zunelauncher.scrobbling.ScrobbleSettings
+import io.github.xerootg.zunelauncher.sources.Account
+import io.github.xerootg.zunelauncher.sources.AccountStore
+import io.github.xerootg.zunelauncher.sources.ytmusic.YtMusicAccount
+import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+
+/**
+ * What an import would put in place, one line an area, as counts and names of kinds: never an
+ * address, a name the owner typed or a secret. The lines read the export as the stores keep it,
+ * so a part this version cannot read counts as none rather than failing.
+ */
+object BackupSummary {
+    private val json = Json { ignoreUnknownKeys = true }
+
+    fun of(snapshot: Snapshot): List<String> {
+        val settings = snapshot.settings[StoredFiles.SETTINGS].orEmpty()
+        val signIns = snapshot.settings[StoredFiles.SIGN_INS].orEmpty()
+        fun text(values: Map<String, Stored>, key: String): String? = when (val value = values[key]) {
+            is Stored.Text -> value.value
+            is Stored.Secret -> value.value
+            is Stored.SecretIn -> value.json
+            else -> null
+        }
+        fun lines(values: Map<String, Stored>, key: String) = text(values, key).orEmpty().split('\n').count { it.isNotEmpty() }
+        fun listSize(values: Map<String, Stored>, key: String) = (parse(text(values, key)) as? JsonArray)?.size ?: 0
+
+        val accounts = text(signIns, AccountStore.LIST)?.let {
+            runCatching { json.decodeFromString(ListSerializer(Account.serializer()), it) }.getOrNull()
+        }.orEmpty()
+        val servers = if (accounts.isEmpty()) {
+            "no servers signed in"
+        } else {
+            countOf(accounts.size, "server signed in", "servers signed in") + ": " + accounts.map { kindName(it.kind) }.distinct().joinToString(", ")
+        }
+
+        val chosen = signIns.keys.filter { it.startsWith(ChoiceStore.PREFIX) }.sumOf { listSize(signIns, it) }
+        val automation = listOf(
+            listSize(signIns, WebHookStore.KEY) to ("web hook" to "web hooks"),
+            listSize(signIns, "${Automation.COMMANDS}tasker") to ("tasker task" to "tasker tasks"),
+            listSize(signIns, "${Automation.COMMANDS}shortcuts") to ("app shortcut" to "app shortcuts"),
+            listSize(signIns, "${Automation.COMMANDS}links") to ("link" to "links"),
+            chosen to ("chosen scene or lock" to "chosen scenes and locks"),
+        ).filter { it.first > 0 }.joinToString(", ") { (n, words) -> countOf(n, words.first, words.second) }
+
+        val ytOn = (settings[SettingValues.KEY_YT_MUSIC] as? Stored.Flag)?.value == true
+        val ytSignedIn = signIns[YtMusicAccount.KEY] != null
+        val listens = (parse(snapshot.files[FileAreas.LISTENS]) as? JsonObject)?.get("listens")?.let { it as? JsonArray }?.size ?: 0
+        val scrobbling = if (signIns[ScrobbleSettings.ACCOUNT] != null) "signed in, ${countOf(listens, "listen", "listens")} waiting" else "not signed in"
+
+        val names = settings.mapValues { (_, value) -> (value as? Stored.Text)?.value }
+        val feeds = parse(snapshot.files[FileAreas.PODCASTS]) as? JsonObject
+        val subscriptions = (feeds?.get("subscriptions") as? JsonArray)?.size ?: 0
+        val places = (feeds?.get("plays") as? JsonObject)?.size ?: 0
+        val kept = ((parse(snapshot.files[FileAreas.KEPT]) as? JsonObject)?.get("items") as? JsonObject)?.size ?: 0
+        val ratings = snapshot.settings[StoredFiles.RATINGS].orEmpty().size
+        val earbuds = text(snapshot.settings[StoredFiles.EARBUDS_KEYS].orEmpty(), EarbudsKeys.KEY).orEmpty().lines().count { it.isNotBlank() }
+
+        return listOf(
+            servers,
+            "automation: " + automation.ifEmpty { "nothing added" },
+            "youtube music: " + (if (ytOn) "on" else "off") + if (ytSignedIn) ", signed in" else "",
+            "listenbrainz: $scrobbling",
+            countOf(listSize(settings, PlaceStore.KEY), "saved place", "saved places"),
+            listOf(
+                countOf(lines(settings, Prefs.KEY_PINS), "pin", "pins"),
+                countOf(AppChoices.names(names).size, "renamed app", "renamed apps"),
+                countOf(AppChoices.hidden(names).size, "hidden app", "hidden apps"),
+            ).joinToString(", "),
+            countOf(subscriptions, "podcast", "podcasts") + ", " + countOf(places, "place in an episode", "places in episodes"),
+            countOf(ratings, "rating of the phone's songs", "ratings of the phone's songs"),
+            countOf(kept, "item kept offline", "items kept offline") + if (kept > 0) ", downloaded again" else "",
+            countOf(earbuds, "set of earbuds' keys", "sets of earbuds' keys"),
+            "theme, accent and every other choice",
+        )
+    }
+
+    private fun parse(text: String?): JsonElement? = text?.let { runCatching { json.parseToJsonElement(it) }.getOrNull() }
+
+    private fun kindName(kind: String) = when (kind) {
+        Account.HOME_ASSISTANT -> "home assistant"
+        else -> kind
+    }
+}

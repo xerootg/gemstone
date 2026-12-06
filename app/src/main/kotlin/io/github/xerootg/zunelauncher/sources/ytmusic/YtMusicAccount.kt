@@ -414,7 +414,8 @@ class YtMusicAccount internal constructor(
     private fun countOf(n: Int) = if (n == 1) "1 rating" else "$n ratings"
 
     companion object {
-        private const val KEY = "ytmusic:session"
+        /** The sealed session. */
+        internal const val KEY = "ytmusic:session"
         private const val OFFER_ANSWERED = "ytmusic:offer"
         private const val OFFER_PENDING = "pending"
         private const val OFFER_YES = "yes"

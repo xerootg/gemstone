@@ -46,6 +46,7 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileNotFoundException
 import java.util.concurrent.Executors
+import io.github.xerootg.zunelauncher.data.StoredFiles
 
 /** How much room offline listening takes, in bytes: what plays is cached, what is kept stays, and what the phone has left. */
 data class OfflineUsage(val cachedBytes: Long, val keptBytes: Long, val freeBytes: Long)
@@ -70,8 +71,8 @@ class Offline(
     private val main = Handler(Looper.getMainLooper())
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
-    val settings = OfflineSettings(PreferenceValues(context.getSharedPreferences("offline", Context.MODE_PRIVATE)))
-    private val store = KeptStore(FileBlobs(File(context.noBackupFilesDir, "offline")))
+    val settings = OfflineSettings(PreferenceValues(context.getSharedPreferences(StoredFiles.OFFLINE, Context.MODE_PRIVATE)))
+    private val store = KeptStore(FileBlobs(File(context.noBackupFilesDir, StoredFiles.KEPT_DIR)))
 
     /** Everything kept on the phone, and why. */
     val kept: StateFlow<KeptBook> = store.book

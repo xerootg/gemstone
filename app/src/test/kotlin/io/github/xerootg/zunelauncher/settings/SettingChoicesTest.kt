@@ -50,7 +50,7 @@ class SettingChoicesTest {
             listOf(
                 "home screen", "theme", "accent", "typeface", "app icons", "hidden apps", "now playing controls", "tilt",
                 "contacts access", "notifications", "earbuds", "youtube music", "scrobbling", "storage", "automation", "media sources",
-                "updates", "about",
+                "backup", "updates", "about",
             ),
             SettingsEntries.map { it.name },
         )

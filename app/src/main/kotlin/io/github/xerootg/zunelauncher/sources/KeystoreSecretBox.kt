@@ -14,7 +14,8 @@ import javax.crypto.spec.GCMParameterSpec
  * Seals secrets with AES-GCM under a key made inside the Android Keystore, which never lets
  * the key itself out of the phone's secure hardware or this app. The sealed text is the
  * nonce followed by the ciphertext, in Base64. Errors are logged by kind only, never with
- * what was being sealed.
+ * what was being sealed. Every value sealed with it is listed in the settings export's areas
+ * (backup's SettingAreas), which opens it there so another install can seal it again.
  */
 class KeystoreSecretBox : SecretBox {
     override fun seal(plain: String): String {

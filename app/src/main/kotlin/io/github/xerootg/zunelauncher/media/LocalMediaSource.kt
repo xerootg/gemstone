@@ -23,6 +23,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import io.github.xerootg.zunelauncher.data.StoredFiles
 
 /** Music and video files on the phone, read through MediaStore. */
 class LocalMediaSource(private val context: Context) : MediaSource {
@@ -52,7 +53,7 @@ class LocalMediaSource(private val context: Context) : MediaSource {
     override val revision: StateFlow<Int> = _revision
 
     // Kept apart from the other settings so the backup rules can leave them on the phone.
-    private val localRatings = LocalRatings(PreferenceRatingFile(context.getSharedPreferences("ratings", Context.MODE_PRIVATE)))
+    private val localRatings = LocalRatings(PreferenceRatingFile(context.getSharedPreferences(StoredFiles.RATINGS, Context.MODE_PRIVATE)))
 
     /** What the music screens ask for when [access] has no audio; video is asked for on its own. */
     val audioPermission: String = AUDIO_PERMISSION

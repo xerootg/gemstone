@@ -92,7 +92,10 @@ class ChoiceStore(private val values: KeyValues) {
     }
 
     companion object {
-        fun key(account: String, section: String) = "chosen:$account:$section"
+        /** Every chosen list is kept under this, its server's account and its section. */
+        const val PREFIX = "chosen:"
+
+        fun key(account: String, section: String) = "$PREFIX$account:$section"
         private val json = Json { ignoreUnknownKeys = true }
     }
 }

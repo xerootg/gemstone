@@ -6,6 +6,7 @@ import android.webkit.WebStorage
 import android.webkit.WebView
 import android.webkit.WebViewDatabase
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import io.github.xerootg.zunelauncher.data.StoredFiles
 
 /**
  * What the sign-in's browser view needs from this package. The view shows only the service's and
@@ -50,8 +51,8 @@ object YtSignInPages {
 // Set before the browser view is first made and dropped only once its data is wiped, so data a
 // sign-in left behind when the app stopped in the middle (killed, crashed, updated) is wiped at
 // the next start. Beside the sealed sign-ins, which the backup rules leave out.
-private const val MARKS = "sources"
-private const val MAY_HOLD_DATA = "ytmusic:browser-data"
+private const val MARKS = StoredFiles.SIGN_INS
+internal const val MAY_HOLD_DATA = "ytmusic:browser-data"
 
 private fun marks(context: Context) = context.getSharedPreferences(MARKS, Context.MODE_PRIVATE)
 

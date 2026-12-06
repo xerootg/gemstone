@@ -382,7 +382,8 @@ internal class FeedStore(private val state: Blobs, private val lists: Blobs, pri
     private fun listName(url: String) = "feed-${keyOf(url)}.json"
 
     companion object {
-        private const val STATE = "feeds.json"
+        /** The subscriptions, places in episodes and what waits for sync, as one file. */
+        internal const val STATE = "feeds.json"
 
         /** Where a state file that could not be decoded is kept, rather than lost. */
         const val SET_ASIDE = "feeds.json.bad"

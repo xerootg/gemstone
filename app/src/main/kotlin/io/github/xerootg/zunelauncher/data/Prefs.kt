@@ -78,7 +78,7 @@ sealed interface Pin {
 
 /** Settings and small lists, held as Compose state and written through to SharedPreferences. */
 class Prefs(context: Context) {
-    private val store = context.getSharedPreferences("zune", Context.MODE_PRIVATE)
+    private val store = context.getSharedPreferences(StoredFiles.SETTINGS, Context.MODE_PRIVATE)
 
     private val stored = SettingValues.read(store.all)
 
@@ -142,7 +142,7 @@ class Prefs(context: Context) {
     var earbudsModel by mutableStateOf(store.getString("earbudsModel", null))
         private set
 
-    val pins = mutableStateListOf<Pin>().apply { addAll(readList("pins").mapNotNull(Pin::decode)) }
+    val pins = mutableStateListOf<Pin>().apply { addAll(readList(KEY_PINS).mapNotNull(Pin::decode)) }
     val recents = mutableStateListOf<String>().apply { addAll(readList("recents")) }
 
     private val _appNames = MutableStateFlow(AppChoices.names(store.all))
@@ -221,11 +221,11 @@ class Prefs(context: Context) {
 
     fun togglePin(pin: Pin) {
         if (!pins.removeAll { it.identity == pin.identity }) pins.add(pin)
-        writeList("pins", pins.map { it.encoded })
+        writeList(KEY_PINS, pins.map { it.encoded })
     }
 
     fun unpin(pin: Pin) {
-        if (pins.removeAll { it.identity == pin.identity }) writeList("pins", pins.map { it.encoded })
+        if (pins.removeAll { it.identity == pin.identity }) writeList(KEY_PINS, pins.map { it.encoded })
     }
 
     /** Names the app [key] [name]; an empty name gives it back its own. */
@@ -266,10 +266,10 @@ class Prefs(context: Context) {
      * Whether this app has asked for [permission] before. Android only says "asked and refused
      * for good" by not showing its question, which looks the same as "never asked".
      */
-    fun hasAsked(permission: String) = store.getBoolean("asked:$permission", false)
+    fun hasAsked(permission: String) = store.getBoolean("$ASKED$permission", false)
 
     fun noteAsked(permission: String) {
-        store.edit { putBoolean("asked:$permission", true) }
+        store.edit { putBoolean("$ASKED$permission", true) }
     }
 
     private fun readList(name: String): List<String> =
@@ -277,5 +277,13 @@ class Prefs(context: Context) {
 
     private fun writeList(name: String, values: List<String>) {
         store.edit { putString(name, values.joinToString("\n")) }
+    }
+
+    companion object {
+        /** The home pins, one encoded pin a line. */
+        const val KEY_PINS = "pins"
+
+        /** Whether a permission was asked for is kept under this and its name. */
+        const val ASKED = "asked:"
     }
 }

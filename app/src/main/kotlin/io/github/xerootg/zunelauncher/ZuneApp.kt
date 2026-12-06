@@ -15,11 +15,14 @@ import io.github.xerootg.zunelauncher.automation.commands.Openers
 import io.github.xerootg.zunelauncher.automation.commands.PhoneShortcuts
 import io.github.xerootg.zunelauncher.automation.commands.ShortcutOpener
 import io.github.xerootg.zunelauncher.automation.commands.TaskerOpener
+import io.github.xerootg.zunelauncher.backup.SettingsBackup
+import io.github.xerootg.zunelauncher.backup.settingsBackup
 import io.github.xerootg.zunelauncher.data.AppsRepo
 import io.github.xerootg.zunelauncher.data.ContactsRepo
 import io.github.xerootg.zunelauncher.data.OwnFonts
 import io.github.xerootg.zunelauncher.data.Pin
 import io.github.xerootg.zunelauncher.data.Prefs
+import io.github.xerootg.zunelauncher.data.StoredFiles
 import io.github.xerootg.zunelauncher.earbuds.Earbuds
 import io.github.xerootg.zunelauncher.earbuds.EarbudsKeys
 import io.github.xerootg.zunelauncher.media.ArtistLookups
@@ -186,20 +189,32 @@ class ZuneApp : Application() {
     lateinit var earbuds: Earbuds
         private set
 
+    /** Exporting every setting to a file sealed with a passphrase, and importing one. */
+    lateinit var backup: SettingsBackup
+        private set
+
     override fun onCreate() {
         super.onCreate()
+        // An import waiting is written before anything reads a setting, so every part starts
+        // from the imported ones. One that cannot be written stays, to be tried at the next start.
+        backup = settingsBackup(this)
+        try {
+            backup.applyStaged()
+        } catch (e: Exception) {
+            Log.w("SettingsBackup", "an import waiting could not be written: ${e.javaClass.simpleName}")
+        }
         prefs = Prefs(this)
         apps = AppsRepo(this, prefs.appNames, prefs::forgetApp)
         shortcuts = AppShortcuts(this)
         contacts = ContactsRepo(this)
         // Beside the other settings, so the places go wherever the phone's backup takes those.
-        places = PlaceStore(PreferenceValues(getSharedPreferences("zune", MODE_PRIVATE)))
+        places = PlaceStore(PreferenceValues(getSharedPreferences(StoredFiles.SETTINGS, MODE_PRIVATE)))
         localMedia = LocalMediaSource(this)
         val http = sourceHttpClient()
         // Sign-ins are kept apart from the other settings, so the backup rules can leave them out.
         // One box for every sealed secret: it makes its key on first use, under its own lock.
         val secrets = KeystoreSecretBox()
-        val sealedPrefs = PreferenceValues(getSharedPreferences("sources", MODE_PRIVATE))
+        val sealedPrefs = PreferenceValues(getSharedPreferences(StoredFiles.SIGN_INS, MODE_PRIVATE))
         val accounts = AccountStore(sealedPrefs, secrets)
         // Beside the sign-ins, so the backup rules leave the sealed web hooks and commands out with them.
         val openers = Openers(TaskerOpener(this), ShortcutOpener(PhoneShortcuts(shortcuts)), LinkOpener(this))
@@ -228,7 +243,7 @@ class ZuneApp : Application() {
         // neither, since they can always be read from the feeds again.
         // The state has a folder of its own so the rules can leave out every file kept there:
         // the half-written copies a safe write leaves behind hold the same addresses.
-        val feedStore = FeedStore(FileBlobs(File(filesDir, "feeds")), FileBlobs(File(noBackupFilesDir, "feeds")), System::currentTimeMillis)
+        val feedStore = FeedStore(FileBlobs(File(filesDir, StoredFiles.FEEDS_DIR)), FileBlobs(File(noBackupFilesDir, StoredFiles.FEEDS_DIR)), System::currentTimeMillis)
         val feeds = FeedSource(feedStore, FeedFetcher(http, FeedParser(Xml::newPullParser)), warn = { Log.w("FeedSource", it) })
         // A sign-in the app stopped in the middle of may have left Google's cookies in the browser
         // view: they go before anything else runs.
@@ -237,7 +252,7 @@ class ZuneApp : Application() {
         // The browser view is only ever touched on the main thread.
         ytMusicAccount = ytMusicAccount(
             http,
-            PreferenceValues(getSharedPreferences("sources", MODE_PRIVATE)),
+            PreferenceValues(getSharedPreferences(StoredFiles.SIGN_INS, MODE_PRIVATE)),
             KeystoreSecretBox(),
             phoneRatings = { localMedia.phoneRatings(YtMusicSource.NAME) },
             clearBrowser = { CoroutineScope(Dispatchers.Main).launch { clearBrowserData(this@ZuneApp) } },
@@ -255,8 +270,8 @@ class ZuneApp : Application() {
         // The ListenBrainz token sits with the servers' sign-ins, outside backups; the listens
         // waiting hold what was played, so they stay out of backups too.
         scrobbling = Scrobbling(
-            ScrobbleSettings(PreferenceValues(getSharedPreferences("scrobbling", MODE_PRIVATE)), sealedPrefs, secrets),
-            ListenQueue(FileBlobs(File(noBackupFilesDir, "scrobbling"))),
+            ScrobbleSettings(PreferenceValues(getSharedPreferences(StoredFiles.SCROBBLING, MODE_PRIVATE)), sealedPrefs, secrets),
+            ListenQueue(FileBlobs(File(noBackupFilesDir, StoredFiles.LISTENS_DIR))),
             http,
             ClientInfo(PLAYER_NAME, version),
         )
@@ -270,7 +285,7 @@ class ZuneApp : Application() {
         // Kept beside the other settings: only the newest release's tag and when it was asked.
         launcherUpdates = LauncherUpdates(
             http,
-            PreferenceValues(getSharedPreferences("updates", MODE_PRIVATE)),
+            PreferenceValues(getSharedPreferences(StoredFiles.UPDATES, MODE_PRIVATE)),
             packageManager.getPackageInfo(packageName, 0).longVersionCode,
             version,
             CoroutineScope(SupervisorJob() + Dispatchers.IO),
@@ -282,7 +297,7 @@ class ZuneApp : Application() {
             it.watch(CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate), playback.currentIndex)
         }
         // Earbuds' keys go in a file of their own, so the backup rules can leave them out.
-        val earbudsKeys = EarbudsKeys(PreferenceValues(getSharedPreferences("earbuds_keys", MODE_PRIVATE)), secrets)
+        val earbudsKeys = EarbudsKeys(PreferenceValues(getSharedPreferences(StoredFiles.EARBUDS_KEYS, MODE_PRIVATE)), secrets)
         earbuds = Earbuds(this, playback, prefs, earbudsKeys).also { it.start() }
         tilt = TiltSensor(this)
         apps.refresh()
