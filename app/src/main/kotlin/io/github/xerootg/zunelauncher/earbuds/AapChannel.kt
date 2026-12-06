@@ -40,7 +40,8 @@ fun aapChannel(device: BluetoothDevice): AapChannel? {
     } else {
         null
     }
-    return openSocket(public, { hiddenL2cap(device) }, log = { Log.d(LogTag, it) })?.let(::SocketChannel)
+    val log: (String) -> Unit = { Log.d(LogTag, it) }
+    return openSocket(public, { hiddenL2cap(device, log) }, log)?.let { SocketChannel(it, log) }
 }
 
 private const val LogTag = "EarbudsChannel"
@@ -48,12 +49,13 @@ private const val LogTag = "EarbudsChannel"
 /**
  * Opens a socket by [public], when this Android has it, and falls back to [hidden] when it refuses;
  * null when both fail. A refused permission ends it at once, as the hidden route needs the same
- * one. Each failure is [log]ged by its class and message only, never the set's address or a frame.
+ * one. Each failure is [log]ged by its class and message only, never the set's address or a frame,
+ * and so is the route that opened the socket, so a later failure can be told apart from a refusal.
  */
 internal fun <S : Any> openSocket(public: (() -> S)?, hidden: () -> S, log: (String) -> Unit): S? {
     if (public != null) {
         try {
-            return public()
+            return public().also { log("opened by public route") }
         } catch (e: SecurityException) {
             log("public route: ${e.describe()}")
             return null
@@ -61,10 +63,13 @@ internal fun <S : Any> openSocket(public: (() -> S)?, hidden: () -> S, log: (Str
             log("public route refused: ${e.describe()}")
         } catch (e: IOException) {
             log("public route failed: ${e.describe()}")
+        } catch (e: RuntimeException) {
+            // Any other refusal from the builder or the platform still leaves the hidden route.
+            log("public route failed: ${e.describe()}")
         }
     }
     return try {
-        hidden()
+        hidden().also { log("opened by hidden route") }
     } catch (e: InvocationTargetException) {
         log("hidden route failed: ${(e.cause ?: e).describe()}")
         null
@@ -94,23 +99,36 @@ private fun publicL2cap(device: BluetoothDevice): BluetoothSocket {
 
 // The platform's own classic channel call, hidden from apps. Only the Bluetooth classes are
 // exempted from the hidden-interface check, once per process; a failed try is made again next time.
+// The exemption replaces the process's whole list, so this must stay its only caller.
 private val bluetoothExempt = lazy { HiddenApiBypass.setExemptions("Landroid/bluetooth/") }
 
-// Lint warns this lookup throws for apps; the exemption above is what lets it through.
+// Lint warns this lookup throws for apps; the exemption above is what lets it through. When the
+// exemption cannot be set the call is still tried, as some older versions allow it without one.
 @SuppressLint("MissingPermission", "SoonBlockedPrivateApi")
-private fun hiddenL2cap(device: BluetoothDevice): BluetoothSocket {
-    bluetoothExempt.value
+private fun hiddenL2cap(device: BluetoothDevice, log: (String) -> Unit): BluetoothSocket {
+    try {
+        bluetoothExempt.value
+    } catch (e: Exception) {
+        log("exemption failed: ${e.describe()}")
+    }
     val create = BluetoothDevice::class.java.getDeclaredMethod("createInsecureL2capSocket", Int::class.javaPrimitiveType)
     return create.invoke(device, Aap.PSM) as BluetoothSocket
 }
 
-private class SocketChannel(private val socket: BluetoothSocket) : AapChannel {
+private class SocketChannel(private val socket: BluetoothSocket, private val log: (String) -> Unit) : AapChannel {
     @SuppressLint("MissingPermission")
-    override fun connect() = try {
-        socket.connect()
-    } catch (e: SecurityException) {
-        // The permission was taken back meanwhile; to the link that is a connection that failed.
-        throw IOException(e)
+    override fun connect() {
+        try {
+            socket.connect()
+        } catch (e: SecurityException) {
+            // The permission was taken back meanwhile; to the link that is a connection that failed.
+            log("connect failed: ${e.describe()}")
+            throw IOException(e)
+        } catch (e: IOException) {
+            log("connect failed: ${e.describe()}")
+            throw e
+        }
+        log("connected")
     }
 
     override fun write(frame: ByteArray) = socket.outputStream.write(frame)
