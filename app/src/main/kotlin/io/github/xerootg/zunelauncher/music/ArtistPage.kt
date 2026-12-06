@@ -66,6 +66,7 @@ import io.github.xerootg.zunelauncher.market.rememberMarketActions
 import io.github.xerootg.zunelauncher.motion.Accel
 import io.github.xerootg.zunelauncher.motion.HeroOrigin
 import io.github.xerootg.zunelauncher.motion.HoldTiming
+import io.github.xerootg.zunelauncher.offline.rememberOnPhone
 import io.github.xerootg.zunelauncher.motion.LocalTransition
 import io.github.xerootg.zunelauncher.motion.Phase
 import io.github.xerootg.zunelauncher.motion.Settle
@@ -122,6 +123,7 @@ private class Answer(val info: ArtistInfo?)
 @Composable
 fun ArtistPage(app: ZuneApp, artist: Artist, open: (Screen, HeroOrigin?) -> Unit) {
     val actions = rememberMusicActions(app, open)
+    val onPhone = app.offline.rememberOnPhone()
     val market = rememberMarketActions(app, open)
     val source = actions.source
     val albums = rememberMedia(source, artist.id) { albums(artist.id) }
@@ -160,7 +162,7 @@ fun ArtistPage(app: ZuneApp, artist: Artist, open: (Screen, HeroOrigin?) -> Unit
                         }
                         1 -> Listing {
                             toolbar(actions, artist)
-                            tracks?.let { songRows(actions, it) }
+                            tracks?.let { songRows(actions, it, onPhone) }
                             storeSongs(market, ArtistFill.songs(catalogue.side, tracks), catalogue.retry)
                         }
                         2 -> Section(

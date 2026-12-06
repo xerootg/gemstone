@@ -73,6 +73,7 @@ fun SettingPageScreen(
             SettingPage.Earbuds -> EarbudsPage(app, requestEarbuds)
             SettingPage.YtMusic -> YtMusicSettings(app, open)
             SettingPage.Scrobbling -> ScrobblingSettings(app, open)
+            SettingPage.Storage -> StorageSettings(app)
             SettingPage.About -> Unit
         }
     }

@@ -33,8 +33,17 @@ internal class ExtractorStreams(http: OkHttpClient, off: AtomicBoolean) : AudioS
                 bitrate = stream.averageBitrate.takeIf { it > 0 } ?: stream.bitrate,
                 progressive = stream.isUrl && stream.deliveryMethod == DeliveryMethod.PROGRESSIVE_HTTP,
                 headers = headersFor(stream.content),
+                revision = revisionOf(stream.itag, stream.itagItem?.contentLength, stream.content),
             )
         }
+    }
+
+    // The format's number and its length in bytes; the length comes from the format's details, or
+    // failing that from the address's own "clen" field, which is a plain number and nothing else.
+    private fun revisionOf(itag: Int, length: Long?, url: String): String? {
+        if (itag <= 0) return null
+        val bytes = length?.takeIf { it > 0 } ?: Regex("[?&]clen=(\\d+)").find(url)?.groupValues?.get(1)?.toLongOrNull()
+        return if (bytes != null) "$itag/$bytes" else "$itag"
     }
 
     // The stream host checks that a stream is read by the kind of client it was found for, as

@@ -20,16 +20,22 @@ import java.util.concurrent.Executors
 /**
  * Turns a queued item's [LateAddress] into the real, signed address inside the player, at the
  * moment it starts loading, and nowhere else: the queue and the media session only ever hold
- * the late address. Runs on the player's loading thread, where waiting is allowed.
+ * the late address. Runs on the player's loading thread, where waiting is allowed. Each stream a
+ * source gives is shown to [kept], which notes how it is made up so a copy on the phone can play
+ * later without asking; the address itself goes no further.
  */
 @OptIn(UnstableApi::class)
-class LateStreamResolver(private val library: MediaSource) : ResolvingDataSource.Resolver {
+internal class LateStreamResolver(private val libraryOf: () -> MediaSource, private val kept: KeptStreams? = null) : ResolvingDataSource.Resolver {
+    // Asked for only as something loads, so the library can be made after this.
+    private val library get() = libraryOf()
+
     override fun resolveDataSpec(dataSpec: DataSpec): DataSpec {
         if (dataSpec.uri.scheme != LateAddress.MEDIA) return dataSpec
         val address = dataSpec.uri.toString()
         val id = LateAddress.mediaOf(address) ?: throw IOException("not a media address")
         // Only the kind of trouble goes into the error: the player hands errors to the session.
         val stream = runBlocking { library.stream(id) } ?: throw unplayable(id)
+        kept?.noteStream(id, stream)
         val uri = partUri(stream, LateAddress.partOf(address)) ?: throw IOException("this part of the item is no longer offered")
         return dataSpec.withUri(uri.toUri()).withAdditionalHeaders(stream.headers)
     }

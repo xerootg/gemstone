@@ -88,7 +88,7 @@ internal class YtMusicSource(
         if (id.source != NAME || id.kind != MediaId.Kind.Track) return null
         account?.check(id.key)
         val pending = synchronized(kept) {
-            kept[id.key]?.takeIf { it.until > clock() }?.let { return Stream(it.offer.url, it.offer.headers) }
+            kept[id.key]?.takeIf { it.until > clock() }?.let { return Stream(it.offer.url, it.offer.headers, revision = it.offer.revision) }
             if ((failed[id.key] ?: 0) > clock()) return null
             lookingUp.getOrPut(id.key) { lookUp(id.key) }
         }
@@ -106,7 +106,7 @@ internal class YtMusicSource(
             currentCoroutineContext().ensureActive()
             null
         }
-        return offer?.let { Stream(it.url, it.headers) }
+        return offer?.let { Stream(it.url, it.headers, revision = it.revision) }
     }
 
     // Starts the lookup of [videoId]'s best stream, which records its own answer, so every ask for

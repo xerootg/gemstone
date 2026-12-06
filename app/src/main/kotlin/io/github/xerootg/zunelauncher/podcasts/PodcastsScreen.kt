@@ -26,6 +26,7 @@ import io.github.xerootg.zunelauncher.music.EmptyLine
 import io.github.xerootg.zunelauncher.music.LoadingLine
 import io.github.xerootg.zunelauncher.music.PictureRow
 import io.github.xerootg.zunelauncher.music.SongRow
+import io.github.xerootg.zunelauncher.offline.rememberOnPhone
 import io.github.xerootg.zunelauncher.music.countOf
 import io.github.xerootg.zunelauncher.music.letteredPages
 import io.github.xerootg.zunelauncher.music.rememberPages
@@ -132,6 +133,7 @@ private fun PodcastList(app: ZuneApp, open: (Screen, HeroOrigin?) -> Unit, troub
 private fun Books(app: ZuneApp, actions: SpokenActions, open: (Screen, HeroOrigin?) -> Unit, troubled: Boolean) {
     val pages = rememberPages(app.library) { from, count -> bookPage(from, count) }
     val list = letteredPages(pages, Book::sortName) { it.id.encoded } ?: return LoadingLine()
+    val onPhone = app.offline.rememberOnPhone()
     if (list.ordered.isEmpty()) {
         Unlisted { if (!pages.done) LoadingLine() else if (!troubled) EmptyLine("no audiobooks on your servers yet") }
         return
@@ -140,7 +142,7 @@ private fun Books(app: ZuneApp, actions: SpokenActions, open: (Screen, HeroOrigi
         val name = rememberPlace()
         val cover = rememberPlace()
         val one = listOf(book)
-        PictureRow(book.title, bookLine(book), book.artwork, slot, name, cover, onLongClick = { actions.menu(one, 0) }) {
+        PictureRow(book.title, bookLine(book), book.artwork, slot, name, cover, onPhone = onPhone(book.id), onLongClick = { actions.menu(one, 0) }) {
             open(Screen.Audiobook(book), HeroOrigin(book.id.encoded, name.rect, cover.rect))
         }
     }

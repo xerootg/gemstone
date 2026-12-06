@@ -23,6 +23,8 @@ import io.github.xerootg.zunelauncher.media.Playback
 import io.github.xerootg.zunelauncher.motion.TiltSensor
 import io.github.xerootg.zunelauncher.music.RatingSaver
 import io.github.xerootg.zunelauncher.navigation.PlaceStore
+import io.github.xerootg.zunelauncher.offline.KeptFallback
+import io.github.xerootg.zunelauncher.offline.Offline
 import io.github.xerootg.zunelauncher.scrobbling.ClientInfo
 import io.github.xerootg.zunelauncher.scrobbling.ListenQueue
 import io.github.xerootg.zunelauncher.scrobbling.ScrobbleSettings
@@ -130,6 +132,10 @@ class ZuneApp : Application() {
     lateinit var scrobbling: Scrobbling
         private set
 
+    /** What plays is cached, and what the owner keeps stays on the phone; the player loads through it. */
+    lateinit var offline: Offline
+        private set
+
     /** Connects to the playback service on first use, not at startup. */
     lateinit var playback: Playback
         private set
@@ -186,7 +192,11 @@ class ZuneApp : Application() {
         val ytMusic = CatalogueSwitch(prefs.ytMusic, switches) { ytMusicCatalogue(http, ytMusicAccount) }
         // Switched off is signed out, however it came about; the settings page asks first.
         switches.launch { prefs.ytMusic.collect { on -> if (!on) withContext(Dispatchers.IO) { ytMusicAccount.signOutIfSignedIn() } } }
-        sources = Sources(localMedia, feeds, accounts, http, JellyfinClientInfo(version, Build.MODEL), ytMusic.catalogues)
+        // Before the sources, whose lists fall back on what it keeps; it reads the library only as things load.
+        offline = Offline(this, { sources.library }, accounts.accounts.map { list -> list.mapTo(HashSet()) { it.id } })
+        sources = Sources(localMedia, feeds, accounts, http, JellyfinClientInfo(version, Build.MODEL), ytMusic.catalogues) {
+            KeptFallback(it, offline.kept, offline.online)
+        }
         // The ListenBrainz token sits with the servers' sign-ins, outside backups; the listens
         // waiting hold what was played, so they stay out of backups too.
         scrobbling = Scrobbling(

@@ -1,3 +1,5 @@
 <resources>
     <string name="app_name">Zune Launcher</string>
+    <!-- The notification channel for items being kept on the phone, as the system settings list it. -->
+    <string name="keep_channel">keeping offline</string>
 </resources>

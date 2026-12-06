@@ -36,12 +36,13 @@ import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.DpSize
 import io.github.xerootg.zunelauncher.motion.ZuneMotion
 import kotlinx.coroutines.delay
 
-enum class ZuneIcon { Play, Pause, Add, Back, Shuffle, Repeat, Previous, Next, Send, VolumeUp, VolumeDown, Heart, HeartFull, HeartBroken, FromStart, JumpBack, JumpAhead, Install, Open, More, ZoomIn, ZoomOut }
+enum class ZuneIcon { Play, Pause, Add, Back, Shuffle, Repeat, Previous, Next, Send, VolumeUp, VolumeDown, Heart, HeartFull, HeartBroken, FromStart, JumpBack, JumpAhead, Install, Remove, Open, More, ZoomIn, ZoomOut }
 
 /**
  * Sizes of one kind of round button, in units: the touch cell, the icon's box, the hairline
@@ -328,4 +329,18 @@ private fun iconPath(icon: ZuneIcon, box: Float): Path {
             close()
         }
     }
+}
+
+/**
+ * One icon drawn alone, [size] across, with no ring, halo or touch: a quiet mark beside text,
+ * such as the one on a row whose item is kept on the phone.
+ */
+@Composable
+fun GlyphMark(icon: ZuneIcon, size: Dp, color: Color, modifier: Modifier = Modifier) {
+    Spacer(
+        modifier.size(size).drawWithCache {
+            val outline = iconPath(icon, this.size.minDimension)
+            onDrawBehind { drawPath(outline, color) }
+        },
+    )
 }

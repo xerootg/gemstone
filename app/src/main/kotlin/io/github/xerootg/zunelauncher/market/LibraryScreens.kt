@@ -11,6 +11,7 @@ import androidx.compose.ui.Modifier
 import io.github.xerootg.zunelauncher.Screen
 import io.github.xerootg.zunelauncher.ZuneApp
 import io.github.xerootg.zunelauncher.media.ArtistNames
+import io.github.xerootg.zunelauncher.offline.rememberOnPhone
 import io.github.xerootg.zunelauncher.media.MarketProvider
 import io.github.xerootg.zunelauncher.media.MarketSong
 import io.github.xerootg.zunelauncher.media.ShelfPart
@@ -107,6 +108,7 @@ fun MarketLibraryScreen(app: ZuneApp, shelf: LibraryShelf, open: (Screen, HeroOr
                     LibraryShelf.Songs -> {
                         val songs = rememberShelf("library-songs", mine, copy = libraries.revision) { provider, page -> provider.library?.likedSongs(page) }
                         val listed = songs.parts.orEmpty().flatMap(ShelfPart<MarketSong>::items)
+                        val onPhone = app.offline.rememberOnPhone()
                         HoldTiming(ZuneMotion.SocialHoldMenu) {
                             Listing {
                                 item {
@@ -119,7 +121,7 @@ fun MarketLibraryScreen(app: ZuneApp, shelf: LibraryShelf, open: (Screen, HeroOr
                                 shelfParts(songs, empty = "no liked songs", none = NoLibrary, recovery = recovery) { part ->
                                     items(part.items) { song ->
                                         val name = rememberPlace()
-                                        PictureSongRow(song, name, onLongClick = { actions.songMenu(song) }) {
+                                        PictureSongRow(song, name, onPhone = song.track?.id?.let(onPhone) == true, onLongClick = { actions.songMenu(song) }) {
                                             actions.openSong(part.provider, song, HeroOrigin("market-song-${part.provider.id}-${song.key}", name.rect))
                                         }
                                     }

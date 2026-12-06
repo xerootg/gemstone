@@ -65,6 +65,13 @@ class Sources(
     private val clientInfo: JellyfinClientInfo,
     /** The catalogues switched on now, for pages that list where music can come from. */
     val switched: StateFlow<List<SwitchedCatalogue>> = MutableStateFlow(emptyList()),
+    /**
+     * Gives each server its place in the library: by default itself; offline listening wraps it
+     * so its lists show what is kept while it cannot be reached. A catalogue keeps no lists of
+     * the owner's, so it stands as itself. A wrapper that is [AutoCloseable] is closed once its
+     * source leaves the library.
+     */
+    private val inLibrary: (MediaSource) -> MediaSource = { it },
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
@@ -78,6 +85,9 @@ class Sources(
 
     // The account each source was made for, so a changed account gets a new source.
     private val built = HashMap<String, Pair<Account, ServerSource>>()
+
+    // What each source in the library stands as there, made once per source.
+    private val placed = HashMap<MediaSource, MediaSource>()
     private val entries = MutableStateFlow(phone())
     private val _servers = MutableStateFlow<Map<String, ServerSource>>(emptyMap())
 
@@ -240,14 +250,18 @@ class Sources(
         val servers = accounts.mapNotNull { account ->
             val kept = built[account.id]?.takeIf { it.first == account }?.second
             if (kept == null) forget(account.id)
-            (kept ?: create(account))?.also { built[account.id] = account to it }?.let { LabelledSource(it, account.label) }
+            (kept ?: create(account))?.also { built[account.id] = account to it }?.let { LabelledSource(place(it), account.label) }
         }
         _servers.value = built.mapValues { it.value.second }
         val catalogues = switched.value
         _market.value = accounts.mapNotNull { account -> built[account.id]?.second?.market(account.label) } + catalogues.map { it.provider }
         entries.value = phone() + servers + catalogues.map { LabelledSource(it.source, it.label) }
+        val there = entries.value.mapTo(HashSet()) { it.source }
+        placed.entries.removeAll { (_, stands) -> (stands !in there).also { gone -> if (gone) (stands as? AutoCloseable)?.close() } }
         _ready.value = true
     }
+
+    private fun place(source: MediaSource): MediaSource = placed.getOrPut(source) { inLibrary(source) }
 
     // Drops the source made for account [id], if any, so the next rebuild makes it afresh.
     private fun forget(id: String) = synchronized(built) { built.remove(id)?.second?.close() }

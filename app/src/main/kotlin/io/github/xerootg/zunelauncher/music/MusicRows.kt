@@ -21,6 +21,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
@@ -42,6 +44,7 @@ import io.github.xerootg.zunelauncher.motion.HoldState
 import io.github.xerootg.zunelauncher.motion.rememberHold
 import io.github.xerootg.zunelauncher.motion.zuneHold
 import io.github.xerootg.zunelauncher.ui.LocalPalette
+import io.github.xerootg.zunelauncher.ui.GlyphMark
 import io.github.xerootg.zunelauncher.ui.RoundButton
 import io.github.xerootg.zunelauncher.ui.RoundSpec
 import io.github.xerootg.zunelauncher.ui.RowText
@@ -66,7 +69,8 @@ fun Modifier.trackPlace(place: Place): Modifier = onGloballyPositioned { place.r
  * A song, or anything else listed the same way: its name and a detail line, 64 units tall. In
  * the song list of now playing the position in the queue stands at the left and [highlight]
  * marks the current song. A row with nothing to offer on a hold passes no [onLongClick]. With
- * no detail the name sits lower, where an album page's larger names sit.
+ * no detail the name sits lower, where an album page's larger names sit. An item kept on the
+ * phone ([onPhone]) has a small dimmed mark where the detail line starts, the line moved past it.
  */
 @Composable
 fun SongRow(
@@ -76,6 +80,7 @@ fun SongRow(
     number: String? = null,
     highlight: Boolean = false,
     style: TextStyle = ZuneType.Song,
+    onPhone: Boolean = false,
     onLongClick: (() -> Unit)?,
     onClick: () -> Unit,
 ) {
@@ -102,16 +107,45 @@ fun SongRow(
             ),
             glow = hold::level,
         )
+        if (onPhone) OnPhoneMark(left + 1f, if (detail != null) 33f + KeptMarkDrop else KeptMarkAloneTop, hold)
         if (detail != null) {
             RowText(
                 detail,
                 ZuneType.Detail,
                 palette.text,
-                Modifier.padding(start = zuneUnits(left + 1f)).hangFrom(33f, ZuneType.Detail).brightenWith(hold),
+                Modifier.padding(start = zuneUnits(left + 1f + if (onPhone) KeptMarkRoom else 0f)).hangFrom(33f, ZuneType.Detail).brightenWith(hold),
             )
         }
     }
 }
+
+/**
+ * The quiet mark of an item kept on the phone, with its top left at [start], [top] units: the
+ * line it leads moves [KeptMarkRoom] units right to make room. Faint at rest, it brightens with
+ * that line while the row is [hold]ed, up to the same [held].
+ */
+@Composable
+internal fun OnPhoneMark(start: Float, top: Float, hold: HoldState, held: Float = 1f) {
+    GlyphMark(
+        ZuneIcon.Install,
+        zuneUnits(KeptMark),
+        LocalPalette.current.text,
+        Modifier.padding(start = zuneUnits(start), top = zuneUnits(top)).brightenWith(hold, held).semantics { contentDescription = "on the phone" },
+    )
+}
+
+/** The kept mark's size, and the room it and the gap after it take. */
+private const val KeptMark = 12f
+internal const val KeptMarkRoom = KeptMark + 5f
+
+/**
+ * How far the kept mark's top sits below where the line it leads hangs, so it stands level with
+ * the line's letters: a detail line's, or the smaller line of a picture row; and its top under a
+ * lone name.
+ */
+internal const val KeptMarkDrop = 6f
+private const val KeptMarkLineDrop = 5f
+private const val KeptMarkAloneTop = 46f
 
 /** Where a song row's name sits with no detail under it: the album page's names hung 14 down. */
 private val LoneNameBaseline = TypeRule.baselineBelow(14f, ZuneType.AlbumSong.fontSize.value)
@@ -376,7 +410,7 @@ private fun Modifier.upright(): Modifier = layout { measurable, constraints ->
  * line. Held, the name glows, the detail brightens and the picture lights. Without a picture the
  * name stands in a faint square, as an album's does. [onPlay] puts the small play button in the
  * picture's corner, and [texture] fills the space under the text with tiny type, as an album's
- * song names do.
+ * song names do. An item kept on the phone ([onPhone]) has the small dimmed mark before its line.
  */
 @Composable
 fun PictureRow(
@@ -387,6 +421,7 @@ fun PictureRow(
     name: Place? = null,
     cover: Place? = null,
     texture: String? = null,
+    onPhone: Boolean = false,
     onPlay: (() -> Unit)? = null,
     onLongClick: (() -> Unit)? = null,
     onClick: () -> Unit,
@@ -411,11 +446,12 @@ fun PictureRow(
         }
         if (!texture.isNullOrBlank()) TinyBlock(texture)
         AlbumName(title, name, hold)
+        if (onPhone) OnPhoneMark(AlbumTextLeft, AlbumLineTop + KeptMarkLineDrop, hold, held = 0.8f)
         RowText(
             detail,
             ZuneType.Line,
             palette.text,
-            Modifier.padding(start = zuneUnits(AlbumTextLeft)).hangFrom(AlbumLineTop, ZuneType.Line).brightenWith(hold, held = 0.8f),
+            Modifier.padding(start = zuneUnits(AlbumTextLeft + if (onPhone) KeptMarkRoom else 0f)).hangFrom(AlbumLineTop, ZuneType.Line).brightenWith(hold, held = 0.8f),
         )
     }
 }

@@ -21,6 +21,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import io.github.xerootg.zunelauncher.offline.rememberOnPhone
 import io.github.xerootg.zunelauncher.Screen
 import io.github.xerootg.zunelauncher.ZuneApp
 import io.github.xerootg.zunelauncher.media.Album
@@ -155,11 +156,13 @@ private fun Songs(actions: MusicActions, empty: String) {
     // Gathering the queue can take a while on a big server library; taps meanwhile are dropped
     // so a second one does not start a second play.
     var starting by remember { mutableStateOf(false) }
+    val onPhone = actions.offline.rememberOnPhone()
     LetteredList(list, topGap = ListGap, onNearEnd = pages::more, onSeek = { letter -> pages.seek(letter) { groupLetter(it.title) } }) { track, slot ->
         SongRow(
             title = track.title,
             detail = withLabel(track.artist, actions.labelOf(track.id)),
             modifier = slot,
+            onPhone = onPhone(track.id),
             onLongClick = { actions.songMenu(track) },
             onClick = {
                 // The queue is the whole list, as far as a generous limit, not just the pages
@@ -253,7 +256,7 @@ private fun AlbumGrid(list: Lettered<Album>, actions: MusicActions, onNearEnd: (
                             tile = tile,
                             cover = cover,
                             modifier = slot,
-                            onLongClick = { actions.menuFor(album.title, album.id) },
+                            onLongClick = { actions.menuFor(album.title, album.id, keptAlbum(album)) },
                             onClick = { actions.open(Screen.MusicAlbum(album), HeroOrigin(album.id.encoded, null, cover.rect)) },
                         )
                     }

@@ -9,6 +9,7 @@ import io.github.xerootg.zunelauncher.ZuneApp
 import io.github.xerootg.zunelauncher.media.Playable
 import io.github.xerootg.zunelauncher.motion.HeroOrigin
 import io.github.xerootg.zunelauncher.motion.LocalTransition
+import io.github.xerootg.zunelauncher.offline.itemEntries
 import io.github.xerootg.zunelauncher.ui.LocalOverlay
 import io.github.xerootg.zunelauncher.ui.MenuAction
 
@@ -41,7 +42,10 @@ class SpokenActions(
         open(Screen.NowPlaying, null)
     }
 
-    /** The hold menu: play, or play from the start, which only means something once it was heard partway. */
+    /**
+     * The hold menu: play, or play from the start, which only means something once it was heard
+     * partway, and keeping it on the phone.
+     */
     fun menu(list: List<Playable>, index: Int) {
         val item = list.getOrNull(index) ?: return
         val blocked = if (resumeOf(item) > 0) null else "already plays from the start; once heard partway, this starts it over"
@@ -50,7 +54,7 @@ class SpokenActions(
             listOf(
                 MenuAction("play") { play(list, index) },
                 MenuAction("play from start", blocked) { play(list, index, startMs = 0) },
-            ),
+            ) + app.offline.itemEntries(item),
         )
     }
 }

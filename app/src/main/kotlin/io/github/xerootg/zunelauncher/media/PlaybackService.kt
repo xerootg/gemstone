@@ -15,9 +15,6 @@ import androidx.media3.session.MediaSessionService
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import androidx.media3.datasource.DataSourceBitmapLoader
-import androidx.media3.datasource.DefaultDataSource
-import androidx.media3.datasource.DefaultHttpDataSource
-import androidx.media3.datasource.ResolvingDataSource
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import io.github.xerootg.zunelauncher.MainActivity
 import io.github.xerootg.zunelauncher.ZuneApp
@@ -65,21 +62,12 @@ class PlaybackService : MediaSessionService() {
     override fun onCreate() {
         super.onCreate()
         val app = application as ZuneApp
-        // Server tracks are queued with a late address; the real, signed one is made only here,
-        // as each starts to load.
-        // Redirects between http and https are followed, as the API calls follow them: a
-        // server typed as http behind a proxy that moves it to https must play as it lists.
-        // A stream's headers (a server's bearer token, say) go with the redirected request too;
-        // sources give sign-in headers only for files on their own server, and the servers used
-        // here do not send their own files elsewhere. A catalogue's stream carries no sign-in, only
-        // the agent its host expects.
-        val http = DefaultHttpDataSource.Factory()
-            .setAllowCrossProtocolRedirects(true)
-            .setConnectTimeoutMs(NETWORK_TIMEOUT_MS)
-            .setReadTimeoutMs(NETWORK_TIMEOUT_MS)
-        val loading = ResolvingDataSource.Factory(DefaultDataSource.Factory(this, http), LateStreamResolver(app.library))
+        // Server tracks are queued with a late address; the real, signed one is made only inside
+        // the loading the offline layer gives, as each starts to load, and audio goes through its
+        // cache there, so what plays is kept for a while and what is kept plays from the phone.
+        val loading = app.offline.playerDataSource()
         val player = ExoPlayer.Builder(this)
-            .setMediaSourceFactory(LateMediaSourceFactory(DefaultMediaSourceFactory(loading), app.library, streamTypes))
+            .setMediaSourceFactory(LateMediaSourceFactory(DefaultMediaSourceFactory(loading), app.library, streamTypes, app.offline))
             // True hands audio focus to the player: it ducks, pauses for calls and resumes after.
             .setAudioAttributes(attributesFor(null), true)
             // Pause when headphones are pulled out instead of playing out of the speaker.
@@ -328,7 +316,6 @@ class PlaybackService : MediaSessionService() {
     }
 
     private companion object {
-        const val NETWORK_TIMEOUT_MS = 20_000
         const val PROGRESS_LOOK_MS = 1_000L
     }
 

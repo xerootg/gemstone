@@ -33,6 +33,10 @@ import io.github.xerootg.zunelauncher.media.Playable
 import io.github.xerootg.zunelauncher.media.Playback
 import io.github.xerootg.zunelauncher.motion.HeroOrigin
 import io.github.xerootg.zunelauncher.motion.ZuneMotion
+import io.github.xerootg.zunelauncher.offline.KeptGroup
+import io.github.xerootg.zunelauncher.offline.Offline
+import io.github.xerootg.zunelauncher.offline.groupEntries
+import io.github.xerootg.zunelauncher.offline.itemEntries
 import io.github.xerootg.zunelauncher.sources.troubleLine
 import io.github.xerootg.zunelauncher.ui.LocalOverlay
 import io.github.xerootg.zunelauncher.ui.LocalPalette
@@ -174,9 +178,9 @@ private const val LOADING_DELAY = 15
 private const val LOADING_DOT = 20
 
 /**
- * What library rows can do: play, queue, and open deeper pages. Playing something from the
- * library also opens now playing, so the owner sees it start. [labelOf] names an item's
- * source where the owner needs telling apart, and is null otherwise.
+ * What library rows can do: play, queue, keep on the phone, and open deeper pages. Playing
+ * something from the library also opens now playing, so the owner sees it start. [labelOf]
+ * names an item's source where the owner needs telling apart, and is null otherwise.
  */
 class MusicActions(
     val source: MediaSource,
@@ -185,6 +189,7 @@ class MusicActions(
     private val overlay: OverlayState,
     private val scope: CoroutineScope,
     val open: (Screen, HeroOrigin?) -> Unit,
+    val offline: Offline,
     val labelOf: (MediaId) -> String? = { null },
 ) {
     fun play(items: List<Playable>, index: Int = 0) {
@@ -206,14 +211,17 @@ class MusicActions(
         MenuAction("add to queue") { playback.addToQueue(items) },
     )
 
-    /** The long-press menu for one song: queueing it, and liking or disliking it. */
+    /** The long-press menu for one song: queueing it, liking or disliking it, and keeping it on the phone. */
     fun songMenu(song: Playable) {
-        overlay.show(song.title, queueing(listOf(song)) + ratingActions(source, saver, overlay, song))
+        overlay.show(song.title, queueing(listOf(song)) + ratingActions(source, saver, overlay, song) + offline.itemEntries(song))
     }
 
-    /** The long-press menu for an artist, album or genre: queueing everything in it. */
-    fun menuFor(title: String, within: MediaId) {
-        scope.launch { overlay.show(title, queueing(source.tracks(within))) }
+    /** The long-press menu for an artist, album or genre: queueing everything in it, and keeping it whole as [keepAs] where it can be. */
+    fun menuFor(title: String, within: MediaId, keepAs: KeptGroup? = null) {
+        scope.launch {
+            val tracks = source.tracks(within)
+            overlay.show(title, queueing(tracks) + keepAs?.let { offline.groupEntries(it, tracks) }.orEmpty())
+        }
     }
 }
 
@@ -224,7 +232,7 @@ fun rememberMusicActions(app: ZuneApp, open: (Screen, HeroOrigin?) -> Unit): Mus
     val library = app.library
     val withMusic by library.withMusic.collectAsState()
     return remember(app, overlay, scope, open, withMusic) {
-        MusicActions(library, app.playback, app.ratingSaver, overlay, scope, open) { library.labelOf(it, withMusic) }
+        MusicActions(library, app.playback, app.ratingSaver, overlay, scope, open, app.offline) { library.labelOf(it, withMusic) }
     }
 }
 

@@ -71,6 +71,11 @@ object Glyphs {
             listOf(arrow(listOf(pt(0f, -1f), pt(0f, 0.5f)), back = 0.5f, spread = 0.5f, half = Half)) +
                 band(listOf(pt(-1f, 1f), pt(1f, 1f)), Half),
         )
+        // An arrow up, leaving the line it stood on: take it off the phone.
+        ZuneIcon.Remove -> Glyph(
+            listOf(arrow(listOf(pt(0f, 0.5f), pt(0f, -1f)), back = 0.5f, spread = 0.5f, half = Half)) +
+                band(listOf(pt(-1f, 1f), pt(1f, 1f)), Half),
+        )
         // A box open at its upper right, and an arrow leaving through the gap: go into the app.
         ZuneIcon.Open -> Glyph(
             band(listOf(pt(0.05f, -1f), pt(-1f, -1f), pt(-1f, 1f), pt(1f, 1f), pt(1f, 0.05f)), Half) +

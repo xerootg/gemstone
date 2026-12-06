@@ -2,7 +2,8 @@ package io.github.xerootg.zunelauncher.sources.ytmusic
 
 /**
  * One audio-only stream on offer for a song: its address, type, how many bits a second, whether it
- * is one plain file, and the headers its host wants with each request for it.
+ * is one plain file, the headers its host wants with each request for it, and its [revision]: the
+ * format's number and its length, which tell this file from the song's other formats.
  */
 internal data class AudioOffer(
     val url: String,
@@ -10,6 +11,7 @@ internal data class AudioOffer(
     val bitrate: Int,
     val progressive: Boolean,
     val headers: Map<String, String> = emptyMap(),
+    val revision: String? = null,
 ) {
     // The address works as a key to the stream for hours; keep it out of anything that prints this.
     override fun toString() = "AudioOffer($mimeType, $bitrate)"

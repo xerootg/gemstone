@@ -14,6 +14,8 @@ import io.github.xerootg.zunelauncher.media.Playable
 import io.github.xerootg.zunelauncher.media.marketCall
 import io.github.xerootg.zunelauncher.motion.HeroOrigin
 import io.github.xerootg.zunelauncher.music.MusicActions
+import io.github.xerootg.zunelauncher.offline.KeptGroup
+import io.github.xerootg.zunelauncher.offline.groupEntries
 import io.github.xerootg.zunelauncher.music.rememberMusicActions
 import io.github.xerootg.zunelauncher.ui.LocalOverlay
 import io.github.xerootg.zunelauncher.ui.MenuAction
@@ -72,7 +74,7 @@ internal class MarketActions(
                     listOf(
                         MenuAction("play next") { music.playback.playNext(songs.value) },
                         MenuAction("add to queue") { music.playback.addToQueue(songs.value) },
-                    ),
+                    ) + music.offline.groupEntries(keptAlbum(provider.id, album), songs.value),
                 )
                 is MarketResult.Refused -> overlay.show(album.title, blocked(songs.trouble.line))
             }
@@ -93,9 +95,12 @@ internal class MarketActions(
         }
     }
 
-    // The queueing entries, in their places but greyed, with [why] under each.
-    private fun blocked(why: String) = listOf(MenuAction("play next", blocked = why) {}, MenuAction("add to queue", blocked = why) {})
+    // The queueing and keeping entries, in their places but greyed, with [why] under each.
+    private fun blocked(why: String) = listOf(MenuAction("play next", blocked = why) {}, MenuAction("add to queue", blocked = why) {}, MenuAction("keep offline", blocked = why) {})
 }
+
+/** What keeping a catalogue's album or playlist whole is filed as: the catalogue's own key for it, under the catalogue. */
+internal fun keptAlbum(providerId: String, album: MarketAlbum) = KeptGroup("market $providerId ${album.key}", album.title, album.artist, album.artwork)
 
 @Composable
 internal fun rememberMarketActions(app: ZuneApp, open: (Screen, HeroOrigin?) -> Unit): MarketActions {

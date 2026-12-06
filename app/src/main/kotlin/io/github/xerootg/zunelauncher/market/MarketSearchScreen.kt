@@ -12,6 +12,7 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import io.github.xerootg.zunelauncher.Screen
 import io.github.xerootg.zunelauncher.ZuneApp
 import io.github.xerootg.zunelauncher.media.MarketAlbum
+import io.github.xerootg.zunelauncher.offline.rememberOnPhone
 import io.github.xerootg.zunelauncher.media.MarketProvider
 import io.github.xerootg.zunelauncher.media.ShelfAsk
 import io.github.xerootg.zunelauncher.motion.HeroOrigin
@@ -122,12 +123,14 @@ private fun Artists(app: ZuneApp, providers: List<MarketProvider>, query: String
 private fun Songs(app: ZuneApp, providers: List<MarketProvider>, query: String, actions: MarketActions) {
     val shelf = rememberShelf("songs", providers, query) { provider, page -> provider.search?.songs(query, page) }
     val recovery = rememberRecovery(app, actions.open)
+    val onPhone = app.offline.rememberOnPhone()
     Listing {
         shelfParts(shelf, empty = NothingFound, none = NoSearch, recovery = recovery) { part ->
             items(part.items) { song ->
                 SongRow(
                     title = song.title,
                     detail = listOf(song.artist, song.album).filter { it.isNotBlank() }.joinToString(" · "),
+                    onPhone = song.track?.id?.let(onPhone) == true,
                     onLongClick = { actions.songMenu(song) },
                     onClick = { actions.openSong(part.provider, song, null) },
                 )

@@ -22,6 +22,7 @@ import androidx.compose.ui.semantics.semantics
 import io.github.xerootg.zunelauncher.Screen
 import io.github.xerootg.zunelauncher.ZuneApp
 import io.github.xerootg.zunelauncher.media.MarketGenre
+import io.github.xerootg.zunelauncher.offline.rememberOnPhone
 import io.github.xerootg.zunelauncher.media.MarketProvider
 import io.github.xerootg.zunelauncher.media.MarketSong
 import io.github.xerootg.zunelauncher.media.MusicShelves
@@ -95,6 +96,7 @@ fun TopSongsScreen(app: ZuneApp, open: (Screen, HeroOrigin?) -> Unit) {
         }
         val recovery = rememberRecovery(app, open)
         val listed = shelf.parts.orEmpty().flatMap(ShelfPart<MarketSong>::items)
+        val onPhone = app.offline.rememberOnPhone()
         HoldTiming(ZuneMotion.SocialHoldMenu) {
             Listing {
                 // The toolbar's gap is the one the shelf's first heading or line hangs in, so the
@@ -109,7 +111,7 @@ fun TopSongsScreen(app: ZuneApp, open: (Screen, HeroOrigin?) -> Unit) {
                 shelfParts(shelf, empty = "no songs here", none = NoMusicCatalogue, recovery = recovery, lead = 0f) { part ->
                     items(part.items) { song ->
                         val name = rememberPlace()
-                        PictureSongRow(song, name, onLongClick = { actions.songMenu(song) }) {
+                        PictureSongRow(song, name, onPhone = song.track?.id?.let(onPhone) == true, onLongClick = { actions.songMenu(song) }) {
                             actions.openSong(part.provider, song, HeroOrigin("market-song-${part.provider.id}-${song.key}", name.rect))
                         }
                     }

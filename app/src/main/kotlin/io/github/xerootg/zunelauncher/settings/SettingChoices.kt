@@ -14,6 +14,7 @@ enum class SettingPage(val title: String) {
     Earbuds("earbuds"),
     YtMusic("youtube music"),
     Scrobbling("scrobbling"),
+    Storage("storage"),
     About("about"),
 }
 
@@ -34,6 +35,12 @@ val IconChoices = listOf(Choice("shown in lists", true), Choice("hidden", false)
 val TransportChoices = listOf(Choice("always shown", true), Choice("on touch", false))
 
 val TiltChoices = listOf(Choice("on", true), Choice("off", false))
+
+/** What keeping items on the phone may download over. */
+val MobileDataChoices = listOf(
+    Choice("wi-fi only", false, heard = "downloads over wi-fi only"),
+    Choice("wi-fi and mobile data", true, heard = "downloads over wi-fi and mobile data"),
+)
 
 val EarPauseChoices = listOf(Choice("on", true), Choice("off", false))
 

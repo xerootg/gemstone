@@ -4,7 +4,9 @@
      The YouTube Music session is sealed in sources.xml too; what the sign-in's browser view keeps (app_webview) is wiped
      once the session is taken, and left out in case a backup runs before that.
      Podcast feed addresses can be private ones that work as passwords: they go phone to phone, never to a cloud backup.
-     Earbuds' keys are sealed the same way as the sign-ins, and are secrets of their own: left out of both. -->
+     Earbuds' keys are sealed the same way as the sign-ins, and are secrets of their own: left out of both.
+     Audio kept for offline listening and its index live in the app's no-backup folder; the downloads' list
+     (exoplayer_internal.db) names what was kept and played: left out of both. -->
 <data-extraction-rules>
     <cloud-backup>
         <exclude domain="sharedpref" path="sources.xml" />
@@ -12,11 +14,13 @@
         <exclude domain="root" path="app_webview" />
         <exclude domain="sharedpref" path="earbuds_keys.xml" />
         <exclude domain="file" path="feeds" />
+        <exclude domain="database" path="exoplayer_internal.db" />
     </cloud-backup>
     <device-transfer>
         <exclude domain="sharedpref" path="sources.xml" />
         <exclude domain="sharedpref" path="ratings.xml" />
         <exclude domain="root" path="app_webview" />
         <exclude domain="sharedpref" path="earbuds_keys.xml" />
+        <exclude domain="database" path="exoplayer_internal.db" />
     </device-transfer>
 </data-extraction-rules>
