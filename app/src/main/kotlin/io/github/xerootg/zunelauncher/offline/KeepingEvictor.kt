@@ -36,8 +36,9 @@ internal class KeepingEvictor(limitBytes: Long, private val kept: (String) -> Bo
 
     override fun onCacheInitialized() {}
 
+    // A kept item's file counts toward nothing, so nothing played is dropped to make room for it.
     override fun onStartFile(cache: Cache, key: String, position: Long, length: Long) {
-        if (length != C.LENGTH_UNSET.toLong()) trim(cache, length)
+        if (length != C.LENGTH_UNSET.toLong() && !kept(key)) trim(cache, length)
     }
 
     override fun onSpanAdded(cache: Cache, span: CacheSpan) {

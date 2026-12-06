@@ -65,19 +65,49 @@ internal object OfflineRules {
         (0 until partsOf(shape)).all { fullyCached(keyOf(id, it)) }
 
     /**
-     * How a late item is read as it loads. When every file of it is on the phone, and its source
-     * is still there to allow it, it plays from the phone without asking the source anything, so
-     * it plays with no connection at all. Otherwise the source is asked, as before; if it has no
-     * answer (the phone offline, say) but part of the item is on the phone, that part plays.
+     * How a late item is read as it loads; null when it must not play at all, as its source has
+     * left the library (a catalogue switched off), whatever of it is on the phone. When every file
+     * of it is on the phone it plays from there without asking the source anything, so it plays
+     * with no connection at all. Otherwise the source is asked, as before. If its answer is another
+     * copy of the item than the one partly on the phone ([storedRevision] differs), [drop] is told
+     * first, so the two are never joined. If it has no answer (the phone offline, say) but part of
+     * the item is on the phone, that part plays.
      */
-    fun shapeToPlay(stored: StreamShape?, complete: Boolean, sourceThere: Boolean, ask: () -> Stream?): StreamShape {
-        if (stored != null && complete && sourceThere) return stored
+    fun shapeToPlay(
+        stored: StreamShape?,
+        storedRevision: String?,
+        complete: Boolean,
+        sourceThere: Boolean,
+        ask: () -> Stream?,
+        drop: () -> Unit,
+    ): StreamShape? {
+        if (!sourceThere) return null
+        if (stored != null && complete) return stored
         val asked = ask()
-        return when {
-            asked != null -> StreamShape.of(asked)
-            stored != null && sourceThere -> stored
-            else -> StreamShape.of(null)
+        if (asked != null) {
+            if (changed(storedRevision, asked.revision)) drop()
+            return StreamShape.of(asked)
         }
+        return stored ?: StreamShape.of(null)
+    }
+
+    /**
+     * Whether a source's copy of an item ([given]) is another than the one on the phone ([stored]).
+     * Only two known revisions can differ: a source that names none always serves the same file.
+     */
+    fun changed(stored: String?, given: String?) = stored != null && given != null && stored != given
+
+    /** Where a load goes: through the store, straight on, or nowhere. */
+    enum class Route { Cache, Direct, Refuse }
+
+    /**
+     * The route for loading [address]: an audio item's late address goes through the store while
+     * its source is in the library, and is refused when it is not, so nothing of an item whose
+     * source was switched off plays from the phone; anything else goes straight on.
+     */
+    fun routeOf(address: String, sourceThere: (MediaId) -> Boolean): Route {
+        val key = keyFor(address) ?: return Route.Direct
+        return if (itemOf(key)?.let(sourceThere) == true) Route.Cache else Route.Refuse
     }
 
     /**
@@ -106,13 +136,23 @@ internal object OfflineRules {
 
     /** An amount of storage in a few plain words: "340 mb", "1.5 gb". */
     fun sizeWords(bytes: Long): String = when {
-        bytes < MB -> if (bytes <= 0) "nothing" else "less than 1 mb"
+        bytes < MB -> if (bytes <= 0) "nothing" else "under 1 mb"
         bytes < GB -> "${bytes / MB} mb"
         else -> {
             val tenths = (bytes * 10 + GB / 2) / GB
             if (tenths % 10 == 0L) "${tenths / 10} gb" else "${tenths / 10}.${tenths % 10} gb"
         }
     }
+
+    /**
+     * The storage page's facts, short enough to stand whole on one large line: what is kept,
+     * what is cached, and what the phone has free.
+     */
+    fun factLines(usage: OfflineUsage) = listOf(
+        "${sizeWords(usage.keptBytes)} kept",
+        "${sizeWords(usage.cachedBytes)} cached",
+        "${sizeWords(usage.freeBytes)} free",
+    )
 
     /** Why a download did not finish, in a few words for its row; never the address or anything the server sent. */
     fun failureLine(error: Throwable?): String {
@@ -124,6 +164,7 @@ internal object OfflineRules {
                     404, 410 -> "the server no longer has it"
                     else -> "the server answered with an error"
                 }
+                at is StreamChanged -> return "its source changed the file; try again"
                 at is FileNotFoundException || at.message?.contains("cannot be played now") == true -> return "its source cannot offer it now"
                 at is UnknownHostException || at is ConnectException || at is SocketTimeoutException -> return "the server cannot be reached"
                 at.message?.contains("ENOSPC") == true || at.message?.contains("No space") == true -> return "the phone is out of space"
@@ -134,3 +175,9 @@ internal object OfflineRules {
         return if (error is IOException) "the download was cut off" else "the download stopped with an error"
     }
 }
+
+/**
+ * Thrown as a file opens when its source now offers another copy of the item than the one partly
+ * on the phone; what was there of it is gone by then, so trying again reads the new copy whole.
+ */
+internal class StreamChanged : IOException("another copy of this item is offered now")

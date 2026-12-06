@@ -1,7 +1,11 @@
 package io.github.xerootg.zunelauncher.settings
 
 import android.Manifest
+import android.content.Intent
+import android.content.pm.PackageManager
 import android.os.Build
+import android.provider.Settings
+import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Box
@@ -19,6 +23,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.core.app.NotificationManagerCompat
+import androidx.core.content.ContextCompat
 import io.github.xerootg.zunelauncher.ZuneApp
 import io.github.xerootg.zunelauncher.media.MediaId
 import io.github.xerootg.zunelauncher.offline.KeepState
@@ -27,6 +32,7 @@ import io.github.xerootg.zunelauncher.offline.KeptBook
 import io.github.xerootg.zunelauncher.offline.Offline
 import io.github.xerootg.zunelauncher.offline.OfflineRules
 import io.github.xerootg.zunelauncher.offline.OfflineUsage
+import io.github.xerootg.zunelauncher.offline.keptGroupEntries
 import io.github.xerootg.zunelauncher.sources.ytmusic.YtMusicSource
 import io.github.xerootg.zunelauncher.ui.LocalOverlay
 import io.github.xerootg.zunelauncher.ui.LocalPalette
@@ -71,23 +77,32 @@ internal fun ColumnScope.StorageSettings(app: ZuneApp) {
 
     Heading("keeping offline")
     Choices(MobileDataChoices, mobileData, offline.settings::chooseMobileData, spoken = "keeping offline")
-    NotificationRow()
+    NotificationRow(app)
 
     Heading("kept offline")
     Kept(offline, book, states, names)
 }
 
-/** The room taken, as the information pages show facts: the main lines large and bold, what is free dimmed under them. */
+/**
+ * The room taken, as the information pages show facts: the two main lines large and bold, 21
+ * apart, and what is free dimmed 23 under the last, as the about page hangs its line under its
+ * main fact. Each line is a few words ("1.5 gb kept"), so it stands whole at that size.
+ */
 @Composable
 private fun Facts(usage: OfflineUsage?) {
     val palette = LocalPalette.current
     Box(Modifier.padding(start = zuneUnits(8f), top = zuneUnits(16f))) {
         if (usage == null) return@Box
-        ZuneText("${OfflineRules.sizeWords(usage.keptBytes)} kept offline", ZuneType.InfoMain, Modifier.hangFrom(0f, ZuneType.InfoMain))
-        ZuneText("${OfflineRules.sizeWords(usage.cachedBytes)} in the cache", ZuneType.InfoMain, Modifier.hangFrom(28f, ZuneType.InfoMain))
-        ZuneText("${OfflineRules.sizeWords(usage.freeBytes)} free on the phone", ZuneType.SettingLine, Modifier.hangFrom(56f, ZuneType.SettingLine), color = palette.text.copy(alpha = 0.6f))
+        val (kept, cached, free) = OfflineRules.factLines(usage)
+        ZuneText(kept, ZuneType.InfoMain, Modifier.hangFrom(0f, ZuneType.InfoMain))
+        ZuneText(cached, ZuneType.InfoMain, Modifier.hangFrom(FactGap, ZuneType.InfoMain))
+        ZuneText(free, ZuneType.SettingLine, Modifier.hangFrom(FactGap + FreeGap, ZuneType.SettingLine), color = palette.text.copy(alpha = 0.6f))
     }
 }
+
+/** How far apart the main facts hang, and how far under the last the free line hangs. */
+private const val FactGap = 21f
+private const val FreeGap = 23f
 
 @Composable
 private fun Heading(text: String) {
@@ -95,22 +110,34 @@ private fun Heading(text: String) {
 }
 
 /**
- * The download notification needs the owner's yes from Android 13; before that it is always shown.
- * Asked for here, where keeping offline is set up, rather than at the first keep.
+ * The download notification needs the owner's yes from Android 13. Asked for here, where keeping
+ * offline is set up, rather than at the first keep. When asking can show nothing (refused for
+ * good, or the launcher's notifications switched off in system settings, as they can be on any
+ * version), the row opens the launcher's notification page there instead. Read again each time
+ * the launcher comes back, so the row follows what was chosen there.
  */
 @Composable
-private fun NotificationRow() {
+private fun NotificationRow(app: ZuneApp) {
     val context = LocalContext.current
-    var allowed by remember { mutableStateOf(NotificationManagerCompat.from(context).areNotificationsEnabled()) }
-    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { allowed = it }
-    SettingRow(
-        "show download progress",
-        blocked = when {
-            allowed -> "already shown in a notification."
-            Build.VERSION.SDK_INT < 33 -> "notifications for this launcher are off in android settings."
-            else -> null
-        },
-    ) { if (Build.VERSION.SDK_INT >= 33) ask.launch(Manifest.permission.POST_NOTIFICATIONS) }
+    val activity = LocalActivity.current
+    val allowed = readOnResume { NotificationManagerCompat.from(context).areNotificationsEnabled() }
+    // The answer is read on coming back, as the question's own screen closes.
+    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
+    SettingRow("show download progress", blocked = if (allowed) "already shown in a notification." else null) {
+        // Whether the question can still show: not yet allowed, and not refused for good.
+        fun canAsk(permission: String) = ContextCompat.checkSelfPermission(context, permission) != PackageManager.PERMISSION_GRANTED &&
+            (!app.prefs.hasAsked(permission) || activity?.shouldShowRequestPermissionRationale(permission) == true)
+        if (Build.VERSION.SDK_INT >= 33 && canAsk(Manifest.permission.POST_NOTIFICATIONS)) {
+            app.prefs.noteAsked(Manifest.permission.POST_NOTIFICATIONS)
+            ask.launch(Manifest.permission.POST_NOTIFICATIONS)
+        } else {
+            context.startActivity(
+                Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                    .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            )
+        }
+    }
 }
 
 /**
@@ -129,7 +156,7 @@ private fun Kept(offline: Offline, book: KeptBook, states: Map<String, KeepState
         val state = offline.groupState(group.key)
         val count = if (group.members.size == 1) "one item" else "${group.members.size} items"
         SettingRow(group.title, line = listOfNotNull(count, state?.let(KeepStates::lineOf)).joinToString(" · "), clickLabel = "remove from phone") {
-            overlay.show(group.title, listOf(MenuAction("remove from phone") { offline.remove(group.key) }))
+            overlay.show(group.title, offline.keptGroupEntries(group.key))
         }
     }
     for (id in book.alone.sortedBy { book.items[it]?.title?.lowercase() }) {

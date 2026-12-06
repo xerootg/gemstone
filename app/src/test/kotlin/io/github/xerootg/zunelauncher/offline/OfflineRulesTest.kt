@@ -65,11 +65,15 @@ class OfflineRulesTest {
         assertEquals(Requirements.NETWORK_UNMETERED, OfflineRules.requirementsFor(settings.mobileData.value))
     }
 
+    // The play decision with nothing dropped, for the cases where nothing should be.
+    private fun play(stored: StreamShape?, complete: Boolean, sourceThere: Boolean = true, storedRevision: String? = null, ask: () -> Stream?): StreamShape? =
+        OfflineRules.shapeToPlay(stored, storedRevision, complete, sourceThere, ask) { throw AssertionError("nothing should be dropped") }
+
     @Test
     fun aWhollyKeptItemPlaysFromTheDiskWithoutAskingItsSource() {
         val stored = StreamShape(null, listOf(60_000L, 50_000L))
         var asked = false
-        val shape = OfflineRules.shapeToPlay(stored, complete = true, sourceThere = true) { asked = true; null }
+        val shape = play(stored, complete = true) { asked = true; null }
         assertEquals(stored, shape)
         assertFalse(asked)
     }
@@ -78,18 +82,55 @@ class OfflineRulesTest {
     fun aPartlyKeptItemAsksItsSourceAndFallsBackOnWhatIsThere() {
         val stored = StreamShape(null, emptyList())
         val given = Stream("https://music.example/a", parts = listOf(StreamPart("https://music.example/1", 10), StreamPart("https://music.example/2", 20)))
-        assertEquals(StreamShape(null, listOf(10L, 20L)), OfflineRules.shapeToPlay(stored, complete = false, sourceThere = true) { given })
+        assertEquals(StreamShape(null, listOf(10L, 20L)), play(stored, complete = false) { given })
         // The source has no answer (the phone is offline): what is on the phone plays as far as it goes.
-        assertEquals(stored, OfflineRules.shapeToPlay(stored, complete = false, sourceThere = true) { null })
+        assertEquals(stored, play(stored, complete = false) { null })
     }
 
     @Test
-    fun anItemWhoseSourceIsGoneDoesNotPlayFromTheDisk() {
+    fun anItemWhoseSourceIsGoneDoesNotPlayAtAll() {
         val stored = StreamShape(null, emptyList())
         var asked = false
-        val shape = OfflineRules.shapeToPlay(stored, complete = true, sourceThere = false) { asked = true; null }
-        assertTrue(asked)
+        assertNull(play(stored, complete = true, sourceThere = false) { asked = true; null })
+        assertNull(play(null, complete = false, sourceThere = false) { asked = true; null })
+        assertFalse(asked)
+    }
+
+    @Test
+    fun anotherCopyOfAPartlyCachedItemDropsWhatIsThereFirst() {
+        val stored = StreamShape(null, emptyList())
+        val other = Stream("https://cdn.example/b", revision = "251/4100000")
+        var dropped = 0
+        val shape = OfflineRules.shapeToPlay(stored, "140/3300000", complete = false, sourceThere = true, ask = { other }) { dropped++ }
+        assertEquals(1, dropped)
         assertEquals(StreamShape(null, emptyList()), shape)
+        // The same copy, or a source that names none, leaves what is there to be finished.
+        assertEquals(stored, play(stored, complete = false, storedRevision = "140/3300000") { Stream("https://cdn.example/c", revision = "140/3300000") })
+        assertEquals(stored, play(stored, complete = false, storedRevision = "140/3300000") { Stream("https://cdn.example/c") })
+        assertEquals(stored, play(stored, complete = false, storedRevision = null) { other })
+        // A whole copy is not asked about at all.
+        assertEquals(stored, play(stored, complete = true, storedRevision = "140/3300000") { other })
+    }
+
+    @Test
+    fun onlyTwoKnownRevisionsCanDiffer() {
+        assertTrue(OfflineRules.changed("140/1", "251/2"))
+        assertFalse(OfflineRules.changed("140/1", "140/1"))
+        assertFalse(OfflineRules.changed(null, "251/2"))
+        assertFalse(OfflineRules.changed("140/1", null))
+    }
+
+    @Test
+    fun loadsOfAnItemWhoseSourceIsGoneAreRefusedEvenFromTheDisk() {
+        val there = setOf("subsonic-ab12")
+        val sourceThere = { id: MediaId -> id.source in there }
+        assertEquals(OfflineRules.Route.Cache, OfflineRules.routeOf(LateAddress.media(song), sourceThere))
+        val catalogueSong = MediaId("ytmusic", MediaId.Kind.Track, "dQw4w9WgXcQ")
+        assertEquals(OfflineRules.Route.Refuse, OfflineRules.routeOf(LateAddress.media(catalogueSong), sourceThere))
+        assertEquals(OfflineRules.Route.Refuse, OfflineRules.routeOf(LateAddress.part(book, 1), sourceThere))
+        // Anything that is not an audio item's late address goes straight on, whatever is there.
+        assertEquals(OfflineRules.Route.Direct, OfflineRules.routeOf("content://media/external/audio/media/5", sourceThere))
+        assertEquals(OfflineRules.Route.Direct, OfflineRules.routeOf(LateAddress.media(MediaId("jellyfin-ef56", MediaId.Kind.Video, "v1")), sourceThere))
     }
 
     @Test
@@ -135,11 +176,21 @@ class OfflineRulesTest {
     @Test
     fun sizesInPlainWords() {
         assertEquals("nothing", OfflineRules.sizeWords(0))
-        assertEquals("less than 1 mb", OfflineRules.sizeWords(10_000))
+        assertEquals("under 1 mb", OfflineRules.sizeWords(10_000))
         assertEquals("340 mb", OfflineRules.sizeWords(340L * 1024 * 1024))
         assertEquals("2 gb", OfflineRules.sizeWords(OfflineRules.DEFAULT_CACHE))
         assertEquals("1.5 gb", OfflineRules.sizeWords(1536L * 1024 * 1024))
         assertEquals(listOf("500 mb", "1 gb", "2 gb", "5 gb", "10 gb"), OfflineRules.CacheSizes.map(OfflineRules::sizeWords))
+    }
+
+    @Test
+    fun theStorageFactsAreAFewWordsEach() {
+        val mb = 1024L * 1024
+        assertEquals(listOf("1.5 gb kept", "340 mb cached", "12 gb free"), OfflineRules.factLines(OfflineUsage(340 * mb, 1536 * mb, 12 * 1024 * mb)))
+        assertEquals(listOf("nothing kept", "under 1 mb cached", "nothing free"), OfflineRules.factLines(OfflineUsage(10, 0, 0)))
+        // The longest any can be stays short enough for one large line.
+        val longest = listOf(0L, 10L, 999 * mb, 10_239 * mb).flatMap { OfflineRules.factLines(OfflineUsage(it, it, it)) }.maxOf { it.length }
+        assertTrue(longest <= 17)
     }
 
     @Test

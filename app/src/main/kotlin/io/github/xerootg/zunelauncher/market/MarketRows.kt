@@ -36,6 +36,9 @@ import io.github.xerootg.zunelauncher.motion.ZuneMotion
 import io.github.xerootg.zunelauncher.motion.rememberHold
 import io.github.xerootg.zunelauncher.motion.zuneHold
 import io.github.xerootg.zunelauncher.music.AlbumArt
+import io.github.xerootg.zunelauncher.music.KeptMarkDrop
+import io.github.xerootg.zunelauncher.music.KeptMarkRoom
+import io.github.xerootg.zunelauncher.music.OnPhoneMark
 import io.github.xerootg.zunelauncher.music.BackdropScrim
 import io.github.xerootg.zunelauncher.music.Place
 import io.github.xerootg.zunelauncher.ui.RowText
@@ -166,10 +169,11 @@ private fun SemanticsPropertyReceiver.described(album: MarketAlbum) {
 /**
  * A song with its album's picture at the left, its name and a detail line beside it, as the
  * charts list them. Without a picture the album's name stands in a dark square, up to three
- * lines from a fixed place. It answers a hold sooner than a library row.
+ * lines from a fixed place. It answers a hold sooner than a library row. A song kept on the
+ * phone ([onPhone]) has the small dimmed mark before its detail line.
  */
 @Composable
-internal fun PictureSongRow(song: MarketSong, name: Place, onLongClick: () -> Unit, onClick: () -> Unit) {
+internal fun PictureSongRow(song: MarketSong, name: Place, onPhone: Boolean = false, onLongClick: () -> Unit, onClick: () -> Unit) {
     val palette = LocalPalette.current
     val hold = rememberHold(select = ZuneMotion.SocialHoldSelect)
     Box(Modifier.fillMaxWidth().height(zuneUnits(64f)).zuneHold(hold, onLongClick, onClick).clipToBounds()) {
@@ -177,7 +181,13 @@ internal fun PictureSongRow(song: MarketSong, name: Place, onLongClick: () -> Un
             StandInName(song.album, SongStandIn, 6f, 13f, 50f, 42f, lines = 3)
         }
         RowText(song.title, ZuneType.Song, palette.text, Modifier.padding(start = zuneUnits(76f)).hangFrom(8f, ZuneType.Song).trackPlace(name), glow = hold::level)
-        RowText(song.artist, ZuneType.Detail, palette.text, Modifier.padding(start = zuneUnits(76f)).hangFrom(33f, ZuneType.Detail).brightenWith(hold))
+        if (onPhone) OnPhoneMark(76f, 33f + KeptMarkDrop)
+        RowText(
+            song.artist,
+            ZuneType.Detail,
+            palette.text,
+            Modifier.padding(start = zuneUnits(76f + if (onPhone) KeptMarkRoom else 0f)).hangFrom(33f, ZuneType.Detail).brightenWith(hold),
+        )
     }
 }
 

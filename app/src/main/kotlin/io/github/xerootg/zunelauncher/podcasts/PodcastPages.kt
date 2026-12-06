@@ -84,6 +84,11 @@ fun PodcastPage(app: ZuneApp, podcast: Podcast, open: (Screen, HeroOrigin?) -> U
     val keep = app.offline.keepButton(
         KeptGroup(podcast.id.encoded, podcast.title, podcast.author, podcast.artwork),
         episodes.orEmpty().filterNot(Episode::finished).take(ShowKeeps),
+        nothing = when {
+            episodes == null -> null
+            episodes.isEmpty() -> "no episodes yet"
+            else -> "every episode is heard"
+        },
     )
     HoldTiming {
         ZuneItemPage(

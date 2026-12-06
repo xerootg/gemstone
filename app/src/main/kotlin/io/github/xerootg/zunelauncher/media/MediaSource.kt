@@ -198,12 +198,19 @@ interface MediaSource {
  * An item kept as several files heard one after another (an audiobook in one file per chapter,
  * say) lists them in [parts], in order and each with its length, and plays as one item whose
  * position runs across them all; [uri] is then the first part's. The headers go with every part.
+ *
+ * [revision] tells one copy of an item's audio from another, for a source that may hand out a
+ * different file for the same item on a later ask (another format of a song, say): a short,
+ * non-secret mark such as the format and its length, never anything from the address. Bytes kept
+ * on the phone from one revision are never joined to bytes of another. Null when the source
+ * always serves the same file for an item.
  */
 class Stream(
     val uri: String,
     val headers: Map<String, String> = emptyMap(),
     val type: String? = null,
     val parts: List<StreamPart> = emptyList(),
+    val revision: String? = null,
 ) {
     // A stream address may carry a token; keep it out of anything that prints this object.
     override fun toString() = "Stream"

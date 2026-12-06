@@ -44,6 +44,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.io.FileNotFoundException
 import java.util.concurrent.Executors
 
 /** How much room offline listening takes, in bytes: what plays is cached, what is kept stays, and what the phone has left. */
@@ -113,6 +114,9 @@ class Offline(
 
     private var watching: Job? = null
 
+    // Counts readings of the states, on the main thread; see [refreshStates].
+    private var reading = 0
+
     init {
         scope.launch {
             store.load()
@@ -153,34 +157,82 @@ class Offline(
             .setCacheKeyFactory(ItemKeys)
             .setUpstreamDataSourceFactory(NamelessDataSourceFactory(source))
             .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
-        return RoutingDataSourceFactory(cached, source)
+        return RoutingDataSourceFactory(cached, source, ::sourceThere)
     }
 
-    /** The player's [KeptStreams]: this, so a kept or fully cached item plays without asking its source. */
+    /**
+     * The player's [KeptStreams]: this, so a kept or fully cached item plays without asking its
+     * source, and nothing of an item whose source is switched off plays.
+     */
     override fun shapeToPlay(id: MediaId, ask: () -> Stream?): StreamShape {
         if (!OfflineRules.keepable(id)) return StreamShape.of(ask())
         val stored = storedShape(id)
         val complete = stored != null && OfflineRules.complete(id, stored, ::fullyCached)
-        return OfflineRules.shapeToPlay(stored, complete, id.source in library().names.value, ask)
+        return OfflineRules.shapeToPlay(stored, storedRevision(id), complete, sourceThere(id), ask) { forget(id, null) }
+            ?: throw FileNotFoundException("its source is switched off")
     }
 
     /**
-     * Notes how an audio item's stream is made up (its files' lengths, and that it is plain files),
-     * beside its first file in the store, so it can be read from the phone later. A kept item in
-     * several files then has the rest of its files downloaded too.
+     * Notes how an audio item's stream is made up (its files' lengths, and that it is plain files)
+     * and which copy of the item it is, beside its first file in the store, so it can be read from
+     * the phone later. A kept item in several files then has the rest of its files downloaded too.
+     * A copy other than the one partly on the phone is not joined to it: what is there is let go
+     * and the load fails with [StreamChanged], to be tried again from the start.
      */
     override fun noteStream(id: MediaId, stream: Stream) {
         if (!OfflineRules.keepable(id) || stream.type != null) return
+        val revision = storedRevision(id)
+        if (OfflineRules.changed(revision, stream.revision)) {
+            forget(id, stream.revision)
+            throw StreamChanged()
+        }
         val shape = StreamShape.of(stream)
+        val notes = ContentMetadataMutations()
+        var changed = false
         if (storedShape(id) != shape) {
+            notes.set(PARTS, OfflineRules.encodeParts(shape.partsMs))
+            changed = true
+        }
+        if (stream.revision != null && stream.revision != revision) {
+            notes.set(REVISION, stream.revision)
+            changed = true
+        }
+        if (changed) {
             try {
-                cache.applyContentMetadataMutations(OfflineRules.keyOf(id), ContentMetadataMutations().set(PARTS, OfflineRules.encodeParts(shape.partsMs)))
+                cache.applyContentMetadataMutations(OfflineRules.keyOf(id), notes)
             } catch (e: Exception) {
                 Log.w(TAG, "cannot note how an item is made up: ${e.javaClass.simpleName}")
             }
         }
         if (store.book.value.isKept(id.encoded) && OfflineRules.partsOf(shape) > 1) main.post { requestParts(id, OfflineRules.partsOf(shape), start = false) }
     }
+
+    /**
+     * Lets go of every file of [id] on the phone, as its source now offers another copy of it,
+     * whose [revision] (when known) is noted in its place. A kept item is downloaded again from
+     * the start: its download is removed and asked for anew, as one under way would otherwise go
+     * on from where it was and leave the start missing.
+     */
+    private fun forget(id: MediaId, revision: String?) {
+        val keys = keysOf(id)
+        keys.forEach(cache::removeResource)
+        try {
+            val notes = ContentMetadataMutations().remove(PARTS)
+            if (revision != null) notes.set(REVISION, revision) else notes.remove(REVISION)
+            cache.applyContentMetadataMutations(OfflineRules.keyOf(id), notes)
+        } catch (e: Exception) {
+            Log.w(TAG, "cannot note which copy an item is: ${e.javaClass.simpleName}")
+        }
+        if (!store.book.value.isKept(id.encoded)) return
+        main.post {
+            for (key in keys) {
+                downloads.removeDownload(key)
+                downloads.addDownload(requestOf(key))
+            }
+        }
+    }
+
+    private fun sourceThere(id: MediaId) = id.source in library().names.value
 
     /**
      * Keeps [items] on the phone, as the members of [group] when they are kept as one (an album,
@@ -205,6 +257,13 @@ class Offline(
     /** Takes [key] off the phone: a kept group (what nothing else keeps of it), or one item. */
     fun remove(key: String) {
         scope.launch { removeIds(store.change { it.remove(key) }) }
+    }
+
+    /** Keeps again every member of the kept group [key] whose download failed. */
+    fun retryFailed(key: String) {
+        val book = store.book.value
+        val group = book.groups[key] ?: return
+        keep(group.members.filter { _states.value[it] is KeepState.Failed }.mapNotNull { book.items[it]?.playable() }, group)
     }
 
     /** Empties the automatic cache; kept items stay. */
@@ -252,8 +311,7 @@ class Offline(
             val key = OfflineRules.keyOf(id, part)
             val have = downloads.downloadIndex.getDownload(key)
             if (have != null && have.state != Download.STATE_FAILED && have.state != Download.STATE_REMOVING) continue
-            // Named only by its late address, which is also its key: the persisted request holds nothing else.
-            val request = DownloadRequest.Builder(key, key.toUri()).setCustomCacheKey(key).build()
+            val request = requestOf(key)
             if (start) {
                 try {
                     DownloadService.sendAddDownload(context, KeepService::class.java, request, false)
@@ -268,10 +326,16 @@ class Offline(
         }
     }
 
+    // Named only by its late address, which is also its key: the persisted request holds nothing else.
+    private fun requestOf(key: String) = DownloadRequest.Builder(key, key.toUri()).setCustomCacheKey(key).build()
+
+    // The keys of every file of [id] the store knows of.
+    private fun keysOf(id: MediaId) = List(storedShape(id)?.let(OfflineRules::partsOf) ?: 1) { OfflineRules.keyOf(id, it) }
+
     // Removes the downloads and files of items no longer kept, then makes room if the cache is over.
     private suspend fun removeIds(ids: Set<String>) {
         if (ids.isEmpty()) return
-        val keys = ids.mapNotNull(MediaId::decode).flatMap { id -> List(storedShape(id)?.let(OfflineRules::partsOf) ?: 1) { OfflineRules.keyOf(id, it) } }
+        val keys = ids.mapNotNull(MediaId::decode).flatMap(::keysOf)
         withContext(Dispatchers.Main) {
             keys.forEach(downloads::removeDownload)
             refreshStates()
@@ -287,17 +351,21 @@ class Offline(
         return OfflineRules.decodeParts(text)?.let { StreamShape(null, it) }
     }
 
+    private fun storedRevision(id: MediaId): String? = cache.getContentMetadata(OfflineRules.keyOf(id)).get(REVISION, null as String?)
+
     private fun fullyCached(key: String): Boolean {
         val length = ContentMetadata.getContentLength(cache.getContentMetadata(key))
         return length > 0 && cache.isCached(key, 0, length)
     }
 
     // Each kept item's state, from its files' downloads; read on the main thread, where the
-    // download manager is used, and every second while something downloads.
+    // download manager is used, and every second while something downloads. Each reading is
+    // numbered, and only the newest is shown, so one that finishes late never puts a row back.
     private fun refreshStates() {
         val book = store.book.value
         val notMet = downloads.notMetRequirements
         val current = downloads.currentDownloads.associateBy { it.request.id }
+        val turn = ++reading
         scope.launch {
             val all = HashMap<String, MutableList<PartDownload>>()
             try {
@@ -311,13 +379,14 @@ class Offline(
             } catch (e: Exception) {
                 Log.w(TAG, "cannot read the downloads: ${e.javaClass.simpleName}")
             }
-            _states.value = book.items.values.associate { item ->
+            val states = book.items.values.associate { item ->
                 val expected = item.mediaId?.let(::storedShape)?.let(OfflineRules::partsOf) ?: 1
                 item.id to KeepStates.of(all[item.id].orEmpty(), expected, notMet, item.failure)
             }
+            withContext(Dispatchers.Main) { if (turn == reading) _states.value = states }
         }
         if (current.values.any { it.state == Download.STATE_DOWNLOADING } && watching?.isActive != true) {
-            watching = CoroutineScope(Dispatchers.Main).launch {
+            watching = scope.launch(Dispatchers.Main) {
                 delay(PROGRESS_MS)
                 watching = null
                 refreshStates()
@@ -330,12 +399,19 @@ class Offline(
         _online.value = connectivity.activeNetwork != null
         connectivity.registerDefaultNetworkCallback(
             object : ConnectivityManager.NetworkCallback() {
+                // The default network, as last told; asking for it while one is lost may still
+                // give the one going. A new default comes with its own onAvailable.
+                private var current: Network? = null
+
                 override fun onAvailable(network: Network) {
+                    current = network
                     _online.value = true
                 }
 
                 override fun onLost(network: Network) {
-                    _online.value = connectivity.activeNetwork != null
+                    if (current != network) return
+                    current = null
+                    _online.value = false
                 }
             },
         )
@@ -392,5 +468,8 @@ class Offline(
 
         /** Where the lengths of an item's files are noted, beside its first file. */
         const val PARTS = "zune.parts"
+
+        /** Where the copy of an item on the phone is noted, as its source names it; see [Stream.revision]. */
+        const val REVISION = "zune.revision"
     }
 }

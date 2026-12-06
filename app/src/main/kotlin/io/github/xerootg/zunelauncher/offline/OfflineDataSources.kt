@@ -7,6 +7,8 @@ import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.TransferListener
 import androidx.media3.datasource.cache.CacheKeyFactory
+import io.github.xerootg.zunelauncher.media.MediaId
+import java.io.FileNotFoundException
 
 /** Every cached load is filed under its item's own key, never under the address it was read from. */
 @OptIn(UnstableApi::class)
@@ -15,13 +17,19 @@ internal val ItemKeys = CacheKeyFactory { spec -> OfflineRules.keyFor(spec.uri.t
 /**
  * Sends each load either through the cache ([cached]), for the late address of an audio item, or
  * straight on ([direct]) for anything else: the phone's own files, videos, artwork. Which one is
- * chosen as each load opens, from its address alone.
+ * chosen as each load opens, from its address alone (see [OfflineRules.routeOf]). An audio item
+ * whose source is not in the library ([sourceThere]) does not load at all, even when all of it is
+ * on the phone: its source is switched off, and the store does not stand in for it.
  */
 @OptIn(UnstableApi::class)
-internal class RoutingDataSourceFactory(private val cached: DataSource.Factory, private val direct: DataSource.Factory) : DataSource.Factory {
-    override fun createDataSource(): DataSource = Routing(cached.createDataSource(), direct.createDataSource())
+internal class RoutingDataSourceFactory(
+    private val cached: DataSource.Factory,
+    private val direct: DataSource.Factory,
+    private val sourceThere: (MediaId) -> Boolean,
+) : DataSource.Factory {
+    override fun createDataSource(): DataSource = Routing(cached.createDataSource(), direct.createDataSource(), sourceThere)
 
-    private class Routing(private val cached: DataSource, private val direct: DataSource) : DataSource {
+    private class Routing(private val cached: DataSource, private val direct: DataSource, private val sourceThere: (MediaId) -> Boolean) : DataSource {
         private var open: DataSource? = null
 
         override fun addTransferListener(transferListener: TransferListener) {
@@ -30,7 +38,12 @@ internal class RoutingDataSourceFactory(private val cached: DataSource.Factory, 
         }
 
         override fun open(dataSpec: DataSpec): Long {
-            val chosen = if (OfflineRules.keyFor(dataSpec.uri.toString()) != null) cached else direct
+            val chosen = when (OfflineRules.routeOf(dataSpec.uri.toString(), sourceThere)) {
+                OfflineRules.Route.Cache -> cached
+                OfflineRules.Route.Direct -> direct
+                // Not retried by the player: the source stays off until the owner turns it on.
+                OfflineRules.Route.Refuse -> throw FileNotFoundException("its source is switched off")
+            }
             open = chosen
             return chosen.open(dataSpec)
         }

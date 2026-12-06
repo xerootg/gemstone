@@ -107,30 +107,43 @@ fun SongRow(
             ),
             glow = hold::level,
         )
-        if (onPhone) {
-            GlyphMark(
-                ZuneIcon.Install,
-                zuneUnits(KeptMark),
-                palette.text.copy(alpha = 0.6f),
-                Modifier.padding(start = zuneUnits(left + 1f), top = zuneUnits(if (detail != null) KeptMarkTop else KeptMarkAloneTop))
-                    .semantics { contentDescription = "on the phone" },
-            )
-        }
+        if (onPhone) OnPhoneMark(left + 1f, if (detail != null) 33f + KeptMarkDrop else KeptMarkAloneTop)
         if (detail != null) {
             RowText(
                 detail,
                 ZuneType.Detail,
                 palette.text,
-                Modifier.padding(start = zuneUnits(left + 1f + if (onPhone) KeptMark + KeptMarkGap else 0f)).hangFrom(33f, ZuneType.Detail).brightenWith(hold),
+                Modifier.padding(start = zuneUnits(left + 1f + if (onPhone) KeptMarkRoom else 0f)).hangFrom(33f, ZuneType.Detail).brightenWith(hold),
             )
         }
     }
 }
 
-/** The kept mark's size, the room after it, and its top: level with the detail line's letters, or under a lone name. */
+/**
+ * The quiet mark of an item kept on the phone, with its top left at [start], [top] units: the
+ * line it leads moves [KeptMarkRoom] units right to make room.
+ */
+@Composable
+internal fun OnPhoneMark(start: Float, top: Float) {
+    GlyphMark(
+        ZuneIcon.Install,
+        zuneUnits(KeptMark),
+        LocalPalette.current.text.copy(alpha = 0.6f),
+        Modifier.padding(start = zuneUnits(start), top = zuneUnits(top)).semantics { contentDescription = "on the phone" },
+    )
+}
+
+/** The kept mark's size, and the room it and the gap after it take. */
 private const val KeptMark = 12f
-private const val KeptMarkGap = 5f
-private const val KeptMarkTop = 39f
+internal const val KeptMarkRoom = KeptMark + 5f
+
+/**
+ * How far the kept mark's top sits below where the line it leads hangs, so it stands level with
+ * the line's letters: a detail line's, or the smaller line of a picture row; and its top under a
+ * lone name.
+ */
+internal const val KeptMarkDrop = 6f
+private const val KeptMarkLineDrop = 5f
 private const val KeptMarkAloneTop = 46f
 
 /** Where a song row's name sits with no detail under it: the album page's names hung 14 down. */
@@ -396,7 +409,7 @@ private fun Modifier.upright(): Modifier = layout { measurable, constraints ->
  * line. Held, the name glows, the detail brightens and the picture lights. Without a picture the
  * name stands in a faint square, as an album's does. [onPlay] puts the small play button in the
  * picture's corner, and [texture] fills the space under the text with tiny type, as an album's
- * song names do.
+ * song names do. An item kept on the phone ([onPhone]) has the small dimmed mark before its line.
  */
 @Composable
 fun PictureRow(
@@ -407,6 +420,7 @@ fun PictureRow(
     name: Place? = null,
     cover: Place? = null,
     texture: String? = null,
+    onPhone: Boolean = false,
     onPlay: (() -> Unit)? = null,
     onLongClick: (() -> Unit)? = null,
     onClick: () -> Unit,
@@ -431,11 +445,12 @@ fun PictureRow(
         }
         if (!texture.isNullOrBlank()) TinyBlock(texture)
         AlbumName(title, name, hold)
+        if (onPhone) OnPhoneMark(AlbumTextLeft, AlbumLineTop + KeptMarkLineDrop)
         RowText(
             detail,
             ZuneType.Line,
             palette.text,
-            Modifier.padding(start = zuneUnits(AlbumTextLeft)).hangFrom(AlbumLineTop, ZuneType.Line).brightenWith(hold, held = 0.8f),
+            Modifier.padding(start = zuneUnits(AlbumTextLeft + if (onPhone) KeptMarkRoom else 0f)).hangFrom(AlbumLineTop, ZuneType.Line).brightenWith(hold, held = 0.8f),
         )
     }
 }

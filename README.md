@@ -335,9 +335,11 @@ with Jetpack Compose. Licensed under the GNU GPL v3.
   a quiet notification once the storage page has been allowed to show it. They are never cleared
   to make room, and "remove from phone" (in the same menus, on the button, or on the storage page)
   takes them away. A kept item, or one cached to its end, plays from the phone without asking its
-  source anything, so it plays in flight mode; its song and episode rows carry a small dimmed
-  mark. While a server cannot be reached, or the phone has no network, its lists show
-  what is kept of it. Storage shows the room the cache and kept items take and what is free, the
+  source anything, so it plays in flight mode; its song, episode and book rows (the
+  marketplace's song rows too) carry a small dimmed mark. A kept book or episode played this way
+  opens no listening session on its server: where it was left still reaches the server, the time
+  listened does not. While a server cannot be reached, or the phone has no network, its lists show
+  what is kept of it; a catalogue has no lists of yours, so its kept songs are found on storage. Storage shows the room the cache and kept items take and what is free, the
   two choices, "clear cache" (kept items stay) and every kept album, podcast and item with how its
   download goes, a failed one saying why in one line; a tap offers to remove it (and to try a
   failed item again).
@@ -477,9 +479,14 @@ is a list of kept items and groups (`KeptBook`), each item staying while it was 
 or belongs to a kept album, playlist or podcast; downloads run through Media3's download manager
 in a foreground service of the data sync kind, rescheduled through the job scheduler. A source
 in the library is wrapped so that, while it cannot be reached, its lists answer from what is kept.
-The YouTube Music catalogue may hand out a different stream for a song on a later lookup; a song
-cached only partly from one stream and finished from another would then not play right. Covers
-of kept items are not kept, so they are missing while the phone is offline.
+A source that may hand out another file for the same item on a later ask (the YouTube Music
+catalogue, which offers each song in several formats) names each copy (its format and length);
+the name is noted beside the item's lengths, and a copy other than the one partly on the phone
+first lets go of what is there (and downloads a kept item again from the start), so bytes of two
+copies are never joined. The other sources serve one file per item and name none. Nothing of an
+item whose source has left the library plays, not even from the phone: the player is refused
+before it reads, and so is every load of it. Covers of kept items are not kept, so they are
+missing while the phone is offline.
 
 `Playback` is the one object screens use to play things: it exposes the current item, play
 state, position, duration, queue, shuffle and repeat as `StateFlow`s and sends commands to a

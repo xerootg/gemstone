@@ -76,10 +76,17 @@ data class StreamShape(val type: String?, val partsMs: List<Long>) {
  * shapes pass through here, never an address.
  */
 interface KeptStreams {
-    /** How [id] is to be read: as it is kept, when all of it is on the phone and its source allows; otherwise as [ask] says. */
+    /**
+     * How [id] is to be read: as it is kept, when all of it is on the phone; otherwise as [ask]
+     * says. Throws when it must not play at all, as its source has left the library.
+     */
     fun shapeToPlay(id: MediaId, ask: () -> Stream?): StreamShape
 
-    /** Notes what [stream], just given for [id], is made up of. */
+    /**
+     * Notes what [stream], just given for [id], is made up of. Throws an [java.io.IOException]
+     * when it is another copy of the item than the one partly on the phone, which is then let go,
+     * so the load is tried again from the start.
+     */
     fun noteStream(id: MediaId, stream: Stream)
 }
 
