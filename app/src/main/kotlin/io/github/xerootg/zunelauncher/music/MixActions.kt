@@ -29,7 +29,7 @@ const val SongMixEntry = "start a mix from this song"
 private const val MixEntry = "start a mix"
 
 /** Why nothing makes mixes while no catalogue that does is switched on. */
-const val MixesOff = "switch on youtube music in settings to start a mix"
+const val MixesOff = "switch on youtube music in settings"
 
 /**
  * Why a mix cannot be started from [seed] without asking anyone, or null when it can be asked
@@ -65,7 +65,7 @@ fun mixLine(start: MixStart, seed: MixSeed): String {
  * Starting mixes from the screens. A tap opens a menu at once, named after the song or artist,
  * whose greyed entry says the catalogue is being asked; closing it lets the mix go, so one never
  * starts after the owner has turned away. What comes back replaces the queue through [play] and
- * is kept going by [mixes]; a mix that cannot start says why in that menu's place, with a way to
+ * is kept going by [mixes]; a mix that cannot start says why in that same entry, with a way to
  * try again where trying again can help.
  */
 class MixActions(
@@ -86,7 +86,8 @@ class MixActions(
 
     /** Asks for a mix from [seed], its menu named [title], and plays it if it comes while that menu is still open. */
     fun start(title: String, seed: MixSeed) {
-        val waiting = listOf(MenuAction(MixEntry, blocked = "asking for a mix") {})
+        // Live, so a screen reader hears the answer take the place of the wait.
+        val waiting = listOf(MenuAction(MixEntry, blocked = "asking for a mix", live = true) {})
         overlay.show(title, waiting)
         scope.launch {
             try {
@@ -94,11 +95,11 @@ class MixActions(
                 if (overlay.actions !== waiting) return@launch
                 if (started is MixStart.Started) {
                     overlay.dismiss()
-                    mixes.follow(started)
-                    play(started.mix.songs)
+                    mixes.play(started, play)
                 } else {
                     val again = (started as? MixStart.Refused)?.trouble?.retryable == true
-                    overlay.show(title, listOfNotNull(MenuAction(MixEntry, blocked = mixLine(started, seed)) {}, if (again) MenuAction("try again") { start(title, seed) } else null))
+                    val line = MenuAction(MixEntry, blocked = mixLine(started, seed), live = true) {}
+                    overlay.update(listOfNotNull(line, if (again) MenuAction("try again") { start(title, seed) } else null))
                 }
             } finally {
                 // The page was left while asking: its menu goes too, rather than wait for nothing.

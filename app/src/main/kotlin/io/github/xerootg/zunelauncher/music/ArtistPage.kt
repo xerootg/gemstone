@@ -237,7 +237,7 @@ internal fun arrived(transition: TransitionScope, curve: (Float) -> Float): Floa
  * button stays in its place, greyed, and the line under the toolbar says why.
  */
 private fun LazyListScope.toolbar(actions: MusicActions, artist: Artist, mixBlocked: String?) {
-    val mix = ToolbarAction(ZuneIcon.Mix, mixBlocked?.let { "start a mix: $it" } ?: "start a mix of this artist", enabled = mixBlocked == null) {
+    val mix = ToolbarAction(ZuneIcon.Mix, mixBlocked?.let { "start a mix, unavailable: $it" } ?: "start a mix of this artist", enabled = mixBlocked == null) {
         actions.mix.start(artist.name, MixSeed.Artist(artist.name))
     }
     item {

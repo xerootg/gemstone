@@ -162,6 +162,12 @@ class Playback(private val context: Context) {
     private val queueRequests = Overtaken()
 
     /**
+     * Goes up each time the queue is asked to be replaced: a play, a shuffle, videos. Adding to
+     * the queue leaves it be. A mix reads it to tell its own queue from one the owner chose.
+     */
+    val plays: StateFlow<Long> = queueRequests.latest
+
+    /**
      * Gathers the songs [load] returns off the main thread and plays them shuffled. It runs in
      * playback's own scope, not the asking screen's, so leaving that screen while a large
      * library is still being read does not drop the shuffle. A call made while one is still

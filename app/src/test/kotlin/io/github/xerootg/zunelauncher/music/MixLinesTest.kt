@@ -18,7 +18,7 @@ class MixLinesTest {
     fun switchedOffEveryEntryIsGreyedSayingWhereToSwitchItOn() {
         assertEquals(MixesOff, mixBlocked(track("phone", "Air"), mixer = null))
         assertEquals(MixesOff, mixBlocked(MixSeed.Artist("Air"), mixer = null))
-        assertEquals("switch on youtube music in settings to start a mix", MixesOff)
+        assertEquals("switch on youtube music in settings", MixesOff)
     }
 
     @Test
