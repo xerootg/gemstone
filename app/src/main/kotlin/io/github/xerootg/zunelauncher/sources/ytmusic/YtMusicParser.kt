@@ -5,6 +5,8 @@
  * See third_party/innertune/NOTICE. Telling an answer made for nobody signed in, and finding
  * the owner's ratings in an answer, follow Metrolist (https://github.com/MetrolistGroup/Metrolist),
  * Copyright (C) its contributors, also under the GNU GPL v3. See third_party/metrolist/NOTICE.
+ * A mix's queue, its continuations and an artist's radio button are read as both of them read
+ * them.
  */
 package io.github.xerootg.zunelauncher.sources.ytmusic
 
@@ -41,7 +43,8 @@ internal sealed interface YtItem
 
 /**
  * An artist's page: their name, what is said of them, their picture in each size it comes in
- * (smallest first), their own albums and singles, their best-known songs, and artists like them.
+ * (smallest first), their own albums and singles, their best-known songs, artists like them, and
+ * where their mix is asked for, when the page offers one.
  */
 internal data class YtArtistPage(
     val name: String,
@@ -50,7 +53,11 @@ internal data class YtArtistPage(
     val albums: List<YtCollection>,
     val songs: List<YtSong>,
     val related: List<YtCollection>,
+    val radio: YtWatch? = null,
 )
+
+/** Where a queue is asked for: a playlist, the song in it to start from, and what it was named with. */
+internal data class YtWatch(val videoId: String?, val playlistId: String, val params: String?)
 
 /** A mood or genre, browsed by [browseId] with [params]. */
 internal data class YtGenre(val browseId: String, val params: String?, val name: String)
@@ -183,23 +190,53 @@ internal object YtMusicParser {
         val related = carousels.map { (_, items) -> items }
             .firstOrNull { items -> items.isNotEmpty() && items.all { it is YtCollection && it.kind == YtCollection.Kind.Artist } }
             .orEmpty().filterIsInstance<YtCollection>()
-        return YtArtistPage(name, description, pictures, albums, songs, related)
+        return YtArtistPage(name, description, pictures, albums, songs, related, radio(header))
+    }
+
+    // The header's radio button, where it is offered and not switched off: the playlist it plays.
+    private fun radio(header: JsonElement): YtWatch? {
+        val button = header.at("startRadioButton", "buttonRenderer") ?: return null
+        if ((button.at("isDisabled") as? JsonPrimitive)?.content == "true") return null
+        val endpoint = button.at("navigationEndpoint", "watchEndpoint") ?: button.at("navigationEndpoint", "watchPlaylistEndpoint") ?: return null
+        val playlistId = endpoint.at("playlistId").str()?.takeIf { it.isNotBlank() } ?: return null
+        return YtWatch(endpoint.at("videoId").str(), playlistId, endpoint.at("params").str())
     }
 
     /** One song, from what plays next after it, whose first entry is the song itself. */
     fun song(answer: JsonObject, videoId: String): YtSong {
-        val panel = answer.at(
-            "contents", "singleColumnMusicWatchNextResultsRenderer", "tabbedRenderer", "watchNextTabbedResultsRenderer",
-            "tabs", 0, "tabRenderer", "content", "musicQueueRenderer", "content", "playlistPanelRenderer", "contents",
-        ).arr() ?: changed("song")
+        val panel = answer.at(*WATCH_PANEL, "contents").arr() ?: changed("song")
         val entries = panel.mapNotNull { it.at("playlistPanelVideoRenderer") }
         // Only the song asked for: another entry in its place would be played instead of it.
         val entry = entries.firstOrNull { it.at("videoId").str() == videoId } ?: changed("song entry")
+        return panelSong(entry) ?: changed("song title")
+    }
+
+    /**
+     * Some of a mix: the songs of the queue the interface answered with, or of the next piece of
+     * it, and the token for more. Entries that are not songs (the preview of what plays after the
+     * queue) are passed over; a queue holding others but no song this knows has changed.
+     */
+    fun mix(answer: JsonObject): YtList<YtSong> {
+        val panel = answer.at("continuationContents", "playlistPanelContinuation") ?: answer.at(*WATCH_PANEL) ?: changed("mix")
+        val rows = panel.at("contents").arr() ?: changed("mix contents")
+        val listed = rows.filter { it.at("automixPreviewVideoRenderer") == null }
+        val songs = listed.mapNotNull { row ->
+            (row.at("playlistPanelVideoRenderer") ?: row.at("playlistPanelVideoWrapperRenderer", "primaryRenderer", "playlistPanelVideoRenderer"))?.let(::panelSong)
+        }
+        if (listed.isNotEmpty() && songs.isEmpty()) changed("no known mix entry")
+        val token = panel.at("continuations").arr().orEmpty().firstNotNullOfOrNull {
+            it.at("nextRadioContinuationData", "continuation").str() ?: it.at("nextContinuationData", "continuation").str()
+        }
+        return YtList(songs, token?.takeIf { it.isNotBlank() })
+    }
+
+    // One entry of a queue the interface answers a watch with; null without its id or title.
+    private fun panelSong(entry: JsonElement): YtSong? {
         val byline = runs(entry.at("longBylineText"))
         val albumRun = byline.firstOrNull { it.pageType == YtMusicInterface.PAGE_ALBUM }
         return YtSong(
-            videoId = entry.at("videoId").str() ?: videoId,
-            title = text(entry.at("title")).ifBlank { changed("song title") },
+            videoId = entry.at("videoId").str() ?: return null,
+            title = text(entry.at("title")).ifBlank { return null },
             artist = credit(byline),
             album = albumRun?.text.orEmpty(),
             albumId = albumRun?.browseId,
@@ -207,6 +244,12 @@ internal object YtMusicParser {
             thumbnail = thumbnail(entry),
         )
     }
+
+    // Where the queue of an answer to a watch is.
+    private val WATCH_PANEL = arrayOf<Any>(
+        "contents", "singleColumnMusicWatchNextResultsRenderer", "tabbedRenderer", "watchNextTabbedResultsRenderer",
+        "tabs", 0, "tabRenderer", "content", "musicQueueRenderer", "content", "playlistPanelRenderer",
+    )
 
     /**
      * One list of the owner's library (liked songs, playlists, albums, artists): the songs and

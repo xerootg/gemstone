@@ -9,6 +9,7 @@ import io.github.xerootg.zunelauncher.media.MarketAlbumDetails
 import io.github.xerootg.zunelauncher.media.MarketArtist
 import io.github.xerootg.zunelauncher.media.MarketArtistDetails
 import io.github.xerootg.zunelauncher.media.MarketGenre
+import io.github.xerootg.zunelauncher.media.MarketMix
 import io.github.xerootg.zunelauncher.media.MarketPage
 import io.github.xerootg.zunelauncher.media.MarketPicture
 import io.github.xerootg.zunelauncher.media.MarketProvider
@@ -19,6 +20,7 @@ import io.github.xerootg.zunelauncher.media.MediaId
 import io.github.xerootg.zunelauncher.media.MediaSource
 import io.github.xerootg.zunelauncher.media.MusicDetails
 import io.github.xerootg.zunelauncher.media.MusicLibrary
+import io.github.xerootg.zunelauncher.media.MusicMixes
 import io.github.xerootg.zunelauncher.media.MusicSearch
 import io.github.xerootg.zunelauncher.media.MusicShelves
 import io.github.xerootg.zunelauncher.media.PageAsk
@@ -27,6 +29,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.serialization.json.JsonObject
 
 /**
  * YouTube Music's public catalogue as a marketplace provider, used anonymously. New releases are
@@ -46,15 +49,19 @@ import kotlinx.coroutines.sync.withLock
  * an update, rather than that something went wrong.
  *
  * Signed in to [account], the home page and its shelves (the owner's own picks and mixes), album
- * and playlist pages and songs are asked for with the owner's session, and the owner's library is
- * offered: liked songs, playlists, saved albums and followed artists. Charts, new releases, genres,
- * search and artist lookups stay anonymous, so nothing kept from them belongs to the account.
+ * and playlist pages, songs and mixes are asked for with the owner's session, and the owner's
+ * library is offered: liked songs, playlists, saved albums and followed artists. Charts, new
+ * releases, genres, search and artist lookups stay anonymous, so nothing kept from them belongs
+ * to the account.
+ *
+ * A mix is the radio queue the service builds from a song or an artist, read on a piece at a time
+ * with the token each piece hands out.
  */
 internal class YtMusicMarket(
     private val client: YtMusicClient,
     private val account: YtMusicAccount? = null,
     private val clock: () -> Long = System::currentTimeMillis,
-) : MarketProvider, MusicShelves, MusicDetails, MusicSearch, ArtistLookup, MusicLibrary {
+) : MarketProvider, MusicShelves, MusicDetails, MusicSearch, ArtistLookup, MusicLibrary, MusicMixes {
     override val id = YtMusicSource.NAME
     override val name = NAME
     override val music: MusicShelves get() = this
@@ -62,6 +69,7 @@ internal class YtMusicMarket(
     override val search: MusicSearch get() = this
     override val artistLookup: ArtistLookup get() = this
     override val library: MusicLibrary? get() = if (account != null) this else null
+    override val mixes: MusicMixes get() = this
     override val offersPlaylists = true
     override val searchesPlaylists = true
 
@@ -122,17 +130,7 @@ internal class YtMusicMarket(
         searched(query, YtMusicInterface.SEARCH_PLAYLISTS, page) { (it as? YtCollection)?.takeIf { c -> c.kind == YtCollection.Kind.Playlist }?.let(::albumOf) }
 
     override suspend fun artist(name: String) = asked {
-        val first = client.search(name, YtMusicInterface.SEARCH_ARTISTS) { YtMusicParser.search(it, more = false) }
-        var found = artistsIn(first.items)
-        // Results come best match first, so a second artist of the same name sits near the top:
-        // when this page has one and more follow, the next page is read too before choosing.
-        if (first.more != null && found.any { ArtistNames.same(name, it.title) }) {
-            found = found + artistsIn(client.searchMore(first.more) { YtMusicParser.search(it, more = true) }.items)
-        }
-        val match = ArtistNames.pick(name, found) { it.title } ?: return@asked null
-        val page = client.browse(match.browseId, YtMusicParser::artist)
-        // The page must be the artist searched for, not one the search row merely led to.
-        if (!ArtistNames.same(name, page.name)) return@asked null
+        val page = artistPage(name) ?: return@asked null
         MarketArtistDetails(
             name = page.name,
             description = page.description,
@@ -142,6 +140,64 @@ internal class YtMusicMarket(
             albums = page.albums.map { albumOf(it).let { album -> if (album.artist.isBlank()) album.copy(artist = page.name) else album } },
             songs = page.songs.map(::songOf),
         )
+    }
+
+    // The page of the one artist named [name], or null when none or several have that name.
+    private suspend fun artistPage(name: String): YtArtistPage? {
+        val first = client.search(name, YtMusicInterface.SEARCH_ARTISTS) { YtMusicParser.search(it, more = false) }
+        var found = artistsIn(first.items)
+        // Results come best match first, so a second artist of the same name sits near the top:
+        // when this page has one and more follow, the next page is read too before choosing.
+        if (first.more != null && found.any { ArtistNames.same(name, it.title) }) {
+            found = found + artistsIn(client.searchMore(first.more) { YtMusicParser.search(it, more = true) }.items)
+        }
+        val match = ArtistNames.pick(name, found) { it.title } ?: return null
+        val page = client.browse(match.browseId, YtMusicParser::artist)
+        // The page must be the artist searched for, not one the search row merely led to.
+        return page.takeIf { ArtistNames.same(name, it.name) }
+    }
+
+    // Mixes are asked for with the owner's session where there is one, so they are the owner's
+    // own; without one they are anyone's. Finding what to seed them with stays anonymous, as
+    // search and artist lookups do.
+
+    override suspend fun songMix(key: String) = asked { mixOf(client.mix(key, YtMusicInterface.SONG_MIX_PREFIX + key, null, signed = true)) }
+
+    /**
+     * A song from elsewhere is searched for by its title and artist, and only a song of the same
+     * title by the same artist under [ArtistNames] seeds the mix. Several such are versions of one
+     * song by one artist, unlike two artists of one name, so the first, the service's best, is taken.
+     */
+    override suspend fun matchedSongMix(title: String, artist: String): MarketResult<MarketMix?> {
+        // An untagged artist or song is no one in particular: nothing is asked.
+        if (ArtistNames.placeholder(artist) || ArtistNames.normalise(title).isEmpty()) return MarketResult.Found(null)
+        val found = asked {
+            client.search("$title $artist", YtMusicInterface.SEARCH_SONGS) { YtMusicParser.search(it, more = false) }.items
+                .filterIsInstance<YtSong>().firstOrNull { ArtistNames.same(title, it.title) && ArtistNames.same(artist, it.artist) }
+        }
+        val match = when (found) {
+            is MarketResult.Refused -> return found
+            is MarketResult.Found -> found.value ?: return MarketResult.Found(null)
+        }
+        return songMix(match.videoId)
+    }
+
+    override suspend fun artistMix(name: String): MarketResult<MarketMix?> {
+        if (ArtistNames.placeholder(name)) return MarketResult.Found(null)
+        val page = when (val found = asked { artistPage(name) }) {
+            is MarketResult.Refused -> return found
+            is MarketResult.Found -> found.value ?: return MarketResult.Found(null)
+        }
+        // Known, but their page offers no mix.
+        val radio = page.radio ?: return MarketResult.Refused(MarketTrouble.NotOffered)
+        return asked { mixOf(client.mix(radio.videoId, radio.playlistId, radio.params, signed = true)) }
+    }
+
+    override suspend fun moreMix(token: String) = asked { mixOf(client.mixMore(token, signed = true)) }
+
+    // A piece of a mix, each song once, as the queue takes them.
+    private fun mixOf(answer: JsonObject) = YtMusicParser.mix(answer).let { piece ->
+        MarketMix(piece.items.distinctBy { it.videoId }.mapNotNull { songOf(it).track }, piece.more)
     }
 
     private fun artistsIn(items: List<YtItem>) = items.filterIsInstance<YtCollection>().filter { it.kind == YtCollection.Kind.Artist }

@@ -42,7 +42,7 @@ import androidx.compose.ui.unit.DpSize
 import io.github.xerootg.zunelauncher.motion.ZuneMotion
 import kotlinx.coroutines.delay
 
-enum class ZuneIcon { Play, Pause, Add, Back, Shuffle, Repeat, Previous, Next, Send, VolumeUp, VolumeDown, Heart, HeartFull, HeartBroken, FromStart, JumpBack, JumpAhead, Install, Remove, Open, More, ZoomIn, ZoomOut }
+enum class ZuneIcon { Play, Pause, Add, Back, Shuffle, Repeat, Previous, Next, Send, VolumeUp, VolumeDown, Heart, HeartFull, HeartBroken, FromStart, JumpBack, JumpAhead, Install, Remove, Open, More, ZoomIn, ZoomOut, Mix }
 
 /**
  * Sizes of one kind of round button, in units: the touch cell, the icon's box, the hairline

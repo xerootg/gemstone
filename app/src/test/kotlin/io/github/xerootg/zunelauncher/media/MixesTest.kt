@@ -1,0 +1,150 @@
+package io.github.xerootg.zunelauncher.media
+
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** Starting mixes and keeping one going, against a made-up catalogue. */
+class MixesTest {
+    private fun song(source: String, key: String, title: String = key, artist: String = "Air") =
+        Track(MediaId(source, MediaId.Kind.Track, key), title, artist, null, "", null, null, null, 0, null, "late:$key")
+
+    private fun mixSongs(vararg keys: String) = keys.map { song(Catalogue.ID, it) }
+
+    /** A catalogue that makes mixes, answering from what each test sets, and noting every ask. */
+    private class Catalogue : MarketProvider, MusicMixes {
+        override val id = ID
+        override val name = "Catalogue"
+        override val mixes: MusicMixes get() = this
+        val asked = mutableListOf<String>()
+        var first: MarketResult<MarketMix?> = MarketResult.Found(null)
+        val more = ArrayDeque<MarketResult<MarketMix>>()
+
+        override suspend fun songMix(key: String): MarketResult<MarketMix> {
+            asked += "song $key"
+            return when (val answer = first) {
+                is MarketResult.Refused -> answer
+                is MarketResult.Found -> MarketResult.Found(answer.value ?: MarketMix(emptyList(), more = null))
+            }
+        }
+        override suspend fun matchedSongMix(title: String, artist: String) = first.also { asked += "match $title / $artist" }
+        override suspend fun artistMix(name: String) = first.also { asked += "artist $name" }
+        override suspend fun moreMix(token: String) = more.removeFirst().also { asked += "more $token" }
+
+        companion object {
+            const val ID = "catalogue"
+        }
+    }
+
+    private val catalogue = Catalogue()
+    private val market = MutableStateFlow<List<MarketProvider>>(listOf(catalogue))
+    private val appended = mutableListOf<List<Playable>>()
+    private val mixes = Mixes(market, { appended += it }, Dispatchers.Unconfined)
+
+    @Test
+    fun aCataloguesOwnSongIsItsSeedAndAnyOtherIsMatchedByName() = runBlocking {
+        catalogue.first = MarketResult.Found(MarketMix(mixSongs("a", "b"), more = "t1"))
+        assertTrue(mixes.start(MixSeed.Song(song(Catalogue.ID, "a"))) is MixStart.Started)
+        mixes.start(MixSeed.Song(song("phone", "42", title = "Sexy Boy", artist = "Air")))
+        mixes.start(MixSeed.Artist("Air"))
+        assertEquals(listOf("song a", "match Sexy Boy / Air", "artist Air"), catalogue.asked)
+    }
+
+    @Test
+    fun noSureMatchAndAnEmptyMixAndAFailureEachSaySo() = runBlocking {
+        catalogue.first = MarketResult.Found(null)
+        assertEquals(MixStart.NoMatch("Catalogue"), mixes.start(MixSeed.Artist("Air")))
+        catalogue.first = MarketResult.Found(MarketMix(emptyList(), more = null))
+        assertEquals(MixStart.Empty("Catalogue"), mixes.start(MixSeed.Artist("Air")))
+        catalogue.first = MarketResult.Refused(MarketTrouble.NeedsUpdate)
+        assertEquals(MixStart.Refused("Catalogue", MarketTrouble.NeedsUpdate), mixes.start(MixSeed.Artist("Air")))
+    }
+
+    @Test
+    fun switchedOffNothingIsAsked() = runBlocking {
+        market.value = emptyList()
+        assertEquals(MixStart.Off, mixes.start(MixSeed.Artist("Air")))
+        assertEquals(MixStart.Off, mixes.start(MixSeed.Song(song("phone", "1"))))
+        assertTrue(catalogue.asked.isEmpty())
+    }
+
+    @Test
+    fun moreIsAskedForAsTheMixNearsItsEndAndAddedOnce() = runBlocking {
+        val first = mixSongs("a", "b", "c", "d", "e")
+        catalogue.first = MarketResult.Found(MarketMix(first, more = "t1"))
+        mixes.follow(mixes.start(MixSeed.Artist("Air")) as MixStart.Started)
+        // Plenty left: nothing asked.
+        mixes.topUp(first, 0)
+        mixes.topUp(first, 1)
+        assertTrue(appended.isEmpty())
+        // Fewer than three left after the one playing: the next piece, less what is queued already.
+        catalogue.more += MarketResult.Found(MarketMix(mixSongs("e", "f", "g"), more = "t2"))
+        mixes.topUp(first, 2)
+        assertEquals(listOf(listOf("f", "g")), appended.map { list -> list.map { it.id.key } })
+        // Until the queue shows what was added, nothing more is asked.
+        mixes.topUp(first, 3)
+        assertEquals(listOf("artist Air", "more t1"), catalogue.asked)
+        // Once it does, the mix goes on from its new end.
+        val longer = first + appended.single()
+        catalogue.more += MarketResult.Found(MarketMix(mixSongs("h"), more = null))
+        mixes.topUp(longer, 5)
+        assertEquals(listOf("artist Air", "more t1", "more t2"), catalogue.asked)
+        // No token handed out: the mix has no more, and nothing is asked again.
+        val longest = longer + appended.last()
+        mixes.topUp(longest, 7)
+        assertEquals(3, catalogue.asked.size)
+    }
+
+    @Test
+    fun aMixEndsWhenSomethingElseIsPlayed() = runBlocking {
+        val first = mixSongs("a", "b", "c")
+        catalogue.first = MarketResult.Found(MarketMix(first, more = "t1"))
+        mixes.follow(mixes.start(MixSeed.Artist("Air")) as MixStart.Started)
+        mixes.topUp(mixSongs("a"), 0) // The queue has not caught up yet: still going.
+        catalogue.more += MarketResult.Found(MarketMix(mixSongs("d"), more = "t2"))
+        mixes.topUp(first, 1)
+        assertEquals(1, appended.size)
+        val other = listOf(song("phone", "1"), song("phone", "2"))
+        // Its new end shows, with plenty before it: nothing asked.
+        mixes.topUp(first + appended.single(), 0)
+        mixes.topUp(other, 1)
+        mixes.topUp(other, 1)
+        assertEquals(listOf("artist Air", "more t1"), catalogue.asked)
+    }
+
+    @Test
+    fun aMixWhoseCatalogueIsSwitchedOffAsksNothingMore() = runBlocking {
+        val first = mixSongs("a", "b")
+        catalogue.first = MarketResult.Found(MarketMix(first, more = "t1"))
+        mixes.follow(mixes.start(MixSeed.Artist("Air")) as MixStart.Started)
+        market.value = emptyList()
+        mixes.topUp(first, 1)
+        assertEquals(listOf("artist Air"), catalogue.asked)
+    }
+
+    @Test
+    fun aCatalogueOutOfReachIsAskedAgainAtTheNextSongButOneThatNeedsAnUpdateIsNot() = runBlocking {
+        val first = mixSongs("a", "b", "c")
+        catalogue.first = MarketResult.Found(MarketMix(first, more = "t1"))
+        mixes.follow(mixes.start(MixSeed.Artist("Air")) as MixStart.Started)
+        catalogue.more += MarketResult.Refused(MarketTrouble.Unreachable)
+        catalogue.more += MarketResult.Refused(MarketTrouble.NeedsUpdate)
+        mixes.topUp(first, 1)
+        mixes.topUp(first, 2)
+        mixes.topUp(first, 2)
+        assertEquals(listOf("artist Air", "more t1", "more t1"), catalogue.asked)
+        assertTrue(appended.isEmpty())
+    }
+
+    @Test
+    fun moreIsWantedOnceFewerThanThreeAreLeft() {
+        assertTrue(!mixWantsMore(last = 9, index = 6))
+        assertTrue(mixWantsMore(last = 9, index = 7))
+        assertTrue(mixWantsMore(last = 9, index = 9))
+        assertTrue(!mixWantsMore(last = -1, index = 0))
+        assertTrue(!mixWantsMore(last = 3, index = -1))
+    }
+}

@@ -54,7 +54,7 @@ private val ListMoves = Moves(
 /**
  * The song list of now playing: the queue in order, with the current song marked. Its header
  * is the song title grown large. Tapping a song plays it; holding one offers to move it up or
- * down, take it out of the queue, or like or dislike it. For a book with chapters queued alone it lists the
+ * down, take it out of the queue, start a mix from it, or like or dislike it. For a book with chapters queued alone it lists the
  * chapters instead, the one playing marked, and tapping one goes there; with more queued the
  * queue is what there is to move about in, so it stays.
  */
@@ -123,6 +123,8 @@ private fun QueueList(app: ZuneApp, playback: Playback) {
     val queue by playback.queue.collectAsState()
     val index by playback.currentIndex.collectAsState()
     val overlay = LocalOverlay.current
+    // A mix started here replaces the queue this list shows; the page stays where it is.
+    val mix = rememberMixActions(app) { playback.play(it) }
     val list = rememberLazyListState(initialFirstVisibleItemIndex = (index - 1).coerceAtLeast(0))
     ZuneText(
         positionLine(index, queue.size),
@@ -142,7 +144,7 @@ private fun QueueList(app: ZuneApp, playback: Playback) {
                     detail = item.subtitle,
                     number = (at + 1).toString(),
                     highlight = at == index,
-                    onLongClick = { queueMenu(overlay, playback, app.library, app.ratingSaver, item, at, queue.size) },
+                    onLongClick = { queueMenu(overlay, playback, app.library, app.ratingSaver, mix, item, at, queue.size) },
                     onClick = { playback.skipTo(at) },
                 )
             }
@@ -155,6 +157,7 @@ private fun queueMenu(
     playback: Playback,
     library: MediaSource,
     saver: RatingSaver,
+    mix: MixActions,
     item: Playable,
     at: Int,
     size: Int,
@@ -169,6 +172,7 @@ private fun queueMenu(
                 playback.move(at, at + 1)
             },
             MenuAction("remove from queue") { playback.removeFromQueue(at) },
+            mix.songEntry(item),
         ) + ratingActions(library, saver, overlay, item),
     )
 }

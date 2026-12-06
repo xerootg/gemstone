@@ -93,7 +93,23 @@ object Glyphs {
             band(heartLine(), Half, closed = true) +
                 band(listOf(pt(0.05f, 0f), pt(-0.13f, 0.18f), pt(0.1f, 0.32f), pt(0f, 0.44f)), Half * 0.75f),
         )
+        ZuneIcon.Mix -> mix()
     }
+
+    /**
+     * A dot with two arcs either side of it, spreading out like a signal: music that keeps
+     * coming. Each arc is its own line, clear of the dot and of the other.
+     */
+    private fun mix(): Glyph {
+        val dot = arc(pt(0f, 0f), 0.26f, 0f, 360f).dropLast(1)
+        val arcs = listOf(0.66f, 1.12f).flatMap { r ->
+            band(arc(pt(0f, 0f), r, -MixSpread, MixSpread), Half) + band(arc(pt(0f, 0f), r, 180f - MixSpread, 180f + MixSpread), Half)
+        }
+        return Glyph(listOf(dot) + arcs)
+    }
+
+    // How far above and below the level each arc of the mix icon reaches, in degrees.
+    private const val MixSpread = 42f
 
     /** A triangle pointing right with a bar beyond its point, clear of it. */
     private fun next() = Glyph(listOf(listOf(pt(-0.7f, -1f), pt(0.42f, 0f), pt(-0.7f, 1f)), rect(0.55f, -1f, 0.85f, 1f)))

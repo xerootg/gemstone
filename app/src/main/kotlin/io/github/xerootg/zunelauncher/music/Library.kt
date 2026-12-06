@@ -27,8 +27,10 @@ import androidx.compose.ui.unit.sp
 import io.github.xerootg.zunelauncher.Screen
 import io.github.xerootg.zunelauncher.ZuneApp
 import io.github.xerootg.zunelauncher.media.Artwork
+import io.github.xerootg.zunelauncher.media.MarketProvider
 import io.github.xerootg.zunelauncher.media.MediaId
 import io.github.xerootg.zunelauncher.media.MediaSource
+import io.github.xerootg.zunelauncher.media.Mixes
 import io.github.xerootg.zunelauncher.media.Playable
 import io.github.xerootg.zunelauncher.media.Playback
 import io.github.xerootg.zunelauncher.motion.HeroOrigin
@@ -48,6 +50,7 @@ import io.github.xerootg.zunelauncher.ui.zuneUnits
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -178,9 +181,10 @@ private const val LOADING_DELAY = 15
 private const val LOADING_DOT = 20
 
 /**
- * What library rows can do: play, queue, keep on the phone, and open deeper pages. Playing
- * something from the library also opens now playing, so the owner sees it start. [labelOf]
- * names an item's source where the owner needs telling apart, and is null otherwise.
+ * What library rows can do: play, queue, start a mix, keep on the phone, and open deeper pages.
+ * Playing something from the library, a mix included, also opens now playing, so the owner sees
+ * it start. [labelOf] names an item's source where the owner needs telling apart, and is null
+ * otherwise.
  */
 class MusicActions(
     val source: MediaSource,
@@ -190,8 +194,12 @@ class MusicActions(
     private val scope: CoroutineScope,
     val open: (Screen, HeroOrigin?) -> Unit,
     val offline: Offline,
+    mixes: Mixes,
+    market: StateFlow<List<MarketProvider>>,
     val labelOf: (MediaId) -> String? = { null },
 ) {
+    val mix = MixActions(mixes, market, overlay, scope) { play(it) }
+
     fun play(items: List<Playable>, index: Int = 0) {
         if (items.isEmpty()) return
         playback.play(items, index)
@@ -211,9 +219,9 @@ class MusicActions(
         MenuAction("add to queue") { playback.addToQueue(items) },
     )
 
-    /** The long-press menu for one song: queueing it, liking or disliking it, and keeping it on the phone. */
+    /** The long-press menu for one song: queueing it, a mix from it, liking or disliking it, and keeping it on the phone. */
     fun songMenu(song: Playable) {
-        overlay.show(song.title, queueing(listOf(song)) + ratingActions(source, saver, overlay, song) + offline.itemEntries(song))
+        overlay.show(song.title, queueing(listOf(song)) + mix.songEntry(song) + ratingActions(source, saver, overlay, song) + offline.itemEntries(song))
     }
 
     /** The long-press menu for an artist, album or genre: queueing everything in it, and keeping it whole as [keepAs] where it can be. */
@@ -232,7 +240,7 @@ fun rememberMusicActions(app: ZuneApp, open: (Screen, HeroOrigin?) -> Unit): Mus
     val library = app.library
     val withMusic by library.withMusic.collectAsState()
     return remember(app, overlay, scope, open, withMusic) {
-        MusicActions(library, app.playback, app.ratingSaver, overlay, scope, open, app.offline) { library.labelOf(it, withMusic) }
+        MusicActions(library, app.playback, app.ratingSaver, overlay, scope, open, app.offline, app.mixes, app.market) { library.labelOf(it, withMusic) }
     }
 }
 
