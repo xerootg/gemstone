@@ -5,15 +5,12 @@ import io.github.xerootg.zunelauncher.data.SettingValues
 
 /** The settings that open a page of their own, by the name their row and header show. */
 enum class SettingPage(val title: String) {
-    HomeScreen("home screen"),
     Theme("theme"),
     Accent("accent"),
     Icons("app icons"),
     HiddenApps("hidden apps"),
     Transport("now playing controls"),
     Tilt("tilt"),
-    Contacts("contacts access"),
-    Notifications("notifications"),
     Earbuds("earbuds"),
     YtMusic("youtube music"),
     Scrobbling("scrobbling"),

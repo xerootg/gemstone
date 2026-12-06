@@ -9,9 +9,12 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalContext
 import io.github.xerootg.zunelauncher.Screen
+import io.github.xerootg.zunelauncher.ZuneApp
 import io.github.xerootg.zunelauncher.motion.HeroOrigin
 import io.github.xerootg.zunelauncher.motion.LocalTransition
 import io.github.xerootg.zunelauncher.motion.Phase
@@ -20,37 +23,76 @@ import io.github.xerootg.zunelauncher.music.trackPlace
 import io.github.xerootg.zunelauncher.ui.ZuneScreen
 import io.github.xerootg.zunelauncher.ui.zuneUnits
 
-/** One entry of the settings list: its name, and the page it opens. */
-internal class SettingsEntry(val name: String, val screen: Screen)
+/** One entry of the settings list: a page it opens, or a system setting it acts on at once. */
+internal sealed class SettingsEntry(val name: String) {
+    class Opens(name: String, val screen: Screen) : SettingsEntry(name)
+    class Acts(val setting: SystemSetting) : SettingsEntry(setting.title)
+}
 
-/** The settings list from top to bottom: the pages with a setting, media sources, then about. */
-internal val SettingsEntries = SettingPage.entries.filter { it != SettingPage.About }.map { SettingsEntry(it.title, Screen.Setting(it)) } +
-    SettingsEntry("media sources", Screen.Sources) +
-    SettingsEntry(SettingPage.About.title, Screen.Setting(SettingPage.About))
+private fun page(page: SettingPage) = SettingsEntry.Opens(page.title, Screen.Setting(page))
+
+/** The settings list from top to bottom: the settings, media sources, then about. */
+internal val SettingsEntries: List<SettingsEntry> = listOf(
+    SettingsEntry.Acts(SystemSetting.HomeScreen),
+    page(SettingPage.Theme),
+    page(SettingPage.Accent),
+    page(SettingPage.Icons),
+    page(SettingPage.HiddenApps),
+    page(SettingPage.Transport),
+    page(SettingPage.Tilt),
+    SettingsEntry.Acts(SystemSetting.Contacts),
+    SettingsEntry.Acts(SystemSetting.Notifications),
+    page(SettingPage.Earbuds),
+    page(SettingPage.YtMusic),
+    page(SettingPage.Scrobbling),
+    SettingsEntry.Opens("media sources", Screen.Sources),
+    page(SettingPage.About),
+)
 
 /**
- * The settings list: the names of the settings only, one to a row. Each opens its own page,
- * its name growing into that page's header word, and the current values are seen there.
+ * The settings list: the names of the settings, one to a row. Most open their own page, the
+ * name growing into that page's header word, and the current values are seen there. The ones a
+ * system screen or a permission decides act at once instead, and keep how they stand on a line
+ * under the name, read again whenever the launcher comes back from that screen.
  */
 @Composable
-fun SettingsScreen(open: (Screen, HeroOrigin?) -> Unit) {
+fun SettingsScreen(app: ZuneApp, requestContacts: () -> Unit, open: (Screen, HeroOrigin?) -> Unit) {
     val transition = LocalTransition.current
     ZuneScreen("settings", contentTop = SettingsTop, contentMotion = { settingsListMotion() }) {
         val scroll = rememberScrollState()
         Column(Modifier.fillMaxSize().scrollBar(scroll).verticalScroll(scroll).navigationBarsPadding()) {
             Spacer(Modifier.height(zuneUnits(SettingsLead)))
             for (entry in SettingsEntries) {
-                val place = rememberPlace()
-                SettingRow(
-                    entry.name,
-                    nameLines = 1,
-                    // The header word stands in for the tapped name until the move is over.
-                    nameModifier = Modifier.trackPlace(place).graphicsLayer {
-                        alpha = if (transition.phase != Phase.Idle && transition.hiddenHeroKey == entry.name) 0f else 1f
-                    },
-                ) { open(entry.screen, HeroOrigin(entry.name, place.rect)) }
+                when (entry) {
+                    is SettingsEntry.Acts -> SystemSettingRow(app, entry.setting, requestContacts)
+                    is SettingsEntry.Opens -> {
+                        val place = rememberPlace()
+                        SettingRow(
+                            entry.name,
+                            nameLines = 1,
+                            // The header word stands in for the tapped name until the move is over.
+                            nameModifier = Modifier.trackPlace(place).graphicsLayer {
+                                alpha = if (transition.phase != Phase.Idle && transition.hiddenHeroKey == entry.name) 0f else 1f
+                            },
+                        ) { open(entry.screen, HeroOrigin(entry.name, place.rect)) }
+                    }
+                }
             }
             Spacer(Modifier.height(zuneUnits(SettingsTail)))
         }
+    }
+}
+
+/** A system setting's row: one tap opens its system screen or asks, and the line under the name says how it stands. */
+@Composable
+private fun SystemSettingRow(app: ZuneApp, setting: SystemSetting, requestContacts: () -> Unit) {
+    val context = LocalContext.current
+    val on = when (setting) {
+        SystemSetting.HomeScreen -> readOnResume { isDefaultHome(context) }
+        SystemSetting.Contacts -> app.contacts.granted.collectAsState().value
+        SystemSetting.Notifications -> readOnResume { hasNotificationAccess(context) }
+    }
+    SettingRow(setting.title, nameLines = 1, detail = setting.line(on)) {
+        setting.systemScreen?.let { context.openSystem(it) } ?: requestContacts()
     }
 }

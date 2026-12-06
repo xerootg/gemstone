@@ -1,13 +1,7 @@
 package io.github.xerootg.zunelauncher.settings
 
 import io.github.xerootg.zunelauncher.ui.scrollBar
-import android.app.role.RoleManager
-import android.content.Context
-import android.content.Intent
-import android.content.pm.PackageManager
-import android.os.Build
 import android.os.Process
-import android.provider.Settings
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,17 +16,13 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.selectableGroup
 import androidx.compose.ui.semantics.semantics
-import androidx.core.app.NotificationManagerCompat
-import androidx.lifecycle.compose.LifecycleResumeEffect
 import io.github.xerootg.zunelauncher.Screen
 import io.github.xerootg.zunelauncher.ZuneApp
 import io.github.xerootg.zunelauncher.apps.AppIcon
@@ -46,54 +36,22 @@ import io.github.xerootg.zunelauncher.ui.hasSystemAccent
 import io.github.xerootg.zunelauncher.ui.systemAccent
 import io.github.xerootg.zunelauncher.ui.zuneUnits
 
-/** Whether this launcher is the home app: the home role from Android 10, before it whichever app answers home. */
-private fun isDefaultHome(context: Context): Boolean =
-    if (Build.VERSION.SDK_INT >= 29) {
-        context.getSystemService(RoleManager::class.java).isRoleHeld(RoleManager.ROLE_HOME)
-    } else {
-        val home = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
-        context.packageManager.resolveActivity(home, PackageManager.MATCH_DEFAULT_ONLY)?.activityInfo?.packageName == context.packageName
-    }
-
-/**
- * [read] now and again each time the launcher comes back to the front, for facts that a
- * system screen this page opened can change while the launcher is away.
- */
-@Composable
-private fun <T> readOnResume(read: () -> T): T {
-    var value by remember { mutableStateOf(read()) }
-    LifecycleResumeEffect(Unit) {
-        value = read()
-        onPauseOrDispose {}
-    }
-    return value
-}
-
-private fun Context.openSystem(action: String) = startActivity(Intent(action).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-
 /**
  * One setting's own page. A setting with a few values lists them as rows, and picking one
- * applies it at once and stays here. A setting that a system screen or a permission decides
- * says in a line what it does, with one row that opens that screen or asks.
+ * applies it at once and stays here. The settings a system screen or a permission decides have
+ * no page: their rows on the settings list act at once.
  */
 @Composable
 fun SettingPageScreen(
     app: ZuneApp,
     page: SettingPage,
-    requestContacts: () -> Unit,
     requestEarbuds: () -> Unit,
     open: (Screen) -> Unit,
 ) {
     if (page == SettingPage.About) return AboutPage()
-    val context = LocalContext.current
     val prefs = app.prefs
     SettingPageFrame(page.title) {
         when (page) {
-            SettingPage.HomeScreen -> {
-                val isHome = readOnResume { isDefaultHome(context) }
-                SettingHint(if (isHome) "this launcher is your home screen." else "another app is your home screen.")
-                SettingRow("choose the home app") { context.openSystem(Settings.ACTION_HOME_SETTINGS) }
-            }
             SettingPage.Theme -> Choices(ThemeChoices, prefs.theme, prefs::chooseTheme)
             SettingPage.Accent -> AccentChoices(prefs)
             SettingPage.Icons -> Choices(IconChoices, prefs.showIcons, prefs::chooseShowIcons)
@@ -111,18 +69,6 @@ fun SettingPageScreen(
                     },
                 )
                 Choices(TiltChoices, prefs.tilt, prefs::chooseTilt)
-            }
-            SettingPage.Contacts -> {
-                val granted by app.contacts.granted.collectAsState()
-                SettingHint(if (granted) "contacts lists the people on this phone." else "contacts needs access to list the people on this phone.")
-                SettingRow("allow access", blocked = if (granted) "already allowed." else null, onClick = requestContacts)
-            }
-            SettingPage.Notifications -> {
-                val allowed = readOnResume { NotificationManagerCompat.getEnabledListenerPackages(context).contains(context.packageName) }
-                SettingHint(
-                    if (allowed) "each app's row shows its newest notification." else "with access, each app's row shows its newest notification.",
-                )
-                SettingRow("open notification access") { context.openSystem(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS) }
             }
             SettingPage.Earbuds -> EarbudsPage(app, requestEarbuds)
             SettingPage.YtMusic -> YtMusicSettings(app, open)
