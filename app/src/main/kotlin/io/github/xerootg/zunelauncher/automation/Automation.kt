@@ -65,9 +65,9 @@ class Automation(
     /** The signed-in Home Assistant server's actions, or null when none is signed in. */
     val homeAssistant: StateFlow<HomeAssistantActions?> = _homeAssistant
 
-    // The id of the saved server a build could not make actions for, cleared when the next build
-    // starts, so a server still being made is not mistaken for one that failed.
-    private val failedFor = MutableStateFlow<String?>(null)
+    // The id of the saved server a build could not make actions for, and why, cleared when the
+    // next build starts, so a server still being made is not mistaken for one that failed.
+    private val failedFor = MutableStateFlow<Pair<String, HaStatus>?>(null)
 
     /**
      * How the saved Home Assistant server stands, so settings and the page can say why its
@@ -79,7 +79,7 @@ class Automation(
         when {
             saved == null -> HaStatus.NONE
             ha?.accountId == saved.id -> HaStatus.READY
-            failed == saved.id -> HaStatus.FAILED
+            failed?.first == saved.id -> failed.second
             else -> HaStatus.BUILDING
         }
     }.stateIn(scope, SharingStarted.Eagerly, HaStatus.BUILDING)
@@ -204,12 +204,29 @@ class Automation(
         }
         val token = account?.let { accounts.secret(it.id) }
         val made = if (account == null || base == null || token == null) null else HomeAssistantActions(account.id, account.address, HaClient(http.read, http.send, base, token))
-        failedFor.value = account?.id?.takeIf { made == null }
+        failedFor.value = when {
+            account == null || made != null -> null
+            base == null -> account.id to HaStatus.BAD_ADDRESS
+            else -> account.id to HaStatus.FAILED
+        }
         _homeAssistant.value = made
     }
 
-    /** Where the saved Home Assistant server stands; see [homeAssistantStatus]. */
-    enum class HaStatus { NONE, BUILDING, READY, FAILED }
+    /**
+     * Where the saved Home Assistant server stands; see [homeAssistantStatus]. [FAILED] is a
+     * token that could not be opened, [BAD_ADDRESS] a saved address that no longer reads as one.
+     */
+    enum class HaStatus {
+        NONE,
+        BUILDING,
+        READY,
+        FAILED,
+        BAD_ADDRESS,
+        ;
+
+        /** Saved, but its actions could not be made. */
+        val cannotUse: Boolean get() = this == FAILED || this == BAD_ADDRESS
+    }
 
     companion object {
         const val ONE_SERVER = "one home assistant server at a time: sign out of the one there first"

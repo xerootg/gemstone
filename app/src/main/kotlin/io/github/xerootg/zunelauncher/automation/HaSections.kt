@@ -145,7 +145,8 @@ private fun HaSection(app: ZuneApp, ha: HomeAssistantActions, domain: String, fo
         itemsIndexed(list, key = { _, it -> it.id }) { index, picked ->
             val action = actions[picked.id]
             if (action == null) {
-                // Not reported: not read yet, the server out of reach, or gone from it.
+                // Not reported: not read yet, the server out of reach, or gone from it. With
+                // nothing to use, a tap goes straight to its choice; the hold menu says the same.
                 val line = when {
                     !view.read -> view.problem ?: "reading…"
                     view.problem != null -> view.problem
@@ -157,7 +158,7 @@ private fun HaSection(app: ZuneApp, ha: HomeAssistantActions, domain: String, fo
                     detail = line,
                     titleColor = palette.faint,
                     onLongClick = { overlay.show(picked.name, listOf(toSettings)) },
-                ) { overlay.show(picked.name, listOf(toSettings)) }
+                ) { open(Screen.AutomationChoose(domain)) }
             } else {
                 // Every row keeps a line under it, so a short "done" coming and going moves nothing
                 // below; only a failure too long for one line makes the row taller.
@@ -192,6 +193,7 @@ fun HomeAssistantSettings(app: ZuneApp, open: (Screen) -> Unit) {
     } else {
         val state = when {
             status == Automation.HaStatus.FAILED -> "its token could not be read on this phone: tap to sign in again"
+            status == Automation.HaStatus.BAD_ADDRESS -> "its saved address could not be read: tap to sign in again"
             server == null || view == null -> "reading…"
             view.problem != null -> view.problem
             !view.read -> "reading…"
@@ -215,6 +217,7 @@ fun HomeAssistantSettings(app: ZuneApp, open: (Screen) -> Unit) {
             },
             blocked = when {
                 server != null -> null
+                saved != null && status == Automation.HaStatus.BUILDING -> "waiting for the server…"
                 saved != null -> "home assistant cannot be used right now: see the server above"
                 else -> "sign in to a home assistant server first"
             },

@@ -120,6 +120,27 @@ class AutomationTest {
     }
 
     @Test
+    fun aSavedAddressThatNoLongerReadsIsToldApartFromAToken() {
+        signIn("ha-1", "not an address")
+        start()
+        waitForStatus(Automation.HaStatus.BAD_ADDRESS)
+        assertNull(automation.homeAssistant.value)
+    }
+
+    @Test
+    fun aChoiceReadOnceStillFollowsLaterChangesAndForgetting() {
+        val server = "http://home.example/"
+        values.map[ChoiceStore.key(server, HaDomain.SCENE)] = """[{"id":"scene.evening","name":"Evening"}]"""
+        start()
+        val choices = automation.choices
+        assertEquals(listOf("scene.evening"), choices.chosen(server, HaDomain.SCENE)?.map { it.id })
+        choices.toggle(server, HaDomain.SCENE, Chosen("scene.morning", "Morning"), on = true)
+        assertEquals(listOf("scene.evening", "scene.morning"), choices.chosen(server, HaDomain.SCENE)?.map { it.id })
+        choices.forget(server, listOf(HaDomain.SCENE))
+        assertNull(choices.chosen(server, HaDomain.SCENE))
+    }
+
+    @Test
     fun signedOutWithChoicesKeptIsToldApartFromNothingChosen() {
         signIn("ha-1", "http://home.example/")
         start()

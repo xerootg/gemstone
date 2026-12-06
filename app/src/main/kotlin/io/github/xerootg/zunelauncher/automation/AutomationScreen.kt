@@ -41,7 +41,9 @@ import io.github.xerootg.zunelauncher.ui.ZuneScreen
 fun AutomationScreen(app: ZuneApp, focus: String?, open: (Screen) -> Unit) {
     val updates by app.automation.updates.collectAsState()
     val haStatus by app.automation.homeAssistantStatus.collectAsState()
-    val sections = remember(updates, focus) { app.automation.sections(focus) }
+    // Read again on the status too: the server's arrival reaches the status and the updates by
+    // separate ways, and whichever comes first, the sections are then read with the server there.
+    val sections = remember(updates, haStatus, focus) { app.automation.sections(focus) }
     var confirming by remember { mutableStateOf<Confirmation?>(null) }
     val onConfirm: (Confirmation) -> Unit = { confirming = it }
     // A confirmation is never left waiting on screen for when the phone comes out again.
@@ -90,7 +92,7 @@ fun AutomationScreen(app: ZuneApp, focus: String?, open: (Screen) -> Unit) {
 @Composable
 private fun NothingChosen(app: ZuneApp, haStatus: Automation.HaStatus, updates: List<Any?>, open: (Screen) -> Unit) {
     val line = remember(haStatus, updates) {
-        nothingShownLine(app.automation.hooks.unreadable.value, haStatus == Automation.HaStatus.FAILED, app.automation.signedOutWithChoices())
+        nothingShownLine(app.automation.hooks.unreadable.value, haStatus.cannotUse, app.automation.signedOutWithChoices())
     }
     ZuneRow("choose what shows here", Modifier.zuneItem(0), detail = line) { open(Screen.Setting(SettingPage.Automation)) }
 }

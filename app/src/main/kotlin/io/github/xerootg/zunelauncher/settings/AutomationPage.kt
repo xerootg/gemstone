@@ -15,7 +15,8 @@ import io.github.xerootg.zunelauncher.motion.HoldTiming
 /**
  * Settings, automation: where every kind of action is set up and chosen, the automation page
  * itself only using what is chosen here. One part for each kind, in the order the page shows
- * them, under its name; a further kind adds its part to the list here.
+ * them, under its name; a further kind adds its part to the list here, and until it does it is
+ * named with a line saying there is nothing to set up for it.
  */
 @Composable
 internal fun AutomationPage(app: ZuneApp, open: (Screen) -> Unit) {
@@ -32,6 +33,12 @@ internal fun AutomationPage(app: ZuneApp, open: (Screen) -> Unit) {
                     HOOK_PROVIDER -> {
                         KindHeading("web hooks")
                         WebHookSettings(app, open)
+                    }
+                    // A kind without a part of its own yet is still named, so the way here from
+                    // one of its actions never lands on a page that does not mention it.
+                    else -> {
+                        KindHeading(source.id)
+                        SettingHint("its actions show on the automation page as it offers them; there is nothing to set up for it here yet")
                     }
                 }
             }
