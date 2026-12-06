@@ -153,7 +153,7 @@ class Automation(
     private val building = Mutex()
 
     /** Whether a kept list is still being opened, so the page waits rather than starting without it. */
-    fun listsLoading(): Boolean = commands.any { it.store.items.value == null }
+    fun listsLoading(): Boolean = hooks.hooks.value == null || commands.any { it.store.items.value == null }
 
     /** The name of the first kept list that cannot be read, or null when all can. */
     fun unreadableList(): String? = when {

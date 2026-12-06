@@ -180,8 +180,8 @@ class ZuneApp : Application() {
             automation.appShortcuts.store.items.collect { items ->
                 if (items == null || automation.appShortcuts.store.unreadable.value) return@collect
                 val now = items.map { it.appKey }.toSet()
-                val waiting = waitingToPin.toSet().also { waitingToPin.clear() }
-                (before + now + waiting).forEach(::keepShortcutsPinned)
+                (before + now).forEach(::keepShortcutsPinned)
+                pinWaiting()
                 before = now
             }
         }
@@ -237,24 +237,30 @@ class ZuneApp : Application() {
         contacts.refresh()
     }
 
-    // Apps whose pins changed while the chosen shortcuts could not be read; told once they can.
+    // Apps whose pins changed while they could not be told; told once they can be.
     private val waitingToPin = mutableSetOf<String>()
 
     /**
      * Tells the system every shortcut of [appKey]'s app and profile kept here, on home or chosen
      * as an action. Telling it home's alone would unpin the chosen ones, and one the app has
      * since dropped could never be pinned again, so while the chosen ones are not read yet (or
-     * cannot be) the app waits until they are. Main thread only.
+     * cannot be) the app waits until they are. It waits too while this launcher is not the home
+     * app, when the system would not listen. Main thread only.
      */
     fun keepShortcutsPinned(appKey: String) {
         val store = automation.appShortcuts.store
         val items = store.items.value
-        if (items == null || store.unreadable.value) {
+        if (items == null || store.unreadable.value || !shortcuts.available) {
             waitingToPin += appKey
             return
         }
         val chosen = items.map { it.appKey to it.shortcutId }
         shortcuts.keepPinned(appKey, AppChoices.keptShortcuts(appKey, prefs.pins.filterIsInstance<Pin.Shortcut>(), chosen))
+    }
+
+    /** Tells the system about every app still waiting, once it can be told; see [keepShortcutsPinned]. Main thread only. */
+    fun pinWaiting() {
+        waitingToPin.toList().also { waitingToPin.clear() }.forEach(::keepShortcutsPinned)
     }
 
     private companion object {

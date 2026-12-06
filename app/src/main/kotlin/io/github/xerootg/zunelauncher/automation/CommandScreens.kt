@@ -22,6 +22,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -253,8 +254,14 @@ fun UnreadableList(line: String, add: String, reload: () -> Unit, startOver: () 
 fun ShortcutPickerScreen(app: ZuneApp, open: (Screen) -> Unit) {
     val entries by app.apps.apps.collectAsState()
     val changed by app.shortcuts.changed.collectAsState()
+    // Read again on each return, since the home app may have changed elsewhere meanwhile.
+    var resumes by remember { mutableIntStateOf(0) }
+    LifecycleResumeEffect(Unit) {
+        resumes++
+        onPauseOrDispose { }
+    }
     // Null while reading, and also null inside when this launcher may not read them.
-    val offered by produceState<Offered?>(null, entries, changed) {
+    val offered by produceState<Offered?>(null, entries, changed, resumes) {
         value = withContext(Dispatchers.IO) {
             Offered(
                 app.shortcuts.available.takeIf { it }?.let {

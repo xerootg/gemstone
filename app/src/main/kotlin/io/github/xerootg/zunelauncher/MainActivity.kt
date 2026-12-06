@@ -297,6 +297,8 @@ class MainActivity : ComponentActivity() {
         app.tilt.resume(ContextCompat.getDisplayOrDefault(this))
         app.earbuds.setInFront(true)
         app.offline.startIfPending()
+        // Becoming the home app again happens elsewhere, so pins that could not be told are told here.
+        app.pinWaiting()
     }
 
     // Leaving the front and the screen going off both pause, so the sensor stops for both. The
