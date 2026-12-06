@@ -77,7 +77,13 @@ class FdroidMarket(
     private val _revision = MutableStateFlow(0)
     override val revision: StateFlow<Int> = _revision
 
+    // Each app's step as its page shows it, which leaving the page or a new working-out of the
+    // updates sets back to Idle once the install has ended.
     private val installs = ConcurrentHashMap<String, MutableStateFlow<InstallStep>>()
+
+    // Each app's latest install as the installer tells it, written only by that install, so
+    // updating all hears that one has ended however soon its page's step is let go.
+    private val runs = ConcurrentHashMap<String, StateFlow<InstallStep>>()
 
     // Null until worked out from a copy that names the keys updates are signed with.
     private val _updates = MutableStateFlow<List<MarketUpdate>?>(null)
@@ -148,10 +154,10 @@ class FdroidMarket(
             try {
                 for (key in keys) {
                     if (install(key) !is MarketResult.Found) continue
-                    val step = flowOf(key)
+                    val step = runs[key] ?: continue
                     // The download and its check end on their own (a stalled download times out),
                     // so only the wait on the owner's answer is bounded here. Anything short of an
-                    // end is taken as still with the installer, even a step its page let go of.
+                    // end is still with the installer.
                     val handed = step.first { !it.busy }
                     val end = if (handed.ended) handed else withTimeoutOrNull(OWNER_WAIT_MS) { step.first { it.ended } }
                     if (end == null || (end as? InstallStep.Failed)?.cancelled == true) break
@@ -266,23 +272,27 @@ class FdroidMarket(
         val app = withContext(Dispatchers.IO) { copy.app(key) } ?: return MarketResult.Refused(MarketTrouble.Failed)
         val version = app.version ?: return MarketResult.Refused(MarketTrouble.NotOffered)
         val step = flowOf(key)
+        val run = MutableStateFlow<InstallStep>(InstallStep.Downloading(0))
         synchronized(step) {
             if (step.value.busy) return MarketResult.Found(Unit)
-            step.value = InstallStep.Downloading(0)
+            step.value = run.value
+            runs[key] = run
         }
+        // Every step goes to both: the page's line, and the run that updating all waits on.
+        val tell = { it: InstallStep -> run.value = it; step.value = it }
         scope.launch {
             // Nothing that goes wrong may leave the step busy, nor reach a scope that would end the launcher over it.
             try {
                 installer.install(app.id, version, updating = installed.version(app.id) != null) {
-                    step.value = it
+                    tell(it)
                     // An app updated in place may leave the phone's app list looking just as it was, so the updates are worked out here too.
                     if (it == InstallStep.Done) phonePackages?.let { packages -> scope.launch { checkUpdates(packages) } }
                 }
             } catch (e: CancellationException) {
-                step.value = InstallStep.Idle
+                tell(InstallStep.Idle)
                 throw e
             } catch (e: Exception) {
-                step.value = InstallStep.Failed("it could not be installed; tap to try again")
+                tell(InstallStep.Failed("it could not be installed; tap to try again"))
             }
         }
         return MarketResult.Found(Unit)
