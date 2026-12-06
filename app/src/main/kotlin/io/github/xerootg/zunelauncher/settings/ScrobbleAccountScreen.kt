@@ -15,11 +15,14 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import io.github.xerootg.zunelauncher.ZuneApp
+import io.github.xerootg.zunelauncher.motion.BackWhenDone
 import io.github.xerootg.zunelauncher.motion.LocalBack
+import io.github.xerootg.zunelauncher.motion.LocalInFront
 import io.github.xerootg.zunelauncher.motion.zuneItem
 import io.github.xerootg.zunelauncher.scrobbling.ScrobbleSettings
 import io.github.xerootg.zunelauncher.sources.ServerAddress
@@ -47,13 +50,14 @@ import kotlinx.coroutines.launch
 fun ScrobbleAccountScreen(app: ZuneApp) {
     val scrobbling = app.scrobbling
     val saved by scrobbling.settings.signedIn.collectAsState()
-    val back = LocalBack.current
+    val back by rememberUpdatedState(LocalBack.current)
+    val inFront = LocalInFront.current
     val scope = rememberCoroutineScope()
     // The public service's address is left out, so the box shows the empty default.
     var address by rememberSaveable { mutableStateOf(saved?.address?.takeIf { it != ScrobbleSettings.DEFAULT_ADDRESS }.orEmpty()) }
     var token by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
-    var leaving by remember { mutableStateOf(false) }
+    val leave = remember(inFront) { BackWhenDone(inFront) { back() } }
     var said by remember { mutableStateOf<String?>(null) }
     val missing = if (token.isBlank()) "type the user token to save it" else null
 
@@ -83,7 +87,7 @@ fun ScrobbleAccountScreen(app: ZuneApp) {
             }
             item(key = "go") {
                 Spacer(Modifier.height(zuneUnits(8f)))
-                ZuneWideButton(ZuneIcon.Add, if (busy) "checking…" else "save", Modifier.zuneItem(5), enabled = !busy && !leaving && missing == null) {
+                ZuneWideButton(ZuneIcon.Add, if (busy) "checking…" else "save", Modifier.zuneItem(5), enabled = !busy && !leave.leaving && missing == null) {
                     busy = true
                     said = null
                     scope.launch {
@@ -104,13 +108,11 @@ fun ScrobbleAccountScreen(app: ZuneApp) {
                         detailLines = AllLines,
                         enabled = !busy,
                     ) {
-                        // Once only: a second tap would go back a page further.
-                        if (!leaving) {
-                            leaving = true
+                        if (leave.start()) {
                             // Started even if the page goes in the same instant.
                             scope.launch(start = CoroutineStart.ATOMIC) {
                                 scrobbling.forget()
-                                back()
+                                leave.done()
                             }
                         }
                     }

@@ -4,6 +4,8 @@ import io.github.xerootg.zunelauncher.sources.KeyValues
 import io.github.xerootg.zunelauncher.sources.SecretBox
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
 
 /** The ListenBrainz account plays go to: the API's root address and the user the token belongs to. */
 data class ScrobbleAccount(val address: String, val user: String)
@@ -16,6 +18,14 @@ enum class Stuck {
     /** It turned several single listens in a row down as not valid. */
     Malformed,
 }
+
+/**
+ * The account as it is stored: one value, written in one go, so a process killed while saving
+ * can never leave a new token beside an old address and send it there at the next start.
+ * [token] is sealed.
+ */
+@Serializable
+private data class StoredAccount(val address: String, val user: String, val token: String, val refused: Boolean = false)
 
 /**
  * The scrobbling settings. The choices (the master one and one per source) are plain settings in
@@ -38,12 +48,16 @@ class ScrobbleSettings(private val choices: KeyValues, private val account: KeyV
     /** The per-source choices the owner made, by key; what is missing is its default. */
     val picked: StateFlow<Map<String, Boolean>> = _picked
 
-    private val _account = MutableStateFlow(readAccount())
+    // What is stored under ACCOUNT, kept in memory so the token is never paired with anything else.
+    @Volatile
+    private var stored: StoredAccount? = readStored()
+
+    private val _account = MutableStateFlow(stored?.let { ScrobbleAccount(it.address, it.user) })
 
     /** The account plays go to, or null while no token is saved. */
     val signedIn: StateFlow<ScrobbleAccount?> = _account
 
-    private val _refused = MutableStateFlow(account.get(REFUSED) == ON)
+    private val _refused = MutableStateFlow(stored?.refused == true)
 
     /** Whether the service turned the saved token down: nothing is sent until a token is saved again. */
     val refused: StateFlow<Boolean> = _refused
@@ -117,15 +131,12 @@ class ScrobbleSettings(private val choices: KeyValues, private val account: KeyV
     }
 
     /** The saved token, opened; held only as long as a call needs it. Null when none, or it cannot be opened. */
-    fun token(): String? = account.get(TOKEN)?.let(box::open)
+    fun token(): String? = stored?.token?.let(box::open)
 
     /** Saves a token the service accepted for [user], sealed, and lets sending start again. */
     @Synchronized
     fun save(address: String, user: String, token: String) {
-        account.put(TOKEN, box.seal(token))
-        account.put(ADDRESS, address)
-        account.put(USER, user)
-        account.put(REFUSED, null)
+        write(StoredAccount(address, user, box.seal(token)))
         _refused.value = false
         _stuck.value = null
         _unreadable.value = false
@@ -140,24 +151,49 @@ class ScrobbleSettings(private val choices: KeyValues, private val account: KeyV
     @Synchronized
     fun refuse(sentWith: Pair<ScrobbleAccount, String>) {
         if (_account.value != sentWith.first || token() != sentWith.second) return
-        account.put(REFUSED, ON)
+        stored?.let { write(it.copy(refused = true)) }
         _refused.value = true
     }
 
     /** Forgets the account and its token. */
     @Synchronized
     fun forget() {
-        listOf(TOKEN, ADDRESS, USER, REFUSED).forEach { account.put(it, null) }
+        write(null)
         _refused.value = false
         _stuck.value = null
         _unreadable.value = false
         _account.value = null
     }
 
-    private fun readAccount(): ScrobbleAccount? {
-        if (account.get(TOKEN) == null) return null
-        return ScrobbleAccount(account.get(ADDRESS) ?: DEFAULT_ADDRESS, account.get(USER).orEmpty())
+    private fun write(next: StoredAccount?) {
+        account.put(ACCOUNT, next?.let { json.encodeToString(StoredAccount.serializer(), it) })
+        stored = next
     }
+
+    // The account as one value. One saved as separate values by an earlier version is read once
+    // and written back as one, then the separate values go; a value that cannot be read is no
+    // account, as a token that cannot be opened is.
+    private fun readStored(): StoredAccount? {
+        account.get(ACCOUNT)?.let {
+            // A process killed while the separate values were going leaves some behind; they go
+            // now, or forgetting the account would leave them to bring it back at the next start.
+            dropOld()
+            return try {
+                json.decodeFromString(StoredAccount.serializer(), it)
+            } catch (e: Exception) {
+                null
+            }
+        }
+        val old = account.get(OLD_TOKEN)?.let {
+            StoredAccount(account.get(OLD_ADDRESS) ?: DEFAULT_ADDRESS, account.get(OLD_USER).orEmpty(), it, account.get(OLD_REFUSED) == ON)
+        } ?: return null
+        // Written as one before the old values go, so a process killed in between still finds it.
+        write(old)
+        dropOld()
+        return old
+    }
+
+    private fun dropOld() = OLD.filter { account.get(it) != null }.forEach { account.put(it, null) }
 
     private fun readPicked(): Map<String, Boolean> = choices.get(KEYS).orEmpty().split('\n').filter { it.isNotEmpty() }
         .mapNotNull { key -> choices.get(key)?.let { key to (it == ON) } }.toMap()
@@ -167,12 +203,17 @@ class ScrobbleSettings(private val choices: KeyValues, private val account: KeyV
         const val PODCASTS = "scrobble.podcasts"
         const val AUDIOBOOKS = "scrobble.audiobooks"
         private const val KEYS = "scrobble.keys"
-        private const val TOKEN = "scrobble.token"
-        private const val ADDRESS = "scrobble.address"
-        private const val USER = "scrobble.user"
-        private const val REFUSED = "scrobble.refused"
+        private const val ACCOUNT = "scrobble.account"
+
+        // The account as an earlier version kept it, one value apiece; only ever read once.
+        private const val OLD_TOKEN = "scrobble.token"
+        private const val OLD_ADDRESS = "scrobble.address"
+        private const val OLD_USER = "scrobble.user"
+        private const val OLD_REFUSED = "scrobble.refused"
+        private val OLD = listOf(OLD_TOKEN, OLD_ADDRESS, OLD_USER, OLD_REFUSED)
         private const val ON = "on"
         private const val OFF = "off"
+        private val json = Json { ignoreUnknownKeys = true }
 
         /** The public service's API. */
         const val DEFAULT_ADDRESS = "https://api.listenbrainz.org/"
