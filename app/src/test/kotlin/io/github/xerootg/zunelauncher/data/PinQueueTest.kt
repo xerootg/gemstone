@@ -158,6 +158,9 @@ class PinQueueTest {
         val later = mutableListOf<Runnable>()
         val queue = PinQueue(blobs, { home }, { told += it; true }, { later += it })
         queue.keep("org.example/.Chat#0")
+        // One already waiting, its write not run yet, is written too.
+        queue.addAllNow(listOf("org.example/.Chat#0"))
+        assertTrue(blobs.map.isNotEmpty())
         queue.addAllNow(listOf("org.example/.Mail#0"))
         // The process ends before any waiting write runs: the next start still has both.
         home = true

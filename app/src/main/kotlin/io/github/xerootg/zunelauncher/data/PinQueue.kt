@@ -64,10 +64,10 @@ class PinQueue(
      * caller about to let go of the only other record of them (an import being dropped).
      */
     fun addAllNow(appKeys: Collection<String>) {
-        if (waiting.addAll(appKeys)) {
-            newest.set(waiting.toSet())
-            write()
-        }
+        // Written even when none is new: one already waiting may not have reached the disk yet.
+        waiting.addAll(appKeys)
+        newest.set(waiting.toSet())
+        write()
     }
 
     /** Tells the system about every app waiting, if it can be told now. */
