@@ -1,0 +1,69 @@
+package io.github.xerootg.zunelauncher.data
+
+import io.github.xerootg.zunelauncher.backup.MapBlobs
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class PinQueueTest {
+    private val blobs = MapBlobs()
+    private var home = false
+    private val told = mutableListOf<String>()
+
+    // A new queue over the same storage is what the next start of the process makes.
+    private fun start() = PinQueue(blobs, { home }, { told += it })
+
+    @Test
+    fun `an imported pin survives the process ending before the launcher is home, and is told once it is`() {
+        start().apply {
+            addAll(listOf("org.example/.Chat#0", "org.example/.Mail#0"))
+            flush()
+        }
+        assertTrue(told.isEmpty())
+
+        // The process ends; the next start still has both waiting.
+        val next = start()
+        next.flush()
+        assertTrue(told.isEmpty())
+        home = true
+        next.flush()
+        assertEquals(listOf("org.example/.Chat#0", "org.example/.Mail#0"), told.sorted())
+
+        // Told once: a later start has nothing left.
+        told.clear()
+        start().flush()
+        assertTrue(told.isEmpty())
+        assertTrue(blobs.map.isEmpty())
+    }
+
+    @Test
+    fun `a pin changed while not home waits across a restart, and one told at once never waits`() {
+        start().keep("org.example/.Chat#0")
+        home = true
+        start().apply {
+            keep("org.example/.Mail#0")
+            assertEquals(listOf("org.example/.Mail#0"), told)
+            flush()
+        }
+        assertEquals(listOf("org.example/.Mail#0", "org.example/.Chat#0"), told)
+        assertTrue(blobs.map.isEmpty())
+    }
+
+    @Test
+    fun `an app stays waiting when telling the system is cut short`() {
+        home = true
+        val failing = PinQueue(blobs, { home }, { error("process ended") })
+        failing.addAll(listOf("org.example/.Chat#0"))
+        assertTrue(runCatching { failing.flush() }.isFailure)
+        start().flush()
+        assertEquals(listOf("org.example/.Chat#0"), told)
+    }
+
+    @Test
+    fun `a queue that cannot be read starts empty`() {
+        blobs.write(PinQueue.NAME, "not a list")
+        home = true
+        start().flush()
+        assertTrue(told.isEmpty())
+    }
+}

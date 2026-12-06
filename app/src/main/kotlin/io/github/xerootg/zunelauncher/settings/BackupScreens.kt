@@ -239,25 +239,26 @@ fun ImportScreen(app: ZuneApp) {
                             said = null
                             val passphrase = typed.toCharArray()
                             scope.launch {
-                                // A file that makes opening fail in any way, even by asking for
-                                // more memory than the phone gives, is damaged: one line, not a crash.
-                                val restore = try {
-                                    withContext(Dispatchers.Default) { app.backup.open(now.file, passphrase) }
+                                // Opened and summed up together off the main thread, as the
+                                // summary reads the settings through again, and still busy until
+                                // both are done. A file that makes either fail in any way, even by
+                                // asking for more memory than the phone gives, is damaged: one
+                                // line, not a crash.
+                                val (restore, preview) = try {
+                                    withContext(Dispatchers.Default) {
+                                        val opened = app.backup.open(now.file, passphrase)
+                                        opened to (opened as? Restore.Ready)?.let { preview(it.snapshot) }
+                                    }
                                 } catch (e: Throwable) {
-                                    Restore.WrongOrDamaged
+                                    Restore.WrongOrDamaged to null
                                 } finally {
                                     passphrase.fill('\u0000')
                                 }
                                 busy = false
                                 when (restore) {
-                                    is Restore.Ready -> {
+                                    is Restore.Ready -> preview?.let {
                                         typed = ""
-                                        step = ImportStep.Open(
-                                            restore.snapshot,
-                                            BackupSummary.of(restore.snapshot),
-                                            ownFonts = BackupSummary.ownFonts(restore.snapshot),
-                                            shortcuts = BackupSummary.shortcuts(restore.snapshot) > 0,
-                                        )
+                                        step = it
                                     }
                                     Restore.WrongOrDamaged -> said = "wrong passphrase, or the file is damaged: nothing was changed"
                                     Restore.Newer -> said = "this file is from a newer version of the launcher: update this one first. nothing was changed"
@@ -294,6 +295,14 @@ fun ImportScreen(app: ZuneApp) {
         }
     }
 }
+
+/** The confirm step for [snapshot]: its counts by area, and which of the extra lines it needs. */
+private fun preview(snapshot: Snapshot) = ImportStep.Open(
+    snapshot,
+    BackupSummary.of(snapshot),
+    ownFonts = BackupSummary.ownFonts(snapshot),
+    shortcuts = BackupSummary.shortcuts(snapshot) > 0,
+)
 
 /**
  * The confirm step: what the file holds, what replacing means, and the one button that does it.

@@ -22,6 +22,7 @@ import io.github.xerootg.zunelauncher.data.AppsRepo
 import io.github.xerootg.zunelauncher.data.ContactsRepo
 import io.github.xerootg.zunelauncher.data.OwnFonts
 import io.github.xerootg.zunelauncher.data.Pin
+import io.github.xerootg.zunelauncher.data.PinQueue
 import io.github.xerootg.zunelauncher.data.Prefs
 import io.github.xerootg.zunelauncher.data.StoredFiles
 import io.github.xerootg.zunelauncher.earbuds.Earbuds
@@ -216,12 +217,14 @@ class ZuneApp : Application() {
             Applied.Retrying
         }
         prefs = Prefs(this)
+        apps = AppsRepo(this, prefs.appNames, prefs::forgetApp)
+        shortcuts = AppShortcuts(this)
+        // Kept outside backups, as it only repeats what the pins on home say for this install.
+        waitingToPin = PinQueue(FileBlobs(File(noBackupFilesDir, "pins")), ::canPin, ::tellPinned)
         // Pins on home belong to each launcher, so imported shortcut pins are told to the system
         // as this launcher's own, once it is the home app and the chosen ones are read. The
         // chosen ones' apps are told at every start anyway, when their list is first read.
-        if (imported == Applied.Done) waitingToPin += prefs.pins.filterIsInstance<Pin.Shortcut>().map { it.appKey }
-        apps = AppsRepo(this, prefs.appNames, prefs::forgetApp)
-        shortcuts = AppShortcuts(this)
+        if (imported == Applied.Done) waitingToPin.addAll(prefs.pins.filterIsInstance<Pin.Shortcut>().map { it.appKey })
         contacts = ContactsRepo(this)
         // Beside the other settings, so the places go wherever the phone's backup takes those.
         places = PlaceStore(PreferenceValues(getSharedPreferences(StoredFiles.SETTINGS, MODE_PRIVATE)))
@@ -318,8 +321,9 @@ class ZuneApp : Application() {
         contacts.refresh()
     }
 
-    // Apps whose pins changed while they could not be told; told once they can be.
-    private val waitingToPin = mutableSetOf<String>()
+    // Apps whose pins changed while they could not be told; told once they can be, at this
+    // start or a later one.
+    private lateinit var waitingToPin: PinQueue
 
     /**
      * Tells the system every shortcut of [appKey]'s app and profile kept here, on home or chosen
@@ -328,20 +332,19 @@ class ZuneApp : Application() {
      * cannot be) the app waits until they are. It waits too while this launcher is not the home
      * app, when the system would not listen. Main thread only.
      */
-    fun keepShortcutsPinned(appKey: String) {
-        val store = automation.appShortcuts.store
-        val items = store.items.value
-        if (items == null || store.unreadable.value || !shortcuts.available) {
-            waitingToPin += appKey
-            return
-        }
-        val chosen = items.map { it.appKey to it.shortcutId }
-        shortcuts.keepPinned(appKey, AppChoices.keptShortcuts(appKey, prefs.pins.filterIsInstance<Pin.Shortcut>(), chosen))
-    }
+    fun keepShortcutsPinned(appKey: String) = waitingToPin.keep(appKey)
 
     /** Tells the system about every app still waiting, once it can be told; see [keepShortcutsPinned]. Main thread only. */
-    fun pinWaiting() {
-        waitingToPin.toList().also { waitingToPin.clear() }.forEach(::keepShortcutsPinned)
+    fun pinWaiting() = waitingToPin.flush()
+
+    private fun canPin(): Boolean {
+        val store = automation.appShortcuts.store
+        return store.items.value != null && !store.unreadable.value && shortcuts.available
+    }
+
+    private fun tellPinned(appKey: String) {
+        val chosen = automation.appShortcuts.store.items.value.orEmpty().map { it.appKey to it.shortcutId }
+        shortcuts.keepPinned(appKey, AppChoices.keptShortcuts(appKey, prefs.pins.filterIsInstance<Pin.Shortcut>(), chosen))
     }
 
     private companion object {

@@ -401,6 +401,40 @@ class SettingsBackupTest {
     }
 
     @Test
+    fun `a value carried with some other field opened than the one sealed under its key is refused in every area`() {
+        val areas = SettingAreas.flatMap { area -> area.sealedFields.map { (key, field) -> Triple(area.file, key, field) } }
+        assertTrue(areas.isNotEmpty())
+        for ((file, key, field) in areas) {
+            fun carrying(value: Stored) = BackupFile.seal(
+                kotlinx.serialization.json.Json.encodeToString(Snapshot.serializer(), Snapshot(mapOf(file to mapOf(key to value)))).toByteArray(),
+                passphrase,
+                FastKdf,
+            )
+            val new = used("b")
+            val before = new.everything()
+            val crafted = listOf(
+                // Another field named: staging would seal that one and write the real one in plain.
+                Stored.SecretIn("""{"$field":"plain-secret"}""", "unused"),
+                Stored.SecretIn("""{"user":"listener","$field":"plain-secret"}""", "user"),
+                // The right field, but not as text: it could not be sealed as one.
+                Stored.SecretIn("""{"$field":{"inner":"plain-secret"}}""", field),
+                Stored.SecretIn("not an object", field),
+            )
+            for (value in crafted) {
+                val restore = new.backup.open(carrying(value), passphrase)
+                assertEquals("$file/$key $value", Restore.WrongOrDamaged, restore)
+            }
+            assertEquals(before, new.everything())
+            // The field it should name, as text, still comes through and is sealed on the way in.
+            val good = new.backup.open(carrying(Stored.SecretIn("""{"$field":"plain-secret"}""", field)), passphrase)
+            assertTrue(good is Restore.Ready)
+            new.backup.stage((good as Restore.Ready).snapshot)
+            new.backup.applyStaged()
+            assertFalse(new.file(file).map[key].toString().contains("plain-secret"))
+        }
+    }
+
+    @Test
     fun `a server whose sign-in stayed out is counted apart`() {
         val old = filled("a")
         old.signIns.put(AccountStore.SECRET + immich.id, InstallBox().seal("from a reset key store"))
