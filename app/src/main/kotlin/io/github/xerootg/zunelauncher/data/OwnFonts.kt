@@ -134,7 +134,7 @@ class OwnFonts(private val dir: File, private val load: (File) -> Typeface? = ::
         }
     }
 
-    /** Copies [source] to [to], refusing anything larger than a font file is; false when it cannot be read. */
+    /** Copies [source] to [to], refusing anything larger than a font file is; false when it cannot be read or written. */
     private fun copy(source: () -> InputStream?, to: File): Boolean = try {
         source()?.use { input ->
             to.outputStream().use { output ->

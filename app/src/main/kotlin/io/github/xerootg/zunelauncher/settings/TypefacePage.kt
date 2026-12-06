@@ -46,7 +46,7 @@ internal fun ColumnScope.TypefaceSettings(app: ZuneApp) {
         if (uri == null) return@rememberLauncherForActivityResult
         scope.launch {
             refused = when (fonts.add(slot) { context.contentResolver.openInputStream(uri) }) {
-                OwnFonts.Added.Unreadable -> "that file could not be read, or is too large to be a font, so nothing changed."
+                OwnFonts.Added.Unreadable -> "that file could not be read or copied, or is too large to be a font, so nothing changed."
                 OwnFonts.Added.NotAFont -> "that file is not a font android can load, so nothing changed."
                 OwnFonts.Added.Kept -> null
             }
