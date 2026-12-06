@@ -95,7 +95,9 @@ private fun FolderGrid(app: ZuneApp, source: ImmichSource, folder: PictureFolder
     val overlay = LocalOverlay.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val list = remember(source, folder) { app.pictures.list(source, folder) }
+    // The source read again (counts refreshed), the grid reads the folder again too.
+    val revision by source.revision.collectAsState()
+    val list = remember(source, folder, revision) { app.pictures.list(source, folder) }
     LaunchedEffect(list) { list.more() }
     var shareLine by remember { mutableStateOf<String?>(null) }
     val items = list.items.orEmpty()

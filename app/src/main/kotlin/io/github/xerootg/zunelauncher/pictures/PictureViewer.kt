@@ -35,6 +35,7 @@ import io.github.xerootg.zunelauncher.motion.HeroOrigin
 import io.github.xerootg.zunelauncher.motion.LocalTransition
 import io.github.xerootg.zunelauncher.motion.Settle
 import io.github.xerootg.zunelauncher.motion.ZuneMotion
+import io.github.xerootg.zunelauncher.motion.zunePress
 import io.github.xerootg.zunelauncher.music.EmptyLine
 import io.github.xerootg.zunelauncher.music.LoadingLine
 import io.github.xerootg.zunelauncher.sources.immich.ImmichSource
@@ -102,6 +103,7 @@ private fun BoxScope.PictureStrip(
     play: (Boolean) -> Unit,
     open: (Screen, HeroOrigin?) -> Unit,
 ) {
+    val palette = LocalPalette.current
     val list = remember(source, folder) { app.pictures.list(source, folder) }
     LaunchedEffect(list) { list.more() }
     val items = list.items.orEmpty()
@@ -126,9 +128,12 @@ private fun BoxScope.PictureStrip(
     // The new picture fades up over the old one, which fades away together with it.
     val fade = remember { Animatable(1f) }
     var fadingFrom by remember { mutableStateOf<Picture?>(null) }
-    LaunchedEffect(playing, pager.currentPage, items.size) {
+    // Keyed on the list being done too: reading on may finish it without adding a picture, and
+    // the slideshow must then go round or stop rather than wait for ever.
+    LaunchedEffect(playing, pager.currentPage, items.size, list.done) {
         if (!playing) return@LaunchedEffect
-        delay(SlideMs)
+        // A video is passed over at once rather than shown as a slide.
+        if (items.getOrNull(pager.currentPage)?.video != true) delay(SlideMs)
         // Past the last picture read so far, the rest is read first, and the slideshow carries
         // on once it lands; only after the very last does it go round to the start.
         val next = nextStill(items, pager.currentPage, wrap = list.done)
@@ -191,7 +196,9 @@ private fun BoxScope.PictureStrip(
     }
     val trouble = list.trouble
     when {
-        trouble != null -> Box(Modifier.align(Alignment.Center)) { EmptyLine(troubleLine(trouble)) }
+        trouble != null -> Box(Modifier.align(Alignment.Center)) {
+            EmptyLine(troubleLine(trouble), Modifier.zunePress(highlight = palette.text) { app.sources.retry(); list.retry() })
+        }
         list.items == null -> Box(Modifier.align(Alignment.Center)) { LoadingLine() }
         items.isEmpty() && list.done -> Box(Modifier.align(Alignment.Center)) { EmptyLine("nothing in here") }
     }

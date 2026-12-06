@@ -1,6 +1,6 @@
 package io.github.xerootg.zunelauncher.pictures
 
-import android.graphics.BitmapFactory
+import android.graphics.ImageDecoder
 import android.util.Log
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
@@ -12,6 +12,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import java.nio.ByteBuffer
 import java.util.concurrent.TimeUnit
 
 /**
@@ -48,13 +49,11 @@ class FullPictures(http: OkHttpClient) {
         null
     }
 
-    private fun decode(bytes: ByteArray): ImageBitmap? {
-        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
-        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
-        val options = BitmapFactory.Options().apply { inSampleSize = reduction(bounds.outWidth, bounds.outHeight) }
-        return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)?.asImageBitmap()
-    }
+    // The platform decoder turns the picture the way its camera said it was held, as the preview
+    // is, so zooming in never swaps an upright preview for a sideways or mirrored picture.
+    private fun decode(bytes: ByteArray): ImageBitmap = ImageDecoder.decodeBitmap(ImageDecoder.createSource(ByteBuffer.wrap(bytes))) { decoder, info, _ ->
+        decoder.setTargetSampleSize(reduction(info.size.width, info.size.height))
+    }.asImageBitmap()
 
     companion object {
         private const val TAG = "FullPictures"

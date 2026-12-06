@@ -75,7 +75,8 @@ class PictureShare(context: Context) {
             // The copy keeps the picture's name but takes the extension of its own type.
             val name = if (asUploaded) asset.originalFileName else asset.originalFileName.substringBeforeLast('.')
             val file = files.fileFor(id, name, mime)
-            val partial = File(file.parentFile, file.name + PARTIAL)
+            // Its own name for each download, so two shares of one picture never write one file.
+            val partial = File(file.parentFile, "${file.name}.${System.nanoTime()}$PARTIAL")
             val out = try {
                 files.cleanUp(keep = file)
                 file.parentFile?.mkdirs()

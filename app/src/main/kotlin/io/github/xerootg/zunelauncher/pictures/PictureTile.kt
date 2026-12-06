@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -129,7 +130,8 @@ fun PictureTile(
                 artwork,
                 zuneUnits(BoxWidth),
                 zuneUnits(BoxHeight),
-                Modifier.offset(zuneUnits(BoxShift), zuneUnits(BoxShift)).graphicsLayer {
+                // Measured at its own size, not the window's, so the window shows a crop of it.
+                Modifier.wrapContentSize(Alignment.TopStart, unbounded = true).offset(zuneUnits(BoxShift), zuneUnits(BoxShift)).graphicsLayer {
                     scaleX = BoxScale
                     scaleY = BoxScale
                 },

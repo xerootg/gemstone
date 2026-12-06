@@ -37,8 +37,11 @@ fun FullScreenWindow(keepScreenOn: Boolean, departing: Boolean) {
             activity.requestedOrientation = orientation
         }
     }
+    // Only a page that turned it on turns it off: the video player opened from the viewer turns
+    // it on while the viewer is still leaving, and must not have it turned off behind it.
     DisposableEffect(view, keepScreenOn) {
-        view.keepScreenOn = keepScreenOn
+        if (!keepScreenOn) return@DisposableEffect onDispose {}
+        view.keepScreenOn = true
         onDispose { view.keepScreenOn = false }
     }
 }
