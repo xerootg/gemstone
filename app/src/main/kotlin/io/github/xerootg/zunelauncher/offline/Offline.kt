@@ -225,6 +225,7 @@ class Offline(
         }
         if (!store.book.value.isKept(id.encoded)) return
         main.post {
+            if (!store.book.value.isKept(id.encoded)) return@post
             for (key in keys) {
                 downloads.removeDownload(key)
                 downloads.addDownload(requestOf(key))
@@ -303,27 +304,45 @@ class Offline(
         }
     }
 
-    // Asks for each file of [id] that is not asked for yet; [start] also makes sure the keep
-    // service runs, which is needed only when the owner keeps something, as the rest of an item's
-    // files are asked for while it already does.
-    private fun requestParts(id: MediaId, count: Int, start: Boolean) {
+    // Asks for each file of [id] that is not asked for yet, and a failed one again unless
+    // [again] is false; [start] also makes sure the keep service runs, which is needed only when
+    // the owner keeps something, as the rest of an item's files are asked for while it already
+    // does. Only while [id] is still kept: a call posted before it was removed asks for nothing.
+    // Says whether it asked for anything.
+    private fun requestParts(id: MediaId, count: Int, start: Boolean, again: Boolean = true): Boolean {
+        if (!store.book.value.isKept(id.encoded)) return false
+        var asked = false
         for (part in 0 until count) {
             val key = OfflineRules.keyOf(id, part)
             val have = downloads.downloadIndex.getDownload(key)
-            if (have != null && have.state != Download.STATE_FAILED && have.state != Download.STATE_REMOVING) continue
+            if (have != null && (have.state != Download.STATE_FAILED || !again) && have.state != Download.STATE_REMOVING) continue
             val request = requestOf(key)
             if (start) {
                 try {
                     DownloadService.sendAddDownload(context, KeepService::class.java, request, false)
                 } catch (e: IllegalStateException) {
-                    // The app is not in front, so the service cannot be started now; the download
-                    // is still asked for and the service's scheduler picks it up.
+                    // The app is not in front, so the service cannot be started now: the download
+                    // is asked for, and the job scheduler starts the service when it may.
                     downloads.addDownload(request)
+                    KeepService.startOrLater(context, downloads.requirements)
                 }
             } else {
                 downloads.addDownload(request)
             }
+            asked = true
         }
+        return asked
+    }
+
+    // Asks for any kept file whose download the index does not hold at all, as when the app was
+    // stopped between keeping an item and asking for its files; failed ones wait to be tried again.
+    private fun reconcile() {
+        var asked = false
+        for (item in store.book.value.items.values) {
+            val id = item.mediaId ?: continue
+            asked = requestParts(id, storedShape(id)?.let(OfflineRules::partsOf) ?: 1, start = false, again = false) || asked
+        }
+        if (asked) KeepService.startOrLater(context, downloads.requirements)
     }
 
     // Named only by its late address, which is also its key: the persisted request holds nothing else.
@@ -422,12 +441,10 @@ class Offline(
         override fun onInitialized(downloadManager: DownloadManager) {
             refreshStates()
             // Downloads left from before the app stopped carry on; the service shows them.
-            if (downloadManager.currentDownloads.isNotEmpty()) {
-                try {
-                    DownloadService.start(context, KeepService::class.java)
-                } catch (e: IllegalStateException) {
-                    // Not in front: the scheduler starts the service when it can.
-                }
+            if (downloadManager.currentDownloads.isNotEmpty()) KeepService.startOrLater(context, downloadManager.requirements)
+            scope.launch {
+                store.load()
+                withContext(Dispatchers.Main) { reconcile() }
             }
         }
 

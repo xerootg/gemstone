@@ -2,6 +2,7 @@ package io.github.xerootg.zunelauncher.offline
 
 import android.app.Notification
 import android.app.PendingIntent
+import android.content.Context
 import android.content.Intent
 import androidx.annotation.OptIn
 import androidx.core.app.NotificationCompat
@@ -56,9 +57,26 @@ class KeepService : DownloadService(NOTIFICATION_ID, DEFAULT_FOREGROUND_NOTIFICA
         else -> "keeping $left items on the phone"
     }
 
-    private companion object {
-        const val NOTIFICATION_ID = 0x4b45
-        const val JOB_ID = 0x4b45
-        const val CHANNEL = "keeping"
+    companion object {
+        private const val NOTIFICATION_ID = 0x4b45
+        private const val JOB_ID = 0x4b45
+        private const val CHANNEL = "keeping"
+
+        // What the job scheduler starts the service with, as the manifest lists it.
+        private const val RESTART = "androidx.media3.exoplayer.downloadService.action.RESTART"
+
+        /**
+         * Starts the service now, or, when Android does not allow that (the app is in the
+         * background), has the job scheduler start it once [requirements] are met. Until the
+         * service runs the downloads stay paused, and its own scheduler is set up only once it
+         * has run, so the job is asked for here.
+         */
+        internal fun startOrLater(context: Context, requirements: Requirements) {
+            try {
+                DownloadService.start(context, KeepService::class.java)
+            } catch (e: IllegalStateException) {
+                PlatformScheduler(context, JOB_ID).schedule(requirements, context.packageName, RESTART)
+            }
+        }
     }
 }
