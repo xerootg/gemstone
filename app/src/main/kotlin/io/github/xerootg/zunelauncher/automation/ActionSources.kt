@@ -2,17 +2,15 @@ package io.github.xerootg.zunelauncher.automation
 
 import kotlinx.coroutines.flow.Flow
 
-/**
- * One section of the automation page: its [title], and the [source] whose rows fill it. A
- * section that only leads to setting its source up is not [setUp], and goes after the rest.
- */
-data class Section(val source: String, val title: String, val setUp: Boolean = true)
+/** One section of the automation page: its [title], and the [source] whose rows fill it. */
+data class Section(val source: String, val title: String)
 
 /**
  * One kind of action the launcher knows, set up or not: everything the page and home need of
  * it without asking any server. The page's sections, the section an action lives in and what a
  * pin stands for all come from here, so a further kind joins by adding a source, and the page
- * shows its actions through the generic section until it has one of its own.
+ * shows its actions through the generic section until it has one of its own. Setting a kind up
+ * (signing in, choosing, adding) is done in settings, never on the page.
  */
 interface ActionSource {
     /** The provider part of every action id it hands out. */
@@ -21,8 +19,12 @@ interface ActionSource {
     /** Its provider once set up, else null. Firing goes only through this. */
     val provider: ActionProvider?
 
-    /** The sections it fills now: its own once set up, or one that leads to setting it up. */
-    fun sections(): List<Section>
+    /**
+     * The sections it fills now: only those with something the owner chose, ready to use, plus
+     * the one holding its action [visiting] (a key, or null) when the page is opened at it, so
+     * a pin still leads somewhere. None while it is not set up.
+     */
+    fun sections(visiting: String?): List<Section>
 
     /** The title of the section its action [key] lives in, or null for its first. */
     fun sectionOf(key: String): String? = null
@@ -34,8 +36,13 @@ interface ActionSource {
     val updates: Flow<Any?>
 }
 
-/** The page's sections, from every source in its order, with those that only lead to setting one up last. */
-fun pageSections(sources: List<ActionSource>): List<Section> = sources.flatMap { it.sections() }.sortedBy { !it.setUp }
+/**
+ * The page's sections, from every source in its order, opened at the action with id [focus];
+ * empty when nothing is chosen yet.
+ */
+fun pageSections(sources: List<ActionSource>, focus: String?): List<Section> = sources.flatMap { source ->
+    source.sections(focus?.takeIf { it.substringBefore(':') == source.id }?.substringAfter(':'))
+}
 
 /** Where in [sections] the action with id [focus] lives, or the first section. */
 fun sectionIndex(focus: String?, sections: List<Section>, sources: List<ActionSource>): Int {

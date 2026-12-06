@@ -3,12 +3,15 @@ package io.github.xerootg.zunelauncher.automation
 import io.github.xerootg.zunelauncher.automation.homeassistant.HaDomain
 import io.github.xerootg.zunelauncher.automation.homeassistant.HomeAssistantActions
 import io.github.xerootg.zunelauncher.automation.homeassistant.haActionId
+import io.github.xerootg.zunelauncher.automation.webhooks.WebHook
+import io.github.xerootg.zunelauncher.automation.webhooks.WebHookStore
 import io.github.xerootg.zunelauncher.automation.webhooks.webHookActionId
 import io.github.xerootg.zunelauncher.sources.Account
 import io.github.xerootg.zunelauncher.sources.AccountStore
 import io.github.xerootg.zunelauncher.sources.KeyValues
 import io.github.xerootg.zunelauncher.sources.SecretBox
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -98,5 +101,41 @@ class AutomationTest {
         assertEquals(listOf(haPins to false, haPins to false), dropped.toList())
         assertNull(automation.choices.chosen("http://home.example/", HaDomain.SCENE))
         assertFalse(values.map.keys.any { it.startsWith(ChoiceStore.key("http://home.example/", "")) })
+    }
+
+    @Test
+    fun webHooksAddedAndEditedFromSettingsAreStoredSealedAsBefore() = runBlocking {
+        start()
+        val hook = WebHook("", "gate", "https://example.org/open?key=secret", WebHook.POST, body = "{\"a\":1}", headers = "X-Key: secret", guarded = true)
+        assertTrue(automation.save(hook, adding = true))
+        assertTrue(automation.save(hook.copy(name = "lights", guarded = false), adding = true))
+        val kept = automation.hooks.hooks.value!!
+        assertEquals(listOf("gate", "lights"), kept.map { it.name })
+        assertTrue(kept[0].guarded)
+        assertTrue(automation.save(kept[0].copy(name = "front gate"), adding = false))
+        // Edited in place, the order stays the owner's.
+        assertEquals(listOf("front gate", "lights"), automation.hooks.hooks.value!!.map { it.name })
+        // Only the sealed text is written: nothing of the address, headers or body in plain.
+        val stored = values.map[WebHookStore.KEY]!!
+        assertTrue(stored.startsWith("sealed:"))
+        assertFalse(values.map.values.any { "secret" in it || "example.org" in it })
+        // A fresh store opening the same text reads the same hooks, as after a restart.
+        val again = WebHookStore(values, FakeBox()).apply { load() }
+        assertEquals(automation.hooks.hooks.value, again.hooks.value)
+    }
+
+    @Test
+    fun removingAHookFromSettingsTakesNoOtherPinOff() {
+        start()
+        runBlocking { assertTrue(automation.save(WebHook("", "gate", "https://example.org/x"), adding = true)) }
+        val id = automation.hooks.hooks.value!!.single().id
+        val before = dropped.size
+        automation.remove(id)
+        runBlocking {
+            withTimeout(60_000) { automation.hooks.hooks.first { it?.isEmpty() == true } }
+            // Pins are dropped for that hook alone: none of the other pins match.
+            withTimeout(60_000) { while (dropped.size == before) delay(10) }
+        }
+        assertEquals(listOf(emptyList<String>() to false), dropped.drop(before))
     }
 }

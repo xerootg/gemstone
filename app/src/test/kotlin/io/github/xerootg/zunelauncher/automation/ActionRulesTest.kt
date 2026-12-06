@@ -136,16 +136,24 @@ class ActionRulesTest {
         assertTrue(tap(lockAction(lock("locked"), pending = "unlocking")) is Tap.Wait)
     }
 
+    private companion object {
+        const val SERVER = "http://home.example/"
+    }
+
     private val signedOut = MutableStateFlow<HomeAssistantActions?>(null)
 
-    private fun sources(hooks: List<WebHook>?, ha: StateFlow<HomeAssistantActions?> = signedOut): List<ActionSource> {
+    private fun sources(
+        hooks: List<WebHook>?,
+        ha: StateFlow<HomeAssistantActions?> = signedOut,
+        choices: ChoiceStore = ChoiceStore(MapValues()),
+    ): List<ActionSource> {
         var ids = 0
         val store = WebHookStore(MapValues(), PlainBox) { (++ids).toString() }
         if (hooks != null) {
             store.load()
             hooks.forEach { store.add(it) }
         }
-        return listOf(HaSource(ha), WebHookActions(store, OkHttpClient()))
+        return listOf(HaSource(ha, choices), WebHookActions(store, OkHttpClient()))
     }
 
     private fun signedIn(): StateFlow<HomeAssistantActions?> =
@@ -191,15 +199,65 @@ class ActionRulesTest {
     }
 
     @Test
-    fun theSectionsComeFromTheSources() {
-        val out = sources(emptyList())
-        assertEquals(listOf("web hooks", "home assistant"), pageSections(out).map { it.title })
-        val inside = sources(emptyList(), signedIn())
-        val sections = pageSections(inside)
+    fun thePageShowsOnlyKindsWithSomethingChosen() {
+        // Signed out, no hooks: nothing to use, so the page holds only the row to settings.
+        assertEquals(emptyList<Section>(), pageSections(sources(emptyList()), null))
+        // Signed in but nothing chosen yet: still nothing.
+        val choices = ChoiceStore(MapValues())
+        assertEquals(emptyList<Section>(), pageSections(sources(emptyList(), signedIn(), choices), null))
+        // A choice the owner made and then emptied again shows nothing either.
+        choices.toggle(SERVER, "scene", Chosen("scene.evening", "Evening"), on = true)
+        choices.toggle(SERVER, "scene", Chosen("scene.evening", "Evening"), on = false)
+        assertEquals(emptyList<Section>(), pageSections(sources(emptyList(), signedIn(), choices), null))
+    }
+
+    @Test
+    fun theSectionsComeFromWhatIsChosen() {
+        val choices = ChoiceStore(MapValues())
+        choices.toggle(SERVER, "scene", Chosen("scene.evening", "Evening"), on = true)
+        val hooks = listOf(WebHook("", "lights", "https://example.org/x"))
+        val scenesOnly = sources(hooks, signedIn(), choices)
+        assertEquals(listOf("scenes", "web hooks"), pageSections(scenesOnly, null).map { it.title })
+        choices.toggle(SERVER, "lock", Chosen("lock.front_door", "Front door"), on = true)
+        val inside = sources(hooks, signedIn(), choices)
+        val sections = pageSections(inside, null)
         assertEquals(listOf("scenes", "locks", "web hooks"), sections.map { it.title })
         assertEquals(1, sectionIndex("ha:lock.front_door", sections, inside))
         assertEquals(2, sectionIndex("hook:1", sections, inside))
         assertEquals(0, sectionIndex("cmd:1", sections, inside))
+        // Signed out, the chosen scenes and locks cannot be used, so only the hooks are left.
+        assertEquals(listOf("web hooks"), pageSections(sources(hooks, signedOut, choices), null).map { it.title })
+    }
+
+    @Test
+    fun aPinnedLockNotOnTheListStillOpensItsSection() {
+        val choices = ChoiceStore(MapValues())
+        choices.toggle(SERVER, "scene", Chosen("scene.evening", "Evening"), on = true)
+        val inside = sources(emptyList(), signedIn(), choices)
+        val sections = pageSections(inside, "ha:lock.back_door")
+        assertEquals(listOf("scenes", "locks"), sections.map { it.title })
+        assertEquals(1, sectionIndex("ha:lock.back_door", sections, inside))
+        // Only that page visit: opened plainly, the locks section is not there.
+        assertEquals(listOf("scenes"), pageSections(inside, null).map { it.title })
+    }
+
+    @Test
+    fun theChoiceKeepsTheOwnersOrderAndIsStoredAsBefore() {
+        val values = MapValues()
+        val choices = ChoiceStore(values)
+        assertNull(choices.chosen(SERVER, "scene"))
+        choices.toggle(SERVER, "scene", Chosen("scene.evening", "Evening"), on = true)
+        choices.toggle(SERVER, "scene", Chosen("scene.morning", "Morning"), on = true)
+        choices.toggle(SERVER, "scene", Chosen("scene.away", "Away"), on = true)
+        choices.move(SERVER, "scene", "scene.away", -2)
+        assertEquals(listOf("scene.away", "scene.evening", "scene.morning"), choices.chosen(SERVER, "scene")!!.map { it.id })
+        // The stored form the page and the picker have always read: one list per server and kind.
+        assertEquals(
+            """[{"id":"scene.away","name":"Away"},{"id":"scene.evening","name":"Evening"},{"id":"scene.morning","name":"Morning"}]""",
+            values.map["chosen:$SERVER:scene"],
+        )
+        // Read back by a fresh store, as after a restart, it is the same list in the same order.
+        assertEquals(choices.chosen(SERVER, "scene"), ChoiceStore(values).chosen(SERVER, "scene"))
     }
 
     @Test

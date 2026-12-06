@@ -46,6 +46,7 @@ internal val SettingsEntries: List<SettingsEntry> = listOf(
     page(SettingPage.YtMusic),
     page(SettingPage.Scrobbling),
     page(SettingPage.Storage),
+    page(SettingPage.Automation),
     SettingsEntry.Opens("media sources", Screen.Sources),
     page(SettingPage.About),
 )

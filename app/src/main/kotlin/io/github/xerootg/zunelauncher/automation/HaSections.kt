@@ -30,6 +30,7 @@ import io.github.xerootg.zunelauncher.motion.zuneItem
 import io.github.xerootg.zunelauncher.motion.zunePress
 import io.github.xerootg.zunelauncher.music.EmptyLine
 import io.github.xerootg.zunelauncher.music.LoadingLine
+import io.github.xerootg.zunelauncher.settings.SettingRow
 import io.github.xerootg.zunelauncher.sources.Account
 import io.github.xerootg.zunelauncher.ui.LocalOverlay
 import io.github.xerootg.zunelauncher.ui.LocalPalette
@@ -42,37 +43,26 @@ import kotlinx.coroutines.delay
 private const val LOCK_POLL_MS = 4000L
 
 /**
- * Home Assistant's part of the automation page, by [title]: its scenes or its locks while a
- * server is signed in, otherwise a row that leads to signing in. A saved server whose token can
- * no longer be opened signs in again in place.
+ * Home Assistant's part of the automation page, by [title]: the chosen scenes or locks of the
+ * signed-in server. A section is only there while one is, so the line for none is only seen
+ * for the moment a sign-out takes to reach the page.
  */
 @Composable
 fun HaPage(app: ZuneApp, title: String, focus: String?, open: (Screen) -> Unit, onConfirm: (Confirmation) -> Unit) {
     val ha by app.automation.homeAssistant.collectAsState()
-    val accounts by app.sources.accounts.collectAsState()
-    val server = ha
-    when {
-        server != null && title == HaSource.SCENES -> HaSection(app, server, HaDomain.SCENE, focus, open, onConfirm)
-        server != null && title == HaSource.LOCKS -> HaSection(app, server, HaDomain.LOCK, focus, open, onConfirm)
-        else -> {
-            val saved = accounts.firstOrNull { it.kind == Account.HOME_ASSISTANT }
-            ZuneRow(
-                if (saved == null) "add a home assistant server" else "sign in to ${saved.label} again",
-                Modifier.zuneItem(0),
-                detail = if (saved == null) "its scenes and door locks show here; tap to sign in" else "its token could not be read on this phone",
-            ) { open(Screen.Account(saved?.id, Account.HOME_ASSISTANT)) }
-        }
-    }
+    val server = ha ?: return EmptyLine(NOT_SIGNED_IN)
+    HaSection(app, server, if (title == HaSource.LOCKS) HaDomain.LOCK else HaDomain.SCENE, focus, open, onConfirm)
 }
+
+private const val NOT_SIGNED_IN = "no home assistant server is signed in"
 
 /** The plural a section and its lines name its entities by. */
 private fun plural(domain: String) = if (domain == HaDomain.LOCK) "locks" else "scenes"
 
 /**
- * One Home Assistant section, scenes or locks: the entities the owner chose, by name in their
- * order, after a row that opens the full choice. Until the owner first chooses, the choice
- * itself is shown here, so a first visit starts by choosing. Scenes fire on a tap. A lock shows
- * its state in words, read when the section opens, after each action, and every few seconds
+ * One Home Assistant section, scenes or locks: the entities the owner chose in settings, by name
+ * in their order. Holding one offers pin to home and the way to its choice in settings. Scenes
+ * fire on a tap. A lock shows its state in words, read when the section opens, after each action, and every few seconds
  * while the launcher is in front (only the chosen locks, one by one); a tap locks it, or opens
  * the confirmation to unlock it. While the server cannot be read, and while the last read is
  * old (the page reopened, the launcher back in front), a lock row says its state is not known
@@ -85,8 +75,6 @@ private fun HaSection(app: ZuneApp, ha: HomeAssistantActions, domain: String, fo
     val moving by ha.moving.collectAsState()
     app.automation.choices.lists.collectAsState().value
     val chosen = app.automation.choices.chosen(ha.server, domain)
-    // Kept for this visit, so switching the first one on does not snatch the choice away.
-    var choosing by remember { mutableStateOf(chosen == null) }
 
     // A read can take until it times out; working the actions out again each second lets a
     // lock state that has grown old while it waits stop being shown.
@@ -120,17 +108,15 @@ private fun HaSection(app: ZuneApp, ha: HomeAssistantActions, domain: String, fo
         view.entities?.let { all -> app.automation.choices.rename(ha.server, domain, all.associate { it.entityId to it.name }) }
     }
 
-    if (choosing) {
-        EntityPicker(app, ha, domain, firstUse = true) { choosing = false }
-        return
-    }
     val list = chosen.orEmpty()
     val overlay = LocalOverlay.current
     val palette = LocalPalette.current
+    val toSettings = settingsEntry(open, Screen.AutomationChoose(domain))
     val focused = list.indexOfFirst { haActionId(it.id) == focus }
-    val state = rememberLazyListState(initialFirstVisibleItemIndex = if (focused >= 0) focused + 2 else 0)
+    // Past the line for a problem, which is always an item even when empty.
+    val state = rememberLazyListState(initialFirstVisibleItemIndex = if (focused >= 0) focused + 1 else 0)
     // A pin can outlive the entity's place on this list; opened from it, the entity is shown
-    // for this visit just under the choice, so the pin still leads somewhere.
+    // for this visit at the top, so the pin still leads somewhere.
     val visiting = view.entities?.firstOrNull { e -> e.domain == domain && haActionId(e.entityId) == focus && list.none { it.id == e.entityId } }
     // Worked out here rather than in each row, so a row is laid out again when its action
     // changes with the clock and not only when the view does.
@@ -142,24 +128,16 @@ private fun HaSection(app: ZuneApp, ha: HomeAssistantActions, domain: String, fo
             // Tapping the line asks the server again at once.
             view.problem?.let { EmptyLine(it, Modifier.zunePress(highlight = palette.text) { ha.refreshLater(app) }) }
         }
-        item(key = "choose") {
-            ZuneRow(
-                "choose ${plural(domain)}",
-                Modifier.zuneItem(0),
-                detail = if (list.isEmpty()) "none shown yet: tap to choose" else "${list.size} shown: tap to choose which, and their order",
-            ) { open(Screen.AutomationChoose(domain)) }
-        }
         val visitingAction = visiting?.let { actions[it.entityId] }
+        val first = if (visitingAction != null) 1 else 0
         if (visitingAction != null) {
             item(key = "visiting") {
                 val action = visitingAction
-                ActionRow(app, action, Modifier.zuneItem(1), action.state ?: action.kind, listOf(pinEntry(app, action)), onConfirm)
+                ActionRow(app, action, Modifier.zuneItem(0), action.state ?: action.kind, listOf(pinEntry(app, action), toSettings), onConfirm)
             }
         }
         itemsIndexed(list, key = { _, it -> it.id }) { index, picked ->
             val action = actions[picked.id]
-            val moves = moveEntries(index, list.size) { app.automation.choices.move(ha.server, domain, picked.id, it) }
-            val hide = MenuAction("take off this list") { app.automation.choices.toggle(ha.server, domain, picked, on = false) }
             if (action == null) {
                 // Not reported: not read yet, the server out of reach, or gone from it.
                 val line = when {
@@ -169,31 +147,79 @@ private fun HaSection(app: ZuneApp, ha: HomeAssistantActions, domain: String, fo
                 }
                 ZuneRow(
                     picked.name,
-                    Modifier.zuneItem(index + 1),
+                    Modifier.zuneItem(first + index),
                     detail = line,
                     titleColor = palette.faint,
-                    onLongClick = { overlay.show(picked.name, moves + hide) },
-                ) { overlay.show(picked.name, moves + hide) }
+                    onLongClick = { overlay.show(picked.name, listOf(toSettings)) },
+                ) { overlay.show(picked.name, listOf(toSettings)) }
             } else {
                 // Every row keeps a line under it, so a short "done" coming and going moves nothing
                 // below; only a failure too long for one line makes the row taller.
-                ActionRow(app, action, Modifier.zuneItem(index + 1), action.state ?: action.kind, moves + pinEntry(app, action) + hide, onConfirm)
+                ActionRow(app, action, Modifier.zuneItem(first + index), action.state ?: action.kind, listOf(pinEntry(app, action), toSettings), onConfirm)
             }
         }
+    }
+}
+
+/**
+ * Home Assistant in settings, automation: the server and how it is doing (a tap changes its
+ * sign-in, holding it offers sign out), or a row to sign in to one; then choose scenes and
+ * choose locks, greyed while no server can be used. The server is the one account the media
+ * sources page lists too, so there is only ever one of it.
+ */
+@Composable
+fun HomeAssistantSettings(app: ZuneApp, open: (Screen) -> Unit) {
+    val ha by app.automation.homeAssistant.collectAsState()
+    val accounts by app.sources.accounts.collectAsState()
+    app.automation.choices.lists.collectAsState().value
+    val overlay = LocalOverlay.current
+    val server = ha
+    val view = server?.view?.collectAsState()?.value
+    // Read once each time the page opens, so the line under the server says how it is now.
+    LaunchedEffect(server) { server?.refresh() }
+    val saved = accounts.firstOrNull { it.kind == Account.HOME_ASSISTANT }
+    if (saved == null) {
+        SettingRow("sign in to a server", detail = "for its scenes and door locks on the automation page") {
+            open(Screen.Account(null, Account.HOME_ASSISTANT))
+        }
+    } else {
+        val state = when {
+            server == null || view == null -> "its token could not be read on this phone: tap to sign in again"
+            view.problem != null -> view.problem
+            !view.read -> "reading…"
+            else -> "signed in"
+        }
+        SettingRow(
+            saved.label,
+            detail = "${saved.summary(null)} · $state",
+            onLongClick = { overlay.show(saved.label, listOf(MenuAction("sign out") { app.sources.remove(saved.id) })) },
+        ) { open(Screen.Account(saved.id, Account.HOME_ASSISTANT)) }
+    }
+    for (domain in listOf(HaDomain.SCENE, HaDomain.LOCK)) {
+        val count = server?.let { app.automation.choices.chosen(it.server, domain).orEmpty().size } ?: 0
+        SettingRow(
+            "choose ${plural(domain)}",
+            detail = when {
+                server == null -> null
+                count == 0 -> "none shown yet: tap to choose"
+                else -> "$count shown on the automation page: tap to choose which, and their order"
+            },
+            blocked = if (server == null) "sign in to a home assistant server first" else null,
+        ) { open(Screen.AutomationChoose(domain)) }
     }
 }
 
 /** Reads the server again in the background; for a tap on a line saying it could not be read. */
 private fun HomeAssistantActions.refreshLater(app: ZuneApp) = app.automation.launch { refresh() }
 
-/** The full choice of scenes or locks, on a page of its own. */
+/** The full choice of scenes or locks, on a page of its own, opened from settings, automation. */
 @Composable
 fun HaChooseScreen(app: ZuneApp, domain: String) {
     val ha by app.automation.homeAssistant.collectAsState()
     ZuneScreen("choose ${plural(domain)}") {
-        val server = ha ?: return@ZuneScreen EmptyLine("no home assistant server is signed in")
+        val server = ha ?: return@ZuneScreen EmptyLine(NOT_SIGNED_IN)
         LaunchedEffect(server) { server.refresh() }
-        EntityPicker(app, server, domain, firstUse = false, onDone = null)
+        EntityPicker(app, server, domain)
     }
 }
 
@@ -201,10 +227,10 @@ fun HaChooseScreen(app: ZuneApp, domain: String) {
  * Every scene (or lock) the server reports, each switched on or off for the automation page:
  * those on first, in the owner's order, then the rest by name. Tapping switches one; holding
  * one that is on offers to move it. One the owner chose that the server no longer reports is
- * listed too, so it can be switched off. On [firstUse] a row at the end goes on to the list.
+ * listed too, so it can be switched off.
  */
 @Composable
-private fun EntityPicker(app: ZuneApp, ha: HomeAssistantActions, domain: String, firstUse: Boolean, onDone: (() -> Unit)?) {
+private fun EntityPicker(app: ZuneApp, ha: HomeAssistantActions, domain: String) {
     val view by ha.view.collectAsState()
     app.automation.choices.lists.collectAsState().value
     val chosen = app.automation.choices.chosen(ha.server, domain).orEmpty()
@@ -217,10 +243,7 @@ private fun EntityPicker(app: ZuneApp, ha: HomeAssistantActions, domain: String,
     val words = plural(domain)
     LazyColumn(Modifier.fillMaxSize(), contentPadding = WindowInsets.navigationBars.asPaddingValues()) {
         item(key = "about") {
-            EmptyLine(
-                if (firstUse) "choose the $words to show here: tap one to switch it on" else "$words switched on show on the automation page, in this order; hold one to move it",
-                color = palette.dim,
-            )
+            EmptyLine("$words switched on show on the automation page, in this order; tap one to switch it, hold one to move it", color = palette.dim)
         }
         item(key = "state") {
             when {
@@ -243,11 +266,6 @@ private fun EntityPicker(app: ZuneApp, ha: HomeAssistantActions, domain: String,
                 },
             ) {
                 app.automation.choices.toggle(ha.server, domain, byId[entity.id]?.let { Chosen(it.entityId, it.name) } ?: entity, !on)
-            }
-        }
-        if (onDone != null) {
-            item(key = "done") {
-                ZuneRow("done choosing", Modifier.zuneItem(rows.size), detail = "show the $words switched on", onClick = onDone)
             }
         }
     }

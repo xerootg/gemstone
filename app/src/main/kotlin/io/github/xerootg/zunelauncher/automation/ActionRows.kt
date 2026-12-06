@@ -4,6 +4,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import io.github.xerootg.zunelauncher.Screen
 import io.github.xerootg.zunelauncher.ZuneApp
 import io.github.xerootg.zunelauncher.data.Pin
 import io.github.xerootg.zunelauncher.ui.LocalOverlay
@@ -19,6 +20,12 @@ fun pinEntry(app: ZuneApp, action: AutomationAction): MenuAction {
     val pin = actionPin(action)
     return MenuAction(if (app.prefs.isPinned(pin)) "unpin from home" else "pin to home") { app.prefs.togglePin(pin) }
 }
+
+/**
+ * The hold-menu entry that opens where an action is set up, [place] in settings: the page it
+ * was chosen or written on. Everything about choosing and changing actions is there.
+ */
+fun settingsEntry(open: (Screen) -> Unit, place: Screen) = MenuAction("open in settings") { open(place) }
 
 /** Move up and move down for the row at [index] of [count], greyed at either end. */
 fun moveEntries(index: Int, count: Int, move: (Int) -> Unit) = listOf(
