@@ -205,6 +205,23 @@ class ImmichSourceTest {
     }
 
     @Test
+    fun aSlowFileOutlastsTheWholeCallLimitThatHoldsTheApiCalls() = runBlocking {
+        // A body that keeps coming, slowly, for longer than the whole-call limit of the client.
+        val short = OkHttpClient.Builder().callTimeout(1, TimeUnit.SECONDS).build()
+        val client = ImmichClient(short, server.url("/"), KEY)
+        val body = "x".repeat(40)
+        answers = { MockResponse().setBody(body).throttleBody(10, 500, TimeUnit.MILLISECONDS) }
+
+        assertEquals(body, client.open(client.url("assets/$P1/original")) { it.body!!.string() })
+        try {
+            client.get("users/me", emptyList(), ImmichUser.serializer())
+            fail("an API call is held to the whole-call limit")
+        } catch (e: ImmichException) {
+            assertEquals(SourceTrouble.Unreachable, e.trouble)
+        }
+    }
+
+    @Test
     fun aRefusedKeyPutsTheSourceInTroubleAndSaysWhy() = runBlocking {
         answers = { json("""{"message":"Invalid API key"}""", code = 401) }
         val source = source()

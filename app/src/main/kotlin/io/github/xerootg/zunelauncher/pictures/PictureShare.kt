@@ -8,6 +8,7 @@ import androidx.core.content.FileProvider
 import io.github.xerootg.zunelauncher.sources.ServerException
 import io.github.xerootg.zunelauncher.sources.immich.ImmichSource
 import io.github.xerootg.zunelauncher.sources.troubleLine
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -36,13 +37,24 @@ class PictureShare(context: Context) {
             withContext(Dispatchers.IO) { download(source, id) }
         } catch (e: ServerException) {
             return troubleLine(e.trouble)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // Anything else is this side failing to keep the file: a line, never a crash.
+            Log.w(TAG, "cannot keep the picture to share: ${e.javaClass.simpleName}")
+            return CANNOT_KEEP
         }
         val (file, mime) = when (kept) {
             is Kept.Done -> kept.file to kept.mime
             Kept.TooLarge -> return TOO_LARGE
             Kept.NotKept -> return CANNOT_KEEP
         }
-        val uri = FileProvider.getUriForFile(from, authority, file)
+        // The provider refuses a file outside its folders; a line, not a crash.
+        val uri = try {
+            FileProvider.getUriForFile(from, authority, file)
+        } catch (e: IllegalArgumentException) {
+            return CANNOT_KEEP
+        }
         val send = Intent(Intent.ACTION_SEND)
             .setType(mime)
             .putExtra(Intent.EXTRA_STREAM, uri)

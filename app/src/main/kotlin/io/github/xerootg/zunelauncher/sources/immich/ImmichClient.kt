@@ -12,6 +12,7 @@ import okhttp3.HttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
+import java.util.concurrent.TimeUnit
 
 /** A failed call. Its message names the kind of trouble and the HTTP status only, never an address or the key. */
 internal class ImmichException(trouble: SourceTrouble, aboutServer: Boolean = true, val status: Int? = null) :
@@ -19,10 +20,11 @@ internal class ImmichException(trouble: SourceTrouble, aboutServer: Boolean = tr
 
 /**
  * Calls to one Immich server's REST API (API version 2 and later, the same paths and fields up to
- * the current 3.4 series), with the owner's API key in the `x-api-key` header. Every call has the
- * shared client's timeouts, is cancelled with the coroutine that made it, follows redirects only
- * on the same server so the key never goes to another host, and fails only as an
- * [ImmichException].
+ * the current 3.4 series), with the owner's API key in the `x-api-key` header. Every API call has
+ * the shared client's timeouts; a file read by [open] has no limit on the whole call, only on each
+ * read, as an original of tens of megabytes over a slow link outlasts twenty seconds. Every call
+ * is cancelled with the coroutine that made it, follows redirects only on the same server so the
+ * key never goes to another host, and fails only as an [ImmichException].
  *
  * Paths used: `GET /api/server/ping` (the address is an Immich server, asked without the key),
  * `GET /api/users/me` (the key works), `GET /api/albums`, `GET /api/timeline/buckets` and
@@ -33,6 +35,7 @@ internal class ImmichException(trouble: SourceTrouble, aboutServer: Boolean = tr
  */
 internal class ImmichClient(http: OkHttpClient, val base: HttpUrl, private val key: String?) {
     private val http = http.sameServerOnly()
+    private val files = http.newBuilder().callTimeout(0, TimeUnit.SECONDS).readTimeout(FILE_READ_SECONDS, TimeUnit.SECONDS).build().sameServerOnly()
 
     /** The address of [path] under the server's API, with [params]. Carries no key. */
     fun url(path: String, params: List<Pair<String, String>> = emptyList()): HttpUrl =
@@ -42,26 +45,26 @@ internal class ImmichClient(http: OkHttpClient, val base: HttpUrl, private val k
     fun headers(): Map<String, String> = key?.let { mapOf(KEY_HEADER to it) }.orEmpty()
 
     suspend fun <T> get(path: String, params: List<Pair<String, String>>, reader: KSerializer<T>, withKey: Boolean = true): T =
-        call(url(path, params), withKey, wantsJson = true) { reply ->
+        call(http, url(path, params), withKey, wantsJson = true) { reply ->
             val text = reply.body?.string() ?: throw ImmichException(SourceTrouble.Failed)
             json.decodeFromString(reader, text)
         }
 
     /**
      * Opens [url] and hands the successful answer to [read], on the IO dispatcher; for the files
-     * themselves, which are read as a stream rather than as text.
+     * themselves, which are read as a stream rather than as text, for as long as the bytes keep coming.
      */
-    suspend fun <T> open(url: HttpUrl, read: (Response) -> T): T = call(url, withKey = true, wantsJson = false, read)
+    suspend fun <T> open(url: HttpUrl, read: (Response) -> T): T = call(files, url, withKey = true, wantsJson = false, read)
 
     // Only a call that wants JSON says so: a file is asked for as whatever kind it is.
-    private suspend fun <T> call(url: HttpUrl, withKey: Boolean, wantsJson: Boolean, read: (Response) -> T): T {
+    private suspend fun <T> call(client: OkHttpClient, url: HttpUrl, withKey: Boolean, wantsJson: Boolean, read: (Response) -> T): T {
         if (withKey && key == null) throw ImmichException(SourceTrouble.SignedOut)
         val request = Request.Builder().url(url).apply {
             if (withKey) headers().forEach { (k, v) -> header(k, v) }
             if (wantsJson) header("Accept", "application/json")
         }.build()
         return try {
-            http.fetch(request) { reply ->
+            client.fetch(request) { reply ->
                 when (reply.code) {
                     // 403 is a key without the permission a call needs, which the owner fixes the same way.
                     401, 403 -> throw ImmichException(SourceTrouble.WrongSignIn, status = reply.code)
@@ -82,6 +85,9 @@ internal class ImmichClient(http: OkHttpClient, val base: HttpUrl, private val k
 
     companion object {
         const val KEY_HEADER = "x-api-key"
+
+        /** How long a file being read may go without a byte before the read gives up. */
+        const val FILE_READ_SECONDS = 30L
 
         val json = Json {
             ignoreUnknownKeys = true

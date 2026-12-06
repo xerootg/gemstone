@@ -12,6 +12,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.sp
@@ -28,6 +29,7 @@ import io.github.xerootg.zunelauncher.motion.zunePress
 import io.github.xerootg.zunelauncher.music.EmptyLine
 import io.github.xerootg.zunelauncher.music.LoadingLine
 import io.github.xerootg.zunelauncher.sources.immich.ImmichSource
+import kotlinx.coroutines.flow.first
 import io.github.xerootg.zunelauncher.sources.immich.Picture
 import io.github.xerootg.zunelauncher.sources.immich.PictureFolder
 import io.github.xerootg.zunelauncher.sources.troubleLine
@@ -97,11 +99,20 @@ private fun FolderGrid(app: ZuneApp, source: ImmichSource, folder: PictureFolder
     val scope = rememberCoroutineScope()
     // The source read again (counts refreshed), the grid reads the folder again too.
     val revision by source.revision.collectAsState()
-    val list = remember(source, folder, revision) { app.pictures.list(source, folder) }
-    LaunchedEffect(list) { list.more() }
+    val fresh = remember(source, folder, revision) { app.pictures.list(source, folder) }
+    // The grid keeps drawing what it had until the fresh read's first pictures land, so coming
+    // back to the app after a while does not empty it and drop the owner back to the top.
+    var list by remember(source, folder) { mutableStateOf(fresh) }
+    LaunchedEffect(fresh) {
+        fresh.more()
+        snapshotFlow { fresh.items }.first { it != null }
+        list = fresh
+    }
     var shareLine by remember { mutableStateOf<String?>(null) }
     val items = list.items.orEmpty()
-    val trouble = list.trouble
+    // A fresh read that fails says so over what is still shown, and its retry is the one asked.
+    val failing = if (fresh.trouble != null) fresh else list
+    val trouble = failing.trouble
     // One share at a time: a second of the same picture would write over the first's file.
     val share: (Picture) -> Unit = { picture ->
         if (shareLine != Sharing) {
@@ -117,7 +128,7 @@ private fun FolderGrid(app: ZuneApp, source: ImmichSource, folder: PictureFolder
     }
     val line: (@Composable () -> Unit)? = when {
         shareLine != null -> { { EmptyLine(shareLine.orEmpty()) } }
-        trouble != null -> { { EmptyLine(troubleLine(trouble), Modifier.zunePress(highlight = palette.text) { app.sources.retry(); list.retry() }) } }
+        trouble != null -> { { EmptyLine(troubleLine(trouble), Modifier.zunePress(highlight = palette.text) { app.sources.retry(); failing.retry() }) } }
         list.items == null -> { { LoadingLine() } }
         items.isEmpty() && list.done -> { { EmptyLine("nothing in here") } }
         else -> null

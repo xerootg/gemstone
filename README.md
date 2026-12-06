@@ -557,8 +557,10 @@ Pictures live in `pictures/`, fed by an Immich server (`sources/immich/`). Its a
 library like the media servers but lists no music or video there: it is there so its thumbnails
 load through the artwork loader and its videos play through the player by late address, so the
 key never reaches a queued item, the media session or the artwork cache's keys. The key goes
-only in the `x-api-key` header, and calls follow redirects only on the same server, so it never
-goes to another host. It uses Immich's REST API as it stands from version 2 through the 3.4
+only in the `x-api-key` header, and its own calls follow redirects only on the same server, so
+they never hand it to another host. Video playback is the exception for now: it goes through the
+player's shared transport, which every header-signed source uses and which follows a redirect
+anywhere with the header still on. It uses Immich's REST API as it stands from version 2 through the 3.4
 series: `GET /api/server/ping` and `GET /api/users/me` to sign in, `GET /api/albums`,
 `GET /api/timeline/buckets` and `GET /api/timeline/bucket` (the months, and each month's pictures,
 for the whole timeline or one album), `GET /api/assets/<id>` and `GET /api/assets/<id>/original`

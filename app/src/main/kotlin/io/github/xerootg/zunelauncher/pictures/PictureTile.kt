@@ -36,6 +36,7 @@ import io.github.xerootg.zunelauncher.ui.ZuneType
 import io.github.xerootg.zunelauncher.ui.hangFrom
 import io.github.xerootg.zunelauncher.ui.lightWash
 import io.github.xerootg.zunelauncher.ui.zuneUnits
+import kotlin.math.pow
 
 // A tile's slot, and the photo window in it, two in from the slot's left and flush with its top,
 // so neighbouring photos stand four apart and two from each screen edge.
@@ -67,6 +68,9 @@ private const val FrameUnits = 1f
 private const val GlowReach = 15f
 private const val GlowAlpha = 0.8f
 private const val GlowSteps = 6
+
+// Each ring's alpha, so that all of them laid over each other next to the photo come to GlowAlpha.
+private val GlowStepAlpha = 1f - (1f - GlowAlpha).pow(1f / GlowSteps)
 
 /** How bright the count and name rest, and held. */
 private const val TextRest = 0.7f
@@ -122,7 +126,7 @@ fun PictureTile(
                 val unit = size.width / PhotoWidth
                 for (step in 1..GlowSteps) {
                     val out = GlowReach * unit * step / GlowSteps
-                    drawRect(palette.text, Offset(-out, -out), Size(size.width + 2 * out, size.height + 2 * out), alpha = GlowAlpha / GlowSteps / 2f)
+                    drawRect(palette.text, Offset(-out, -out), Size(size.width + 2 * out, size.height + 2 * out), alpha = GlowStepAlpha)
                 }
             }.background(palette.text.copy(alpha = 0.1f)).clipToBounds(),
         ) {
