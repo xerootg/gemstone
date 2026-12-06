@@ -1,17 +1,13 @@
 package io.github.xerootg.zunelauncher.settings
 
-import io.github.xerootg.zunelauncher.ui.hangFrom
 import androidx.compose.foundation.lazy.rememberLazyListState
-import io.github.xerootg.zunelauncher.ui.AllLines
 import io.github.xerootg.zunelauncher.ui.scrollBar
 import android.os.Build
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.runtime.Composable
@@ -28,14 +24,11 @@ import io.github.xerootg.zunelauncher.motion.zuneItem
 import io.github.xerootg.zunelauncher.sources.Account
 import io.github.xerootg.zunelauncher.sources.ServerAddress
 import io.github.xerootg.zunelauncher.ui.EntryKind
-import io.github.xerootg.zunelauncher.ui.LocalPalette
 import io.github.xerootg.zunelauncher.ui.ZuneIcon
-import io.github.xerootg.zunelauncher.ui.ZuneRow
 import io.github.xerootg.zunelauncher.ui.ZuneScreen
-import io.github.xerootg.zunelauncher.ui.ZuneText
 import io.github.xerootg.zunelauncher.ui.ZuneTextBox
-import io.github.xerootg.zunelauncher.ui.ZuneType
 import io.github.xerootg.zunelauncher.ui.ZuneWideButton
+import io.github.xerootg.zunelauncher.ui.listFoot
 import io.github.xerootg.zunelauncher.ui.zuneUnits
 import kotlinx.coroutines.launch
 
@@ -86,12 +79,13 @@ fun AccountScreen(app: ZuneApp, id: String?, kind: String) {
     // The rows after the device name's box arrive one step later where it is shown.
     val extra = if (gpodder) 1 else 0
 
-    ZuneScreen(existing?.label ?: "add a server") {
+    // Opened from the media sources, it starts where every settings page does.
+    ZuneScreen(existing?.label ?: "add a server", contentTop = SettingsTop) {
         val list = rememberLazyListState()
         LazyColumn(
             Modifier.fillMaxSize().imePadding().scrollBar(list),
             list,
-            contentPadding = WindowInsets.navigationBars.asPaddingValues(),
+            contentPadding = PaddingValues(top = zuneUnits(SettingsLead), bottom = listFoot() + zuneUnits(SettingsTail)),
         ) {
             item(key = "about") {
                 FormNote(
@@ -131,20 +125,21 @@ fun AccountScreen(app: ZuneApp, id: String?, kind: String) {
             item(key = "way") {
                 // Jellyfin and gpodder servers have no key a user can make for themselves: the
                 // choice stays in its place, greyed, saying so.
-                ZuneRow(
+                val way = when {
+                    homeAssistant -> "a long-lived access token"
+                    jellyfin -> "a password, exchanged for a token and then forgotten; jellyfin signs in no other way here"
+                    gpodder -> "a password, kept sealed on this phone"
+                    audiobookshelf && useKey -> "an api key made on the server under settings, api keys; tap for a password"
+                    audiobookshelf -> "a password, exchanged for a token and then forgotten; tap for an api key"
+                    useKey -> "an api key made on the server, for servers that offer them; tap for a password"
+                    else -> "a password, exchanged for a token where the server allows it; tap for an api key"
+                }
+                val fixed = jellyfin || gpodder || homeAssistant
+                SettingRow(
                     "sign in with",
                     Modifier.zuneItem(4),
-                    enabled = !jellyfin && !gpodder && !homeAssistant,
-                    detail = when {
-                        homeAssistant -> "a long-lived access token"
-                        jellyfin -> "a password, exchanged for a token and then forgotten; jellyfin signs in no other way here"
-                        gpodder -> "a password, kept sealed on this phone"
-                        audiobookshelf && useKey -> "an api key made on the server under settings, api keys; tap for a password"
-                        audiobookshelf -> "a password, exchanged for a token and then forgotten; tap for an api key"
-                        useKey -> "an api key made on the server, for servers that offer them; tap for a password"
-                        else -> "a password, exchanged for a token where the server allows it; tap for an api key"
-                    },
-                    detailLines = AllLines,
+                    detail = way.takeUnless { fixed },
+                    blocked = way.takeIf { fixed },
                 ) { useKey = !useKey; problem = null }
             }
             // The longer explanations go in a note, which has room for three lines.
@@ -194,7 +189,7 @@ fun AccountScreen(app: ZuneApp, id: String?, kind: String) {
             }
             if (existing != null) {
                 item(key = "out") {
-                    ZuneRow("sign out", Modifier.zuneItem(8 + extra), detail = "forgets this server and its sign-in on this phone", detailLines = AllLines) {
+                    SettingRow("sign out", Modifier.zuneItem(8 + extra), detail = "forgets this server and its sign-in on this phone") {
                         app.sources.remove(existing.id)
                         back()
                     }
@@ -204,14 +199,11 @@ fun AccountScreen(app: ZuneApp, id: String?, kind: String) {
     }
 }
 
-/** A faint line of explanation in a form, on as many lines as it needs. */
+/**
+ * A dimmed line of explanation in a form, on as many lines as it needs: the paragraph type the
+ * settings pages explain themselves in, 8 units clear of what is above and below it.
+ */
 @Composable
 fun FormNote(text: String, modifier: Modifier = Modifier) {
-    ZuneText(
-        text,
-        ZuneType.Detail,
-        modifier.padding(horizontal = zuneUnits(8f)).hangFrom(8f, ZuneType.Detail).padding(bottom = zuneUnits(8f)),
-        color = LocalPalette.current.dim,
-        maxLines = AllLines,
-    )
+    SettingHint(text, modifier.padding(bottom = zuneUnits(8f)), top = 8f)
 }

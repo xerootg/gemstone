@@ -26,9 +26,14 @@ import io.github.xerootg.zunelauncher.ui.zuneUnits
 
 /**
  * An information page: plain lines of text that cannot be tapped. The main fact is large and
- * bold, the one under it dimmed, then a paragraph. The panel scrolls only so that a short
- * screen or a phone turned on its side can still reach all of it.
+ * bold, the one under it dimmed, then a paragraph, all below a slot kept for a picture at the
+ * top, which also keeps the main fact clear of the header's lower strokes. The panel scrolls
+ * only so that a short screen or a phone turned on its side can still reach all of it.
  */
+// The slot at the top of an information page for its picture, and the gap under it, in units.
+private const val PictureSlot = 50f
+private const val PictureGap = 26f
+
 @Composable
 fun AboutPage() {
     val context = LocalContext.current
@@ -44,17 +49,19 @@ fun AboutPage() {
                 .navigationBarsPadding()
                 .padding(start = zuneUnits(8f), end = zuneUnits(4f)),
         ) {
-            // Each line placed by its baseline: the main fact's line box at the top, the line
-            // under it 23 lower and the paragraph 65 lower, whatever the faces put below them.
+            Spacer(Modifier.height(zuneUnits(PictureSlot + PictureGap)))
+            // Each line placed by its baseline in its row, whatever the faces put below them: the
+            // main fact's 21-unit row, then the dimmed line's 19-unit row, then 17 units on, the
+            // paragraph. Set tight, the first two lines' boxes rise a little into their rows.
             Box {
-                ZuneText(stringResource(R.string.app_name).lowercase(), ZuneType.InfoMain, Modifier.hangFrom(0f, ZuneType.InfoMain))
-                ZuneText("version $version", ZuneType.SettingLine, Modifier.hangFrom(23f, ZuneType.SettingLine), color = palette.text.copy(alpha = 0.6f))
+                ZuneText(stringResource(R.string.app_name).lowercase(), ZuneType.InfoMain, Modifier.hangFrom(-8f, ZuneType.InfoMain))
+                ZuneText("version $version", ZuneType.SettingLine, Modifier.hangFrom(15f, ZuneType.SettingLine), color = palette.text.copy(alpha = 0.6f))
                 ZuneText(
                     "free software under the GNU GPL v3. the Selawik font is used under the SIL Open Font License. " +
                         "YouTube Music songs are played with NewPipe Extractor (GPL v3), and its client and sign-in follow InnerTune and Metrolist (both GPL v3). " +
                         "AirPods and Beats are read the way CAPod (GPL v3) reads them.",
                     ZuneType.InfoBody,
-                    Modifier.hangFrom(65f, ZuneType.InfoBody),
+                    Modifier.hangFrom(57f, ZuneType.InfoBody),
                     maxLines = Int.MAX_VALUE,
                 )
             }

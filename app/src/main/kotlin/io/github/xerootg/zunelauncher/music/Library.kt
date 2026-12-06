@@ -137,9 +137,13 @@ fun CroppedArt(
     }
 }
 
+/** The gap a list leaves above its first line, in units. */
+const val ListGap = 16f
+
 /**
  * The line a library page shows where its list would be when there is nothing to list: 9 units
- * in, 16 down, a sentence that wraps keeping its lines close.
+ * in, 16 down, a sentence that wraps keeping its lines close. Standing alone at the top of a
+ * list, it comes after the list's [ListGap].
  */
 @Composable
 fun EmptyLine(text: String, modifier: Modifier = Modifier, color: Color = LocalPalette.current.text) {

@@ -9,6 +9,7 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.text.BasicText
@@ -44,7 +45,8 @@ fun ZuneWideButton(icon: ZuneIcon, label: String, modifier: Modifier = Modifier,
             .height(zuneUnits(64f))
             .clickable(source, indication = null, enabled = enabled, role = Role.Button, onClick = onClick),
     ) {
-        Box(Modifier.padding(start = zuneUnits(4f)).size(zuneUnits(64f)), contentAlignment = Alignment.Center) {
+        // The icon stands 2 units above the row's middle, its ring clear of the row's foot.
+        Box(Modifier.padding(start = zuneUnits(4f)).offset(y = zuneUnits(-2f)).size(zuneUnits(64f)), contentAlignment = Alignment.Center) {
             RoundGlyph(icon, RoundSpec.Wide, palette.text, { glow.value }, dim, dim)
         }
         val style = ZuneType.Strong.copy(color = palette.text.copy(alpha = dim)).onCanvas()

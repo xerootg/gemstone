@@ -1,6 +1,8 @@
 package io.github.xerootg.zunelauncher.market
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListScope
@@ -30,6 +32,7 @@ import io.github.xerootg.zunelauncher.motion.Settle
 import io.github.xerootg.zunelauncher.motion.ZuneMotion
 import io.github.xerootg.zunelauncher.motion.zuneContent
 import io.github.xerootg.zunelauncher.music.PictureRow
+import io.github.xerootg.zunelauncher.music.ListGap
 import io.github.xerootg.zunelauncher.music.rememberPlace
 import io.github.xerootg.zunelauncher.ui.ToolbarAction
 import io.github.xerootg.zunelauncher.ui.ZuneIcon
@@ -94,14 +97,16 @@ fun TopSongsScreen(app: ZuneApp, open: (Screen, HeroOrigin?) -> Unit) {
         val listed = shelf.parts.orEmpty().flatMap(ShelfPart<MarketSong>::items)
         HoldTiming(ZuneMotion.SocialHoldMenu) {
             Listing {
+                // The toolbar's gap is the one the shelf's first heading or line hangs in, so the
+                // rows start as close under it as a list's do under its top.
                 item {
                     ZuneToolbar(
                         listOf(ToolbarAction(ZuneIcon.Play, "play these songs", enabled = listed.any { it.track != null }) { actions.play(listed) }),
                         Modifier.padding(top = zuneUnits(16f)),
-                        gap = 16f,
+                        gap = 0f,
                     )
                 }
-                shelfParts(shelf, empty = "no songs here", none = NoMusicCatalogue, recovery = recovery) { part ->
+                shelfParts(shelf, empty = "no songs here", none = NoMusicCatalogue, recovery = recovery, lead = 0f) { part ->
                     items(part.items) { song ->
                         val name = rememberPlace()
                         PictureSongRow(song, name, onLongClick = { actions.songMenu(song) }) {
@@ -166,6 +171,7 @@ private fun Genres(app: ZuneApp, providers: List<MarketProvider>, chosen: GenreC
     val all = rememberPlace()
     // One group of which one is picked, to a screen reader.
     Listing(Modifier.semantics { selectableGroup() }) {
+        item { Spacer(Modifier.height(zuneUnits(ListGap))) }
         item { NameRow("all genres", all, selected = chosen == null) { pick(null) } }
         genreRows(shelf, chosen, recovery, pick)
     }

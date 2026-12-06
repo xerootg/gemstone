@@ -56,7 +56,7 @@ fun MarketSearchScreen(app: ZuneApp, query: String, open: (Screen, HeroOrigin?) 
     Box(Modifier.fillMaxSize()) {
         MarketBackdrop(rememberBackdropPicture(providers))
         ZuneScreen("search", contentTop = 65f, contentMotion = { zuneContent(0f, stillLeavingForward = { sections.getOrNull(pager.currentPage) == "albums" }) }) {
-            if (sections.isEmpty()) return@ZuneScreen if (ready) NothingSearchable(open) else LoadingLine()
+            if (sections.isEmpty()) return@ZuneScreen StripPageLine { if (ready) NothingSearchable(open) else LoadingLine() }
             HoldTiming {
                 ZunePivot(sections, stripMoves = StoreStripMoves, caption = query, pager = pager) { page ->
                     when (sections[page]) {

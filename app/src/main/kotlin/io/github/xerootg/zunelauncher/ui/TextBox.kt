@@ -33,7 +33,7 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.text.TextStyle
 import io.github.xerootg.zunelauncher.motion.ZuneMotion
 
 /** What a box is for, which decides its keyboard and whether it shows what is typed. */
@@ -77,13 +77,15 @@ enum class EntryKind(val options: KeyboardOptions, val oneLine: Boolean) {
 }
 
 /**
- * A box to type into: a rounded box in the text colour at 0.4, inset 8 units from each side,
- * with the text 8 units inside it. At the touch it brightens and what is typed gains a soft
- * glow; both settle back over eight frames. Prose and literal text wrap onto as many lines as
- * they need, and
- * the enter key starts a new line: it never acts on what was typed, so nothing is sent by a
- * stray press of enter. The other [kind]s are one line, for a form; a [EntryKind.Search] box
- * hands what was typed to [onSearch] when the keyboard's search key is pressed.
+ * A box to type into: a box in the text colour at 0.4 with barely rounded corners, inset
+ * [inset] units from each side, with the text 8 units inside it in [style]. The prompt is in the
+ * full text colour, as what is typed will be. The box keeps 4 units clear above and below it, so
+ * a one-line box takes a 44-unit slot and two boxes in a row stand 8 apart. At the touch it
+ * brightens and what is typed gains a soft glow; both settle back over eight frames. Prose and
+ * literal text wrap onto as many lines as they need, and the enter key starts a new line: it
+ * never acts on what was typed, so nothing is sent by a stray press of enter. The other [kind]s
+ * are one line, for a form; a [EntryKind.Search] box hands what was typed to [onSearch] when the
+ * keyboard's search key is pressed.
  */
 @Composable
 fun ZuneTextBox(
@@ -93,6 +95,8 @@ fun ZuneTextBox(
     modifier: Modifier = Modifier,
     minLines: Int = 3,
     kind: EntryKind = EntryKind.Prose,
+    inset: Float = 8f,
+    style: TextStyle = ZuneType.Entry,
     onSearch: () -> Unit = {},
 ) {
     val lines = if (kind.oneLine) 1 else minLines
@@ -108,13 +112,13 @@ fun ZuneTextBox(
     // The field takes the plain ramp style: it lays its text out at the density the app provides,
     // whose sp already follow the canvas. Only text drawn directly (the prompt, the glow copy)
     // takes the correction, so all three come out the same size.
-    val style = ZuneType.Entry.copy(color = palette.text)
-    val corner = zuneUnits(6f)
-    val inset = zuneUnits(8f)
+    val shown = style.copy(color = palette.text)
+    val corner = zuneUnits(BoxCorner)
+    val padding = zuneUnits(8f)
     BasicTextField(
         value = value,
         onValueChange = onValueChange,
-        textStyle = style,
+        textStyle = shown,
         cursorBrush = SolidColor(palette.accent),
         minLines = lines,
         singleLine = kind.oneLine,
@@ -122,7 +126,7 @@ fun ZuneTextBox(
         keyboardOptions = kind.options,
         keyboardActions = KeyboardActions(onSearch = { onSearch() }),
         interactionSource = source,
-        modifier = modifier.fillMaxWidth().padding(horizontal = inset),
+        modifier = modifier.fillMaxWidth().padding(horizontal = zuneUnits(inset), vertical = zuneUnits(BoxClear)),
         decorationBox = { field ->
             Box(
                 Modifier
@@ -133,16 +137,16 @@ fun ZuneTextBox(
                             cornerRadius = CornerRadius(corner.toPx()),
                         )
                     }
-                    .padding(inset),
+                    .padding(padding),
             ) {
-                if (value.isEmpty()) ZuneText(prompt, ZuneType.Entry, color = palette.text.copy(alpha = 0.6f), maxLines = lines)
+                if (value.isEmpty()) ZuneText(prompt, style, maxLines = lines)
                 // A blurred copy of the text under the field, faded while drawing so a press does
                 // not recompose the box; it lines up because it has the same style and width.
                 if (lit && value.isNotEmpty() && !secret) {
                     BasicText(
                         value,
                         Modifier.fillMaxWidth().graphicsLayer { alpha = glow.value },
-                        style.copy(shadow = Shadow(palette.text.copy(alpha = 0.8f), blurRadius = 24f)).onCanvas(),
+                        shown.copy(shadow = Shadow(palette.text.copy(alpha = 0.8f), blurRadius = 24f)).onCanvas(),
                         softWrap = !kind.oneLine,
                         maxLines = if (kind.oneLine) 1 else Int.MAX_VALUE,
                     )
@@ -153,11 +157,15 @@ fun ZuneTextBox(
     )
 }
 
-/** A faint line across the page, 256 units long and 8 in, feathered at both ends. */
+// The box's corner radius, and the room it keeps clear above and below itself, in units.
+private const val BoxCorner = 3f
+private const val BoxClear = 4f
+
+/** A faint line across the page, 256 units long, 2 thick and 8 in, feathered at both ends. */
 @Composable
 fun Hairline(modifier: Modifier = Modifier) {
     val color = LocalPalette.current.text
-    Canvas(modifier.padding(start = zuneUnits(8f)).width(zuneUnits(256f)).height(1.dp)) {
+    Canvas(modifier.padding(start = zuneUnits(8f)).width(zuneUnits(256f)).height(zuneUnits(2f))) {
         drawRect(Brush.horizontalGradient(listOf(Color.Transparent, color.copy(alpha = 0.4f), color.copy(alpha = 0.4f), Color.Transparent)))
     }
 }

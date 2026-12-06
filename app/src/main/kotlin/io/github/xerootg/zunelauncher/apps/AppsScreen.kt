@@ -15,7 +15,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.ui.platform.LocalDensity
+import io.github.xerootg.zunelauncher.ui.PressText
+import io.github.xerootg.zunelauncher.ui.hangFrom
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -142,15 +146,30 @@ fun AppsScreen(app: ZuneApp) {
     }
 }
 
+// The letter picker's grid, in units: how far in from the left it starts, and the least room
+// above its first row. Below a tall status bar, the grid starts that much clear of the bar instead.
+private const val PickerLeft = 10f
+private const val PickerTop = 24f
+private const val PickerClear = 4f
+
+// Where the word that closes the picker stands in its slot, in units.
+private const val CloseLeft = 12f
+private const val CloseTop = 22f
+
 /**
  * Letter picker: the list dims and a grid of letter tiles rises into place. Tapping a lit
- * letter jumps the list to that group.
+ * letter jumps the list to that group. The first slot holds a small word that closes it, as
+ * tapping beside the tiles and the system's back do; with it the grid is seven full rows of four.
  */
 @Composable
 fun JumpList(present: Set<String>, onDismiss: () -> Unit, onPick: (String) -> Unit) {
     val palette = LocalPalette.current
     val arrival = rememberArrival()
     val rise = zuneUnits(100f)
+    val density = LocalDensity.current
+    val bar = with(density) { WindowInsets.statusBars.getTop(density).toDp() }
+    // A fixed place from the top of the screen, unless the status bar reaches down into it.
+    val top = maxOf(zuneUnits(PickerTop), bar + zuneUnits(PickerClear))
     Box(
         Modifier
             .fillMaxSize()
@@ -164,8 +183,7 @@ fun JumpList(present: Set<String>, onDismiss: () -> Unit, onPick: (String) -> Un
     )
     Column(
         Modifier
-            .statusBarsPadding()
-            .padding(start = zuneUnits(8f), top = zuneUnits(30f))
+            .padding(start = zuneUnits(PickerLeft), top = top)
             .graphicsLayer {
                 // Holds still for the first fifth, then rises while it fades in.
                 val e = Settle.Firm.transform(((arrival() - 0.2f) / 0.8f).coerceIn(0f, 1f))
@@ -173,15 +191,31 @@ fun JumpList(present: Set<String>, onDismiss: () -> Unit, onPick: (String) -> Un
                 alpha = e
             },
     ) {
-        IndexLetters.chunked(4).forEach { letters ->
+        (listOf<String?>(null) + IndexLetters.map { it.toString() }).chunked(4).forEach { slots ->
             // Each tile's outline is smaller than its slot, which leaves the gaps between them.
             Row {
-                for (char in letters) {
-                    val letter = char.toString()
-                    val active = letter in present
-                    LetterMarker(letter, MarkerShape.Picker, active = active) { onPick(letter) }
+                for (letter in slots) {
+                    if (letter == null) {
+                        CloseWord(onDismiss)
+                    } else {
+                        LetterMarker(letter, MarkerShape.Picker, active = letter in present) { onPick(letter) }
+                    }
                 }
             }
         }
     }
+}
+
+/** The picker's first slot: a small word in the heaviest weight that closes it, glowing while pressed. */
+@Composable
+private fun CloseWord(onDismiss: () -> Unit) {
+    val slot = zuneUnits(MarkerShape.Picker.slotWidth)
+    PressText(
+        "back",
+        ZuneType.Heading,
+        LocalPalette.current.text,
+        Modifier.padding(start = zuneUnits(CloseLeft)).hangFrom(CloseTop, ZuneType.Heading),
+        touch = Modifier.size(slot),
+        onClick = onDismiss,
+    )
 }

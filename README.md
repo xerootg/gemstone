@@ -18,7 +18,7 @@ with Jetpack Compose. Licensed under the GNU GPL v3.
   pressing it again and again flips between the two. Coming back from another app always
   lands on the menu.
 - **Apps**: every launchable app across profiles, grouped by letter. Drag along the index on
-  the right edge to run through the alphabet, tap a letter marker for the letter picker, type
+  the right edge to run through the alphabet, tap a letter marker for the letter picker (its first tile, "back", closes it), type
   in the search row to filter, long-press for pin, rename, hide, app info and uninstall.
   A new name is the launcher's own label for the app, kept per app and profile and used
   wherever the launcher shows it; saving an empty name gives back the app's own, and
@@ -167,7 +167,7 @@ with Jetpack Compose. Licensed under the GNU GPL v3.
   while. Changes made while the server cannot be reached are kept and sent on the next try.
   Downloading for listening offline, and reading feeds in the background, are not built.
 - **Marketplace**: a place to discover music and apps, fed by catalogues. Its front page has
-  music, apps and a box to search in. Music is a twist of new releases (a grid of covers), picks
+  music, apps and a box to search in, resting on the bottom edge of the screen. Music is a twist of new releases (a grid of covers), picks
   (wide tiles), playlists (a grid of covers, where some catalogue has them) and charts: top
   albums and top songs, each with a list of genres to narrow it to one. Albums and songs have
   pages of their own with play and add to queue; a song's artist opens their library page.

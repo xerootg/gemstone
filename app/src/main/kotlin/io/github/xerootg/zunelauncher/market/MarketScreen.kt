@@ -20,7 +20,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.graphicsLayer
@@ -38,15 +37,20 @@ import io.github.xerootg.zunelauncher.motion.Phase
 import io.github.xerootg.zunelauncher.motion.zuneMotion
 import io.github.xerootg.zunelauncher.ui.EntryKind
 import io.github.xerootg.zunelauncher.ui.LocalPalette
+import io.github.xerootg.zunelauncher.ui.PressText
+import io.github.xerootg.zunelauncher.ui.ReasonAlpha
+import io.github.xerootg.zunelauncher.ui.StripTop
 import io.github.xerootg.zunelauncher.ui.ZuneScreen
+import io.github.xerootg.zunelauncher.ui.restOnFoot
 import io.github.xerootg.zunelauncher.ui.ZuneText
 import io.github.xerootg.zunelauncher.ui.ZuneTextBox
 import io.github.xerootg.zunelauncher.ui.ZuneType
 import io.github.xerootg.zunelauncher.ui.rootRect
 import io.github.xerootg.zunelauncher.ui.zuneUnits
 
-/** Where the entries start, in units down the screen: they fill its lower half. */
-private const val EntriesTop = 240f
+/** The search entry's height, and the box's own inset from each side within it, in units. */
+private const val SearchRow = 48f
+private const val SearchInset = 4f
 
 /**
  * What makes the apps entry usable, while no catalogue offers apps. F-Droid always does today, so
@@ -66,9 +70,10 @@ private val EntryMoves = Moves(
 )
 
 /**
- * The marketplace's front page: music, apps and a box to search in, in the lower half of the
- * screen over the marketplace's backdrop. Apps stays in its place, greyed with a line saying why, until
- * some catalogue offers apps. Nothing is bought here, so there is no cart.
+ * The marketplace's front page: music, apps and a box to search in, stacked on the bottom edge
+ * of the screen over the marketplace's backdrop, however tall the screen. Apps stays in its place,
+ * greyed with a line saying why, until some catalogue offers apps. Nothing is bought here, so
+ * there is no cart.
  */
 @Composable
 fun MarketScreen(app: ZuneApp, open: (Screen, HeroOrigin?) -> Unit) {
@@ -78,26 +83,31 @@ fun MarketScreen(app: ZuneApp, open: (Screen, HeroOrigin?) -> Unit) {
     var searchBox by remember { mutableStateOf<Rect?>(null) }
     Box(Modifier.fillMaxSize()) {
         MarketBackdrop(rememberBackdropPicture(providers))
-        ZuneScreen("marketplace", contentTop = EntriesTop, contentMotion = { zuneMotion(EntryMoves) }) {
-            // Scrolling, and clear of the keyboard, so the search box is brought into view above
-            // the keyboard while it is typed in, and on a short screen every entry can still be
-            // reached. On a turned screen the units follow its width and the entries start below
-            // its bottom edge, as on the app's other list pages.
+        // The room starts under the strip that goes back; the entries rest on its foot, so the
+        // space above them is whatever is left over and never pushes them off the screen. With
+        // the keyboard up they rise above it, and where even the room under the strip is too
+        // short for them (a turned phone), they start at its top and scroll.
+        ZuneScreen("marketplace", contentTop = StripTop, contentMotion = { zuneMotion(EntryMoves) }) {
             val scroll = rememberScrollState()
-            Column(Modifier.fillMaxSize().imePadding().scrollBar(scroll).verticalScroll(scroll).navigationBarsPadding()) {
-                Entry("music", "market-music") { open(Screen.MarketMusic, it) }
-                Entry("apps", "market-apps", blocked = NoApps.takeUnless { withApps }) { open(Screen.MarketApps, it) }
-                Box(Modifier.fillMaxWidth().height(zuneUnits(48f)).onGloballyPositioned { searchBox = it.rootRect() }, contentAlignment = Alignment.CenterStart) {
-                    ZuneTextBox(
-                        value = query,
-                        onValueChange = { query = it },
-                        prompt = "search",
-                        kind = EntryKind.Search,
-                        onSearch = {
-                            val words = query.trim()
-                            if (words.isNotEmpty()) open(Screen.MarketSearch(words), HeroOrigin("market-search", searchBox))
-                        },
-                    )
+            Box(Modifier.fillMaxSize().imePadding()) {
+                Column(Modifier.fillMaxWidth().restOnFoot().scrollBar(scroll).verticalScroll(scroll).navigationBarsPadding()) {
+                    Entry("music", "market-music") { open(Screen.MarketMusic, it) }
+                    Entry("apps", "market-apps", blocked = NoApps.takeUnless { withApps }) { open(Screen.MarketApps, it) }
+                    Box(Modifier.fillMaxWidth().height(zuneUnits(SearchRow)).onGloballyPositioned { searchBox = it.rootRect() }) {
+                        // Wider than the other pages' boxes, 4 in from each side, its word larger.
+                        ZuneTextBox(
+                            value = query,
+                            onValueChange = { query = it },
+                            prompt = "search",
+                            kind = EntryKind.Search,
+                            inset = SearchInset,
+                            style = ZuneType.StoreSearch,
+                            onSearch = {
+                                val words = query.trim()
+                                if (words.isNotEmpty()) open(Screen.MarketSearch(words), HeroOrigin("market-search", searchBox))
+                            },
+                        )
+                    }
                 }
             }
         }
@@ -132,6 +142,6 @@ private fun Entry(word: String, key: String, blocked: String? = null, onOpen: (H
                 .graphicsLayer { alpha = if (transition.phase != Phase.Idle && transition.hiddenHeroKey == key) 0f else 1f },
             onClick = if (blocked == null) ({ onOpen(HeroOrigin(key, bounds)) }) else null,
         )
-        if (blocked != null) ZuneText(blocked, ZuneType.Sub, Modifier.padding(bottom = zuneUnits(4f)), color = palette.text.copy(alpha = 0.6f), maxLines = AllLines)
+        if (blocked != null) ZuneText(blocked, ZuneType.Sub, Modifier.padding(bottom = zuneUnits(4f)), color = palette.text.copy(alpha = ReasonAlpha), maxLines = AllLines)
     }
 }

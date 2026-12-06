@@ -120,8 +120,7 @@ fun MusicScreen(app: ZuneApp, requestAccess: () -> Unit, open: (Screen, HeroOrig
     }
 }
 
-// Blank units above a list's first row, and above the grid's first tile.
-private const val ListGap = 16f
+// Blank units above the grid's first tile; a list's first row has the [ListGap] every list has.
 private const val GridGap = 20f
 
 /** The empty and loading lines stand where a list's first row would, after its gap. */

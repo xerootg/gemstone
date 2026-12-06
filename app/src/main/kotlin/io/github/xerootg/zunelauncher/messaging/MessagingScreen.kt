@@ -80,8 +80,9 @@ private fun NewSection(app: ZuneApp, inbox: Inbox, open: (Screen, HeroOrigin?) -
                         onClick = { requestListenerRebind(context) },
                     )
                 }
-                inbox.chosen.isEmpty() -> item { EmptyLine("no messaging apps chosen yet. choose them under apps") }
-                inbox.conversations.isEmpty() -> item { EmptyLine(NothingNew) }
+                // After the list's own gap, as every list's first line is.
+                inbox.chosen.isEmpty() -> item { EmptyLine("no messaging apps chosen yet. choose them under apps", Modifier.padding(top = zuneUnits(16f))) }
+                inbox.conversations.isEmpty() -> item { EmptyLine(NothingNew, Modifier.padding(top = zuneUnits(16f))) }
                 else -> {
                     item { Spacer(Modifier.height(zuneUnits(16f))) }
                     itemsIndexed(inbox.conversations, key = { _, it -> it.id }) { index, conversation ->
@@ -127,7 +128,7 @@ private fun AppsSection(app: ZuneApp, inbox: Inbox, open: (Screen, HeroOrigin?) 
             )
         }
         itemsIndexed(chosen, key = { _, it -> it.owner }) { index, entry ->
-            AppListRow(app, entry, notes[entry.owner], Modifier.zuneItem(index + 2), opensNotification = false)
+            AppListRow(app, entry, notes[entry.owner], Modifier.zuneItem(index + 2), opensNotification = false, largeIcon = true)
         }
     }
 }

@@ -3,6 +3,7 @@ package io.github.xerootg.zunelauncher.market
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
@@ -29,12 +30,15 @@ import io.github.xerootg.zunelauncher.motion.LocalEntryKeep
 import io.github.xerootg.zunelauncher.motion.zuneContent
 import io.github.xerootg.zunelauncher.motion.zunePress
 import io.github.xerootg.zunelauncher.music.EmptyLine
+import io.github.xerootg.zunelauncher.music.ListGap
 import io.github.xerootg.zunelauncher.music.LoadingLine
 import io.github.xerootg.zunelauncher.music.PictureRow
 import io.github.xerootg.zunelauncher.music.rememberPlace
 import io.github.xerootg.zunelauncher.ui.LocalPalette
 import io.github.xerootg.zunelauncher.ui.ZunePivot
 import io.github.xerootg.zunelauncher.ui.ZuneScreen
+import io.github.xerootg.zunelauncher.ui.StripTop
+import io.github.xerootg.zunelauncher.ui.zuneUnits
 import io.github.xerootg.zunelauncher.ui.rememberPullDown
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
@@ -84,12 +88,12 @@ fun MarketAppsScreen(app: ZuneApp, open: (Screen, HeroOrigin?) -> Unit) {
     }
     val pull = rememberPullDown { withApps.forEach { it.apps?.freshen(force = true) } }
     Box(Modifier.fillMaxSize()) {
-        MarketBackdrop(null)
+        MarketBackdrop(rememberBackdropPicture(rememberProviders(app)))
         // The lists hold still as an app's page arrives.
-        ZuneScreen("apps", contentTop = 65f, contentMotion = { zuneContent(0f, stillLeavingForward = { true }) }) {
+        ZuneScreen("apps", contentTop = StripTop, contentMotion = { zuneContent(0f, stillLeavingForward = { true }) }) {
             when {
-                withApps.isEmpty() -> if (ready) EmptyLine(NoAppCatalogue) else LoadingLine()
-                all == null -> LoadingLine()
+                withApps.isEmpty() -> StripPageLine { if (ready) EmptyLine(NoAppCatalogue) else LoadingLine() }
+                all == null -> StripPageLine { LoadingLine() }
                 else -> HoldTiming {
                     val names = all.flatMap { it.lists.map(MarketAppList::name) }.distinct() + Categories
                     ZunePivot(names, stripMoves = ChartStripMoves) { page ->
@@ -198,9 +202,10 @@ fun MarketAppCategoryPage(app: ZuneApp, providerId: String, list: MarketAppList,
     val recovery = rememberRecovery(app, open)
     val pull = rememberPullDown { provider?.apps?.freshen(force = true) }
     Box(Modifier.fillMaxSize()) {
-        MarketBackdrop(null)
+        MarketBackdrop(rememberBackdropPicture(rememberProviders(app)))
         ZuneScreen(list.name.lowercase(), contentMotion = { zuneContent(65f, stillLeavingForward = { true }) }) {
-            if (provider == null) return@ZuneScreen if (ready) EmptyLine("this catalogue is no longer set up") else LoadingLine()
+            // A plain list page: its content already starts at the list's top.
+            if (provider == null) return@ZuneScreen if (ready) EmptyLine(NoLongerSetUp, Modifier.padding(top = zuneUnits(ListGap))) else LoadingLine(Modifier.padding(top = zuneUnits(ListGap)))
             Column(Modifier.fillMaxSize().nestedScroll(pull)) {
                 CatalogueLines(providers)
                 HoldTiming {

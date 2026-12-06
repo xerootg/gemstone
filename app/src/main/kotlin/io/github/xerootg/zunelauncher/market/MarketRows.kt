@@ -1,13 +1,7 @@
 package io.github.xerootg.zunelauncher.market
 
 import io.github.xerootg.zunelauncher.ui.hangFrom
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -16,9 +10,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
@@ -51,6 +42,9 @@ import io.github.xerootg.zunelauncher.ui.RowText
 import io.github.xerootg.zunelauncher.ui.brightenWith
 import io.github.xerootg.zunelauncher.music.trackPlace
 import io.github.xerootg.zunelauncher.ui.LocalPalette
+import io.github.xerootg.zunelauncher.ui.ReasonAlpha
+import io.github.xerootg.zunelauncher.music.StandIn
+import androidx.compose.ui.unit.sp
 import io.github.xerootg.zunelauncher.ui.ZuneType
 import io.github.xerootg.zunelauncher.ui.zuneUnits
 
@@ -69,9 +63,10 @@ internal fun Modifier.heldFrame(hold: HoldState, color: Color): Modifier = drawW
 
 /**
  * A cover in the two-across grid of new releases: a 124-unit cover in a 132-unit cell. Without a
- * cover the album's name stands in the faint square. Held, the frame and highlight light up, and
- * they go out at once on release. A screen reader hears the album and its artist once, picture or
- * not.
+ * cover the album's name stands in a square that darkens the backdrop, up to three tight lines
+ * hanging from a fixed place so a short name and a long one start level. Held, the frame and
+ * highlight light up, and they go out at once on release. A screen reader hears the album and its
+ * artist once, picture or not.
  */
 @Composable
 internal fun CoverCell(album: MarketAlbum, cover: Place, onLongClick: () -> Unit, onClick: () -> Unit) {
@@ -82,15 +77,40 @@ internal fun CoverCell(album: MarketAlbum, cover: Place, onLongClick: () -> Unit
             .clearAndSetSemantics { described(album) }
             .padding(start = zuneUnits(8f)),
     ) {
-        AlbumArt(album.artwork, zuneUnits(124f), Modifier.trackPlace(cover).heldFrame(hold, palette.text)) {
-            RowText(album.title, ZuneType.BigLight, palette.text, Modifier.align(Alignment.BottomStart).padding(zuneUnits(6f)), maxLines = 2)
+        AlbumArt(album.artwork, zuneUnits(124f), Modifier.trackPlace(cover).heldFrame(hold, palette.text), standIn = darkStandIn()) {
+            StandInName(album.title, ZuneType.BigLight, CoverNameLeft, CoverNameTop, CoverNameWidth, CoverNameRoom, lines = 3)
         }
     }
 }
 
-/** Where a pick's name starts down its tile, in units, and so how much of the tile is left for it. */
+// Where a missing cover's name stands on the grid's stand-in square, and the room it is cut to, in units.
+private const val CoverNameLeft = 8f
+private const val CoverNameTop = 43f
+private const val CoverNameWidth = 112f
+private const val CoverNameRoom = 74f
+
+/** The stand-in for a missing picture on the marketplace's pages: the page's colour, dim, so it darkens the backdrop. */
+@Composable
+private fun darkStandIn() = StandIn(LocalPalette.current.background.copy(alpha = 0.4f))
+
+/**
+ * A name standing in for a missing picture: up to [lines] lines of [style] from [left] and [top]
+ * units into the square, cut at the foot of a [width] by [room] area.
+ */
+@Composable
+private fun StandInName(name: String, style: TextStyle, left: Float, top: Float, width: Float, room: Float, lines: Int) {
+    Box(Modifier.offset(zuneUnits(left), zuneUnits(top)).size(zuneUnits(width), zuneUnits(room)).clipToBounds()) {
+        RowText(name, style, LocalPalette.current.text, Modifier.hangFrom(0f, style), maxLines = lines)
+    }
+}
+
+/**
+ * Where a pick's name starts down its tile, the tile's height, and the height of its row, which
+ * leaves a gap under each tile, in units.
+ */
 private const val PickNameTop = 58f
 private const val PickHeight = 128f
+private const val PickRow = 132f
 
 /**
  * A pick: a full-width tile with a band of the cover across it under a wash of the page's
@@ -108,17 +128,17 @@ internal fun PickTile(album: MarketAlbum, name: Place, onLongClick: () -> Unit, 
     val twoLines = with(LocalDensity.current) { (ZuneType.TileName.lineHeight * 2).toDp() }
     val lines = if (twoLines <= zuneUnits(PickHeight - PickNameTop)) 2 else 1
     Box(
-        Modifier.fillMaxWidth().height(zuneUnits(PickHeight)).zuneHold(hold, onLongClick, onClick)
+        Modifier.fillMaxWidth().height(zuneUnits(PickRow)).zuneHold(hold, onLongClick, onClick)
             .clearAndSetSemantics { described(album) }
             .padding(horizontal = zuneUnits(8f)),
     ) {
         Box(Modifier.size(zuneUnits(256f), zuneUnits(PickHeight)).clipToBounds().heldFrame(hold, palette.text)) {
-            // A square cover wider than the tile, its top raised above the tile's, so a band
-            // across its upper part shows.
+            // A square cover wider than the tile, a unit left of it and its top raised above the
+            // tile's, so a band across its upper part shows.
             AlbumArt(
                 album.artwork,
                 zuneUnits(258f),
-                Modifier.wrapContentSize(Alignment.TopStart, unbounded = true).offset(y = zuneUnits(-20f)),
+                Modifier.wrapContentSize(Alignment.TopStart, unbounded = true).offset(x = zuneUnits(-1f), y = zuneUnits(-20f)),
             )
             Box(
                 Modifier.size(zuneUnits(256f), zuneUnits(PickHeight)).background(
@@ -145,20 +165,24 @@ private fun SemanticsPropertyReceiver.described(album: MarketAlbum) {
 
 /**
  * A song with its album's picture at the left, its name and a detail line beside it, as the
- * charts list them. It answers a hold sooner than a library row.
+ * charts list them. Without a picture the album's name stands in a dark square, up to three
+ * lines from a fixed place. It answers a hold sooner than a library row.
  */
 @Composable
 internal fun PictureSongRow(song: MarketSong, name: Place, onLongClick: () -> Unit, onClick: () -> Unit) {
     val palette = LocalPalette.current
     val hold = rememberHold(select = ZuneMotion.SocialHoldSelect)
     Box(Modifier.fillMaxWidth().height(zuneUnits(64f)).zuneHold(hold, onLongClick, onClick).clipToBounds()) {
-        AlbumArt(song.artwork, zuneUnits(60f), Modifier.padding(start = zuneUnits(8f), top = zuneUnits(2f)).heldFrame(hold, palette.text)) {
-            RowText(song.album, ZuneType.Detail, palette.text, Modifier.align(Alignment.BottomStart).padding(zuneUnits(3f)), maxLines = 2)
+        AlbumArt(song.artwork, zuneUnits(60f), Modifier.padding(start = zuneUnits(8f), top = zuneUnits(2f)).heldFrame(hold, palette.text), standIn = darkStandIn()) {
+            StandInName(song.album, SongStandIn, 6f, 13f, 50f, 42f, lines = 3)
         }
         RowText(song.title, ZuneType.Song, palette.text, Modifier.padding(start = zuneUnits(76f)).hangFrom(8f, ZuneType.Song).trackPlace(name), glow = hold::level)
         RowText(song.artist, ZuneType.Detail, palette.text, Modifier.padding(start = zuneUnits(76f)).hangFrom(33f, ZuneType.Detail).brightenWith(hold))
     }
 }
+
+/** An album's name standing in for its missing picture in a song row, lines set close. */
+private val SongStandIn = ZuneType.Detail.copy(lineHeight = 20.sp)
 
 /**
  * A row of one name, such as a genre or an artist. A row that is one of a set of choices has
@@ -196,33 +220,7 @@ internal fun NameRow(
         }
         RowText(name, ZuneType.Name, color, Modifier.padding(start = zuneUnits(8f)).hangFrom(10f, ZuneType.Name).trackPlace(place), glow = hold::level)
         if (blocked != null) {
-            RowText(blocked, ZuneType.Detail, palette.text.copy(alpha = 0.6f), Modifier.padding(start = zuneUnits(8f)).hangFrom(36f, ZuneType.Detail))
+            RowText(blocked, ZuneType.Detail, palette.text.copy(alpha = ReasonAlpha), Modifier.padding(start = zuneUnits(9f)).hangFrom(33f, ZuneType.Detail))
         }
-    }
-}
-
-/**
- * Words that act on a tap and glow while pressed: two blurred copies light at the touch and die
- * away over eight frames after. [touch] shapes the area that takes the tap, around the words at
- * its top left, where the words alone would be too small a target; [modifier] is the words'.
- */
-@Composable
-internal fun PressText(
-    text: String,
-    style: TextStyle,
-    color: Color,
-    modifier: Modifier = Modifier,
-    maxLines: Int = 1,
-    touch: Modifier = Modifier,
-    onClick: (() -> Unit)?,
-) {
-    val source = remember { MutableInteractionSource() }
-    val pressed by source.collectIsPressedAsState()
-    val glow = remember { Animatable(0f) }
-    LaunchedEffect(pressed) {
-        if (pressed) glow.snapTo(1f) else glow.animateTo(0f, tween(ZuneMotion.frames(8), easing = LinearEasing))
-    }
-    Box(if (onClick == null) touch else touch.clickable(source, indication = null, role = Role.Button, onClick = onClick)) {
-        RowText(text, style, color, modifier, maxLines = maxLines, glow = { glow.value })
     }
 }

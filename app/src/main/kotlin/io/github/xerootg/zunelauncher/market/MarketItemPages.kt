@@ -46,7 +46,9 @@ import io.github.xerootg.zunelauncher.music.rememberPlace
 import io.github.xerootg.zunelauncher.music.trackPlace
 import io.github.xerootg.zunelauncher.ui.HeaderPicture
 import io.github.xerootg.zunelauncher.ui.LocalPalette
+import io.github.xerootg.zunelauncher.ui.PressText
 import io.github.xerootg.zunelauncher.ui.PageHeader
+import io.github.xerootg.zunelauncher.ui.RunOut
 import io.github.xerootg.zunelauncher.ui.ToolbarAction
 import io.github.xerootg.zunelauncher.ui.ZuneIcon
 import io.github.xerootg.zunelauncher.ui.ZuneText
@@ -82,9 +84,6 @@ private const val AreaTop = 116f
 /** Where the album page's title and artist line hang from. */
 private const val AlbumTitleTop = 70f
 private const val AlbumArtistTop = 92f
-
-/** Why a page about something from a catalogue that has since gone shows nothing. */
-private const val Gone = "this catalogue is no longer set up"
 
 /**
  * One album from a catalogue, or a playlist, which catalogues list as albums: its cover behind
@@ -132,7 +131,7 @@ fun MarketAlbumPage(app: ZuneApp, providerId: String, opened: MarketAlbum, open:
             }
             item { From(provider?.name) }
             when {
-                provider == null -> item { if (ready) EmptyLine(Gone) else LoadingLine() }
+                provider == null -> item { if (ready) EmptyLine(NoLongerSetUp) else LoadingLine() }
                 answer == null -> item { LoadingLine() }
                 answer is MarketResult.Refused -> item { TroubleLine(answer.trouble, { recovery.retry(); attempt++ }, recovery.signIn) }
                 songs.isNullOrEmpty() -> item { EmptyLine("no songs listed here") }
@@ -184,21 +183,30 @@ fun MarketSongPage(app: ZuneApp, providerId: String, opened: MarketSong, open: (
                 )
             }
             item {
-                val link = song.artistLink
-                // The tap is taken across the row and at least a finger tall, not only on the name.
-                PressText(
-                    song.artist,
-                    ZuneType.StoreArtist,
-                    palette.text,
-                    Modifier.padding(start = zuneUnits(8f)).hangFrom(3f, ZuneType.StoreArtist).trackPlace(artist),
-                    touch = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-                    onClick = link?.let { { open(Screen.MusicArtist(it), HeroOrigin(it.id.encoded, artist.rect)) } },
-                )
+                // The artist and the album each hang at their own place in one block, so the
+                // album's line keeps its place however tall the artist's touch is.
+                Box(Modifier.fillMaxWidth().height(zuneUnits(SongNamesRoom))) {
+                    val link = song.artistLink
+                    // The tap is taken across the row and at least a finger tall, not only on the name.
+                    PressText(
+                        song.artist,
+                        ZuneType.StoreArtist,
+                        palette.text,
+                        Modifier.padding(start = zuneUnits(8f)).hangFrom(SongArtistTop, ZuneType.StoreArtist).trackPlace(artist),
+                        touch = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                        onClick = link?.let { { open(Screen.MusicArtist(it), HeroOrigin(it.id.encoded, artist.rect)) } },
+                    )
+                    RowText(
+                        song.album,
+                        SongAlbum,
+                        palette.text.copy(alpha = 0.6f),
+                        Modifier.padding(start = zuneUnits(8f)).hangFrom(SongAlbumTop, SongAlbum),
+                    )
+                }
             }
-            item { RowText(song.album, ZuneType.Second.copy(fontWeight = FontWeight.SemiBold), palette.text.copy(alpha = 0.6f), Modifier.padding(start = zuneUnits(8f))) }
             item { From(provider?.name, top = 16f) }
             when {
-                provider == null -> item { if (ready) EmptyLine(Gone) else LoadingLine() }
+                provider == null -> item { if (ready) EmptyLine(NoLongerSetUp) else LoadingLine() }
                 answer == null -> item { LoadingLine() }
                 answer is MarketResult.Refused && song.track == null -> item {
                     TroubleLine(answer.trouble, { recovery.retry(); attempt++ }, recovery.signIn)
@@ -211,6 +219,15 @@ fun MarketSongPage(app: ZuneApp, providerId: String, opened: MarketSong, open: (
 /** Where the song page's name starts, in units down the screen. */
 private const val SongTitleTop = 64f
 
+// Under the song page's toolbar, in units within their block: where the artist's line and the
+// album's hang from, and the block's height, the foot of the album's 17-unit slot.
+private const val SongArtistTop = 3f
+private const val SongAlbumTop = 27f
+private const val SongNamesRoom = 48f
+
+/** The album's line on a song's page: the item pages' second line, semibold. */
+private val SongAlbum = ZuneType.Second.copy(fontWeight = FontWeight.SemiBold)
+
 /** The scrolling part of an item page, from [top] units down, moving in depth as one block. */
 @Composable
 private fun Area(top: Float, moves: Moves, content: LazyListScope.() -> Unit) {
@@ -219,7 +236,7 @@ private fun Area(top: Float, moves: Moves, content: LazyListScope.() -> Unit) {
     LazyColumn(
         Modifier.fillMaxSize().padding(top = zuneUnits(top)).zuneMotion(moves).scrollBar(list),
         list,
-        contentPadding = PaddingValues(top = zuneUnits(16f), bottom = bottom),
+        contentPadding = PaddingValues(top = zuneUnits(16f), bottom = bottom + zuneUnits(RunOut)),
         content = content,
     )
 }
