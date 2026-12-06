@@ -66,6 +66,23 @@ class ScrobbleAccountStoreTest {
     }
 
     @Test
+    fun oldValuesLeftByAnInterruptedRewriteDoNotBringAForgottenAccountBack() {
+        // The process died after the one value was written but before the old values went.
+        val store = MapValues()
+        ScrobbleSettings(MapValues(), store, FakeBox()).save(account.address, account.user, "tok")
+        store.apply {
+            put("scrobble.token", FakeBox().seal("tok"))
+            put("scrobble.address", account.address)
+            put("scrobble.user", account.user)
+        }
+        val settings = ScrobbleSettings(MapValues(), store, FakeBox())
+        assertEquals(account, settings.signedIn.value)
+        assertEquals(setOf("scrobble.account"), store.map.keys)
+        settings.forget()
+        assertNull(ScrobbleSettings(MapValues(), store, FakeBox()).signedIn.value)
+    }
+
+    @Test
     fun anOldAccountWithoutAnAddressGoesToThePublicService() {
         val old = MapValues().apply { put("scrobble.token", FakeBox().seal("tok")) }
         val settings = ScrobbleSettings(MapValues(), old, FakeBox())

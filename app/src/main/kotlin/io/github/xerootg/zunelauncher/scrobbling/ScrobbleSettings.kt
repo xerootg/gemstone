@@ -175,6 +175,9 @@ class ScrobbleSettings(private val choices: KeyValues, private val account: KeyV
     // account, as a token that cannot be opened is.
     private fun readStored(): StoredAccount? {
         account.get(ACCOUNT)?.let {
+            // A process killed while the separate values were going leaves some behind; they go
+            // now, or forgetting the account would leave them to bring it back at the next start.
+            dropOld()
             return try {
                 json.decodeFromString(StoredAccount.serializer(), it)
             } catch (e: Exception) {
@@ -186,9 +189,11 @@ class ScrobbleSettings(private val choices: KeyValues, private val account: KeyV
         } ?: return null
         // Written as one before the old values go, so a process killed in between still finds it.
         write(old)
-        listOf(OLD_TOKEN, OLD_ADDRESS, OLD_USER, OLD_REFUSED).forEach { account.put(it, null) }
+        dropOld()
         return old
     }
+
+    private fun dropOld() = OLD.filter { account.get(it) != null }.forEach { account.put(it, null) }
 
     private fun readPicked(): Map<String, Boolean> = choices.get(KEYS).orEmpty().split('\n').filter { it.isNotEmpty() }
         .mapNotNull { key -> choices.get(key)?.let { key to (it == ON) } }.toMap()
@@ -205,6 +210,7 @@ class ScrobbleSettings(private val choices: KeyValues, private val account: KeyV
         private const val OLD_ADDRESS = "scrobble.address"
         private const val OLD_USER = "scrobble.user"
         private const val OLD_REFUSED = "scrobble.refused"
+        private val OLD = listOf(OLD_TOKEN, OLD_ADDRESS, OLD_USER, OLD_REFUSED)
         private const val ON = "on"
         private const val OFF = "off"
         private val json = Json { ignoreUnknownKeys = true }
