@@ -81,9 +81,10 @@ class FdroidMarket(
     // updates sets back to Idle once the install has ended.
     private val installs = ConcurrentHashMap<String, MutableStateFlow<InstallStep>>()
 
-    // Each app's latest install as the installer tells it, written only by that install, so
-    // updating all hears that one has ended however soon its page's step is let go.
-    private val runs = ConcurrentHashMap<String, StateFlow<InstallStep>>()
+    // Each app's installs as the installer tells them, one flow per app that only installs write,
+    // so updating all hears that one has ended however soon its page's step is let go, and hears
+    // the end of an install tapped again from the page while it waits on that app.
+    private val runs = ConcurrentHashMap<String, MutableStateFlow<InstallStep>>()
 
     // Null until worked out from a copy that names the keys updates are signed with.
     private val _updates = MutableStateFlow<List<MarketUpdate>?>(null)
@@ -154,7 +155,7 @@ class FdroidMarket(
             try {
                 for (key in keys) {
                     if (install(key) !is MarketResult.Found) continue
-                    val step = runs[key] ?: continue
+                    val step = runOf(key)
                     // The download and its check end on their own (a stalled download times out),
                     // so only the wait on the owner's answer is bounded here. Anything short of an
                     // end is still with the installer.
@@ -272,14 +273,14 @@ class FdroidMarket(
         val app = withContext(Dispatchers.IO) { copy.app(key) } ?: return MarketResult.Refused(MarketTrouble.Failed)
         val version = app.version ?: return MarketResult.Refused(MarketTrouble.NotOffered)
         val step = flowOf(key)
-        val run = MutableStateFlow<InstallStep>(InstallStep.Downloading(0))
+        val run = runOf(key)
+        // Every step goes to both, under the page step's lock so its check-then-set holds: the
+        // page's line, and the run that updating all waits on.
+        val tell = { it: InstallStep -> synchronized(step) { run.value = it; step.value = it } }
         synchronized(step) {
             if (step.value.busy) return MarketResult.Found(Unit)
-            step.value = run.value
-            runs[key] = run
+            tell(InstallStep.Downloading(0))
         }
-        // Every step goes to both: the page's line, and the run that updating all waits on.
-        val tell = { it: InstallStep -> run.value = it; step.value = it }
         scope.launch {
             // Nothing that goes wrong may leave the step busy, nor reach a scope that would end the launcher over it.
             try {
@@ -306,6 +307,8 @@ class FdroidMarket(
     }
 
     private fun flowOf(key: String) = installs.getOrPut(key) { MutableStateFlow(InstallStep.Idle) }
+
+    private fun runOf(key: String) = runs.getOrPut(key) { MutableStateFlow(InstallStep.Idle) }
 
     private fun forgetDone(key: String) {
         val step = installs[key] ?: return
