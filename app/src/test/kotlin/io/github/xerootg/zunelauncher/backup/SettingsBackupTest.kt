@@ -277,6 +277,20 @@ class SettingsBackupTest {
     }
 
     @Test
+    fun `work that follows an import runs with everything written and the import still waiting`() {
+        val new = Install("b")
+        val restore = new.backup.open(filled("a").backup.export(passphrase, FastKdf).bytes, passphrase) as Restore.Ready
+        new.backup.stage(restore.snapshot)
+        // A start that ends inside it leaves the import to be written again, and the work run again.
+        assertTrue(runCatching { new.backup.applyStaged { error("process ended") } }.isFailure)
+        var seen: Pair<Boolean, Any?>? = null
+        assertEquals(Applied.Done, new.backup.applyStaged { seen = new.backup.hasStaged() to new.settings.map[Prefs.KEY_PINS] })
+        assertEquals(true, seen?.first)
+        assertTrue((seen?.second as String).contains("shortcut|org.example/.Main#0"))
+        assertFalse(new.backup.hasStaged())
+    }
+
+    @Test
     fun `an import that cannot be written is tried at three starts, then dropped`() {
         val old = filled("a")
         val new = Install("b")

@@ -1,6 +1,8 @@
 package io.github.xerootg.zunelauncher.data
 
 import io.github.xerootg.zunelauncher.backup.MapBlobs
+import io.github.xerootg.zunelauncher.sources.feeds.Blobs
+import java.io.IOException
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -65,5 +67,23 @@ class PinQueueTest {
         home = true
         start().flush()
         assertTrue(told.isEmpty())
+    }
+
+    @Test
+    fun `storage that cannot be read or written leaves the queue working in memory, and says so`() {
+        val broken = object : Blobs {
+            override fun read(name: String): String = throw IOException("disk")
+            override fun has(name: String) = false
+            override fun write(name: String, text: String?) = throw IOException("disk full")
+        }
+        val warned = mutableListOf<String>()
+        val queue = PinQueue(broken, { home }, { told += it }, { warned += it })
+        queue.addAll(listOf("org.example/.Chat#0"))
+        queue.keep("org.example/.Mail#0")
+        home = true
+        queue.flush()
+        assertEquals(listOf("org.example/.Chat#0", "org.example/.Mail#0"), told.sorted())
+        assertTrue(warned.isNotEmpty())
+        assertTrue(warned.all { "disk" !in it })
     }
 }

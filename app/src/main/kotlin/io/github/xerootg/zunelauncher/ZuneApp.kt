@@ -210,8 +210,16 @@ class ZuneApp : Application() {
         // An import waiting is written before anything reads a setting, so every part starts
         // from the imported ones. One that cannot be written stays, to be tried at the next start.
         backup = settingsBackup(this, secrets)
+        // Kept outside backups, as it only repeats what the pins on home say for this install.
+        waitingToPin = PinQueue(FileBlobs(File(noBackupFilesDir, "pins")), ::canPin, ::tellPinned) { Log.w("PinQueue", it) }
         imported = try {
-            backup.applyStaged()
+            // Pins on home belong to each launcher, so imported shortcut pins are told to the
+            // system as this launcher's own, once it is the home app and the chosen ones are read.
+            // They are queued before the import is let go, so no start can lose them. The chosen
+            // ones' apps are told at every start anyway, when their list is first read.
+            backup.applyStaged {
+                waitingToPin.addAll(Prefs.shortcutApps(getSharedPreferences(StoredFiles.SETTINGS, MODE_PRIVATE)))
+            }
         } catch (e: Exception) {
             Log.w("SettingsBackup", "an import waiting could not be written: ${e.javaClass.simpleName}")
             Applied.Retrying
@@ -219,12 +227,6 @@ class ZuneApp : Application() {
         prefs = Prefs(this)
         apps = AppsRepo(this, prefs.appNames, prefs::forgetApp)
         shortcuts = AppShortcuts(this)
-        // Kept outside backups, as it only repeats what the pins on home say for this install.
-        waitingToPin = PinQueue(FileBlobs(File(noBackupFilesDir, "pins")), ::canPin, ::tellPinned)
-        // Pins on home belong to each launcher, so imported shortcut pins are told to the system
-        // as this launcher's own, once it is the home app and the chosen ones are read. The
-        // chosen ones' apps are told at every start anyway, when their list is first read.
-        if (imported == Applied.Done) waitingToPin.addAll(prefs.pins.filterIsInstance<Pin.Shortcut>().map { it.appKey })
         contacts = ContactsRepo(this)
         // Beside the other settings, so the places go wherever the phone's backup takes those.
         places = PlaceStore(PreferenceValues(getSharedPreferences(StoredFiles.SETTINGS, MODE_PRIVATE)))

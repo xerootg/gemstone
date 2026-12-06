@@ -46,6 +46,7 @@ import io.github.xerootg.zunelauncher.ui.ZuneWideButton
 import io.github.xerootg.zunelauncher.ui.listFoot
 import io.github.xerootg.zunelauncher.ui.scrollBar
 import io.github.xerootg.zunelauncher.ui.zuneUnits
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
@@ -249,6 +250,9 @@ fun ImportScreen(app: ZuneApp) {
                                         val opened = app.backup.open(now.file, passphrase)
                                         opened to (opened as? Restore.Ready)?.let { preview(it.snapshot) }
                                     }
+                                } catch (e: CancellationException) {
+                                    // The page was left: there is nothing to say.
+                                    throw e
                                 } catch (e: Throwable) {
                                     Restore.WrongOrDamaged to null
                                 } finally {

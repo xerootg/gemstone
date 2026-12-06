@@ -1,6 +1,7 @@
 package io.github.xerootg.zunelauncher.data
 
 import android.content.Context
+import android.content.SharedPreferences
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateListOf
@@ -272,8 +273,7 @@ class Prefs(context: Context) {
         store.edit { putBoolean("$ASKED$permission", true) }
     }
 
-    private fun readList(name: String): List<String> =
-        store.getString(name, "").orEmpty().split('\n').filter { it.isNotEmpty() }
+    private fun readList(name: String): List<String> = listIn(store, name)
 
     private fun writeList(name: String, values: List<String>) {
         store.edit { putString(name, values.joinToString("\n")) }
@@ -285,5 +285,12 @@ class Prefs(context: Context) {
 
         /** Whether a permission was asked for is kept under this and its name. */
         const val ASKED = "asked:"
+
+        /** The apps of the shortcuts pinned on home in [store], read without making a whole [Prefs]. */
+        fun shortcutApps(store: SharedPreferences): List<String> =
+            listIn(store, KEY_PINS).mapNotNull(Pin::decode).filterIsInstance<Pin.Shortcut>().map { it.appKey }
+
+        private fun listIn(store: SharedPreferences, name: String): List<String> =
+            store.getString(name, "").orEmpty().split('\n').filter { it.isNotEmpty() }
     }
 }

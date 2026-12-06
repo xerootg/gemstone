@@ -142,8 +142,11 @@ class SettingsBackup(
      * Gives how it ended, or null when nothing waited. Throws when a file cannot be written; the
      * import then stays for the next start, but only for [MOST_TRIES] starts in all, so one that
      * can never be written does not go over the owner's later changes at every start.
+     * [beforeDone] runs once everything is written and before the import is dropped, so work
+     * that follows from it is never lost to the process ending between the two; it runs again if
+     * the import is written again, so it must be safe to repeat.
      */
-    fun applyStaged(): Applied? {
+    fun applyStaged(beforeDone: () -> Unit = {}): Applied? {
         val text = staged.read(STAGED) ?: return null
         // Counted before trying, so a start that dies part way counts too.
         val tries = (staged.read(TRIES)?.toIntOrNull() ?: 0) + 1
@@ -176,6 +179,7 @@ class SettingsBackup(
             file.replace((own as Map<String, Any>) + incoming)
         }
         texts[FileAreas.LISTENS]?.write(snapshot.files[FileAreas.LISTENS])
+        beforeDone()
         drop()
         return Applied.Done
     }
