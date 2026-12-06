@@ -9,9 +9,6 @@ import io.github.xerootg.zunelauncher.earbuds.capod.ListeningMode
 /** Whether the earbuds feature can run, and if not, why. */
 enum class EarbudsAccess { Granted, NotGranted, BluetoothOff, NoBluetooth }
 
-/** The first Android version (17) that lets apps open the direct connection noise control needs. */
-const val ChannelSdk = 37
-
 /** The first Android version (12) whose permission for finding nearby devices is not location. */
 private const val NearbySdk = 31
 
@@ -110,32 +107,26 @@ fun modeRows(model: EarbudModel?, access: EarbudsAccess, connected: Boolean, lin
 }
 
 /**
- * Why nothing can be changed over the connection now, or null when it can: Android [sdk] is too
- * old to open it (said before any set connects, as nothing would change it), the feature has no
- * [access], the set is not [connected], the connection is opening or failed, or the change
+ * Why nothing can be changed over the connection now, or null when it can: the feature has no
+ * [access] (said as Android [sdk] words it), the set is not [connected], the connection is opening or failed, or the change
  * [needsEar] and the set (a [headset] or buds) is not worn, as it holds such changes back then.
  * [what] names what cannot be changed: one row, or a whole section said once above its rows.
  */
 fun linkBlocked(headset: Boolean, access: EarbudsAccess, connected: Boolean, link: LinkState, sdk: Int, needsEar: Boolean, what: String = "this"): String? {
     val open = link as? LinkState.Open
     return when {
-        sdk < ChannelSdk -> failureLine(LinkFailure.PhoneCannot, sdk)
         access != EarbudsAccess.Granted -> accessLine(access, sdk)
         !connected -> "connect the earbuds to change $what."
-        link is LinkState.Failed -> failureLine(link.why, sdk)
+        link is LinkState.Failed -> failureLine(link.why)
         open == null -> "connecting to the earbuds…"
         needsEar && open.anyInEar == false -> if (headset) "put the headphones on to change $what." else "put an earbud in to change $what."
         else -> null
     }
 }
 
-/** Why the connection failed on Android [sdk], in one line. */
-fun failureLine(why: LinkFailure, sdk: Int): String = when (why) {
-    LinkFailure.PhoneCannot -> if (sdk < ChannelSdk) {
-        "this version of android does not let apps make the connection this needs; android 17 does."
-    } else {
-        "this phone's bluetooth refused the connection this needs."
-    }
+/** Why the connection failed, in one line. */
+fun failureLine(why: LinkFailure): String = when (why) {
+    LinkFailure.PhoneCannot -> "this phone's bluetooth refused the connection this needs."
     LinkFailure.NoAnswer -> "the earbuds did not take the connection this needs. open this page again to retry."
 }
 

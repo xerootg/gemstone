@@ -19,6 +19,10 @@ in this app's own style and cut down to what it uses:
   information message;
 - how a set's keys are used: resolving its changing broadcast address with its identity key, and
   opening the private part of its broadcast with its other key to read each battery to the percent.
+- how the direct connection is opened where Android's public socket settings refuse the classic
+  channel: through the platform's hidden classic channel call, after exempting the Bluetooth classes
+  from the hidden-interface check (HiddenApiBypass.kt and NeverCall.java, which CAPod bases on
+  LSPosed's AndroidHiddenApiBypass, Apache 2.0; see third_party/hiddenapibypass/NOTICE).
 
 The tests in app/src/test/kotlin/io/github/xerootg/zunelauncher/earbuds/capod/ use broadcasts,
 keys and frames from CAPod's own test suite (several of which CAPod credits to its users' reports

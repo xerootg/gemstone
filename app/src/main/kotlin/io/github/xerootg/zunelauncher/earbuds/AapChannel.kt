@@ -5,9 +5,12 @@ import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothSocket
 import android.bluetooth.BluetoothSocketSettings
 import android.os.Build
+import android.util.Log
 import androidx.annotation.RequiresApi
 import io.github.xerootg.zunelauncher.earbuds.capod.Aap
+import io.github.xerootg.zunelauncher.earbuds.capod.HiddenApiBypass
 import java.io.IOException
+import java.lang.reflect.InvocationTargetException
 
 /**
  * One connection to a set, as [AapLink] uses it: the Bluetooth channel on the phone, a scripted
@@ -26,30 +29,60 @@ interface AapChannel {
 }
 
 /**
- * The channel to [device], or null when this phone will not make one. Android 17 lets apps open
- * it; before it there is no public way, and the hidden one is not used, so the controls say the
- * phone cannot.
+ * The channel to [device], or null when this phone will not make one by either route: the public
+ * socket settings, then the hidden classic channel call (see [openSocket]). Why a route failed goes
+ * to the log under [LogTag], so a phone that refuses can be read from logcat.
  */
 @SuppressLint("MissingPermission")
 fun aapChannel(device: BluetoothDevice): AapChannel? {
-    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.BAKLAVA) return null
+    val public = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA) {
+        { publicL2cap(device) }
+    } else {
+        null
+    }
+    return openSocket(public, { hiddenL2cap(device) }, log = { Log.d(LogTag, it) })?.let(::SocketChannel)
+}
+
+private const val LogTag = "EarbudsChannel"
+
+/**
+ * Opens a socket by [public], when this Android has it, and falls back to [hidden] when it refuses;
+ * null when both fail. A refused permission ends it at once, as the hidden route needs the same
+ * one. Each failure is [log]ged by its class and message only, never the set's address or a frame.
+ */
+internal fun <S : Any> openSocket(public: (() -> S)?, hidden: () -> S, log: (String) -> Unit): S? {
+    if (public != null) {
+        try {
+            return public()
+        } catch (e: SecurityException) {
+            log("public route: ${e.describe()}")
+            return null
+        } catch (e: IllegalArgumentException) {
+            log("public route refused: ${e.describe()}")
+        } catch (e: IOException) {
+            log("public route failed: ${e.describe()}")
+        }
+    }
     return try {
-        SocketChannel(createL2cap(device))
-    } catch (_: IllegalArgumentException) {
+        hidden()
+    } catch (e: InvocationTargetException) {
+        log("hidden route failed: ${(e.cause ?: e).describe()}")
         null
-    } catch (_: IOException) {
-        null
-    } catch (_: SecurityException) {
+    } catch (e: Exception) {
+        // Anything else: the method is gone, the exemption did not take, the socket was refused.
+        log("hidden route failed: ${e.describe()}")
         null
     }
 }
 
-// The range the SDK marks on the channel number is that of Low Energy channels. The classic
-// channel the sets use lies above it; Android 16 refuses it (caught above as the phone cannot)
-// and Android 17 takes it.
+private fun Throwable.describe(): String = "${javaClass.simpleName}: $message"
+
+// The public builder takes only channel numbers in the Low Energy range, whatever the socket
+// type, so it refuses the classic channel the sets use; it is still tried first, in case a later
+// Android accepts it.
 @RequiresApi(Build.VERSION_CODES.BAKLAVA)
 @SuppressLint("MissingPermission", "Range")
-private fun createL2cap(device: BluetoothDevice): BluetoothSocket {
+private fun publicL2cap(device: BluetoothDevice): BluetoothSocket {
     val settings = BluetoothSocketSettings.Builder()
         .setSocketType(BluetoothSocket.TYPE_L2CAP)
         .setL2capPsm(Aap.PSM)
@@ -57,6 +90,18 @@ private fun createL2cap(device: BluetoothDevice): BluetoothSocket {
         .setEncryptionRequired(false)
         .build()
     return device.createUsingSocketSettings(settings)
+}
+
+// The platform's own classic channel call, hidden from apps. Only the Bluetooth classes are
+// exempted from the hidden-interface check, once per process; a failed try is made again next time.
+private val bluetoothExempt = lazy { HiddenApiBypass.setExemptions("Landroid/bluetooth/") }
+
+// Lint warns this lookup throws for apps; the exemption above is what lets it through.
+@SuppressLint("MissingPermission", "SoonBlockedPrivateApi")
+private fun hiddenL2cap(device: BluetoothDevice): BluetoothSocket {
+    bluetoothExempt.value
+    val create = BluetoothDevice::class.java.getDeclaredMethod("createInsecureL2capSocket", Int::class.javaPrimitiveType)
+    return create.invoke(device, Aap.PSM) as BluetoothSocket
 }
 
 private class SocketChannel(private val socket: BluetoothSocket) : AapChannel {

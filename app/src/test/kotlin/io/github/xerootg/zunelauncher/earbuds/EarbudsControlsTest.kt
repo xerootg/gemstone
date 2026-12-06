@@ -14,7 +14,7 @@ import org.junit.Test
 
 class EarbudsControlsTest {
     private val granted = EarbudsAccess.Granted
-    private val sdk = ChannelSdk
+    private val sdk = 37
     private val ready = LinkState.Open(mode = ListeningMode.NoiseCancelling, settings = mapOf(BudSetting.AllowOff to 1), anyInEar = true)
 
     private fun rows(model: EarbudModel?, link: LinkState = ready, connected: Boolean = true, access: EarbudsAccess = granted) =
@@ -63,17 +63,16 @@ class EarbudsControlsTest {
     @Test
     fun aFailedConnectionSaysWhy() {
         val phone = rows(EarbudModel.AirPodsPro2, LinkState.Failed(LinkFailure.PhoneCannot))
-        assertTrue(phone.values.all { it.blocked == failureLine(LinkFailure.PhoneCannot, sdk) })
+        assertTrue(phone.values.all { it.blocked == failureLine(LinkFailure.PhoneCannot) })
         val set = rows(EarbudModel.AirPodsPro2, LinkState.Failed(LinkFailure.NoAnswer))
-        assertTrue(set.values.all { it.blocked == failureLine(LinkFailure.NoAnswer, sdk) })
+        assertTrue(set.values.all { it.blocked == failureLine(LinkFailure.NoAnswer) })
     }
 
     @Test
-    fun beforeAndroid17TheRowsSayThePhoneCannotWithoutASet() {
-        val old = modeRows(EarbudModel.AirPodsPro2, granted, false, LinkState.Closed, ChannelSdk - 1)
-        assertTrue(old.all { it.blocked == failureLine(LinkFailure.PhoneCannot, ChannelSdk - 1) })
-        // A refusal on a phone new enough does not point at a version it already runs.
-        assertTrue("android 17" !in failureLine(LinkFailure.PhoneCannot, ChannelSdk))
+    fun anOlderAndroidIsNotRuledOutBeforeTheConnectionIsTried() {
+        val old = modeRows(EarbudModel.AirPodsPro2, granted, true, LinkState.Opening, 30)
+        assertTrue(old.all { it.blocked == "connecting to the earbuds…" })
+        assertTrue(modeRows(EarbudModel.AirPodsPro2, granted, true, ready, 30).any { it.blocked == null })
     }
 
     @Test
