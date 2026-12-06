@@ -356,14 +356,17 @@ class AapLinkTest {
         val noted = hex("04 00 04 00 32 00 01 AB CD EF")
         val set = ScriptedSet { frame ->
             when {
-                frame.contentEquals(Aap.open) -> listOf(accepted, noted)
+                frame.contentEquals(Aap.open) -> listOf(accepted, noted, noted, keys)
                 else -> emptyList()
             }
         }
         val said = Collections.synchronizedList(mutableListOf<String>())
         val link = AapLink(scope, log = { said += it })
-        link.open({ set }, Heard())
-        runBlocking { withTimeout(5_000) { while ("unhandled frame: command 0x32" !in said) delay(10) } }
-        assertTrue(said.none { it.contains("AB", ignoreCase = true) || it.contains("EF", ignoreCase = true) })
+        val heard = Heard()
+        link.open({ set }, heard)
+        // Frames are read in order, so once the keys after them are heard both noted frames have been.
+        runBlocking { withTimeout(5_000) { while (heard.encryption == null) delay(10) } }
+        assertEquals(listOf("unhandled frame: command 0x32"), said.filter { it.startsWith("unhandled") })
+        assertTrue(said.none { it.contains("ab cd ef", ignoreCase = true) || it.contains("abcdef", ignoreCase = true) })
     }
 }

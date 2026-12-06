@@ -189,9 +189,11 @@ fun withLinkBatteries(broadcast: Broadcast?, model: EarbudModel?, link: LinkStat
     val named = AapEvent.Batteries.Part.entries.filter { read.of(it) != null || it in read.away }
     val linkHeadset = AapEvent.Batteries.Part.Single in named
     val linkBuds = named.any { it != AapEvent.Batteries.Part.Single }
+    // A known model says the broadcast's kind even when it carries no battery; else what it reads does.
+    val form = broadcast?.model?.form
     val otherSet = broadcast != null && (
-        (linkBuds && broadcast.headset != null) ||
-            (linkHeadset && (broadcast.left != null || broadcast.right != null || broadcast.case != null))
+        (linkBuds && (form == EarbudModel.Form.Headset || broadcast.headset != null)) ||
+            (linkHeadset && (form == EarbudModel.Form.Buds || broadcast.left != null || broadcast.right != null || broadcast.case != null))
         )
     val base = broadcast?.takeUnless { otherSet } ?: Broadcast(model)
     fun pick(part: AapEvent.Batteries.Part, fallback: Battery?) = if (part in read.away) null else read.of(part) ?: fallback
@@ -202,6 +204,18 @@ fun withLinkBatteries(broadcast: Broadcast?, model: EarbudModel?, link: LinkStat
         headset = pick(AapEvent.Batteries.Part.Single, base.headset),
     )
 }
+
+/** Whether each bud is in the ear, or the headset worn, where the set says. */
+fun earLines(broadcast: Broadcast?): List<String> {
+    if (broadcast == null) return emptyList()
+    broadcast.worn?.let { return listOf(if (it) "being worn" else "not being worn") }
+    return listOfNotNull(
+        broadcast.leftInEar?.let { inEar(Part.Left, it) },
+        broadcast.rightInEar?.let { inEar(Part.Right, it) },
+    )
+}
+
+private fun inEar(part: Part, inEar: Boolean) = (if (part == Part.Left) "left" else "right") + if (inEar) " in the ear" else " out of the ear"
 
 /** A part's charge in plain form, "80%", or null when there is no reading. */
 fun percentText(battery: Battery?): String? = battery?.let { "${it.percent}%" }

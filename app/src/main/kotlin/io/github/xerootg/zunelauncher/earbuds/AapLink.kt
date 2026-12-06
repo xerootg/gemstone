@@ -130,6 +130,7 @@ class AapLink(
                     }
                 }
                 val buffer = ByteArray(1024)
+                var notedLogged = false
                 while (isActive) {
                     val length = made.read(buffer)
                     if (length < 0) break
@@ -137,7 +138,11 @@ class AapLink(
                     if (channel !== made) break
                     val frame = buffer.copyOf(length)
                     val event = Aap.read(frame)
-                    if (event == null && Aap.commandOf(frame) == Aap.COMMAND_NOTED) log("unhandled frame: command 0x32")
+                    // Once a session is enough to show the set sends it; the bytes stay out of the log.
+                    if (event == null && !notedLogged && Aap.commandOf(frame) == Aap.COMMAND_NOTED) {
+                        notedLogged = true
+                        log("unhandled frame: command 0x%02x".format(Aap.COMMAND_NOTED))
+                    }
                     // The set ending the session ends the connection.
                     if (event == AapEvent.Closed) break
                     if (event is AapEvent.Keys) keysHeard.set(true)

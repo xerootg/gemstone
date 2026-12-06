@@ -26,13 +26,13 @@ import io.github.xerootg.zunelauncher.earbuds.EarbudsAccess
 import io.github.xerootg.zunelauncher.earbuds.KeptKeys
 import io.github.xerootg.zunelauncher.earbuds.LinkState
 import io.github.xerootg.zunelauncher.earbuds.LinkUser
-import io.github.xerootg.zunelauncher.earbuds.Part
 import io.github.xerootg.zunelauncher.earbuds.PartLine
 import io.github.xerootg.zunelauncher.earbuds.SettingGroup
 import io.github.xerootg.zunelauncher.earbuds.betweenLine
 import io.github.xerootg.zunelauncher.earbuds.capod.BudSetting
 import io.github.xerootg.zunelauncher.earbuds.capod.Broadcast
 import io.github.xerootg.zunelauncher.earbuds.capod.ListeningMode
+import io.github.xerootg.zunelauncher.earbuds.earLines
 import io.github.xerootg.zunelauncher.earbuds.earPauseRowBlocked
 import io.github.xerootg.zunelauncher.earbuds.earbudsName
 import io.github.xerootg.zunelauncher.earbuds.modeLabel
@@ -123,10 +123,12 @@ internal fun EarbudsPage(app: ZuneApp, requestAccess: () -> Unit) {
     // Never cut short: the page scrolls, and long model names wrap at large system font sizes.
     ZuneText(earbudsName(model).lowercase(), ZuneType.InfoMain, facts, maxLines = AllLines)
     if (connected) {
-        for (line in partLines(model, withLinkBatteries(broadcast, model, link))) {
+        // One merged reading for both: a broadcast the link shows is another set's gives neither batteries nor worn state.
+        val shown = withLinkBatteries(broadcast, model, link)
+        for (line in partLines(model, shown)) {
             ZuneText(batteryLine(line), ZuneType.SettingLine, facts, color = if (line.battery == null) palette.faint else palette.text, maxLines = AllLines)
         }
-        for (line in earLines(broadcast)) ZuneText(line, ZuneType.SettingLine, facts, color = palette.text.copy(alpha = 0.6f), maxLines = AllLines)
+        for (line in earLines(shown)) ZuneText(line, ZuneType.SettingLine, facts, color = palette.text.copy(alpha = 0.6f), maxLines = AllLines)
     }
     if (present && unrecognised) {
         SettingHint("none of the broadcasts heard lately was your earbuds' own, so their batteries and whether they are worn cannot be shown. if this goes on, forget these earbuds below.")
@@ -264,8 +266,8 @@ private fun KeysSection(earbuds: Earbuds, present: Boolean, keys: KeptKeys, choi
         "your earbuds' keys: " + when {
             // Each key does its own part, and the battery key is used only on broadcasts the identity key has shown to be the set's.
             keys == KeptKeys.Both -> "kept, sealed on this phone and never backed up. with them the launcher goes only by your own earbuds, never another set nearby, and shows each battery to the percent."
-            keys == KeptKeys.Identity -> "the identity key is kept, sealed on this phone and never backed up, so the launcher goes only by your own earbuds, never another set nearby. they have not handed over the key for exact batteries, so away from this page batteries show in tens; while this page is connected the earbuds report each to the percent themselves."
-            keys == KeptKeys.Encryption -> "only the key for exact batteries is kept, sealed on this phone and never backed up. without the identity key the launcher cannot tell your earbuds' broadcasts from others nearby, so it cannot use it, and away from this page batteries show in tens; while this page is connected the earbuds report each to the percent themselves."
+            keys == KeptKeys.Identity -> "the identity key is kept, sealed on this phone and never backed up, so the launcher goes only by your own earbuds, never another set nearby. they have not handed over the key for exact batteries, so batteries show in tens except while this page is connected, when the earbuds report each to the percent themselves."
+            keys == KeptKeys.Encryption -> "only the key for exact batteries is kept, sealed on this phone and never backed up. without the identity key the launcher cannot tell your earbuds' broadcasts from others nearby, so it cannot use it, and batteries show in tens except while this page is connected, when the earbuds report each to the percent themselves."
             forgotten -> "forgotten. they are asked for again the next time this page connects to the earbuds."
             cannot -> "without the connection the earbuds cannot hand them over, so batteries show in tens and a set of the same model nearby can be taken for yours."
             link is LinkState.Open -> "asked for, and not handed over so far. while this page is connected the earbuds report each battery to the percent themselves; elsewhere batteries show in tens and a set of the same model nearby can be taken for yours."
@@ -292,15 +294,3 @@ private fun batteryLine(line: PartLine): String {
     val battery = line.battery ?: return "${line.name}, no reading"
     return "${line.name} ${battery.percent}%" + if (battery.charging == true) ", charging" else ""
 }
-
-/** Whether each bud is in the ear, or the headset worn, where the set says. */
-private fun earLines(broadcast: Broadcast?): List<String> {
-    if (broadcast == null) return emptyList()
-    broadcast.worn?.let { return listOf(if (it) "being worn" else "not being worn") }
-    return listOfNotNull(
-        broadcast.leftInEar?.let { inEar(Part.Left, it) },
-        broadcast.rightInEar?.let { inEar(Part.Right, it) },
-    )
-}
-
-private fun inEar(part: Part, inEar: Boolean) = (if (part == Part.Left) "left" else "right") + if (inEar) " in the ear" else " out of the ear"
