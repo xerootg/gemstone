@@ -40,8 +40,9 @@ jobs:
   # line is read in the shell, from an environment variable rather than interpolated into the
   # script. When it says to skip, the release job below is skipped, not failed.
   gate:
-    # Only in this repository; forks have no signing secrets.
-    if: github.repository == 'xerootg/zune-launcher'
+    # Only in the owner's repository, by owner rather than name so a rename does not stop it;
+    # forks have no signing secrets.
+    if: github.repository_owner == 'xerootg'
     runs-on: ubuntu-latest
     permissions: {}
     outputs:
@@ -170,12 +171,12 @@ jobs:
             echo "::error::APK version does not match $VERSION_NAME ($VERSION_CODE)."
             exit 1
           fi
-          mv "$apk" "$RUNNER_TEMP/zune-launcher-$VERSION_NAME.apk"
+          mv "$apk" "$RUNNER_TEMP/gemstone-$VERSION_NAME.apk"
 
       - name: Publish release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$RELEASE_TAG" "$RUNNER_TEMP/zune-launcher-$VERSION_NAME.apk" \
+          gh release create "$RELEASE_TAG" "$RUNNER_TEMP/gemstone-$VERSION_NAME.apk" \
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
             --title "$RELEASE_TAG" --generate-notes --latest

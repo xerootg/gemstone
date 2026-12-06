@@ -1,0 +1,2 @@
+# A sealed export: its bytes must not change on checkout.
+* -text

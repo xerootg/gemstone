@@ -27,6 +27,6 @@ jobs:
       - run: ./gradlew assembleDebug assembleBench testDebugUnitTest lintDebug
       - uses: actions/upload-artifact@v7
         with:
-          name: zune-launcher-debug
+          name: gemstone-debug
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error

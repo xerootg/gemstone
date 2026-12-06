@@ -10,5 +10,5 @@ dependencyResolutionManagement {
         maven("https://jitpack.io") { content { includeGroup("com.github.TeamNewPipe") } }
     }
 }
-rootProject.name = "zune-launcher"
+rootProject.name = "gemstone"
 include(":app")

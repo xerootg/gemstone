@@ -1,6 +1,6 @@
-# Zune Launcher
+# gemstone
 
-An Android home screen that behaves like a Zune HD: a black screen, a list of very large
+gemstone is an Android home screen that behaves like a Zune HD: a black screen, a list of very large
 lowercase words, and motion that carries you from one screen to the next. Written in Kotlin
 with Jetpack Compose. Licensed under the GNU GPL v3.
 
@@ -651,32 +651,32 @@ distances follow the device: durations are counted in frames at 60 per second, d
 units of a canvas 272 wide, and movement is in depth (things arrive from behind and leave
 toward you), not sideways.
 
-- `ZuneMotion` / `Settle`: the frame counts and the fast-start, long-settle easing.
-- `ZuneNavigator` / `ZuneNavHost`: a back stack driven by one clock. Forward takes 29 frames,
+- `GemMotion` / `Settle`: the frame counts and the fast-start, long-settle easing.
+- `GemNavigator` / `GemNavHost`: a back stack driven by one clock. Forward takes 29 frames,
   back 19; both screens stay on screen and each element animates itself. A screen whose
   `NavTiming` flips (the video player) instead turns over like a card with the page it
   replaces, 40 frames each way (`PageFlip`).
 - `GiantHeader`: the tapped menu word, grown to 3.75 times its size, dimmed, behind the top of
   the page and cropped by the screen. It flies from the word's place and back, and grows on
   and fades out when you go a level deeper.
-- `Modifier.zuneContent()`: the page body, which rises out of the depth on the way in and
+- `Modifier.gemContent()`: the page body, which rises out of the depth on the way in and
   drops back on the way out.
-- `ZunePivot`: the twist strip of section names over swipeable pages. The messaging page
+- `GemPivot`: the twist strip of section names over swipeable pages. The messaging page
   arrives more slowly (`NavTiming.Social`), its strip growing from further down.
-- `Modifier.zuneMotion(Moves)`: one part's own move in depth for each kind of transition, with
+- `Modifier.gemMotion(Moves)`: one part's own move in depth for each kind of transition, with
   its delay and length in frames, for screens whose parts move separately (item pages, now
   playing). `NavTiming` lets a screen take longer transitions than an ordinary page.
-- `ZuneCanvas`: a fixed layout fitted to whatever room the screen has, upright (now playing,
+- `GemCanvas`: a fixed layout fitted to whatever room the screen has, upright (now playing,
   272 units wide) or turned (the video controls, 480 wide), with type shrunk to match. A
   screen can ask for the height left over on a tall phone and share it out itself. Text it
   places by position uses `TextStyle.tight()`, so each line is exactly as tall as its type.
-- `ZuneItemPage`, `HeaderPicture`, `ZuneToolbar`, `RoundButton`: the page about one thing, the
+- `GemItemPage`, `HeaderPicture`, `GemToolbar`, `RoundButton`: the page about one thing, the
   faint picture behind its header, and the round icon buttons.
-- `rememberHold` / `zuneHold`: library rows light up when held, then open their menu. Rows
+- `rememberHold` / `gemHold`: library rows light up when held, then open their menu. Rows
   of people and messages take a shorter first stage and menu wait.
-- `ZuneWideButton`, `ZuneTextBox`, `Hairline`: the full-width action row (send), the
+- `GemWideButton`, `GemTextBox`, `Hairline`: the full-width action row (send), the
   translucent box to type into, and the faint feathered line between blocks.
-- `Modifier.zuneCard()` / `TiltSensor`: the whole screen turns as one card as the device is
+- `Modifier.gemCard()` / `TiltSensor`: the whole screen turns as one card as the device is
   moved, up to 5 degrees about axes in the screen, then settles flat when it is held still.
   Parts placed in depth (the page header in front, home's back layer, parts mid-transition)
   shift across the card by their depth, so the layers separate. It reads the device's whole
@@ -686,7 +686,7 @@ toward you), not sideways.
   screen redraws nothing (the sensor still reads sixty times a second).
   The card sits once at the root, so every screen and the menus over them turn together; the
   video player rests it (`PauseTilt`), and leaving the front lets a swing already moving settle.
-- `Modifier.zunePress`: a highlight while held that fades on release; nothing moves.
+- `Modifier.gemPress`: a highlight while held that fades on release; nothing moves.
 - Context menu and letter picker overlays with their own short arrivals.
 
 No Material components are used.
@@ -695,10 +695,14 @@ No Material components are used.
 
 Every merge to `main` is published as a signed release on GitHub, and the easiest way to get
 them and keep them updated is [Obtainium](https://github.com/ImranR98/Obtainium): tap
-**Add App**, paste `https://github.com/xerootg/zune-launcher` as the source URL, and tap
+**Add App**, paste `https://github.com/xerootg/gemstone` as the source URL, and tap
 **Add**. Obtainium follows that repository URL, installs the APK from the newest release and
-offers each new one as an update. You can also download `zune-launcher-<version>.apk` from
-the [releases page](https://github.com/xerootg/zune-launcher/releases) yourself.
+offers each new one as an update. You can also download `gemstone-<version>.apk` from
+the [releases page](https://github.com/xerootg/gemstone/releases) yourself.
+
+A copy installed before the project took the name gemstone has another application id, so a
+release installs beside it rather than over it. To move across, export from the old copy
+(settings, backup), import the file into the new one, then uninstall the old copy.
 
 Settings, updates, asks GitHub's public releases API (over https, without any sign-in) for the
 newest release whenever the page opens, and otherwise at most once a day when the launcher comes

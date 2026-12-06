@@ -1,0 +1,270 @@
+package io.github.xerootg.gemstone.motion
+
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+
+class NavEntry<S>(val id: Int, val screen: S, val hero: HeroOrigin?)
+
+/**
+ * How long transitions into and out of a screen run. Between two screens the longer one wins,
+ * and a screen that [flips] makes every transition into or out of it a page flip. [leave] is
+ * how long going forward from this screen takes, when that differs from arriving at it. A
+ * screen that [fadesUpOnReturn] comes back as home does: hidden while the leaving screen goes,
+ * then fading up.
+ */
+class NavTiming(
+    val forward: Int,
+    val back: Int,
+    val flips: Boolean = false,
+    val leave: Int = forward,
+    val fadesUpOnReturn: Boolean = false,
+) {
+    companion object {
+        val Page = NavTiming(GemMotion.Forward, GemMotion.Back)
+
+        /** The messaging page: a slow arrival, but going deeper from it is an ordinary page's. */
+        val Social = NavTiming(GemMotion.SocialForward, GemMotion.Back, leave = GemMotion.Forward)
+        val NowPlaying = NavTiming(GemMotion.NowPlayingForward, GemMotion.NowPlayingBack)
+        val FadeUpOnReturn = NavTiming(GemMotion.Forward, GemMotion.Back, fadesUpOnReturn = true)
+        val Flip = NavTiming(GemMotion.frames(PageFlip.Frames), GemMotion.frames(PageFlip.Frames), flips = true)
+    }
+}
+
+/**
+ * A back stack whose transitions are driven by one 0..1 clock. Both screens stay composed while
+ * the clock runs, and each element decides its own motion through [LocalTransition].
+ */
+class GemNavigator<S>(
+    private val scope: CoroutineScope,
+    root: S,
+    private val timing: (S) -> NavTiming = { NavTiming.Page },
+) {
+    private var nextId = 1
+    val stack = mutableStateListOf(NavEntry(0, root, null))
+
+    class Running<S>(
+        val from: NavEntry<S>,
+        val to: NavEntry<S>,
+        val forward: Boolean,
+        /** Going back to the root, or to another screen that fades up once the leaving one has gone. */
+        fadeUp: Boolean,
+        millis: Int,
+        /** The pages turn over as wholes; their parts stay still. */
+        val flip: Boolean = false,
+    ) {
+        /** Share of the clock the leaving screen uses, and the point where the arriving one starts. */
+        val leaveEnd: Float
+        val arriveStart: Float
+        val totalMillis: Int
+
+        init {
+            if (!forward && fadeUp && !flip) {
+                // Home stays dark until the header word has flown back, then fades up.
+                totalMillis = millis + GemMotion.HomeFadeIn
+                leaveEnd = millis.toFloat() / totalMillis
+                arriveStart = leaveEnd
+            } else {
+                totalMillis = millis
+                leaveEnd = 1f
+                arriveStart = 0f
+            }
+        }
+    }
+
+    var running by mutableStateOf<Running<S>?>(null)
+        private set
+    internal val clock = Animatable(1f)
+    private var job: Job? = null
+
+    val top: NavEntry<S> get() = stack.last()
+    val atRoot: Boolean get() = stack.size == 1
+
+    fun push(screen: S, hero: HeroOrigin? = null) {
+        // Something asked twice while the first is still arriving: open it once.
+        if (running != null && top.screen == screen) return
+        val from = top
+        val to = NavEntry(nextId++, screen, hero)
+        stack.add(to)
+        start(Running(from, to, forward = true, fadeUp = false, millis = millis(from, to, forward = true), flip = flips(from, to)))
+    }
+
+    fun pop(): Boolean = pop(1)
+
+    /**
+     * Goes back [levels] screens at once (no further than the root), as one move from the top to
+     * the screen it lands on: a flow of pages that is finished returns to where it began.
+     */
+    fun pop(levels: Int): Boolean {
+        if (stack.size <= 1 || levels < 1) return false
+        val from = stack.removeAt(stack.lastIndex)
+        repeat(levels - 1) { if (stack.size > 1) stack.removeAt(stack.lastIndex) }
+        start(Running(from, top, forward = false, fadeUp = fadesUp(top), millis = millis(from, top, forward = false), flip = flips(from, top)))
+        return true
+    }
+
+    fun popToRoot() {
+        if (stack.size <= 1) return
+        val from = top
+        while (stack.size > 1) stack.removeAt(stack.lastIndex)
+        // Only a screen that sits directly on the root can hand its header back to the menu.
+        start(Running(from, top, forward = false, fadeUp = fadesUp(top), millis = millis(from, top, forward = false), flip = flips(from, top)))
+    }
+
+    private fun millis(from: NavEntry<S>, to: NavEntry<S>, forward: Boolean): Int {
+        val a = timing(from.screen)
+        val b = timing(to.screen)
+        return if (forward) maxOf(a.leave, b.forward) else maxOf(a.back, b.back)
+    }
+
+    private fun fadesUp(to: NavEntry<S>) = stack.size == 1 || timing(to.screen).fadesUpOnReturn
+
+    private fun flips(from: NavEntry<S>, to: NavEntry<S>) = timing(from.screen).flips || timing(to.screen).flips
+
+    private fun start(next: Running<S>) {
+        job?.cancel()
+        running = next
+        job = scope.launch {
+            clock.snapTo(0f)
+            // Let the arriving screen compose and draw once before the clock runs, so the cost
+            // of building it is not taken out of the animation.
+            repeat(2) { withFrameNanos { } }
+            clock.animateTo(1f, tween(next.totalMillis, easing = LinearEasing))
+            running = null
+        }
+    }
+}
+
+/**
+ * Makes a page that must not act ignore every way in: touches are swallowed before the content
+ * sees them, the page leaves the accessibility tree so a screen reader or switch cannot press
+ * it, and keys meant for something on it stop here (back still goes through, so it can cancel
+ * the transition). The leaving screen gets this: touches fall through the arriving screen's
+ * empty parts, and a second tap there would act twice. Both pages of a flip get it too.
+ */
+private fun Modifier.ignoreInput(): Modifier = this
+    .clearAndSetSemantics {}
+    .onPreviewKeyEvent { it.key != Key.Back }
+    .pointerInput(Unit) {
+        awaitPointerEventScope {
+            while (true) awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() }
+        }
+    }
+
+val LocalBack = staticCompositionLocalOf<() -> Unit> { {} }
+
+/**
+ * Whether the page reading it is still the top of the stack, asked when needed rather than
+ * composed: work a page started can finish after a back pressed meanwhile already took the page
+ * away, and must not then go back once more. See [BackWhenDone].
+ */
+val LocalInFront = staticCompositionLocalOf<() -> Boolean> { { true } }
+
+@Composable
+fun <S> GemNavHost(navigator: GemNavigator<S>, modifier: Modifier = Modifier, content: @Composable (S) -> Unit) {
+    val holder = rememberSaveableStateHolder()
+    val keeps = remember { HashMap<Int, EntryKeep>() }
+    val run = navigator.running
+    val visible = if (run != null) listOf(run.from, run.to) else listOf(navigator.top)
+    // An entry's keep goes once the entry is off the stack and out of view: a page going back
+    // keeps what it holds until it has finished leaving.
+    SideEffect {
+        val live = navigator.stack.mapTo(HashSet()) { it.id } + visible.map { it.id }
+        keeps.keys.filter { it !in live }.forEach { keeps.remove(it)?.close() }
+    }
+    DisposableEffect(Unit) { onDispose { keeps.values.forEach(EntryKeep::close) } }
+    BoxWithConstraints(modifier.fillMaxSize()) {
+        val widthPx = constraints.maxWidth.toFloat()
+        val heightPx = constraints.maxHeight.toFloat()
+        for (entry in visible) {
+            key(entry.id) {
+                val scope = when {
+                    run == null -> TransitionScope(Phase.Idle, { 1f }, screenWidthPx = widthPx, screenHeightPx = heightPx)
+                    // A flip turns the page as a whole, so its parts hold still as if idle.
+                    run.flip -> TransitionScope(
+                        Phase.Idle,
+                        { 1f },
+                        screenWidthPx = widthPx,
+                        screenHeightPx = heightPx,
+                        departing = entry === run.from,
+                    )
+                    entry === run.from -> {
+                        val leaving = { (navigator.clock.value / run.leaveEnd).coerceIn(0f, 1f) }
+                        TransitionScope(
+                            phase = if (run.forward) Phase.ExitForward else Phase.ExitBack,
+                            progress = leaving,
+                            hero = if (run.forward) null else run.from.hero,
+                            hiddenHeroKey = if (run.forward) run.to.hero?.key else null,
+                            heroProgress = leaving,
+                            screenWidthPx = widthPx,
+                            screenHeightPx = heightPx,
+                            phaseMillis = (run.totalMillis * run.leaveEnd).toInt(),
+                            departing = true,
+                        )
+                    }
+                    else -> TransitionScope(
+                        phase = if (run.forward) Phase.EnterForward else Phase.EnterBack,
+                        progress = {
+                            ((navigator.clock.value - run.arriveStart) / (1f - run.arriveStart)).coerceIn(0f, 1f)
+                        },
+                        hero = if (run.forward) run.to.hero else null,
+                        hiddenHeroKey = if (run.forward) null else run.from.hero?.key,
+                        // The header keeps the leaving screen's time, so on a return that fades
+                        // up late it still comes back together with the leaving page.
+                        heroProgress = { (navigator.clock.value / run.leaveEnd).coerceIn(0f, 1f) },
+                        screenWidthPx = widthPx,
+                        screenHeightPx = heightPx,
+                        phaseMillis = (run.totalMillis * (1f - run.arriveStart)).toInt(),
+                    )
+                }
+                val leaving = run != null && entry === run.from
+                val turn = if (run != null && run.flip) {
+                    Modifier.flipping({ navigator.clock.value }, leaving, run.forward)
+                } else {
+                    Modifier
+                }
+                // Neither page of a flip takes touches: the arriving one is turned edge-on, or still
+                // face down, for much of it, and a tap there would act on a page nobody can see yet.
+                val deaf = leaving || run?.flip == true
+                val inFront = remember(entry) { { navigator.top === entry } }
+                CompositionLocalProvider(
+                    LocalTransition provides scope,
+                    LocalEntryKeep provides keeps.getOrPut(entry.id, ::EntryKeep),
+                    LocalInFront provides inFront,
+                ) {
+                    holder.SaveableStateProvider(entry.id) {
+                        Box(Modifier.fillMaxSize().then(turn).then(if (deaf) Modifier.ignoreInput() else Modifier)) {
+                            content(entry.screen)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
