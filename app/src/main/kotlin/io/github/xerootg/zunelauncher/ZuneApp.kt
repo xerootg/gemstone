@@ -344,9 +344,9 @@ class ZuneApp : Application() {
         return store.items.value != null && !store.unreadable.value && shortcuts.available
     }
 
-    private fun tellPinned(appKey: String) {
+    private fun tellPinned(appKey: String): Boolean {
         val chosen = automation.appShortcuts.store.items.value.orEmpty().map { it.appKey to it.shortcutId }
-        shortcuts.keepPinned(appKey, AppChoices.keptShortcuts(appKey, prefs.pins.filterIsInstance<Pin.Shortcut>(), chosen))
+        return shortcuts.keepPinned(appKey, AppChoices.keptShortcuts(appKey, prefs.pins.filterIsInstance<Pin.Shortcut>(), chosen))
     }
 
     private companion object {

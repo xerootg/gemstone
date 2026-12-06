@@ -13,7 +13,7 @@ class PinQueueTest {
     private val told = mutableListOf<String>()
 
     // A new queue over the same storage is what the next start of the process makes.
-    private fun start() = PinQueue(blobs, { home }, { told += it })
+    private fun start() = PinQueue(blobs, { home }, { told += it; true })
 
     @Test
     fun `an imported pin survives the process ending before the launcher is home, and is told once it is`() {
@@ -77,7 +77,7 @@ class PinQueueTest {
             override fun write(name: String, text: String?) = throw IOException("disk full")
         }
         val warned = mutableListOf<String>()
-        val queue = PinQueue(broken, { home }, { told += it }, { warned += it })
+        val queue = PinQueue(broken, { home }, { told += it; true }, { warned += it })
         queue.addAll(listOf("org.example/.Chat#0"))
         queue.keep("org.example/.Mail#0")
         home = true
@@ -85,5 +85,29 @@ class PinQueueTest {
         assertEquals(listOf("org.example/.Chat#0", "org.example/.Mail#0"), told.sorted())
         assertTrue(warned.isNotEmpty())
         assertTrue(warned.all { "disk" !in it })
+    }
+
+    @Test
+    fun `an app the system cannot take now stays waiting, even across a restart, until it can`() {
+        home = true
+        var locked = true
+        val queue = PinQueue(blobs, { home }, { told += it; !locked })
+        queue.keep("org.example/.Work#10")
+        assertEquals(listOf("org.example/.Work#10"), told)
+        assertTrue(blobs.map.isNotEmpty())
+        locked = false
+        told.clear()
+        start().flush()
+        assertEquals(listOf("org.example/.Work#10"), told)
+        assertTrue(blobs.map.isEmpty())
+    }
+
+    @Test
+    fun `an app being told is kept first, so a process ending part way tells it at the next start`() {
+        home = true
+        val failing = PinQueue(blobs, { home }, { error("process ended") })
+        assertTrue(runCatching { failing.keep("org.example/.Chat#0") }.isFailure)
+        start().flush()
+        assertEquals(listOf("org.example/.Chat#0"), told)
     }
 }

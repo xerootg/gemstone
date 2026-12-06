@@ -10,10 +10,10 @@ import kotlinx.serialization.json.Json
  * outlive the process: an import's pins wait for the launcher to become the home app, which may
  * be several starts later. Holds app keys only, nothing secret.
  *
- * [ready] says whether the system can be told now; [pin] tells it for one app. An app leaves the
- * queue only once it has been told, so one cut short by the process ending is told at a later start.
- * Told means [pin] returned: if it could not reach the system then (a work profile locked at that
- * moment), the app is not kept waiting, and its pins are told again at its next change.
+ * [ready] says whether the system can be told now; [pin] tells it for one app, and says false
+ * when the system could not take it at that moment (a work profile paused or locked) but may later.
+ * An app is kept before it is told and leaves the queue only once [pin] says it is done, so one cut
+ * short by the process ending, or put off by the system, is told at a later [flush] or start.
  *
  * The set in memory is the truth for this process: storage that cannot be read starts it empty,
  * and one that cannot be written only loses the wait across a restart. [warn] hears either, by
@@ -22,19 +22,15 @@ import kotlinx.serialization.json.Json
 class PinQueue(
     private val blobs: Blobs,
     private val ready: () -> Boolean,
-    private val pin: (String) -> Unit,
+    private val pin: (String) -> Boolean,
     private val warn: (String) -> Unit = {},
 ) {
     private val waiting: MutableSet<String> = read()
 
     /** Tells the system about [appKey]'s pins now, or keeps it waiting until it can be told. */
     fun keep(appKey: String) {
-        if (!ready()) {
-            if (waiting.add(appKey)) write()
-            return
-        }
-        pin(appKey)
-        if (waiting.remove(appKey)) write()
+        if (waiting.add(appKey)) write()
+        if (ready() && pin(appKey) && waiting.remove(appKey)) write()
     }
 
     /** Keeps every app in [appKeys] waiting, to be told by the next [flush] that can. */
