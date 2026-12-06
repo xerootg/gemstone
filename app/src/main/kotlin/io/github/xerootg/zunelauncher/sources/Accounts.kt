@@ -33,6 +33,9 @@ data class Account(val id: String, val kind: String, val address: String, val us
 
         /** A Home Assistant server, for the automation page; it adds nothing to the media library. */
         const val HOME_ASSISTANT = "homeassistant"
+
+        /** An Immich server, for the pictures page; it lists no music or video. */
+        const val IMMICH = "immich"
     }
 }
 

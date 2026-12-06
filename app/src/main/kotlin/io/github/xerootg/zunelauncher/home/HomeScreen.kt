@@ -209,6 +209,7 @@ fun HomeScreen(
         listOf(
             MenuEntry("music", "music", target = Screen.Music, detail = musicLine),
             MenuEntry("videos", "videos", target = Screen.Videos),
+            MenuEntry("pictures", "pictures", target = Screen.Pictures),
             MenuEntry("podcasts", "podcasts", target = Screen.Podcasts),
             MenuEntry("marketplace", "marketplace", target = Screen.Marketplace, detail = marketLine),
             MenuEntry(

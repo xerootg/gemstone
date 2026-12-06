@@ -1,0 +1,164 @@
+package io.github.xerootg.zunelauncher.pictures
+
+import android.content.res.Configuration
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.DpOffset
+import androidx.compose.ui.unit.sp
+import io.github.xerootg.zunelauncher.motion.LocalBack
+import io.github.xerootg.zunelauncher.motion.ZuneMotion
+import io.github.xerootg.zunelauncher.ui.AllLines
+import io.github.xerootg.zunelauncher.ui.LocalPalette
+import io.github.xerootg.zunelauncher.ui.RoundButton
+import io.github.xerootg.zunelauncher.ui.RoundSpec
+import io.github.xerootg.zunelauncher.ui.RowText
+import io.github.xerootg.zunelauncher.ui.ZuneCanvas
+import io.github.xerootg.zunelauncher.ui.ZuneCanvasScope
+import io.github.xerootg.zunelauncher.ui.ZuneIcon
+import io.github.xerootg.zunelauncher.ui.ZuneText
+import io.github.xerootg.zunelauncher.ui.ZuneType
+import io.github.xerootg.zunelauncher.ui.hangFrom
+import io.github.xerootg.zunelauncher.ui.zuneUnits
+
+/** Where the controls stand on the canvas, in units, upright (272 by 480) or turned (480 by 272). */
+private class ViewerPlaces(val playLeft: Float, val playTop: Float, val stripLeft: Float, val stripTop: Float)
+
+private val Upright = ViewerPlaces(playLeft = 82f, playTop = 184f, stripLeft = 0f, stripTop = 430f)
+private val Turned = ViewerPlaces(playLeft = 186f, playTop = 80f, stripLeft = 30f, stripTop = 220f)
+
+// The action strip along the foot, its label's place in it, and the line above it saying how a share goes.
+private const val StripWidth = 272f
+private const val StripHeight = 50f
+private const val LabelLeft = 40f
+private const val LabelTop = 14f
+private const val LabelWidth = 232f
+private const val LineAbove = 44f
+
+/** The slideshow button lights a moment into the press, so a passing touch does not flash it. */
+private const val PlayGlowDelay = 18
+
+/** The back button's clipped room, and how far up and left its ring is drawn in its cell, so the corner cuts it. */
+private const val BackRoom = 120f
+private const val BackShiftX = -10f
+private const val BackShiftY = -12f
+
+/** The strip's label: small, in the heaviest weight. */
+private val StripLabel = ZuneType.Strong.copy(fontSize = 24.sp, fontWeight = FontWeight.Black)
+
+/**
+ * The viewer's controls over the picture: the theme's background at 0.4 across the whole screen,
+ * itself a button that hides them ([onHide]); back in the top left corner, drawn up and out so the
+ * corner cuts its ring; the slideshow's play or pause in the middle; and along the foot a strip
+ * with share, greyed with [shareBlocked] saying why where the picture cannot be shared. [shareLine]
+ * is how a share is going, above the strip. Turned, play moves to the middle of the wider screen
+ * and the strip keeps its width.
+ */
+@Composable
+fun ViewerControls(
+    playing: Boolean,
+    shareBlocked: String?,
+    shareLine: String?,
+    onPlay: () -> Unit,
+    onShare: () -> Unit,
+    onHide: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val palette = LocalPalette.current
+    val back = LocalBack.current
+    val upright = LocalConfiguration.current.orientation != Configuration.ORIENTATION_LANDSCAPE
+    Box(
+        modifier
+            .fillMaxSize()
+            .background(palette.background.copy(alpha = 0.4f))
+            .clickable(remember { MutableInteractionSource() }, indication = null, onClickLabel = "hide the controls", onClick = onHide),
+    ) {
+        val canvas: @Composable ZuneCanvasScope.() -> Unit = {
+            val at = if (upright) Upright else Turned
+            Box(Modifier.size(zuneUnits(BackRoom)).clipToBounds()) {
+                RoundButton(
+                    ZuneIcon.Back,
+                    RoundSpec.VideoBack,
+                    description = "back",
+                    iconOffset = DpOffset(zuneUnits(BackShiftX), zuneUnits(BackShiftY)),
+                    onClick = back,
+                )
+            }
+            RoundButton(
+                if (playing) ZuneIcon.Pause else ZuneIcon.Play,
+                RoundSpec.Slideshow,
+                Modifier.offset(zuneUnits(at.playLeft), zuneUnits(at.playTop)),
+                glowDelay = PlayGlowDelay,
+                description = if (playing) "pause the slideshow" else "play a slideshow",
+                onClick = onPlay,
+            )
+            val line = shareBlocked ?: shareLine
+            if (line != null) {
+                ZuneText(
+                    line,
+                    ZuneType.Note,
+                    Modifier.offset(zuneUnits(at.stripLeft + 9f), zuneUnits(at.stripTop - LineAbove)).width(zuneUnits(StripWidth - 18f)),
+                    color = palette.text,
+                    maxLines = AllLines,
+                )
+            }
+            ShareStrip(shareBlocked == null, Modifier.offset(zuneUnits(at.stripLeft), zuneUnits(at.stripTop)), onShare)
+        }
+        if (upright) {
+            ZuneCanvas(480f, alignment = Alignment.TopCenter, content = canvas)
+        } else {
+            ZuneCanvas(272f, width = 480f, alignment = Alignment.Center, content = canvas)
+        }
+    }
+}
+
+/**
+ * The strip along the foot: a word alone, no icon. Pressed, a soft glow lights behind the word at
+ * once and fades over eight frames once let go; a strip that cannot be used is greyed.
+ */
+@Composable
+private fun ShareStrip(enabled: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    val palette = LocalPalette.current
+    val source = remember { MutableInteractionSource() }
+    val pressed by source.collectIsPressedAsState()
+    val glow = remember { Animatable(0f) }
+    LaunchedEffect(pressed) {
+        if (pressed) glow.snapTo(1f) else glow.animateTo(0f, tween(ZuneMotion.frames(8), easing = LinearEasing))
+    }
+    Box(
+        modifier
+            .size(zuneUnits(StripWidth), zuneUnits(StripHeight))
+            .clickable(source, indication = null, enabled = enabled, role = Role.Button, onClick = onClick)
+            .semantics { contentDescription = "share this picture" },
+    ) {
+        RowText(
+            "share",
+            StripLabel,
+            palette.text.copy(alpha = if (enabled) 1f else 0.4f),
+            Modifier.padding(start = zuneUnits(LabelLeft)).width(zuneUnits(LabelWidth)).hangFrom(LabelTop, StripLabel),
+            glow = glow::value,
+        )
+    }
+}

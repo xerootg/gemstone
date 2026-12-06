@@ -18,6 +18,10 @@ import io.github.xerootg.zunelauncher.sources.gpodder.GpodderClient
 import io.github.xerootg.zunelauncher.sources.gpodder.GpodderSignIn
 import io.github.xerootg.zunelauncher.sources.gpodder.GpodderSignInResult
 import io.github.xerootg.zunelauncher.sources.gpodder.GpodderSource
+import io.github.xerootg.zunelauncher.sources.immich.ImmichClient
+import io.github.xerootg.zunelauncher.sources.immich.ImmichSignIn
+import io.github.xerootg.zunelauncher.sources.immich.ImmichSignInResult
+import io.github.xerootg.zunelauncher.sources.immich.ImmichSource
 import io.github.xerootg.zunelauncher.sources.jellyfin.JellyfinAuth
 import io.github.xerootg.zunelauncher.sources.jellyfin.JellyfinClient
 import io.github.xerootg.zunelauncher.sources.jellyfin.JellyfinClientInfo
@@ -81,6 +85,7 @@ class Sources(
         Account.JELLYFIN to ::jellyfin,
         Account.AUDIOBOOKSHELF to ::audiobookshelf,
         Account.GPODDER to ::gpodder,
+        Account.IMMICH to ::immich,
     )
 
     // The account each source was made for, so a changed account gets a new source.
@@ -196,6 +201,19 @@ class Sources(
             is GpodderSignInResult.Done -> save(id, Account.GPODDER, result.address, user, result.label, deviceName.trim()) {
                 GpodderClient.json.encodeToString(GpodderAuth.serializer(), result.auth)
             }
+        }
+    }
+
+    /**
+     * Signs in to an Immich server with an API key and, when the server takes it, saves the
+     * account with the key sealed. One Immich server at a time, as the pictures page shows one
+     * library. Null when it worked, otherwise the one line that says why not.
+     */
+    suspend fun signInImmich(id: String?, address: String, key: String): String? {
+        if (id == null && store.accounts.value.any { it.kind == Account.IMMICH }) return ONE_IMMICH
+        return when (val result = ImmichSignIn.signIn(http, address, key)) {
+            is ImmichSignInResult.Refused -> result.line
+            is ImmichSignInResult.Done -> save(id, Account.IMMICH, result.address, result.user, IMMICH_LABEL) { key.trim() }
         }
     }
 
@@ -320,6 +338,11 @@ class Sources(
         return GpodderSource(account.id, client, feeds, account.device.ifEmpty { auth?.device.orEmpty() }, warn = { Log.w("GpodderSource", it) })
     }
 
+    private fun immich(account: Account, secret: String?): ServerSource? {
+        val base = account.address.toHttpUrlOrNull() ?: return null
+        return ImmichSource(account.id, secret?.let { ImmichClient(http, base, it) })
+    }
+
     // The sources that are always there: the phone's own media and the feeds subscribed to on it.
     private fun phone() = listOf(LabelledSource(local, LOCAL_LABEL), LabelledSource(feeds, FeedSource.LABEL))
 
@@ -343,6 +366,8 @@ class Sources(
         const val LOCAL_LABEL = "this phone"
         const val CANNOT_SAVE = "the sign-in worked, but this phone could not store it safely: try again"
         const val ONE_SYNC = "only one podcast sync account at a time: sign out of the one there first"
+        const val ONE_IMMICH = "only one immich server at a time: sign out of the one there first"
+        private const val IMMICH_LABEL = "immich"
         private const val TAG = "Sources"
 
         /** A new account's id, which is also its source name: no colons, unique enough for one phone. */

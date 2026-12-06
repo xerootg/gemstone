@@ -125,6 +125,9 @@ class RoundSpec(
         /** The video player's back button. */
         val VideoBack = RoundSpec(88f, 88f, 80f, 80f, 112f)
 
+        /** The picture viewer's slideshow play and pause, in the middle of the screen. */
+        val Slideshow = RoundSpec(108f, 108f, 88f, 88f, 112f)
+
         /** The icon at the left of a full-width action row, such as send. */
         val Wide = RoundSpec(64f, 64f, 64f, 56f, 80f)
 

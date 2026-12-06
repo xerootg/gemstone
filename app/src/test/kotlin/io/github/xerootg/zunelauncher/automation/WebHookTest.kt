@@ -7,7 +7,7 @@ import io.github.xerootg.zunelauncher.automation.webhooks.WebHookStore
 import io.github.xerootg.zunelauncher.automation.webhooks.formProblem
 import io.github.xerootg.zunelauncher.automation.webhooks.hookAddress
 import io.github.xerootg.zunelauncher.automation.webhooks.hookIsPlain
-import io.github.xerootg.zunelauncher.automation.webhooks.redirectFollowable
+import io.github.xerootg.zunelauncher.sources.redirectFollowable
 import io.github.xerootg.zunelauncher.automation.webhooks.shownAddress
 import io.github.xerootg.zunelauncher.sources.KeyValues
 import io.github.xerootg.zunelauncher.sources.SecretBox

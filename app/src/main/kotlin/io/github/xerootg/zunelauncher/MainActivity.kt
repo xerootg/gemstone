@@ -93,6 +93,9 @@ import io.github.xerootg.zunelauncher.music.NowPlayingListScreen
 import io.github.xerootg.zunelauncher.music.NowPlayingScreen
 import io.github.xerootg.zunelauncher.motion.ZuneNavHost
 import io.github.xerootg.zunelauncher.motion.ZuneNavigator
+import io.github.xerootg.zunelauncher.pictures.PictureFolderScreen
+import io.github.xerootg.zunelauncher.pictures.PictureViewer
+import io.github.xerootg.zunelauncher.pictures.PicturesScreen
 import io.github.xerootg.zunelauncher.podcasts.BookPage
 import io.github.xerootg.zunelauncher.podcasts.EpisodePage
 import io.github.xerootg.zunelauncher.navigation.NavigationAppAddScreen
@@ -173,6 +176,10 @@ sealed interface Screen {
     /** A film's or an episode's page; an episode carries its [season], which plays on from it. */
     data class VideoDetail(val video: Video, val season: Series? = null) : Screen
     data object VideoPlayer : Screen
+    /** The pictures page, one album's or month's pictures, and the viewer over them from [start], its slideshow playing when [slideshow]. */
+    data object Pictures : Screen
+    data class PictureFolder(val folder: io.github.xerootg.zunelauncher.sources.immich.PictureFolder) : Screen
+    data class PictureViewer(val folder: io.github.xerootg.zunelauncher.sources.immich.PictureFolder, val start: Int, val slideshow: Boolean) : Screen
     data object Podcasts : Screen
     data class PodcastShow(val podcast: Podcast) : Screen
     data class PodcastEpisode(val episode: Episode, val podcast: Podcast) : Screen
@@ -442,8 +449,8 @@ private fun ZuneRoot(
                 Screen.Messaging -> NavTiming.Social
                 // The settings list fades up late on a return, as home does.
                 Screen.Settings -> NavTiming.FadeUpOnReturn
-                // The player turns over like a card rather than moving in depth.
-                Screen.VideoPlayer -> NavTiming.Flip
+                // The player and the picture viewer turn over like a card rather than moving in depth.
+                Screen.VideoPlayer, is Screen.PictureViewer -> NavTiming.Flip
                 else -> NavTiming.Page
             }
         }
@@ -531,6 +538,9 @@ private fun ZuneRoot(
                         is Screen.VideoSeason -> SeasonPage(app, screen.season, screen.show, open)
                         is Screen.VideoDetail -> VideoPage(app, screen.video, screen.season, open)
                         Screen.VideoPlayer -> VideoPlayerScreen(app)
+                        Screen.Pictures -> PicturesScreen(app, open)
+                        is Screen.PictureFolder -> PictureFolderScreen(app, screen.folder, open)
+                        is Screen.PictureViewer -> PictureViewer(app, screen.folder, screen.start, screen.slideshow, open)
                         Screen.Podcasts -> PodcastsScreen(app, open)
                         is Screen.PodcastShow -> PodcastPage(app, screen.podcast, open)
                         is Screen.PodcastEpisode -> EpisodePage(app, screen.episode, screen.podcast, open)

@@ -100,7 +100,9 @@ class StandIn(val colour: Color, val inset: Dp = Dp(0f))
 /**
  * Any artwork cropped to fill [width] by [height], loaded at the larger of the two, with the
  * same faint stand-in as [AlbumArt] until it arrives and when there is none. [alignment] is the
- * part of a picture of other proportions that is kept.
+ * part of a picture of other proportions that is kept. A picture shown otherwise than cropped
+ * passes its [scale]; one drawn larger than it needs to be sharp (a tile's zoomed crop) passes the
+ * [loadSize] that is enough, so its decoded copy stays small.
  */
 @Composable
 fun CroppedArt(
@@ -111,10 +113,12 @@ fun CroppedArt(
     placeholder: Boolean = true,
     alignment: Alignment = Alignment.Center,
     standIn: StandIn? = null,
+    scale: ContentScale = ContentScale.Crop,
+    loadSize: Dp? = null,
     missing: @Composable BoxScope.() -> Unit = {},
 ) {
     val loader = LocalArtwork.current
-    val px = with(LocalDensity.current) { maxOf(width, height).roundToPx() }
+    val px = with(LocalDensity.current) { (loadSize ?: maxOf(width, height)).roundToPx() }
     // A rescan can replace a cover behind the same address, so load again after one, keeping
     // the old picture until the new one is ready.
     val generation by loader.generation.collectAsState()
@@ -132,7 +136,7 @@ fun CroppedArt(
     Box(modifier.size(width, height)) {
         val image = art.image
         when {
-            image != null -> Image(image, contentDescription = null, modifier = Modifier.size(width, height), alignment = alignment, contentScale = ContentScale.Crop)
+            image != null -> Image(image, contentDescription = null, modifier = Modifier.size(width, height), alignment = alignment, contentScale = scale)
             placeholder -> Box(
                 Modifier.size(width, height)
                     .padding(standIn?.inset ?: Dp(0f))

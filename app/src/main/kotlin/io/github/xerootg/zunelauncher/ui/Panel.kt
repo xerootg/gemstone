@@ -29,3 +29,14 @@ fun Modifier.lightPanel(palette: ZunePalette): Modifier = background(palette.tex
         size = size.copy(height = PanelLine * unit),
     )
 }
+
+/**
+ * A light wash of the page's [colour] over a picture, a little deeper at the top than at the
+ * foot, so the picture shows through; the text on it carries its own shadow for contrast.
+ */
+fun Modifier.lightWash(colour: Color): Modifier = background(
+    Brush.verticalGradient(0f to colour.copy(alpha = WashTop), 1f to colour.copy(alpha = WashFoot)),
+)
+
+private const val WashTop = 0.25f
+private const val WashFoot = 0.1f

@@ -1,0 +1,125 @@
+package io.github.xerootg.zunelauncher.pictures
+
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.sp
+import io.github.xerootg.zunelauncher.Screen
+import io.github.xerootg.zunelauncher.ZuneApp
+import io.github.xerootg.zunelauncher.motion.Away
+import io.github.xerootg.zunelauncher.motion.HeroOrigin
+import io.github.xerootg.zunelauncher.motion.HoldTiming
+import io.github.xerootg.zunelauncher.motion.Move
+import io.github.xerootg.zunelauncher.motion.Moves
+import io.github.xerootg.zunelauncher.motion.Settle
+import io.github.xerootg.zunelauncher.motion.zuneMotion
+import io.github.xerootg.zunelauncher.motion.zunePress
+import io.github.xerootg.zunelauncher.music.EmptyLine
+import io.github.xerootg.zunelauncher.music.LoadingLine
+import io.github.xerootg.zunelauncher.sources.immich.ImmichSource
+import io.github.xerootg.zunelauncher.sources.immich.Picture
+import io.github.xerootg.zunelauncher.sources.immich.PictureFolder
+import io.github.xerootg.zunelauncher.sources.troubleLine
+import io.github.xerootg.zunelauncher.ui.ListTop
+import io.github.xerootg.zunelauncher.ui.LocalOverlay
+import io.github.xerootg.zunelauncher.ui.LocalPalette
+import io.github.xerootg.zunelauncher.ui.MenuAction
+import io.github.xerootg.zunelauncher.ui.PageHeader
+import io.github.xerootg.zunelauncher.ui.TitleSlotTop
+import io.github.xerootg.zunelauncher.ui.ZuneText
+import io.github.xerootg.zunelauncher.ui.ZuneType
+import io.github.xerootg.zunelauncher.ui.hangFrom
+import io.github.xerootg.zunelauncher.ui.zuneUnits
+import kotlinx.coroutines.launch
+
+/** The folder's name under the header: a bold line a size below an item page's title. */
+private val FolderTitle = ZuneType.Title.copy(fontSize = 32.sp)
+
+/**
+ * The title rises a little from just behind the page as it arrives, is gone the moment the owner
+ * goes deeper, sinks back on the way out, and coming back simply appears once the return is over.
+ */
+private val TitleMoves = Moves(
+    enterForward = Move(Away(y = 10f, z = 40f), Settle.Standard),
+    exitForward = Move.Vanish,
+    enterBack = Move.AtEnd,
+    exitBack = Move(Away(y = 10f, z = 40f), Settle.Firm),
+)
+
+/** The line a hold menu's share shows while the original is fetched. */
+const val Sharing = "getting the picture to share…"
+
+/** Why a video's share is greyed. */
+const val NoVideoShare = "only pictures are shared from here, not videos"
+
+/**
+ * One folder (an album or a month) as a grid of its pictures, newest first, read a month at a time
+ * as the grid nears its end: the giant header with the folder's name under it, and below the same
+ * grid as the pictures page, each tile a picture alone, or a video with its play mark. A tile opens
+ * the viewer at that picture; holding it offers share.
+ */
+@Composable
+fun PictureFolderScreen(app: ZuneApp, folder: PictureFolder, open: (Screen, HeroOrigin?) -> Unit) {
+    val source by app.pictures.source.collectAsState()
+    Box(Modifier.fillMaxSize()) {
+        PageHeader(folder.name.lowercase())
+        ZuneText(
+            folder.name,
+            FolderTitle,
+            Modifier.padding(start = zuneUnits(8f)).width(zuneUnits(264f)).hangFrom(TitleSlotTop, FolderTitle).zuneMotion(TitleMoves),
+        )
+        Box(Modifier.fillMaxSize().padding(top = zuneUnits(ListTop)).zuneMotion(GridMoves)) {
+            when (val built = source) {
+                null -> PictureGrid(0, line = { LoadingLine() }) {}
+                else -> HoldTiming { FolderGrid(app, built, folder, open) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun FolderGrid(app: ZuneApp, source: ImmichSource, folder: PictureFolder, open: (Screen, HeroOrigin?) -> Unit) {
+    val palette = LocalPalette.current
+    val overlay = LocalOverlay.current
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val list = remember(source, folder) { app.pictures.list(source, folder) }
+    LaunchedEffect(list) { list.more() }
+    var shareLine by remember { mutableStateOf<String?>(null) }
+    val items = list.items.orEmpty()
+    val trouble = list.trouble
+    val share: (Picture) -> Unit = { picture ->
+        shareLine = Sharing
+        scope.launch { shareLine = app.pictureShare.share(context, source, picture.id) }
+    }
+    val line: (@Composable () -> Unit)? = when {
+        shareLine != null -> { { EmptyLine(shareLine.orEmpty()) } }
+        trouble != null -> { { EmptyLine(troubleLine(trouble), Modifier.zunePress(highlight = palette.text) { app.sources.retry(); list.retry() }) } }
+        list.items == null -> { { LoadingLine() } }
+        items.isEmpty() && list.done -> { { EmptyLine("nothing in here") } }
+        else -> null
+    }
+    PictureGrid(items.size, line, onNearEnd = list::more) { index ->
+        val picture = items[index]
+        PictureTile(
+            picture.artwork,
+            description = "${if (picture.video) "video" else "picture"} ${index + 1}${if (list.done) " of ${items.size}" else ""}",
+            video = picture.video,
+            onLongClick = {
+                val blocked = if (picture.video) NoVideoShare else null
+                overlay.show(folder.name, listOf(MenuAction("share", blocked) { share(picture) }))
+            },
+        ) { open(Screen.PictureViewer(folder, index, slideshow = false), null) }
+    }
+}

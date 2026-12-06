@@ -1,7 +1,5 @@
 package io.github.xerootg.zunelauncher.videos
 
-import android.content.pm.ActivityInfo
-import androidx.activity.compose.LocalActivity
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.AndroidEmbeddedExternalSurface
@@ -29,10 +27,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalView
-import androidx.core.view.WindowCompat
-import androidx.core.view.WindowInsetsCompat
-import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.compose.LifecycleStartEffect
 import io.github.xerootg.zunelauncher.ZuneApp
 import io.github.xerootg.zunelauncher.media.Playback
@@ -42,6 +36,7 @@ import io.github.xerootg.zunelauncher.motion.PauseTilt
 import io.github.xerootg.zunelauncher.motion.Settle
 import io.github.xerootg.zunelauncher.motion.ZuneMotion
 import io.github.xerootg.zunelauncher.motion.watchHeld
+import io.github.xerootg.zunelauncher.ui.FullScreenWindow
 import io.github.xerootg.zunelauncher.ui.LocalPalette
 import kotlinx.coroutines.delay
 
@@ -73,7 +68,7 @@ fun VideoPlayerScreen(app: ZuneApp) {
 
     val departing = LocalTransition.current.departing
     SideEffect { session.intValue = PlaybackRules.screenVideoSession(session.intValue, latestSession, departing) }
-    PlayerWindow(keepScreenOn = keepsScreenOn(state), departing = departing)
+    FullScreenWindow(keepScreenOn = keepsScreenOn(state), departing = departing)
     LaunchedEffect(departing) { if (departing) playback.pause() }
     LifecycleStartEffect(playback) {
         playback.setVideoInFront(true, session.intValue)
@@ -159,38 +154,5 @@ private fun VideoPicture(playback: Playback, aspect: Float, filled: Boolean) {
                 surface.onDestroyed { playback.clearVideoSurface(this) }
             }
         }
-    }
-}
-
-/**
- * While the player is up: the system bars hide (a swipe in from the edge shows them for a
- * moment), the phone may turn to landscape, which the controls are laid out for, and the
- * screen stays on while a video plays. Each is put back as it was as soon as the player starts
- * to leave, so the page it flips back to is already the right way up and has its bars.
- */
-@Composable
-private fun PlayerWindow(keepScreenOn: Boolean, departing: Boolean) {
-    val activity = LocalActivity.current
-    val view = LocalView.current
-    DisposableEffect(activity, departing) {
-        val window = activity?.window
-        if (activity == null || window == null || departing) return@DisposableEffect onDispose {}
-        val bars = WindowCompat.getInsetsController(window, window.decorView)
-        val behavior = bars.systemBarsBehavior
-        val orientation = activity.requestedOrientation
-        bars.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-        bars.hide(WindowInsetsCompat.Type.systemBars())
-        // Follows the owner's rotation lock: turning the phone turns the player only when the
-        // system would turn anything else.
-        activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_FULL_USER
-        onDispose {
-            bars.show(WindowInsetsCompat.Type.systemBars())
-            bars.systemBarsBehavior = behavior
-            activity.requestedOrientation = orientation
-        }
-    }
-    DisposableEffect(view, keepScreenOn) {
-        view.keepScreenOn = keepScreenOn
-        onDispose { view.keepScreenOn = false }
     }
 }
