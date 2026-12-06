@@ -54,9 +54,13 @@ class SettingChoicesTest {
             ),
             SettingsEntries.map { it.name },
         )
-        assertEquals(Screen.Sources, SettingsEntries.single { it.name == "media sources" }.screen)
+        val opens = SettingsEntries.filterIsInstance<SettingsEntry.Opens>()
+        assertEquals(Screen.Sources, opens.single { it.name == "media sources" }.screen)
         for (page in SettingPage.entries) {
-            assertEquals(Screen.Setting(page), SettingsEntries.single { it.name == page.title }.screen)
+            assertEquals(Screen.Setting(page), opens.single { it.name == page.title }.screen)
         }
+        // Each system setting acts from the list, once, and has no page of its own.
+        assertEquals(SystemSetting.entries.toList(), SettingsEntries.filterIsInstance<SettingsEntry.Acts>().map { it.setting })
+        assertTrue(SettingPage.entries.none { page -> SystemSetting.entries.any { it.title == page.title } })
     }
 }

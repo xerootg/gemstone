@@ -97,6 +97,7 @@ import io.github.xerootg.zunelauncher.podcasts.FeedsScreen
 import io.github.xerootg.zunelauncher.podcasts.PodcastPage
 import io.github.xerootg.zunelauncher.podcasts.PodcastsScreen
 import io.github.xerootg.zunelauncher.settings.AccountScreen
+import io.github.xerootg.zunelauncher.settings.ContactsTap
 import io.github.xerootg.zunelauncher.settings.ScrobbleAccountScreen
 import io.github.xerootg.zunelauncher.settings.SettingPage
 import io.github.xerootg.zunelauncher.settings.SettingPageScreen
@@ -104,6 +105,7 @@ import io.github.xerootg.zunelauncher.settings.SettingsScreen
 import io.github.xerootg.zunelauncher.settings.SourcesScreen
 import io.github.xerootg.zunelauncher.settings.YtMusicSignInScreen
 import io.github.xerootg.zunelauncher.settings.YtMusicWarningScreen
+import io.github.xerootg.zunelauncher.settings.contactsTap
 import io.github.xerootg.zunelauncher.ui.LocalOverlay
 import io.github.xerootg.zunelauncher.ui.LocalPalette
 import io.github.xerootg.zunelauncher.ui.OverlayState
@@ -252,7 +254,7 @@ class MainActivity : ComponentActivity() {
             ZuneRoot(
                 app = app,
                 homeKey = homePress.value,
-                requestContacts = { contactsPermission.launch(Manifest.permission.READ_CONTACTS) },
+                requestContacts = ::requestContacts,
                 requestMusic = ::requestMusic,
                 requestVideo = ::requestVideo,
                 requestEarbuds = ::requestEarbuds,
@@ -291,6 +293,24 @@ class MainActivity : ComponentActivity() {
         app.tilt.stop()
         app.earbuds.setInFront(false)
         super.onStop()
+    }
+
+    // Asked from contacts and from the settings list. Once allowed, or refused for good, the
+    // switch is on this app's page in system settings.
+    private fun requestContacts() {
+        val permission = Manifest.permission.READ_CONTACTS
+        val tap = contactsTap(
+            granted = app.contacts.granted.value,
+            asked = app.prefs.hasAsked(permission),
+            rationale = shouldShowRequestPermissionRationale(permission),
+        )
+        when (tap) {
+            ContactsTap.AppSettings -> openAppSettings()
+            ContactsTap.Ask -> {
+                app.prefs.noteAsked(permission)
+                contactsPermission.launch(permission)
+            }
+        }
     }
 
     // Music asks for audio only; video is a separate question for the video screens.
@@ -467,8 +487,8 @@ private fun ZuneRoot(
                         Screen.Messaging -> MessagingScreen(app, open)
                         Screen.MessagingApps -> AppPickerScreen(app)
                         is Screen.Conversation -> ConversationScreen(app, screen)
-                        Screen.Settings -> SettingsScreen(open)
-                        is Screen.Setting -> SettingPageScreen(app, screen.page, requestContacts, requestEarbuds) { navigator.push(it) }
+                        Screen.Settings -> SettingsScreen(app, requestContacts, open)
+                        is Screen.Setting -> SettingPageScreen(app, screen.page, requestEarbuds) { navigator.push(it) }
                         Screen.YtMusicWarning -> YtMusicWarningScreen(app) { navigator.push(it) }
                         // Done, it returns past the warning to the settings page it began on.
                         // Only from the top: a sign-in finishing as the owner backs out must not pop twice more.

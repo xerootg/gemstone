@@ -346,14 +346,16 @@ with Jetpack Compose. Licensed under the GNU GPL v3.
   rather than the whole queue. A server that keeps turning listens away (a wrong address on a
   server of your own) makes sending wait, with a line on the page, until the account is saved
   again or the launcher restarts. Nothing about what was played is logged.
-- **Settings**: a plain list of setting names, each opening its own page: home screen, theme
+- **Settings**: a plain list of setting names, most opening their own page: home screen, theme
   (follows the system, dark, light), accent colour (follows the system's wallpaper accent on
   Android 12 and later, or one of six fixed colours), app icons, hidden apps, now playing
   controls (always shown, or on touch), tilt (on or off), contacts access, notifications,
   earbuds, youtube music (on or off), scrobbling, media sources and about. A page of choices
   marks the current one by showing it at full brightness and the others dimmed; picking one
-  applies it at once. Contacts access, notifications and home screen say in a line what they
-  do, with one row that asks or opens the system screen.
+  applies it at once. Home screen, contacts access and notifications have no page: one tap on
+  the row opens the system's choice of home app, asks for contacts (or, once allowed or refused
+  for good, opens this app's page in system settings) or opens notification access, and a line
+  under each name says how it stands now, read again on coming back.
 
 Podcasts and audiobooks stored on the phone itself are not built yet; the plan is to add them
 as a further source.
