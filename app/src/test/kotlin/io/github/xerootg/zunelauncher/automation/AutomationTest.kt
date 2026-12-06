@@ -3,12 +3,15 @@ package io.github.xerootg.zunelauncher.automation
 import io.github.xerootg.zunelauncher.automation.homeassistant.HaDomain
 import io.github.xerootg.zunelauncher.automation.homeassistant.HomeAssistantActions
 import io.github.xerootg.zunelauncher.automation.homeassistant.haActionId
+import io.github.xerootg.zunelauncher.automation.webhooks.WebHook
+import io.github.xerootg.zunelauncher.automation.webhooks.WebHookStore
 import io.github.xerootg.zunelauncher.automation.webhooks.webHookActionId
 import io.github.xerootg.zunelauncher.sources.Account
 import io.github.xerootg.zunelauncher.sources.AccountStore
 import io.github.xerootg.zunelauncher.sources.KeyValues
 import io.github.xerootg.zunelauncher.sources.SecretBox
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -98,5 +101,90 @@ class AutomationTest {
         assertEquals(listOf(haPins to false, haPins to false), dropped.toList())
         assertNull(automation.choices.chosen("http://home.example/", HaDomain.SCENE))
         assertFalse(values.map.keys.any { it.startsWith(ChoiceStore.key("http://home.example/", "")) })
+    }
+
+    // Waits for the saved server's status to be [status]; the timeout only stops a hang.
+    private fun waitForStatus(status: Automation.HaStatus) = runBlocking {
+        withTimeout(60_000) { automation.homeAssistantStatus.first { it == status } }
+    }
+
+    @Test
+    fun aTokenThatCannotBeOpenedIsToldApartFromAServerStillBeingMade() {
+        signIn("ha-1", "http://home.example/")
+        // The sealed token no longer opens, as after the key store was lost.
+        values.map["secret:ha-1"] = "cannot be opened"
+        start()
+        waitForStatus(Automation.HaStatus.FAILED)
+        assertNull(automation.homeAssistant.value)
+        assertFalse(automation.signedOutWithChoices())
+    }
+
+    @Test
+    fun aSavedAddressThatNoLongerReadsIsToldApartFromAToken() {
+        signIn("ha-1", "not an address")
+        start()
+        waitForStatus(Automation.HaStatus.BAD_ADDRESS)
+        assertNull(automation.homeAssistant.value)
+    }
+
+    @Test
+    fun aChoiceReadOnceStillFollowsLaterChangesAndForgetting() {
+        val server = "http://home.example/"
+        values.map[ChoiceStore.key(server, HaDomain.SCENE)] = """[{"id":"scene.evening","name":"Evening"}]"""
+        start()
+        val choices = automation.choices
+        assertEquals(listOf("scene.evening"), choices.chosen(server, HaDomain.SCENE)?.map { it.id })
+        choices.toggle(server, HaDomain.SCENE, Chosen("scene.morning", "Morning"), on = true)
+        assertEquals(listOf("scene.evening", "scene.morning"), choices.chosen(server, HaDomain.SCENE)?.map { it.id })
+        choices.forget(server, listOf(HaDomain.SCENE))
+        assertNull(choices.chosen(server, HaDomain.SCENE))
+    }
+
+    @Test
+    fun signedOutWithChoicesKeptIsToldApartFromNothingChosen() {
+        signIn("ha-1", "http://home.example/")
+        start()
+        waitForStatus(Automation.HaStatus.READY)
+        assertFalse(automation.signedOutWithChoices())
+        automation.choices.toggle("http://home.example/", HaDomain.LOCK, Chosen("lock.front_door", "Front door"), on = true)
+        accounts.remove("ha-1")
+        waitForStatus(Automation.HaStatus.NONE)
+        assertTrue(automation.signedOutWithChoices())
+    }
+
+    @Test
+    fun webHooksAddedAndEditedFromSettingsAreStoredSealedAsBefore() = runBlocking {
+        start()
+        val hook = WebHook("", "gate", "https://example.org/open?key=secret", WebHook.POST, body = "{\"a\":1}", headers = "X-Key: secret", guarded = true)
+        assertTrue(automation.save(hook, adding = true))
+        assertTrue(automation.save(hook.copy(name = "lights", guarded = false), adding = true))
+        val kept = automation.hooks.hooks.value!!
+        assertEquals(listOf("gate", "lights"), kept.map { it.name })
+        assertTrue(kept[0].guarded)
+        assertTrue(automation.save(kept[0].copy(name = "front gate"), adding = false))
+        // Edited in place, the order stays the owner's.
+        assertEquals(listOf("front gate", "lights"), automation.hooks.hooks.value!!.map { it.name })
+        // Only the sealed text is written: nothing of the address, headers or body in plain.
+        val stored = values.map[WebHookStore.KEY]!!
+        assertTrue(stored.startsWith("sealed:"))
+        assertFalse(values.map.values.any { "secret" in it || "example.org" in it })
+        // A fresh store opening the same text reads the same hooks, as after a restart.
+        val again = WebHookStore(values, FakeBox()).apply { load() }
+        assertEquals(automation.hooks.hooks.value, again.hooks.value)
+    }
+
+    @Test
+    fun removingAHookFromSettingsTakesNoOtherPinOff() {
+        start()
+        runBlocking { assertTrue(automation.save(WebHook("", "gate", "https://example.org/x"), adding = true)) }
+        val id = automation.hooks.hooks.value!!.single().id
+        val before = dropped.size
+        automation.remove(id)
+        runBlocking {
+            withTimeout(60_000) { automation.hooks.hooks.first { it?.isEmpty() == true } }
+            // Pins are dropped for that hook alone: none of the other pins match.
+            withTimeout(60_000) { while (dropped.size == before) delay(10) }
+        }
+        assertEquals(listOf(emptyList<String>() to false), dropped.drop(before))
     }
 }

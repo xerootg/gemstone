@@ -46,15 +46,18 @@ private class Answer(val status: Int, val location: String?)
  * http, is not followed and the row says so, so a hook's headers never travel anywhere it was
  * not pointed at.
  *
- * It is also the web hooks' [ActionSource]: one section, always there, since hooks need nothing
- * set up first.
+ * It is also the web hooks' [ActionSource]: one section while there are hooks to use, and
+ * while the list is still being opened, so the page waits on it rather than saying none.
  */
 class WebHookActions(private val store: WebHookStore, private val send: OkHttpClient) : ActionProvider, ActionSource {
     override val id = HOOK_PROVIDER
 
     override val provider: ActionProvider get() = this
 
-    override fun sections() = listOf(Section(id, SECTION))
+    override fun sections(visiting: String?): List<Section> {
+        val hooks = store.hooks.value
+        return if (hooks == null || (hooks.isNotEmpty() && !store.unreadable.value)) listOf(Section(id, SECTION)) else emptyList()
+    }
 
     override fun pinned(key: String, name: String): Pinned {
         val hooks = store.hooks.value ?: return Pinned.Opens(name, "web hook")

@@ -25,7 +25,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -66,8 +65,27 @@ class Automation(
     /** The signed-in Home Assistant server's actions, or null when none is signed in. */
     val homeAssistant: StateFlow<HomeAssistantActions?> = _homeAssistant
 
-    /** Every kind of action, in the order the page shows them. A further kind is added here. */
-    val sources: List<ActionSource> = listOf(HaSource(_homeAssistant), hookActions)
+    // The id of the saved server a build could not make actions for, and why, cleared when the
+    // next build starts, so a server still being made is not mistaken for one that failed.
+    private val failedFor = MutableStateFlow<Pair<String, HaStatus>?>(null)
+
+    /**
+     * How the saved Home Assistant server stands, so settings and the page can say why its
+     * actions are missing: a server just signed in, or the launcher just started, is still being
+     * made, which is not the same as a token that cannot be opened.
+     */
+    val homeAssistantStatus: StateFlow<HaStatus> = combine(accounts.accounts, _homeAssistant, failedFor) { list, ha, failed ->
+        val saved = list.firstOrNull { it.kind == Account.HOME_ASSISTANT }
+        when {
+            saved == null -> HaStatus.NONE
+            ha?.accountId == saved.id -> HaStatus.READY
+            failed?.first == saved.id -> failed.second
+            else -> HaStatus.BUILDING
+        }
+    }.stateIn(scope, SharingStarted.Eagerly, HaStatus.BUILDING)
+
+    /** Every kind of action, in the order the page and settings show them. A further kind is added here. */
+    val sources: List<ActionSource> = listOf(HaSource(_homeAssistant, choices), hookActions)
 
     /** Every firing goes through here, which holds the exactly-once rule. */
     val firer = ActionFirer(scope) { sources.mapNotNull { it.provider } }
@@ -75,8 +93,19 @@ class Automation(
     /** A new value whenever anything a source says may have changed, for home and the page to follow. */
     val updates: StateFlow<List<Any?>> = combine(sources.map { it.updates }) { it.toList() }.stateIn(scope, SharingStarted.Eagerly, emptyList())
 
-    /** The automation page's sections as they stand. */
-    val sections: StateFlow<List<Section>> = updates.map { pageSections(sources) }.stateIn(scope, SharingStarted.Eagerly, pageSections(sources))
+    /** The automation page's sections as they stand, opened at the action with id [focus]; read again on each [updates]. */
+    fun sections(focus: String?): List<Section> = pageSections(sources, focus)
+
+    /**
+     * Whether no server is signed in but the scenes or locks chosen on the last one are kept,
+     * for when signing in to it again: the page then says it is signed out rather than that
+     * nothing was ever chosen.
+     */
+    fun signedOutWithChoices(): Boolean {
+        if (accounts.accounts.value.any { it.kind == Account.HOME_ASSISTANT }) return false
+        val last = values.get(LAST_SERVER) ?: return false
+        return listOf(HaDomain.SCENE, HaDomain.LOCK).any { !choices.chosen(last, it).isNullOrEmpty() }
+    }
 
     /** What [pin] stands for now, without asking any server. */
     fun pinned(pin: Pin.Action): Pinned = pinned(pin, sources)
@@ -158,6 +187,7 @@ class Automation(
         val account = accounts.accounts.value.firstOrNull { it.kind == Account.HOME_ASSISTANT }
         val current = _homeAssistant.value
         if (!force && current?.accountId == account?.id) return@withLock
+        failedFor.value = null
         val base = account?.address?.toHttpUrlOrNull()
         if (account != null) {
             // Pins name entities by id alone, so another server's same-named scene must not take
@@ -173,9 +203,30 @@ class Automation(
             }
         }
         val token = account?.let { accounts.secret(it.id) }
-        _homeAssistant.value = if (account == null || base == null || token == null) null else HomeAssistantActions(account.id, account.address, HaClient(http.read, http.send, base, token))
+        val made = if (account == null || base == null || token == null) null else HomeAssistantActions(account.id, account.address, HaClient(http.read, http.send, base, token))
+        failedFor.value = when {
+            account == null || made != null -> null
+            base == null -> account.id to HaStatus.BAD_ADDRESS
+            else -> account.id to HaStatus.FAILED
+        }
+        _homeAssistant.value = made
     }
 
+    /**
+     * Where the saved Home Assistant server stands; see [homeAssistantStatus]. [FAILED] is a
+     * token that could not be opened, [BAD_ADDRESS] a saved address that no longer reads as one.
+     */
+    enum class HaStatus {
+        NONE,
+        BUILDING,
+        READY,
+        FAILED,
+        BAD_ADDRESS,
+        ;
+
+        /** Saved, but its actions could not be made. */
+        val cannotUse: Boolean get() = this == FAILED || this == BAD_ADDRESS
+    }
 
     companion object {
         const val ONE_SERVER = "one home assistant server at a time: sign out of the one there first"

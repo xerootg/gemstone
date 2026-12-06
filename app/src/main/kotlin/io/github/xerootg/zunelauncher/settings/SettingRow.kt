@@ -82,7 +82,7 @@ val SettingPageMoves = Moves(
  * reader moving from control to control past rows whose names alone ("on", "off") say nothing.
  * [detail] is a line about the row under its name, in the dimmed paragraph type, as a reason is
  * shown, for a row that says how something is doing (a server and its state); [onLongClick] is
- * what holding the row does, where it does anything.
+ * what holding the row does, where it does anything, and [holdLabel] names it for a screen reader.
  */
 @Composable
 fun SettingRow(
@@ -100,6 +100,7 @@ fun SettingRow(
     context: String? = null,
     detail: String? = null,
     onLongClick: (() -> Unit)? = null,
+    holdLabel: String? = null,
     onClick: () -> Unit,
 ) {
     val palette = LocalPalette.current
@@ -113,7 +114,7 @@ fun SettingRow(
         modifier
             .fillMaxWidth()
             .heightIn(min = zuneUnits(48f))
-            .then(if (blocked == null) Modifier.zuneHold(hold, onLongClick, onClick, onClickLabel = clickLabel) else Modifier)
+            .then(if (blocked == null) Modifier.zuneHold(hold, onLongClick, onClick, onClickLabel = clickLabel, onLongClickLabel = holdLabel) else Modifier)
             // One control to a screen reader: its name, the reason it is blocked, and its state,
             // even when a blocked row has no click to merge them.
             .semantics(mergeDescendants = true) {

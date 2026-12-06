@@ -15,6 +15,7 @@ enum class SettingPage(val title: String) {
     YtMusic("youtube music"),
     Scrobbling("scrobbling"),
     Storage("storage"),
+    Automation("automation"),
     About("about"),
 }
 

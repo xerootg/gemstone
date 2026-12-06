@@ -49,6 +49,7 @@ fun SettingPageScreen(
     open: (Screen) -> Unit,
 ) {
     if (page == SettingPage.About) return AboutPage()
+    if (page == SettingPage.Automation) return AutomationPage(app, open)
     val prefs = app.prefs
     SettingPageFrame(page.title) {
         when (page) {
@@ -74,7 +75,7 @@ fun SettingPageScreen(
             SettingPage.YtMusic -> YtMusicSettings(app, open)
             SettingPage.Scrobbling -> ScrobblingSettings(app, open)
             SettingPage.Storage -> StorageSettings(app)
-            SettingPage.About -> Unit
+            SettingPage.About, SettingPage.Automation -> Unit
         }
     }
 }

@@ -23,14 +23,26 @@ data class Chosen(val id: String, val name: String)
 class ChoiceStore(private val values: KeyValues) {
     private val _lists = MutableStateFlow<Map<String, List<Chosen>?>>(emptyMap())
 
-    /** The chosen list for [account] and [section], or null until the owner has chosen. */
+    /**
+     * The chosen list for [account] and [section], or null until the owner has chosen. Only
+     * reads: a list not changed yet is read from storage (once, then kept), so asking from a
+     * screen as it is drawn writes nothing.
+     */
     fun chosen(account: String, section: String): List<Chosen>? {
         val key = key(account, section)
-        if (key !in _lists.value) _lists.update { it + (key to read(key)) }
-        return _lists.value[key]
+        val lists = _lists.value
+        if (key in lists) return lists[key]
+        synchronized(stored) {
+            if (key !in stored) stored[key] = read(key)
+            return stored[key]
+        }
     }
 
-    /** Every list read so far, for screens to follow. */
+    // Lists read from storage and not changed since, so a screen drawn each second does not
+    // decode them each time; kept apart from [lists], since reading must not tell anyone.
+    private val stored = HashMap<String, List<Chosen>?>()
+
+    /** Every list changed so far, for screens to follow. */
     val lists: StateFlow<Map<String, List<Chosen>?>> = _lists
 
     /** Shows [entity] at the end of the list when [on], otherwise takes it out. */
@@ -60,12 +72,14 @@ class ChoiceStore(private val values: KeyValues) {
     /** Forgets every list of [account]; called when a different server signs in. */
     fun forget(account: String, sections: List<String>) {
         sections.forEach { values.put(key(account, it), null) }
+        synchronized(stored) { sections.forEach { stored.remove(key(account, it)) } }
         _lists.update { lists -> lists.filterKeys { k -> sections.none { k == key(account, it) } } }
     }
 
     private fun write(account: String, section: String, list: List<Chosen>) {
         val key = key(account, section)
         values.put(key, json.encodeToString(ListSerializer(Chosen.serializer()), list))
+        synchronized(stored) { stored.remove(key) }
         _lists.update { it + (key to list) }
     }
 

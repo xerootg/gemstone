@@ -73,15 +73,18 @@ with Jetpack Compose. Licensed under the GNU GPL v3.
   settings on the phone, and go wherever the phone's backup takes those; the launcher asks for
   no location permission and never reads where the phone is. With no maps app installed the
   rows stay, greyed, and say so.
-- **Automation**: actions on other systems, as a twist. With a Home Assistant server signed in
-  (from the same media sources page as the media servers, with its address and a long-lived
-  access token made on your Home Assistant profile page, under security), its sections are
-  scenes and locks; web hooks are always there. With no server the page has a row that leads to
-  adding one, and the web hooks start with a row to add one. Scenes and locks list the ones you
-  chose, by name in your order; a "choose" row switches each one the server reports on or off,
-  and holding one that is on moves it. The choice is kept for the server's address: signing out
+- **Automation**: the actions you chose, ready to use, as a twist with one section for each kind
+  that has any (scenes, locks, web hooks), each in your order. Choosing and setting up are in
+  settings, automation: the Home Assistant server (signed in with its address and a long-lived
+  access token made on your Home Assistant profile page, under security; it is the same account
+  media sources lists, so there is only ever one), "choose scenes" and "choose locks", which
+  switch each one the server reports on or off and, holding one that is on, move it, and the web
+  hooks, which are added, edited, moved and removed there. With nothing chosen yet the
+  automation page holds one row that opens settings, automation. Holding an action on the page
+  offers pin to home and "open in settings", which opens where it was chosen or written. The
+  choice is kept for the server's address: signing out
   and back in to the same server finds it again, and signing in to a different one starts anew
-  (and takes the old server's pins off home). The first time, the choice opens straight away. A scene
+  (and takes the old server's pins off home). A scene
   runs on a tap and its row says "done", or why not, in one line. A lock shows its state in
   words (locked, unlocked, locking, unlocking, jammed, unavailable), read when the page opens,
   after any action and every few seconds while the page is in front, never in the background.
@@ -99,8 +102,8 @@ with Jetpack Compose. Licensed under the GNU GPL v3.
   says "done" with the answer's status, or why not; the answer's body is neither shown nor kept.
   Its address is listed with everything after the host hidden, and the whole hook is kept
   sealed on the phone; the body and headers are typed with nothing corrected or learned by the
-  keyboard. If the sealed hooks cannot be read, the section says so and writes nothing over them
-  until you choose to try again or start a new list. Removing a hook asks once more. Redirects
+  keyboard. If the sealed hooks cannot be read, settings says so and writes nothing over them
+  until you choose to read them again or start a new list. Removing a hook asks once more. Redirects
   are followed only on the same host and port, or from plain http to https on the same host, and
   never from https to http. A scene or a plain web hook can be pinned to home and fires from
   there; a pinned lock or guarded hook only opens the page at it. Every action is sent exactly
@@ -383,7 +386,7 @@ with Jetpack Compose. Licensed under the GNU GPL v3.
   (follows the system, dark, light), accent colour (follows the system's wallpaper accent on
   Android 12 and later, or one of six fixed colours), app icons, hidden apps, now playing
   controls (always shown, or on touch), tilt (on or off), contacts access, notifications,
-  earbuds, youtube music (on or off), scrobbling, storage, media sources and about. A page of choices
+  earbuds, youtube music (on or off), scrobbling, storage, automation, media sources and about. A page of choices
   marks the current one by showing it at full brightness and the others dimmed; picking one
   applies it at once. Home screen, contacts access and notifications have no page: one tap on
   the row opens the system's choice of home app, asks for contacts (or, once allowed or refused
@@ -449,8 +452,10 @@ words where there is one, and a risk: plain fires on a tap, guarded only after a
 and a completed hold; one that needs a code always goes through the confirmation. `tap`,
 `afterHold` and `pinTap` are the one rule for what a tap does, and the only code that can make
 a `FireRequest`. An `ActionProvider` lists its actions and fires one; an `ActionSource` is a kind
-of action whether set up or not, and gives the page its sections, the section an action lives
-in, and what a pin stands for, without a network call. The page and home are built from the
+of action whether set up or not, and gives the page its sections (only kinds with something
+chosen), the section an action lives in, and what a pin stands for, without a network call.
+Setting a kind up is done on the settings page in `settings/AutomationPage.kt`, which has one
+part per source. The page and home are built from the
 registered sources, and a source with no page of its own is shown through `GenericSection`, so a
 further kind joins by adding a source in `Automation`. `ActionFirer` sends each request to its
 provider once, turning away a second tap while the first is under way. Providers never retry an

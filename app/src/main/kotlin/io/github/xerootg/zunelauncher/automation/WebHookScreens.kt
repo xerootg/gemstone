@@ -13,6 +13,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -31,9 +32,10 @@ import io.github.xerootg.zunelauncher.motion.zuneItem
 import io.github.xerootg.zunelauncher.music.EmptyLine
 import io.github.xerootg.zunelauncher.music.LoadingLine
 import io.github.xerootg.zunelauncher.settings.FormNote
+import io.github.xerootg.zunelauncher.settings.SettingHint
+import io.github.xerootg.zunelauncher.settings.SettingRow
 import io.github.xerootg.zunelauncher.ui.EntryKind
 import io.github.xerootg.zunelauncher.ui.LocalOverlay
-import io.github.xerootg.zunelauncher.ui.LocalPalette
 import io.github.xerootg.zunelauncher.ui.MenuAction
 import io.github.xerootg.zunelauncher.ui.ZuneIcon
 import io.github.xerootg.zunelauncher.ui.ZuneRow
@@ -44,65 +46,73 @@ import io.github.xerootg.zunelauncher.ui.zuneUnits
 import kotlinx.coroutines.launch
 
 /**
- * The owner's web hooks in their order, then a row to add one. A tap sends a plain hook, or
- * opens the confirmation for a guarded one; the row then says how it went. Each shows its
- * address with everything after the host hidden. Holding one offers edit, move, pin and remove.
+ * The owner's web hooks in their order, ready to use. A tap sends a plain hook, or opens the
+ * confirmation for a guarded one; the row then says how it went. Each shows its address with
+ * everything after the host hidden. Holding one offers pin to home and its form in settings.
  */
 @Composable
 fun WebHookSection(app: ZuneApp, focus: String?, open: (Screen) -> Unit, onConfirm: (Confirmation) -> Unit) {
     val hooks = app.automation.hooks.hooks.collectAsState().value ?: return LoadingLine()
     val unreadable by app.automation.hooks.unreadable.collectAsState()
-    if (unreadable) return UnreadableHooks(app)
-    val overlay = LocalOverlay.current
+    // Only for the moment the section takes to go: what to do about it is in settings.
+    if (unreadable) return EmptyLine(WebHookStore.UNREADABLE)
     val focused = hooks.indexOfFirst { webHookActionId(it.id) == focus }
     val state = rememberLazyListState(initialFirstVisibleItemIndex = focused.coerceAtLeast(0))
     LazyColumn(Modifier.fillMaxSize(), state, contentPadding = WindowInsets.navigationBars.asPaddingValues()) {
         itemsIndexed(hooks, key = { _, it -> it.id }) { index, hook ->
             val action = hook.action
-            val menu = listOf(MenuAction("edit") { open(Screen.WebHookForm(hook.id)) }) +
-                moveEntries(index, hooks.size) { by -> app.automation.change { move(hook.id, by) } } +
-                pinEntry(app, action) +
-                // Asked once more, since a removed hook's address and headers cannot be had back.
-                MenuAction("remove") {
-                    overlay.show("remove ${hook.name}?", listOf(MenuAction("remove it: its address, headers and body are lost") { app.automation.remove(hook.id) }))
-                }
-            val line = shownAddress(hook.address) + if (hook.guarded) " · guarded" else ""
-            ActionRow(app, action, Modifier.zuneItem(index), line, menu, onConfirm)
+            val menu = listOf(pinEntry(app, action), settingsEntry(open, Screen.WebHookForm(hook.id)))
+            ActionRow(app, action, Modifier.zuneItem(index), hookLine(hook), menu, onConfirm)
         }
-        item(key = "add") {
-            ZuneRow(
-                "add a web hook",
-                Modifier.zuneItem(hooks.size),
-                detail = "a request to an address of your own, sent when you tap it",
-            ) { open(Screen.WebHookForm(null)) }
+    }
+}
+
+/** A hook's line: its address with everything after the host hidden, and whether it is guarded. */
+private fun hookLine(hook: WebHook) = shownAddress(hook.address) + if (hook.guarded) " · guarded" else ""
+
+/**
+ * The web hooks in settings, automation: each in the owner's order, a tap opening its form (where
+ * plain or guarded is chosen too), holding one offering move and remove; then a row to add one.
+ */
+@Composable
+fun WebHookSettings(app: ZuneApp, open: (Screen) -> Unit) {
+    val hooks = app.automation.hooks.hooks.collectAsState().value
+    val unreadable by app.automation.hooks.unreadable.collectAsState()
+    val overlay = LocalOverlay.current
+    when {
+        hooks == null -> SettingHint("reading the saved web hooks…", top = 4f)
+        unreadable -> UnreadableHooks(app)
+        else -> {
+            hooks.forEachIndexed { index, hook ->
+                val menu = moveEntries(index, hooks.size) { by -> app.automation.change { move(hook.id, by) } } +
+                    // Asked once more, since a removed hook's address and headers cannot be had back.
+                    MenuAction("remove") {
+                        overlay.show("remove ${hook.name}?", listOf(MenuAction("remove it: its address, headers and body are lost") { app.automation.remove(hook.id) }))
+                    }
+                key(hook.id) {
+                    SettingRow(hook.name, detail = shownAddress(hook.address) + if (hook.guarded) " · guarded" else " · plain", onLongClick = { overlay.show(hook.name, menu) }, holdLabel = "move or remove") {
+                        open(Screen.WebHookForm(hook.id))
+                    }
+                }
+            }
+            SettingRow("add a web hook", detail = "a request to an address of your own, sent when you tap it") { open(Screen.WebHookForm(null)) }
         }
     }
 }
 
 /**
- * The web hooks section while the saved list cannot be read: one line saying so, and the add
- * row in its place, greyed, whose menu offers to read it again or, only on the owner's
- * word, to start a new list in its place. Nothing is written over the saved list before that.
+ * The web hooks in settings while the saved list cannot be read: one line saying so, the add row
+ * greyed, and rows to read it again or, only on the owner's word, to start a new list in its
+ * place. Nothing is written over the saved list before that.
  */
 @Composable
 private fun UnreadableHooks(app: ZuneApp) {
     val overlay = LocalOverlay.current
-    val palette = LocalPalette.current
-    val choices = listOf(
-        MenuAction("try reading them again") { app.automation.change { reload() } },
-        MenuAction("start a new list: the saved web hooks are lost") { app.automation.change { startOver() } },
-    )
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = WindowInsets.navigationBars.asPaddingValues()) {
-        item(key = "unreadable") { EmptyLine(WebHookStore.UNREADABLE) }
-        item(key = "add") {
-            ZuneRow(
-                "add a web hook",
-                Modifier.zuneItem(0),
-                detail = "not until the saved ones are read or dropped: tap for what to do",
-                titleColor = palette.faint,
-                onLongClick = { overlay.show("saved web hooks", choices) },
-            ) { overlay.show("saved web hooks", choices) }
-        }
+    SettingHint(WebHookStore.UNREADABLE, top = 4f)
+    SettingRow("add a web hook", blocked = "not until the saved ones are read again or dropped") {}
+    SettingRow("read them again") { app.automation.change { reload() } }
+    SettingRow("start a new list") {
+        overlay.show("start a new list?", listOf(MenuAction("start over: the saved web hooks are lost") { app.automation.change { startOver() } }))
     }
 }
 
