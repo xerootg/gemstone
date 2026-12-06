@@ -1,5 +1,6 @@
 package io.github.xerootg.zunelauncher.offline
 
+import androidx.media3.exoplayer.offline.Download
 import androidx.media3.exoplayer.scheduler.Requirements
 import io.github.xerootg.zunelauncher.media.LateAddress
 import io.github.xerootg.zunelauncher.media.MediaId
@@ -21,15 +22,22 @@ class OfflineRulesTest {
         val key = OfflineRules.keyOf(song)
         assertEquals(LateAddress.media(song), key)
         assertEquals(song, OfflineRules.itemOf(key))
-        // However the source signs the address it gives, the key does not change and holds none of it.
-        val signed = listOf(
-            Stream("https://music.example/rest/stream?id=tr-77&u=owner&t=5f4dcc3b&s=c19b2d"),
-            Stream("https://music.example/rest/stream?id=tr-77", mapOf("Authorization" to "Bearer secret-token")),
-        )
-        for (stream in signed) {
-            assertEquals(key, OfflineRules.keyFor(LateAddress.media(song)))
-            assertFalse(key.contains("secret") || key.contains("5f4dcc3b") || key.contains("example") || key.contains(stream.uri))
-        }
+        assertEquals(key, OfflineRules.keyFor(LateAddress.media(song)))
+        // Made of the id alone, so it is the same for every copy of the id; that the address an
+        // item is read from never becomes its key is tested against the store (OfflineStoreTest).
+        assertEquals(key, OfflineRules.keyOf(MediaId(song.source, song.kind, song.key)))
+    }
+
+    @Test
+    fun aKeptFileIsAskedForOnlyWhenItIsMissing() {
+        assertTrue(OfflineRules.needsAsking(null, again = false, gone = false))
+        assertTrue(OfflineRules.needsAsking(Download.STATE_REMOVING, again = false, gone = false))
+        assertTrue(OfflineRules.needsAsking(Download.STATE_FAILED, again = true, gone = false))
+        assertFalse(OfflineRules.needsAsking(Download.STATE_FAILED, again = false, gone = false))
+        assertFalse(OfflineRules.needsAsking(Download.STATE_DOWNLOADING, again = true, gone = false))
+        assertFalse(OfflineRules.needsAsking(Download.STATE_COMPLETED, again = true, gone = false))
+        // Done in the index, but its file was let go while it was not kept.
+        assertTrue(OfflineRules.needsAsking(Download.STATE_COMPLETED, again = false, gone = true))
     }
 
     @Test

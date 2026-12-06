@@ -10,7 +10,6 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.offline.Download
 import androidx.media3.exoplayer.offline.DownloadManager
 import androidx.media3.exoplayer.offline.DownloadService
-import androidx.media3.exoplayer.scheduler.PlatformScheduler
 import androidx.media3.exoplayer.scheduler.Requirements
 import androidx.media3.exoplayer.scheduler.Scheduler
 import io.github.xerootg.zunelauncher.MainActivity
@@ -20,14 +19,15 @@ import io.github.xerootg.zunelauncher.ZuneApp
 /**
  * Keeps the app running while kept items download, with the system's quiet notification of how
  * far they have got, and starts again by itself (through the system's job scheduler) when a
- * connection that may be used comes back or the phone restarts with downloads left. The
+ * connection that may be used comes back or the phone restarts with downloads left (see
+ * [KeepScheduler]), and each time the launcher comes to the front with downloads left. The
  * notification names no item: only how many are left, or what they wait for.
  */
 @OptIn(UnstableApi::class)
 class KeepService : DownloadService(NOTIFICATION_ID, DEFAULT_FOREGROUND_NOTIFICATION_UPDATE_INTERVAL, CHANNEL, R.string.keep_channel, 0) {
     override fun getDownloadManager(): DownloadManager = (application as ZuneApp).offline.downloads
 
-    override fun getScheduler(): Scheduler = PlatformScheduler(this, JOB_ID)
+    override fun getScheduler(): Scheduler = KeepScheduler(this)
 
     override fun getForegroundNotification(downloads: MutableList<Download>, notMetRequirements: Int): Notification {
         val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
@@ -59,11 +59,7 @@ class KeepService : DownloadService(NOTIFICATION_ID, DEFAULT_FOREGROUND_NOTIFICA
 
     companion object {
         private const val NOTIFICATION_ID = 0x4b45
-        private const val JOB_ID = 0x4b45
         private const val CHANNEL = "keeping"
-
-        // What the job scheduler starts the service with, as the manifest lists it.
-        private const val RESTART = "androidx.media3.exoplayer.downloadService.action.RESTART"
 
         /**
          * Starts the service now, or, when Android does not allow that (the app is in the
@@ -75,7 +71,7 @@ class KeepService : DownloadService(NOTIFICATION_ID, DEFAULT_FOREGROUND_NOTIFICA
             try {
                 DownloadService.start(context, KeepService::class.java)
             } catch (e: IllegalStateException) {
-                PlatformScheduler(context, JOB_ID).schedule(requirements, context.packageName, RESTART)
+                KeepScheduler(context).schedule(requirements)
             }
         }
     }

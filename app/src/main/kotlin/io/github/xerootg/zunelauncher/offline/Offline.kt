@@ -204,7 +204,10 @@ class Offline(
                 Log.w(TAG, "cannot note how an item is made up: ${e.javaClass.simpleName}")
             }
         }
-        if (store.book.value.isKept(id.encoded) && OfflineRules.partsOf(shape) > 1) main.post { requestParts(id, OfflineRules.partsOf(shape), start = false) }
+        if (store.book.value.isKept(id.encoded) && OfflineRules.partsOf(shape) > 1) {
+            val missing = missingParts(id, OfflineRules.partsOf(shape))
+            main.post { ask(id, missing, start = false) }
+        }
     }
 
     /**
@@ -245,10 +248,10 @@ class Offline(
         if (keepable.isEmpty()) return
         scope.launch {
             store.change { it.keep(keepable.map(KeptItem::of), group) to Unit }
-            val parts = keepable.map { it.id to (storedShape(it.id)?.let(OfflineRules::partsOf) ?: 1) }
+            // A kept item tried again starts from a clean slate, so a failure left in the index does not stand.
+            val missing = keepable.map { it.id to missingParts(it.id, partsOf(it.id)) }
             withContext(Dispatchers.Main) {
-                // A kept item tried again starts from a clean slate, so a failure left in the index does not stand.
-                parts.forEach { (id, count) -> requestParts(id, count, start = true) }
+                missing.forEach { (id, keys) -> ask(id, keys, start = true) }
                 refreshStates()
             }
             trim()
@@ -304,18 +307,31 @@ class Offline(
         }
     }
 
-    // Asks for each file of [id] that is not asked for yet, and a failed one again unless
-    // [again] is false; [start] also makes sure the keep service runs, which is needed only when
-    // the owner keeps something, as the rest of an item's files are asked for while it already
-    // does. Only while [id] is still kept: a call posted before it was removed asks for nothing.
-    // Says whether it asked for anything.
-    private fun requestParts(id: MediaId, count: Int, start: Boolean, again: Boolean = true): Boolean {
-        if (!store.book.value.isKept(id.encoded)) return false
-        var asked = false
-        for (part in 0 until count) {
-            val key = OfflineRules.keyOf(id, part)
-            val have = downloads.downloadIndex.getDownload(key)
-            if (have != null && (have.state != Download.STATE_FAILED || !again) && have.state != Download.STATE_REMOVING) continue
+    // The keys of [id]'s first [count] files that need asking for: those the download index does
+    // not hold, those being removed, a failed one unless [again] is false, and one the index calls
+    // done whose file is no longer on the phone. Reads the index and the store, so off the main
+    // thread, where the store may be busy opening.
+    private fun missingParts(id: MediaId, count: Int, again: Boolean = true): List<String> {
+        if (!store.book.value.isKept(id.encoded)) return emptyList()
+        return List(count) { OfflineRules.keyOf(id, it) }.filter { key ->
+            val have = try {
+                downloads.downloadIndex.getDownload(key)
+            } catch (e: Exception) {
+                Log.w(TAG, "cannot read a download: ${e.javaClass.simpleName}")
+                return@filter false
+            }
+            OfflineRules.needsAsking(have?.state, again, gone = have?.state == Download.STATE_COMPLETED && !onPhone(key))
+        }
+    }
+
+    // Asks for the downloads of [keys], files of [id]; [start] also makes sure the keep service
+    // runs, which is needed only when the owner keeps something, as the rest of an item's files
+    // are asked for while it already does. On the main thread, where the download manager is
+    // used, and only while [id] is still kept: a call posted before it was removed asks for
+    // nothing. Says whether it asked for anything.
+    private fun ask(id: MediaId, keys: List<String>, start: Boolean): Boolean {
+        if (keys.isEmpty() || !store.book.value.isKept(id.encoded)) return false
+        for (key in keys) {
             val request = requestOf(key)
             if (start) {
                 try {
@@ -329,27 +345,56 @@ class Offline(
             } else {
                 downloads.addDownload(request)
             }
-            asked = true
         }
-        return asked
+        return true
     }
 
-    // Asks for any kept file whose download the index does not hold at all, as when the app was
-    // stopped between keeping an item and asking for its files; failed ones wait to be tried again.
-    private fun reconcile() {
-        var asked = false
-        for (item in store.book.value.items.values) {
-            val id = item.mediaId ?: continue
-            asked = requestParts(id, storedShape(id)?.let(OfflineRules::partsOf) ?: 1, start = false, again = false) || asked
+    // Brings the download index and the kept list together again, as the app may have stopped
+    // between changing one and the other, or the kept list been unreadable. Asks for any kept
+    // file the index does not hold, or holds as done with nothing on the phone (failed ones wait
+    // to be tried again), and removes the downloads of items no longer kept, whose files the
+    // cache may otherwise drop while the index still calls them done. Read off the main thread.
+    private suspend fun reconcile() {
+        store.load()
+        val book = store.book.value
+        val stray = try {
+            buildList {
+                downloads.downloadIndex.getDownloads().use { cursor ->
+                    while (cursor.moveToNext()) {
+                        val key = cursor.download.request.id
+                        if (OfflineRules.itemOf(key)?.encoded?.let(book::isKept) != true) add(key)
+                    }
+                }
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "cannot read the downloads: ${e.javaClass.simpleName}")
+            emptyList()
         }
-        if (asked) KeepService.startOrLater(context, downloads.requirements)
+        val missing = book.items.values.mapNotNull { item -> item.mediaId?.let { it to missingParts(it, partsOf(it), again = false) } }
+        withContext(Dispatchers.Main) {
+            stray.forEach(downloads::removeDownload)
+            var asked = false
+            missing.forEach { (id, keys) -> asked = ask(id, keys, start = false) || asked }
+            if (asked) KeepService.startOrLater(context, downloads.requirements)
+        }
+    }
+
+    /**
+     * Starts the keep service if kept items are still downloading, for when the launcher comes to
+     * the front: from the background Android may not have let it start.
+     */
+    fun startIfPending() {
+        if (downloads.isInitialized && downloads.currentDownloads.isNotEmpty()) KeepService.startOrLater(context, downloads.requirements)
     }
 
     // Named only by its late address, which is also its key: the persisted request holds nothing else.
     private fun requestOf(key: String) = DownloadRequest.Builder(key, key.toUri()).setCustomCacheKey(key).build()
 
+    // How many files [id] is in, as far as the store knows.
+    private fun partsOf(id: MediaId) = storedShape(id)?.let(OfflineRules::partsOf) ?: 1
+
     // The keys of every file of [id] the store knows of.
-    private fun keysOf(id: MediaId) = List(storedShape(id)?.let(OfflineRules::partsOf) ?: 1) { OfflineRules.keyOf(id, it) }
+    private fun keysOf(id: MediaId) = List(partsOf(id)) { OfflineRules.keyOf(id, it) }
 
     // Removes the downloads and files of items no longer kept, then makes room if the cache is over.
     private suspend fun removeIds(ids: Set<String>) {
@@ -376,6 +421,11 @@ class Offline(
         val length = ContentMetadata.getContentLength(cache.getContentMetadata(key))
         return length > 0 && cache.isCached(key, 0, length)
     }
+
+    // Whether a downloaded file is still on the phone: all of it where its length is known, and
+    // something of it where it is not, so a file of unknown length is not downloaded over and over.
+    private fun onPhone(key: String): Boolean =
+        if (ContentMetadata.getContentLength(cache.getContentMetadata(key)) > 0) fullyCached(key) else cache.getCachedSpans(key).isNotEmpty()
 
     // Each kept item's state, from its files' downloads; read on the main thread, where the
     // download manager is used, and every second while something downloads. Each reading is
@@ -442,10 +492,7 @@ class Offline(
             refreshStates()
             // Downloads left from before the app stopped carry on; the service shows them.
             if (downloadManager.currentDownloads.isNotEmpty()) KeepService.startOrLater(context, downloadManager.requirements)
-            scope.launch {
-                store.load()
-                withContext(Dispatchers.Main) { reconcile() }
-            }
+            scope.launch { reconcile() }
         }
 
         override fun onDownloadChanged(downloadManager: DownloadManager, download: Download, finalException: Exception?) {
@@ -454,7 +501,11 @@ class Offline(
                 if (download.state == Download.STATE_FAILED) note(id, OfflineRules.failureLine(finalException))
                 if (download.state == Download.STATE_COMPLETED) {
                     // Its first file done, an item's other files are asked for, its shape known by now.
-                    storedShape(id)?.let { requestParts(id, OfflineRules.partsOf(it), start = false) }
+                    scope.launch {
+                        val shape = storedShape(id) ?: return@launch
+                        val missing = missingParts(id, OfflineRules.partsOf(shape))
+                        withContext(Dispatchers.Main) { ask(id, missing, start = false) }
+                    }
                     if (store.book.value.items[id.encoded]?.failure != null) note(id, null)
                 }
             }

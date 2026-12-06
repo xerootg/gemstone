@@ -18,6 +18,8 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 /**
@@ -34,7 +36,10 @@ internal class KeptFallback(private val inner: MediaSource, private val book: St
     override val revision: StateFlow<Int> = _revision
 
     init {
-        scope.launch { combine(inner.revision, book, online) { _, _, _ -> }.collect { _revision.value += 1 } }
+        // What is kept, without why a download last failed: a large album failing item by item
+        // would otherwise reload every list on show from the network each time.
+        val listed = book.map { kept -> kept.groups to kept.items.mapValues { it.value.copy(failure = null) } }.distinctUntilChanged()
+        scope.launch { combine(inner.revision, listed, online) { _, _, _ -> }.collect { _revision.value += 1 } }
     }
 
     override fun close() = scope.cancel()

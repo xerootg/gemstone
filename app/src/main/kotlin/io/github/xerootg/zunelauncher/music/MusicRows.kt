@@ -107,7 +107,7 @@ fun SongRow(
             ),
             glow = hold::level,
         )
-        if (onPhone) OnPhoneMark(left + 1f, if (detail != null) 33f + KeptMarkDrop else KeptMarkAloneTop)
+        if (onPhone) OnPhoneMark(left + 1f, if (detail != null) 33f + KeptMarkDrop else KeptMarkAloneTop, hold)
         if (detail != null) {
             RowText(
                 detail,
@@ -121,15 +121,16 @@ fun SongRow(
 
 /**
  * The quiet mark of an item kept on the phone, with its top left at [start], [top] units: the
- * line it leads moves [KeptMarkRoom] units right to make room.
+ * line it leads moves [KeptMarkRoom] units right to make room. Faint at rest, it brightens with
+ * that line while the row is [hold]ed, up to the same [held].
  */
 @Composable
-internal fun OnPhoneMark(start: Float, top: Float) {
+internal fun OnPhoneMark(start: Float, top: Float, hold: HoldState, held: Float = 1f) {
     GlyphMark(
         ZuneIcon.Install,
         zuneUnits(KeptMark),
-        LocalPalette.current.text.copy(alpha = 0.6f),
-        Modifier.padding(start = zuneUnits(start), top = zuneUnits(top)).semantics { contentDescription = "on the phone" },
+        LocalPalette.current.text,
+        Modifier.padding(start = zuneUnits(start), top = zuneUnits(top)).brightenWith(hold, held).semantics { contentDescription = "on the phone" },
     )
 }
 
@@ -445,7 +446,7 @@ fun PictureRow(
         }
         if (!texture.isNullOrBlank()) TinyBlock(texture)
         AlbumName(title, name, hold)
-        if (onPhone) OnPhoneMark(AlbumTextLeft, AlbumLineTop + KeptMarkLineDrop)
+        if (onPhone) OnPhoneMark(AlbumTextLeft, AlbumLineTop + KeptMarkLineDrop, hold, held = 0.8f)
         RowText(
             detail,
             ZuneType.Line,

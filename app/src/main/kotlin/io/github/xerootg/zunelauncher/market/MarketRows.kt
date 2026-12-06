@@ -181,7 +181,7 @@ internal fun PictureSongRow(song: MarketSong, name: Place, onPhone: Boolean = fa
             StandInName(song.album, SongStandIn, 6f, 13f, 50f, 42f, lines = 3)
         }
         RowText(song.title, ZuneType.Song, palette.text, Modifier.padding(start = zuneUnits(76f)).hangFrom(8f, ZuneType.Song).trackPlace(name), glow = hold::level)
-        if (onPhone) OnPhoneMark(76f, 33f + KeptMarkDrop)
+        if (onPhone) OnPhoneMark(76f, 33f + KeptMarkDrop, hold)
         RowText(
             song.artist,
             ZuneType.Detail,

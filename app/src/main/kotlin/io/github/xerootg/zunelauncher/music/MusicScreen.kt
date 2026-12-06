@@ -256,7 +256,7 @@ private fun AlbumGrid(list: Lettered<Album>, actions: MusicActions, onNearEnd: (
                             tile = tile,
                             cover = cover,
                             modifier = slot,
-                            onLongClick = { actions.menuFor(album.title, album.id) },
+                            onLongClick = { actions.menuFor(album.title, album.id, keptAlbum(album)) },
                             onClick = { actions.open(Screen.MusicAlbum(album), HeroOrigin(album.id.encoded, null, cover.rect)) },
                         )
                     }

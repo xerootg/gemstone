@@ -35,7 +35,6 @@ import io.github.xerootg.zunelauncher.offline.OfflineUsage
 import io.github.xerootg.zunelauncher.offline.keptGroupEntries
 import io.github.xerootg.zunelauncher.sources.ytmusic.YtMusicSource
 import io.github.xerootg.zunelauncher.ui.LocalOverlay
-import io.github.xerootg.zunelauncher.ui.LocalPalette
 import io.github.xerootg.zunelauncher.ui.MenuAction
 import io.github.xerootg.zunelauncher.ui.ZuneText
 import io.github.xerootg.zunelauncher.ui.ZuneType
@@ -67,8 +66,8 @@ internal fun ColumnScope.StorageSettings(app: ZuneApp) {
         }
     }
 
-    SettingHint("what you play from a server or a catalogue is cached on the phone as it plays, so playing it again needs no connection. what you keep offline stays until you remove it.")
     Facts(usage)
+    SettingHint("what you play from a server or a catalogue is cached on the phone as it plays, so playing it again needs no connection. what you keep offline stays until you remove it.", top = GroupGap)
 
     Heading("cache size")
     SettingHint("the most the cache holds. kept items do not count, and are never cleared to make room.", top = 4f)
@@ -84,25 +83,25 @@ internal fun ColumnScope.StorageSettings(app: ZuneApp) {
 }
 
 /**
- * The room taken, as the information pages show facts: the two main lines large and bold, 21
- * apart, and what is free dimmed 23 under the last, as the about page hangs its line under its
- * main fact. Each line is a few words ("1.5 gb kept"), so it stands whole at that size.
+ * The room taken, as the information pages show facts: 8 below the page's top, every line in
+ * the main style, large, bold and bright, 21 apart, and groups split by a further 16. What
+ * offline listening holds (kept, cached) is one group and what is left free the next. Each line
+ * is a few words ("1.5 gb kept"), so it stands whole at that size.
  */
 @Composable
 private fun Facts(usage: OfflineUsage?) {
-    val palette = LocalPalette.current
-    Box(Modifier.padding(start = zuneUnits(8f), top = zuneUnits(16f))) {
+    Box(Modifier.padding(start = zuneUnits(8f), top = zuneUnits(8f))) {
         if (usage == null) return@Box
         val (kept, cached, free) = OfflineRules.factLines(usage)
         ZuneText(kept, ZuneType.InfoMain, Modifier.hangFrom(0f, ZuneType.InfoMain))
-        ZuneText(cached, ZuneType.InfoMain, Modifier.hangFrom(FactGap, ZuneType.InfoMain))
-        ZuneText(free, ZuneType.SettingLine, Modifier.hangFrom(FactGap + FreeGap, ZuneType.SettingLine), color = palette.text.copy(alpha = 0.6f))
+        ZuneText(cached, ZuneType.InfoMain, Modifier.hangFrom(FactRow, ZuneType.InfoMain))
+        ZuneText(free, ZuneType.InfoMain, Modifier.hangFrom(2 * FactRow + GroupGap, ZuneType.InfoMain))
     }
 }
 
-/** How far apart the main facts hang, and how far under the last the free line hangs. */
-private const val FactGap = 21f
-private const val FreeGap = 23f
+/** How far apart the facts hang, and the further gap between their groups and after the last. */
+private const val FactRow = 21f
+private const val GroupGap = 16f
 
 @Composable
 private fun Heading(text: String) {
@@ -142,8 +141,8 @@ private fun NotificationRow(app: ZuneApp) {
 
 /**
  * Every kept album, playlist and podcast, then each item kept by itself, with its state. An item
- * whose source has left the library (a catalogue switched off) stays listed, greyed, saying so: it
- * plays again once its source is back.
+ * whose source has left the library (a catalogue switched off) stays listed, saying so, and can
+ * still be removed: it plays again once its source is back.
  */
 @Composable
 private fun Kept(offline: Offline, book: KeptBook, states: Map<String, KeepState>, names: Set<String>) {
@@ -155,7 +154,7 @@ private fun Kept(offline: Offline, book: KeptBook, states: Map<String, KeepState
     for (group in book.groups.values.sortedBy { it.title.lowercase() }) {
         val state = offline.groupState(group.key)
         val count = if (group.members.size == 1) "one item" else "${group.members.size} items"
-        SettingRow(group.title, line = listOfNotNull(count, state?.let(KeepStates::lineOf)).joinToString(" · "), clickLabel = "remove from phone") {
+        SettingRow(group.title, detail = listOfNotNull(count, state?.let(KeepStates::lineOf)).joinToString(" · "), clickLabel = "choose what to do") {
             overlay.show(group.title, offline.keptGroupEntries(group.key))
         }
     }
@@ -167,8 +166,8 @@ private fun Kept(offline: Offline, book: KeptBook, states: Map<String, KeepState
         SettingRow(
             item.title,
             blocked = null,
-            line = listOfNotNull(item.subtitle.ifEmpty { null }, away ?: state?.let(KeepStates::lineOf)).joinToString(" · "),
-            clickLabel = "remove from phone",
+            detail = listOfNotNull(item.subtitle.ifEmpty { null }, away ?: state?.let(KeepStates::lineOf)).joinToString(" · ").ifEmpty { null },
+            clickLabel = "choose what to do",
         ) {
             val retry = if (state is KeepState.Failed && away == null) listOf(MenuAction("try keeping again") { item.playable()?.let { offline.keep(listOf(it)) } }) else emptyList()
             overlay.show(item.title, retry + MenuAction("remove from phone") { offline.remove(id) })

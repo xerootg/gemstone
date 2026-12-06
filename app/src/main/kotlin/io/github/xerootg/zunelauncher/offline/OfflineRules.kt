@@ -3,6 +3,7 @@ package io.github.xerootg.zunelauncher.offline
 import androidx.annotation.OptIn
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.HttpDataSource
+import androidx.media3.exoplayer.offline.Download
 import androidx.media3.exoplayer.scheduler.Requirements
 import io.github.xerootg.zunelauncher.media.LateAddress
 import io.github.xerootg.zunelauncher.media.MediaId
@@ -56,6 +57,19 @@ internal object OfflineRules {
      * otherwise one that is not metered, which is the default.
      */
     fun requirementsFor(mobileData: Boolean): Int = if (mobileData) Requirements.NETWORK else Requirements.NETWORK_UNMETERED
+
+    /**
+     * Whether a kept file's download needs asking for, from its [state] in the download index
+     * (null when not there): when the index does not hold it, it is being removed, it failed and
+     * is to be tried [again], or the index calls it done but it is [gone] from the phone, as when
+     * the app stopped while it was not kept and the cache let it go.
+     */
+    fun needsAsking(state: Int?, again: Boolean, gone: Boolean): Boolean = when (state) {
+        null, Download.STATE_REMOVING -> true
+        Download.STATE_FAILED -> again
+        Download.STATE_COMPLETED -> gone
+        else -> false
+    }
 
     /** How many files an item of [shape] is kept in. */
     fun partsOf(shape: StreamShape) = maxOf(1, shape.partsMs.size)

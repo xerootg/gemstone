@@ -138,16 +138,11 @@
         <service
             android:name=".offline.KeepService"
             android:exported="false"
-            android:foregroundServiceType="dataSync">
-            <!-- How the job scheduler starts it again once a connection it may use is back. -->
-            <intent-filter>
-                <action android:name="androidx.media3.exoplayer.downloadService.action.RESTART" />
-                <category android:name="android.intent.category.DEFAULT" />
-            </intent-filter>
-        </service>
+            android:foregroundServiceType="dataSync" />
 
+        <!-- Starts the keep service once a connection it may use is back. -->
         <service
-            android:name="androidx.media3.exoplayer.scheduler.PlatformScheduler$PlatformSchedulerService"
+            android:name=".offline.KeepJob"
             android:exported="true"
             android:permission="android.permission.BIND_JOB_SERVICE" />
     </application>

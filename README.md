@@ -335,12 +335,16 @@ with Jetpack Compose. Licensed under the GNU GPL v3.
   a quiet notification once the storage page has been allowed to show it. They are never cleared
   to make room, and "remove from phone" (in the same menus, on the button, or on the storage page)
   takes them away. A kept item, or one cached to its end, plays from the phone without asking its
-  source anything, so it plays in flight mode; its song, episode and book rows (the
-  marketplace's song rows too) carry a small dimmed mark. A kept book or episode played this way
-  opens no listening session on its server: where it was left still reaches the server, the time
-  listened does not. While a server cannot be reached, or the phone has no network, its lists show
-  what is kept of it; a catalogue has no lists of yours, so its kept songs are found on storage. Storage shows the room the cache and kept items take and what is free, the
-  two choices, "clear cache" (kept items stay) and every kept album, podcast and item with how its
+  source for an address, so it plays in flight mode; its song, episode and book rows (the
+  marketplace's song rows too) carry a small dimmed mark. A kept book or episode played from where
+  it was left still asks its server for that place when the server can be reached, which opens a
+  listening session there as any play does, and its listening is reported as usual. Played from
+  its start or from a chapter, or with no connection, it opens none: where it was left still
+  reaches the server, the time listened does not. Opened from what is kept while offline, it
+  starts from its beginning, as the place is the server's to give. While a server cannot be
+  reached, or the phone has no network, its lists show what is kept of it; a catalogue has no
+  lists of yours, so its kept songs are found on storage. Storage shows the room the cache and
+  kept items take and what is free, the two choices, "clear cache" (kept items stay) and every kept album, podcast and item with how its
   download goes, a failed one saying why in one line; a tap offers to remove it (and to try a
   failed item again).
   What happens when a source goes: removing a server's account removes what was kept from it,
@@ -477,7 +481,11 @@ answer from the source, what is there of it plays as far as it goes. Its own evi
 is not kept to the chosen size, least recently used first, and never drops a kept item. Keeping
 is a list of kept items and groups (`KeptBook`), each item staying while it was kept by itself
 or belongs to a kept album, playlist or podcast; downloads run through Media3's download manager
-in a foreground service of the data sync kind, rescheduled through the job scheduler. A source
+in a foreground service of the data sync kind, rescheduled through the job scheduler by a job of
+its own that, when Android will not let it start the service from the background, tries again
+later (the launcher also starts it on coming to the front). At start the download index and the
+kept list are brought together again: a kept file the index lacks, or calls done with nothing on
+the phone, is asked for, and downloads of items no longer kept are removed. A source
 in the library is wrapped so that, while it cannot be reached, its lists answer from what is kept.
 A source that may hand out another file for the same item on a later ask (the YouTube Music
 catalogue, which offers each song in several formats) names each copy (its format and length);

@@ -278,6 +278,7 @@ class MainActivity : ComponentActivity() {
         app.sources.refresh()
         app.tilt.resume(ContextCompat.getDisplayOrDefault(this))
         app.earbuds.setInFront(true)
+        app.offline.startIfPending()
     }
 
     // Leaving the front and the screen going off both pause, so the sensor stops for both. The

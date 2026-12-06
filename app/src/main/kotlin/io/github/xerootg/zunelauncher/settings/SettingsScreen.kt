@@ -45,6 +45,7 @@ internal val SettingsEntries: List<SettingsEntry> = listOf(
     page(SettingPage.Earbuds),
     page(SettingPage.YtMusic),
     page(SettingPage.Scrobbling),
+    page(SettingPage.Storage),
     SettingsEntry.Opens("media sources", Screen.Sources),
     page(SettingPage.About),
 )
