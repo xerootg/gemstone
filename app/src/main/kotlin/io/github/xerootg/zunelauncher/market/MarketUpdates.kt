@@ -110,7 +110,7 @@ internal fun UpdatesList(providers: List<MarketProvider>, open: (Screen, HeroOri
             item(key = "heading-${provider.id}") { PartHeading(provider.name) }
             items(updates, key = { "${provider.id}-${it.app.key}" }) { update ->
                 val key = "${provider.id}-${update.app.key}"
-                UpdateRow(provider, update, refused[key], open) {
+                UpdateRow(provider, update, refused[key], busy, open) {
                     refused.remove(key)
                     if (allowed()) provider.apps?.let { shelves ->
                         scope.launch {
@@ -127,10 +127,11 @@ internal fun UpdatesList(providers: List<MarketProvider>, open: (Screen, HeroOri
 /**
  * One update: the app's row, its corner button updating it where it can be, then its one line:
  * why it cannot be updated from here, why the catalogue would not start it ([refused], tapped to
- * try again), or how its update is going.
+ * try again), or how its update is going. While updating all is [busy], no row starts one of
+ * its own, so two never reach the installer at once.
  */
 @Composable
-private fun UpdateRow(provider: MarketProvider, update: MarketUpdate, refused: MarketTrouble?, open: (Screen, HeroOrigin?) -> Unit, install: () -> Unit) {
+private fun UpdateRow(provider: MarketProvider, update: MarketUpdate, refused: MarketTrouble?, busy: Boolean, open: (Screen, HeroOrigin?) -> Unit, install: () -> Unit) {
     val palette = LocalPalette.current
     val shelves = provider.apps ?: return
     val step by shelves.installing(update.app.key).collectAsState()
@@ -144,7 +145,7 @@ private fun UpdateRow(provider: MarketProvider, update: MarketUpdate, refused: M
         Modifier,
         title,
         icon,
-        onPlay = install.takeIf { update.blocked == null && !step.busy && step != InstallStep.Done },
+        onPlay = install.takeIf { update.blocked == null && !busy && !step.busy && step != InstallStep.Done },
         cornerIcon = ZuneIcon.Install,
         cornerDescription = "update ${entry.name}",
     ) {

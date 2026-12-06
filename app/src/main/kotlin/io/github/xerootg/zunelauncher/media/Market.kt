@@ -205,8 +205,11 @@ sealed interface InstallStep {
      */
     val busy: Boolean get() = this is Downloading || this == Checking
 
-    /** Whether the install is over, one way or the other, or was let go of. */
-    val ended: Boolean get() = this == Done || this is Failed || this == Idle
+    /**
+     * Whether the install is over, one way or the other. [Idle] is not: a step let go of while
+     * the installer still asks is set again by the installer's answer.
+     */
+    val ended: Boolean get() = this == Done || this is Failed
 }
 
 /** [count] items from place [from] of a long list. */

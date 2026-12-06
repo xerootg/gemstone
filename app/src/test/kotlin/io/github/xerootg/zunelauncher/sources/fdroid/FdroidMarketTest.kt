@@ -258,4 +258,29 @@ class FdroidMarketTest {
         market.revision.first { it == 1 }
         assertNull((market.app("org.example.notes") as MarketResult.Found).value.blocked)
     }
+
+    @Test
+    fun updatingAllWaitsOnTheInstallerEvenWhenAnAppsPageLetsItsStepGo() = runBlocking {
+        val onPhone = mapOf("org.example.notes" to InstalledVersion("2.0", 20), "org.example.calculator" to InstalledVersion("4", 4))
+        val asked = mutableListOf<String>()
+        val answers = mutableMapOf<String, (InstallStep) -> Unit>()
+        val market = market(
+            installer = Installs { name, _, _, step ->
+                synchronized(asked) { asked += name; answers[name] = step }
+                step(InstallStep.Confirming)
+            },
+            installed = InstalledApps { onPhone[it] },
+        )
+        market.firstCopy()
+        market.checkUpdates(onPhone.keys)
+        market.updateAll()
+        until { synchronized(asked) { asked.size == 1 } }
+        market.installing("org.example.notes").first { it == InstallStep.Confirming }
+        // Leaving the app's page lets its step go while the installer still asks.
+        market.forget("org.example.notes")
+        delay(300)
+        assertEquals(1, synchronized(asked) { asked.size })
+        synchronized(asked) { answers.getValue("org.example.notes") }(InstallStep.Done)
+        until { synchronized(asked) { asked.size == 2 } }
+    }
 }

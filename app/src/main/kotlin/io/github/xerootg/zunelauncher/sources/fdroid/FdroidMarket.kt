@@ -119,6 +119,9 @@ class FdroidMarket(
             }
             else -> withContext(Dispatchers.IO) { findUpdates(copy.byId, packages, installed) }.map { found ->
                 val entry = found.entry
+                // An app still listed after an install from here finished has a newer version
+                // again, so the old install's end no longer stands for it.
+                forgetDone(entry.id)
                 MarketUpdate(
                     app = shown(entry),
                     version = entry.update?.name?.ifEmpty { null } ?: "unnamed",
@@ -147,9 +150,10 @@ class FdroidMarket(
                     if (install(key) !is MarketResult.Found) continue
                     val step = flowOf(key)
                     // The download and its check end on their own (a stalled download times out),
-                    // so only the wait on the owner's answer is bounded here.
+                    // so only the wait on the owner's answer is bounded here. Anything short of an
+                    // end is taken as still with the installer, even a step its page let go of.
                     val handed = step.first { !it.busy }
-                    val end = if (handed == InstallStep.Confirming) withTimeoutOrNull(OWNER_WAIT_MS) { step.first { it.ended } } else handed
+                    val end = if (handed.ended) handed else withTimeoutOrNull(OWNER_WAIT_MS) { step.first { it.ended } }
                     if (end == null || (end as? InstallStep.Failed)?.cancelled == true) break
                 }
             } finally {
@@ -292,6 +296,11 @@ class FdroidMarket(
     }
 
     private fun flowOf(key: String) = installs.getOrPut(key) { MutableStateFlow(InstallStep.Idle) }
+
+    private fun forgetDone(key: String) {
+        val step = installs[key] ?: return
+        synchronized(step) { if (step.value == InstallStep.Done) step.value = InstallStep.Idle }
+    }
 
     // The kept copy, read from disk the first time it is wanted.
     private suspend fun copy(): Catalogue? = lock.withLock {
