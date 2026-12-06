@@ -6,7 +6,9 @@ import android.content.pm.PackageManager
 import android.os.Process
 import android.util.Log
 import androidx.core.net.toUri
+import io.github.xerootg.zunelauncher.ZuneApp
 import io.github.xerootg.zunelauncher.apps.AppPick
+import io.github.xerootg.zunelauncher.apps.launchApp
 import io.github.xerootg.zunelauncher.apps.pickDefaultApp
 import io.github.xerootg.zunelauncher.data.AppEntry
 
@@ -61,22 +63,32 @@ fun openMapsChooser(context: Context) {
 }
 
 /**
- * Starts directions to [place] in [maps]. An app that offers an address for turn-by-turn
- * guidance is given that, so guidance starts at once; every other app, and those two if theirs
- * fails, get the generic map address, which any maps app takes. With no default, the generic
- * address goes to the system's chooser. The address is all that leaves the launcher, and it is
- * never logged.
+ * The packages that take a map address, so can be handed a place. Asked of the system, which
+ * makes no request and reads nothing about where the phone is.
  */
-fun startDirections(context: Context, maps: Maps, place: Place) {
-    val destination = destinationOf(place.address)
-    val generic = viewIntent(geoAddress(place.name, destination))
-    if (maps is Maps.App) {
-        val pkg = maps.entry.component.packageName
-        val guidance = guidanceAddress(pkg, destination)
-        if (guidance != null && start(context, viewIntent(guidance).setPackage(pkg))) return
-        generic.setPackage(pkg)
+fun mapsHandlers(context: Context): Set<String> = try {
+    context.packageManager.queryIntentActivities(viewIntent(MAP_ADDRESS), PackageManager.MATCH_DEFAULT_ONLY)
+        .mapTo(HashSet()) { it.activityInfo.packageName }
+} catch (e: Exception) {
+    Log.w("MapsApp", "cannot list the maps apps (${e.javaClass.simpleName})")
+    emptySet()
+}
+
+/**
+ * Starts [way] to [place] in the app [entry]: each of the way's addresses in turn, held to that
+ * app, until one opens; when none does, or the way has none, the app itself. The address is all
+ * that leaves the launcher, and it is never logged.
+ */
+fun startWay(app: ZuneApp, context: Context, entry: AppEntry, way: Way, place: Place) {
+    for (address in wayAddresses(way, place.name, destinationOf(place.address))) {
+        if (start(context, viewIntent(address).setPackage(way.pkg))) return
     }
-    start(context, generic)
+    launchApp(app, entry)
+}
+
+/** Hands [place] to the system's chooser as the generic map address, naming no app. */
+fun showInChooser(context: Context, place: Place) {
+    start(context, viewIntent(geoAddress(place.name, destinationOf(place.address))))
 }
 
 private fun start(context: Context, intent: Intent): Boolean = try {

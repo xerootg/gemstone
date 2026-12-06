@@ -76,10 +76,7 @@ import io.github.xerootg.zunelauncher.messaging.rememberInbox
 import io.github.xerootg.zunelauncher.motion.HeroOrigin
 import io.github.xerootg.zunelauncher.music.AlbumArt
 import io.github.xerootg.zunelauncher.music.nowPlayingLine
-import io.github.xerootg.zunelauncher.navigation.NO_MAPS
-import io.github.xerootg.zunelauncher.navigation.mapsKnown
-import io.github.xerootg.zunelauncher.navigation.rememberMaps
-import io.github.xerootg.zunelauncher.navigation.startDirections
+import io.github.xerootg.zunelauncher.navigation.rememberNavigation
 import io.github.xerootg.zunelauncher.motion.LocalTilt
 import io.github.xerootg.zunelauncher.motion.LocalTransition
 import io.github.xerootg.zunelauncher.motion.turnInDepth
@@ -558,8 +555,7 @@ private fun QuickList(
     val apps by app.apps.apps.collectAsState()
     val notes by NotificationService.notes.collectAsState()
     val places by app.places.places.collectAsState()
-    val maps = rememberMaps(app, wanted = app.prefs.pins.any { it is Pin.Place })
-    val noMaps = maps == null && mapsKnown(app)
+    val nav = rememberNavigation(app, wanted = app.prefs.pins.any { it is Pin.Place })
     // A pin for a place that is no longer saved would sit unseen with no way to unpin it. A list
     // that could not be read is left alone, so its pins are still there if it reads again.
     LaunchedEffect(places) {
@@ -647,15 +643,17 @@ private fun QuickList(
                 is Pin.Place -> {
                     val place = places.firstOrNull { it.id == pin.id } ?: continue
                     val unpin = { overlay.show(place.name, listOf(MenuAction("unpin from home") { app.prefs.togglePin(pin) })) }
-                    // A tap starts directions; with no maps app the pin stays, greyed, saying why.
+                    // A tap takes the place's default way; with nothing to take it there the pin
+                    // stays, greyed, saying why.
+                    val blocked = nav.blocked(place)
                     ZuneRow(
                         title = place.name,
-                        detail = if (noMaps) NO_MAPS else place.address,
-                        detailLines = if (noMaps) AllLines else 2,
-                        titleColor = if (noMaps) palette.faint else Color.Unspecified,
+                        detail = blocked ?: place.address,
+                        detailLines = if (blocked != null) AllLines else 2,
+                        titleColor = if (blocked != null) palette.faint else Color.Unspecified,
                         leading = { InitialTile(place.name) },
                         onLongClick = unpin,
-                        onClick = { maps?.let { startDirections(context, it, place) } },
+                        onClick = { nav.go(app, context, place) },
                     )
                 }
                 is Pin.Action -> {

@@ -57,24 +57,36 @@ fun geoAddress(name: String, destination: Destination): String = when (destinati
     }
 }
 
-/** Google Maps and Waze, the two apps that offer an address that starts guidance at once. */
+/** The two apps that take a link starting guidance at once, and so offer more than showing a place. */
 const val GOOGLE_MAPS = "com.google.android.apps.maps"
 const val WAZE = "com.waze"
 
+/** Google Maps' travel modes, as its directions link spells them. */
+enum class Travel(val param: String) {
+    Walking("walking"),
+    Transit("transit"),
+    Driving("driving"),
+}
+
 /**
- * The address that starts turn-by-turn guidance to [destination] in the maps app [pkg], for the
- * apps that offer one, or null for any other app, which is given [geoAddress] instead.
+ * Google Maps' directions link to [destination] by [travel], from wherever the phone is: Maps
+ * itself works out the start, and the launcher never reads it. Walking and driving also ask for
+ * guidance to start at once; transit has none, so its plan opens instead. The destination is
+ * percent-encoded whole, the comma between coordinates included.
  */
-fun guidanceAddress(pkg: String, destination: Destination): String? = when (pkg) {
-    GOOGLE_MAPS -> when (destination) {
-        is Destination.Address -> "google.navigation:q=${encode(destination.text)}"
-        is Destination.Point -> "google.navigation:q=${destination.lat},${destination.lng}"
+fun mapsDirections(destination: Destination, travel: Travel): String {
+    val to = when (destination) {
+        is Destination.Address -> destination.text
+        is Destination.Point -> "${destination.lat},${destination.lng}"
     }
-    WAZE -> when (destination) {
-        is Destination.Address -> "https://waze.com/ul?q=${encode(destination.text)}&navigate=yes"
-        is Destination.Point -> "https://waze.com/ul?ll=${destination.lat},${destination.lng}&navigate=yes"
-    }
-    else -> null
+    val navigate = if (travel == Travel.Transit) "" else "&dir_action=navigate"
+    return "https://www.google.com/maps/dir/?api=1&destination=${encode(to)}&travelmode=${travel.param}$navigate"
+}
+
+/** Waze's link that starts driving guidance to [destination] at once. */
+fun wazeGuidance(destination: Destination): String = when (destination) {
+    is Destination.Address -> "https://waze.com/ul?q=${encode(destination.text)}&navigate=yes"
+    is Destination.Point -> "https://waze.com/ul?ll=${destination.lat},${destination.lng}&navigate=yes"
 }
 
 /**

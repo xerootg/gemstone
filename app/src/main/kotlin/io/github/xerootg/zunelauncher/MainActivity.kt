@@ -91,6 +91,8 @@ import io.github.xerootg.zunelauncher.motion.ZuneNavHost
 import io.github.xerootg.zunelauncher.motion.ZuneNavigator
 import io.github.xerootg.zunelauncher.podcasts.BookPage
 import io.github.xerootg.zunelauncher.podcasts.EpisodePage
+import io.github.xerootg.zunelauncher.navigation.NavigationAppAddScreen
+import io.github.xerootg.zunelauncher.navigation.NavigationAppsScreen
 import io.github.xerootg.zunelauncher.navigation.NavigationScreen
 import io.github.xerootg.zunelauncher.navigation.PlaceScreen
 import io.github.xerootg.zunelauncher.podcasts.FeedsScreen
@@ -177,6 +179,10 @@ sealed interface Screen {
 
     /** A saved place's form by id, or adding one when [id] is null with its name set to [suggested]. */
     data class PlaceForm(val id: String?, val suggested: String = "") : Screen
+
+    /** Choosing the navigation apps, and adding one that cannot be handed a place. */
+    data object NavigationApps : Screen
+    data object NavigationAppAdd : Screen
 
     /** Actions on other systems, opened at the action with id [focus] when one is given. */
     data class Automation(val focus: String? = null) : Screen
@@ -516,6 +522,8 @@ private fun ZuneRoot(
                         Screen.Feeds -> FeedsScreen(app) { navigator.push(it) }
                         Screen.Navigation -> NavigationScreen(app) { navigator.push(it) }
                         is Screen.PlaceForm -> PlaceScreen(app, screen.id, screen.suggested)
+                        Screen.NavigationApps -> NavigationAppsScreen(app) { navigator.push(it) }
+                        Screen.NavigationAppAdd -> NavigationAppAddScreen(app)
                         is Screen.Automation -> AutomationScreen(app, screen.focus) { navigator.push(it) }
                         is Screen.AutomationChoose -> HaChooseScreen(app, screen.domain)
                         is Screen.WebHookForm -> WebHookFormScreen(app, screen.id)

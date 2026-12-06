@@ -63,10 +63,11 @@ fun rememberMaps(app: ZuneApp, wanted: Boolean = true): Maps? {
 fun mapsKnown(app: ZuneApp): Boolean = app.apps.apps.collectAsState().value.isNotEmpty()
 
 /**
- * Saved places and the maps app. "open maps" opens the owner's maps app where it was left; each
- * place starts directions to it there, and holding one offers edit, move, pin and remove. Places
- * are only handed to the maps app as the address typed; nothing is looked up and the phone's
- * position is never read.
+ * Saved places and the apps that take the owner to them. "open maps" opens the owner's maps app
+ * where it was left; "navigation apps" chooses the apps the places offer. Each place takes its
+ * default way, and holding one offers every way, the choice of default, and edit, move, pin and
+ * remove. Places are only handed to the chosen app as the address typed; nothing is looked up
+ * and the phone's position is never read.
  */
 @Composable
 fun NavigationScreen(app: ZuneApp, open: (Screen) -> Unit) {
@@ -74,8 +75,9 @@ fun NavigationScreen(app: ZuneApp, open: (Screen) -> Unit) {
     val overlay = LocalOverlay.current
     val palette = LocalPalette.current
     val places by app.places.places.collectAsState()
-    val maps = rememberMaps(app)
-    val missing = maps == null && mapsKnown(app)
+    val nav = rememberNavigation(app)
+    val maps = nav.maps
+    val missing = maps == null && nav.known
 
     ZuneScreen("navigation") {
         LazyColumn(Modifier.fillMaxSize(), contentPadding = WindowInsets.navigationBars.asPaddingValues()) {
@@ -102,43 +104,50 @@ fun NavigationScreen(app: ZuneApp, open: (Screen) -> Unit) {
                     }
                 }
             }
+            item(key = "apps") {
+                ZuneRow(
+                    "navigation apps",
+                    Modifier.zuneItem(1),
+                    detail = navigationAppsLine(nav.saved != null, nav.chosen.map { it.label }),
+                ) { open(Screen.NavigationApps) }
+            }
             itemsIndexed(places, key = { _, it -> it.id }) { index, place ->
                 val pin = Pin.Place(place.id)
+                val blocked = nav.blocked(place)
                 val menu = {
                     overlay.show(
                         place.name,
-                        listOf(
-                            MenuAction("edit") { open(Screen.PlaceForm(place.id)) },
-                            MenuAction("move up", blocked = if (index == 0) "already first" else null) { app.places.move(place.id, -1) },
-                            MenuAction("move down", blocked = if (index == places.lastIndex) "already last" else null) { app.places.move(place.id, 1) },
-                            MenuAction(if (app.prefs.isPinned(pin)) "unpin from home" else "pin to home") { app.prefs.togglePin(pin) },
-                            MenuAction("remove") {
-                                app.prefs.unpin(pin)
-                                app.places.remove(place.id)
-                            },
-                        ),
+                        nav.ways.map { way -> MenuAction(nav.label(way)) { nav.go(app, context, place, way) } } +
+                            defaultEntry(nav, place, blocked, { app.places.setWay(place.id, it) }) { overlay.show("default for ${place.name}", it) } +
+                            listOf(
+                                MenuAction("edit") { open(Screen.PlaceForm(place.id)) },
+                                MenuAction("move up", blocked = if (index == 0) "already first" else null) { app.places.move(place.id, -1) },
+                                MenuAction("move down", blocked = if (index == places.lastIndex) "already last" else null) { app.places.move(place.id, 1) },
+                                MenuAction(if (app.prefs.isPinned(pin)) "unpin from home" else "pin to home") { app.prefs.togglePin(pin) },
+                                MenuAction("remove") {
+                                    app.prefs.unpin(pin)
+                                    app.places.remove(place.id)
+                                },
+                            ),
                     )
                 }
-                // With no maps app the place stays, greyed and saying why, and a tap or a hold
-                // still offers its menu so it can be changed or removed.
+                // With nothing to take it there the place stays, greyed and saying why, and a tap
+                // or a hold still offers its menu so it can be changed or removed.
                 ZuneRow(
                     place.name,
-                    Modifier.zuneItem(index + 1),
+                    Modifier.zuneItem(index + 2),
                     // The reason alone, as on the home pin: under an address it would be cut off.
-                    detail = if (missing) NO_MAPS else place.address,
-                    detailLines = if (missing) AllLines else 2,
-                    titleColor = if (missing) palette.faint else Color.Unspecified,
+                    detail = blocked ?: place.address,
+                    detailLines = if (blocked != null) AllLines else 2,
+                    titleColor = if (blocked != null) palette.faint else Color.Unspecified,
                     onLongClick = menu,
                 ) {
-                    when (maps) {
-                        null -> if (missing) menu()
-                        else -> startDirections(context, maps, place)
-                    }
+                    if (blocked != null) menu() else nav.go(app, context, place)
                 }
             }
             if (places.isEmpty()) {
                 itemsIndexed(Suggested, key = { _, it -> "suggest-$it" }) { index, name ->
-                    ZuneRow(name, Modifier.zuneItem(index + 1), detail = "tap to give its address", detailLines = AllLines) {
+                    ZuneRow(name, Modifier.zuneItem(index + 2), detail = "tap to give its address", detailLines = AllLines) {
                         open(Screen.PlaceForm(null, name))
                     }
                 }
@@ -146,11 +155,39 @@ fun NavigationScreen(app: ZuneApp, open: (Screen) -> Unit) {
             item(key = "add") {
                 ZuneRow(
                     "add a place",
-                    Modifier.zuneItem((if (places.isEmpty()) Suggested.size else places.size) + 1),
+                    Modifier.zuneItem((if (places.isEmpty()) Suggested.size else places.size) + 2),
                     detail = "a name, and an address or coordinates",
                     detailLines = AllLines,
                 ) { open(Screen.PlaceForm(null)) }
             }
         }
+    }
+}
+
+/**
+ * The hold menu's entry for [place]'s default way, naming the way a tap takes now. It opens a
+ * further menu, through [choose], of every way, each made the default with [setDefault]; the
+ * current default stays in place there, greyed. With no way to choose the entry stays too,
+ * greyed, saying why.
+ */
+private fun defaultEntry(
+    nav: Navigation,
+    place: Place,
+    blocked: String?,
+    setDefault: (Way) -> Unit,
+    choose: (List<MenuAction>) -> Unit,
+): MenuAction {
+    val current = (nav.tap(place) as? PlaceTap.Go)?.way
+    if (current == null) {
+        return MenuAction("default way", blocked = blocked ?: "only when a navigation app is chosen") {}
+    }
+    return MenuAction("default: ${nav.label(current)}") {
+        choose(
+            nav.ways.map { way ->
+                MenuAction(nav.label(way), blocked = if (way == current) "already the default" else null) {
+                    setDefault(way)
+                }
+            },
+        )
     }
 }
