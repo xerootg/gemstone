@@ -21,6 +21,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
@@ -42,6 +44,7 @@ import io.github.xerootg.zunelauncher.motion.HoldState
 import io.github.xerootg.zunelauncher.motion.rememberHold
 import io.github.xerootg.zunelauncher.motion.zuneHold
 import io.github.xerootg.zunelauncher.ui.LocalPalette
+import io.github.xerootg.zunelauncher.ui.GlyphMark
 import io.github.xerootg.zunelauncher.ui.RoundButton
 import io.github.xerootg.zunelauncher.ui.RoundSpec
 import io.github.xerootg.zunelauncher.ui.RowText
@@ -66,7 +69,8 @@ fun Modifier.trackPlace(place: Place): Modifier = onGloballyPositioned { place.r
  * A song, or anything else listed the same way: its name and a detail line, 64 units tall. In
  * the song list of now playing the position in the queue stands at the left and [highlight]
  * marks the current song. A row with nothing to offer on a hold passes no [onLongClick]. With
- * no detail the name sits lower, where an album page's larger names sit.
+ * no detail the name sits lower, where an album page's larger names sit. An item kept on the
+ * phone ([onPhone]) has a small dimmed mark where the detail line starts, the line moved past it.
  */
 @Composable
 fun SongRow(
@@ -76,6 +80,7 @@ fun SongRow(
     number: String? = null,
     highlight: Boolean = false,
     style: TextStyle = ZuneType.Song,
+    onPhone: Boolean = false,
     onLongClick: (() -> Unit)?,
     onClick: () -> Unit,
 ) {
@@ -102,16 +107,31 @@ fun SongRow(
             ),
             glow = hold::level,
         )
+        if (onPhone) {
+            GlyphMark(
+                ZuneIcon.Install,
+                zuneUnits(KeptMark),
+                palette.text.copy(alpha = 0.6f),
+                Modifier.padding(start = zuneUnits(left + 1f), top = zuneUnits(if (detail != null) KeptMarkTop else KeptMarkAloneTop))
+                    .semantics { contentDescription = "on the phone" },
+            )
+        }
         if (detail != null) {
             RowText(
                 detail,
                 ZuneType.Detail,
                 palette.text,
-                Modifier.padding(start = zuneUnits(left + 1f)).hangFrom(33f, ZuneType.Detail).brightenWith(hold),
+                Modifier.padding(start = zuneUnits(left + 1f + if (onPhone) KeptMark + KeptMarkGap else 0f)).hangFrom(33f, ZuneType.Detail).brightenWith(hold),
             )
         }
     }
 }
+
+/** The kept mark's size, the room after it, and its top: level with the detail line's letters, or under a lone name. */
+private const val KeptMark = 12f
+private const val KeptMarkGap = 5f
+private const val KeptMarkTop = 39f
+private const val KeptMarkAloneTop = 46f
 
 /** Where a song row's name sits with no detail under it: the album page's names hung 14 down. */
 private val LoneNameBaseline = TypeRule.baselineBelow(14f, ZuneType.AlbumSong.fontSize.value)

@@ -1,0 +1,396 @@
+package io.github.xerootg.zunelauncher.offline
+
+import android.content.Context
+import android.net.ConnectivityManager
+import android.net.Network
+import android.os.Handler
+import android.os.Looper
+import android.os.StatFs
+import android.util.Log
+import androidx.annotation.OptIn
+import androidx.core.net.toUri
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.database.StandaloneDatabaseProvider
+import androidx.media3.datasource.DataSource
+import androidx.media3.datasource.DefaultDataSource
+import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.datasource.ResolvingDataSource
+import androidx.media3.datasource.cache.CacheDataSource
+import androidx.media3.datasource.cache.ContentMetadata
+import androidx.media3.datasource.cache.ContentMetadataMutations
+import androidx.media3.datasource.cache.SimpleCache
+import androidx.media3.exoplayer.offline.Download
+import androidx.media3.exoplayer.offline.DownloadManager
+import androidx.media3.exoplayer.offline.DownloadRequest
+import androidx.media3.exoplayer.offline.DownloadService
+import androidx.media3.exoplayer.scheduler.Requirements
+import io.github.xerootg.zunelauncher.media.CombinedSource
+import io.github.xerootg.zunelauncher.media.KeptStreams
+import io.github.xerootg.zunelauncher.media.LateStreamResolver
+import io.github.xerootg.zunelauncher.media.MediaId
+import io.github.xerootg.zunelauncher.media.Playable
+import io.github.xerootg.zunelauncher.media.Stream
+import io.github.xerootg.zunelauncher.media.StreamShape
+import io.github.xerootg.zunelauncher.sources.feeds.FileBlobs
+import io.github.xerootg.zunelauncher.sources.PreferenceValues
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.util.concurrent.Executors
+
+/** How much room offline listening takes, in bytes: what plays is cached, what is kept stays, and what the phone has left. */
+data class OfflineUsage(val cachedBytes: Long, val keptBytes: Long, val freeBytes: Long)
+
+/**
+ * Offline listening, at the level of the player, for every source whose items load late: what
+ * plays is cached as it streams, and what the owner keeps is downloaded and stays. One store
+ * holds both, under the app's private storage that backups leave out, filed by each item's own
+ * late address (see [OfflineRules.keyOf]); the real, signed address is still made only inside
+ * the player or the download, as each file loads, and goes nowhere.
+ *
+ * [library] is every source as one (the same the player reads); [accountIds] the saved accounts,
+ * whose kept items go when the account does. Made once, on the main thread, with the app.
+ */
+@OptIn(UnstableApi::class)
+class Offline(
+    context: Context,
+    private val library: () -> CombinedSource,
+    accountIds: Flow<Set<String>>,
+) : KeptStreams {
+    private val context = context.applicationContext
+    private val main = Handler(Looper.getMainLooper())
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    val settings = OfflineSettings(PreferenceValues(context.getSharedPreferences("offline", Context.MODE_PRIVATE)))
+    private val store = KeptStore(FileBlobs(File(context.noBackupFilesDir, "offline")))
+
+    /** Everything kept on the phone, and why. */
+    val kept: StateFlow<KeptBook> = store.book
+
+    private val evictor = KeepingEvictor(settings.cacheBytes.value) { key -> OfflineRules.itemOf(key)?.encoded?.let(store.book.value::isKept) == true }
+    private val database = StandaloneDatabaseProvider(context)
+    private val cache = SimpleCache(File(context.noBackupFilesDir, "media"), evictor, database)
+
+    /**
+     * How every stream is opened. Redirects between http and https are followed, as the API calls
+     * follow them: a server typed as http behind a proxy that moves it to https must play as it
+     * lists. A stream's headers (a server's bearer token, say) go with the redirected request too;
+     * sources give sign-in headers only for files on their own server, and the servers used here do
+     * not send their own files elsewhere. A catalogue's stream carries no sign-in, only the agent
+     * its host expects.
+     */
+    private val http: DefaultHttpDataSource.Factory = DefaultHttpDataSource.Factory()
+        .setAllowCrossProtocolRedirects(true)
+        .setConnectTimeoutMs(NETWORK_TIMEOUT_MS)
+        .setReadTimeoutMs(NETWORK_TIMEOUT_MS)
+
+    // Reads an item's files from its source, asking for each real address only as it opens.
+    private fun fromSource() = ResolvingDataSource.Factory(DefaultDataSource.Factory(context, http), LateStreamResolver(library, this))
+
+    /** Runs kept items' downloads; the keep service shows them and keeps the app alive meanwhile. */
+    val downloads: DownloadManager = DownloadManager(context, database, cache, NamelessDataSourceFactory(fromSource()), Executors.newFixedThreadPool(DOWNLOAD_THREADS)).apply {
+        maxParallelDownloads = PARALLEL_DOWNLOADS
+        requirements = Requirements(OfflineRules.requirementsFor(settings.mobileData.value))
+    }
+
+    private val _states = MutableStateFlow<Map<String, KeepState>>(emptyMap())
+
+    /** How keeping each kept item goes, by its id. */
+    val states: StateFlow<Map<String, KeepState>> = _states
+
+    private val _online = MutableStateFlow(true)
+
+    /** Whether the phone has any network now; lists then fall back on what is kept only when it has none, or their source cannot be reached. */
+    val online: StateFlow<Boolean> = _online
+
+    private var watching: Job? = null
+
+    init {
+        scope.launch {
+            store.load()
+            // Only now can the cache tell kept items from those only played.
+            evictor.holding = false
+            settings.cacheBytes.collect { bytes ->
+                evictor.limitBytes = bytes
+                trim()
+            }
+        }
+        scope.launch {
+            store.load()
+            withContext(Dispatchers.Main) { refreshStates() }
+        }
+        scope.launch(Dispatchers.Main) {
+            settings.mobileData.collect { downloads.requirements = Requirements(OfflineRules.requirementsFor(it)) }
+        }
+        scope.launch {
+            // Only an account that was there and went counts, as the accounts are all read at the start.
+            var before: Set<String>? = null
+            accountIds.collect { now ->
+                before?.minus(now)?.forEach { gone -> removeIds(store.change { it.removeSource(gone) }) }
+                before = now
+            }
+        }
+        downloads.addListener(Listening())
+        watchNetwork()
+    }
+
+    /**
+     * The player's way of loading: an audio item's files through the store, filling it as they
+     * stream and read back from it when there; anything else straight from where it is.
+     */
+    fun playerDataSource(): DataSource.Factory {
+        val source = fromSource()
+        val cached = CacheDataSource.Factory()
+            .setCache(cache)
+            .setCacheKeyFactory(ItemKeys)
+            .setUpstreamDataSourceFactory(NamelessDataSourceFactory(source))
+            .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
+        return RoutingDataSourceFactory(cached, source)
+    }
+
+    /** The player's [KeptStreams]: this, so a kept or fully cached item plays without asking its source. */
+    override fun shapeToPlay(id: MediaId, ask: () -> Stream?): StreamShape {
+        if (!OfflineRules.keepable(id)) return StreamShape.of(ask())
+        val stored = storedShape(id)
+        val complete = stored != null && OfflineRules.complete(id, stored, ::fullyCached)
+        return OfflineRules.shapeToPlay(stored, complete, id.source in library().names.value, ask)
+    }
+
+    /**
+     * Notes how an audio item's stream is made up (its files' lengths, and that it is plain files),
+     * beside its first file in the store, so it can be read from the phone later. A kept item in
+     * several files then has the rest of its files downloaded too.
+     */
+    override fun noteStream(id: MediaId, stream: Stream) {
+        if (!OfflineRules.keepable(id) || stream.type != null) return
+        val shape = StreamShape.of(stream)
+        if (storedShape(id) != shape) {
+            try {
+                cache.applyContentMetadataMutations(OfflineRules.keyOf(id), ContentMetadataMutations().set(PARTS, OfflineRules.encodeParts(shape.partsMs)))
+            } catch (e: Exception) {
+                Log.w(TAG, "cannot note how an item is made up: ${e.javaClass.simpleName}")
+            }
+        }
+        if (store.book.value.isKept(id.encoded) && OfflineRules.partsOf(shape) > 1) main.post { requestParts(id, OfflineRules.partsOf(shape), start = false) }
+    }
+
+    /**
+     * Keeps [items] on the phone, as the members of [group] when they are kept as one (an album,
+     * a playlist, a podcast), and starts downloading what is not there yet. Items that are not
+     * audio from a source that loads late (the phone's own songs, say) are passed over.
+     */
+    fun keep(items: List<Playable>, group: KeptGroup? = null) {
+        val keepable = items.filter { OfflineRules.keepable(it.id) && OfflineRules.keyFor(it.uri) != null }
+        if (keepable.isEmpty()) return
+        scope.launch {
+            store.change { it.keep(keepable.map(KeptItem::of), group) to Unit }
+            val parts = keepable.map { it.id to (storedShape(it.id)?.let(OfflineRules::partsOf) ?: 1) }
+            withContext(Dispatchers.Main) {
+                // A kept item tried again starts from a clean slate, so a failure left in the index does not stand.
+                parts.forEach { (id, count) -> requestParts(id, count, start = true) }
+                refreshStates()
+            }
+            trim()
+        }
+    }
+
+    /** Takes [key] off the phone: a kept group (what nothing else keeps of it), or one item. */
+    fun remove(key: String) {
+        scope.launch { removeIds(store.change { it.remove(key) }) }
+    }
+
+    /** Empties the automatic cache; kept items stay. */
+    fun clearCache() {
+        scope.launch {
+            store.load()
+            val book = store.book.value
+            for (key in cache.keys) {
+                if (OfflineRules.itemOf(key)?.encoded?.let(book::isKept) != true) cache.removeResource(key)
+            }
+        }
+    }
+
+    /** How much room the store takes now, read off the main thread. */
+    suspend fun usage(): OfflineUsage = withContext(Dispatchers.IO) {
+        store.load()
+        val book = store.book.value
+        val kept = cache.keys.filter { OfflineRules.itemOf(it)?.encoded?.let(book::isKept) == true }.sumOf { key -> cache.getCachedSpans(key).sumOf { it.length } }
+        val free = try {
+            StatFs(context.noBackupFilesDir.path).availableBytes
+        } catch (e: IllegalArgumentException) {
+            0L
+        }
+        OfflineUsage(cache.cacheSpace - kept, kept, free)
+    }
+
+    /** How keeping a group goes as a whole, from its members' states; null when nothing of it is kept. */
+    fun groupState(key: String): KeepState? {
+        val members = store.book.value.groups[key]?.members ?: return null
+        val states = members.mapNotNull { _states.value[it] }
+        return when {
+            states.isEmpty() -> KeepState.Queued
+            states.all { it == KeepState.Kept } -> KeepState.Kept
+            else -> states.firstOrNull { it is KeepState.Failed }
+                ?: states.firstOrNull { it is KeepState.Waiting }
+                ?: KeepState.Getting(states.sumOf { if (it == KeepState.Kept) 100 else (it as? KeepState.Getting)?.percent ?: 0 } / states.size)
+        }
+    }
+
+    // Asks for each file of [id] that is not asked for yet; [start] also makes sure the keep
+    // service runs, which is needed only when the owner keeps something, as the rest of an item's
+    // files are asked for while it already does.
+    private fun requestParts(id: MediaId, count: Int, start: Boolean) {
+        for (part in 0 until count) {
+            val key = OfflineRules.keyOf(id, part)
+            val have = downloads.downloadIndex.getDownload(key)
+            if (have != null && have.state != Download.STATE_FAILED && have.state != Download.STATE_REMOVING) continue
+            // Named only by its late address, which is also its key: the persisted request holds nothing else.
+            val request = DownloadRequest.Builder(key, key.toUri()).setCustomCacheKey(key).build()
+            if (start) {
+                try {
+                    DownloadService.sendAddDownload(context, KeepService::class.java, request, false)
+                } catch (e: IllegalStateException) {
+                    // The app is not in front, so the service cannot be started now; the download
+                    // is still asked for and the service's scheduler picks it up.
+                    downloads.addDownload(request)
+                }
+            } else {
+                downloads.addDownload(request)
+            }
+        }
+    }
+
+    // Removes the downloads and files of items no longer kept, then makes room if the cache is over.
+    private suspend fun removeIds(ids: Set<String>) {
+        if (ids.isEmpty()) return
+        val keys = ids.mapNotNull(MediaId::decode).flatMap { id -> List(storedShape(id)?.let(OfflineRules::partsOf) ?: 1) { OfflineRules.keyOf(id, it) } }
+        withContext(Dispatchers.Main) {
+            keys.forEach(downloads::removeDownload)
+            refreshStates()
+        }
+        keys.forEach(cache::removeResource)
+    }
+
+    // Holds the automatic cache to its size again: after a new size, or when things stop being kept.
+    private fun trim() = synchronized(cache) { evictor.trim(cache, 0) }
+
+    private fun storedShape(id: MediaId): StreamShape? {
+        val text = cache.getContentMetadata(OfflineRules.keyOf(id)).get(PARTS, null as String?) ?: return null
+        return OfflineRules.decodeParts(text)?.let { StreamShape(null, it) }
+    }
+
+    private fun fullyCached(key: String): Boolean {
+        val length = ContentMetadata.getContentLength(cache.getContentMetadata(key))
+        return length > 0 && cache.isCached(key, 0, length)
+    }
+
+    // Each kept item's state, from its files' downloads; read on the main thread, where the
+    // download manager is used, and every second while something downloads.
+    private fun refreshStates() {
+        val book = store.book.value
+        val notMet = downloads.notMetRequirements
+        val current = downloads.currentDownloads.associateBy { it.request.id }
+        scope.launch {
+            val all = HashMap<String, MutableList<PartDownload>>()
+            try {
+                downloads.downloadIndex.getDownloads().use { cursor ->
+                    while (cursor.moveToNext()) {
+                        val download = current[cursor.download.request.id] ?: cursor.download
+                        val item = OfflineRules.itemOf(download.request.id)?.encoded ?: continue
+                        all.getOrPut(item) { ArrayList() } += PartDownload(download.state, download.percentDownloaded)
+                    }
+                }
+            } catch (e: Exception) {
+                Log.w(TAG, "cannot read the downloads: ${e.javaClass.simpleName}")
+            }
+            _states.value = book.items.values.associate { item ->
+                val expected = item.mediaId?.let(::storedShape)?.let(OfflineRules::partsOf) ?: 1
+                item.id to KeepStates.of(all[item.id].orEmpty(), expected, notMet, item.failure)
+            }
+        }
+        if (current.values.any { it.state == Download.STATE_DOWNLOADING } && watching?.isActive != true) {
+            watching = CoroutineScope(Dispatchers.Main).launch {
+                delay(PROGRESS_MS)
+                watching = null
+                refreshStates()
+            }
+        }
+    }
+
+    private fun watchNetwork() {
+        val connectivity = context.getSystemService(ConnectivityManager::class.java) ?: return
+        _online.value = connectivity.activeNetwork != null
+        connectivity.registerDefaultNetworkCallback(
+            object : ConnectivityManager.NetworkCallback() {
+                override fun onAvailable(network: Network) {
+                    _online.value = true
+                }
+
+                override fun onLost(network: Network) {
+                    _online.value = connectivity.activeNetwork != null
+                }
+            },
+        )
+    }
+
+    // Told on the main thread of every change to a download.
+    private inner class Listening : DownloadManager.Listener {
+        override fun onInitialized(downloadManager: DownloadManager) {
+            refreshStates()
+            // Downloads left from before the app stopped carry on; the service shows them.
+            if (downloadManager.currentDownloads.isNotEmpty()) {
+                try {
+                    DownloadService.start(context, KeepService::class.java)
+                } catch (e: IllegalStateException) {
+                    // Not in front: the scheduler starts the service when it can.
+                }
+            }
+        }
+
+        override fun onDownloadChanged(downloadManager: DownloadManager, download: Download, finalException: Exception?) {
+            val id = OfflineRules.itemOf(download.request.id)
+            if (id != null) {
+                if (download.state == Download.STATE_FAILED) note(id, OfflineRules.failureLine(finalException))
+                if (download.state == Download.STATE_COMPLETED) {
+                    // Its first file done, an item's other files are asked for, its shape known by now.
+                    storedShape(id)?.let { requestParts(id, OfflineRules.partsOf(it), start = false) }
+                    if (store.book.value.items[id.encoded]?.failure != null) note(id, null)
+                }
+            }
+            refreshStates()
+        }
+
+        // Keeps why [id] failed (or that it no longer has), then shows it.
+        private fun note(id: MediaId, line: String?) {
+            scope.launch {
+                store.change { it.failed(id.encoded, line) to Unit }
+                withContext(Dispatchers.Main) { refreshStates() }
+            }
+        }
+
+        override fun onDownloadRemoved(downloadManager: DownloadManager, download: Download) = refreshStates()
+
+        override fun onRequirementsStateChanged(downloadManager: DownloadManager, requirements: Requirements, notMetRequirements: Int) = refreshStates()
+
+        override fun onDownloadsPausedChanged(downloadManager: DownloadManager, downloadsPaused: Boolean) = refreshStates()
+    }
+
+    private companion object {
+        const val TAG = "Offline"
+        const val NETWORK_TIMEOUT_MS = 20_000
+        const val PROGRESS_MS = 1_000L
+        const val DOWNLOAD_THREADS = 2
+        const val PARALLEL_DOWNLOADS = 2
+
+        /** Where the lengths of an item's files are noted, beside its first file. */
+        const val PARTS = "zune.parts"
+    }
+}

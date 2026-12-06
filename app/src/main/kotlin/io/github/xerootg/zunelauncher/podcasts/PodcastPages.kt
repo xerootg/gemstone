@@ -6,6 +6,9 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import io.github.xerootg.zunelauncher.offline.KeptGroup
+import io.github.xerootg.zunelauncher.offline.keepButton
+import io.github.xerootg.zunelauncher.offline.rememberOnPhone
 import io.github.xerootg.zunelauncher.Screen
 import io.github.xerootg.zunelauncher.ZuneApp
 import io.github.xerootg.zunelauncher.media.Book
@@ -63,16 +66,25 @@ private const val BookFaintTop = 55f
 private const val BookPlaceTop = 90f
 private const val BookInfoRoom = 109f
 
+/** How many episodes keeping a podcast keeps: its newest not yet heard to the end, so one tap never fetches a whole back catalogue. */
+private const val ShowKeeps = 10
+
 /**
  * One podcast, as an item page: its title with its author under it, its cover behind the header,
- * a play button, and its episodes newest first. Play starts at the newest episode not yet heard
- * to the end and carries on down the list through the others not heard, each from where it was
- * left; tapping an episode opens its page, holding it offers to play it.
+ * a play button and a keep button, and its episodes newest first. Play starts at the newest
+ * episode not yet heard to the end and carries on down the list through the others not heard,
+ * each from where it was left; keep keeps the newest of those on the phone. Tapping an episode
+ * opens its page, holding it offers to play or keep it.
  */
 @Composable
 fun PodcastPage(app: ZuneApp, podcast: Podcast, open: (Screen, HeroOrigin?) -> Unit) {
     val actions = rememberSpokenActions(app, open)
     val episodes = rememberMedia(app.library, podcast.id) { episodes(podcast.id) }
+    val onPhone = app.offline.rememberOnPhone()
+    val keep = app.offline.keepButton(
+        KeptGroup(podcast.id.encoded, podcast.title, podcast.author, podcast.artwork),
+        episodes.orEmpty().filterNot(Episode::finished).take(ShowKeeps),
+    )
     HoldTiming {
         ZuneItemPage(
             header = podcast.title.lowercase(),
@@ -83,7 +95,7 @@ fun PodcastPage(app: ZuneApp, podcast: Podcast, open: (Screen, HeroOrigin?) -> U
             val list = episodes ?: return@ZuneItemPage
             item {
                 // The heading over the episodes, or the empty line, stands in the toolbar's own gap.
-                ZuneToolbar(listOf(ToolbarAction(ZuneIcon.Play, "play the latest episodes", enabled = list.isNotEmpty()) { actions.play(unheard(list), 0) }), gap = 0f)
+                ZuneToolbar(listOf(ToolbarAction(ZuneIcon.Play, "play the latest episodes", enabled = list.isNotEmpty()) { actions.play(unheard(list), 0) }, keep), gap = 0f)
             }
             if (list.isEmpty()) {
                 item { EmptyLine(emptyOrTrouble(app, podcast.id.source, "no episodes of this podcast yet")) }
@@ -91,7 +103,7 @@ fun PodcastPage(app: ZuneApp, podcast: Podcast, open: (Screen, HeroOrigin?) -> U
             }
             item { ListHeading(countOf(list.size, "episode", "episodes"), room = ToolbarGapRoom) }
             itemsIndexed(list, key = { _, it -> it.id.encoded }) { index, episode ->
-                SongRow(episode.title, episodeLine(episode), onLongClick = { actions.menu(listOf(episode) + list.drop(index + 1).filterNot(Episode::finished), 0) }) {
+                SongRow(episode.title, episodeLine(episode), onPhone = onPhone(episode.id), onLongClick = { actions.menu(listOf(episode) + list.drop(index + 1).filterNot(Episode::finished), 0) }) {
                     open(Screen.PodcastEpisode(episode, podcast), null)
                 }
             }
@@ -111,6 +123,7 @@ fun EpisodePage(app: ZuneApp, episode: Episode, podcast: Podcast, open: (Screen,
     val actions = rememberSpokenActions(app, open)
     val fresh = rememberMedia(app.library, podcast.id) { episodes(podcast.id) }?.firstOrNull { it.id == episode.id } ?: episode
     val one = listOf(fresh)
+    val keep = app.offline.keepButton(null, one)
     HoldTiming {
         ZuneItemPage(
             header = fresh.title.lowercase(),
@@ -119,7 +132,7 @@ fun EpisodePage(app: ZuneApp, episode: Episode, podcast: Podcast, open: (Screen,
             picture = { AlbumArt(fresh.artwork, zuneUnits(295f), placeholder = false) },
             look = ItemTitle.Episode,
         ) {
-            playButtons(actions, one, fresh.resumeMs)
+            playButtons(actions, one, fresh.resumeMs, keep)
             item {
                 ItemInfoBlock {
                     // The date leads, so a long show name, which the header already carries, is what the
@@ -146,6 +159,7 @@ fun BookPage(app: ZuneApp, book: Book, open: (Screen, HeroOrigin?) -> Unit) {
     val fresh = rememberMedia(app.library, book.id) { book(book.id) } ?: book
     val chapters = rememberMedia(app.library, book.id) { chapters(book.id) }
     val one = listOf(fresh)
+    val keep = app.offline.keepButton(null, one)
     HoldTiming {
         ZuneItemPage(
             header = fresh.title.lowercase(),
@@ -154,7 +168,7 @@ fun BookPage(app: ZuneApp, book: Book, open: (Screen, HeroOrigin?) -> Unit) {
             picture = { AlbumArt(fresh.artwork, zuneUnits(295f), placeholder = false) },
             look = ItemTitle.Book,
         ) {
-            playButtons(actions, one, fresh.resumeMs)
+            playButtons(actions, one, fresh.resumeMs, keep)
             item {
                 ItemInfoBlock(Modifier.height(zuneUnits(BookInfoRoom))) {
                     // One line; a long one, such as two authors, scrolls to show the rest.
@@ -179,8 +193,11 @@ fun BookPage(app: ZuneApp, book: Book, open: (Screen, HeroOrigin?) -> Unit) {
     }
 }
 
-/** Play from where it was left and play from the start; the second is greyed until there is a place to start over from. */
-private fun LazyListScope.playButtons(actions: SpokenActions, one: List<Playable>, resumeMs: Long) {
+/**
+ * Play from where it was left, play from the start, and [keep]; the second is greyed until there
+ * is a place to start over from.
+ */
+private fun LazyListScope.playButtons(actions: SpokenActions, one: List<Playable>, resumeMs: Long, keep: ToolbarAction) {
     item {
         ZuneToolbar(
             listOf(
@@ -190,6 +207,7 @@ private fun LazyListScope.playButtons(actions: SpokenActions, one: List<Playable
                     if (resumeMs > 0) "play from the start" else "play from the start; already plays from the start until heard partway",
                     enabled = resumeMs > 0,
                 ) { actions.play(one, 0, startMs = 0) },
+                keep,
             ),
             // The lines under it are placed from its foot.
             gap = 0f,

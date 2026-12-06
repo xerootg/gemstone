@@ -28,13 +28,14 @@ import java.util.concurrent.Future
  * on [worker]) what its stream will be like, then is read that way: as the one kind of stream,
  * or as its files joined into one item that seeks across them all. The addresses themselves are
  * still made late, by [LateStreamResolver], as each part loads. Everything else goes straight to
- * [default].
+ * [default]. An item [kept] holds whole on the phone is read as it was kept, without asking.
  */
 @OptIn(UnstableApi::class)
-class LateMediaSourceFactory(
+internal class LateMediaSourceFactory(
     private val default: MediaSource.Factory,
     private val library: io.github.xerootg.zunelauncher.media.MediaSource,
     private val worker: ExecutorService,
+    private val kept: KeptStreams? = null,
 ) : MediaSource.Factory {
     override fun setDrmSessionManagerProvider(provider: DrmSessionManagerProvider) = apply { default.setDrmSessionManagerProvider(provider) }
 
@@ -46,7 +47,9 @@ class LateMediaSourceFactory(
         val local = mediaItem.localConfiguration
         val id = local?.uri?.toString()?.let(LateAddress::mediaOf)
         if (id == null || local.mimeType != null) return default.createMediaSource(mediaItem)
-        return LateMediaSource(mediaItem, worker, { StreamShape.of(runBlocking { library.stream(id) }) }) { shape -> childFor(mediaItem, id, shape) }
+        val ask = { runBlocking { library.stream(id) } }
+        val shapeOf = { kept?.shapeToPlay(id, ask) ?: StreamShape.of(ask()) }
+        return LateMediaSource(mediaItem, worker, shapeOf) { shape -> childFor(mediaItem, id, shape) }
     }
 
     // One file is read as it is; several are joined into one item that runs across them, each
@@ -61,10 +64,23 @@ class LateMediaSourceFactory(
 }
 
 /** What a late item's stream is like, as far as choosing how to read it goes: its type, and its parts' lengths. */
-internal class StreamShape(val type: String?, val partsMs: List<Long>) {
+data class StreamShape(val type: String?, val partsMs: List<Long>) {
     companion object {
         fun of(stream: Stream?) = StreamShape(stream?.type, stream?.parts?.map { it.durationMs }.orEmpty())
     }
+}
+
+/**
+ * What the phone holds of late items, for the player: whether an item can be read from the phone
+ * without its source, and a look at each stream a source gives, to note how it is made up. Only
+ * shapes pass through here, never an address.
+ */
+interface KeptStreams {
+    /** How [id] is to be read: as it is kept, when all of it is on the phone and its source allows; otherwise as [ask] says. */
+    fun shapeToPlay(id: MediaId, ask: () -> Stream?): StreamShape
+
+    /** Notes what [stream], just given for [id], is made up of. */
+    fun noteStream(id: MediaId, stream: Stream)
 }
 
 /**

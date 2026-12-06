@@ -165,7 +165,8 @@ with Jetpack Compose. Licensed under the GNU GPL v3.
   subscriptions and where each episode was left are kept in step with other podcast apps: when
   the page opens or is pulled, shortly after any change here, and when the app comes back after a
   while. Changes made while the server cannot be reached are kept and sent on the next try.
-  Downloading for listening offline, and reading feeds in the background, are not built.
+  Episodes and books can be kept on the phone (see offline listening); reading feeds in the
+  background is not built.
 - **Marketplace**: a place to discover music and apps, fed by catalogues. Its front page has
   music, apps and a box to search in, resting on the bottom edge of the screen. Music is a twist of new releases (a grid of covers), picks
   (wide tiles), playlists (a grid of covers, where some catalogue has them) and charts: top
@@ -201,7 +202,8 @@ with Jetpack Compose. Licensed under the GNU GPL v3.
   are set aside, is that artist's page read. An untagged artist ("unknown", "various artists"
   and the like) is never asked about. Never for a list of artists or in the background;
   each answer is kept in memory until the app is closed. Nothing about what is browsed or played
-  is logged or stored; the last few answers are kept in memory for a few minutes. Saving its playlists to your own servers is not built.
+  is logged, and nothing is stored apart from the audio of what plays or is kept (see offline
+  listening); the last few answers are kept in memory for a few minutes. Saving its playlists to your own servers is not built.
 - **Signing in to YouTube Music** (optional, while it is on): its settings page offers "sign in", which first
   says plainly what it is (not an official sign-in; it keeps a session for your Google account on this phone;
   using it is outside the service's terms and carries some risk of the account being restricted; signing
@@ -321,6 +323,31 @@ with Jetpack Compose. Licensed under the GNU GPL v3.
   and keeps sealed, or an API key made on the server. A gpodder server takes a password and a
   name for this phone; its API signs every call with the password and has no lasting token, so
   the password is kept, sealed like the others.
+- **Offline listening**: every song, book and episode that plays from a server, a podcast feed or
+  a catalogue is cached on the phone as it streams, so playing it again, or a connection that
+  drops for a while, needs no network. The cache is held to a size chosen on settings, storage
+  (500 MB to 10 GB, 2 GB to begin with), the least recently played going first. Songs, albums,
+  playlists, books, episodes and podcasts can also be kept: "keep offline" in their hold menus, or
+  the keep button on an album's, playlist's, book's, episode's or podcast's page (a podcast keeps
+  its newest ten episodes not yet heard to the end). Kept items download in the background, by
+  default only on a network that is not metered (storage can allow mobile data too); they wait
+  while there is none, carry on when it comes back, survive restarts, and show their progress in
+  a quiet notification once the storage page has been allowed to show it. They are never cleared
+  to make room, and "remove from phone" (in the same menus, on the button, or on the storage page)
+  takes them away. A kept item, or one cached to its end, plays from the phone without asking its
+  source anything, so it plays in flight mode; its song and episode rows carry a small dimmed
+  mark. While a server cannot be reached, or the phone has no network, its lists show
+  what is kept of it. Storage shows the room the cache and kept items take and what is free, the
+  two choices, "clear cache" (kept items stay) and every kept album, podcast and item with how its
+  download goes, a failed one saying why in one line; a tap offers to remove it (and to try a
+  failed item again).
+  What happens when a source goes: removing a server's account removes what was kept from it,
+  since it may be a different server next time; a server still set up but signed out or turned
+  down keeps its kept items playable, as they are the owner's own files. Switching YouTube Music
+  off leaves its kept songs on the phone, unplayable and listed on storage as waiting, until it is
+  switched on again. Podcast feeds are always there, so an episode kept from a feed plays even
+  after unsubscribing, until it is removed. The phone's own music is never cached or kept twice,
+  and videos are not cached.
 - **Ratings**: the phone's own songs are rated on the phone alone, and so are YouTube Music's while you are
   not signed in to it (signed in, its songs are rated on your account). A server's songs are rated
   in two of your playlists on it, "Liked" and "Disliked", made the first time they are needed
@@ -350,7 +377,7 @@ with Jetpack Compose. Licensed under the GNU GPL v3.
   (follows the system, dark, light), accent colour (follows the system's wallpaper accent on
   Android 12 and later, or one of six fixed colours), app icons, hidden apps, now playing
   controls (always shown, or on touch), tilt (on or off), contacts access, notifications,
-  earbuds, youtube music (on or off), scrobbling, media sources and about. A page of choices
+  earbuds, youtube music (on or off), scrobbling, storage, media sources and about. A page of choices
   marks the current one by showing it at full brightness and the others dimmed; picking one
   applies it at once. Home screen, contacts access and notifications have no page: one tap on
   the row opens the system's choice of home app, asks for contacts (or, once allowed or refused
@@ -434,6 +461,25 @@ this way) and `POST /api/services/<domain>/<service>`
 its token sealed the same way; the chosen entities and their order are kept in preferences, and
 live states in memory only. Web hooks (`automation/webhooks/`) are kept as one sealed list beside
 the sign-ins, left out of backups with them.
+
+Offline listening lives in `offline/`, at the level of the player, so every source whose items
+load late takes part without knowing it. One Media3 cache holds both what was played and what
+is kept, in the app's no-backup storage, filed by each item's late address (its id and, for an
+item in several files, the file's place), so neither the cache's index nor the persisted
+download requests hold anything but the item's name; the real address is still made by the
+source only as a file loads, while playing or downloading, and the address the cache would note
+for a redirect is replaced by the late one. The player reads audio through the cache, writing
+what streams into it. Beside an item's first file the cache notes the lengths of its files (and
+nothing else), so an item whose every file is there plays without asking its source; with no
+answer from the source, what is there of it plays as far as it goes. Its own evictor holds what
+is not kept to the chosen size, least recently used first, and never drops a kept item. Keeping
+is a list of kept items and groups (`KeptBook`), each item staying while it was kept by itself
+or belongs to a kept album, playlist or podcast; downloads run through Media3's download manager
+in a foreground service of the data sync kind, rescheduled through the job scheduler. A source
+in the library is wrapped so that, while it cannot be reached, its lists answer from what is kept.
+The YouTube Music catalogue may hand out a different stream for a song on a later lookup; a song
+cached only partly from one stream and finished from another would then not play right. Covers
+of kept items are not kept, so they are missing while the phone is offline.
 
 `Playback` is the one object screens use to play things: it exposes the current item, play
 state, position, duration, queue, shuffle and repeat as `StateFlow`s and sends commands to a

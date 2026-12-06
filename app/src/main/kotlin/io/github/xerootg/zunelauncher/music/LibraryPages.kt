@@ -12,6 +12,9 @@ import io.github.xerootg.zunelauncher.media.MediaId
 import io.github.xerootg.zunelauncher.media.Track
 import io.github.xerootg.zunelauncher.motion.HeroOrigin
 import io.github.xerootg.zunelauncher.motion.HoldTiming
+import io.github.xerootg.zunelauncher.offline.KeptGroup
+import io.github.xerootg.zunelauncher.offline.keepButton
+import io.github.xerootg.zunelauncher.offline.rememberOnPhone
 import io.github.xerootg.zunelauncher.ui.ToolbarAction
 import io.github.xerootg.zunelauncher.ui.ZuneIcon
 import io.github.xerootg.zunelauncher.ui.ZuneItemPage
@@ -26,11 +29,16 @@ internal fun playAndQueue(actions: MusicActions, within: MediaId) = listOf(
     ToolbarAction(ZuneIcon.Add, "add all to the queue") { actions.queueAll(within) },
 )
 
-/** One album: its cover behind the header, and its songs in album order. */
+/** What keeping [album] whole is filed as. */
+internal fun keptAlbum(album: Album) = KeptGroup(album.id.encoded, album.title, album.artist, album.artwork)
+
+/** One album: its cover behind the header, play, queue and keep, and its songs in album order. */
 @Composable
 fun AlbumPage(app: ZuneApp, album: Album, open: (Screen, HeroOrigin?) -> Unit) {
     val actions = rememberMusicActions(app, open)
     val tracks = rememberMedia(actions.source, album.id) { tracks(album.id) }
+    val onPhone = app.offline.rememberOnPhone()
+    val keep = app.offline.keepButton(keptAlbum(album), tracks.orEmpty())
     HoldTiming {
         ZuneItemPage(
             header = album.title.lowercase(),
@@ -39,13 +47,14 @@ fun AlbumPage(app: ZuneApp, album: Album, open: (Screen, HeroOrigin?) -> Unit) {
             picture = { AlbumArt(album.artwork, zuneUnits(295f), placeholder = false) },
         ) {
             // The songs follow the toolbar directly.
-            item { ZuneToolbar(playAndQueue(actions, album.id), gap = 0f) }
+            item { ZuneToolbar(playAndQueue(actions, album.id) + keep, gap = 0f) }
             val songs = tracks ?: return@ZuneItemPage
             itemsIndexed(songs, key = { _, it -> it.id.encoded }) { index, track ->
                 SongRow(
                     title = track.title,
                     detail = null,
                     style = ZuneType.AlbumSong,
+                    onPhone = onPhone(track.id),
                     onLongClick = { actions.songMenu(track) },
                     onClick = { actions.play(songs, index) },
                 )
@@ -88,18 +97,19 @@ internal fun LazyListScope.albumRows(actions: MusicActions, albums: List<Album>,
             name = name,
             cover = cover,
             onPlay = { actions.playAll(album.id) },
-            onLongClick = { actions.menuFor(album.title, album.id) },
+            onLongClick = { actions.menuFor(album.title, album.id, keptAlbum(album)) },
             onClick = { actions.open(Screen.MusicAlbum(album), HeroOrigin(album.id.encoded, name.rect, cover.rect)) },
         )
     }
 }
 
-internal fun LazyListScope.songRows(actions: MusicActions, tracks: List<Track>) {
+internal fun LazyListScope.songRows(actions: MusicActions, tracks: List<Track>, onPhone: (MediaId) -> Boolean) {
     item { ListHeading(countOf(tracks.size, "song", "songs"), room = SongHeadingRoom) }
     itemsIndexed(tracks, key = { _, it -> it.id.encoded }) { index, track ->
         SongRow(
             title = track.title,
             detail = track.album,
+            onPhone = onPhone(track.id),
             onLongClick = { actions.songMenu(track) },
             onClick = { actions.play(tracks, index) },
         )

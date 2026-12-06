@@ -1,5 +1,6 @@
 package io.github.xerootg.zunelauncher.market
 
+import io.github.xerootg.zunelauncher.offline.keepButton
 import io.github.xerootg.zunelauncher.ui.scrollBar
 import androidx.compose.foundation.lazy.rememberLazyListState
 import io.github.xerootg.zunelauncher.ui.hangFrom
@@ -103,6 +104,7 @@ fun MarketAlbumPage(app: ZuneApp, providerId: String, opened: MarketAlbum, open:
     val album = (answer as? MarketResult.Found)?.value?.album ?: opened
     val songs = (answer as? MarketResult.Found)?.value?.songs
     val playable = songs.orEmpty().any { it.track != null }
+    val keep = app.offline.keepButton(keptAlbum(providerId, opened), songs.orEmpty().mapNotNull { it.track })
     Box(Modifier.fillMaxSize()) {
         // With no picture tapped, the cover grows in from the screen's left edge.
         HeaderPicture(startLeft = 0f) { AlbumArt(album.artwork, zuneUnits(295f), placeholder = false) }
@@ -125,6 +127,7 @@ fun MarketAlbumPage(app: ZuneApp, providerId: String, opened: MarketAlbum, open:
                     listOf(
                         ToolbarAction(ZuneIcon.Play, "play the album", enabled = playable) { actions.play(songs.orEmpty()) },
                         ToolbarAction(ZuneIcon.Add, "add the album to the queue", enabled = playable) { actions.queue(songs.orEmpty()) },
+                        keep,
                     ),
                     gap = 24f,
                 )
