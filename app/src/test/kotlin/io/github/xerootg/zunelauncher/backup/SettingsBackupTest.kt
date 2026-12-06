@@ -449,6 +449,24 @@ class SettingsBackupTest {
     }
 
     @Test
+    fun `a secret under a key that is never sealed is refused`() {
+        val new = used("b")
+        val before = new.everything()
+        for (value in listOf(Stored.Secret("ciphertext"), Stored.SecretIn("""{"token":"plain-secret"}""", "token"))) {
+            val crafted = BackupFile.seal(
+                kotlinx.serialization.json.Json.encodeToString(
+                    Snapshot.serializer(),
+                    Snapshot(mapOf(StoredFiles.SETTINGS to mapOf(Prefs.KEY_PINS to value))),
+                ).toByteArray(),
+                passphrase,
+                FastKdf,
+            )
+            assertEquals("$value", Restore.WrongOrDamaged, new.backup.open(crafted, passphrase))
+        }
+        assertEquals(before, new.everything())
+    }
+
+    @Test
     fun `a server whose sign-in stayed out is counted apart`() {
         val old = filled("a")
         old.signIns.put(AccountStore.SECRET + immich.id, InstallBox().seal("from a reset key store"))

@@ -205,7 +205,8 @@ class SettingsBackup(
                     is Stored.Text -> lacks(value.value, field)
                     else -> false
                 }
-                else -> true
+                // Nothing else is sealed, so a secret under any other key is not this launcher's.
+                else -> value !is Stored.Secret && value !is Stored.SecretIn
             }
         }
     }

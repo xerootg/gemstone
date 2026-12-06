@@ -77,7 +77,7 @@ class PinQueueTest {
             override fun write(name: String, text: String?) = throw IOException("disk full")
         }
         val warned = mutableListOf<String>()
-        val queue = PinQueue(broken, { home }, { told += it; true }, { warned += it })
+        val queue = PinQueue(broken, { home }, { told += it; true }, warn = { warned += it })
         queue.addAll(listOf("org.example/.Chat#0"))
         queue.keep("org.example/.Mail#0")
         home = true
@@ -109,5 +109,47 @@ class PinQueueTest {
         assertTrue(runCatching { failing.keep("org.example/.Chat#0") }.isFailure)
         start().flush()
         assertEquals(listOf("org.example/.Chat#0"), told)
+    }
+
+    @Test
+    fun `a batch of apps costs the same few writes and one readiness check, however many there are`() {
+        for (count in listOf(1, 40)) {
+            var writes = 0
+            var checks = 0
+            val counting = object : Blobs by MapBlobs() {
+                override fun write(name: String, text: String?) {
+                    writes++
+                }
+            }
+            val queue = PinQueue(counting, { checks++; true }, { true })
+            queue.addAll((1..count).map { "org.example/.App$it#0" })
+            queue.flush()
+            assertEquals("$count apps", 2, writes)
+            assertEquals("$count apps", 1, checks)
+        }
+    }
+
+    @Test
+    fun `a write waiting takes the newest set, and none is made when that is what is stored`() {
+        home = true
+        val later = mutableListOf<Runnable>()
+        val queue = PinQueue(blobs, { home }, { told += it; true }, { later += it })
+        // Kept and told before the disk is reached: the file never changes.
+        queue.keep("org.example/.Chat#0")
+        later.forEach(Runnable::run)
+        later.clear()
+        assertEquals(listOf("org.example/.Chat#0"), told)
+        assertTrue(blobs.map.isEmpty())
+
+        // Kept while not home: the write that follows holds it.
+        home = false
+        queue.keep("org.example/.Mail#0")
+        queue.addAll(listOf("org.example/.Maps#0"))
+        assertEquals(1, later.size)
+        later.forEach(Runnable::run)
+        told.clear()
+        home = true
+        start().flush()
+        assertEquals(listOf("org.example/.Mail#0", "org.example/.Maps#0"), told.sorted())
     }
 }

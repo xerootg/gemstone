@@ -76,6 +76,7 @@ import io.github.xerootg.zunelauncher.updates.onUnmeteredNetwork
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.asExecutor
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collectLatest
@@ -211,7 +212,13 @@ class ZuneApp : Application() {
         // from the imported ones. One that cannot be written stays, to be tried at the next start.
         backup = settingsBackup(this, secrets)
         // Kept outside backups, as it only repeats what the pins on home say for this install.
-        waitingToPin = PinQueue(FileBlobs(File(noBackupFilesDir, "pins")), ::canPin, ::tellPinned) { Log.w("PinQueue", it) }
+        // Its writes go one at a time off the main thread, so a start never waits on the disk.
+        waitingToPin = PinQueue(
+            FileBlobs(File(noBackupFilesDir, "pins")),
+            ::canPin,
+            ::tellPinned,
+            Dispatchers.IO.limitedParallelism(1).asExecutor(),
+        ) { Log.w("PinQueue", it) }
         imported = try {
             // Pins on home belong to each launcher, so imported shortcut pins are told to the
             // system as this launcher's own, once it is the home app and the chosen ones are read.
@@ -250,7 +257,8 @@ class ZuneApp : Application() {
             automation.appShortcuts.store.items.collect { items ->
                 if (items == null || automation.appShortcuts.store.unreadable.value) return@collect
                 val now = items.map { it.appKey }.toSet()
-                (before + now).forEach(::keepShortcutsPinned)
+                // Kept and told as one batch: at most two writes, however many apps.
+                waitingToPin.addAll(before + now)
                 pinWaiting()
                 before = now
             }

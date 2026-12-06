@@ -260,11 +260,14 @@ fun ImportScreen(app: ZuneApp) {
                                 }
                                 busy = false
                                 when (restore) {
-                                    is Restore.Ready -> preview?.let {
+                                    // Always summed up when ready; were it not, the page still says so.
+                                    is Restore.Ready -> if (preview != null) {
                                         typed = ""
-                                        step = it
+                                        step = preview
+                                    } else {
+                                        said = NotOpened
                                     }
-                                    Restore.WrongOrDamaged -> said = "wrong passphrase, or the file is damaged: nothing was changed"
+                                    Restore.WrongOrDamaged -> said = NotOpened
                                     Restore.Newer -> said = "this file is from a newer version of the launcher: update this one first. nothing was changed"
                                     Restore.NotSettings -> said = "this is not a settings file: nothing was changed"
                                 }
@@ -338,6 +341,9 @@ private fun LazyListScope.confirm(open: ImportStep.Open, busy: Boolean, said: St
         ZuneWideButton(ZuneIcon.Install, if (busy) "replacing…" else "replace and restart", Modifier.zuneItem(after + 2), enabled = !busy, onClick = replace)
     }
 }
+
+// Said when a file does not open: a wrong passphrase and a damaged file cannot be told apart.
+private const val NotOpened = "wrong passphrase, or the file is damaged: nothing was changed"
 
 // Said before an import and after it, when the file has the owner's fonts chosen or holds shortcuts.
 private const val FontsLeftOut = "your font files are not in the file: pick them again on the typeface page. until then selawik is in use."
