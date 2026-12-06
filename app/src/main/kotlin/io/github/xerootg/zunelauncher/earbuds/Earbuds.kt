@@ -26,6 +26,7 @@ import android.os.Looper
 import android.os.PowerManager
 import android.os.ParcelUuid
 import android.os.SystemClock
+import android.util.Log
 import androidx.compose.runtime.snapshotFlow
 import androidx.core.content.ContextCompat
 import io.github.xerootg.zunelauncher.data.Prefs
@@ -56,7 +57,9 @@ import kotlinx.coroutines.withContext
  * broadcasts, while the launcher is in front or pause-when-out has the launcher's own playback to
  * watch, and stops otherwise; with no such set connected nothing listens and nothing is shown.
  * What it hears stays in memory: the model's name is kept in plain, and the keys a set hands over
- * and the choices sent to it that it never reports only sealed in [keyStore]. It never logs.
+ * and the choices sent to it that it never reports only sealed in [keyStore]. It logs at debug
+ * level only why it listens or not and what became of the keys, under [ScanTag] and [KeysTag]:
+ * never an address, a key or the bytes of anything heard.
  */
 class Earbuds(private val context: Context, private val playback: Playback, private val prefs: Prefs, private val keyStore: EarbudsKeys) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -99,7 +102,7 @@ class Earbuds(private val context: Context, private val playback: Playback, priv
     val model: StateFlow<EarbudModel?> = _model
 
     /** The direct connection for the set's settings, opened by the earbuds page. */
-    val link = AapLink(scope)
+    val link = AapLink(scope, log = { Log.d(KeysTag, it) })
 
     private val _keysKept = MutableStateFlow(KeptKeys.None)
 
@@ -156,6 +159,10 @@ class Earbuds(private val context: Context, private val playback: Playback, priv
     private val earPause = EarPause()
     private var a2dp: BluetoothProfile? = null
     private var headset: BluetoothProfile? = null
+    // The last listen decision logged, so the log has a line only when an input changes; and
+    // whether a broadcast has been heard since the scanner last started.
+    private var scanLogged: String? = null
+    private var heardSinceStart = false
 
     private val receiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
@@ -192,6 +199,7 @@ class Earbuds(private val context: Context, private val playback: Playback, priv
         // registered with nothing to stop it.
         override fun onScanFailed(errorCode: Int) {
             main.post {
+                Log.d(ScanTag, "scan refused by bluetooth: error $errorCode, tried again in ${RetryMs / 1000} s")
                 if (errorCode == SCAN_FAILED_ALREADY_STARTED) stopScan() else scanning = false
                 failedAtMs = SystemClock.elapsedRealtime()
                 main.postDelayed(::evaluate, RetryMs)
@@ -312,19 +320,33 @@ class Earbuds(private val context: Context, private val playback: Playback, priv
             }
 
             override fun onKeys(identity: ByteArray?, encryption: ByteArray?) {
+                if (identity == null && encryption == null) {
+                    Log.d(KeysTag, "keys not stored: the reply held no usable key")
+                    return
+                }
                 val address = safely { set.address } ?: return
                 // Sealed and written away from the main thread; used at once while the set is still
                 // the one connected and nothing was forgotten since this connection opened. A store
                 // that cannot seal them leaves things as they were.
                 scope.launch {
-                    if (device != set || keysEpoch != epoch) return@launch
+                    if (device != set || keysEpoch != epoch) {
+                        Log.d(KeysTag, "keys not stored: another set connected, or the keys were forgotten, meanwhile")
+                        return@launch
+                    }
                     val kept = withContext(storeWork) {
                         runCatching {
                             keyStore.save(address, identity, encryption)
                             keyStore.keys(address)
                         }.getOrNull()
-                    } ?: return@launch
-                    if (device == set && keysEpoch == epoch) useKeys(kept)
+                    }
+                    if (kept == null) {
+                        Log.d(KeysTag, "keys not stored: the sealed store could not be written")
+                        return@launch
+                    }
+                    if (device == set && keysEpoch == epoch) {
+                        useKeys(kept)
+                        Log.d(KeysTag, "keys stored, sealed: ${keptKeys(kept)}")
+                    }
                 }
             }
         })
@@ -408,6 +430,7 @@ class Earbuds(private val context: Context, private val playback: Playback, priv
             if (loading === mine) loading = null
             if (device != set || keysEpoch != epoch) return@launch
             useKeys(stored?.first)
+            Log.d(KeysTag, "kept for the connected set: ${keptKeys(stored?.first)}")
             val recalled = stored?.second.orEmpty()
             if (recalled.isEmpty()) return@launch
             sent[address] = recalled + sent[address].orEmpty()
@@ -423,7 +446,8 @@ class Earbuds(private val context: Context, private val playback: Playback, priv
         }
         val access = readAccess()
         _access.value = access
-        val set = if (access == EarbudsAccess.Granted) connectedSet() else null
+        val audioDevices = if (access == EarbudsAccess.Granted) audioDevices() else emptyList()
+        val set = appleSet(audioDevices)
         val now = SystemClock.elapsedRealtime()
         if (set == null && device != null) {
             // A resume waiting for the bud dies with the connection.
@@ -461,6 +485,20 @@ class Earbuds(private val context: Context, private val playback: Playback, priv
         )
         val counts = decision.counted
         _connected.value = counts
+        logDecision(
+            scanLine(
+                listen = decision.listen,
+                granted = access == EarbudsAccess.Granted,
+                bluetoothOn = access != EarbudsAccess.BluetoothOff,
+                audioProfiles = listOfNotNull(a2dp, headset).size,
+                audioDevices = audioDevices.size,
+                connected = set != null,
+                counted = counts,
+                front = decision.front,
+                watching = watching,
+                resumePending = decision.pending,
+            ),
+        )
         if (!counts) {
             _broadcast.value = null
             heard.clear()
@@ -500,27 +538,68 @@ class Earbuds(private val context: Context, private val playback: Playback, priv
         else -> EarbudsAccess.Granted
     }
 
+    private fun logDecision(line: String) {
+        if (line == scanLogged) return
+        scanLogged = line
+        Log.d(ScanTag, line)
+    }
+
+    // The audio devices connected now, each once, as the profiles Android has handed over report them.
+    @SuppressLint("MissingPermission")
+    private fun audioDevices(): List<BluetoothDevice> = safely { listOfNotNull(a2dp, headset).flatMap { it.connectedDevices }.distinct() }.orEmpty()
+
     // A connected audio device that offers Apple's accessory services is AirPods or Beats.
     @SuppressLint("MissingPermission")
-    private fun connectedSet(): BluetoothDevice? = safely {
-        listOfNotNull(a2dp, headset).flatMap { it.connectedDevices }.firstOrNull { set -> set.uuids?.any { it in AppleServices } == true }
+    private fun appleSet(devices: List<BluetoothDevice>): BluetoothDevice? = safely {
+        devices.firstOrNull { set -> set.uuids?.any { it in AppleServices } == true }
     }
 
     @SuppressLint("MissingPermission")
     private fun startScan() {
-        val scanner = safely { adapter?.bluetoothLeScanner } ?: return
+        val scanner = safely { adapter?.bluetoothLeScanner }
+        if (scanner == null) {
+            Log.d(ScanTag, "scanner not started: bluetooth gave no scanner")
+            return
+        }
         val filter = ScanFilter.Builder().setManufacturerData(Proximity.APPLE_COMPANY_ID, StatusPattern, StatusMask).build()
         val settings = ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_POWER).build()
-        scanning = safely {
+        val refusal = try {
             scanner.startScan(listOf(filter), settings, scanCallback)
-            true
-        } == true
+            null
+        } catch (e: SecurityException) {
+            e
+        } catch (e: IllegalStateException) {
+            e
+        } catch (e: IllegalArgumentException) {
+            e
+        }
+        scanning = refusal == null
+        if (refusal != null) {
+            Log.d(ScanTag, "scanner not started: ${refusal.javaClass.simpleName}: ${refusal.message}")
+        } else {
+            heardSinceStart = false
+            Log.d(ScanTag, "scanner started")
+        }
     }
 
     @SuppressLint("MissingPermission")
     private fun stopScan() {
         scanning = false
         safely { adapter?.bluetoothLeScanner?.stopScan(scanCallback) }
+        Log.d(ScanTag, "scanner stopped")
+    }
+
+    // The first broadcast of the status kind since the scanner started: which model it named,
+    // whether any battery was read from it, and whether it was opened as the set's own.
+    private fun logFirstHeard(decoded: Broadcast?, own: Boolean, opened: Boolean) {
+        if (heardSinceStart) return
+        heardSinceStart = true
+        if (decoded == null) {
+            Log.d(ScanTag, "first broadcast heard: not read as a status message")
+            return
+        }
+        val battery = listOfNotNull(decoded.left, decoded.right, decoded.case, decoded.headset).isNotEmpty()
+        Log.d(ScanTag, "first broadcast heard: model=${decoded.model?.name ?: "not known"} battery=${if (battery) "parsed" else "none"} ownByIdentityKey=$own encryptionKeyUsed=$opened")
     }
 
     private fun heardResult(result: ScanResult) {
@@ -537,7 +616,9 @@ class Earbuds(private val context: Context, private val playback: Playback, priv
         // and only its broadcasts are opened with the other key.
         val kept = keys
         val own = kept?.identity?.let { ProximityKeys.resolves(sender, it) } == true
-        val decoded = Proximity.decode(bytes, kept?.encryption?.takeIf { own }) ?: return
+        val decoded = Proximity.decode(bytes, kept?.encryption?.takeIf { own })
+        logFirstHeard(decoded, own, opened = own && kept?.encryption != null)
+        if (decoded == null) return
         val now = SystemClock.elapsedRealtime()
         heard.addLast(Heard(sender, decoded, result.rssi, now, own))
         while (heard.isNotEmpty() && now - heard.first().atMs > FreshMs) heard.removeFirst()
@@ -595,6 +676,10 @@ class Earbuds(private val context: Context, private val playback: Playback, priv
     }
 
     private companion object {
+        /** The log tags: why the scan runs or not and what it heard first; and what became of the keys. */
+        const val ScanTag = "EarbudsScan"
+        const val KeysTag = "EarbudsKeys"
+
         /** How long after a refused scan start it is tried again. */
         const val RetryMs = 30_000L
 

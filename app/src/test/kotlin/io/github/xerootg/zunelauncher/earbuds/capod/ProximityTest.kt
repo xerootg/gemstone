@@ -144,4 +144,27 @@ class ProximityTest {
         assertEquals(EarbudModel.BeatsFitPro, EarbudModel.forModelNumber("A2577"))
         assertNull(EarbudModel.forModelNumber("A0000"))
     }
+
+    // AirPods Pro 3 broadcasts as CAPod's tests carry them (AirPodsPro3Test).
+    @Test
+    fun airPodsPro3BothInTheEarCaseUnread() {
+        val b = decode("07 19 01 27 20 0B 99 8F 11 00 04 BD A7 3B FF 2D 8A 3C AF 9B 1A 7C 74 B7 A9 D1 C3")!!
+        assertEquals(EarbudModel.AirPodsPro3, b.model)
+        assertEquals(Battery(90, false), b.left)
+        assertEquals(Battery(90, false), b.right)
+        assertNull(b.case)
+        assertEquals(true, b.leftInEar)
+        assertEquals(true, b.rightInEar)
+    }
+
+    @Test
+    fun airPodsPro3OneBudChargingInTheCase() {
+        val b = decode("07 19 01 27 20 53 AA 98 32 00 05 49 0A B8 BF 8E 29 D8 70 12 0D A7 0C CE 77 56 00")!!
+        assertEquals(EarbudModel.AirPodsPro3, b.model)
+        assertEquals(Battery(100, false), b.left)
+        assertEquals(Battery(100, true), b.right)
+        assertEquals(Battery(80, false), b.case)
+        assertEquals(true, b.leftInEar)
+        assertEquals(false, b.rightInEar)
+    }
 }

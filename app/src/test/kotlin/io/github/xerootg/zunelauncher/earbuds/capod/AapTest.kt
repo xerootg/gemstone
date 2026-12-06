@@ -127,10 +127,17 @@ class AapTest {
 
     @Test
     fun keysOfAnotherTypeOrLengthAreNotTaken() {
-        assertNull(Aap.read(hex("04 00 04 00 31 00 01 07 00 10 00") + ByteArray(16)))
-        assertNull(Aap.read(hex("04 00 04 00 31 00 01 01 00 08 00") + ByteArray(8)))
-        // Cut short inside the key.
-        assertNull(Aap.read(hex("04 00 04 00 31 00 01 01 00 10 00") + ByteArray(8)))
+        // Still read as a reply, so it can be told apart from none, but with no key taken.
+        for (frame in listOf(
+            hex("04 00 04 00 31 00 01 07 00 10 00") + ByteArray(16),
+            hex("04 00 04 00 31 00 01 01 00 08 00") + ByteArray(8),
+            // Cut short inside the key.
+            hex("04 00 04 00 31 00 01 01 00 10 00") + ByteArray(8),
+        )) {
+            val keys = Aap.read(frame) as AapEvent.Keys
+            assertNull(keys.identity)
+            assertNull(keys.encryption)
+        }
         assertNull(Aap.read(hex("04 00 04 00 31 00")))
     }
 
@@ -252,5 +259,41 @@ class AapTest {
             assertArrayEquals(bytes.copyOfRange(11, 27), keys.identity)
             assertArrayEquals(bytes.copyOfRange(31, 47), keys.encryption)
         }
+    }
+
+    // Battery reports as CAPod captured them from AirPods Pro 3 (AirPodsPro3AapSessionTest).
+    @Test
+    fun readsTheBatteriesToThePercent() {
+        val inCase = Aap.read(hex("04 00 04 00 04 00 03 04 01 50 05 01 02 01 4F 05 01 08 01 30 01 01")) as AapEvent.Batteries
+        assertEquals(Battery(80, true), inCase.left)
+        assertEquals(Battery(79, true), inCase.right)
+        assertEquals(Battery(48, true), inCase.case)
+        assertNull(inCase.single)
+    }
+
+    @Test
+    fun aCaseOutOfReachIsNoReading() {
+        val worn = Aap.read(hex("04 00 04 00 04 00 03 02 01 4D 02 01 04 01 50 02 01 08 01 00 04 01")) as AapEvent.Batteries
+        assertEquals(Battery(77, false), worn.right)
+        assertEquals(Battery(80, false), worn.left)
+        assertNull(worn.case)
+    }
+
+    @Test
+    fun aBatteryAbove100IsNoReadingAndNoneAtAllIsNothing() {
+        assertNull(Aap.read(hex("04 00 04 00 04 00 01 08 01 7F 02 01")))
+        assertNull(Aap.read(hex("04 00 04 00 04 00 00")))
+        // Cut short inside the second part: the first still stands.
+        val cut = Aap.read(hex("04 00 04 00 04 00 02 04 01 32 02 01 02 01")) as AapEvent.Batteries
+        assertEquals(Battery(50, false), cut.left)
+        assertNull(cut.right)
+    }
+
+    @Test
+    fun aLaterReportKeepsThePartsItLeavesOut() {
+        val first = AapEvent.Batteries(Battery(80, false), Battery(79, false), Battery(48, true), null)
+        val next = AapEvent.Batteries(Battery(78, false), null, null, null)
+        assertEquals(AapEvent.Batteries(Battery(78, false), Battery(79, false), Battery(48, true), null), next.over(first))
+        assertEquals(next, next.over(null))
     }
 }

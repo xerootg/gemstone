@@ -370,12 +370,16 @@ with Jetpack Compose. Licensed under the GNU GPL v3.
   and shows each battery to the percent. The keys are kept only sealed, under a key in the phone's Keystore, apart from every
   other setting and out of every backup; "forget these earbuds" deletes them and the choices kept
   for the set, and the keys are asked for again the next time the page connects. With the keys
-  kept, a page that hears only other sets close by for a while says so. It listens in the low-power mode, filtered to these
-  broadcasts, only while such a set counts as connected and the launcher is in front (and a few
+  kept, a page that hears only other sets close by for a while says so. While the earbuds page is
+  connected to the set, the set also reports each battery to the percent over that connection, and
+  the page shows those readings in place of the broadcast's, keys or not. It listens in the low-power mode, filtered to these
+  broadcasts, only while such a set counts as connected and the launcher is on show (from started,
+  so also on a display without focus, and a few
   seconds after), or pausing is on and the launcher's own music is playing; with none connected
   nothing listens. The settings and the keys use a direct Bluetooth connection, open only while the
   earbuds page is, which opens as the sets expect: the session, the requests to be told of changes,
-  the setup that turns on the newer sets' features, then the request for the keys. Android's public
+  the setup that turns on the newer sets' features, then the request for the keys, asked once more
+  if the set has not answered it a few seconds after taking the session. Android's public
   socket settings do not take the classic channel the sets use, so where they refuse it the
   launcher opens it through the platform's own hidden call, with only the Bluetooth classes let past
   the hidden-interface check; a phone that refuses both leaves one line on the page saying so, and
@@ -385,9 +389,12 @@ with Jetpack Compose. Licensed under the GNU GPL v3.
   for location. On Android 9 to 11 it needs location access instead and location turned on, the
   system may slow a filtered scan to a crawl after half an hour, and on 10 and 11 listening from
   behind another app would also need background location, which is not asked for, so there
-  pausing when a bud comes out works only with the launcher in front. Nothing about the earbuds is
-  logged; the model's name is stored, and the keys, the choices kept and which set they belong to
-  only sealed.
+  pausing when a bud comes out works only with the launcher in front. The log, at debug level,
+  says only why the launcher listens or not, with each input to that decision, when the scanner
+  starts and stops, and the first broadcast heard (its model and whether a battery was read) under
+  `EarbudsScan`, and when the keys were asked for, which came back and whether they were stored
+  under `EarbudsKeys`: never an address, a key or the bytes of anything heard. The model's name is
+  stored, and the keys, the choices kept and which set they belong to only sealed.
 - **Media sources**: under settings, the phone itself, the podcast feeds subscribed to on it, any
   server that speaks the Subsonic API, such as Navidrome, Jellyfin servers for films and
   television, Audiobookshelf servers for audiobooks and podcasts, one gpodder sync server for

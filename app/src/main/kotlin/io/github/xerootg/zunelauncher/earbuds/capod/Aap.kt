@@ -26,12 +26,23 @@ sealed interface AapEvent {
     /** Whether either bud (or the headset) is in the ear, as the set reports each change. */
     data class Ears(val anyInEar: Boolean) : AapEvent
 
+    /**
+     * Each part's charge to the percent, as the set reports it on opening and after each change: the
+     * buds and the case, or [single] for a headset. A report may name only some parts, and a part
+     * the set cannot reach (a case away from the buds) is left out, as it is no reading.
+     */
+    data class Batteries(val left: Battery?, val right: Battery?, val case: Battery?, val single: Battery?) : AapEvent {
+        /** These readings over [previous]: a part this report leaves out keeps its last reading. */
+        fun over(previous: Batteries?): Batteries =
+            if (previous == null) this else Batteries(left ?: previous.left, right ?: previous.right, case ?: previous.case, single ?: previous.single)
+    }
+
     /** The model number the set gives for itself; its name and serial, sent alongside, are not read. */
     data class ModelNumber(val number: String) : AapEvent
 
     /**
      * The set's keys, as it answers [Aap.keyRequest]: the identity key that tells its broadcasts
-     * from other sets', and the key that opens their private part. Either may be missing.
+     * from other sets', and the key that opens their private part. Either or both may be missing.
      */
     class Keys(val identity: ByteArray?, val encryption: ByteArray?) : AapEvent {
         // Never printed: the keys are secrets.
@@ -42,7 +53,7 @@ sealed interface AapEvent {
 /**
  * The messages of Apple's accessory protocol the launcher uses, over an L2CAP channel to the
  * connected set: open the session, ask to be told of changes, turn on the newer sets' features,
- * ask for the set's keys, then read and change its settings. Every frame starts with its type in
+ * ask for the set's keys, then read its batteries and settings and change the settings. Every frame starts with its type in
  * two little-endian bytes; a message frame then carries its command in bytes 4 and 5 and its
  * payload after.
  */
@@ -95,6 +106,7 @@ object Aap {
         COMMAND_CONTROL -> if (payload.size >= 2) control(payload) else null
         // One byte for each bud, the one with the microphone first: 0 in the ear, 1 out, 2 in the case.
         COMMAND_EARS -> if (payload.size >= 2) AapEvent.Ears(payload[0].u() == 0 || payload[1].u() == 0) else null
+        COMMAND_BATTERY -> batteries(payload)
         COMMAND_INFORMATION -> modelNumber(payload)?.let(AapEvent::ModelNumber)
         COMMAND_KEYS -> keys(payload)
         else -> null
@@ -105,6 +117,31 @@ object Aap {
         if (id == LISTEN_MODE) return modeOf(payload[1].toInt() and 0xFF)?.let(AapEvent::Mode)
         val setting = BudSetting.byId(id) ?: return null
         return setting.read(payload)?.let { AapEvent.Setting(setting, it) }
+    }
+
+    // A count, then five bytes for each part: which part, a byte, its percent, whether it charges,
+    // and a byte. Above 100 is no reading, and so is a part reported as out of reach.
+    private fun batteries(payload: ByteArray): AapEvent.Batteries? {
+        if (payload.isEmpty()) return null
+        val read = mutableMapOf<Int, Battery>()
+        for (index in 0 until (payload[0].u())) {
+            val at = 1 + index * 5
+            if (at + 5 > payload.size) break
+            val percent = payload[at + 2].u()
+            val state = payload[at + 3].u()
+            if (percent > 100 || state == CHARGE_OUT_OF_REACH) continue
+            read[payload[at].u()] = Battery(percent, chargingOf(state))
+        }
+        if (read.isEmpty()) return null
+        return AapEvent.Batteries(read[PART_LEFT], read[PART_RIGHT], read[PART_CASE], read[PART_SINGLE])
+    }
+
+    // Charging, charging held back to spare the battery (still charging), and not charging; any
+    // other state says nothing either way.
+    private fun chargingOf(state: Int): Boolean? = when (state) {
+        CHARGE_ON, CHARGE_OPTIMISED -> true
+        CHARGE_OFF -> false
+        else -> null
     }
 
     // A count, then each key as its type, a byte, its length, a byte, and the key itself. Type 1 is
@@ -128,7 +165,8 @@ object Aap {
             if (length == KEY_BYTES && type == KEY_IDENTITY) identity = key
             if (length == KEY_BYTES && type == KEY_ENCRYPTION) encryption = key
         }
-        return if (identity != null || encryption != null) AapEvent.Keys(identity, encryption) else null
+        // A reply with neither key is still a reply: the log can then say the set answered.
+        return AapEvent.Keys(identity, encryption)
     }
 
     // The information payload starts with a few binary bytes, then strings each ended by a zero:
@@ -168,6 +206,7 @@ object Aap {
     private const val TYPE_OPENED = 0x0001
     private const val TYPE_CLOSED = 0x0002
     private const val TYPE_MESSAGE = 0x0004
+    private const val COMMAND_BATTERY = 0x0004
     private const val COMMAND_EARS = 0x0006
     internal const val COMMAND_CONTROL = 0x0009
     private const val COMMAND_INFORMATION = 0x001D
@@ -177,6 +216,14 @@ object Aap {
     private const val KEY_IDENTITY = 0x01
     private const val KEY_ENCRYPTION = 0x04
     private const val KEY_BYTES = 16
+    private const val PART_SINGLE = 0x01
+    private const val PART_RIGHT = 0x02
+    private const val PART_LEFT = 0x04
+    private const val PART_CASE = 0x08
+    private const val CHARGE_ON = 0x01
+    private const val CHARGE_OFF = 0x02
+    private const val CHARGE_OUT_OF_REACH = 0x04
+    private const val CHARGE_OPTIMISED = 0x05
 
     private fun le16(data: ByteArray, at: Int) = data[at].u() or (data[at + 1].u() shl 8)
 

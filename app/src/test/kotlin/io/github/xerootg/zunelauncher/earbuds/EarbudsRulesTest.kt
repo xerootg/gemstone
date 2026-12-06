@@ -249,4 +249,12 @@ class EarbudsRulesTest {
         assertNull(unmatchedSince(since, own = true, rssi = -100, nowMs = 20_000))
         assertFalse(unrecognisedFor(null, 50_000))
     }
+
+    @Test
+    fun theScanLineNamesEveryInputAndNothingElse() {
+        assertEquals(
+            "listen=false granted=true bluetoothOn=true audioProfiles=2 audioDevices=1 setConnected=true counted=true inFront=false pauseWatching=false resumePending=false",
+            scanLine(listen = false, granted = true, bluetoothOn = true, audioProfiles = 2, audioDevices = 1, connected = true, counted = true, front = false, watching = false, resumePending = false),
+        )
+    }
 }

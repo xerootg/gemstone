@@ -1,6 +1,7 @@
 package io.github.xerootg.zunelauncher.earbuds
 
 import androidx.compose.ui.graphics.Color
+import io.github.xerootg.zunelauncher.earbuds.capod.AapEvent
 import io.github.xerootg.zunelauncher.earbuds.capod.Battery
 import io.github.xerootg.zunelauncher.earbuds.capod.Broadcast
 import io.github.xerootg.zunelauncher.earbuds.capod.BudSetting
@@ -162,5 +163,24 @@ class EarbudsControlsTest {
         assertTrue(rows(EarbudModel.AirPodsPro2).values.all { it.blocked == null })
         // A model without the cycle setting is not held to one.
         assertNull(rows(EarbudModel.BeatsFitPro, ready.copy(settings = mapOf(BudSetting.ModeCycle to 0x03))).getValue(ListeningMode.Transparency).blocked)
+    }
+
+    @Test
+    fun theLinksBatteriesStandOverTheBroadcastsAndAloneWithoutOne() {
+        val tens = Broadcast(EarbudModel.AirPodsPro3, left = Battery(90, false), right = Battery(90, false), case = Battery(80, false), leftInEar = true, rightInEar = true)
+        val open = LinkState.Open(batteries = AapEvent.Batteries(Battery(87, false), Battery(91, false), null, null))
+        val shown = withLinkBatteries(tens, EarbudModel.AirPodsPro3, open)!!
+        assertEquals(Battery(87, false), shown.left)
+        assertEquals(Battery(91, false), shown.right)
+        // A part the set has not reported keeps the broadcast's reading, and so does being worn.
+        assertEquals(Battery(80, false), shown.case)
+        assertEquals(true, shown.leftInEar)
+        // No broadcast heard yet: the set's own report alone, under the model known.
+        val alone = withLinkBatteries(null, EarbudModel.AirPodsPro3, open)!!
+        assertEquals(EarbudModel.AirPodsPro3, alone.model)
+        assertEquals(listOf("87%", "91%", null), partLines(EarbudModel.AirPodsPro3, alone).map { percentText(it.battery) })
+        // Closed, or open without a report: the broadcast as it is.
+        assertEquals(tens, withLinkBatteries(tens, EarbudModel.AirPodsPro3, LinkState.Closed))
+        assertNull(withLinkBatteries(null, EarbudModel.AirPodsPro3, LinkState.Open()))
     }
 }

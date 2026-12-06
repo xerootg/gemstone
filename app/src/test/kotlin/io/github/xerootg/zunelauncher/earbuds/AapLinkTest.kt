@@ -1,6 +1,7 @@
 package io.github.xerootg.zunelauncher.earbuds
 
 import io.github.xerootg.zunelauncher.earbuds.capod.Aap
+import io.github.xerootg.zunelauncher.earbuds.capod.Battery
 import io.github.xerootg.zunelauncher.earbuds.capod.BudSetting
 import io.github.xerootg.zunelauncher.earbuds.capod.EarbudModel
 import io.github.xerootg.zunelauncher.earbuds.capod.ListeningMode
@@ -273,5 +274,63 @@ class AapLinkTest {
         Thread.sleep(100)
         assertEquals(mapOf(BudSetting.ConversationAwareness to 1), (link.state.value as LinkState.Open).settings)
         assertEquals(Aap.opening.size, set.written.size)
+    }
+
+    // A set that passes over the first key request, as one may that is sent before it has taken
+    // the session, and answers the second.
+    @Test
+    fun keysUnansweredAreAskedForOnceMore() {
+        var asked = 0
+        val set = ScriptedSet { frame ->
+            when {
+                frame.contentEquals(Aap.open) -> listOf(accepted)
+                frame.contentEquals(Aap.keyRequest) -> if (++asked == 2) listOf(keys) else emptyList()
+                else -> emptyList()
+            }
+        }
+        val heard = Heard()
+        val said = Collections.synchronizedList(mutableListOf<String>())
+        val link = AapLink(scope, keyRetryMs = 50, log = { said += it })
+        link.open({ set }, heard)
+        runBlocking { withTimeout(5_000) { while (heard.encryption == null) delay(10) } }
+        assertArrayEquals(identity, heard.identity)
+        assertEquals(2, set.count(Aap.keyRequest))
+        assertEquals(
+            listOf("key request sent", "no key reply yet, key request sent again", "key reply received: identity key present, encryption key present"),
+            said.toList(),
+        )
+        // Once is enough: a set that will not hand them over is not asked again and again.
+        Thread.sleep(200)
+        assertEquals(2, set.count(Aap.keyRequest))
+    }
+
+    @Test
+    fun keysAnsweredAreNotAskedForAgain() {
+        val set = willingSet()
+        val heard = Heard()
+        val link = AapLink(scope, keyRetryMs = 50)
+        link.open({ set }, heard)
+        runBlocking { withTimeout(5_000) { while (heard.encryption == null) delay(10) } }
+        Thread.sleep(200)
+        assertEquals(1, set.count(Aap.keyRequest))
+    }
+
+    @Test
+    fun theSetsBatteryReportsAreKeptPartByPart() {
+        val inCase = hex("04 00 04 00 04 00 03 04 01 50 05 01 02 01 4F 05 01 08 01 30 01 01")
+        val leftOnly = hex("04 00 04 00 04 00 01 04 01 4E 02 01")
+        val set = ScriptedSet { frame ->
+            when {
+                frame.contentEquals(Aap.open) -> listOf(accepted)
+                frame.contentEquals(Aap.initExt) -> listOf(inCase, leftOnly)
+                else -> emptyList()
+            }
+        }
+        val link = AapLink(scope)
+        link.open({ set }, Heard())
+        val open = waitFor(link) { it is LinkState.Open && it.batteries?.left?.percent == 78 } as LinkState.Open
+        assertEquals(Battery(78, false), open.batteries?.left)
+        assertEquals(Battery(79, true), open.batteries?.right)
+        assertEquals(Battery(48, true), open.batteries?.case)
     }
 }
