@@ -170,6 +170,7 @@ class EarbudsControlsTest {
         val tens = Broadcast(EarbudModel.AirPodsPro3, left = Battery(90, false), right = Battery(90, false), case = Battery(80, false), leftInEar = true, rightInEar = true)
         val open = LinkState.Open(batteries = AapEvent.Batteries(Battery(87, false), Battery(91, false), null, null))
         val shown = withLinkBatteries(tens, EarbudModel.AirPodsPro3, open)!!
+        assertEquals(listOf("left in the ear", "right in the ear"), earLines(shown))
         assertEquals(Battery(87, false), shown.left)
         assertEquals(Battery(91, false), shown.right)
         // A part the set has not reported keeps the broadcast's reading, and so does being worn.
@@ -182,5 +183,55 @@ class EarbudsControlsTest {
         // Closed, or open without a report: the broadcast as it is.
         assertEquals(tens, withLinkBatteries(tens, EarbudModel.AirPodsPro3, LinkState.Closed))
         assertNull(withLinkBatteries(null, EarbudModel.AirPodsPro3, LinkState.Open()))
+    }
+
+    @Test
+    fun aHeadsetBroadcastNeverHidesTheBudsTheLinkReports() {
+        // Without the identity key the broadcast taken can be a neighbour's headset.
+        val neighbour = Broadcast(EarbudModel.AirPodsMax, headset = Battery(40, false), worn = true)
+        val open = LinkState.Open(batteries = AapEvent.Batteries(Battery(87, false), Battery(91, true), Battery(60, false), null))
+        val shown = withLinkBatteries(neighbour, EarbudModel.AirPodsPro3, open)!!
+        assertNull(shown.headset)
+        assertNull(shown.worn)
+        // The page draws its worn lines from the same merged reading, so the neighbour's is not shown.
+        assertEquals(emptyList<String>(), earLines(shown))
+        assertEquals(EarbudModel.AirPodsPro3, shown.model)
+        val lines = partLines(EarbudModel.AirPodsPro3, shown)
+        assertEquals(listOf(Part.Left, Part.Right, Part.Case), lines.map { it.part })
+        assertEquals(listOf("87%", "91%", "60%"), lines.map { percentText(it.battery) })
+        // And the reverse: a headset on the link is not shown a neighbour's buds.
+        val buds = Broadcast(EarbudModel.AirPodsPro2, left = Battery(90, false), right = Battery(90, false))
+        val headset = LinkState.Open(batteries = AapEvent.Batteries(null, null, null, Battery(55, false)))
+        val alone = withLinkBatteries(buds, EarbudModel.AirPodsMax, headset)!!
+        assertEquals(listOf(PartLine(Part.Headset, "battery", Battery(55, false))), partLines(EarbudModel.AirPodsMax, alone))
+    }
+
+    @Test
+    fun aBroadcastOfTheOtherModelKindIsDroppedEvenWithoutABattery() {
+        // A neighbour's headset reading no battery but worn: its model alone says it is not the buds.
+        val neighbour = Broadcast(EarbudModel.AirPodsMax, worn = true)
+        val open = LinkState.Open(batteries = AapEvent.Batteries(Battery(87, false), Battery(91, false), null, null))
+        val shown = withLinkBatteries(neighbour, EarbudModel.AirPodsPro3, open)!!
+        assertEquals(EarbudModel.AirPodsPro3, shown.model)
+        assertEquals(emptyList<String>(), earLines(shown))
+        // And the reverse: buds with no battery but in the ear, while the link reports a headset.
+        val buds = Broadcast(EarbudModel.AirPodsPro2, leftInEar = true, rightInEar = true)
+        val headset = LinkState.Open(batteries = AapEvent.Batteries(null, null, null, Battery(55, false)))
+        val alone = withLinkBatteries(buds, EarbudModel.AirPodsMax, headset)!!
+        assertEquals(EarbudModel.AirPodsMax, alone.model)
+        assertEquals(emptyList<String>(), earLines(alone))
+        // A broadcast of the same kind with no battery keeps its worn state.
+        val own = Broadcast(EarbudModel.AirPodsPro3, leftInEar = true, rightInEar = false)
+        assertEquals(listOf("left in the ear", "right out of the ear"), earLines(withLinkBatteries(own, EarbudModel.AirPodsPro3, open)))
+    }
+
+    @Test
+    fun aPartTheLinkSaysIsOutOfReachShowsNoReading() {
+        // The broadcast still carries the case's last reading, kept while a bud was in it.
+        val tens = Broadcast(EarbudModel.AirPodsPro3, left = Battery(90, false), right = Battery(90, false), case = Battery(80, true))
+        val caseGone = AapEvent.Batteries(Battery(87, false), Battery(91, false), null, null, away = setOf(AapEvent.Batteries.Part.Case))
+        val shown = withLinkBatteries(tens, EarbudModel.AirPodsPro3, LinkState.Open(batteries = caseGone))!!
+        assertNull(shown.case)
+        assertEquals(listOf("87%", "91%", null), partLines(EarbudModel.AirPodsPro3, shown).map { percentText(it.battery) })
     }
 }

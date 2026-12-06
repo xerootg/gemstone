@@ -195,7 +195,10 @@ class YtSignInTest {
         val account = account()
         assertNull(account.signIn(YtSignedCanned.BROWSER_COOKIES))
         assertEquals(YtMusicAccount.State.SignedIn(YtSignedCanned.ACCOUNT_NAME), account.state.value)
-        val menu = taken().single()
+        // Signing in goes on to read the liked songs in the background; that read is let land, and
+        // the proof is then the one call to the account menu among those made.
+        eventually("liked songs read") { account.ratings.value[track("liked-1")] == Rating.Liked }
+        val menu = taken().single { it.requestUrl!!.encodedPath.endsWith("/account/account_menu") }
         assertEquals("/youtubei/v1/account/account_menu", menu.requestUrl!!.encodedPath)
         assertEquals("SID=made-up-sid; SAPISID=made-up-sapisid/Abc; __Secure-3PAPISID=made-up-3p; LOGIN_INFO=made-up-login", menu.getHeader("Cookie"))
         assertTrue(menu.getHeader("Authorization")!!.matches(Regex("SAPISIDHASH 1700000000_[0-9a-f]{40}")))
