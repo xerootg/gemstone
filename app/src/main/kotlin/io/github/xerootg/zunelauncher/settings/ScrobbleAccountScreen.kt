@@ -1,12 +1,10 @@
 package io.github.xerootg.zunelauncher.settings
 
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
@@ -26,14 +24,13 @@ import io.github.xerootg.zunelauncher.motion.LocalInFront
 import io.github.xerootg.zunelauncher.motion.zuneItem
 import io.github.xerootg.zunelauncher.scrobbling.ScrobbleSettings
 import io.github.xerootg.zunelauncher.sources.ServerAddress
-import io.github.xerootg.zunelauncher.ui.AllLines
 import io.github.xerootg.zunelauncher.ui.EntryKind
 import io.github.xerootg.zunelauncher.ui.ZuneIcon
-import io.github.xerootg.zunelauncher.ui.ZuneRow
 import io.github.xerootg.zunelauncher.ui.ZuneScreen
 import io.github.xerootg.zunelauncher.ui.ZuneTextBox
 import io.github.xerootg.zunelauncher.ui.ZuneWideButton
 import io.github.xerootg.zunelauncher.ui.scrollBar
+import io.github.xerootg.zunelauncher.ui.listFoot
 import io.github.xerootg.zunelauncher.ui.zuneUnits
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.launch
@@ -61,9 +58,14 @@ fun ScrobbleAccountScreen(app: ZuneApp) {
     var said by remember { mutableStateOf<String?>(null) }
     val missing = if (token.isBlank()) "type the user token to save it" else null
 
-    ZuneScreen("listenbrainz") {
+    // Opened from the scrobbling page, it starts where every settings page does.
+    ZuneScreen("listenbrainz", contentTop = SettingsTop) {
         val list = rememberLazyListState()
-        LazyColumn(Modifier.fillMaxSize().imePadding().scrollBar(list), list, contentPadding = WindowInsets.navigationBars.asPaddingValues()) {
+        LazyColumn(
+            Modifier.fillMaxSize().imePadding().scrollBar(list),
+            list,
+            contentPadding = PaddingValues(top = zuneUnits(SettingsLead), bottom = listFoot() + zuneUnits(SettingsTail)),
+        ) {
             item(key = "about") {
                 FormNote("copy your user token from your profile page on listenbrainz.org and paste it here.", Modifier.zuneItem(0))
             }
@@ -100,13 +102,12 @@ fun ScrobbleAccountScreen(app: ZuneApp) {
             }
             if (saved != null) {
                 item(key = "forget") {
-                    ZuneRow(
+                    SettingRow(
                         "forget the token",
                         Modifier.zuneItem(6),
                         // Not while a token is being checked, which could save it again just after.
-                        detail = if (busy) "waits for the token check to finish" else "stops reporting and forgets the token and any listens waiting, on this phone",
-                        detailLines = AllLines,
-                        enabled = !busy,
+                        detail = if (busy) null else "stops reporting and forgets the token and any listens waiting, on this phone",
+                        blocked = if (busy) "waits for the token check to finish" else null,
                     ) {
                         if (leave.start()) {
                             // Started even if the page goes in the same instant.

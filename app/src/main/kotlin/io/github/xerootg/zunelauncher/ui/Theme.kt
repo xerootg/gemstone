@@ -165,16 +165,20 @@ object ZuneType {
     val Message = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.SemiBold, fontSize = 26.sp, lineHeight = 32.sp)
     val Entry = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.Light, fontSize = 26.sp, lineHeight = 32.sp)
 
-    // The marketplace: its landing words, a status line under a toolbar, and the artist on a
-    // song's page.
+    // The marketplace: its landing words and search box, a status line under a toolbar, and the
+    // artist on a song's page.
     val StoreWord = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.Light, fontSize = 72.sp, lineHeight = 72.sp)
+
+    /** The word in the marketplace's search box, on a line that makes the box 40 units tall. */
+    val StoreSearch = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.Light, fontSize = 32.sp, lineHeight = 36.sp)
     val Status = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.SemiBold, fontSize = 24.sp, lineHeight = 28.sp)
     val StoreArtist = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.Bold, fontSize = 36.sp, lineHeight = 36.sp)
 
-    // The settings pages. Row names and the dimmed lines take one size; information pages put
-    // their main facts larger and bold, and paragraphs smaller.
-    val Setting = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.Light, fontSize = 32.sp, lineHeight = 32.sp)
-    val SettingLine = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.SemiBold, fontSize = 32.sp, lineHeight = 32.sp)
+    // The settings pages. Row names and the dimmed lines take one size, the plain size of text
+    // that has no size of its own: the name fills the 28-unit box its row gives it. Information
+    // pages put their main facts larger and bold, and paragraphs smaller.
+    val Setting = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.Light, fontSize = 28.sp, lineHeight = 28.sp)
+    val SettingLine = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.SemiBold, fontSize = 28.sp, lineHeight = 28.sp)
     val InfoMain = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.Bold, fontSize = 36.sp, lineHeight = 36.sp)
     val InfoBody = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.SemiBold, fontSize = 26.sp, lineHeight = 32.sp)
 

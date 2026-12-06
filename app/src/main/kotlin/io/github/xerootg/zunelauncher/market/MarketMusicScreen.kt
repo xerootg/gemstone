@@ -3,6 +3,8 @@ package io.github.xerootg.zunelauncher.market
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.pager.PagerState
@@ -24,11 +26,13 @@ import io.github.xerootg.zunelauncher.motion.HeroOrigin
 import io.github.xerootg.zunelauncher.motion.HoldTiming
 import io.github.xerootg.zunelauncher.motion.zuneItem
 import io.github.xerootg.zunelauncher.music.EmptyLine
+import io.github.xerootg.zunelauncher.music.ListGap
 import io.github.xerootg.zunelauncher.music.LoadingLine
 import io.github.xerootg.zunelauncher.music.rememberPlace
 import io.github.xerootg.zunelauncher.ui.ZunePivot
 import io.github.xerootg.zunelauncher.ui.ZuneRow
 import io.github.xerootg.zunelauncher.ui.ZuneScreen
+import io.github.xerootg.zunelauncher.ui.zuneUnits
 
 /** The music section's line while no catalogue offers music, over the row that leads to adding one. */
 internal const val NoMusicCatalogue = "music here comes from your music servers: add one to see what is new on it"
@@ -56,11 +60,13 @@ fun MarketMusicScreen(app: ZuneApp, open: (Screen, HeroOrigin?) -> Unit) {
         MarketBackdrop(rememberBackdropPicture(providers))
         ZuneScreen("music", contentTop = 65f, contentRise = 0f) {
             if (withMusic.isEmpty()) {
-                if (!ready) return@ZuneScreen LoadingLine()
-                Column {
-                    EmptyLine(NoMusicCatalogue, Modifier.zuneItem(0))
-                    ZuneRow(title = "add a music server", detail = "settings, under media sources", modifier = Modifier.zuneItem(1)) {
-                        open(Screen.Sources, null)
+                StripPageLine {
+                    if (!ready) return@StripPageLine LoadingLine()
+                    Column {
+                        EmptyLine(NoMusicCatalogue, Modifier.zuneItem(0))
+                        ZuneRow(title = "add a music server", detail = "settings, under media sources", modifier = Modifier.zuneItem(1)) {
+                            open(Screen.Sources, null)
+                        }
                     }
                 }
                 return@ZuneScreen
@@ -142,6 +148,7 @@ private fun Charts(open: (Screen, HeroOrigin?) -> Unit) {
     val albums = rememberPlace()
     val songs = rememberPlace()
     Listing {
+        item { Spacer(Modifier.height(zuneUnits(ListGap))) }
         item { NameRow("top albums", albums) { open(Screen.MarketTopAlbums, HeroOrigin("market-top-albums", albums.rect)) } }
         item { NameRow("top songs", songs) { open(Screen.MarketTopSongs, HeroOrigin("market-top-songs", songs.rect)) } }
     }

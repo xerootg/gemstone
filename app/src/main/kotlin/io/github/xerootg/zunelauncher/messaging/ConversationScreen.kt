@@ -190,15 +190,19 @@ private fun MessageBlock(message: Message, group: Boolean, faded: Boolean, gapBe
             .padding(start = zuneUnits(8f), end = zuneUnits(8f), bottom = zuneUnits(if (gapBelow) 12f else 0f))
             .graphicsLayer { alpha = if (faded) 0.4f else 1f },
     ) {
-        Row {
+        // Who and when take an 18-unit slot, placed by their baseline.
+        Row(Modifier.height(zuneUnits(DateSlot))) {
             senderLabel(message, group)?.let {
-                ZuneText("$it  ", ZuneType.Note, color = palette.text.copy(alpha = 0.6f))
+                ZuneText("$it  ", ZuneType.Note, Modifier.hangFrom(0f, ZuneType.Note), color = palette.text.copy(alpha = 0.6f))
             }
-            ZuneText(time, ZuneType.Line, color = palette.text.copy(alpha = 0.4f))
+            ZuneText(time, ZuneType.Line, Modifier.hangFrom(0f, ZuneType.Line), color = palette.text.copy(alpha = 0.4f))
         }
         BasicText(message.text, style = ZuneType.Message.copy(color = palette.text).onCanvas())
     }
 }
+
+/** The height of a message's line of who and when, in units. */
+private const val DateSlot = 18f
 
 /** The reply box and the send control under it. Send stays dim and does nothing while the box is empty. */
 @Composable

@@ -11,7 +11,10 @@ import io.github.xerootg.zunelauncher.data.NotificationService
 import io.github.xerootg.zunelauncher.data.Note
 import io.github.xerootg.zunelauncher.ui.LocalOverlay
 import io.github.xerootg.zunelauncher.ui.LocalPalette
+import io.github.xerootg.zunelauncher.ui.RowPicture
+import io.github.xerootg.zunelauncher.ui.RowPictureLarge
 import io.github.xerootg.zunelauncher.ui.ZuneRow
+import io.github.xerootg.zunelauncher.ui.zuneUnits
 import kotlinx.coroutines.launch
 
 fun launchApp(app: ZuneApp, entry: AppEntry) {
@@ -29,7 +32,8 @@ fun summarize(notes: List<Note>): String {
  * An app as a list row. Its notifications fold into the row: the name takes the accent colour
  * and the newest notification shows underneath. Tapping then opens that notification, unless
  * [opensNotification] is false, where a tap always opens the app itself. A [hidden] app, found
- * by its whole name, is greyed with a line saying so, and still opens.
+ * by its whole name, is greyed with a line saying so, and still opens. With [largeIcon] the
+ * icon takes the room of a person's picture, as on the messaging page.
  */
 @Composable
 fun AppListRow(
@@ -39,6 +43,7 @@ fun AppListRow(
     modifier: Modifier = Modifier,
     opensNotification: Boolean = true,
     hidden: Boolean = false,
+    largeIcon: Boolean = false,
 ) {
     val overlay = LocalOverlay.current
     val open = LocalOpen.current
@@ -58,7 +63,8 @@ fun AppListRow(
             current.isEmpty() -> Color.Unspecified
             else -> palette.accent
         },
-        leading = if (app.prefs.showIcons) ({ AppIcon(app.apps, entry) }) else null,
+        leading = if (app.prefs.showIcons) ({ AppIcon(app.apps, entry, zuneUnits(if (largeIcon) RowPictureLarge else RowPicture)) }) else null,
+        pictureRow = largeIcon,
         onLongClick = { scope.launch { showAppMenu(app, overlay, open, entry, current) } },
         onClick = {
             // Through the service, which lets the app's screen open from the background; the app

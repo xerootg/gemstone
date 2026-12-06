@@ -5,7 +5,6 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -105,14 +104,7 @@ fun ZuneHoldSheet(
                         size = size.copy(height = tall),
                     )
                 }
-                .background(outer.text.copy(alpha = 0.9f))
-                .drawBehind {
-                    // The accent line along the top edge, feathered at both ends.
-                    drawRect(
-                        Brush.horizontalGradient(listOf(Color.Transparent, outer.accentOnText, outer.accentOnText, Color.Transparent)),
-                        size = size.copy(height = 3f * size.width / 272f),
-                    )
-                }
+                .lightPanel(outer)
                 // Swallows taps on the panel, so they do not reach the clear area and cancel.
                 .clickable(remember { MutableInteractionSource() }, indication = null) {}
                 .navigationBarsPadding()
@@ -134,9 +126,9 @@ fun ZuneHoldSheet(
                             maxLines = 3,
                         )
                         if (askCode) {
-                            Spacer(Modifier.height(zuneUnits(4f)))
+                            // The box keeps its own 4 units clear above and below.
                             ZuneTextBox(code, { code = it }, "code", kind = EntryKind.Secret)
-                            Spacer(Modifier.height(zuneUnits(8f)))
+                            Spacer(Modifier.height(zuneUnits(4f)))
                         }
                     }
                     Column {

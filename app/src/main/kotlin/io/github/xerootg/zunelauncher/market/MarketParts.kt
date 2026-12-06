@@ -2,11 +2,11 @@ package io.github.xerootg.zunelauncher.market
 
 import androidx.compose.foundation.lazy.rememberLazyListState
 import io.github.xerootg.zunelauncher.ui.scrollBar
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.runtime.Composable
@@ -48,6 +48,7 @@ import io.github.xerootg.zunelauncher.motion.Settle
 import io.github.xerootg.zunelauncher.motion.zunePress
 import io.github.xerootg.zunelauncher.music.ArtistBackdrop
 import io.github.xerootg.zunelauncher.music.EmptyLine
+import io.github.xerootg.zunelauncher.music.ListGap
 import io.github.xerootg.zunelauncher.music.ListHeading
 import io.github.xerootg.zunelauncher.music.LoadingLine
 import io.github.xerootg.zunelauncher.music.arrived
@@ -55,11 +56,20 @@ import io.github.xerootg.zunelauncher.ui.LocalPalette
 import io.github.xerootg.zunelauncher.ui.RoundButton
 import io.github.xerootg.zunelauncher.ui.RoundSpec
 import io.github.xerootg.zunelauncher.ui.ZuneIcon
+import io.github.xerootg.zunelauncher.ui.ListTop
+import io.github.xerootg.zunelauncher.ui.RunOut
+import io.github.xerootg.zunelauncher.ui.StripTop
+import io.github.xerootg.zunelauncher.ui.listFoot
+import io.github.xerootg.zunelauncher.ui.zuneUnits
+import androidx.compose.ui.Alignment
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+
+/** Why a page about something from a catalogue that has since gone shows nothing. */
+internal const val NoLongerSetUp = "this catalogue is no longer set up"
 
 // The strip leaving on back, as on every strip page: back and down a little, gone quickly.
 private val StripExitBack = Move(Away(y = 10f, z = 400f), Settle(70), frames = 11)
@@ -147,7 +157,9 @@ internal fun <T> rememberAnswer(vararg keys: Any?, ask: suspend () -> MarketResu
  * again where that can help, or to sign in again), [empty] for a provider with nothing, the loading line while a read
  * is out, or the expand button that reads the next page. [none] stands for the whole shelf when
  * no provider has it. On a [pullable] page, each app catalogue's heading also offers a screen
- * reader what pulling the list down does: bringing the catalogue's copy up to date.
+ * reader what pulling the list down does: bringing the catalogue's copy up to date. A line that
+ * stands for the whole shelf comes after the list's gap of [lead] units, as a heading does; a
+ * shelf right under a toolbar, whose own gap is that gap, passes none.
  */
 internal fun <T> LazyListScope.shelfParts(
     shelf: Shelf<T>,
@@ -155,10 +167,11 @@ internal fun <T> LazyListScope.shelfParts(
     none: String,
     recovery: Recovery,
     pullable: Boolean = false,
+    lead: Float = ListGap,
     body: LazyListScope.(ShelfPart<T>) -> Unit,
 ) {
-    val parts = shelf.parts ?: return item { LoadingLine() }
-    if (parts.isEmpty()) return item { EmptyLine(none) }
+    val parts = shelf.parts ?: return item { LoadingLine(Modifier.padding(top = zuneUnits(lead))) }
+    if (parts.isEmpty()) return item { EmptyLine(none, Modifier.padding(top = zuneUnits(lead))) }
     for (part in parts) {
         val freshen = part.provider.apps?.takeIf { pullable }?.let { shelves -> { shelves.freshen(force = true) } }
         item(key = "heading-${part.provider.id}") { PartHeading(part.provider.name, freshen) }
@@ -185,6 +198,10 @@ internal fun PartHeading(name: String, freshen: (() -> Unit)? = null, room: Floa
     }
 }
 
+// Where the middle of the expand button's icon stands in its cell, in units.
+private const val ExpandX = 36f
+private const val ExpandY = 32f
+
 @Composable
 private fun PartEnd(part: ShelfPart<*>, empty: String, recovery: Recovery, retry: () -> Unit, more: () -> Unit) {
     val trouble = part.trouble
@@ -192,7 +209,15 @@ private fun PartEnd(part: ShelfPart<*>, empty: String, recovery: Recovery, retry
         part.loading -> LoadingLine()
         trouble != null -> TroubleLine(trouble, retry, recovery.signIn, signedOut = recovery.signedOut)
         part.items.isEmpty() && !part.more -> EmptyLine(empty)
-        part.more -> RoundButton(ZuneIcon.More, RoundSpec.Expand, description = "more from ${part.provider.name}", onClick = more)
+        // The icon a little left of and above its cell's middle, as an expand button's stands.
+        part.more -> RoundButton(
+            ZuneIcon.More,
+            RoundSpec.Expand,
+            description = "more from ${part.provider.name}",
+            iconAlignment = Alignment.TopStart,
+            iconPadding = PaddingValues(start = zuneUnits(ExpandX - RoundSpec.Expand.icon / 2f), top = zuneUnits(ExpandY - RoundSpec.Expand.icon / 2f)),
+            onClick = more,
+        )
     }
 }
 
@@ -253,11 +278,21 @@ internal fun Modifier.spokenAsStage(line: String): Modifier {
 
 private val Percent = Regex(",? *\\d+%")
 
-/** A list filling its section, clear of the navigation bar. */
+/** A list filling its section, running on [RunOut] units past its last item and clear of the navigation bar. */
 @Composable
 internal fun Listing(modifier: Modifier = Modifier, content: LazyListScope.() -> Unit) {
     val list = rememberLazyListState()
-    LazyColumn(modifier.fillMaxSize().scrollBar(list), list, contentPadding = WindowInsets.navigationBars.asPaddingValues(), content = content)
+    LazyColumn(modifier.fillMaxSize().scrollBar(list), list, contentPadding = PaddingValues(bottom = listFoot() + zuneUnits(RunOut)), content = content)
+}
+
+/**
+ * A line standing alone on a strip page while it has no strip (loading, or nothing to show):
+ * placed where it will stay once the strip and the list under it are there, the list's gap below
+ * the list's top, clear of the header's lower strokes.
+ */
+@Composable
+internal fun StripPageLine(line: @Composable () -> Unit) {
+    Box(Modifier.padding(top = zuneUnits(ListTop - StripTop + ListGap))) { line() }
 }
 
 /**

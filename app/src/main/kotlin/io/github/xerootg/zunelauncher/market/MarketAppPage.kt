@@ -30,7 +30,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import io.github.xerootg.zunelauncher.Screen
@@ -54,6 +53,8 @@ import io.github.xerootg.zunelauncher.music.ListHeading
 import io.github.xerootg.zunelauncher.music.LoadingLine
 import io.github.xerootg.zunelauncher.ui.LocalPalette
 import io.github.xerootg.zunelauncher.ui.ToolbarAction
+import io.github.xerootg.zunelauncher.ui.TypeText
+import androidx.compose.ui.unit.sp
 import io.github.xerootg.zunelauncher.ui.ZuneIcon
 import io.github.xerootg.zunelauncher.ui.ZunePivot
 import io.github.xerootg.zunelauncher.ui.ZuneScreen
@@ -93,7 +94,7 @@ fun MarketAppPage(app: ZuneApp, providerId: String, entry: MarketApp, open: (Scr
         MarketBackdrop(entry.icon)
         ZuneScreen(entry.name.lowercase(), contentTop = 65f, contentRise = 0f) {
             val shelves = provider?.apps
-            if (provider == null || shelves == null) return@ZuneScreen if (ready) EmptyLine("this catalogue is no longer set up") else LoadingLine()
+            if (provider == null || shelves == null) return@ZuneScreen StripPageLine { if (ready) EmptyLine(NoLongerSetUp) else LoadingLine() }
             ZunePivot(listOf("details", "screenshots"), stripMoves = StoreStripMoves, caption = entry.name) { page ->
                 if (page == 0) Details(app, provider, shelves, entry, open) else Screenshots(app, provider, entry, open)
             }
@@ -264,7 +265,8 @@ private fun Gap(units: Float) = Box(Modifier.height(zuneUnits(units)))
 
 /**
  * Wrapping text in the description's type, its first line's box [top] units below what comes
- * before it (placed by its baseline) and [bottom] units clear of what follows.
+ * before it (placed by its baseline) and [bottom] units clear of what follows. It runs from 8 in
+ * to the screen's edge.
  */
 @Composable
 private fun Paragraph(text: String, top: Float, bottom: Float = 0f, weight: FontWeight? = null) {
@@ -272,31 +274,33 @@ private fun Paragraph(text: String, top: Float, bottom: Float = 0f, weight: Font
     val style = ZuneType.Description.let { if (weight != null) it.copy(fontWeight = weight) else it }
     BasicText(
         text,
-        Modifier.padding(horizontal = zuneUnits(8f)).hangFrom(top, style).padding(bottom = zuneUnits(bottom)),
+        Modifier.padding(start = zuneUnits(8f)).hangFrom(top, style).padding(bottom = zuneUnits(bottom)),
         style = style.copy(color = palette.text).onCanvas(),
     )
 }
 
 /**
  * A label in the heaviest face followed on the same line by its value, in the light face and
- * dimmed. A long value (a licence, the version on the phone) wraps to a second line before it is
- * cut short with an ellipsis.
+ * dimmed, on lines 16 units apart. A long value (a licence, the version on the phone) wraps to a
+ * second line and is cut at the edge after it.
  */
 @Composable
 private fun Fact(label: String, value: String) {
     val palette = LocalPalette.current
-    BasicText(
+    TypeText(
         buildAnnotatedString {
             // A span takes no outline stroke, so the label is plain bold.
             withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append("$label ") }
             withStyle(SpanStyle(color = palette.text.copy(alpha = 0.6f))) { append(value) }
         },
-        Modifier.padding(start = zuneUnits(8f), bottom = zuneUnits(4f)),
-        style = ZuneType.Action.copy(color = palette.text).onCanvas(),
+        FactStyle.copy(color = palette.text),
+        Modifier.padding(start = zuneUnits(8f)),
         maxLines = 2,
-        overflow = TextOverflow.Ellipsis,
     )
 }
+
+/** A fact's type: the action size, its lines 16 units apart. */
+private val FactStyle = ZuneType.Action.copy(lineHeight = 24.sp)
 
 /** A download's size the way people say it: kilobytes under a megabyte, else megabytes to one place. */
 internal fun sizeWords(bytes: Long): String = when {
@@ -316,7 +320,8 @@ private fun Screenshots(app: ZuneApp, provider: MarketProvider, entry: MarketApp
                     for (picture in pair) {
                         val place = part.items.indexOf(picture) + 1
                         val spoken = "screenshot $place of ${part.items.size}${if (part.more) " so far" else ""}"
-                        Box(Modifier.size(zuneUnits(136f), zuneUnits(100f)).semantics { contentDescription = spoken }, contentAlignment = Alignment.Center) {
+                        // The picture at the top of its tile, centred across it.
+                        Box(Modifier.size(zuneUnits(136f), zuneUnits(100f)).semantics { contentDescription = spoken }, contentAlignment = Alignment.TopCenter) {
                             CroppedArt(picture, zuneUnits(132f), zuneUnits(96f))
                         }
                     }

@@ -11,6 +11,7 @@ import io.github.xerootg.zunelauncher.apps.AppIcon
 import io.github.xerootg.zunelauncher.data.AppEntry
 import io.github.xerootg.zunelauncher.ui.LetteredList
 import io.github.xerootg.zunelauncher.ui.LocalPalette
+import io.github.xerootg.zunelauncher.ui.RowPictureLarge
 import io.github.xerootg.zunelauncher.ui.ZuneRow
 import io.github.xerootg.zunelauncher.ui.ZuneScreen
 import io.github.xerootg.zunelauncher.ui.ZuneText
@@ -46,7 +47,8 @@ fun AppPickerScreen(app: ZuneApp) {
                 modifier = slot,
                 detail = pickerLine(on, entry.owner in inbox.suggested),
                 titleColor = if (on) palette.accent else Color.Unspecified,
-                leading = if (app.prefs.showIcons) ({ AppIcon(app.apps, entry) }) else null,
+                leading = if (app.prefs.showIcons) ({ AppIcon(app.apps, entry, zuneUnits(RowPictureLarge)) }) else null,
+                pictureRow = true,
                 onClick = {
                     app.prefs.chooseMessagingApps(toggledApps(app.prefs.messagingApps, inbox.suggested, entry.owner, !on))
                 },

@@ -80,6 +80,9 @@ val SettingPageMoves = Moves(
  * said once above it, for all its neighbours, keeps it off the page ([showReason] false) and only
  * greys; a screen reader still hears it. [context] names what the row belongs to, for a screen
  * reader moving from control to control past rows whose names alone ("on", "off") say nothing.
+ * [detail] is a line about the row under its name, in the dimmed paragraph type, as a reason is
+ * shown, for a row that says how something is doing (a server and its state); [onLongClick] is
+ * what holding the row does, where it does anything.
  */
 @Composable
 fun SettingRow(
@@ -95,6 +98,8 @@ fun SettingRow(
     checkbox: Boolean = false,
     showReason: Boolean = true,
     context: String? = null,
+    detail: String? = null,
+    onLongClick: (() -> Unit)? = null,
     onClick: () -> Unit,
 ) {
     val palette = LocalPalette.current
@@ -108,7 +113,7 @@ fun SettingRow(
         modifier
             .fillMaxWidth()
             .heightIn(min = zuneUnits(48f))
-            .then(if (blocked == null) Modifier.zuneHold(hold, null, onClick, onClickLabel = clickLabel) else Modifier)
+            .then(if (blocked == null) Modifier.zuneHold(hold, onLongClick, onClick, onClickLabel = clickLabel) else Modifier)
             // One control to a screen reader: its name, the reason it is blocked, and its state,
             // even when a blocked row has no click to merge them.
             .semantics(mergeDescendants = true) {
@@ -148,6 +153,7 @@ fun SettingRow(
             RowText(name, ZuneType.Setting, color, Modifier.hangFrom(12f, ZuneType.Setting).then(nameModifier), maxLines = nameLines, glow = { hold.level })
         }
         if (blocked != null && showReason) SettingHint(blocked, inset = false, top = 4f)
+        if (detail != null) SettingHint(detail, inset = false, top = 4f)
         Spacer(Modifier.height(zuneUnits(8f)))
     }
 }

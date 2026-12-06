@@ -55,6 +55,12 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.toSize
 import androidx.compose.ui.util.lerp
 import androidx.compose.animation.core.tween
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import io.github.xerootg.zunelauncher.motion.Away
@@ -71,8 +77,6 @@ import io.github.xerootg.zunelauncher.motion.rememberArrival
 import io.github.xerootg.zunelauncher.motion.turnInDepth
 import io.github.xerootg.zunelauncher.motion.units
 import io.github.xerootg.zunelauncher.motion.zuneContent
-import io.github.xerootg.zunelauncher.motion.zuneItem
-import io.github.xerootg.zunelauncher.motion.zunePress
 import io.github.xerootg.zunelauncher.motion.HoldTiming
 import io.github.xerootg.zunelauncher.motion.rememberHold
 import io.github.xerootg.zunelauncher.motion.zuneHold
@@ -180,6 +184,9 @@ fun GiantHeader(text: String, modifier: Modifier = Modifier) {
 const val TitleSlotTop = 70f
 const val ListTop = 116f
 
+/** Where a twist page's section strip starts (units). */
+const val StripTop = 65f
+
 /**
  * Standard page: the giant header behind the top of the screen, content over it. The top strip
  * is the back button. Transparent; the host owns the background. Content starts [contentTop]
@@ -231,12 +238,18 @@ fun PageHeader(title: String) {
 /** A row's [ZuneRow] leading picture, an app's icon, a cover or an initial, in units square. */
 const val RowPicture = 29f
 
+/** The leading picture of a [ZuneRow] laid out as a picture row, in units square. */
+const val RowPictureLarge = 60f
+
 /**
  * A list row: a name, and an optional detail under it, which may be styled text for a line
  * whose parts are dimmed one by one. With a detail the row is at least 64 units tall, the name
  * hanging 8 down and the detail 33 down, and it grows if the detail wraps to more lines; with
  * none it is 48 tall, the name 12 down. A [leading] picture stands before both, centred on the
- * row.
+ * row. A [pictureRow] instead gives the leading picture the room of a person's picture in an
+ * inbox: [RowPictureLarge] units square, 8 in and 2 down, with the text from 76 in; such a row is
+ * 64 tall whether or not it has a detail, a lone name hanging 18 down, so a list of them keeps
+ * one rhythm. The caller sizes its picture to fit.
  *
  * The detail takes [detailLines] lines and is cut at the edge after them. Rows whose detail is
  * a reason or an instruction pass [AllLines], so the whole sentence shows; content such as a
@@ -256,20 +269,30 @@ fun ZuneRow(
     titleColor: Color = Color.Unspecified,
     onLongClick: (() -> Unit)? = null,
     leading: (@Composable () -> Unit)? = null,
+    pictureRow: Boolean = false,
     quick: Boolean = false,
     onClick: () -> Unit,
 ) {
     val palette = LocalPalette.current
     val hold = rememberHold(if (quick) ZuneMotion.SocialHoldSelect else ZuneMotion.HoldSelect)
+    val big = pictureRow && leading != null
+    val nameTop = when {
+        detail != null -> 8f
+        big -> 18f
+        else -> 12f
+    }
     HoldTiming(if (quick) ZuneMotion.SocialHoldMenu else ZuneMotion.HoldMenu) {
         Row(
             modifier
                 .fillMaxWidth()
-                .heightIn(min = zuneUnits(if (detail == null) 48f else 64f))
+                .heightIn(min = zuneUnits(if (detail == null && !big) 48f else 64f))
                 .zuneHold(hold, onLongClick, onClick, enabled)
                 .padding(horizontal = zuneUnits(8f)),
         ) {
-            if (leading != null) {
+            if (big) {
+                Box(Modifier.padding(top = zuneUnits(2f)).size(zuneUnits(RowPictureLarge)), contentAlignment = Alignment.Center) { leading?.invoke() }
+                Spacer(Modifier.width(zuneUnits(8f)))
+            } else if (leading != null) {
                 Box(Modifier.align(Alignment.CenterVertically)) { leading() }
                 Spacer(Modifier.width(zuneUnits(9f)))
             }
@@ -282,7 +305,7 @@ fun ZuneRow(
                         titleColor != Color.Unspecified -> titleColor
                         else -> palette.text
                     },
-                    Modifier.hangFrom(if (detail == null) 12f else 8f, ZuneType.Item),
+                    Modifier.hangFrom(nameTop, ZuneType.Item),
                     glow = hold::level,
                 )
                 if (detail != null) {
@@ -452,8 +475,8 @@ val LocalOverlay = staticCompositionLocalOf { OverlayState() }
 const val ScrimOvershoot = 1.1f
 
 /**
- * Context menu: the screen dims and a light panel slides up into place near the top while it
- * unrolls downward.
+ * Context menu: the screen dims a little and a light panel slides up into place near the top
+ * while it unrolls downward.
  */
 @Composable
 fun ZuneMenuOverlay(state: OverlayState) {
@@ -461,6 +484,22 @@ fun ZuneMenuOverlay(state: OverlayState) {
     // A menu opened from another one's entry arrives afresh in its place.
     key(actions) { MenuPanel(state, actions) }
 }
+
+// The menu's places, in units: where the panel rests, the title's line top within its first 36
+// units (its line centred on an 18-unit slot 8 below the panel's top), where an entry's name and
+// a blocked entry's reason hang from within the entry, and an entry's least height.
+private const val MenuTop = 80f
+private const val MenuTitleRoom = 36f
+private const val MenuTitleTop = 4.5f
+private const val MenuEntryTop = 12f
+private const val MenuReasonTop = 30f
+private const val MenuEntryHeight = 48f
+
+/**
+ * How bright a blocked entry's reason is. The reason is small and light, so it stands brighter
+ * than a detail line would, to be read on either panel.
+ */
+const val ReasonAlpha = 0.8f
 
 @Composable
 private fun MenuPanel(state: OverlayState, actions: List<MenuAction>) {
@@ -475,7 +514,8 @@ private fun MenuPanel(state: OverlayState, actions: List<MenuAction>) {
                 scaleX = ScrimOvershoot
                 scaleY = ScrimOvershoot
             }
-            .background(palette.background.copy(alpha = 0.8f))
+            // Light enough that the page stays readable behind the panel.
+            .background(palette.background.copy(alpha = 0.4f))
             .clickable(remember { MutableInteractionSource() }, indication = null) { state.dismiss() },
     )
     Column(
@@ -483,7 +523,7 @@ private fun MenuPanel(state: OverlayState, actions: List<MenuAction>) {
             // Ends above the navigation bar, so a long menu's last entries are never under it. Only
             // the bottom: on its side the panel still reaches both edges, as the scrim does.
             .windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Bottom))
-            .padding(top = zuneUnits(80f))
+            .padding(top = zuneUnits(MenuTop))
             .fillMaxWidth()
             .graphicsLayer {
                 val e = Settle.Standard.transform(arrival())
@@ -494,47 +534,69 @@ private fun MenuPanel(state: OverlayState, actions: List<MenuAction>) {
                 val e = Settle.Standard.transform(arrival())
                 clipRect(bottom = size.height * e) { this@drawWithContent.drawContent() }
             }
-            .background(palette.text)
+            .lightPanel(palette)
             // On a short screen (a phone on its side) a long menu scrolls inside the panel, so
             // every action can still be reached.
-            .verticalScroll(rememberScrollState())
-            .padding(vertical = zuneUnits(7f)),
+            .verticalScroll(rememberScrollState()),
+    ) {
+        Box(Modifier.fillMaxWidth().height(zuneUnits(MenuTitleRoom))) {
+            ZuneText(
+                state.title,
+                ZuneType.MenuTitle,
+                Modifier.padding(horizontal = zuneUnits(8f)).hangFrom(MenuTitleTop, ZuneType.MenuTitle),
+                color = palette.accentOnText,
+            )
+        }
+        for (action in actions) MenuEntry(action, palette) { state.dismiss() }
+    }
+}
+
+/**
+ * One entry of the menu, 48 units tall, its name hanging 12 down. Pressed, the name dips to 0.2
+ * at the touch and comes back over seven frames; nothing is drawn behind it. An entry that cannot
+ * be used stays where it is, greyed, its reason hanging at a fixed place under the name so every
+ * name keeps the same place in its entry; the entry grows below to hold the reason.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun MenuEntry(action: MenuAction, palette: ZunePalette, dismiss: () -> Unit) {
+    val usable = action.blocked == null
+    val source = remember { MutableInteractionSource() }
+    val pressed by source.collectIsPressedAsState()
+    val dip = remember { Animatable(0f) }
+    LaunchedEffect(pressed) {
+        if (pressed) dip.snapTo(1f) else dip.animateTo(0f, tween(ZuneMotion.frames(7), easing = LinearEasing))
+    }
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .heightIn(min = zuneUnits(MenuEntryHeight))
+            .combinedClickable(
+                interactionSource = source,
+                indication = null,
+                enabled = usable,
+                onLongClickLabel = action.holdLabel,
+                onLongClick = action.hold,
+            ) {
+                dismiss()
+                action.run()
+            }
+            .padding(horizontal = zuneUnits(8f)),
     ) {
         ZuneText(
-            state.title,
-            ZuneType.MenuTitle,
-            Modifier.height(zuneUnits(26f)).padding(horizontal = zuneUnits(8f)).hangFrom(0f, ZuneType.MenuTitle),
-            color = palette.accentOnText,
+            action.label,
+            ZuneType.MenuEntry,
+            Modifier.hangFrom(MenuEntryTop, ZuneType.MenuEntry).graphicsLayer { alpha = 1f - 0.8f * dip.value },
+            color = palette.background.copy(alpha = if (usable) 1f else 0.4f),
         )
-        for (action in actions) {
-            // An entry that cannot be used stays where it is, greyed, with the reason under it.
-            val usable = action.blocked == null
-            Column(
-                Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = zuneUnits(48f))
-                    .zunePress(enabled = usable, highlight = palette.background, onLongClick = action.hold, onLongClickLabel = action.holdLabel) {
-                        state.dismiss()
-                        action.run()
-                    }
-                    .padding(horizontal = zuneUnits(8f)),
-            ) {
-                ZuneText(
-                    action.label,
-                    ZuneType.MenuEntry,
-                    Modifier.hangFrom(12f, ZuneType.MenuEntry),
-                    color = palette.background.copy(alpha = if (usable) 1f else 0.4f),
-                )
-                if (action.blocked != null) {
-                    ZuneText(
-                        action.blocked,
-                        ZuneType.Sub,
-                        Modifier.padding(bottom = zuneUnits(8f)),
-                        color = palette.background.copy(alpha = 0.6f),
-                        maxLines = AllLines,
-                    )
-                }
-            }
+        if (action.blocked != null) {
+            ZuneText(
+                action.blocked,
+                ZuneType.Sub,
+                Modifier.hangFrom(MenuReasonTop, ZuneType.Sub).padding(bottom = zuneUnits(8f)),
+                color = palette.background.copy(alpha = ReasonAlpha),
+                maxLines = AllLines,
+            )
         }
     }
 }
