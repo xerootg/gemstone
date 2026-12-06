@@ -28,7 +28,7 @@ import io.github.xerootg.zunelauncher.ui.zuneUnits
 /**
  * Adding a place when [id] is null, its name filled in with [suggested]; otherwise changing the
  * saved place [id]. A name and an address or a pair of coordinates, kept exactly as typed:
- * nothing is looked up, and the maps app is handed the text when the place is tapped.
+ * nothing is looked up, and the navigation app is handed the text when the place is tapped.
  */
 @Composable
 fun PlaceScreen(app: ZuneApp, id: String?, suggested: String) {
@@ -45,13 +45,13 @@ fun PlaceScreen(app: ZuneApp, id: String?, suggested: String) {
     val reading = when {
         address.isBlank() -> ""
         destinationOf(address) is Destination.Point -> "read as coordinates: latitude, then longitude"
-        else -> "read as an address, for the maps app to find"
+        else -> "read as an address, for the app to find"
     }
 
     ZuneScreen(existing?.name ?: "add a place") {
         LazyColumn(Modifier.fillMaxSize().imePadding(), contentPadding = WindowInsets.navigationBars.asPaddingValues()) {
             item(key = "about") {
-                FormNote("kept on this phone and handed to your maps app as typed when you tap the place", Modifier.zuneItem(0))
+                FormNote("kept on this phone and handed as typed to the app you go with when you tap the place", Modifier.zuneItem(0))
             }
             item(key = "name") {
                 ZuneTextBox(name, { name = it }, "name", Modifier.zuneItem(1), kind = EntryKind.Line)

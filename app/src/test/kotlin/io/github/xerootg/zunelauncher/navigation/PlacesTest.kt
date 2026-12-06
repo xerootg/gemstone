@@ -3,6 +3,7 @@ package io.github.xerootg.zunelauncher.navigation
 import io.github.xerootg.zunelauncher.sources.KeyValues
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -82,6 +83,68 @@ class PlacesTest {
             listOf(Place("a", "home", "1 Main Street"), Place("b", "work", "47.6,-122.3")),
             PlaceStore(values).places.value,
         )
+    }
+
+    @Test
+    fun aDefaultWayKeepsAndReadsBack() {
+        val values = MapValues()
+        val first = store(values)
+        first.add("home", "1 Main Street")
+        first.add("work", "2 Side Road")
+        val transit = Way(GOOGLE_MAPS, Mode.Transit)
+        first.setWay("id1", transit)
+        val again = PlaceStore(values)
+        assertEquals(listOf(null, transit), again.places.value.map { it.way })
+        assertEquals(transit, again.lastWay.value)
+        // The new field is the only change to how a place is written.
+        assertEquals(
+            """[{"id":"id0","name":"home","address":"1 Main Street"},{"id":"id1","name":"work","address":"2 Side Road","way":"transit|com.google.android.apps.maps"}]""",
+            values.get(PlaceStore.KEY),
+        )
+    }
+
+    @Test
+    fun aNewPlaceStartsWithTheLastDefault() {
+        val places = store()
+        places.add("home", "1 Main Street")
+        assertNull(places.places.value.single().way)
+        places.setWay("id0", Way("org.onebusaway.android", Mode.Open))
+        val work = places.add("work", "2 Side Road")
+        assertEquals(Way("org.onebusaway.android", Mode.Open), work.way)
+    }
+
+    @Test
+    fun anOldListReadsWithNoDefaults() {
+        val values = MapValues()
+        values.put(PlaceStore.KEY, """[{"id":"a","name":"home","address":"1 Main Street"}]""")
+        val store = PlaceStore(values)
+        assertEquals(listOf(Place("a", "home", "1 Main Street")), store.places.value)
+        assertNull(store.places.value.single().way)
+        assertNull(store.lastWay.value)
+        assertNull(store.apps.value)
+    }
+
+    @Test
+    fun aWayFromALaterVersionReadsAsNoDefault() {
+        val values = MapValues()
+        values.put(PlaceStore.KEY, """[{"id":"a","name":"home","address":"1 Main Street","way":"cycle|com.google.android.apps.maps","later":1}]""")
+        val store = PlaceStore(values)
+        assertFalse(store.unreadable)
+        assertEquals("home", store.places.value.single().name)
+        assertNull(store.places.value.single().way)
+    }
+
+    @Test
+    fun theFirstAppChoiceStartsFromTheStandIn() {
+        val values = MapValues()
+        val places = store(values)
+        assertNull(places.apps.value)
+        places.chooseApp("org.onebusaway.android", true, setOf(GOOGLE_MAPS))
+        assertEquals(setOf(GOOGLE_MAPS, "org.onebusaway.android"), places.apps.value)
+        places.chooseApp(GOOGLE_MAPS, false, setOf("ignored.now"))
+        places.chooseApp("org.onebusaway.android", false, emptySet())
+        // Chosen and empty is kept apart from never chosen.
+        assertEquals(emptySet<String>(), PlaceStore(values).apps.value)
     }
 
     @Test

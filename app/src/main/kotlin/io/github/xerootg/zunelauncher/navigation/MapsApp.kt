@@ -6,7 +6,9 @@ import android.content.pm.PackageManager
 import android.os.Process
 import android.util.Log
 import androidx.core.net.toUri
+import io.github.xerootg.zunelauncher.ZuneApp
 import io.github.xerootg.zunelauncher.apps.AppPick
+import io.github.xerootg.zunelauncher.apps.launchApp
 import io.github.xerootg.zunelauncher.apps.pickDefaultApp
 import io.github.xerootg.zunelauncher.data.AppEntry
 
@@ -27,27 +29,35 @@ sealed interface Maps {
 }
 
 /**
- * The owner's maps app among [apps], or null when no app opens map addresses. Asked of the
- * system each time, so a change of default is picked up. Only the owner's own profile is looked
- * at, where the default is set.
+ * The owner's [maps] app, null when no app opens map addresses, and every package that takes a
+ * map address ([handlers]), so can be handed a place. Both come from one question to the system.
  */
-fun defaultMaps(context: Context, apps: List<AppEntry>): Maps? {
+class MapsApps(val maps: Maps?, val handlers: Set<String>)
+
+/**
+ * The owner's maps apps among [apps]. Asked of the system each time, so a change of default is
+ * picked up; the system makes no request and reads nothing about where the phone is. Only the
+ * owner's own profile is looked at, where the default is set.
+ */
+fun lookUpMaps(context: Context, apps: List<AppEntry>): MapsApps {
     val mine = apps.filter { it.user == Process.myUserHandle() }
     val probe = viewIntent(MAP_ADDRESS)
     val pm = context.packageManager
+    var handlers = emptyList<String>()
     val pick = try {
         val resolved = pm.resolveActivity(probe, PackageManager.MATCH_DEFAULT_ONLY)?.activityInfo?.packageName
-        val handlers = pm.queryIntentActivities(probe, PackageManager.MATCH_DEFAULT_ONLY).map { it.activityInfo.packageName }.distinct()
+        handlers = pm.queryIntentActivities(probe, PackageManager.MATCH_DEFAULT_ONLY).map { it.activityInfo.packageName }.distinct()
         pickDefaultApp(resolved, handlers, mine.mapTo(HashSet()) { it.component.packageName })
     } catch (e: Exception) {
         Log.w("MapsApp", "cannot resolve the maps app (${e.javaClass.simpleName})")
         AppPick.None
     }
-    return when (pick) {
+    val maps = when (pick) {
         is AppPick.Use -> mine.firstOrNull { it.component.packageName == pick.pkg }?.let { Maps.App(it) }
         AppPick.Chooser -> Maps.Chooser
         AppPick.None -> null
     }
+    return MapsApps(maps, handlers.toSet())
 }
 
 /**
@@ -61,22 +71,20 @@ fun openMapsChooser(context: Context) {
 }
 
 /**
- * Starts directions to [place] in [maps]. An app that offers an address for turn-by-turn
- * guidance is given that, so guidance starts at once; every other app, and those two if theirs
- * fails, get the generic map address, which any maps app takes. With no default, the generic
- * address goes to the system's chooser. The address is all that leaves the launcher, and it is
- * never logged.
+ * Starts [way] to [place] in the app [entry]: each of the way's addresses in turn, held to that
+ * app, until one opens; when none does, or the way has none, the app itself. The address is all
+ * that leaves the launcher, and it is never logged.
  */
-fun startDirections(context: Context, maps: Maps, place: Place) {
-    val destination = destinationOf(place.address)
-    val generic = viewIntent(geoAddress(place.name, destination))
-    if (maps is Maps.App) {
-        val pkg = maps.entry.component.packageName
-        val guidance = guidanceAddress(pkg, destination)
-        if (guidance != null && start(context, viewIntent(guidance).setPackage(pkg))) return
-        generic.setPackage(pkg)
+fun startWay(app: ZuneApp, context: Context, entry: AppEntry, way: Way, place: Place) {
+    for (address in wayAddresses(way, place.name, destinationOf(place.address))) {
+        if (start(context, viewIntent(address).setPackage(way.pkg))) return
     }
-    start(context, generic)
+    launchApp(app, entry)
+}
+
+/** Hands [place] to the system's chooser as the generic map address, naming no app. */
+fun showInChooser(context: Context, place: Place) {
+    start(context, viewIntent(geoAddress(place.name, destinationOf(place.address))))
 }
 
 private fun start(context: Context, intent: Intent): Boolean = try {

@@ -1,7 +1,6 @@
 package io.github.xerootg.zunelauncher.navigation
 
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
 import org.junit.Test
 
 class DirectionsTest {
@@ -76,14 +75,35 @@ class DirectionsTest {
     }
 
     @Test
-    fun guidanceIsOnlyForTheAppsThatOfferIt() {
+    fun mapsDirectionsSetTheModeForAnAddress() {
         val street = destinationOf("1 Main St & 2nd Ave")
-        val point = destinationOf("47.6, -122.3")
-        assertEquals("google.navigation:q=1%20Main%20St%20%26%202nd%20Ave", guidanceAddress(GOOGLE_MAPS, street))
-        assertEquals("google.navigation:q=47.6,-122.3", guidanceAddress(GOOGLE_MAPS, point))
-        assertEquals("https://waze.com/ul?q=1%20Main%20St%20%26%202nd%20Ave&navigate=yes", guidanceAddress(WAZE, street))
-        assertEquals("https://waze.com/ul?ll=47.6,-122.3&navigate=yes", guidanceAddress(WAZE, point))
-        assertNull(guidanceAddress("net.osmand", street))
-        assertNull(guidanceAddress("org.example.maps", point))
+        val base = "https://www.google.com/maps/dir/?api=1&destination=1%20Main%20St%20%26%202nd%20Ave"
+        assertEquals("$base&travelmode=walking&dir_action=navigate", mapsDirections(street, Travel.Walking))
+        assertEquals("$base&travelmode=transit", mapsDirections(street, Travel.Transit))
+        assertEquals("$base&travelmode=driving&dir_action=navigate", mapsDirections(street, Travel.Driving))
+    }
+
+    @Test
+    fun mapsDirectionsEncodeTheCommaBetweenCoordinates() {
+        val point = destinationOf("+47.60, -122.3")
+        val base = "https://www.google.com/maps/dir/?api=1&destination=47.60%2C-122.3"
+        assertEquals("$base&travelmode=walking&dir_action=navigate", mapsDirections(point, Travel.Walking))
+        assertEquals("$base&travelmode=transit", mapsDirections(point, Travel.Transit))
+        assertEquals("$base&travelmode=driving&dir_action=navigate", mapsDirections(point, Travel.Driving))
+    }
+
+    @Test
+    fun mapsDirectionsLetNoTypedCharacterChangeTheLink() {
+        // An ampersand, an equals sign, a hash or a question mark could otherwise start a parameter.
+        assertEquals(
+            "https://www.google.com/maps/dir/?api=1&destination=Caf%C3%A9%20%22A%22%20%232%3F%20x%3Dy%26travelmode%3Ddriving%20%2B%20%2F&travelmode=transit",
+            mapsDirections(destinationOf("Café \"A\" #2? x=y&travelmode=driving + /"), Travel.Transit),
+        )
+    }
+
+    @Test
+    fun wazeGuidanceForAnAddressAndAPoint() {
+        assertEquals("https://waze.com/ul?q=1%20Main%20St%20%26%202nd%20Ave&navigate=yes", wazeGuidance(destinationOf("1 Main St & 2nd Ave")))
+        assertEquals("https://waze.com/ul?ll=47.6,-122.3&navigate=yes", wazeGuidance(destinationOf("47.6, -122.3")))
     }
 }
