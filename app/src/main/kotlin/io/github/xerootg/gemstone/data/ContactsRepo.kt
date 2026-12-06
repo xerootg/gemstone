@@ -1,0 +1,118 @@
+package io.github.xerootg.gemstone.data
+
+import android.Manifest
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.provider.ContactsContract
+import android.provider.ContactsContract.CommonDataKinds.Email
+import android.provider.ContactsContract.CommonDataKinds.Phone
+import android.util.Log
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+data class Contact(val id: Long, val lookup: String, val name: String, val starred: Boolean)
+
+class ContactMethods(val phones: List<Pair<String, String>>, val emails: List<Pair<String, String>>)
+
+class ContactsRepo(private val context: Context) {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    private val _contacts = MutableStateFlow<List<Contact>>(emptyList())
+    val contacts: StateFlow<List<Contact>> = _contacts
+
+    private val _granted = MutableStateFlow(false)
+    val granted: StateFlow<Boolean> = _granted
+
+    fun refresh() {
+        _granted.value = context.checkSelfPermission(Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED
+        if (!_granted.value) return
+        scope.launch {
+            val found = ArrayList<Contact>()
+            try {
+                context.contentResolver.query(
+                    ContactsContract.Contacts.CONTENT_URI,
+                    arrayOf(
+                        ContactsContract.Contacts._ID,
+                        ContactsContract.Contacts.LOOKUP_KEY,
+                        ContactsContract.Contacts.DISPLAY_NAME_PRIMARY,
+                        ContactsContract.Contacts.STARRED,
+                    ),
+                    null,
+                    null,
+                    "${ContactsContract.Contacts.SORT_KEY_PRIMARY} COLLATE LOCALIZED ASC",
+                )?.use { cursor ->
+                    while (cursor.moveToNext()) {
+                        val name = cursor.getString(2)?.takeIf { it.isNotBlank() } ?: continue
+                        found += Contact(cursor.getLong(0), cursor.getString(1).orEmpty(), name, cursor.getInt(3) != 0)
+                    }
+                }
+            } catch (e: Exception) {
+                Log.w("ContactsRepo", "contact query failed", e)
+            }
+            _contacts.value = found
+        }
+    }
+
+    suspend fun methods(contactId: Long): ContactMethods = withContext(Dispatchers.IO) {
+        val phones = ArrayList<Pair<String, String>>()
+        val emails = ArrayList<Pair<String, String>>()
+        try {
+            context.contentResolver.query(
+                Phone.CONTENT_URI,
+                arrayOf(Phone.NUMBER, Phone.TYPE, Phone.LABEL),
+                "${Phone.CONTACT_ID} = ?",
+                arrayOf(contactId.toString()),
+                null,
+            )?.use { cursor ->
+                while (cursor.moveToNext()) {
+                    val number = cursor.getString(0) ?: continue
+                    val label = Phone.getTypeLabel(context.resources, cursor.getInt(1), cursor.getString(2)).toString()
+                    if (phones.none { it.second.filter(Char::isDigit) == number.filter(Char::isDigit) }) {
+                        phones += label.lowercase() to number
+                    }
+                }
+            }
+            context.contentResolver.query(
+                Email.CONTENT_URI,
+                arrayOf(Email.ADDRESS, Email.TYPE, Email.LABEL),
+                "${Email.CONTACT_ID} = ?",
+                arrayOf(contactId.toString()),
+                null,
+            )?.use { cursor ->
+                while (cursor.moveToNext()) {
+                    val address = cursor.getString(0) ?: continue
+                    val label = Email.getTypeLabel(context.resources, cursor.getInt(1), cursor.getString(2)).toString()
+                    if (emails.none { it.second == address }) emails += label.lowercase() to address
+                }
+            }
+        } catch (e: Exception) {
+            Log.w("ContactsRepo", "contact detail query failed", e)
+        }
+        ContactMethods(phones, emails)
+    }
+
+    /** Opens the dialer with the number filled in. It never places the call itself. */
+    fun dial(number: String?) = start(Intent(Intent.ACTION_DIAL, number?.let { Uri.fromParts("tel", it, null) }))
+
+    fun text(number: String) = start(Intent(Intent.ACTION_SENDTO, Uri.fromParts("smsto", number, null)))
+
+    fun email(address: String) = start(Intent(Intent.ACTION_SENDTO, Uri.fromParts("mailto", address, null)))
+
+    fun openCard(contact: Contact) =
+        start(Intent(Intent.ACTION_VIEW, ContactsContract.Contacts.getLookupUri(contact.id, contact.lookup)))
+
+    private fun start(intent: Intent) {
+        try {
+            context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        } catch (e: Exception) {
+            Log.w("ContactsRepo", "no activity for $intent", e)
+        }
+    }
+}

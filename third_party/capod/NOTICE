@@ -4,7 +4,7 @@ Copyright (C) Matthias Urhahn (d4rken) and contributors.
 Licensed under the GNU General Public License, version 3 (see LICENSE at the root of this
 repository for the full text).
 
-Used here, in app/src/main/kotlin/io/github/xerootg/zunelauncher/earbuds/capod/, rewritten
+Used here, in app/src/main/kotlin/io/github/xerootg/gemstone/earbuds/capod/, rewritten
 in this app's own style and cut down to what it uses:
 - how the status that AirPods and Beats broadcast over Bluetooth Low Energy is decoded: the
   message layout, the battery nibbles and the rule for which bud each belongs to, the charging
@@ -24,10 +24,10 @@ in this app's own style and cut down to what it uses:
   from the hidden-interface check (HiddenApiBypass.kt and NeverCall.java, which CAPod bases on
   LSPosed's AndroidHiddenApiBypass, Apache 2.0; see third_party/hiddenapibypass/NOTICE).
 
-The tests in app/src/test/kotlin/io/github/xerootg/zunelauncher/earbuds/capod/ use broadcasts,
+The tests in app/src/test/kotlin/io/github/xerootg/gemstone/earbuds/capod/ use broadcasts,
 keys and frames from CAPod's own test suite (several of which CAPod credits to its users' reports
 and to OpenPods' issue tracker) and check them against the values CAPod's tests expect, and the
 setting messages against the bytes CAPod's encoder builds. The opening answer and the key answers
 are those CAPod's session tests captured from AirPods Pro, AirPods Pro 2 (USB-C) and AirPods Pro 3;
-app/src/test/kotlin/io/github/xerootg/zunelauncher/earbuds/AapLinkTest.kt plays the AirPods Pro 3
+app/src/test/kotlin/io/github/xerootg/gemstone/earbuds/AapLinkTest.kt plays the AirPods Pro 3
 ones back from its scripted set.

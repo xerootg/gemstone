@@ -6,7 +6,7 @@ The Apache License 2.0 is compatible with the GNU GPL v3 this app is released un
 
 Used here through CAPod (https://github.com/d4rken-org/capod, GPL v3; see third_party/capod/NOTICE),
 whose hidden-interface exemption is based on it. That code is kept, rewritten in this app's style,
-in app/src/main/kotlin/io/github/xerootg/zunelauncher/earbuds/capod/HiddenApiBypass.kt and
+in app/src/main/kotlin/io/github/xerootg/gemstone/earbuds/capod/HiddenApiBypass.kt and
 NeverCall.java, with both notices in their headers. It exempts the Bluetooth classes
 (Landroid/bluetooth/) from Android's hidden-interface check, so the earbuds page can open the
 classic channel the sets use through the platform's own hidden call where the public socket

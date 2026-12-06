@@ -15,10 +15,10 @@ val canSignRelease = listOf(releaseKeystore, releaseKeyPassword, releaseKeyAlias
     .all { !it.isNullOrEmpty() }
 
 android {
-    namespace = "io.github.xerootg.zunelauncher"
+    namespace = "io.github.xerootg.gemstone"
     compileSdk = 36
     defaultConfig {
-        applicationId = "io.github.xerootg.zunelauncher"
+        applicationId = "io.github.xerootg.gemstone"
         minSdk = 28
         targetSdk = 36
         // The release workflow passes both (series from VERSION_SERIES plus its run number);
