@@ -28,10 +28,13 @@ import io.github.xerootg.gemstone.motion.GemNavHost
 import io.github.xerootg.gemstone.motion.GemNavigator
 import io.github.xerootg.gemstone.settings.AccountScreen
 import io.github.xerootg.gemstone.sources.Account
+import io.github.xerootg.gemstone.ui.MenuAction
 import io.github.xerootg.gemstone.ui.OverlayState
 import kotlinx.coroutines.CoroutineScope
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -100,9 +103,12 @@ class HomeKeyFormTest {
         return controller to root
     }
 
-    private fun press(root: Root, wasInFront: Boolean) {
-        applyHomePress(HomeKeyPress(wasInFront), root.navigator, OverlayState(), HomeState(), Queued.Nothing, root.scope)
+    private fun press(root: Root, wasInFront: Boolean, overlay: OverlayState = OverlayState()) {
+        applyHomePress(HomeKeyPress(wasInFront), root.navigator, overlay, HomeState(), Queued.Nothing, root.scope)
     }
+
+    /** An overlay with a menu open on it, as a long-press leaves one. */
+    private fun openMenu() = OverlayState().apply { show("menu", listOf(MenuAction("entry") {})) }
 
     @Test
     fun theSignInKeepsWhatWasTypedComingBackFromAnotherApp() {
@@ -112,7 +118,10 @@ class HomeKeyFormTest {
             controller.pause().stop()
             val saved = Bundle()
             controller.saveInstanceState(saved)
-            press(root, wasInFront = false)
+            // A menu left open over the form stays open with it.
+            val kept = openMenu()
+            press(root, wasInFront = false, overlay = kept)
+            assertNotNull("the menu over the form was closed", kept.actions)
             controller.restart().resume()
             settle(controller)
 
@@ -127,9 +136,19 @@ class HomeKeyFormTest {
             assertFalse("the token is in the saved state", holds(saved, token))
 
             // A press while the launcher is in front still goes to the menu, form or not.
-            press(root, wasInFront = true)
+            // It closes any open menu on the way.
+            val inFront = openMenu()
+            press(root, wasInFront = true, overlay = inFront)
             settle(controller)
             assertTrue(root.navigator.atRoot)
+            assertNull("the menu stayed open going to the menu", inFront.actions)
+
+            // On the menu with nothing queued a press does nothing else, but still closes a menu.
+            val atRoot = openMenu()
+            press(root, wasInFront = true, overlay = atRoot)
+            settle(controller)
+            assertTrue(root.navigator.atRoot)
+            assertNull("the menu stayed open on the home menu", atRoot.actions)
         } finally {
             controller.pause().stop().destroy()
         }
