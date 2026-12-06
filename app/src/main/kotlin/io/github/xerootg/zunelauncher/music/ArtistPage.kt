@@ -6,7 +6,6 @@ import io.github.xerootg.zunelauncher.ui.TypeText
 import androidx.compose.foundation.lazy.rememberLazyListState
 import io.github.xerootg.zunelauncher.ui.scrollBar
 import io.github.xerootg.zunelauncher.ui.RowText
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -44,8 +43,6 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -78,6 +75,7 @@ import io.github.xerootg.zunelauncher.motion.zuneHold
 import io.github.xerootg.zunelauncher.motion.zunePress
 import io.github.xerootg.zunelauncher.sources.troubleLine
 import io.github.xerootg.zunelauncher.ui.LocalPalette
+import io.github.xerootg.zunelauncher.ui.lightWash
 import io.github.xerootg.zunelauncher.ui.RoundButton
 import io.github.xerootg.zunelauncher.ui.RoundSpec
 import io.github.xerootg.zunelauncher.ui.ZuneIcon
@@ -553,14 +551,3 @@ private const val FrameUnits = 1f
 
 /** A related artist's name: lines a little closer than the size's own, shaded over the picture. */
 private val RelatedName = ZuneType.TileName.copy(lineHeight = 46.5.sp, shadow = Shaded)
-
-/**
- * A light wash of the page's [colour] over a picture, a little deeper at the top than at the
- * foot, so the picture shows through; the text on it carries its own shadow for contrast.
- */
-private fun Modifier.lightWash(colour: Color): Modifier = background(
-    Brush.verticalGradient(0f to colour.copy(alpha = WashTop), 1f to colour.copy(alpha = WashFoot)),
-)
-
-private const val WashTop = 0.25f
-private const val WashFoot = 0.1f

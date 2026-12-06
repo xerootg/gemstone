@@ -27,6 +27,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import io.github.xerootg.zunelauncher.sources.fetch
+import io.github.xerootg.zunelauncher.sources.sameServerOnly
 import okhttp3.Dispatcher
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -55,6 +56,10 @@ class Artwork(
     // shared client's queue they would hold up the next page of the list behind them. The
     // connections and timeouts are still the shared client's.
     private val http = http.newBuilder().dispatcher(Dispatcher()).build()
+
+    // A cover asked with a sign-in in its headers follows redirects only on its own server, so
+    // the sign-in never goes along to another host; covers at plain public addresses go anywhere.
+    private val signed = this.http.sameServerOnly()
 
     private val resolver = context.contentResolver
     // A few decodes at a time: a fling through a long list asks for covers faster than they
@@ -191,7 +196,7 @@ class Artwork(
         val stream = if (isOpenPicture(artwork)) Stream(artwork) else resolve(artwork, size) ?: return null
         val request = Request.Builder().url(stream.uri).apply { stream.headers.forEach { (k, v) -> header(k, v) } }.build()
         val bytes = try {
-            http.fetch(request) { reply ->
+            (if (stream.headers.isEmpty()) http else signed).fetch(request) { reply ->
                 val body = reply.body
                 when {
                     reply.code == 404 -> null

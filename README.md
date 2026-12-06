@@ -141,6 +141,23 @@ with Jetpack Compose. Licensed under the GNU GPL v3.
   how far you got, and what it is about, as the server tells it. The small play button on a
   film's or an episode's picture plays it at once (hold the row to play from the start); a show
   opens to its seasons, and a season to its episodes, each with its picture.
+- **Pictures**: the owner's Immich library, after videos on home. With no Immich server the page
+  is one row that leads to adding one. Signed in, it is a twist of albums and timeline: the
+  albums by name, and the timeline's months, newest first, each a tile two across with a picture
+  cropped under a light wash, how many it holds large in its corner and its name low down. Holding
+  a tile lights it and offers a slideshow of it. A tile opens that album's or month's own grid,
+  read a month at a time as it nears its end, each tile a picture alone or a video with a play
+  mark; holding one offers share. A picture opens the viewer: the whole picture on the screen,
+  the next and previous a sideways swipe away, pinch or double tap to zoom (the screen-sized
+  preview first, the full-size picture only once zoomed in), and a tap for the controls: back,
+  the slideshow's play and pause (five seconds a picture, a crossfade between them, passing over
+  videos and going round again; zooming stops it, and the screen stays on while it plays) and
+  share. A video shows its picture with a play button that plays it in the video player. Share
+  downloads the original into the app's cache and hands it to Android's share sheet, readable by
+  the app picked there only; nothing goes anywhere until the owner picks one, and shared files
+  are removed after a day, or once ten newer ones are there. Videos are not shared. Using a
+  picture as the background, and uploading, are not built. A server that cannot be read says so
+  in one line, and tapping it asks again.
 - **Video player**: the picture fitted to the screen, turned to landscape if you turn the
   phone. A tap shows or hides the controls (back, previous, play or pause, next, a button that
   makes the picture fill the screen or fit it again, and a line you drag to move through the
@@ -370,8 +387,9 @@ with Jetpack Compose. Licensed under the GNU GPL v3.
   only sealed.
 - **Media sources**: under settings, the phone itself, the podcast feeds subscribed to on it, any
   server that speaks the Subsonic API, such as Navidrome, Jellyfin servers for films and
-  television, Audiobookshelf servers for audiobooks and podcasts, and one gpodder sync server for
-  podcast subscriptions (its add row stays greyed, saying why, while one is signed in). Add one
+  television, Audiobookshelf servers for audiobooks and podcasts, one gpodder sync server for
+  podcast subscriptions and one Immich server for pictures (each of those two add rows stays
+  greyed, saying why, while one is signed in). Add one
   with its address, user name and a password (exchanged for a
   token where the server allows it, and not kept) or an API key where the server offers them.
   The music page then lists the phone and every signed-in server together; once more than one
@@ -382,6 +400,8 @@ with Jetpack Compose. Licensed under the GNU GPL v3.
   kept and the password not. Its videos play the file itself when the phone can decode it and
   the server's transcoded stream when it cannot, and the server is told when a video starts, how
   far it has got and where it stopped, so "continue watching" on its other apps is right.
+  An Immich server takes its address and an API key made in Immich under account settings, API
+  keys, kept sealed like the other sign-ins.
   An Audiobookshelf server takes a password, exchanged for tokens that the phone renews by itself
   and keeps sealed, or an API key made on the server. A gpodder server takes a password and a
   name for this phone; its API signs every call with the password and has no lasting token, so
@@ -532,6 +552,20 @@ this way) and `POST /api/services/<domain>/<service>`
 its token sealed the same way; the chosen entities and their order are kept in preferences, and
 live states in memory only. Web hooks (`automation/webhooks/`) are kept as one sealed list beside
 the sign-ins, left out of backups with them.
+
+Pictures live in `pictures/`, fed by an Immich server (`sources/immich/`). Its account joins the
+library like the media servers but lists no music or video there: it is there so its thumbnails
+load through the artwork loader and its videos play through the player by late address, so the
+key never reaches a queued item, the media session or the artwork cache's keys. The key goes
+only in the `x-api-key` header, and its own calls follow redirects only on the same server, so
+they never hand it to another host. Video playback is the exception for now: it goes through the
+player's shared transport, which every header-signed source uses and which follows a redirect
+anywhere with the header still on. It uses Immich's REST API as it stands from version 2 through the 3.4
+series: `GET /api/server/ping` and `GET /api/users/me` to sign in, `GET /api/albums`,
+`GET /api/timeline/buckets` and `GET /api/timeline/bucket` (the months, and each month's pictures,
+for the whole timeline or one album), `GET /api/assets/<id>` and `GET /api/assets/<id>/original`
+to share, and `GET /api/assets/<id>/thumbnail` (thumbnail, preview or full size) and
+`GET /api/assets/<id>/video/playback` as the loaders' addresses.
 
 Offline listening lives in `offline/`, at the level of the player, so every source whose items
 load late takes part without knowing it. One Media3 cache holds both what was played and what

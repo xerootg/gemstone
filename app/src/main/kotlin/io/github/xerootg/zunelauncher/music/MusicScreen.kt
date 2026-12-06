@@ -72,8 +72,8 @@ private const val NoMusicAnywhere = "no music on this phone or your servers yet"
 @Composable
 fun MusicScreen(app: ZuneApp, requestAccess: () -> Unit, open: (Screen, HeroOrigin?) -> Unit) {
     val local by app.localMedia.access.collectAsState()
-    // Only music servers count here; a home assistant server is an account too, but not one for music.
-    val accounts = app.sources.accounts.collectAsState().value.filter { it.kind != Account.HOME_ASSISTANT }
+    // Only music servers count here; home assistant and immich servers are accounts too, but not ones for music.
+    val accounts = app.sources.accounts.collectAsState().value.filter { it.kind != Account.HOME_ASSISTANT && it.kind != Account.IMMICH }
     val troubles by app.library.troubles.collectAsState()
     val actions = rememberMusicActions(app, open)
     val palette = LocalPalette.current

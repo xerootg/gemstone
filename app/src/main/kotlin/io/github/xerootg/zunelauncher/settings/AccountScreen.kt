@@ -38,7 +38,8 @@ import kotlinx.coroutines.launch
  * server takes a password only, exchanged for a token. A gpodder sync server takes a password
  * only, which is kept sealed since its API has no lasting token, and the name this phone goes by
  * there. A Home Assistant server, for the automation page, takes no user name, only a long-lived
- * access token, kept sealed. A new account when [id] is null, otherwise the saved one, whose address, user name and
+ * access token, kept sealed, and an Immich server, for the pictures page, likewise only an API key
+ * made in Immich. A new account when [id] is null, otherwise the saved one, whose address, user name and
  * device name are filled in; the password is always typed afresh, since it is never shown.
  * Signing in proves the sign-in with the server before anything is saved, and the page says in
  * one line why when it does not work. What is typed lives only in this page's memory.
@@ -57,6 +58,8 @@ fun AccountScreen(app: ZuneApp, id: String?, kind: String) {
     val gpodder = kind == Account.GPODDER
     // A Home Assistant server takes a long-lived access token and no user name.
     val homeAssistant = kind == Account.HOME_ASSISTANT
+    // An Immich server takes an API key made there, and no user name either.
+    val immich = kind == Account.IMMICH
     // Named after the phone until the owner names it otherwise.
     var device by remember { mutableStateOf(existing?.device?.takeIf { it.isNotEmpty() } ?: Build.MODEL.lowercase()) }
     var useKey by remember { mutableStateOf(false) }
@@ -64,13 +67,13 @@ fun AccountScreen(app: ZuneApp, id: String?, kind: String) {
     var problem by remember { mutableStateOf<String?>(null) }
     val secretName = when {
         homeAssistant -> "long-lived access token"
-        useKey -> "api key"
+        useKey || immich -> "api key"
         else -> "password"
     }
     // What still has to be typed before signing in can work, said where the button is greyed.
     val missing = when {
         address.isBlank() -> "type the server address to sign in"
-        !useKey && !homeAssistant && user.isBlank() -> "type the user name to sign in"
+        !useKey && !homeAssistant && !immich && user.isBlank() -> "type the user name to sign in"
         secret.isEmpty() -> "type the $secretName to sign in"
         gpodder && device.isBlank() -> "type a device name to sign in"
         else -> null
@@ -94,6 +97,7 @@ fun AccountScreen(app: ZuneApp, id: String?, kind: String) {
                         audiobookshelf -> "an audiobookshelf server, for audiobooks and podcasts"
                         gpodder -> "a gpodder sync server, such as gpodder.net or one of your own, to keep podcast subscriptions and places in step with other apps"
                         homeAssistant -> "a home assistant server, for its scenes and door locks on the automation page"
+                        immich -> "an immich server, for your albums and timeline on the pictures page"
                         else -> "a server with the subsonic api, such as navidrome"
                     },
                     Modifier.zuneItem(0),
@@ -108,12 +112,13 @@ fun AccountScreen(app: ZuneApp, id: String?, kind: String) {
                     when {
                         !ServerAddress.isPlain(address) -> ""
                         homeAssistant -> "not https: the token and every action cross the network unencrypted"
+                        immich -> "not https: the key and your pictures cross the network unencrypted"
                         else -> "not https: the sign-in and what you play cross the network unencrypted"
                     },
                     Modifier.zuneItem(2),
                 )
             }
-            if (!homeAssistant) item(key = "user") {
+            if (!homeAssistant && !immich) item(key = "user") {
                 ZuneTextBox(
                     user,
                     { user = it; problem = null },
@@ -127,6 +132,7 @@ fun AccountScreen(app: ZuneApp, id: String?, kind: String) {
                 // choice stays in its place, greyed, saying so.
                 val way = when {
                     homeAssistant -> "a long-lived access token"
+                    immich -> "an api key, kept sealed on this phone"
                     jellyfin -> "a password, exchanged for a token and then forgotten; jellyfin signs in no other way here"
                     gpodder -> "a password, kept sealed on this phone"
                     audiobookshelf && useKey -> "an api key made on the server under settings, api keys; tap for a password"
@@ -134,7 +140,7 @@ fun AccountScreen(app: ZuneApp, id: String?, kind: String) {
                     useKey -> "an api key made on the server, for servers that offer them; tap for a password"
                     else -> "a password, exchanged for a token where the server allows it; tap for an api key"
                 }
-                val fixed = jellyfin || gpodder || homeAssistant
+                val fixed = jellyfin || gpodder || homeAssistant || immich
                 SettingRow(
                     "sign in with",
                     Modifier.zuneItem(4),
@@ -143,12 +149,12 @@ fun AccountScreen(app: ZuneApp, id: String?, kind: String) {
                 ) { useKey = !useKey; problem = null }
             }
             // The longer explanations go in a note, which has room for three lines.
-            if (homeAssistant || gpodder) item(key = "wayNote") {
+            if (homeAssistant || gpodder || immich) item(key = "wayNote") {
                 FormNote(
-                    if (homeAssistant) {
-                        "make one in home assistant on your profile page, under security, and paste it below"
-                    } else {
-                        "the gpodder api signs every call with it and has no lasting token"
+                    when {
+                        homeAssistant -> "make one in home assistant on your profile page, under security, and paste it below"
+                        immich -> "make one in immich under account settings, api keys, and paste it below"
+                        else -> "the gpodder api signs every call with it and has no lasting token"
                     },
                     Modifier.zuneItem(4),
                 )
@@ -177,6 +183,7 @@ fun AccountScreen(app: ZuneApp, id: String?, kind: String) {
                             audiobookshelf -> app.sources.signInAudiobookshelf(existing?.id, address, user.trim(), secret, useKey)
                             gpodder -> app.sources.signInGpodder(existing?.id, address, user.trim(), secret, device)
                             homeAssistant -> app.automation.signIn(existing?.id, address, secret)
+                            immich -> app.sources.signInImmich(existing?.id, address, secret)
                             else -> app.sources.signInSubsonic(existing?.id, address, user.trim(), secret, useKey)
                         }
                         busy = false

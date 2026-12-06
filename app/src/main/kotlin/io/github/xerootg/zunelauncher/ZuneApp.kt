@@ -33,6 +33,9 @@ import io.github.xerootg.zunelauncher.music.RatingSaver
 import io.github.xerootg.zunelauncher.navigation.PlaceStore
 import io.github.xerootg.zunelauncher.offline.KeptFallback
 import io.github.xerootg.zunelauncher.offline.Offline
+import io.github.xerootg.zunelauncher.pictures.FullPictures
+import io.github.xerootg.zunelauncher.pictures.PictureShare
+import io.github.xerootg.zunelauncher.pictures.Pictures
 import io.github.xerootg.zunelauncher.scrobbling.ClientInfo
 import io.github.xerootg.zunelauncher.scrobbling.ListenQueue
 import io.github.xerootg.zunelauncher.scrobbling.ScrobbleSettings
@@ -134,6 +137,18 @@ class ZuneApp : Application() {
 
     /** The owner's optional sign-in to the YouTube Music catalogue, kept while the app runs whether it is on or off. */
     lateinit var ytMusicAccount: YtMusicAccount
+        private set
+
+    /** The Immich account's pictures, and the folders opened lately. */
+    lateinit var pictures: Pictures
+        private set
+
+    /** Hands a picture to the share sheet. */
+    lateinit var pictureShare: PictureShare
+        private set
+
+    /** Pictures at full size, for the viewer once zoomed in. */
+    lateinit var fullPictures: FullPictures
         private set
 
     /** Listens only while the activity is in front and asks for it. */
@@ -240,6 +255,9 @@ class ZuneApp : Application() {
         )
         ratingSaver = RatingSaver(library, CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate), retry = sources::retry)
         artwork = Artwork(this, sources.coversChanged, sources.coversReplaced, library::cover, http)
+        pictures = Pictures(sources, CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate))
+        fullPictures = FullPictures(http)
+        pictureShare = PictureShare(this).also { share -> CoroutineScope(Dispatchers.IO).launch { share.cleanUp() } }
         fdroid = fdroidMarket(http)
         watchUpdates()
         // Kept beside the other settings: only the newest release's tag and when it was asked.

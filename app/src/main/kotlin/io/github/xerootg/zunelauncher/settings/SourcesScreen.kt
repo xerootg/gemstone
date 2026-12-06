@@ -17,8 +17,8 @@ import io.github.xerootg.zunelauncher.ui.MenuAction
  * Where music and video come from: the phone itself, the podcasts subscribed to by feed address,
  * each signed-in server with how it is doing, and a row to add each kind of server. Tapping a
  * server opens its sign-in to change it; holding it offers sign out. Later kinds of server join
- * this list as further accounts. There is one podcast sync account at most, and one Home
- * Assistant server, so each row is greyed while there is one, saying why.
+ * this list as further accounts. There is one podcast sync account at most, one Home
+ * Assistant server and one Immich server, so each row is greyed while there is one, saying why.
  */
 @Composable
 fun SourcesScreen(app: ZuneApp, requestMusic: () -> Unit, onOpen: (Screen) -> Unit) {
@@ -30,6 +30,7 @@ fun SourcesScreen(app: ZuneApp, requestMusic: () -> Unit, onOpen: (Screen) -> Un
     val overlay = LocalOverlay.current
     val sync = accounts.firstOrNull { it.kind == Account.GPODDER }
     val homeAssistant = accounts.firstOrNull { it.kind == Account.HOME_ASSISTANT }
+    val immich = accounts.firstOrNull { it.kind == Account.IMMICH }
     // A page of settings like the others, so its rows are the ones the row that opened it has.
     HoldTiming {
         SettingPageFrame("media sources") {
@@ -56,6 +57,11 @@ fun SourcesScreen(app: ZuneApp, requestMusic: () -> Unit, onOpen: (Screen) -> Un
             }
             SettingRow("add a film and television server", detail = "jellyfin") { onOpen(Screen.Account(null, Account.JELLYFIN)) }
             SettingRow("add an audiobook and podcast server", detail = "audiobookshelf") { onOpen(Screen.Account(null, Account.AUDIOBOOKSHELF)) }
+            SettingRow(
+                "add a pictures server",
+                detail = if (immich == null) "immich, for the pictures page" else null,
+                blocked = immich?.let { "one immich server at a time: sign out of ${it.label} first" },
+            ) { onOpen(Screen.Account(null, Account.IMMICH)) }
             SettingRow(
                 "add a podcast sync server",
                 detail = if (sync == null) "gpodder.net, or another server with the gpodder api" else null,

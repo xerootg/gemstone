@@ -15,23 +15,12 @@ import io.github.xerootg.zunelauncher.automation.failureOfStatus
 import io.github.xerootg.zunelauncher.automation.fireLine
 import io.github.xerootg.zunelauncher.automation.statusWords
 import io.github.xerootg.zunelauncher.sources.fetch
+import io.github.xerootg.zunelauncher.sources.redirectFollowable
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
-import okhttp3.HttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
-
-/**
- * Whether a web hook follows a redirect [from] one address [to] another: the same host, and the
- * same port over the same scheme, or plain http on its usual port moving to https on its usual
- * port; never from https down to http.
- */
-internal fun redirectFollowable(from: HttpUrl, to: HttpUrl): Boolean = when {
-    to.host != from.host -> false
-    from.scheme == to.scheme -> to.port == from.port
-    else -> !from.isHttps && from.port == 80 && to.port == 443
-}
 
 /** One answer as far as firing needs it: the status, and where a redirect points. The body is never read. */
 private class Answer(val status: Int, val location: String?)
