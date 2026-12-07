@@ -89,13 +89,18 @@ class VikunjaApi(private val http: OkHttpClient, private val once: OkHttpClient)
 
     internal suspend fun user(server: HttpUrl, jwt: String): VikunjaUser = call(get(api(server, "user"), jwt), VikunjaUser.serializer())
 
-    /** Every project, leaving out the server's own views (Favorites, saved filters), which hold no tasks of their own. */
+    /**
+     * Every project, leaving out the server's own views (Favorites, saved filters), which hold no
+     * tasks of their own. Once each, as a project added during the read can push one onto the next page too.
+     */
     suspend fun projects(server: HttpUrl, jwt: String): List<VikunjaProject> =
-        pages(server, jwt, listOf("projects"), emptyMap(), VikunjaProject.serializer()).filter { it.id > 0 }
+        pages(server, jwt, listOf("projects"), emptyMap(), VikunjaProject.serializer()).filter { it.id > 0 }.distinctBy { it.id }
 
     /**
      * Every task not done across the owner's projects. Newer servers list them at "tasks", older
      * ones at "tasks/all"; servers older still ignore the filter, so done ones are dropped here too.
+     * Pages are read one after another, so a task that joins the open set meanwhile can push the
+     * last one of a page onto the next: each task is kept once.
      */
     internal suspend fun openTasks(server: HttpUrl, jwt: String): List<VikunjaTask> {
         val query = mapOf("filter" to "done = false", "sort_by" to "due_date", "order_by" to "asc")
@@ -105,7 +110,7 @@ class VikunjaApi(private val http: OkHttpClient, private val once: OkHttpClient)
             if (e.kind != VikunjaException.Kind.Missing) throw e
             pages(server, jwt, listOf("tasks", "all"), query, VikunjaTask.serializer())
         }
-        return tasks.filter { !it.done }
+        return tasks.filter { !it.done }.distinctBy { it.id }
     }
 
     /** One task whole, as the server keeps it. */

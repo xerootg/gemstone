@@ -21,6 +21,7 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import java.io.IOException
 import java.time.Instant
 import java.time.LocalTime
 import java.time.ZoneId
@@ -127,9 +128,9 @@ class VikunjaTodo(
         _reading.value = true
         try {
             synchronized(pending) { taken.clear() }
-            val (server, user) = authed { server, jwt -> server to api.user(server, jwt) }
-            val projects = authed { at, jwt -> api.projects(at, jwt) }.filter { !it.archived }
-            val tasks = authed { at, jwt -> api.openTasks(at, jwt) }
+            val (server, user) = authed(at) { server, jwt -> server to api.user(server, jwt) }
+            val projects = authed(at) { server, jwt -> api.projects(server, jwt) }.filter { !it.archived }
+            val tasks = authed(at) { server, jwt -> api.openTasks(server, jwt) }
             publish(at) {
                 val lists = confirmed(listsOf(projects, tasks))
                 readAt = clock()
@@ -138,7 +139,7 @@ class VikunjaTodo(
                 _defaultProject.value = user.settings.defaultProject
                 _lists.value = overlaid(lists)
                 _line.value = null
-                cache.write(FILE, json.encodeToString(Kept.serializer(), Kept(server.toString(), lists, projects, user.settings.defaultProject, user.id)))
+                keep(json.encodeToString(Kept.serializer(), Kept(server.toString(), lists, projects, user.settings.defaultProject, user.id)))
             }
         } catch (e: VikunjaException) {
             publish(at) { _line.value = if (e.kind == VikunjaException.Kind.Offline) "cannot reach vikunja: showing what was read last" else lineOf(e) }
@@ -156,31 +157,33 @@ class VikunjaTodo(
         val tap = Tap(item.copy(checked = checked))
         synchronized(pending) { pending[item.id] = tap }
         _lists.update { place(it, tap.item) }
-        try {
-            // Seen through even if the page that asked goes: the server may already have it.
-            withContext(NonCancellable) {
+        // Seen through to its end, kept or put back, even if the page that asked goes: the server may already have it.
+        withContext(NonCancellable) {
+            try {
                 writes.withLock {
-                    // Signed in or out while this waited: the task is the account's before.
-                    if (epoch != at) throw VikunjaException(VikunjaException.Kind.SignedOut)
-                    authed { server, jwt ->
+                    authed(at) { server, jwt ->
                         val task = api.task(server, jwt, id)
                         api.update(server, jwt, id, JsonObject(task + ("done" to JsonPrimitive(checked))))
                     }
                 }
+                publish(at) {
+                    synchronized(pending) { taken[item.id] = tap.item }
+                    _line.value = null
+                }
+            } catch (e: CancellationException) {
+                // Not an answer from the server: nothing is known to put back.
+                throw e
+            } catch (e: Exception) {
+                // Put back as the server last had it (not as an earlier tap showed it), unless a
+                // later tap of the same task has replaced this one.
+                val mine = synchronized(pending) { pending[item.id] === tap }
+                publish(at) {
+                    if (mine) _lists.update { lists -> lastConfirmed(item.id)?.let { place(lists, it) } ?: remove(lists, item.id) }
+                    _line.value = (if (checked) "could not mark it done" else "could not mark it not done") + ": " + lineOf(e)
+                }
+            } finally {
+                synchronized(pending) { if (pending[item.id] === tap) pending.remove(item.id) }
             }
-            publish(at) {
-                synchronized(pending) { taken[item.id] = tap.item }
-                _line.value = null
-            }
-        } catch (e: Exception) {
-            // Put back as the server last had it (not as an earlier tap showed it), unless a
-            // later tap of the same task has replaced this one.
-            val mine = synchronized(pending) { pending[item.id] === tap }
-            if (mine) publish(at) { _lists.update { lists -> lastConfirmed(item.id)?.let { place(lists, it) } ?: remove(lists, item.id) } }
-            if (e is CancellationException) throw e
-            publish(at) { _line.value = (if (checked) "could not mark it done" else "could not mark it not done") + ": " + lineOf(e) }
-        } finally {
-            synchronized(pending) { if (pending[item.id] === tap) pending.remove(item.id) }
         }
     }
 
@@ -191,33 +194,31 @@ class VikunjaTodo(
         if (title.isEmpty()) return "type what to do first"
         blockedLine()?.let { return it }
         val at = epoch
-        return try {
-            // Not read yet (nothing kept, and offline since signing in): asked for now.
-            val project = target() ?: authed { server, jwt -> api.user(server, jwt) }.settings.defaultProject.also { found ->
+        // Seen through to its end even if the page that asked goes, so a task the server added is shown.
+        return withContext(NonCancellable) {
+            try {
+                // Not read yet (nothing kept, and offline since signing in): asked for now.
+                val project = target() ?: authed(at) { server, jwt -> api.user(server, jwt) }.settings.defaultProject.also { found ->
+                    publish(at) {
+                        _defaultProject.value = found
+                        _addBlocked.value = blockedLine()
+                    }
+                }
+                if (project == 0L) return@withContext NO_PROJECT
+                val body = buildJsonObject {
+                    put("title", title)
+                    if (dueToday) put("due_date", endOfToday())
+                }
+                val task = writes.withLock { authed(at) { server, jwt -> api.create(server, jwt, project, body) } }
+                val added = itemOf(task, _projects.value.firstOrNull { it.id == project }?.title.orEmpty())
                 publish(at) {
-                    _defaultProject.value = found
-                    _addBlocked.value = blockedLine()
+                    synchronized(pending) { taken[added.id] = added }
+                    _lists.update { place(it, added) }
                 }
+                null
+            } catch (e: VikunjaException) {
+                "could not add it: " + lineOf(e)
             }
-            if (project == 0L) return NO_PROJECT
-            val body = buildJsonObject {
-                put("title", title)
-                if (dueToday) put("due_date", endOfToday())
-            }
-            val task = withContext(NonCancellable) {
-                writes.withLock {
-                    if (epoch != at) throw VikunjaException(VikunjaException.Kind.SignedOut)
-                    authed { server, jwt -> api.create(server, jwt, project, body) }
-                }
-            }
-            val added = itemOf(task, _projects.value.firstOrNull { it.id == project }?.title.orEmpty())
-            publish(at) {
-                synchronized(pending) { taken[added.id] = added }
-                _lists.update { place(it, added) }
-            }
-            null
-        } catch (e: VikunjaException) {
-            "could not add it: " + lineOf(e)
         }
     }
 
@@ -232,7 +233,7 @@ class VikunjaTodo(
             pending.clear()
             taken.clear()
         }
-        cache.write(FILE, null)
+        keep(null)
         readLists = emptyList()
         _lists.value = emptyList()
         _projects.value = emptyList()
@@ -248,14 +249,31 @@ class VikunjaTodo(
     }
 
     // A call with a current JWT; turned down, the JWT is renewed once and the call made again.
-    private suspend fun <T> authed(call: suspend (HttpUrl, String) -> T): T {
-        val (server, jwt) = tokens.current()
+    // Made only while the account is still the one [at] was taken under: a sign-in to another
+    // account while a JWT was fetched or renewed would otherwise get this account's call.
+    private suspend fun <T> authed(at: Int, call: suspend (HttpUrl, String) -> T): T {
+        val (server, jwt) = still(at) { tokens.current() }
         return try {
             call(server, jwt)
         } catch (e: VikunjaException) {
             if (e.kind != VikunjaException.Kind.SignedOut) throw e
-            val (again, fresh) = tokens.afterRefusal(jwt)
+            val (again, fresh) = still(at) { tokens.afterRefusal(jwt) }
             call(again, fresh)
+        }
+    }
+
+    private suspend fun <T> still(at: Int, fetch: suspend () -> T): T {
+        if (epoch != at) throw VikunjaException(VikunjaException.Kind.SignedOut)
+        return fetch().also { if (epoch != at) throw VikunjaException(VikunjaException.Kind.SignedOut) }
+    }
+
+    // The cache only saves a read at the next start: when it cannot be written (a full disk) the
+    // tasks are still shown; an old one that cannot be removed stays tied to its server and user.
+    private fun keep(text: String?) {
+        try {
+            cache.write(FILE, text)
+        } catch (e: IOException) {
+            // Read again from the server next time.
         }
     }
 
@@ -296,7 +314,7 @@ class VikunjaTodo(
         val (server, user) = account.owner() ?: return null
         val text = cache.read(FILE) ?: return null
         return try {
-            json.decodeFromString(Kept.serializer(), text).takeIf { it.server == server && it.user == user }
+            json.decodeFromString(Kept.serializer(), text).takeIf { it.server == server && it.user == user }?.let { it.copy(lists = unique(it.lists)) }
         } catch (e: Exception) {
             null
         }
@@ -343,9 +361,17 @@ class VikunjaTodo(
         /** [projects] as lists of their [tasks], in the projects' order; tasks in an archived or unknown project are left out. */
         internal fun listsOf(projects: List<VikunjaProject>, tasks: List<VikunjaTask>): List<TodoList> {
             val byProject = tasks.groupBy { it.projectId }
-            return projects.map { project ->
-                TodoList(project.id.toString(), project.title, byProject[project.id].orEmpty().map { itemOf(it, project.title) })
-            }
+            return unique(
+                projects.map { project ->
+                    TodoList(project.id.toString(), project.title, byProject[project.id].orEmpty().map { itemOf(it, project.title) })
+                },
+            )
+        }
+
+        /** [lists] with each list and each task in them once, the first one kept: the pages name their rows by id, and two rows of one name stop them. */
+        internal fun unique(lists: List<TodoList>): List<TodoList> {
+            val seen = HashSet<String>()
+            return lists.distinctBy { it.id }.map { list -> list.copy(items = list.items.filter { seen.add(it.id) }) }
         }
 
         /** [item] in place of the one with its id, or added to its list when it is not there. */

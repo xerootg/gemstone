@@ -1,5 +1,6 @@
 package io.github.xerootg.gemstone.todo.vikunja
 
+import io.github.xerootg.gemstone.backup.InstallBox
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -261,6 +262,22 @@ class VikunjaSessionTest {
         assertEquals("/api/v1/user/token/refresh", server.takeRequest().requestUrl!!.encodedPath)
         assertEquals("Bearer $next", server.takeRequest().getHeader("Authorization"))
         assertNull(rig.vikunja.todo.line.value)
+    }
+
+    @Test
+    fun aSessionTheKeyStoreCanNoLongerOpenAsksToSignInAgain() {
+        rig.signedIn(VikunjaSession(rig.freshJwt(), "r1"))
+        // The same stored account under a key store that was reset.
+        val reset = VikunjaAccount(rig.values, InstallBox())
+        val tokens = VikunjaTokens(reset, rig.api) { rig.now }
+        try {
+            runBlocking { tokens.current() }
+            fail("a session that cannot be opened must not pass")
+        } catch (e: VikunjaException) {
+            assertEquals(VikunjaException.Kind.SignedOut, e.kind)
+        }
+        assertEquals(VikunjaAccount.State.SignedOut(rig.address, VikunjaAccount.SIGN_IN_AGAIN), reset.state.value)
+        assertEquals(0, server.requestCount)
     }
 
     @Test

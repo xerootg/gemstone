@@ -147,6 +147,35 @@ class VikunjaTodoTest {
     }
 
     @Test
+    fun aTaskPushedOntoTheNextPageDuringTheReadShowsOnce() {
+        // A task joined the open set between the two pages, so the last of page one comes again first on page two.
+        val page1 = (1..50).joinToString(",", "[", "]") { """{"id":$it,"title":"t$it","project_id":3}""" }
+        server.enqueue(json(user))
+        server.enqueue(json(projects))
+        server.enqueue(json(page1).addHeader("x-pagination-total-pages", "2"))
+        server.enqueue(json("""[{"id":50,"title":"t50","project_id":3},{"id":51,"title":"t51","project_id":3}]""").addHeader("x-pagination-total-pages", "2"))
+        runBlocking { todo.refresh(manual = true) }
+        val ids = items().map { it.id }
+        assertEquals(51, ids.size)
+        assertEquals(ids.toSet().size, ids.size)
+        // Nor is it kept twice for the next start.
+        val again = VikunjaTodo(rig.account, rig.api, VikunjaTokens(rig.account, rig.api) { rig.now }, rig.cache, { rig.now })
+        server.enqueue(json("""{"message":"Internal error"}""", 500))
+        runBlocking { again.refresh(manual = false) }
+        assertEquals(ids, again.lists.value.flatMap { it.items }.map { it.id })
+    }
+
+    @Test
+    fun aTaskKeptTwiceShowsOnce() {
+        val item = """{"id":"5","listId":"3","text":"a","checked":false}"""
+        rig.cache.write("tasks.json", """{"server":"${rig.address}","user":7,"lists":[{"id":"3","title":"Inbox","items":[$item,$item]},{"id":"3","title":"Inbox","items":[$item]}]}""")
+        server.enqueue(json("""{"message":"Internal error"}""", 500))
+        runBlocking { todo.refresh(manual = false) }
+        assertEquals(listOf("3"), todo.lists.value.map { it.id })
+        assertEquals(listOf("5"), items().map { it.id })
+    }
+
+    @Test
     fun aPageShowingAgainSoonAfterDoesNotReadAgainButAskingDoes() {
         read()
         runBlocking { todo.refresh(manual = false) }
@@ -227,6 +256,43 @@ class VikunjaTodoTest {
         }
         assertEquals(before + 2, server.requestCount)
         assertTrue(items().isEmpty())
+        assertNull(todo.line.value)
+    }
+
+    @Test
+    fun aTickTurnedDownWhileTheAccountChangesIsNotTriedAgainUnderTheNewOne() {
+        read()
+        val bins = items().single { it.id == "11" }
+        val before = server.requestCount
+        server.enqueue(json("""{"message":"expired"}""", 401).setHeadersDelay(400, TimeUnit.MILLISECONDS))
+        runBlocking {
+            val tick = launch(Dispatchers.IO) { todo.setChecked(bins, true) }
+            while (server.requestCount < before + 1) delay(10)
+            // Signed into another account while the refusal was on its way.
+            todo.clear()
+            tick.join()
+        }
+        // Neither a renewal nor the call again.
+        assertEquals(before + 1, server.requestCount)
+        assertNull(todo.line.value)
+    }
+
+    @Test
+    fun aTickIsSeenThroughWhenThePageThatAskedGoes() {
+        read()
+        val bins = items().single { it.id == "11" }
+        val before = server.requestCount
+        server.enqueue(json("""{"id":11,"title":"Bins out","done":false,"project_id":4}"""))
+        server.enqueue(json("""{"id":11,"title":"Bins out","done":true,"project_id":4}""").setHeadersDelay(400, TimeUnit.MILLISECONDS))
+        runBlocking {
+            val tick = launch(Dispatchers.IO) { todo.setChecked(bins, true) }
+            while (server.requestCount < before + 2) delay(10)
+            // The page goes while the write is on its way: the write finishes, and is kept.
+            tick.cancel()
+            tick.join()
+        }
+        assertEquals(before + 2, server.requestCount)
+        assertTrue(items().single { it.id == "11" }.checked)
         assertNull(todo.line.value)
     }
 

@@ -87,6 +87,17 @@ class VikunjaAccount(private val values: KeyValues, private val box: SecretBox) 
         if (session() == ended) write(now.copy(session = null))
     }
 
+    /**
+     * A session kept that can no longer be opened (the key store was reset) goes, so the account
+     * says to sign in again instead of showing a sign-in that cannot be used. Only checked when a
+     * call needs the session, as opening it touches the key store.
+     */
+    @Synchronized
+    fun dropUnopenable() {
+        val now = stored ?: return
+        if (now.session != null && session() == null) write(now.copy(session = null))
+    }
+
     /** New tasks go to [project], or to the default project in Vikunja when 0. */
     @Synchronized
     fun chooseProject(project: Long) {

@@ -57,6 +57,7 @@ class VikunjaTokens(private val account: VikunjaAccount, private val api: Vikunj
     private fun active(): Pair<HttpUrl, VikunjaSession> {
         val server = account.addresses()?.first?.toHttpUrlOrNull()
         val session = account.session()
+        if (session == null) account.dropUnopenable()
         if (server == null || session == null) throw VikunjaException(VikunjaException.Kind.SignedOut)
         return server to session
     }
