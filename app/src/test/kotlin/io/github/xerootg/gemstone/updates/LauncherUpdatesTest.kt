@@ -38,7 +38,7 @@ class LauncherUpdatesTest {
         server.shutdown()
     }
 
-    private fun updates(code: Long = 9) = LauncherUpdates(http, values, code, "0.2.9", scope, { now }, server.url("/latest").toString())
+    private fun updates(code: Long = 90) = LauncherUpdates(http, values, code, "0.2.9", scope, { now }, server.url("/latest").toString())
 
     @Test
     fun aNewerReleaseIsFoundAndShownAgainAfterARestart() = runBlocking {

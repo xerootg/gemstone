@@ -23,7 +23,7 @@ object LauncherRepo {
 
 /**
  * A release of the launcher: its tag `v<series>.<build>`, the version name after the "v", and
- * the version code, which is the build number. [page] is its page on GitHub, made from the tag
+ * the version code, which is the build number times [CODE_STEP]. [page] is its page on GitHub, made from the tag
  * rather than taken from the answer, so nothing but this project's own release page is opened.
  */
 data class Release(val tag: String, val versionName: String, val versionCode: Long) {
@@ -66,8 +66,8 @@ fun parseRelease(json: String): Release? {
     }
     if (answer.draft) return null
     val match = Tag.matchEntire(answer.tag ?: return null) ?: return null
-    val code = match.groupValues[2].toLongOrNull() ?: return null
-    return Release(answer.tag, match.groupValues[1], code)
+    val build = match.groupValues[2].toLongOrNull() ?: return null
+    return Release(answer.tag, match.groupValues[1], build * CODE_STEP)
 }
 
 /** What [answer] (GitHub's reply, or null when it could not be read) says against the running [versionCode]. */
@@ -87,6 +87,13 @@ fun backgroundCheckDue(lastChecked: Long?, now: Long, unmetered: Boolean): Boole
 
 const val DAY_MS = 24L * 60 * 60 * 1000
 
+/**
+ * A release's version code is its build number times this, as the release workflow sets it. The
+ * codes between two releases are left for builds made elsewhere from the same code, so such a
+ * build is newer than the release it follows and older than the next one.
+ */
+const val CODE_STEP = 10L
+
 /** Why an answer that came is not used. */
 internal const val Unreadable = "github's answer could not be read"
 
@@ -96,4 +103,4 @@ private class LatestRelease(@SerialName("tag_name") val tag: String? = null, val
 
 private val ReleaseJson = Json { ignoreUnknownKeys = true }
 
-private val Tag = Regex("""v((?:0|[1-9][0-9]{0,8})\.(?:0|[1-9][0-9]{0,8})\.([1-9][0-9]{0,17}))""")
+private val Tag = Regex("""v((?:0|[1-9][0-9]{0,8})\.(?:0|[1-9][0-9]{0,8})\.([1-9][0-9]{0,16}))""")
