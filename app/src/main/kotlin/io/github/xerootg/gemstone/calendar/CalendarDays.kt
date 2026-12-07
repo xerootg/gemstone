@@ -87,8 +87,9 @@ object CalendarDays {
             }
             val before = event.begin < dayStart
             val after = event.end > dayEnd
-            // Running through the whole day, a timed event has no time to show there.
-            val whole = before && after
+            // Running through the whole day, a timed event has no time to show there; one from
+            // midnight to midnight covers it too.
+            val whole = event.begin <= dayStart && event.end >= dayEnd
             (if (whole) band else timed) += DayEvent(event, whole, before, after, dayOf, days)
         }
         band.sortWith(compareBy<DayEvent>({ it.event.begin }, { it.event.title }, { it.event.id }))

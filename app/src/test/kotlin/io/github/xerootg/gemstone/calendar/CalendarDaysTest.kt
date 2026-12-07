@@ -58,6 +58,17 @@ class CalendarDaysTest {
     }
 
     @Test
+    fun aTimedEventFromMidnightToMidnightJoinsTheBand() {
+        val wholeDay = timed("whole day", at(day, 0), at(day.plusDays(1), 0))
+        val plan = CalendarDays.plan(listOf(wholeDay), day, zone)
+        assertTrue(plan.timed.isEmpty())
+        assertEquals("all day", CalendarDays.timeLine(plan.allDay.single(), twelve))
+        // Running on to midnight after a day it starts in, it covers the next day whole as well.
+        val shift = timed("shift", at(day, 9), at(day.plusDays(2), 0))
+        assertEquals("all day (day 2 of 2)", CalendarDays.timeLine(CalendarDays.plan(listOf(shift), day.plusDays(1), zone).allDay.single(), twelve))
+    }
+
+    @Test
     fun aTimedEventOverSeveralDaysStartsEndsAndRunsThroughTheDaysBetween() {
         val conference = timed("conference", at(day, 18), at(day.plusDays(2), 11))
         val first = CalendarDays.plan(listOf(conference), day, zone)
