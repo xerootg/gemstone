@@ -51,6 +51,9 @@ class VikunjaTokens(private val account: VikunjaAccount, private val api: Vikunj
         }
     }
 
+    /** Runs [block] while no renewal is on its way, so a session it reads is the latest one and no renewal spends it meanwhile. */
+    suspend fun <T> settled(block: () -> T): T = withContext(NonCancellable) { lock.withLock { block() } }
+
     private fun active(): Pair<HttpUrl, VikunjaSession> {
         val server = account.addresses()?.first?.toHttpUrlOrNull()
         val session = account.session()

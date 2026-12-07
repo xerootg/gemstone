@@ -1,12 +1,16 @@
 package io.github.xerootg.gemstone.todo.vikunja
 
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import okhttp3.mockwebserver.Dispatcher
+import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.RecordedRequest
 import okhttp3.mockwebserver.SocketPolicy
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -17,6 +21,7 @@ import org.junit.Assert.fail
 import org.junit.Before
 import org.junit.Test
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 
 class VikunjaSessionTest {
     private lateinit var server: MockWebServer
@@ -286,6 +291,35 @@ class VikunjaSessionTest {
         assertEquals("/api/v1/user/logout", logout.requestUrl!!.encodedPath)
         assertEquals("Bearer $next", logout.getHeader("Authorization"))
         // Nothing renewed is kept.
+        assertTrue(rig.values.map.isEmpty())
+    }
+
+    @Test
+    fun signingOutDuringARenewalWaitsForItAndEndsTheRenewedSession() {
+        rig.signedIn(VikunjaSession(rig.freshJwt("old"), "r1"))
+        rig.now += 11 * 60_000
+        val next = rig.freshJwt("next")
+        val refreshes = AtomicInteger()
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse = when (request.requestUrl!!.encodedPath) {
+                "/api/v1/user/token/refresh" -> {
+                    refreshes.incrementAndGet()
+                    json("""{"token":"$next"}""").addHeader("Set-Cookie", "vikunja_refresh_token=r2; Path=/api/v1/user/token/refresh").setHeadersDelay(300, TimeUnit.MILLISECONDS)
+                }
+                "/api/v1/user/logout" -> json("""{"message":"Successfully logged out."}""")
+                else -> json("""{"message":"Internal error"}""", 500)
+            }
+        }
+        runBlocking {
+            // A read starts the renewal; sign-out comes while its answer is on the way.
+            val reading = launch(Dispatchers.IO) { rig.vikunja.todo.refresh(manual = true) }
+            while (refreshes.get() == 0) delay(10)
+            rig.vikunja.signOut()
+            reading.join()
+        }
+        assertEquals(1, refreshes.get())
+        val logout = generateSequence { server.takeRequest(1, TimeUnit.SECONDS) }.first { it.requestUrl!!.encodedPath == "/api/v1/user/logout" }
+        assertEquals("Bearer $next", logout.getHeader("Authorization"))
         assertTrue(rig.values.map.isEmpty())
     }
 
