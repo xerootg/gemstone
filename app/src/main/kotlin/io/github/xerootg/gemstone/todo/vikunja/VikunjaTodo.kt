@@ -127,7 +127,14 @@ class VikunjaTodo(
         if (!manual && clock() - readAt < FRESH_MS) return
         _reading.value = true
         try {
-            synchronized(pending) { taken.clear() }
+            // What the server took so far becomes part of what it last had, so a read that fails
+            // still leaves a refused tap something true to go back to; then this read collects anew.
+            publish(at) {
+                synchronized(pending) {
+                    readLists = confirmed(readLists)
+                    taken.clear()
+                }
+            }
             val (server, user) = authed(at) { server, jwt -> server to api.user(server, jwt) }
             val projects = authed(at) { server, jwt -> api.projects(server, jwt) }.filter { !it.archived }
             val tasks = authed(at) { server, jwt -> api.openTasks(server, jwt) }
@@ -213,7 +220,8 @@ class VikunjaTodo(
                 val added = itemOf(task, _projects.value.firstOrNull { it.id == project }?.title.orEmpty())
                 publish(at) {
                     synchronized(pending) { taken[added.id] = added }
-                    _lists.update { place(it, added) }
+                    // Added before anything was read, its project is not listed yet.
+                    _lists.update { lists -> place(if (lists.any { it.id == added.listId }) lists else lists + TodoList(added.listId, added.listName, emptyList()), added) }
                 }
                 null
             } catch (e: VikunjaException) {

@@ -402,6 +402,8 @@ class VikunjaTodoTest {
         assertEquals("/api/v1/user", server.takeRequest().requestUrl!!.encodedPath)
         assertEquals("/api/v1/projects/3/tasks", server.takeRequest().requestUrl!!.encodedPath)
         assertEquals(3L, todo.defaultProject.value)
+        // Shown at once, though no project has been read yet.
+        assertEquals(listOf("22"), items().map { it.id })
     }
 
     @Test
@@ -437,6 +439,20 @@ class VikunjaTodoTest {
         }
         assertTrue(items().isEmpty())
         assertTrue(rig.cache.map.isEmpty())
+    }
+
+    @Test
+    fun aTickTheServerTookStaysWhatARefusedUntickGoesBackToAfterAFailedRead() {
+        read()
+        val bins = items().single { it.id == "11" }
+        server.enqueue(json("""{"id":11,"title":"Bins out","done":false,"project_id":4}"""))
+        server.enqueue(json("""{"id":11,"title":"Bins out","done":true,"project_id":4}"""))
+        runBlocking { todo.setChecked(bins, true) }
+        server.enqueue(json("""{"message":"Internal error"}""", 500))
+        runBlocking { todo.refresh(manual = true) }
+        server.enqueue(json("", 503))
+        runBlocking { todo.setChecked(bins.copy(checked = true), false) }
+        assertTrue(items().single { it.id == "11" }.checked)
     }
 
     @Test
