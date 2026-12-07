@@ -23,13 +23,11 @@ interface TodoSource {
 
     /** Marks [item] done or not done at the source; [lists] follows once the source has it. */
     suspend fun setChecked(item: TodoItem, checked: Boolean)
-
-    /** The items not yet done that are due on [date], across every list, in list order. */
-    fun dueOn(date: LocalDate): List<TodoItem> = Todos.dueOn(lists.value, date)
 }
 
 /** Reading to-do lists without a screen. */
 object Todos {
+    /** The items in [lists] not yet done that are due on [date], across every list, in list order. */
     fun dueOn(lists: List<TodoList>, date: LocalDate): List<TodoItem> =
         lists.flatMap { list -> list.items.filter { !it.checked && it.due == date } }
 }

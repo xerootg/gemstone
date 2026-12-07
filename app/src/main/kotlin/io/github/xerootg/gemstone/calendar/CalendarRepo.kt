@@ -28,14 +28,21 @@ class CalendarRepo(private val context: Context) {
     private val _granted = MutableStateFlow(false)
     val granted: StateFlow<Boolean> = _granted
 
-    /** Goes up whenever anything in the calendar changes, as when it syncs, so pages read again. */
+    /**
+     * Goes up once the calendar has changed, as when it syncs, so pages read again. A sync sends
+     * a burst of changes; it goes up once the burst has been quiet for [Settle], so a page reads
+     * once for the burst rather than starting a read for every change in it.
+     */
     private val _changes = MutableStateFlow(0)
     val changes: StateFlow<Int> = _changes
 
+    private val main = Handler(Looper.getMainLooper())
+    private val bump = Runnable { _changes.value++ }
     private var watching = false
-    private val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
+    private val observer = object : ContentObserver(main) {
         override fun onChange(selfChange: Boolean) {
-            _changes.value++
+            main.removeCallbacks(bump)
+            main.postDelayed(bump, Settle)
         }
     }
 
@@ -114,6 +121,7 @@ class CalendarRepo(private val context: Context) {
     private companion object {
         const val TAG = "CalendarRepo"
         const val HOUR = 60 * 60 * 1000L
+        const val Settle = 500L
 
         // In the order the reader takes them. The display colour is the event's own, or else its calendar's.
         val Projection = arrayOf(

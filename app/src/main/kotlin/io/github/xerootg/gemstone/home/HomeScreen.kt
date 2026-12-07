@@ -64,6 +64,7 @@ import io.github.xerootg.gemstone.automation.actionLine
 import io.github.xerootg.gemstone.automation.pinTap
 import io.github.xerootg.gemstone.automation.pinnedLine
 import io.github.xerootg.gemstone.calendar.EventRow
+import io.github.xerootg.gemstone.calendar.rememberNow
 import io.github.xerootg.gemstone.calendar.rememberTimeSetting
 import io.github.xerootg.gemstone.calendar.rememberTodayAhead
 import io.github.xerootg.gemstone.apps.Internet
@@ -594,8 +595,9 @@ private fun QuickList(
         LaunchedEffect(groups) { openApps.retainAll(groups.map { it.second.owner }.toSet()) }
         val recents = shown.history.mapNotNull { byKey[it] }
         val folded = app.prefs.homeFolded
-        val todayAhead = rememberTodayAhead(app.calendar)
-        val timeSetting = rememberTimeSetting()
+        val clock = rememberNow()
+        val timeSetting = rememberTimeSetting(clock)
+        val todayAhead = rememberTodayAhead(app.calendar, clock, timeSetting)
         // Each part in the owner's order; one with nothing to show is left out, as before.
         for (section in app.prefs.homeOrder) key(section) {
             val fold = section in folded

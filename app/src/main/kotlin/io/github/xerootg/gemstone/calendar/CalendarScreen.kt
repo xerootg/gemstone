@@ -1,5 +1,6 @@
 package io.github.xerootg.gemstone.calendar
 
+import android.util.Log
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
@@ -15,13 +16,19 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
 import io.github.xerootg.gemstone.GemApp
 import io.github.xerootg.gemstone.motion.gemHold
 import io.github.xerootg.gemstone.motion.gemItem
@@ -30,7 +37,9 @@ import io.github.xerootg.gemstone.music.EmptyLine
 import io.github.xerootg.gemstone.music.ListHeading
 import io.github.xerootg.gemstone.music.LoadingLine
 import io.github.xerootg.gemstone.todo.TodoItem
+import io.github.xerootg.gemstone.todo.TodoList
 import io.github.xerootg.gemstone.todo.TodoSource
+import io.github.xerootg.gemstone.todo.Todos
 import io.github.xerootg.gemstone.ui.AllLines
 import io.github.xerootg.gemstone.ui.GemIcon
 import io.github.xerootg.gemstone.ui.GemPivot
@@ -46,6 +55,7 @@ import io.github.xerootg.gemstone.ui.gemUnits
 import io.github.xerootg.gemstone.ui.hangFrom
 import io.github.xerootg.gemstone.ui.listFoot
 import io.github.xerootg.gemstone.ui.scrollBar
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
@@ -72,8 +82,8 @@ fun CalendarScreen(app: GemApp, requestAccess: () -> Unit) {
             )
             return@GemScreen
         }
-        val setting = rememberTimeSetting()
         val now = rememberNow()
+        val setting = rememberTimeSetting(now)
         val todo by app.todo.collectAsState()
         GemPivot(listOf("day", "agenda", "to-do")) { page ->
             when (page) {
@@ -98,37 +108,43 @@ private fun SectionList(top: Float, content: LazyListScope.() -> Unit) {
 }
 
 // The date heading's block, and where its date and the line under it hang in it, in units: the
-// title and second line of an item page, so the toolbar under them stands where it does there.
-private const val DateBlock = 62f
+// title and second line of an item page, so the toolbar under them stands as far below as it
+// does there, and the list under the toolbar as far below that.
+private const val DateBlock = 66f
 private const val DateTop = 4f
 private const val DateLineTop = 26f
 
 @Composable
-private fun DaySection(app: GemApp, setting: TimeSetting, now: Long, todo: TodoSource?) {
-    // Kept as days from today, so the page still shows today after midnight passes.
-    var offset by rememberSaveable { mutableIntStateOf(0) }
+private fun DaySection(app: GemApp, setting: TimeSetting, now: Long, todoSource: TodoSource?) {
+    // The day stepped to, as an epoch day; none while on today, so today is followed past
+    // midnight while a day stepped to stays put.
+    var picked by rememberSaveable { mutableStateOf<Long?>(null) }
     val today = dateOf(now, setting)
-    val day = today.plusDays(offset.toLong())
+    val day = picked?.let(LocalDate::ofEpochDay) ?: today
+    val step = { by: Long -> picked = day.plusDays(by).takeIf { it != today }?.toEpochDay() }
     val (from, to) = remember(day, setting.zone) { readSpan(day, day.plusDays(1), setting.zone) }
     val window = rememberEvents(app.calendar, from, to)
     val plan = remember(window, day, setting.zone) { window?.let { CalendarDays.plan(it.events, day, setting.zone) } }
-    val canAdd = remember { app.calendar.hasCalendarApp() }
+    val hasApp = rememberHasCalendarApp(app.calendar)
+    val todo by produceState(emptyList<TodoList>(), todoSource) {
+        todoSource?.lists?.collect { value = it } ?: run { value = emptyList() }
+    }
+    val due = remember(todo, day) { Todos.dueOn(todo, day) }
     SectionList(top = 0f) {
-        item(key = "date") { DateHeading(day, today, setting, Modifier.gemItem(1)) { offset = 0 } }
+        item(key = "date") { DateHeading(day, today, setting, Modifier.gemItem(1)) { picked = null } }
         item(key = "toolbar") {
             GemToolbar(
                 listOf(
-                    ToolbarAction(GemIcon.Back, "previous day") { offset-- },
-                    ToolbarAction(GemIcon.Add, "new event", enabled = canAdd) { app.calendar.add(CalendarDays.newEventStart(day, now, setting.zone)) },
-                    ToolbarAction(GemIcon.Forward, "next day") { offset++ },
+                    ToolbarAction(GemIcon.Back, "previous day") { step(-1) },
+                    ToolbarAction(GemIcon.Add, "new event", enabled = hasApp != false) { app.calendar.add(CalendarDays.newEventStart(day, now, setting.zone)) },
+                    ToolbarAction(GemIcon.Forward, "next day") { step(1) },
                 ),
                 Modifier.gemItem(2),
-                gap = 16f,
             )
         }
-        if (!canAdd) item(key = "no app") { EmptyLine("no calendar app is installed, so events cannot be opened or added", Modifier.padding(bottom = gemUnits(16f))) }
+        if (hasApp == false) item(key = "no app") { EmptyLine("no calendar app is installed, so events cannot be opened or added", Modifier.padding(bottom = gemUnits(16f))) }
         if (plan == null) return@SectionList
-        if (plan.isEmpty) item(key = "empty") { EmptyLine(if (offset == 0) "nothing on your calendars today" else "nothing on your calendars this day") }
+        if (plan.isEmpty) item(key = "empty") { EmptyLine(if (day == today) "nothing on your calendars today" else "nothing on your calendars this day") }
         for (event in plan.allDay) {
             item(key = "band" + event.event.key) { EventRow(event, setting, Modifier.gemItem(3)) { app.calendar.open(event.event) } }
         }
@@ -139,12 +155,11 @@ private fun DaySection(app: GemApp, setting: TimeSetting, now: Long, todo: TodoS
             item(key = event.event.key) { EventRow(event, setting, Modifier.gemItem(3)) { app.calendar.open(event.event) } }
         }
         if (nowAt == plan.timed.size) item(key = "now") { NowLine(now, setting) }
-        item(key = "todo heading") { ListHeading("to-do") }
-        val due = todo?.dueOn(day).orEmpty()
+        item(key = "todo heading") { Box(Modifier.semantics { heading() }) { ListHeading("to-do") } }
         when {
-            todo == null -> item(key = "todo none") { EmptyLine(NoTodoSource) }
-            due.isEmpty() -> item(key = "todo empty") { EmptyLine(if (offset == 0) "nothing due today" else "nothing due this day") }
-            else -> for (entry in due) item(key = "todo" + entry.id) { TodoRow(todo, entry) }
+            todoSource == null -> item(key = "todo none") { EmptyLine(NoTodoSource) }
+            due.isEmpty() -> item(key = "todo empty") { EmptyLine(if (day == today) "nothing due today" else "nothing due this day") }
+            else -> for (entry in due) item(key = "todo/" + entry.listId + "/" + entry.id) { TodoRow(todoSource, entry) }
         }
     }
 }
@@ -239,7 +254,9 @@ private fun TodoSection(todo: TodoSource?) {
 
 /**
  * One thing to do. A tap checks it or unchecks it at its source; a done one is dimmed, its line
- * saying so, as nothing here draws boxes or ticks.
+ * saying so, as nothing here draws boxes or ticks. Screen readers hear it as a check box. A
+ * source that fails to take the change leaves the item as it was rather than stopping the
+ * launcher; only the kind of failure is logged, as its message could carry the item's words.
  */
 @Composable
 private fun TodoRow(todo: TodoSource, item: TodoItem) {
@@ -247,9 +264,21 @@ private fun TodoRow(todo: TodoSource, item: TodoItem) {
     val scope = rememberCoroutineScope()
     GemRow(
         title = item.text.ifBlank { "(empty)" },
+        modifier = Modifier.semantics {
+            role = Role.Checkbox
+            toggleableState = ToggleableState(item.checked)
+        },
         detail = if (item.checked) "done" else "to do",
         titleColor = if (item.checked) palette.dim else palette.text,
     ) {
-        scope.launch { todo.setChecked(item, !item.checked) }
+        scope.launch {
+            try {
+                todo.setChecked(item, !item.checked)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w("CalendarScreen", "to-do change failed: ${e.javaClass.simpleName}")
+            }
+        }
     }
 }

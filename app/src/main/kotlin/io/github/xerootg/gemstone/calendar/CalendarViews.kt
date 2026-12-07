@@ -1,5 +1,9 @@
 package io.github.xerootg.gemstone.calendar
 
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.text.format.DateFormat
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -10,48 +14,95 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import io.github.xerootg.gemstone.settings.readOnResume
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import io.github.xerootg.gemstone.ui.GemRow
 import io.github.xerootg.gemstone.ui.GemText
 import io.github.xerootg.gemstone.ui.GemType
 import io.github.xerootg.gemstone.ui.LocalPalette
 import io.github.xerootg.gemstone.ui.gemUnits
 import io.github.xerootg.gemstone.ui.hangFrom
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import java.util.Locale
 
 /**
- * The phone's time zone, clock and language, read again each time the launcher comes back to
- * the front: the system screens that change them are other apps.
+ * The time now in milliseconds, read again at each minute's turn, whenever the clock, date or
+ * time zone is changed, and each time the launcher comes back to the front. Minutes are counted
+ * by the system's clock rather than a timer, which stops while the phone sleeps: waking the
+ * phone after midnight shows the new day at once, not up to a minute later.
  */
 @Composable
-internal fun rememberTimeSetting(): TimeSetting {
+internal fun rememberNow(): Long {
     val context = LocalContext.current
-    return readOnResume { TimeSetting(ZoneId.systemDefault(), DateFormat.is24HourFormat(context), Locale.getDefault()) }
+    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LifecycleResumeEffect(Unit) {
+        now = System.currentTimeMillis()
+        onPauseOrDispose {}
+    }
+    DisposableEffect(context) {
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(context: Context, intent: Intent) {
+                now = System.currentTimeMillis()
+            }
+        }
+        // Not exported: all four are sent by the system, which reaches unexported receivers.
+        ContextCompat.registerReceiver(context, receiver, ClockChanges, ContextCompat.RECEIVER_NOT_EXPORTED)
+        onDispose { context.unregisterReceiver(receiver) }
+    }
+    return now
 }
 
-private const val MINUTE = 60_000L
+private val ClockChanges = IntentFilter().apply {
+    addAction(Intent.ACTION_TIME_TICK)
+    addAction(Intent.ACTION_TIME_CHANGED)
+    addAction(Intent.ACTION_DATE_CHANGED)
+    addAction(Intent.ACTION_TIMEZONE_CHANGED)
+}
 
-/** The time now in milliseconds, moving on at the turn of each minute. */
+/**
+ * The phone's time zone, clock and language, read again whenever [now] moves on: a changed zone
+ * or a switch between 12 and 24 hours comes with a clock change, and coming back to the front
+ * reads [now] again too, as the system screens that change these are other apps.
+ */
 @Composable
-internal fun rememberNow(): Long = produceState(System.currentTimeMillis()) {
-    while (true) {
-        delay(MINUTE - value % MINUTE)
-        value = System.currentTimeMillis()
+internal fun rememberTimeSetting(now: Long): TimeSetting {
+    val context = LocalContext.current
+    return remember(now) { TimeSetting(ZoneId.systemDefault(), DateFormat.is24HourFormat(context), Locale.getDefault()) }
+}
+
+/**
+ * Whether a calendar app is there to open events in and add them with, or null until known.
+ * Asked off the main thread, and again each time the launcher comes back to the front, so one
+ * installed meanwhile is found.
+ */
+@Composable
+internal fun rememberHasCalendarApp(calendar: CalendarRepo): Boolean? {
+    var resumes by remember { mutableIntStateOf(0) }
+    LifecycleResumeEffect(Unit) {
+        resumes++
+        onPauseOrDispose {}
     }
-}.value
+    return produceState<Boolean?>(null, resumes) {
+        value = withContext(Dispatchers.IO) { calendar.hasCalendarApp() }
+    }.value
+}
 
 /** The date [now] falls on in [setting]'s zone. */
 internal fun dateOf(now: Long, setting: TimeSetting): LocalDate = Instant.ofEpochMilli(now).atZone(setting.zone).toLocalDate()
@@ -132,11 +183,9 @@ internal fun NowLine(now: Long, setting: TimeSetting) {
  * events not yet over. Empty without access, so home's part for it stays hidden.
  */
 @Composable
-internal fun rememberTodayAhead(calendar: CalendarRepo): List<DayEvent> {
+internal fun rememberTodayAhead(calendar: CalendarRepo, now: Long, setting: TimeSetting): List<DayEvent> {
     val granted by calendar.granted.collectAsState()
     if (!granted) return emptyList()
-    val setting = rememberTimeSetting()
-    val now = rememberNow()
     val today = dateOf(now, setting)
     val (from, to) = remember(today, setting.zone) { readSpan(today, today.plusDays(1), setting.zone) }
     val window = rememberEvents(calendar, from, to) ?: return emptyList()
