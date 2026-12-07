@@ -317,11 +317,12 @@ class VikunjaTodo(
     private fun overlaid(lists: List<TodoList>): List<TodoList> =
         synchronized(pending) { pending.values.map { it.item } }.fold(lists) { all, item -> place(all, item) }
 
-    // Only what was read for this same user on this same server.
+    // Only what was read for this same user on this same server. A cache that cannot be read or
+    // understood is passed over: the tasks are read from the server instead.
     private fun readKept(): Kept? {
         val (server, user) = account.owner() ?: return null
-        val text = cache.read(FILE) ?: return null
         return try {
+            val text = cache.read(FILE) ?: return null
             json.decodeFromString(Kept.serializer(), text).takeIf { it.server == server && it.user == user }?.let { it.copy(lists = unique(it.lists)) }
         } catch (e: Exception) {
             null

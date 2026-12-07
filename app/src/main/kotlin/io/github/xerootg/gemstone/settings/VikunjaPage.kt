@@ -151,10 +151,16 @@ private fun SignedOut(vikunja: Vikunja, state: VikunjaAccount.State.SignedOut, o
     GemWideButton(GemIcon.Forward, if (busy) "asking the server…" else "find how to sign in", Modifier.gemItem(slot++), enabled = !busy && address.isNotBlank()) {
         busy = true
         said = null
+        val asked = address
         scope.launch {
-            when (val answer = vikunja.lookUp(address)) {
-                is Vikunja.LookUp.Found -> found = answer
-                is Vikunja.LookUp.Problem -> said = answer.line
+            val answer = vikunja.lookUp(asked)
+            // An answer for an address changed since is dropped, so no way of signing in to one
+            // server ever shows under another's address.
+            if (address == asked) {
+                when (answer) {
+                    is Vikunja.LookUp.Found -> found = answer
+                    is Vikunja.LookUp.Problem -> said = answer.line
+                }
             }
             busy = false
         }

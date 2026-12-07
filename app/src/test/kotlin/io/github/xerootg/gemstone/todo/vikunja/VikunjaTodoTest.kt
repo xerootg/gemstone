@@ -1,5 +1,6 @@
 package io.github.xerootg.gemstone.todo.vikunja
 
+import io.github.xerootg.gemstone.sources.feeds.Blobs
 import io.github.xerootg.gemstone.todo.TodoItem
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -17,6 +18,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import java.io.IOException
 import java.time.Instant
 import java.time.OffsetDateTime
 import java.time.ZoneId
@@ -163,6 +165,21 @@ class VikunjaTodoTest {
         server.enqueue(json("""{"message":"Internal error"}""", 500))
         runBlocking { again.refresh(manual = false) }
         assertEquals(ids, again.lists.value.flatMap { it.items }.map { it.id })
+    }
+
+    @Test
+    fun aCacheThatCannotBeReadIsPassedOverAndTheServerAsked() {
+        val unreadable = object : Blobs {
+            override fun read(name: String): String = throw IOException("disk")
+            override fun has(name: String) = true
+            override fun write(name: String, text: String?) = Unit
+        }
+        val again = VikunjaTodo(rig.account, rig.api, VikunjaTokens(rig.account, rig.api) { rig.now }, unreadable, { rig.now })
+        server.enqueue(json(user))
+        server.enqueue(json(projects))
+        server.enqueue(json(tasks))
+        runBlocking { again.refresh(manual = false) }
+        assertEquals(listOf("11", "12"), again.lists.value.flatMap { it.items }.map { it.id }.sorted())
     }
 
     @Test
