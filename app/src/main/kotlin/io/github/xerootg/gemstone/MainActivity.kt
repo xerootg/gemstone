@@ -114,6 +114,8 @@ import io.github.xerootg.gemstone.settings.ContactsTap
 import io.github.xerootg.gemstone.settings.ScrobbleAccountScreen
 import io.github.xerootg.gemstone.settings.ExportScreen
 import io.github.xerootg.gemstone.settings.ImportScreen
+import io.github.xerootg.gemstone.settings.KeepAccountScreen
+import io.github.xerootg.gemstone.settings.KeepSignInScreen
 import io.github.xerootg.gemstone.settings.SettingPage
 import io.github.xerootg.gemstone.settings.SettingPageScreen
 import io.github.xerootg.gemstone.settings.SettingsScreen
@@ -176,6 +178,10 @@ sealed interface Screen {
     /** What signing in to YouTube Music means, then the browser view to sign in with. */
     data object YtMusicWarning : Screen
     data object YtMusicSignIn : Form
+
+    /** The Google Keep sign-in: what it means and how it stands, then the browser view to sign in with. */
+    data object KeepAccount : Screen
+    data object KeepSignIn : Form
 
     /** A server's sign-in, by account id and kind of server; a null id adds a new server. */
     data class Account(val id: String?, val kind: String) : Form
@@ -577,7 +583,7 @@ private fun GemRoot(
                         is Screen.ContactDetail -> ContactDetailScreen(app, screen.contact)
                         Screen.Messaging -> MessagingScreen(app, open)
                         Screen.MessagingApps -> AppPickerScreen(app)
-                        Screen.Calendar -> CalendarScreen(app, requestCalendar)
+                        Screen.Calendar -> CalendarScreen(app, requestCalendar) { navigator.push(Screen.KeepAccount) }
                         is Screen.Conversation -> ConversationScreen(app, screen)
                         Screen.Settings -> SettingsScreen(app, requestContacts, open)
                         is Screen.Setting -> SettingPageScreen(app, screen.page, requestEarbuds) { navigator.push(it) }
@@ -585,6 +591,9 @@ private fun GemRoot(
                         // Done, it returns past the warning to the settings page it began on.
                         // Only from the top: a sign-in finishing as the owner backs out must not pop twice more.
                         Screen.YtMusicSignIn -> YtMusicSignInScreen(app) { if (navigator.top.screen == Screen.YtMusicSignIn) navigator.pop(2) }
+                        Screen.KeepAccount -> KeepAccountScreen(app) { navigator.push(it) }
+                        // Done, it returns to the Google Keep page, only from the top as above.
+                        Screen.KeepSignIn -> KeepSignInScreen(app) { if (navigator.top.screen == Screen.KeepSignIn) navigator.pop() }
                         is Screen.MarketLibrary -> MarketLibraryScreen(app, screen.shelf, open)
                         Screen.Sources -> SourcesScreen(app, requestMusic) { navigator.push(it) }
                         is Screen.Account -> AccountScreen(app, screen.id, screen.kind)

@@ -38,4 +38,7 @@ object StoredFiles {
 
     /** The folder outside backups of the list of what is kept offline. */
     const val KEPT_DIR = "offline"
+
+    /** The folder outside backups and the settings export of the Google Keep notes last read. */
+    const val KEEP_NOTES_DIR = "keep"
 }

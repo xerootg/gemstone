@@ -1,0 +1,252 @@
+package io.github.xerootg.gemstone.keep
+
+import io.github.xerootg.gemstone.sources.feeds.Blobs
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import java.time.Instant
+
+/**
+ * The owner's Google Keep notes and checklists, read with the notes sync and kept on the phone
+ * for showing between reads.
+ *
+ * Reading happens only when asked ([refresh]: the lists page opening, or a pull), never in the
+ * background, and picks up from the version last read. Ticking a line shows at once and is sent
+ * once; if it does not go through it is undone, the lists are read again, and the next tick of
+ * anything reads them first, so a tick is never sent again blindly over a state that may have
+ * moved on. Nothing here is logged: the notes are the owner's own words.
+ *
+ * What is kept ([cache], in storage outside every backup and the settings export) is tied to the
+ * account it came from: another account's, or none, is dropped. Signing out drops it too.
+ */
+class KeepLists(
+    private val account: KeepAccount,
+    private val api: KeepApi,
+    private val cache: Blobs,
+    private val online: () -> Boolean,
+    private val scope: CoroutineScope,
+    private val clock: () -> Instant = Instant::now,
+) {
+    /** What the lists page shows: the notes (null until any are known), whether a read is under way, and one line about the last one. */
+    data class View(val notes: List<KeepNote>? = null, val reading: Boolean = false, val line: String? = null)
+
+    @Serializable
+    private class Kept(val account: String, val version: String? = null, val nodes: List<JsonObject> = emptyList())
+
+    private val lock = Mutex()
+
+    // Under [lock], except that [forget] replaces them all at once after raising [generation].
+    @Volatile private var tree = KeepTree()
+    @Volatile private var version: String? = null
+    @Volatile private var loadedFor: String? = null
+    @Volatile private var generation = 0
+
+    // Set when a change did not go through, and kept until the next change has read the lists first.
+    @Volatile private var stale = false
+
+    // Lines ticked or unticked here and not yet saved, shown over what the server last said.
+    private var ticks: Map<String, Boolean> = emptyMap()
+
+    private val _view = MutableStateFlow(View())
+    val view: StateFlow<View> = _view
+
+    init {
+        account.onSignOut(::forget)
+    }
+
+    /** Reads what changed since the last read, in the background of the page that asked. */
+    fun refresh() {
+        scope.launch { lock.withLock { read() } }
+    }
+
+    /** Ticks or unticks the line [itemId]; see the class for what happens when it does not go through. */
+    fun setChecked(itemId: String, checked: Boolean) {
+        val at = generation
+        synchronized(this) { ticks = ticks + (itemId to checked) }
+        publish()
+        scope.launch {
+            lock.withLock {
+                if (at != generation) return@withLock
+                try {
+                    send(itemId, checked)
+                } finally {
+                    synchronized(this@KeepLists) { ticks = ticks - itemId }
+                    publish()
+                }
+            }
+        }
+    }
+
+    // Under [lock]. Sends one tick, once.
+    private suspend fun send(itemId: String, checked: Boolean) {
+        if (!online()) return say(KeepAccount.OFFLINE)
+        if (!load()) return
+        if (stale) {
+            if (!read()) return
+            stale = false
+        }
+        // Already as asked (another app changed it meanwhile): nothing to send.
+        if (tree.checked(itemId) == checked) return
+        val node = tree.tick(itemId, checked, clock()) ?: return say(CHANGE_FAILED)
+        val at = generation
+        val changes = try {
+            api.changes(account.accessToken(), version, listOf(node))
+        } catch (e: KeepAccount.Trouble) {
+            return say(e.line)
+        } catch (e: KeepApi.Failure) {
+            // It may have arrived: what the server holds is read again, never assumed.
+            stale = true
+            say(CHANGE_FAILED)
+            read(keepLine = true)
+            return
+        }
+        if (at != generation) return
+        // The answer brings the line back with its new version; until it does, it stands as sent.
+        val echoed = changes.nodes.any { (it["id"] as? JsonPrimitive)?.content == itemId }
+        tree = tree.apply(if (echoed) changes.nodes else changes.nodes + node)
+        version = changes.toVersion ?: version
+        if (changes.truncated) read() else save()
+        _view.value = _view.value.copy(line = null)
+        publish()
+    }
+
+    /**
+     * Under [lock]. Reads every change since the last read, page by page, and keeps the result.
+     * True when it reached the newest; otherwise the line says why. [keepLine] leaves a line
+     * already shown in place when the read works.
+     */
+    private suspend fun read(keepLine: Boolean = false): Boolean {
+        if (!online()) return false.also { say(KeepAccount.OFFLINE) }
+        if (!load()) return false
+        val at = generation
+        _view.value = _view.value.copy(reading = true)
+        try {
+            var resynced = false
+            repeat(MOST_PAGES) {
+                val changes = call { token -> api.changes(token, version) } ?: return false
+                if (at != generation) return false
+                if (changes.forceFullResync && !resynced) {
+                    // The server can no longer say what changed since this version: start over.
+                    resynced = true
+                    tree = KeepTree()
+                    version = null
+                    return@repeat
+                }
+                if (changes.upgradeRecommended) return false.also { say(KeepAccount.NEEDS_UPDATE) }
+                tree = tree.apply(changes.nodes)
+                version = changes.toVersion ?: version
+                if (!changes.truncated) {
+                    save()
+                    _view.value = View(notes(), line = if (keepLine) _view.value.line else null)
+                    return true
+                }
+            }
+            // A server that never stops saying there is more: what came is kept, and shown.
+            save()
+            publish()
+            return true
+        } finally {
+            _view.value = _view.value.copy(reading = false)
+        }
+    }
+
+    // One read call, with the access token asked for again once if the service turned it down.
+    private suspend fun call(make: suspend (String) -> KeepApi.Changes): KeepApi.Changes? = try {
+        try {
+            make(account.accessToken())
+        } catch (e: KeepApi.Failure) {
+            if (e.kind != KeepApi.Failure.Kind.Unauthorized) throw e
+            make(account.accessToken(renew = true))
+        }
+    } catch (e: KeepAccount.Trouble) {
+        say(e.line)
+        null
+    } catch (e: KeepApi.Failure) {
+        say(
+            when (e.kind) {
+                KeepApi.Failure.Kind.Unreachable -> KeepAccount.OFFLINE
+                KeepApi.Failure.Kind.Unauthorized -> KeepAccount.SIGN_IN_AGAIN
+                KeepApi.Failure.Kind.Refused -> REFUSED
+                KeepApi.Failure.Kind.Changed -> KeepAccount.NEEDS_UPDATE
+            },
+        )
+        null
+    }
+
+    /**
+     * Under [lock]. Brings in what is kept for the signed-in account, once; false while signed
+     * out. Kept notes of another account are dropped.
+     */
+    private suspend fun load(): Boolean {
+        account.open()
+        val email = account.email() ?: return false.also { say(KeepAccount.SIGNED_OUT) }
+        if (loadedFor == email) return true
+        val kept = cache.read(FILE)?.let { text -> runCatching { json.decodeFromString(Kept.serializer(), text) }.getOrNull() }
+        if (kept?.account == email) {
+            tree = KeepTree().apply(kept.nodes)
+            version = kept.version
+        } else {
+            cache.write(FILE, null)
+            tree = KeepTree()
+            version = null
+        }
+        loadedFor = email
+        publish()
+        return true
+    }
+
+    /** Shows what is kept on the phone without asking Google anything, for the page as it opens. */
+    fun showKept() {
+        scope.launch { lock.withLock { load() } }
+    }
+
+    // Under [lock]. Kept as the server has it, without changes not yet saved.
+    private fun save() {
+        val email = loadedFor ?: return
+        val text = json.encodeToString(Kept.serializer(), Kept(email, version, tree.nodes.values.toList()))
+        runCatching { cache.write(FILE, text) }
+    }
+
+    private fun say(line: String) {
+        _view.value = _view.value.copy(line = line)
+    }
+
+    private fun notes(): List<KeepNote>? = if (loadedFor == null) null else tree.notes(synchronized(this) { ticks })
+
+    private fun publish() {
+        _view.value = _view.value.copy(notes = notes())
+    }
+
+    // The account went: everything kept for it goes, on the phone and in memory, and any read
+    // still under way finds its generation gone and keeps nothing.
+    private fun forget() {
+        synchronized(this) {
+            generation++
+            ticks = emptyMap()
+        }
+        tree = KeepTree()
+        version = null
+        loadedFor = null
+        stale = false
+        runCatching { cache.write(FILE, null) }
+        _view.value = View()
+    }
+
+    companion object {
+        /** The kept notes' file, in their own folder outside backups. */
+        const val FILE = "notes.json"
+        private const val MOST_PAGES = 50
+
+        const val CHANGE_FAILED = "that change did not go through: try it again"
+        const val REFUSED = "google keep answered with an error: try again later"
+
+        private val json = Json { ignoreUnknownKeys = true }
+    }
+}

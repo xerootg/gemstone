@@ -28,6 +28,10 @@ import io.github.xerootg.gemstone.data.Prefs
 import io.github.xerootg.gemstone.data.StoredFiles
 import io.github.xerootg.gemstone.earbuds.Earbuds
 import io.github.xerootg.gemstone.earbuds.EarbudsKeys
+import io.github.xerootg.gemstone.keep.GoogleAuth
+import io.github.xerootg.gemstone.keep.KeepAccount
+import io.github.xerootg.gemstone.keep.KeepApi
+import io.github.xerootg.gemstone.keep.KeepLists
 import io.github.xerootg.gemstone.media.ArtistLookups
 import io.github.xerootg.gemstone.media.Artwork
 import io.github.xerootg.gemstone.media.CombinedSource
@@ -75,6 +79,7 @@ import io.github.xerootg.gemstone.sources.ytmusic.ytMusicCatalogue
 import io.github.xerootg.gemstone.todo.TodoSource
 import io.github.xerootg.gemstone.updates.LauncherUpdates
 import io.github.xerootg.gemstone.updates.onUnmeteredNetwork
+import io.github.xerootg.gemstone.updates.online
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -89,6 +94,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
+import okhttp3.Protocol
 import java.io.File
 import java.util.concurrent.TimeUnit
 
@@ -116,6 +122,12 @@ class GemApp : Application() {
 
     /** Where the calendar's to-do comes from: none until a to-do source is signed in to. */
     val todo = MutableStateFlow<TodoSource?>(null)
+
+    /** The owner's optional Google Keep sign-in, and the notes and checklists read with it for the calendar's lists. */
+    lateinit var keepAccount: KeepAccount
+        private set
+    lateinit var keepLists: KeepLists
+        private set
 
     /** The places saved for directions. */
     lateinit var places: PlaceStore
@@ -294,6 +306,22 @@ class GemApp : Application() {
             KeystoreSecretBox(),
             phoneRatings = { localMedia.phoneRatings(YtMusicSource.NAME) },
             clearBrowser = { CoroutineScope(Dispatchers.Main).launch { clearBrowserData(this@GemApp) } },
+        )
+        // Its tokens are sealed beside the servers' sign-ins, so the backup rules leave them out too;
+        // the notes read with them are kept outside backups, and wiped with the account.
+        keepAccount = KeepAccount(
+            sealedPrefs,
+            secrets,
+            // Google's sign-in service is spoken to the way the phone's own account manager does, over HTTP/1.1.
+            GoogleAuth(http.newBuilder().protocols(listOf(Protocol.HTTP_1_1)).followRedirects(false).followSslRedirects(false).build()),
+            clearBrowser = { CoroutineScope(Dispatchers.Main).launch { clearBrowserData(this@GemApp) } },
+        )
+        keepLists = KeepLists(
+            keepAccount,
+            KeepApi(http.newBuilder().followRedirects(false).followSslRedirects(false).build()),
+            FileBlobs(File(noBackupFilesDir, StoredFiles.KEEP_NOTES_DIR)),
+            online = { online(this) },
+            scope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
         )
         // Made only while switched on in settings, so while off nothing is ever asked of the service.
         val switches = CoroutineScope(SupervisorJob() + Dispatchers.Default)

@@ -198,15 +198,45 @@ with Jetpack Compose. Licensed under the GNU GPL v3.
 - **Calendar**: after messaging on home. The phone's own calendar, so every account the phone
   syncs (Google Calendar's included) shows here without signing in to anything; only calendars
   set to show in the calendar app are read, each event marked with its calendar's colour. A twist
-  of three sections. "day" shows one day: its date (a tap goes back to today), previous day, new
+  of four sections. "day" shows one day: its date (a tap goes back to today), previous day, new
   event and next day buttons, the all-day events, then the timed ones in order with a "now" line
   among today's, and the day's to-do under them. "agenda" lists what is still to come, day by
   day, reading further ahead as it scrolls, up to a year. "to-do" lists every to-do list once a
-  to-do source is set up; there is none yet, so it says so. Events of several days show on each
+  to-do source is set up; there is none yet, so it says so. "lists" holds Google Keep's notes and
+  checklists (see Google Keep below). Events of several days show on each
   of their days, and times follow the phone's time zone and 12 or 24-hour clock. A tap opens an
   event in the calendar app and new event opens its new-event screen: the launcher only reads
   the calendar and never changes it. Without calendar access the page has one row asking for it.
   Event titles and places are shown on screen only, never written to the log or a notification.
+- **Google Keep** (optional): the calendar's "lists" section shows the owner's notes and checklists
+  from Google Keep, for long-term lists. Google offers no Keep interface for personal accounts, so
+  this uses the unofficial one the notes app itself uses, as open-source tools do: it can stop
+  working whenever Google changes it. Settings, accounts, google keep, says so plainly before
+  anything happens: the token kept reaches most of the Google account, Google may break it, sign
+  out removes it from the phone, and it can be cut off from the Google account's security page,
+  under your devices, by signing out the Android device that signed in that day. "sign in" opens
+  Google's own page for adding an account to a phone in a browser view: the launcher injects
+  nothing and reads none of its fields, so the password never passes through it. Once signed in
+  and agreed, only the one-time token that page leaves in a cookie is taken, the browser view's
+  cookies, storage and cache are wiped, and the token is traded with Google for a master token,
+  proved by asking for an access token, then sealed with the Keystore key the server sign-ins use.
+  Access tokens for the notes app's scopes are made from it as needed and sealed the same way;
+  neither ever reaches the log, a notification, the media session or a queued item, and Google's
+  hosts trust only the system's certificates. The notes are read when the section comes into view
+  and when its list is pulled down past its top, from the version last read, never in the
+  background, and kept for showing between reads in the app's no-backup storage, tied to the
+  account, left out of the settings export and Android's backups, and deleted on sign-out. They
+  come as the notes app orders them, pinned first, then by its sort order, without archived or
+  trashed ones; a tap opens a note to its words or a checklist to its lines, those to do first and
+  the ticked ones dimmed below, indented lines under theirs. Tapping a line ticks or unticks it at
+  once and sends it once, with its version, server ids and times; if it does not go through it is
+  undone with one line saying so and the lists are read again, and the next tick reads them first,
+  so a tick is never sent again over a state that may have moved on. Nothing is ever added,
+  edited, archived or deleted. Offline, signed out by Google, or a sign-in Google wants made again
+  each show as one line; a sign-in Google turns down is deleted with everything kept for it.
+  Without a sign-in the section is one row that opens the sign-in page. Note content is never
+  written to the log or a notification. Reminders, labels, colours, pictures and drawings are not
+  shown.
 - **Podcasts**: podcasts and audiobooks as a twist of the two. Podcasts come from feeds you
   subscribe to on the phone and from an Audiobookshelf server, listed together by name;
   audiobooks come from an Audiobookshelf server, and until one is signed in that section is a
@@ -501,7 +531,8 @@ with Jetpack Compose. Licensed under the GNU GPL v3.
   (follows the system, dark, light), accent colour (follows the system's wallpaper accent on
   Android 12 and later, or one of six fixed colours), typeface, app icons, hidden apps, now playing
   controls (always shown, or on touch), tilt (on or off), contacts access, notifications,
-  earbuds, youtube music (on or off), scrobbling, storage, automation, media sources, backup, updates and about. A page of choices
+  earbuds, youtube music (on or off), scrobbling, storage, automation, media sources, accounts
+  (google keep), backup, updates and about. A page of choices
   marks the current one by showing it at full brightness and the others dimmed; picking one
   applies it at once. Home screen, contacts access and notifications have no page: one tap on
   the row opens the system's choice of home app, asks for contacts (or, once allowed or refused
@@ -514,7 +545,7 @@ with Jetpack Compose. Licensed under the GNU GPL v3.
   passphrase twice (at least 12 characters, with a line on how hard it is to guess), seals the
   file, then asks where to save it through the system's file picker, under the day's date. The
   file holds the server sign-ins (Immich, Home Assistant and the media servers), the YouTube
-  Music session, the ListenBrainz token and its listens waiting, every automation action and
+  Music session, the Google Keep master token, the ListenBrainz token and its listens waiting, every automation action and
   chosen scene and lock, saved places and navigation apps, pins, app names and hiding, the look,
   podcast subscriptions with the places in their episodes, ratings (which match songs only on
   the phone they were made on), what is kept offline (the audio is downloaded again), the offline
@@ -534,7 +565,7 @@ with Jetpack Compose. Licensed under the GNU GPL v3.
   Android only lets a launcher pin shortcuts an app still lists or ones it pinned itself. A wrong
   passphrase, a damaged file or one from a newer version is one line, and nothing changes. Left
   out: whether each permission was asked for, the release check, caches, the feeds' episode
-  lists, the app catalogue and the browser view's data. What Android grants each app on its own
+  lists, the app catalogue, Google Keep's access token and notes last read, and the browser view's data. What Android grants each app on its own
   (the home app role, notification access, permissions and battery exemptions) is granted again
   to the install the file goes into. The file goes only where it is saved.
 
@@ -780,6 +811,10 @@ Needs the Android SDK with platform 36; put its path in `local.properties` as `s
 - Songs from YouTube Music are played with streams found by
   [NewPipe Extractor](https://github.com/TeamNewPipe/NewPipeExtractor), GPL v3 or later, used as a
   library with its own dependencies (`third_party/newpipe-extractor/NOTICE`).
+- Google Keep: signing in follows [gpsoauth](https://github.com/simon-weber/gpsoauth) by Simon
+  Weber, MIT licence (`third_party/gpsoauth/LICENSE`), for the token exchange and the access-token
+  request; reading and ticking the notes follows [gkeepapi](https://github.com/kiwiz/gkeepapi) by
+  Kai Zhong, MIT licence (`third_party/gkeepapi/LICENSE`), for the notes sync call and its nodes.
 - The settings export's key is made from its passphrase with Argon2id from the
   [Bouncy Castle](https://www.bouncycastle.org) Crypto APIs for Java, used as a library under the
   Bouncy Castle licence, an MIT licence (`third_party/bouncycastle/LICENSE`).
@@ -801,8 +836,8 @@ Microsoft publishes under the SIL Open Font License 1.1 and which is included un
 licence (`third_party/selawik/LICENSE.txt`). Everything else is the project's own work or is
 used under the open-source licences credited above.
 
-It is likewise not affiliated with or endorsed by Google or YouTube. YouTube Music is a
-trademark of Google LLC. All other trademarks belong to their respective owners.
+It is likewise not affiliated with or endorsed by Google or YouTube. YouTube Music and Google
+Keep are trademarks of Google LLC. All other trademarks belong to their respective owners.
 
 Anyone with a concern about rights in this project is asked to open an issue on the
 repository, so it can be looked at and addressed.

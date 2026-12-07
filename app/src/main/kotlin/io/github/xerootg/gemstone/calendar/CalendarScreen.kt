@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -61,15 +62,16 @@ import java.time.LocalDate
 import java.time.temporal.ChronoUnit
 
 /** What the to-do parts say while no to-do source is set up. */
-internal const val NoTodoSource = "to-do will come from google keep, once it can be signed in to here. nothing to show until then"
+internal const val NoTodoSource = "to-do will come from a to-do service, once one can be signed in to here. nothing to show until then"
 
 /**
  * The calendar: a twist of "day", one day's events with that day's to-do under them, "agenda",
- * what is coming up day by day, and "to-do", every list from the to-do source. Events come from
- * the phone's calendar and open in the calendar app; the launcher never writes them.
+ * what is coming up day by day, "to-do", every list from the to-do source, and "lists", the
+ * owner's Google Keep notes and checklists ([openKeep] opens its sign-in). Events come from the
+ * phone's calendar and open in the calendar app; the launcher never writes them.
  */
 @Composable
-fun CalendarScreen(app: GemApp, requestAccess: () -> Unit) {
+fun CalendarScreen(app: GemApp, requestAccess: () -> Unit, openKeep: () -> Unit) {
     val granted by app.calendar.granted.collectAsState()
     GemScreen("calendar", contentTop = 65f) {
         if (!granted) {
@@ -85,11 +87,14 @@ fun CalendarScreen(app: GemApp, requestAccess: () -> Unit) {
         val now = rememberNow()
         val setting = rememberTimeSetting(now)
         val todo by app.todo.collectAsState()
-        GemPivot(listOf("day", "agenda", "to-do")) { page ->
+        val tabs = listOf("day", "agenda", "to-do", "lists")
+        val pager = rememberPagerState { tabs.size }
+        GemPivot(tabs, pager = pager) { page ->
             when (page) {
                 0 -> DaySection(app, setting, now, todo)
                 1 -> AgendaSection(app, setting, now)
-                else -> TodoSection(todo)
+                2 -> TodoSection(todo)
+                else -> KeepSection(app, shown = pager.settledPage == page, openKeep = openKeep)
             }
         }
     }

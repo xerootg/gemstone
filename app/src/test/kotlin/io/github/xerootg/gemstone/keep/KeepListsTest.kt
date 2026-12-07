@@ -1,0 +1,236 @@
+package io.github.xerootg.gemstone.keep
+
+import io.github.xerootg.gemstone.backup.InstallBox
+import io.github.xerootg.gemstone.backup.MapBlobs
+import io.github.xerootg.gemstone.backup.MapFile
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.job
+import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonObject
+import okhttp3.OkHttpClient
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.time.Instant
+
+class KeepListsTest {
+    private val google = FakeGoogle()
+    private val http = OkHttpClient()
+    private val values = MapFile()
+    private val box = InstallBox()
+    private val cache = MapBlobs()
+    private var cleared = 0
+    @Volatile private var online = true
+    private var seconds = 1_000L
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val now = Instant.parse("2025-06-01T12:00:00Z")
+
+    private val account = KeepAccount(values, box, GoogleAuth(http, google.url("/auth")), { cleared++ }, { seconds }, { "0123456789abcdef" })
+    private val lists = KeepLists(account, KeepApi(http, google.url("/notes/v1/"), clock = { now.toEpochMilli() }), cache, { online }, scope) { now }
+
+    private val first = changes(
+        "v1",
+        node("list-1", KeepTree.LIST, sort = 10, title = "shopping"),
+        node("eggs", KeepTree.LIST_ITEM, parent = "list-1", sort = 20, text = "eggs", checked = false),
+        node("milk", KeepTree.LIST_ITEM, parent = "list-1", sort = 10, text = "milk", checked = true),
+    )
+
+    @After
+    fun close() {
+        scope.cancel()
+        google.close()
+    }
+
+    // Waits for everything the lists started to finish.
+    private fun settle() = runBlocking {
+        while (true) {
+            val running = scope.coroutineContext.job.children.toList()
+            if (running.isEmpty()) break
+            running.forEach { it.join() }
+        }
+    }
+
+    private fun signIn() = runBlocking { assertNull(account.signIn("oauth2_4/one-time")) }
+
+    private fun items() = lists.view.value.notes!!.single { it.id == "list-1" }.items.associate { it.text to it.checked }
+
+    private fun notesCalls() = google.bodies("/notes/v1/changes").map { Json.parseToJsonElement(it).jsonObject }
+
+    private fun JsonObject.version() = (this["targetVersion"] as? JsonPrimitive)?.content
+
+    private fun JsonObject.sentNodes() = this["nodes"] as JsonArray
+
+    @Test
+    fun `signing in trades the page's token, proves it with an access token, and keeps both only sealed`() {
+        signIn()
+        assertEquals(KeepAccount.State.SignedIn("owner@example.com"), account.state.value)
+        assertNotNull(values.get(KeepAccount.KEY))
+        assertNotNull(values.get(KeepAccount.ACCESS))
+        for (stored in values.map.values) {
+            val text = stored.toString()
+            assertFalse(text.contains("aas_et") || text.contains("ya29") || text.contains("owner@"))
+        }
+        assertTrue(box.open(values.get(KeepAccount.KEY)!!)!!.contains("aas_et/master-1"))
+    }
+
+    @Test
+    fun `reading picks up from the version last read, and what is kept names the account and that version`() {
+        signIn()
+        google.reads[null] = first
+        lists.refresh()
+        settle()
+        assertEquals(mapOf("eggs" to false, "milk" to true), items())
+
+        google.reads["v1"] = changes("v2", node("eggs", KeepTree.LIST_ITEM, parent = "list-1", sort = 20, text = "eggs", checked = true, version = "2"))
+        lists.refresh()
+        settle()
+        assertEquals(listOf(null, "v1"), notesCalls().map { it.version() })
+        assertEquals(mapOf("eggs" to true, "milk" to true), items())
+        val kept = Json.parseToJsonElement(cache.read(KeepLists.FILE)!!).jsonObject
+        assertEquals(JsonPrimitive("owner@example.com"), kept["account"])
+        assertEquals(JsonPrimitive("v2"), kept["version"])
+        // The token reached only Google's own services, and only in the header.
+        assertTrue(google.seen.filter { it.path == "/notes/v1/changes" }.all { it.authorization == "OAuth ya29.access-1" })
+        assertFalse(google.bodies("/notes/v1/changes").any { it.contains("ya29") || it.contains("aas_et") })
+    }
+
+    @Test
+    fun `a server asking for a full read starts again from nothing`() {
+        signIn()
+        google.reads[null] = first
+        lists.refresh()
+        settle()
+        google.reads["v1"] = """{"toVersion":"v1","forceFullResync":true}"""
+        google.reads[null] = changes("v9", node("list-1", KeepTree.LIST, title = "shopping"), node("tea", KeepTree.LIST_ITEM, parent = "list-1", text = "tea", checked = false))
+        lists.refresh()
+        settle()
+        assertEquals(listOf(null, "v1", null), notesCalls().map { it.version() })
+        assertEquals(mapOf("tea" to false), items())
+    }
+
+    @Test
+    fun `a tick shows at once and is sent once, as the whole line with its ids and times, from the version last read`() {
+        signIn()
+        google.reads[null] = first
+        lists.refresh()
+        settle()
+        google.write = { sent -> changes("v2", Json.encodeToString(JsonObject.serializer(), JsonObject(sent + ("baseVersion" to JsonPrimitive("2"))))) }
+        lists.setChecked("eggs", true)
+        assertEquals(true, items()["eggs"])
+        settle()
+        assertEquals(true, items()["eggs"])
+        val write = notesCalls().last()
+        assertEquals("v1", write.version())
+        val sent = write.sentNodes().single().jsonObject
+        assertEquals(JsonPrimitive("eggs"), sent["id"])
+        assertEquals(JsonPrimitive("srv-eggs"), sent["serverId"])
+        assertEquals(JsonPrimitive("srv-list-1"), sent["parentServerId"])
+        assertEquals(JsonPrimitive("1"), sent["baseVersion"])
+        assertEquals(JsonPrimitive(true), sent["checked"])
+        assertEquals(JsonPrimitive("2025-06-01T12:00:00.000000Z"), sent["timestamps"]!!.jsonObject["updated"])
+        assertEquals(JsonPrimitive("2025-06-01T12:00:00.000000Z"), write["clientTimestamp"])
+        assertEquals(1, notesCalls().count { it.sentNodes().isNotEmpty() })
+        assertNull(lists.view.value.line)
+    }
+
+    @Test
+    fun `a tick that fails is undone and the lists read again, and the next tick reads before it is sent`() {
+        signIn()
+        google.reads[null] = first
+        lists.refresh()
+        settle()
+        google.write = { null }
+        google.reads["v1"] = changes("v1")
+        lists.setChecked("eggs", true)
+        settle()
+        assertEquals(false, items()["eggs"])
+        assertEquals(KeepLists.CHANGE_FAILED, lists.view.value.line)
+        // Sent once, then read again; never sent a second time by itself.
+        assertEquals(listOf(true, false), notesCalls().drop(1).map { it.sentNodes().isNotEmpty() })
+
+        // Meanwhile another app ticked it: the read before the next tick finds it so, and nothing is sent.
+        google.reads["v1"] = changes("v2", node("eggs", KeepTree.LIST_ITEM, parent = "list-1", sort = 20, text = "eggs", checked = true, version = "2"))
+        lists.setChecked("eggs", true)
+        settle()
+        assertEquals(true, items()["eggs"])
+        assertEquals(1, notesCalls().count { it.sentNodes().isNotEmpty() })
+    }
+
+    @Test
+    fun `offline, nothing is asked and the lists say so`() {
+        signIn()
+        online = false
+        lists.refresh()
+        lists.setChecked("eggs", true)
+        settle()
+        assertEquals(KeepAccount.OFFLINE, lists.view.value.line)
+        assertTrue(google.bodies("/notes/v1/changes").isEmpty())
+    }
+
+    @Test
+    fun `google turning the master token down signs out and drops everything kept`() {
+        google.access = "Auth=ya29.access-1\nExpiry=1100\n"
+        signIn()
+        google.reads[null] = first
+        lists.refresh()
+        settle()
+        assertNotNull(cache.read(KeepLists.FILE))
+
+        // The access token is about to run out, and Google no longer takes the master token.
+        google.access = "Error=BadAuthentication\n"
+        lists.refresh()
+        settle()
+        assertEquals(KeepAccount.State.SignedOut(KeepAccount.DROPPED), account.state.value)
+        assertNull(values.get(KeepAccount.KEY))
+        assertNull(values.get(KeepAccount.ACCESS))
+        assertNull(cache.read(KeepLists.FILE))
+        assertNull(lists.view.value.notes)
+        assertEquals(1, cleared)
+    }
+
+    @Test
+    fun `signing out deletes the tokens and the kept notes and wipes the browser view`() {
+        signIn()
+        google.reads[null] = first
+        lists.refresh()
+        settle()
+        account.signOut()
+        assertEquals(KeepAccount.State.SignedOut(), account.state.value)
+        assertTrue(values.map.isEmpty())
+        assertNull(cache.read(KeepLists.FILE))
+        assertEquals(1, cleared)
+    }
+
+    @Test
+    fun `notes kept for another account are dropped, never shown`() {
+        cache.write(KeepLists.FILE, """{"account":"someone@example.com","version":"v7","nodes":[${node("list-9", KeepTree.LIST, title = "theirs")}]}""")
+        signIn()
+        google.reads[null] = first
+        lists.showKept()
+        settle()
+        assertEquals(emptyList<KeepNote>(), lists.view.value.notes)
+        lists.refresh()
+        settle()
+        assertEquals(listOf<String?>(null), notesCalls().map { it.version() })
+        assertEquals(listOf("shopping"), lists.view.value.notes!!.map { it.title })
+    }
+
+    @Test
+    fun `a sealed sign-in the key store can no longer open asks to sign in again`() = runBlocking {
+        values.put(KeepAccount.KEY, InstallBox().seal("""{"email":"owner@example.com","token":"aas_et/x","deviceId":"d"}"""))
+        account.open()
+        assertEquals(KeepAccount.State.SignedOut(KeepAccount.UNREADABLE), account.state.value)
+        assertNull(values.get(KeepAccount.KEY))
+    }
+}
