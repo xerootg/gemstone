@@ -57,7 +57,7 @@ private const val SignInWarning = "this is not an official sign-in. it keeps a s
 
 private const val SwitchOnFirst = "switch youtube music on first."
 
-private const val NoWebView = "this phone's web view cannot be used right now: update or enable android system webview, then try again."
+internal const val NoWebView = "this phone's web view cannot be used right now: update or enable android system webview, then try again."
 
 /**
  * The YouTube Music page: what it is, on or off, and the optional sign-in under them. Switching
@@ -122,7 +122,7 @@ private fun RatingOffer(account: YtMusicAccount) {
 }
 
 // A line that appears on its own, read out by a screen reader when it does.
-private fun Modifier.announced() = semantics { liveRegion = LiveRegionMode.Polite }
+internal fun Modifier.announced() = semantics { liveRegion = LiveRegionMode.Polite }
 
 /** What signing in means, in a few sentences; only "continue" goes on to the browser view. */
 @Composable

@@ -1,0 +1,288 @@
+package io.github.xerootg.gemstone.keep
+
+import io.github.xerootg.gemstone.sources.feeds.Blobs
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import java.time.Instant
+
+/**
+ * The owner's Google Keep notes and checklists, read with the notes sync and kept on the phone
+ * for showing between reads.
+ *
+ * Reading happens only when asked ([refresh]: the lists page opening, or a pull), never in the
+ * background, and picks up from the version last read. Ticking a line shows at once, then reads
+ * what changed since the last read and builds the tick from that, so it never carries words or
+ * fields that another device has since changed; it is sent once, and if it does not go through it
+ * is undone and the lists are read again. A tick is never sent again by itself. Nothing here is
+ * logged: the notes are the owner's own words.
+ *
+ * What is kept ([cache], in storage outside every backup and the settings export) is tied to the
+ * account it came from: another account's, or none, is dropped. Signing out drops it too.
+ */
+class KeepLists(
+    private val account: KeepAccount,
+    private val api: KeepApi,
+    private val cache: Blobs,
+    private val online: () -> Boolean,
+    private val scope: CoroutineScope,
+    private val clock: () -> Instant = Instant::now,
+) {
+    /** What the lists page shows: the notes (null until any are known), whether a read is under way, and one line about the last one. */
+    data class View(val notes: List<KeepNote>? = null, val reading: Boolean = false, val line: String? = null)
+
+    @Serializable
+    private class Kept(val account: String, val version: String? = null, val nodes: List<JsonObject> = emptyList())
+
+    private val lock = Mutex()
+
+    // Under [lock], except that [forget] replaces them all at once after raising [generation].
+    @Volatile private var tree = KeepTree()
+    @Volatile private var version: String? = null
+    @Volatile private var loadedFor: String? = null
+    @Volatile private var generation = 0
+
+    // Lines ticked or unticked here and not yet saved, shown over what the server last said, each
+    // with the tap that set it, so a tap finishing never clears a later tap's state.
+    private class Pending(val checked: Boolean, val tap: Long)
+    private var ticks: Map<String, Pending> = emptyMap()
+    private var taps = 0L
+
+    private val _view = MutableStateFlow(View())
+    val view: StateFlow<View> = _view
+
+    init {
+        account.onSignOut(::forget)
+    }
+
+    /** Reads what changed since the last read, in the background of the page that asked. */
+    fun refresh() {
+        scope.launch { lock.withLock { read() } }
+    }
+
+    /** Ticks or unticks the line [itemId]; see the class for what happens when it does not go through. */
+    fun setChecked(itemId: String, checked: Boolean) {
+        val at = generation
+        val tap = synchronized(this) { (++taps).also { ticks = ticks + (itemId to Pending(checked, it)) } }
+        publish()
+        // Joins the queue for the lock at once, on the tapping thread, so taps go out in the order
+        // they were made; the work itself runs off that thread.
+        scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            lock.withLock {
+                withContext(Dispatchers.IO) {
+                    if (at != generation) return@withContext
+                    try {
+                        send(itemId, checked)
+                    } finally {
+                        synchronized(this@KeepLists) { if (ticks[itemId]?.tap == tap) ticks = ticks - itemId }
+                        publish()
+                    }
+                }
+            }
+        }
+    }
+
+    // Under [lock]. Sends one tick, once, built from what the server holds now: the line may have
+    // been changed elsewhere since the page last read, and a tick must never write old words back.
+    private suspend fun send(itemId: String, checked: Boolean) {
+        if (!read()) return
+        // Already as asked (another app changed it meanwhile): nothing to send.
+        if (tree.checked(itemId) == checked) return
+        val node = tree.tick(itemId, checked, clock()) ?: return say(CHANGE_FAILED)
+        val at = generation
+        val changes = try {
+            api.changes(account.accessToken(), version, listOf(node))
+        } catch (e: KeepAccount.Trouble) {
+            return say(e.line)
+        } catch (e: KeepApi.Failure) {
+            // It may have arrived: what the server holds is read again, never assumed.
+            say(CHANGE_FAILED)
+            read(keepLine = true)
+            return
+        }
+        if (at != generation) return
+        // A line the server could not merge, or an answer that no longer follows from the version
+        // sent, did not go through as asked: what the server holds is read again, the tick never
+        // sent again.
+        if (changes.upgradeRecommended) return say(KeepAccount.NEEDS_UPDATE)
+        if (changes.forceFullResync || changes.nodes.any { (it["mergeConflict"] as? JsonPrimitive)?.booleanOrNull == true }) {
+            say(CHANGE_FAILED)
+            read(keepLine = true)
+            return
+        }
+        // The answer brings the line back with its new version; until it does, it stands as sent.
+        val echoed = changes.nodes.any { (it["id"] as? JsonPrimitive)?.content == itemId }
+        tree = tree.apply(if (echoed) changes.nodes else changes.nodes + node)
+        version = changes.toVersion ?: version
+        // More to come: the read that fetches it shows its own line when it fails.
+        if (changes.truncated) {
+            read()
+            return
+        }
+        save()
+        _view.value = _view.value.copy(line = null)
+        publish()
+    }
+
+    /**
+     * Under [lock]. Reads every change since the last read, page by page, and keeps the result.
+     * True when it reached the newest; otherwise the line says why. [keepLine] leaves a line
+     * already shown in place when the read works.
+     */
+    private suspend fun read(keepLine: Boolean = false): Boolean {
+        if (!load()) return false
+        if (!online()) return false.also { say(KeepAccount.OFFLINE) }
+        val at = generation
+        _view.value = _view.value.copy(reading = true)
+        try {
+            var resynced = false
+            repeat(MOST_PAGES) {
+                val changes = call { token -> api.changes(token, version) } ?: return false
+                if (at != generation) return false
+                if (changes.forceFullResync) {
+                    // Asked to start over again after starting over: what came is not taken as read.
+                    if (resynced) return false.also { say(REFUSED) }
+                    // The server can no longer say what changed since this version: start over.
+                    resynced = true
+                    tree = KeepTree()
+                    version = null
+                    return@repeat
+                }
+                if (changes.upgradeRecommended) return false.also { say(KeepAccount.NEEDS_UPDATE) }
+                tree = tree.apply(changes.nodes)
+                version = changes.toVersion ?: version
+                if (!changes.truncated) {
+                    save()
+                    _view.value = View(notes(), line = if (keepLine) _view.value.line else null)
+                    return true
+                }
+            }
+            // A server that never stops saying there is more: what came is kept and shown, but the
+            // newest is not reached, so nothing is written on top of it until a later read gets there.
+            save()
+            publish()
+            say(UNFINISHED)
+            return false
+        } finally {
+            _view.value = _view.value.copy(reading = false)
+        }
+    }
+
+    // One read call, with the access token asked for again once if the service turned it down.
+    private suspend fun call(make: suspend (String) -> KeepApi.Changes): KeepApi.Changes? = try {
+        try {
+            make(account.accessToken())
+        } catch (e: KeepApi.Failure) {
+            if (e.kind != KeepApi.Failure.Kind.Unauthorized) throw e
+            make(account.accessToken(renew = true))
+        }
+    } catch (e: KeepAccount.Trouble) {
+        say(e.line)
+        null
+    } catch (e: KeepApi.Failure) {
+        say(
+            when (e.kind) {
+                KeepApi.Failure.Kind.Unreachable -> KeepAccount.OFFLINE
+                KeepApi.Failure.Kind.Unauthorized -> KeepAccount.SIGN_IN_AGAIN
+                KeepApi.Failure.Kind.Refused -> REFUSED
+                KeepApi.Failure.Kind.Changed -> KeepAccount.NEEDS_UPDATE
+            },
+        )
+        null
+    }
+
+    /**
+     * Under [lock]. Brings in what is kept for the signed-in account, once; false while signed
+     * out. Kept notes of another account are dropped.
+     */
+    private suspend fun load(): Boolean {
+        account.open()
+        val email = account.email() ?: return false.also { say(KeepAccount.SIGNED_OUT) }
+        if (loadedFor == email) return true
+        val at = generation
+        val kept = cache.read(FILE)?.let { text -> runCatching { json.decodeFromString(Kept.serializer(), text) }.getOrNull() }
+        // Taken in under the monitor [forget] holds, so a sign-out while the file was being read
+        // wins and nothing of the old account comes back.
+        val current = synchronized(this) {
+            if (at != generation || account.email() != email) return@synchronized false
+            if (kept?.account == email) {
+                tree = KeepTree().apply(kept.nodes)
+                version = kept.version
+            } else {
+                cache.write(FILE, null)
+                tree = KeepTree()
+                version = null
+            }
+            loadedFor = email
+            true
+        }
+        if (!current) return false.also { say(KeepAccount.SIGNED_OUT) }
+        publish()
+        return true
+    }
+
+    /** Shows what is kept on the phone without asking Google anything, for the page as it opens. */
+    fun showKept() {
+        scope.launch { lock.withLock { load() } }
+    }
+
+    // Under [lock]. Kept as the server has it, without changes not yet saved. Written under the
+    // same monitor [forget] deletes under, so a save racing a sign-out never brings the file back.
+    private fun save() {
+        val email = loadedFor ?: return
+        val text = json.encodeToString(Kept.serializer(), Kept(email, version, tree.nodes.values.toList()))
+        synchronized(this) {
+            if (loadedFor != email) return
+            runCatching { cache.write(FILE, text) }
+        }
+    }
+
+    // Offline before anything was ever read, there are no lists "as last read" to speak of.
+    private fun say(line: String) {
+        _view.value = _view.value.copy(line = if (line == KeepAccount.OFFLINE && version == null) OFFLINE_UNREAD else line)
+    }
+
+    private fun notes(): List<KeepNote>? = if (loadedFor == null) null else tree.notes(synchronized(this) { ticks.mapValues { it.value.checked } })
+
+    private fun publish() {
+        _view.value = _view.value.copy(notes = notes())
+    }
+
+    // The account went: everything kept for it goes, on the phone and in memory, and any read
+    // still under way finds its generation gone and keeps nothing.
+    private fun forget() {
+        synchronized(this) {
+            generation++
+            ticks = emptyMap()
+            loadedFor = null
+            runCatching { cache.write(FILE, null) }
+        }
+        tree = KeepTree()
+        version = null
+        _view.value = View()
+    }
+
+    companion object {
+        /** The kept notes' file, in their own folder outside backups. */
+        const val FILE = "notes.json"
+        private const val MOST_PAGES = 50
+
+        const val CHANGE_FAILED = "that change did not go through: try it again"
+        const val OFFLINE_UNREAD = "offline"
+        const val REFUSED = "google keep answered with an error: try again later"
+        const val UNFINISHED = "not every change has been read yet: try again in a moment"
+
+        private val json = Json { ignoreUnknownKeys = true }
+    }
+}

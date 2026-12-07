@@ -28,6 +28,12 @@ import io.github.xerootg.gemstone.data.Prefs
 import io.github.xerootg.gemstone.data.StoredFiles
 import io.github.xerootg.gemstone.earbuds.Earbuds
 import io.github.xerootg.gemstone.earbuds.EarbudsKeys
+import io.github.xerootg.gemstone.keep.GoogleAuth
+import io.github.xerootg.gemstone.keep.KeepAccount
+import io.github.xerootg.gemstone.keep.KeepApi
+import io.github.xerootg.gemstone.keep.KeepLists
+import io.github.xerootg.gemstone.keep.NoAlpnHttps
+import io.github.xerootg.gemstone.keep.phoneSessionTickets
 import io.github.xerootg.gemstone.media.ArtistLookups
 import io.github.xerootg.gemstone.media.Artwork
 import io.github.xerootg.gemstone.media.CombinedSource
@@ -75,6 +81,7 @@ import io.github.xerootg.gemstone.sources.ytmusic.ytMusicCatalogue
 import io.github.xerootg.gemstone.todo.TodoSource
 import io.github.xerootg.gemstone.updates.LauncherUpdates
 import io.github.xerootg.gemstone.updates.onUnmeteredNetwork
+import io.github.xerootg.gemstone.updates.online
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -116,6 +123,12 @@ class GemApp : Application() {
 
     /** Where the calendar's to-do comes from: none until a to-do source is signed in to. */
     val todo = MutableStateFlow<TodoSource?>(null)
+
+    /** The owner's optional Google Keep sign-in, and the notes and checklists read with it for the calendar's lists. */
+    lateinit var keepAccount: KeepAccount
+        private set
+    lateinit var keepLists: KeepLists
+        private set
 
     /** The places saved for directions. */
     lateinit var places: PlaceStore
@@ -295,6 +308,25 @@ class GemApp : Application() {
             phoneRatings = { localMedia.phoneRatings(YtMusicSource.NAME) },
             clearBrowser = { CoroutineScope(Dispatchers.Main).launch { clearBrowserData(this@GemApp) } },
         )
+        // Its tokens are sealed beside the servers' sign-ins, so the backup rules leave them out too;
+        // the notes read with them are kept outside backups, and wiped with the account.
+        keepAccount = KeepAccount(
+            sealedPrefs,
+            secrets,
+            // Google's sign-in service turns away a connection that offers ALPN, which OkHttp always does,
+            // so it gets a connection of its own that offers none, with session tickets on.
+            GoogleAuth(NoAlpnHttps(tune = ::phoneSessionTickets)),
+            clearBrowser = { CoroutineScope(Dispatchers.Main).launch { clearBrowserData(this@GemApp) } },
+        )
+        keepLists = KeepLists(
+            keepAccount,
+            KeepApi(http),
+            FileBlobs(File(noBackupFilesDir, StoredFiles.KEEP_NOTES_DIR)),
+            online = { online(this) },
+            scope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
+        )
+        // Opened once here, after the lists listen for a sign-out, so every page finds it settled.
+        CoroutineScope(Dispatchers.IO).launch { keepAccount.open() }
         // Made only while switched on in settings, so while off nothing is ever asked of the service.
         val switches = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         val ytMusic = CatalogueSwitch(prefs.ytMusic, switches) { ytMusicCatalogue(http, ytMusicAccount) }

@@ -6,9 +6,9 @@
     installed certificates are trusted, so a home server with a certificate from the owner's own
     authority works once that authority is installed on the phone.
 
-    Google's and YouTube's hosts are the exception: the YouTube Music sign-in's session goes to
-    them, so they trust only the system's certificates and never plain http, and an authority
-    installed on the phone cannot read the session.
+    Google's and YouTube's hosts are the exception: the YouTube Music sign-in's session and the
+    Google Keep tokens go to them, so they trust only the system's certificates and never plain
+    http, and an authority installed on the phone cannot read either.
 -->
 <network-security-config xmlns:tools="http://schemas.android.com/tools">
     <base-config
@@ -22,6 +22,7 @@
     <domain-config cleartextTrafficPermitted="false">
         <domain includeSubdomains="true">google.com</domain>
         <domain includeSubdomains="true">youtube.com</domain>
+        <domain includeSubdomains="true">googleapis.com</domain>
         <trust-anchors>
             <certificates src="system" />
         </trust-anchors>

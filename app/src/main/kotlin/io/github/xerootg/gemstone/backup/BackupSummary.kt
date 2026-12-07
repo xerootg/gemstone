@@ -8,6 +8,7 @@ import io.github.xerootg.gemstone.data.Prefs
 import io.github.xerootg.gemstone.data.SettingValues
 import io.github.xerootg.gemstone.data.StoredFiles
 import io.github.xerootg.gemstone.earbuds.EarbudsKeys
+import io.github.xerootg.gemstone.keep.KeepAccount
 import io.github.xerootg.gemstone.music.countOf
 import io.github.xerootg.gemstone.navigation.PlaceStore
 import io.github.xerootg.gemstone.scrobbling.ScrobbleSettings
@@ -89,6 +90,7 @@ object BackupSummary {
             countOf(ratings, "rating of the phone's songs", "ratings of the phone's songs") + if (ratings > 0) ", matching only on the phone they came from" else "",
             countOf(kept, "item kept offline", "items kept offline") + if (kept > 0) ", downloaded again" else "",
             countOf(earbuds, "set of earbuds' keys", "sets of earbuds' keys"),
+            "google keep: " + if (signIns[KeepAccount.KEY] != null) "signed in" else "not signed in",
             "theme, accent and every other choice",
         )
     }

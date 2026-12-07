@@ -1,0 +1,20 @@
+The MIT License (MIT)
+
+Copyright 2017 Kai Zhong
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+---
+gkeepapi
+https://github.com/kiwiz/gkeepapi
+
+Used here: the Google Keep lists in app/src/main/kotlin/io/github/xerootg/gemstone/keep/ follow
+gkeepapi's way of reaching Keep's notes sync: the scopes and app an access token is asked for,
+the sync call's body (its request header, capabilities, client timestamp and target version),
+reading the nodes it sends back (notes, lists and their lines, pinned, archived, trashed and
+deleted, the sort values and indentation), going on while an answer is truncated, and the fields
+a changed list line is sent back with. The code itself is written for this app.
