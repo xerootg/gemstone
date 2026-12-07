@@ -19,6 +19,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -135,6 +136,7 @@ private fun DaySection(app: GemApp, setting: TimeSetting, now: Long, todoSource:
     }
     // Ticks belong to the day they were made on, so a task ticked today does not follow to tomorrow.
     val ticked = rememberTicked(day)
+    val scope = rememberCoroutineScope()
     val due = remember(todo, day, today, setting.zone, ticked.items) {
         ticked.keep(Todos.dueOn(todo, day, today, setting.zone), todo.flatMap { it.items })
     }
@@ -168,7 +170,7 @@ private fun DaySection(app: GemApp, setting: TimeSetting, now: Long, todoSource:
         when {
             todoSource == null -> item(key = "todo none") { EmptyLine(NoTodoSource) }
             due.isEmpty() -> item(key = "todo empty") { EmptyLine(if (day == today) "nothing due today" else "nothing due this day") }
-            else -> for (entry in due) item(key = "todo/" + entry.id) { TaskRow(todoSource, entry, setting, day, today, ticked) }
+            else -> for (entry in due) item(key = "todo/" + entry.id) { TaskRow(todoSource, entry, setting, day, today, ticked, scope) }
         }
     }
 }

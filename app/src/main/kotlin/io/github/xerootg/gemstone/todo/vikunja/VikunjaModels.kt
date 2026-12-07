@@ -13,7 +13,7 @@ internal val VikunjaJson = Json {
     explicitNulls = false
 }
 
-/** The server's public facts: its version, where its web pages are, and how one signs in. */
+/** The server's public facts: its version, where its web pages are, and how one signs in (a user name and password go to the same place for local and LDAP accounts). */
 @Serializable
 data class VikunjaInfo(
     val version: String = "",
@@ -24,6 +24,7 @@ data class VikunjaInfo(
 @Serializable
 data class VikunjaAuthInfo(
     val local: VikunjaLocalAuth = VikunjaLocalAuth(),
+    val ldap: VikunjaLocalAuth = VikunjaLocalAuth(),
     @SerialName("openid_connect") val openId: VikunjaOpenIdAuth = VikunjaOpenIdAuth(),
 )
 

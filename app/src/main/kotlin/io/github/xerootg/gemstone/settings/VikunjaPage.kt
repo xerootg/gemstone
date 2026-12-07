@@ -38,9 +38,6 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import io.github.xerootg.gemstone.GemApp
 import io.github.xerootg.gemstone.Screen
-import io.github.xerootg.gemstone.motion.BackWhenDone
-import io.github.xerootg.gemstone.motion.LocalBack
-import io.github.xerootg.gemstone.motion.LocalInFront
 import io.github.xerootg.gemstone.motion.LocalTransition
 import io.github.xerootg.gemstone.motion.gemItem
 import io.github.xerootg.gemstone.motion.gemMotion
@@ -103,9 +100,6 @@ private fun SignedIn(vikunja: Vikunja, state: VikunjaAccount.State.SignedIn) {
     val todo = vikunja.todo
     val projects by todo.projects.collectAsState()
     val default by todo.defaultProject.collectAsState()
-    val back by rememberUpdatedState(LocalBack.current)
-    val inFront = LocalInFront.current
-    val leave = remember(inFront) { BackWhenDone(inFront) { back() } }
     val scope = rememberCoroutineScope()
     // The projects and the default project are read with the tasks.
     LaunchedEffect(Unit) { todo.refresh(manual = false) }
@@ -116,13 +110,13 @@ private fun SignedIn(vikunja: Vikunja, state: VikunjaAccount.State.SignedIn) {
     SettingHint("new tasks go to", Modifier.gemItem(slot++), top = 8f)
     Spacer(Modifier.height(gemUnits(8f)))
     ChoiceGroup {
-        val defaultName = projects.firstOrNull { it.id == default }?.title
+        // Blocked only once vikunja has said none is set, not while that is still being read.
         SettingRow(
             "your default project",
             Modifier.gemItem(slot++),
             selected = state.project == 0L,
             blocked = if (default == 0L) "none is set in vikunja's own settings; pick a project below" else null,
-            detail = defaultName,
+            detail = if (default == null) "read from vikunja with your tasks" else projects.firstOrNull { it.id == default }?.title,
         ) { vikunja.account.chooseProject(0) }
         for (project in projects) {
             SettingRow(VikunjaTodo.pathOf(project, projects), Modifier.gemItem(slot++), selected = state.project == project.id) {
@@ -133,13 +127,9 @@ private fun SignedIn(vikunja: Vikunja, state: VikunjaAccount.State.SignedIn) {
     if (projects.isEmpty()) SettingHint("your projects show here once they have been read.", Modifier.gemItem(slot++))
     Spacer(Modifier.height(gemUnits(16f)))
     SettingRow("sign out", Modifier.gemItem(slot), detail = "ends this session at the server and forgets your tasks on this phone") {
-        if (leave.start()) {
-            // Started even if the page goes in the same instant.
-            scope.launch(start = CoroutineStart.ATOMIC) {
-                vikunja.signOut()
-                leave.done()
-            }
-        }
+        // Started even if the page goes in the same instant. Signing out turns this page into
+        // the signed-out form, where signing in again starts.
+        scope.launch(start = CoroutineStart.ATOMIC) { vikunja.signOut() }
     }
 }
 

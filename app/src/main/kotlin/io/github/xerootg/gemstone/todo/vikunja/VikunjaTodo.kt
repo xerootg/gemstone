@@ -72,10 +72,10 @@ class VikunjaTodo(
     /** The projects that are not archived, for choosing where new tasks go. */
     val projects: StateFlow<List<VikunjaProject>> = _projects
 
-    private val _defaultProject = MutableStateFlow(0L)
+    private val _defaultProject = MutableStateFlow<Long?>(null)
 
-    /** The owner's default project in Vikunja, 0 when none is set. */
-    val defaultProject: StateFlow<Long> = _defaultProject
+    /** The owner's default project in Vikunja: 0 when none is set, null until it has been read. */
+    val defaultProject: StateFlow<Long?> = _defaultProject
 
     private val _addBlocked = MutableStateFlow(blockedLine())
     override val addBlocked: StateFlow<String?> = _addBlocked
@@ -89,9 +89,15 @@ class VikunjaTodo(
     private var loaded = false
 
     // Counts sign-ins and sign-outs: work begun under one account is dropped under the next,
-    // never sent to it, shown or kept.
+    // never sent to it, shown or kept. Changed only under [publishing], which everything shown or
+    // kept is done under too, so nothing lands between the check and a sign-out.
     @Volatile
     private var epoch = 0
+    private val publishing = Any()
+
+    // The lists as the server last had them, without taps on their way: what a refused tap goes back to.
+    @Volatile
+    private var readLists = emptyList<TodoList>()
 
     // Taps sent and not yet answered, by task: laid over what a read brings, so a read finishing
     // meanwhile does not undo one on screen. And the changes the server took since the latest
@@ -108,9 +114,13 @@ class VikunjaTodo(
         if (!loaded) {
             loaded = true
             readKept()?.let { kept ->
-                _lists.value = overlaid(kept.lists)
-                _projects.value = kept.projects
-                _defaultProject.value = kept.defaultProject
+                publish(at) {
+                    readLists = kept.lists
+                    _lists.value = overlaid(kept.lists)
+                    _projects.value = kept.projects
+                    _defaultProject.value = kept.defaultProject
+                    _addBlocked.value = blockedLine()
+                }
             }
         }
         if (!manual && clock() - readAt < FRESH_MS) return
@@ -120,16 +130,18 @@ class VikunjaTodo(
             val (server, user) = authed { server, jwt -> server to api.user(server, jwt) }
             val projects = authed { at, jwt -> api.projects(at, jwt) }.filter { !it.archived }
             val tasks = authed { at, jwt -> api.openTasks(at, jwt) }
-            if (epoch != at) return
-            val lists = confirmed(listsOf(projects, tasks))
-            readAt = clock()
-            _projects.value = projects
-            _defaultProject.value = user.settings.defaultProject
-            _lists.value = overlaid(lists)
-            _line.value = null
-            cache.write(FILE, json.encodeToString(Kept.serializer(), Kept(server.toString(), lists, projects, user.settings.defaultProject, user.id)))
+            publish(at) {
+                val lists = confirmed(listsOf(projects, tasks))
+                readAt = clock()
+                readLists = lists
+                _projects.value = projects
+                _defaultProject.value = user.settings.defaultProject
+                _lists.value = overlaid(lists)
+                _line.value = null
+                cache.write(FILE, json.encodeToString(Kept.serializer(), Kept(server.toString(), lists, projects, user.settings.defaultProject, user.id)))
+            }
         } catch (e: VikunjaException) {
-            if (epoch == at) _line.value = if (e.kind == VikunjaException.Kind.Offline) "cannot reach vikunja: showing what was read last" else lineOf(e)
+            publish(at) { _line.value = if (e.kind == VikunjaException.Kind.Offline) "cannot reach vikunja: showing what was read last" else lineOf(e) }
         } finally {
             _reading.value = false
             _addBlocked.value = blockedLine()
@@ -141,7 +153,6 @@ class VikunjaTodo(
     private suspend fun check(item: TodoItem, checked: Boolean) {
         val id = item.id.toLongOrNull() ?: return
         val at = epoch
-        val before = _lists.value.flatMap { it.items }.firstOrNull { it.id == item.id }
         val tap = Tap(item.copy(checked = checked))
         synchronized(pending) { pending[item.id] = tap }
         _lists.update { place(it, tap.item) }
@@ -157,14 +168,17 @@ class VikunjaTodo(
                     }
                 }
             }
-            synchronized(pending) { taken[item.id] = tap.item }
-            _line.value = null
+            publish(at) {
+                synchronized(pending) { taken[item.id] = tap.item }
+                _line.value = null
+            }
         } catch (e: Exception) {
-            // Put back as it was, unless a later tap of the same task has replaced this one.
+            // Put back as the server last had it (not as an earlier tap showed it), unless a
+            // later tap of the same task has replaced this one.
             val mine = synchronized(pending) { pending[item.id] === tap }
-            if (mine && epoch == at) _lists.update { lists -> if (before != null) place(lists, before) else remove(lists, item.id) }
+            if (mine) publish(at) { _lists.update { lists -> lastConfirmed(item.id)?.let { place(lists, it) } ?: remove(lists, item.id) } }
             if (e is CancellationException) throw e
-            if (epoch == at) _line.value = (if (checked) "could not mark it done" else "could not mark it not done") + ": " + lineOf(e)
+            publish(at) { _line.value = (if (checked) "could not mark it done" else "could not mark it not done") + ": " + lineOf(e) }
         } finally {
             synchronized(pending) { if (pending[item.id] === tap) pending.remove(item.id) }
         }
@@ -177,8 +191,15 @@ class VikunjaTodo(
         if (title.isEmpty()) return "type what to do first"
         blockedLine()?.let { return it }
         val at = epoch
-        val project = target()
         return try {
+            // Not read yet (nothing kept, and offline since signing in): asked for now.
+            val project = target() ?: authed { server, jwt -> api.user(server, jwt) }.settings.defaultProject.also { found ->
+                publish(at) {
+                    _defaultProject.value = found
+                    _addBlocked.value = blockedLine()
+                }
+            }
+            if (project == 0L) return NO_PROJECT
             val body = buildJsonObject {
                 put("title", title)
                 if (dueToday) put("due_date", endOfToday())
@@ -190,7 +211,7 @@ class VikunjaTodo(
                 }
             }
             val added = itemOf(task, _projects.value.firstOrNull { it.id == project }?.title.orEmpty())
-            if (epoch == at) {
+            publish(at) {
                 synchronized(pending) { taken[added.id] = added }
                 _lists.update { place(it, added) }
             }
@@ -204,7 +225,7 @@ class VikunjaTodo(
         account.addresses()?.second?.toHttpUrlOrNull()?.newBuilder()?.addPathSegment("tasks")?.addPathSegment(item.id)?.build()?.toString()
 
     /** Drops everything read: the account is gone or another has come. Off the main thread, as it writes the cache. */
-    fun clear() {
+    fun clear() = synchronized(publishing) {
         epoch++
         loaded = true
         synchronized(pending) {
@@ -212,9 +233,10 @@ class VikunjaTodo(
             taken.clear()
         }
         cache.write(FILE, null)
+        readLists = emptyList()
         _lists.value = emptyList()
         _projects.value = emptyList()
-        _defaultProject.value = 0
+        _defaultProject.value = null
         _line.value = null
         readAt = Long.MIN_VALUE / 2
         _addBlocked.value = blockedLine()
@@ -237,13 +259,23 @@ class VikunjaTodo(
         }
     }
 
-    private fun target(): Long = (account.state.value as? VikunjaAccount.State.SignedIn)?.project?.takeIf { it != 0L } ?: _defaultProject.value
+    // Runs [change] only while the account is still the one [at] was taken under.
+    private inline fun publish(at: Int, change: () -> Unit) = synchronized(publishing) { if (epoch == at) change() }
 
-    private fun blockedLine(): String? = when {
-        account.state.value !is VikunjaAccount.State.SignedIn -> "sign in to vikunja to add tasks"
-        target() == 0L -> NO_PROJECT
-        else -> null
+    // The project new tasks go to: the one picked in settings, else the default in Vikunja (0 when
+    // none is set); null while that default has not been read.
+    private fun target(): Long? = (account.state.value as? VikunjaAccount.State.SignedIn)?.project?.takeIf { it != 0L } ?: _defaultProject.value
+
+    // A default project not read yet does not block: adding asks for it. Signed out, it is the
+    // account's own line, the same one the section shows, so the page can show it once.
+    private fun blockedLine(): String? = when (val state = account.state.value) {
+        is VikunjaAccount.State.SignedOut -> state.line ?: "sign in to vikunja to add tasks"
+        is VikunjaAccount.State.SignedIn -> if (target() == 0L) NO_PROJECT else null
     }
+
+    // [id] as the server last had it: as a change it took since the latest read, else as that read.
+    private fun lastConfirmed(id: String): TodoItem? =
+        synchronized(pending) { taken[id] } ?: readLists.firstNotNullOfOrNull { list -> list.items.firstOrNull { it.id == id } }
 
     // Today's last minute in the phone's zone, as the server reads times.
     private fun endOfToday(): String {

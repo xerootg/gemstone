@@ -17,6 +17,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -54,6 +55,7 @@ import io.github.xerootg.gemstone.ui.GemWideButton
 import io.github.xerootg.gemstone.ui.LocalPalette
 import io.github.xerootg.gemstone.ui.gemUnits
 import io.github.xerootg.gemstone.ui.rememberPullDown
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 
@@ -117,6 +119,7 @@ internal fun TodoSection(todo: TodoSource?, setting: TimeSetting, now: Long) {
     val line by todo.line.collectAsState()
     val reading by todo.reading.collectAsState()
     val ticked = rememberTicked()
+    val adding = rememberSaveable(saver = Adding.Saver) { Adding("", false) }
     val today = dateOf(now, setting)
     // Done tasks the source still holds show only where they were ticked in this view.
     val groups = remember(lists, ticked.items, today, setting.zone) {
@@ -133,7 +136,7 @@ internal fun TodoSection(todo: TodoSource?, setting: TimeSetting, now: Long) {
         }
         val addSlot = slot
         slot += QUICK_ADD_SLOTS
-        item(key = "add") { Column { QuickAdd(todo, addSlot) } }
+        item(key = "add") { Column { QuickAdd(todo, adding, scope, line, addSlot) } }
         if (groups.isEmpty()) {
             val emptySlot = slot++
             item(key = "empty") {
@@ -154,7 +157,7 @@ internal fun TodoSection(todo: TodoSource?, setting: TimeSetting, now: Long) {
             for (entry in group.items) {
                 val rowSlot = slot++
                 item(key = "task/" + entry.id) {
-                    TaskRow(todo, entry, setting, if (group.kind == TodoWhen.Overdue) null else group.date, today, ticked, Modifier.gemItem(rowSlot))
+                    TaskRow(todo, entry, setting, if (group.kind == TodoWhen.Overdue) null else group.date, today, ticked, scope, Modifier.gemItem(rowSlot))
                 }
             }
         }
@@ -162,50 +165,71 @@ internal fun TodoSection(todo: TodoSource?, setting: TimeSetting, now: Long) {
 }
 
 /**
- * Adding a task: its words, whether it is due today, and add. The button stays in place, greyed,
- * with the reason under it, while the source cannot take one. Its parts arrive in the
- * [QUICK_ADD_SLOTS] slots from [first].
+ * A task being written, held by the section rather than its row, so an add on its way still
+ * clears the box and says how it went when the row has scrolled out of the list meanwhile.
  */
-@Composable
-private fun QuickAdd(todo: TodoSource, first: Int) {
-    val scope = rememberCoroutineScope()
-    val blocked by todo.addBlocked.collectAsState()
-    var text by rememberSaveable { mutableStateOf("") }
-    var dueToday by rememberSaveable { mutableStateOf(false) }
-    var busy by remember { mutableStateOf(false) }
-    var said by remember { mutableStateOf<String?>(null) }
-    GemTextBox(text, { text = it; said = null }, "new task", Modifier.gemItem(first), kind = EntryKind.Label)
-    SettingRow("due today", Modifier.gemItem(first + 1), selected = dueToday, checkbox = true) { dueToday = !dueToday }
-    GemWideButton(GemIcon.Add, if (busy) "adding…" else "add", Modifier.gemItem(first + 2), enabled = !busy && blocked == null && text.isNotBlank()) {
+@Stable
+private class Adding(text: String, dueToday: Boolean) {
+    var text by mutableStateOf(text)
+    var dueToday by mutableStateOf(dueToday)
+    var busy by mutableStateOf(false)
+        private set
+    var said by mutableStateOf<String?>(null)
+
+    fun add(todo: TodoSource, scope: CoroutineScope) {
         busy = true
         said = null
+        val typed = text
         scope.launch {
-            said = todo.add(text, dueToday)
+            said = todo.add(typed, dueToday)
             busy = false
             if (said == null) {
-                text = ""
+                // Words typed while it was on its way are a next task, and stay.
+                if (text == typed) text = ""
                 dueToday = false
             }
         }
     }
-    (blocked ?: said)?.let { EmptyLine(it, Modifier.gemItem(first + 3)) }
+
+    companion object {
+        val Saver = listSaver<Adding, Any>({ listOf(it.text, it.dueToday) }) { Adding(it[0] as String, it[1] as Boolean) }
+    }
+}
+
+/**
+ * Adding a task: its words, whether it is due today, and add, sent from [scope]. The button stays
+ * in place, greyed, with the reason under it while the source cannot take one, unless the section
+ * already says the same in its [line]. Its parts arrive in the [QUICK_ADD_SLOTS] slots from [first].
+ */
+@Composable
+private fun QuickAdd(todo: TodoSource, adding: Adding, scope: CoroutineScope, line: String?, first: Int) {
+    val blocked by todo.addBlocked.collectAsState()
+    GemTextBox(adding.text, { adding.text = it; adding.said = null }, "new task", Modifier.gemItem(first), kind = EntryKind.Label)
+    SettingRow("due today", Modifier.gemItem(first + 1), selected = adding.dueToday, checkbox = true) { adding.dueToday = !adding.dueToday }
+    GemWideButton(
+        GemIcon.Add,
+        if (adding.busy) "adding…" else "add",
+        Modifier.gemItem(first + 2),
+        enabled = !adding.busy && blocked == null && adding.text.isNotBlank(),
+    ) { adding.add(todo, scope) }
+    (blocked?.takeIf { it != line } ?: adding.said)?.let { EmptyLine(it, Modifier.gemItem(first + 3)) }
     Spacer(Modifier.height(gemUnits(16f)))
 }
 
 private const val QUICK_ADD_SLOTS = 4
 
 /**
- * One task. A tap ticks it done or takes the tick back; a done one is dimmed, its line saying so,
+ * One task. A tap ticks it done or takes the tick back, sent from [scope] (the list's, so a row
+ * scrolled away meanwhile does not cut it short); a done one is dimmed, its line saying so,
  * as nothing here draws boxes or ticks, and a screen reader hears it as a check box. Held, or
  * through a screen reader's actions, it opens the task's own page in the browser. Under its
  * title: its list, when it is due (the day too when it is not [day]'s), how pressing it is when
  * that is high, in the accent, and its labels.
  */
 @Composable
-internal fun TaskRow(todo: TodoSource, item: TodoItem, setting: TimeSetting, day: LocalDate?, today: LocalDate, ticked: Ticked, modifier: Modifier = Modifier) {
+internal fun TaskRow(todo: TodoSource, item: TodoItem, setting: TimeSetting, day: LocalDate?, today: LocalDate, ticked: Ticked, scope: CoroutineScope, modifier: Modifier = Modifier) {
     val palette = LocalPalette.current
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
     val page = todo.pageOf(item)
     val open = page?.let { { openPage(context, it) } }
     GemRow(

@@ -325,6 +325,73 @@ class VikunjaTodoTest {
     }
 
     @Test
+    fun beforeTheFirstReadAddingIsNotBlockedAndAsksForTheDefaultProject() {
+        // Signed in, nothing read or kept yet: the default project is not known, which is not "none set".
+        todo.accountChanged()
+        assertNull(todo.defaultProject.value)
+        assertNull(todo.addBlocked.value)
+        server.enqueue(json(user))
+        server.enqueue(json("""{"id":22,"title":"Milk","project_id":3}"""))
+        assertNull(runBlocking { todo.add("Milk", dueToday = false) })
+        assertEquals("/api/v1/user", server.takeRequest().requestUrl!!.encodedPath)
+        assertEquals("/api/v1/projects/3/tasks", server.takeRequest().requestUrl!!.encodedPath)
+        assertEquals(3L, todo.defaultProject.value)
+    }
+
+    @Test
+    fun keptTasksOpenAddingBeforeTheReadAnswers() {
+        read()
+        val again = VikunjaTodo(rig.account, rig.api, VikunjaTokens(rig.account, rig.api) { rig.now }, rig.cache, { rig.now })
+        assertNull(again.addBlocked.value)
+        // The read hangs; what was kept already says where new tasks go.
+        server.enqueue(json(user).setHeadersDelay(400, TimeUnit.MILLISECONDS))
+        server.enqueue(json(projects))
+        server.enqueue(json(tasks))
+        runBlocking {
+            val reading = launch(Dispatchers.IO) { again.refresh(manual = false) }
+            while (again.defaultProject.value == null) delay(10)
+            assertEquals(3L, again.defaultProject.value)
+            assertNull(again.addBlocked.value)
+            reading.join()
+        }
+    }
+
+    @Test
+    fun aReadFinishingAfterASignOutShowsAndKeepsNothing() {
+        read()
+        rig.now += VikunjaTodo.FRESH_MS
+        server.enqueue(json(user))
+        server.enqueue(json(projects))
+        server.enqueue(json(tasks).setHeadersDelay(400, TimeUnit.MILLISECONDS))
+        runBlocking {
+            val reading = launch(Dispatchers.IO) { todo.refresh(manual = true) }
+            while (server.requestCount < 6) delay(10)
+            todo.clear()
+            reading.join()
+        }
+        assertTrue(items().isEmpty())
+        assertTrue(rig.cache.map.isEmpty())
+    }
+
+    @Test
+    fun twoRefusedTapsPutTheTaskBackAsTheServerHasIt() {
+        read()
+        val bins = items().single { it.id == "11" }
+        val before = server.requestCount
+        // Done, then not done again while the first is on its way; the server takes neither.
+        server.enqueue(json("", 503).setHeadersDelay(300, TimeUnit.MILLISECONDS))
+        server.enqueue(json("", 503))
+        runBlocking {
+            val first = launch(Dispatchers.IO) { todo.setChecked(bins, true) }
+            while (server.requestCount < before + 1) delay(10)
+            val second = launch(Dispatchers.IO) { todo.setChecked(bins.copy(checked = true), false) }
+            first.join()
+            second.join()
+        }
+        assertFalse(items().single { it.id == "11" }.checked)
+    }
+
+    @Test
     fun aTasksPageIsOnTheServersWebPages() {
         assertEquals(rig.address + "tasks/11", todo.pageOf(TodoItem("11", "4", "x", false)))
     }

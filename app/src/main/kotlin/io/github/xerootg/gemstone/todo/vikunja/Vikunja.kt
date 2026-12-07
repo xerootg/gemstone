@@ -16,7 +16,7 @@ class Vikunja(val account: VikunjaAccount, private val api: VikunjaApi, cache: B
     private val tokens = VikunjaTokens(account, api, clock)
     val todo = VikunjaTodo(account, api, tokens, cache, clock)
 
-    /** How the server signs in, as its public facts say: the providers it offers, and whether a user name and password will do. */
+    /** How the server signs in, as its public facts say: the providers it offers, and whether a user name and password will do ([local], for a local or an LDAP account). */
     sealed interface LookUp {
         data class Found(val server: HttpUrl, val frontend: HttpUrl, val providers: List<OidcProvider>, val local: Boolean) : LookUp
         data class Problem(val line: String) : LookUp
@@ -28,8 +28,9 @@ class Vikunja(val account: VikunjaAccount, private val api: VikunjaApi, cache: B
         return try {
             val info = api.info(server)
             val providers = if (info.auth.openId.enabled) info.auth.openId.providers.filter { it.key.isNotBlank() && it.authUrl.isNotBlank() } else emptyList()
-            if (providers.isEmpty() && !info.auth.local.enabled) return LookUp.Problem("this server offers no way to sign in that the launcher can use")
-            LookUp.Found(server, VikunjaSignIn.frontend(info, server), providers, info.auth.local.enabled)
+            val password = info.auth.local.enabled || info.auth.ldap.enabled
+            if (providers.isEmpty() && !password) return LookUp.Problem("this server offers no way to sign in that the launcher can use")
+            LookUp.Found(server, VikunjaSignIn.frontend(info, server), providers, password)
         } catch (e: VikunjaException) {
             LookUp.Problem(
                 when (e.kind) {

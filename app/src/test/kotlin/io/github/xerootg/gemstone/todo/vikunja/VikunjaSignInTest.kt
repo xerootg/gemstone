@@ -72,6 +72,14 @@ class VikunjaSignInTest {
     }
 
     @Test
+    fun aServerWithOnlyLdapOffersAUserNameAndPassword() {
+        server.enqueue(json("""{"auth":{"local":{"enabled":false},"ldap":{"enabled":true},"openid_connect":{"enabled":false}}}"""))
+        val found = runBlocking { rig.vikunja.lookUp(rig.address) } as Vikunja.LookUp.Found
+        assertTrue(found.local)
+        assertTrue(found.providers.isEmpty())
+    }
+
+    @Test
     fun anAnswerThatIsNotVikunjasIsAProblemNotACrash() {
         server.enqueue(json("<html>hello</html>"))
         assertTrue(runBlocking { rig.vikunja.lookUp(rig.address) } is Vikunja.LookUp.Problem)
