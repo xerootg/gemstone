@@ -222,6 +222,21 @@ class KeepListsTest {
     }
 
     @Test
+    fun `a read that never reaches the newest shows what came but sends no tick on top of it`() {
+        signIn()
+        google.reads[null] = first
+        lists.refresh()
+        settle()
+        google.reads["v1"] = changes("v1", truncated = true)
+        google.write = { sent -> changes("v2", Json.encodeToString(JsonObject.serializer(), sent)) }
+        lists.setChecked("eggs", true)
+        settle()
+        assertEquals(false, items()["eggs"])
+        assertEquals(KeepLists.UNFINISHED, lists.view.value.line)
+        assertEquals(0, notesCalls().count { it.sentNodes().isNotEmpty() })
+    }
+
+    @Test
     fun `offline, nothing is asked and the lists say so`() {
         signIn()
         online = false

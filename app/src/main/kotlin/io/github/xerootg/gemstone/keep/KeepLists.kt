@@ -166,10 +166,12 @@ class KeepLists(
                     return true
                 }
             }
-            // A server that never stops saying there is more: what came is kept, and shown.
+            // A server that never stops saying there is more: what came is kept and shown, but the
+            // newest is not reached, so nothing is written on top of it until a later read gets there.
             save()
             publish()
-            return true
+            say(UNFINISHED)
+            return false
         } finally {
             _view.value = _view.value.copy(reading = false)
         }
@@ -269,6 +271,7 @@ class KeepLists(
         const val CHANGE_FAILED = "that change did not go through: try it again"
         const val OFFLINE_UNREAD = "offline"
         const val REFUSED = "google keep answered with an error: try again later"
+        const val UNFINISHED = "not every change has been read yet: try again in a moment"
 
         private val json = Json { ignoreUnknownKeys = true }
     }

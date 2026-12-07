@@ -22,6 +22,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -123,6 +124,9 @@ fun KeepSignInScreen(app: GemApp, done: () -> Unit) {
     // Backing out stops a sign-in being traded at once, so nothing is kept and it never returns as if it had finished.
     val leaving = LocalTransition.current.departing
     LaunchedEffect(leaving) { if (leaving) signing?.cancel() }
+    // The page stays drawn while it slides away: a token arriving then is never traded. Read
+    // through a state, as the view's callbacks and the check loop hold the first composition's look.
+    val departing by rememberUpdatedState(leaving)
     DisposableEffect(Unit) { onDispose { clearBrowserData(context) } }
     LifecycleResumeEffect(web) {
         web?.onResume()
@@ -130,7 +134,7 @@ fun KeepSignInScreen(app: GemApp, done: () -> Unit) {
     }
 
     fun look(view: WebView) {
-        if (taken || !ready) return
+        if (taken || !ready || departing) return
         val token = KeepSignInPages.token() ?: return
         taken = true
         view.stopLoading()
