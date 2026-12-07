@@ -44,6 +44,7 @@ import io.github.xerootg.gemstone.automation.HaChooseScreen
 import io.github.xerootg.gemstone.automation.WebHookFormScreen
 import io.github.xerootg.gemstone.automation.CommandFormScreen
 import io.github.xerootg.gemstone.automation.ShortcutPickerScreen
+import io.github.xerootg.gemstone.calendar.CalendarScreen
 import io.github.xerootg.gemstone.automation.commands.PickedShortcut
 import io.github.xerootg.gemstone.contacts.ContactDetailScreen
 import io.github.xerootg.gemstone.contacts.ContactsScreen
@@ -157,6 +158,9 @@ sealed interface Screen {
     data class ContactDetail(val contact: Contact) : Screen
     data object Messaging : Screen
     data object MessagingApps : Screen
+
+    /** The phone's calendar: one day, the agenda ahead, and to-do. */
+    data object Calendar : Screen
 
     /**
      * A conversation by its id, with who it is with as its notification named them and its app.
@@ -279,6 +283,10 @@ class MainActivity : ComponentActivity() {
         app.contacts.refresh()
     }
 
+    private val calendarPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) {
+        app.calendar.refresh()
+    }
+
     private val musicPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) {
         app.localMedia.refresh()
     }
@@ -308,6 +316,7 @@ class MainActivity : ComponentActivity() {
                 app = app,
                 homeKey = homePress.value,
                 requestContacts = ::requestContacts,
+                requestCalendar = ::requestCalendar,
                 requestMusic = ::requestMusic,
                 requestVideo = ::requestVideo,
                 requestEarbuds = ::requestEarbuds,
@@ -344,6 +353,7 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         inFront = true
         app.contacts.refresh()
+        app.calendar.refresh()
         app.localMedia.refresh()
         app.sources.refresh()
         app.tilt.resume(ContextCompat.getDisplayOrDefault(this))
@@ -382,6 +392,17 @@ class MainActivity : ComponentActivity() {
                 app.prefs.noteAsked(permission)
                 contactsPermission.launch(permission)
             }
+        }
+    }
+
+    // Asked from the calendar page. Refused for good, the switch is on this app's page in system settings.
+    private fun requestCalendar() {
+        val permission = Manifest.permission.READ_CALENDAR
+        if (app.prefs.hasAsked(permission) && !shouldShowRequestPermissionRationale(permission)) {
+            openAppSettings()
+        } else {
+            app.prefs.noteAsked(permission)
+            calendarPermission.launch(permission)
         }
     }
 
@@ -458,6 +479,7 @@ private fun GemRoot(
     app: GemApp,
     homeKey: HomeKeyPress?,
     requestContacts: () -> Unit,
+    requestCalendar: () -> Unit,
     requestMusic: () -> Unit,
     requestVideo: () -> Unit,
     requestEarbuds: () -> Unit,
@@ -555,6 +577,7 @@ private fun GemRoot(
                         is Screen.ContactDetail -> ContactDetailScreen(app, screen.contact)
                         Screen.Messaging -> MessagingScreen(app, open)
                         Screen.MessagingApps -> AppPickerScreen(app)
+                        Screen.Calendar -> CalendarScreen(app, requestCalendar)
                         is Screen.Conversation -> ConversationScreen(app, screen)
                         Screen.Settings -> SettingsScreen(app, requestContacts, open)
                         is Screen.Setting -> SettingPageScreen(app, screen.page, requestEarbuds) { navigator.push(it) }

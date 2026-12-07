@@ -13,12 +13,13 @@ with Jetpack Compose. Licensed under the GNU GPL v3.
   in a shuffled order; with no music anywhere it is greyed and the line under "music" says so.
   Without music access the line asks for it, and the button opens the music page to allow it.
   Pull the menu down to open notifications.
-  The quick list's parts (earbuds, playing, new, pins and history) each have a heading; tapping
-  it folds the part down to the heading, with how many it holds, or opens it again. Settings,
-  home sections, puts the parts in any order with move up and move down (hold a part), folds or
-  opens each with a tap, and chooses how "new" shows notifications. Until changed, the parts
-  stand in that order, all open. Earbuds, playing, new and history show only while they hold
-  something.
+  The quick list's parts (earbuds, playing, new, pins, history and today) each have a heading;
+  tapping it folds the part down to the heading, with how many it holds, or opens it again.
+  Settings, home sections, puts the parts in any order with move up and move down (hold a part),
+  folds or opens each with a tap, and chooses how "new" shows notifications. Until changed, the
+  parts stand in that order, all open. Earbuds, playing, new, history and today show only while
+  they hold something. Today lists the next three events still ahead today (all-day ones first),
+  each opening in the calendar app; it needs calendar access.
   The phone's home button, pressed while the launcher is in front, goes back to the menu from
   any screen; on the menu it opens now playing while music or spoken word is queued, so
   pressing it again and again flips between the two. Coming back from another app lands on
@@ -194,6 +195,18 @@ with Jetpack Compose. Licensed under the GNU GPL v3.
   a reply action on its notification, a box to reply in. Send hands the typed words to that
   action once, on your tap and never otherwise; what you see after that is whatever the app's
   own notification shows. Nothing about messages is written to storage or to the log.
+- **Calendar**: after messaging on home. The phone's own calendar, so every account the phone
+  syncs (Google Calendar's included) shows here without signing in to anything; only calendars
+  set to show in the calendar app are read, each event marked with its calendar's colour. A twist
+  of three sections. "day" shows one day: its date (a tap goes back to today), previous day, new
+  event and next day buttons, the all-day events, then the timed ones in order with a "now" line
+  among today's, and the day's to-do under them. "agenda" lists what is still to come, day by
+  day, reading further ahead as it scrolls, up to a year. "to-do" lists every to-do list once a
+  to-do source is set up; there is none yet, so it says so. Events of several days show on each
+  of their days, and times follow the phone's time zone and 12 or 24-hour clock. A tap opens an
+  event in the calendar app and new event opens its new-event screen: the launcher only reads
+  the calendar and never changes it. Without calendar access the page has one row asking for it.
+  Event titles and places are shown on screen only, never written to the log or a notification.
 - **Podcasts**: podcasts and audiobooks as a twist of the two. Podcasts come from feeds you
   subscribe to on the phone and from an Audiobookshelf server, listed together by name;
   audiobooks come from an Audiobookshelf server, and until one is signed in that section is a

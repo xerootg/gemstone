@@ -18,6 +18,7 @@ import io.github.xerootg.gemstone.automation.commands.TaskerOpener
 import io.github.xerootg.gemstone.backup.Applied
 import io.github.xerootg.gemstone.backup.SettingsBackup
 import io.github.xerootg.gemstone.backup.settingsBackup
+import io.github.xerootg.gemstone.calendar.CalendarRepo
 import io.github.xerootg.gemstone.data.AppsRepo
 import io.github.xerootg.gemstone.data.ContactsRepo
 import io.github.xerootg.gemstone.data.OwnFonts
@@ -71,12 +72,14 @@ import io.github.xerootg.gemstone.sources.ytmusic.clearBrowserData
 import io.github.xerootg.gemstone.sources.ytmusic.clearBrowserDataLeftBehind
 import io.github.xerootg.gemstone.sources.ytmusic.ytMusicAccount
 import io.github.xerootg.gemstone.sources.ytmusic.ytMusicCatalogue
+import io.github.xerootg.gemstone.todo.TodoSource
 import io.github.xerootg.gemstone.updates.LauncherUpdates
 import io.github.xerootg.gemstone.updates.onUnmeteredNetwork
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.asExecutor
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collectLatest
@@ -106,6 +109,13 @@ class GemApp : Application() {
         private set
     lateinit var contacts: ContactsRepo
         private set
+
+    /** The phone's calendar, read while access is allowed. */
+    lateinit var calendar: CalendarRepo
+        private set
+
+    /** Where the calendar's to-do comes from: none until a to-do source is signed in to. */
+    val todo = MutableStateFlow<TodoSource?>(null)
 
     /** The places saved for directions. */
     lateinit var places: PlaceStore
@@ -235,6 +245,7 @@ class GemApp : Application() {
         apps = AppsRepo(this, prefs.appNames, prefs::forgetApp)
         shortcuts = AppShortcuts(this)
         contacts = ContactsRepo(this)
+        calendar = CalendarRepo(this).also { it.refresh() }
         // Beside the other settings, so the places go wherever the phone's backup takes those.
         places = PlaceStore(PreferenceValues(getSharedPreferences(StoredFiles.SETTINGS, MODE_PRIVATE)))
         localMedia = LocalMediaSource(this)

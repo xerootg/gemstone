@@ -11,6 +11,7 @@ enum class HomeSection(val id: String, val label: String) {
     New("new", "new"),
     Pins("pins", "pins"),
     History("history", "history"),
+    Today("today", "today"),
 }
 
 /** How the "new" part shows notifications: each app once with its newest, or each app folding out to all of its own. */

@@ -63,6 +63,10 @@ import io.github.xerootg.gemstone.automation.Pinned
 import io.github.xerootg.gemstone.automation.actionLine
 import io.github.xerootg.gemstone.automation.pinTap
 import io.github.xerootg.gemstone.automation.pinnedLine
+import io.github.xerootg.gemstone.calendar.EventRow
+import io.github.xerootg.gemstone.calendar.rememberNow
+import io.github.xerootg.gemstone.calendar.rememberTimeSetting
+import io.github.xerootg.gemstone.calendar.rememberTodayAhead
 import io.github.xerootg.gemstone.apps.Internet
 import io.github.xerootg.gemstone.apps.ShortcutPinRow
 import io.github.xerootg.gemstone.apps.rememberPinnedShortcuts
@@ -237,6 +241,7 @@ fun HomeScreen(
             MenuEntry("automation", "automation", target = Screen.Automation()),
             MenuEntry("contacts", "contacts", target = Screen.Contacts),
             MenuEntry("messaging", "messaging", target = Screen.Messaging, detail = messagingLine),
+            MenuEntry("calendar", "calendar", target = Screen.Calendar),
             MenuEntry("phone", "phone", action = { app.contacts.dial(null) }),
             MenuEntry("apps", "apps", target = Screen.Apps),
             MenuEntry("settings", "settings", target = Screen.Settings),
@@ -590,6 +595,9 @@ private fun QuickList(
         LaunchedEffect(groups) { openApps.retainAll(groups.map { it.second.owner }.toSet()) }
         val recents = shown.history.mapNotNull { byKey[it] }
         val folded = app.prefs.homeFolded
+        val clock = rememberNow()
+        val timeSetting = rememberTimeSetting(clock)
+        val todayAhead = rememberTodayAhead(app.calendar, clock, timeSetting)
         // Each part in the owner's order; one with nothing to show is left out, as before.
         for (section in app.prefs.homeOrder) key(section) {
             val fold = section in folded
@@ -620,10 +628,21 @@ private fun QuickList(
                         for (entry in recents) AppListRow(app, entry, notes[entry.owner])
                     }
                 }
+                // The next few events still ahead today; folded, it counts all of them.
+                HomeSection.Today -> if (todayAhead.isNotEmpty()) {
+                    QuickSection("today", fold, todayAhead.size, toggle) {
+                        for (event in todayAhead.take(TodayRows)) key(event.event.key) {
+                            EventRow(event, timeSetting) { app.calendar.open(event.event) }
+                        }
+                    }
+                }
             }
         }
     }
 }
+
+/** How many of today's events the quick list shows. */
+private const val TodayRows = 3
 
 /** The pins, or a line saying how to pin something while there are none. */
 @Composable
