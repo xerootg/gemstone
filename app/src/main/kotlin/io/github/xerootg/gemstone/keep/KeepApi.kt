@@ -4,6 +4,7 @@
  */
 package io.github.xerootg.gemstone.keep
 
+import io.github.xerootg.gemstone.automation.ActionHttp
 import io.github.xerootg.gemstone.sources.fetch
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -24,10 +25,12 @@ import kotlin.random.Random
 /**
  * The notes app's sync call: one request that sends any changed nodes up and brings back every
  * node changed since the version named, with the version reached. [address] is the service's,
- * another one only in tests; [clock] and [random] make the session's id.
+ * another one only in tests; [clock] and [random] make the session's id. A call that sends a
+ * change goes on the action client, which reaches the network once per call, so a tick is never
+ * sent twice behind the caller's back.
  */
 class KeepApi(
-    private val http: OkHttpClient,
+    http: OkHttpClient,
     private val address: String = ADDRESS,
     private val clock: () -> Long = System::currentTimeMillis,
     random: Random = Random.Default,
@@ -60,6 +63,8 @@ class KeepApi(
         }
     }
 
+    private val clients = ActionHttp(http)
+
     // One for the life of the app, as the notes app keeps one per session.
     private val sessionId = "s--${clock()}--${random.nextLong(1_000_000_000L, 10_000_000_000L)}"
 
@@ -71,7 +76,7 @@ class KeepApi(
             .post(body(targetVersion, nodes).toString().toRequestBody(JSON_TYPE))
             .build()
         val (code, text) = try {
-            http.fetch(request) { it.code to it.body?.string().orEmpty() }
+            (if (nodes.isEmpty()) clients.read else clients.send).fetch(request) { it.code to it.body?.string().orEmpty() }
         } catch (e: IOException) {
             throw Failure(Failure.Kind.Unreachable)
         }

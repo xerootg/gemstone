@@ -2,15 +2,19 @@ package io.github.xerootg.gemstone.keep
 
 import io.github.xerootg.gemstone.sources.feeds.Blobs
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
 import java.time.Instant
 
 /**
@@ -49,8 +53,11 @@ class KeepLists(
     @Volatile private var loadedFor: String? = null
     @Volatile private var generation = 0
 
-    // Lines ticked or unticked here and not yet saved, shown over what the server last said.
-    private var ticks: Map<String, Boolean> = emptyMap()
+    // Lines ticked or unticked here and not yet saved, shown over what the server last said, each
+    // with the tap that set it, so a tap finishing never clears a later tap's state.
+    private class Pending(val checked: Boolean, val tap: Long)
+    private var ticks: Map<String, Pending> = emptyMap()
+    private var taps = 0L
 
     private val _view = MutableStateFlow(View())
     val view: StateFlow<View> = _view
@@ -67,16 +74,20 @@ class KeepLists(
     /** Ticks or unticks the line [itemId]; see the class for what happens when it does not go through. */
     fun setChecked(itemId: String, checked: Boolean) {
         val at = generation
-        synchronized(this) { ticks = ticks + (itemId to checked) }
+        val tap = synchronized(this) { (++taps).also { ticks = ticks + (itemId to Pending(checked, it)) } }
         publish()
-        scope.launch {
+        // Joins the queue for the lock at once, on the tapping thread, so taps go out in the order
+        // they were made; the work itself runs off that thread.
+        scope.launch(start = CoroutineStart.UNDISPATCHED) {
             lock.withLock {
-                if (at != generation) return@withLock
-                try {
-                    send(itemId, checked)
-                } finally {
-                    synchronized(this@KeepLists) { ticks = ticks - itemId }
-                    publish()
+                withContext(Dispatchers.IO) {
+                    if (at != generation) return@withContext
+                    try {
+                        send(itemId, checked)
+                    } finally {
+                        synchronized(this@KeepLists) { if (ticks[itemId]?.tap == tap) ticks = ticks - itemId }
+                        publish()
+                    }
                 }
             }
         }
@@ -101,11 +112,25 @@ class KeepLists(
             return
         }
         if (at != generation) return
+        // A line the server could not merge, or an answer that no longer follows from the version
+        // sent, did not go through as asked: what the server holds is read again, the tick never
+        // sent again.
+        if (changes.upgradeRecommended) return say(KeepAccount.NEEDS_UPDATE)
+        if (changes.forceFullResync || changes.nodes.any { (it["mergeConflict"] as? JsonPrimitive)?.booleanOrNull == true }) {
+            say(CHANGE_FAILED)
+            read(keepLine = true)
+            return
+        }
         // The answer brings the line back with its new version; until it does, it stands as sent.
         val echoed = changes.nodes.any { (it["id"] as? JsonPrimitive)?.content == itemId }
         tree = tree.apply(if (echoed) changes.nodes else changes.nodes + node)
         version = changes.toVersion ?: version
-        if (changes.truncated) read() else save()
+        // More to come: the read that fetches it shows its own line when it fails.
+        if (changes.truncated) {
+            read()
+            return
+        }
+        save()
         _view.value = _view.value.copy(line = null)
         publish()
     }
@@ -200,11 +225,15 @@ class KeepLists(
         scope.launch { lock.withLock { load() } }
     }
 
-    // Under [lock]. Kept as the server has it, without changes not yet saved.
+    // Under [lock]. Kept as the server has it, without changes not yet saved. Written under the
+    // same monitor [forget] deletes under, so a save racing a sign-out never brings the file back.
     private fun save() {
         val email = loadedFor ?: return
         val text = json.encodeToString(Kept.serializer(), Kept(email, version, tree.nodes.values.toList()))
-        runCatching { cache.write(FILE, text) }
+        synchronized(this) {
+            if (loadedFor != email) return
+            runCatching { cache.write(FILE, text) }
+        }
     }
 
     // Offline before anything was ever read, there are no lists "as last read" to speak of.
@@ -212,7 +241,7 @@ class KeepLists(
         _view.value = _view.value.copy(line = if (line == KeepAccount.OFFLINE && version == null) OFFLINE_UNREAD else line)
     }
 
-    private fun notes(): List<KeepNote>? = if (loadedFor == null) null else tree.notes(synchronized(this) { ticks })
+    private fun notes(): List<KeepNote>? = if (loadedFor == null) null else tree.notes(synchronized(this) { ticks.mapValues { it.value.checked } })
 
     private fun publish() {
         _view.value = _view.value.copy(notes = notes())
@@ -224,11 +253,11 @@ class KeepLists(
         synchronized(this) {
             generation++
             ticks = emptyMap()
+            loadedFor = null
+            runCatching { cache.write(FILE, null) }
         }
         tree = KeepTree()
         version = null
-        loadedFor = null
-        runCatching { cache.write(FILE, null) }
         _view.value = View()
     }
 

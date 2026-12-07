@@ -164,7 +164,9 @@ class KeepAccount(
                 }
             }
             synchronized(this) {
-                if (stored === account) keepAccess(StoredAccess(account.email, made.token, made.expires))
+                // Signed out while Google was asked: the token made for the account gone is never used.
+                if (stored !== account) throw Trouble(SIGNED_OUT, signedOut = true)
+                keepAccess(StoredAccess(account.email, made.token, made.expires))
             }
             made.token
         }

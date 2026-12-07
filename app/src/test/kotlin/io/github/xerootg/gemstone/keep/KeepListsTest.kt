@@ -171,6 +171,39 @@ class KeepListsTest {
     }
 
     @Test
+    fun `a tick the server could not merge counts as failed and the lists are read again`() {
+        signIn()
+        google.reads[null] = first
+        lists.refresh()
+        settle()
+        google.reads["v1"] = changes("v1")
+        google.write = { sent -> changes("v2", Json.encodeToString(JsonObject.serializer(), JsonObject(sent + ("mergeConflict" to JsonPrimitive(true))))) }
+        lists.setChecked("eggs", true)
+        settle()
+        assertEquals(false, items()["eggs"])
+        assertEquals(KeepLists.CHANGE_FAILED, lists.view.value.line)
+        assertEquals(listOf(false, true, false), notesCalls().drop(1).map { it.sentNodes().isNotEmpty() })
+    }
+
+    @Test
+    fun `a tick then an untick of the same line each go out in turn, and the last one stands`() {
+        signIn()
+        google.reads[null] = first
+        lists.refresh()
+        settle()
+        google.reads["v1"] = changes("v1")
+        google.reads["v2"] = changes("v2")
+        google.write = { sent -> changes("v2", Json.encodeToString(JsonObject.serializer(), JsonObject(sent + ("baseVersion" to JsonPrimitive("2"))))) }
+        lists.setChecked("eggs", true)
+        lists.setChecked("eggs", false)
+        assertEquals(false, items()["eggs"])
+        settle()
+        assertEquals(false, items()["eggs"])
+        val sent = notesCalls().filter { it.sentNodes().isNotEmpty() }.map { it.sentNodes().single().jsonObject["checked"] }
+        assertEquals(listOf(JsonPrimitive(true), JsonPrimitive(false)), sent)
+    }
+
+    @Test
     fun `a line renamed on another device is ticked with its new words, never the old ones`() {
         signIn()
         google.reads[null] = first

@@ -318,7 +318,7 @@ class GemApp : Application() {
         )
         keepLists = KeepLists(
             keepAccount,
-            KeepApi(http.newBuilder().followRedirects(false).followSslRedirects(false).build()),
+            KeepApi(http),
             FileBlobs(File(noBackupFilesDir, StoredFiles.KEEP_NOTES_DIR)),
             online = { online(this) },
             scope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
