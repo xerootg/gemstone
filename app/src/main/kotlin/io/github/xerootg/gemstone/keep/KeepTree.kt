@@ -35,16 +35,17 @@ data class KeepNote(val id: String, val title: String, val isList: Boolean, val 
  */
 class KeepTree(val nodes: Map<String, JsonObject> = emptyMap()) {
     /**
-     * This tree with a sync's [changes] applied. A node with a parent is new or changed, and the
-     * fields it carries replace the ones kept; one without is gone, with everything under it.
+     * This tree with a sync's [changes] applied. A node with a parent is new or changed, and
+     * replaces the one kept whole: a field it leaves out is unset (a line no longer indented, or
+     * no longer ticked), never the old value kept. One without a parent is gone, with everything
+     * under it.
      */
     fun apply(changes: List<JsonObject>): KeepTree {
         val next = LinkedHashMap(nodes)
         for (raw in changes) {
             val id = raw.text("id") ?: continue
             if ("parentId" in raw) {
-                val merged = JsonObject(next[id].orEmpty() + raw)
-                if (merged.text("type") in SHOWN) next[id] = merged else next.remove(id)
+                if (raw.text("type") in SHOWN) next[id] = raw else next.remove(id)
             } else {
                 removeWithChildren(next, id)
             }
@@ -64,19 +65,19 @@ class KeepTree(val nodes: Map<String, JsonObject> = emptyMap()) {
             .sortedWith(compareByDescending<JsonObject> { it.flag("isPinned") }.thenByDescending { it.sort() }.thenBy { it.text("id") })
             .map { note ->
                 val id = note.text("id")!!
-                val lines = ordered(children[id].orEmpty()).map { (raw, indented) ->
-                    val itemId = raw.text("id")!!
-                    KeepItem(itemId, raw.text("text").orEmpty(), ticks[itemId] ?: raw.flag("checked"), indented)
-                }
                 val isList = note.text("type") == LIST
+                val lines = ordered(children[id].orEmpty()).map { (raw, parent) ->
+                    val itemId = raw.text("id")!!
+                    Line(KeepItem(itemId, raw.text("text").orEmpty(), ticks[itemId] ?: raw.flag("checked")), parent)
+                }
                 KeepNote(
                     id = id,
                     title = note.text("title").orEmpty(),
                     isList = isList,
                     pinned = note.flag("isPinned"),
                     // A note keeps its words in a single line under it.
-                    text = if (isList) "" else lines.firstOrNull()?.text.orEmpty(),
-                    items = if (isList) lines.filter { !it.checked } + lines.filter { it.checked } else emptyList(),
+                    text = if (isList) "" else lines.firstOrNull()?.item?.text.orEmpty(),
+                    items = if (isList) grouped(lines) else emptyList(),
                 )
             }
     }
@@ -127,15 +128,27 @@ class KeepTree(val nodes: Map<String, JsonObject> = emptyMap()) {
         /** A time as the notes sync writes one. */
         fun stamp(at: Instant): String = STAMP.format(at)
 
+        // A line in sort order, with the line it hangs under when that line is in the same list.
+        private class Line(val item: KeepItem, val parent: String?)
+
         // Each line where the notes app shows it: lines in sort order, highest first, each
         // followed by the lines indented under it in the same order.
-        private fun ordered(lines: List<JsonObject>): List<Pair<JsonObject, Boolean>> {
+        private fun ordered(lines: List<JsonObject>): List<Pair<JsonObject, String?>> {
             val ids = lines.mapNotNull { it.text("id") }.toSet()
             val (under, top) = lines.partition { it.text("superListItemId")?.takeIf { parent -> parent in ids } != null }
             val byParent = under.groupBy { it.text("superListItemId") }
             return top.sortedByDescending { it.sort() }.flatMap { line ->
-                listOf(line to false) + byParent[line.text("id")].orEmpty().sortedByDescending { it.sort() }.map { it to true }
+                listOf(line to null) + byParent[line.text("id")].orEmpty().sortedByDescending { it.sort() }.map { it to line.text("id") }
             }
+        }
+
+        // The lines still to do, then the ticked ones, each group keeping that order. A line stays
+        // indented only while the line it hangs under is in the same group; one whose parent is in
+        // the other group stands at the left, so it never seems to hang under a line it does not.
+        private fun grouped(lines: List<Line>): List<KeepItem> {
+            val checked = lines.associate { it.item.id to it.item.checked }
+            val placed = lines.map { line -> line.item.copy(indented = line.parent != null && checked[line.parent] == line.item.checked) }
+            return placed.filter { !it.checked } + placed.filter { it.checked }
         }
 
         private fun removeWithChildren(nodes: MutableMap<String, JsonObject>, id: String) {

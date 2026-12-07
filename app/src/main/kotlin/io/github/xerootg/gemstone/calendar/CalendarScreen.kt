@@ -100,12 +100,15 @@ fun CalendarScreen(app: GemApp, requestAccess: () -> Unit, openKeep: () -> Unit)
     }
 }
 
-/** Every section's list: a scroll bar, and room at the foot to scroll clear of the bottom edge. */
+/**
+ * Every section's list: a scroll bar, and room at the foot to scroll clear of the bottom edge.
+ * [modifier] can add to it, such as a pull down past its top.
+ */
 @Composable
-private fun SectionList(top: Float, content: LazyListScope.() -> Unit) {
+internal fun SectionList(top: Float, modifier: Modifier = Modifier, content: LazyListScope.() -> Unit) {
     val state = rememberLazyListState()
     LazyColumn(
-        Modifier.fillMaxSize().scrollBar(state),
+        modifier.fillMaxSize().scrollBar(state),
         state,
         contentPadding = PaddingValues(top = gemUnits(top), bottom = listFoot() + gemUnits(RunOut)),
         content = content,

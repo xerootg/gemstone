@@ -73,19 +73,27 @@ class KeepAccount(
         return { listeners -= forget }
     }
 
-    /** Opens the sealed sign-in, once; its state follows. Key store work: off the main thread. */
+    /** Opens the sealed sign-in, once; its state follows. Runs its storage and key store work off the main thread. */
     suspend fun open() {
         if (opened) return
-        opening.withLock {
-            if (opened) return
-            val sealed = values.get(KEY)
-            val found = sealed?.let(box::open)?.let { decode(Stored.serializer(), it) }
-            // One the key store can no longer open (it was reset) is of no use: it goes, and the
-            // owner is told to sign in again.
-            if (sealed != null && found == null) forget(UNREADABLE) else synchronized(this) {
-                stored = found
-                opened = true
-                _state.value = if (found == null) State.SignedOut() else State.SignedIn(found.email)
+        withContext(Dispatchers.IO) {
+            opening.withLock {
+                if (opened) return@withLock
+                val sealed = values.get(KEY)
+                val found = sealed?.let(box::open)?.let { decode(Stored.serializer(), it) }
+                when {
+                    // One the key store can no longer open (it was reset) is of no use: it goes,
+                    // and the owner is told to sign in again.
+                    sealed != null && found == null -> forget(UNREADABLE)
+                    // No sign-in, as after importing settings that had none: an access token and
+                    // notes left from an earlier one go too.
+                    found == null -> forget(null, wipeBrowser = false)
+                    else -> synchronized(this@KeepAccount) {
+                        stored = found
+                        opened = true
+                        _state.value = State.SignedIn(found.email)
+                    }
+                }
             }
         }
     }
@@ -131,8 +139,8 @@ class KeepAccount(
         }
     }
 
-    /** Signs out: deletes the tokens from the phone, drops what the lists keep and wipes the browser view. */
-    fun signOut() = forget(null)
+    /** Signs out: deletes the tokens from the phone, drops what the lists keep and wipes the browser view. Off the main thread. */
+    suspend fun signOut() = withContext(Dispatchers.IO) { forget(null) }
 
     /**
      * An access token for the notes sync. A kept one still good for a few minutes is used unless
@@ -187,7 +195,7 @@ class KeepAccount(
         forget(line)
     }
 
-    private fun forget(line: String?) {
+    private fun forget(line: String?, wipeBrowser: Boolean = true) {
         synchronized(this) {
             values.put(KEY, null)
             values.put(ACCESS, null)
@@ -197,7 +205,7 @@ class KeepAccount(
             _state.value = State.SignedOut(line)
         }
         listeners.forEach { it() }
-        clearBrowser()
+        if (wipeBrowser) clearBrowser()
     }
 
     companion object {

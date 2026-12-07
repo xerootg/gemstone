@@ -213,8 +213,10 @@ with Jetpack Compose. Licensed under the GNU GPL v3.
   this uses the unofficial one the notes app itself uses, as open-source tools do: it can stop
   working whenever Google changes it. Settings, accounts, google keep, says so plainly before
   anything happens: the token kept reaches most of the Google account, Google may break it, sign
-  out removes it from the phone, and it can be cut off from the Google account's security page,
-  under your devices, by signing out the Android device that signed in that day. "sign in" opens
+  out removes it from the phone, and it can be cut off at myaccount.google.com/device-activity by
+  signing out the Android device that signed in that day, or by changing the Google password;
+  backing out once Google's page has finished may leave that device entry behind, to be signed out
+  the same way. "sign in" opens
   Google's own page for adding an account to a phone in a browser view: the launcher injects
   nothing and reads none of its fields, so the password never passes through it. Once signed in
   and agreed, only the one-time token that page leaves in a cookie is taken, the browser view's
@@ -228,10 +230,12 @@ with Jetpack Compose. Licensed under the GNU GPL v3.
   account, left out of the settings export and Android's backups, and deleted on sign-out. They
   come as the notes app orders them, pinned first, then by its sort order, without archived or
   trashed ones; a tap opens a note to its words or a checklist to its lines, those to do first and
-  the ticked ones dimmed below, indented lines under theirs. Tapping a line ticks or unticks it at
-  once and sends it once, with its version, server ids and times; if it does not go through it is
-  undone with one line saying so and the lists are read again, and the next tick reads them first,
-  so a tick is never sent again over a state that may have moved on. Nothing is ever added,
+  the ticked ones dimmed below with "done" under them, indented lines under theirs while both are
+  in the same group. Tapping a line ticks or unticks it at once, then reads what changed since the
+  last read and builds the tick from that, so it never writes back words or fields another device
+  has since changed, and sends it once, with its version, server ids and times; if it does not go
+  through it is undone with one line saying so and the lists are read again. A tick is never sent
+  again by itself. Nothing is ever added,
   edited, archived or deleted. Offline, signed out by Google, or a sign-in Google wants made again
   each show as one line; a sign-in Google turns down is deleted with everything kept for it.
   Without a sign-in the section is one row that opens the sign-in page. Note content is never

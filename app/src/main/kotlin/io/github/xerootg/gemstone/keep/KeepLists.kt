@@ -18,10 +18,11 @@ import java.time.Instant
  * for showing between reads.
  *
  * Reading happens only when asked ([refresh]: the lists page opening, or a pull), never in the
- * background, and picks up from the version last read. Ticking a line shows at once and is sent
- * once; if it does not go through it is undone, the lists are read again, and the next tick of
- * anything reads them first, so a tick is never sent again blindly over a state that may have
- * moved on. Nothing here is logged: the notes are the owner's own words.
+ * background, and picks up from the version last read. Ticking a line shows at once, then reads
+ * what changed since the last read and builds the tick from that, so it never carries words or
+ * fields that another device has since changed; it is sent once, and if it does not go through it
+ * is undone and the lists are read again. A tick is never sent again by itself. Nothing here is
+ * logged: the notes are the owner's own words.
  *
  * What is kept ([cache], in storage outside every backup and the settings export) is tied to the
  * account it came from: another account's, or none, is dropped. Signing out drops it too.
@@ -47,9 +48,6 @@ class KeepLists(
     @Volatile private var version: String? = null
     @Volatile private var loadedFor: String? = null
     @Volatile private var generation = 0
-
-    // Set when a change did not go through, and kept until the next change has read the lists first.
-    @Volatile private var stale = false
 
     // Lines ticked or unticked here and not yet saved, shown over what the server last said.
     private var ticks: Map<String, Boolean> = emptyMap()
@@ -84,14 +82,10 @@ class KeepLists(
         }
     }
 
-    // Under [lock]. Sends one tick, once.
+    // Under [lock]. Sends one tick, once, built from what the server holds now: the line may have
+    // been changed elsewhere since the page last read, and a tick must never write old words back.
     private suspend fun send(itemId: String, checked: Boolean) {
-        if (!online()) return say(KeepAccount.OFFLINE)
-        if (!load()) return
-        if (stale) {
-            if (!read()) return
-            stale = false
-        }
+        if (!read()) return
         // Already as asked (another app changed it meanwhile): nothing to send.
         if (tree.checked(itemId) == checked) return
         val node = tree.tick(itemId, checked, clock()) ?: return say(CHANGE_FAILED)
@@ -102,7 +96,6 @@ class KeepLists(
             return say(e.line)
         } catch (e: KeepApi.Failure) {
             // It may have arrived: what the server holds is read again, never assumed.
-            stale = true
             say(CHANGE_FAILED)
             read(keepLine = true)
             return
@@ -123,8 +116,8 @@ class KeepLists(
      * already shown in place when the read works.
      */
     private suspend fun read(keepLine: Boolean = false): Boolean {
-        if (!online()) return false.also { say(KeepAccount.OFFLINE) }
         if (!load()) return false
+        if (!online()) return false.also { say(KeepAccount.OFFLINE) }
         val at = generation
         _view.value = _view.value.copy(reading = true)
         try {
@@ -214,8 +207,9 @@ class KeepLists(
         runCatching { cache.write(FILE, text) }
     }
 
+    // Offline before anything was ever read, there are no lists "as last read" to speak of.
     private fun say(line: String) {
-        _view.value = _view.value.copy(line = line)
+        _view.value = _view.value.copy(line = if (line == KeepAccount.OFFLINE && version == null) OFFLINE_UNREAD else line)
     }
 
     private fun notes(): List<KeepNote>? = if (loadedFor == null) null else tree.notes(synchronized(this) { ticks })
@@ -234,7 +228,6 @@ class KeepLists(
         tree = KeepTree()
         version = null
         loadedFor = null
-        stale = false
         runCatching { cache.write(FILE, null) }
         _view.value = View()
     }
@@ -245,6 +238,7 @@ class KeepLists(
         private const val MOST_PAGES = 50
 
         const val CHANGE_FAILED = "that change did not go through: try it again"
+        const val OFFLINE_UNREAD = "offline"
         const val REFUSED = "google keep answered with an error: try again later"
 
         private val json = Json { ignoreUnknownKeys = true }

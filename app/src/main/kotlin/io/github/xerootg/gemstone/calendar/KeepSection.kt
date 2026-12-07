@@ -1,10 +1,6 @@
 package io.github.xerootg.gemstone.calendar
 
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -16,6 +12,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.collapse
+import androidx.compose.ui.semantics.expand
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
@@ -35,11 +33,8 @@ import io.github.xerootg.gemstone.ui.GemRow
 import io.github.xerootg.gemstone.ui.GemType
 import io.github.xerootg.gemstone.ui.LocalPalette
 import io.github.xerootg.gemstone.ui.NoteText
-import io.github.xerootg.gemstone.ui.RunOut
 import io.github.xerootg.gemstone.ui.gemUnits
-import io.github.xerootg.gemstone.ui.listFoot
 import io.github.xerootg.gemstone.ui.rememberPullDown
-import io.github.xerootg.gemstone.ui.scrollBar
 
 // How far a line indented under another in its checklist stands in, in units.
 private const val IndentUnits = 16f
@@ -56,7 +51,6 @@ private const val IndentUnits = 16f
 internal fun KeepSection(app: GemApp, shown: Boolean, openKeep: () -> Unit) {
     val account = app.keepAccount
     val signIn by account.state.collectAsState()
-    LaunchedEffect(account) { account.open() }
     when (val now = signIn) {
         KeepAccount.State.Opening -> return
         is KeepAccount.State.SignedOut -> {
@@ -80,22 +74,17 @@ internal fun KeepSection(app: GemApp, shown: Boolean, openKeep: () -> Unit) {
     // The notes opened, by id; all shut when the page is opened again.
     var opened by remember { mutableStateOf(emptySet<String>()) }
     val pull = rememberPullDown(lists::refresh)
-    val state = rememberLazyListState()
-    LazyColumn(
-        Modifier.fillMaxSize().nestedScroll(pull).scrollBar(state),
-        state,
-        contentPadding = PaddingValues(bottom = listFoot() + gemUnits(RunOut)),
-    ) {
+    SectionList(top = 0f, Modifier.nestedScroll(pull)) {
         view.line?.let { line -> item(key = "line") { EmptyLine(line, Modifier.semantics { liveRegion = LiveRegionMode.Polite }) } }
         val notes = view.notes
         when {
             notes.isNullOrEmpty() && view.reading -> item(key = "loading") { LoadingLine() }
             notes?.isEmpty() == true && view.line == null -> item(key = "empty") { EmptyLine("no notes or lists in google keep") }
         }
-        for (note in notes.orEmpty()) {
+        for ((index, note) in notes.orEmpty().withIndex()) {
             val open = note.id in opened
             item(key = "note/" + note.id) {
-                NoteRow(note, open) { opened = if (open) opened - note.id else opened + note.id }
+                NoteRow(note, open, Modifier.gemItem(index + 1)) { opened = if (open) opened - note.id else opened + note.id }
             }
             if (!open) continue
             if (note.isList) {
@@ -109,9 +98,12 @@ internal fun KeepSection(app: GemApp, shown: Boolean, openKeep: () -> Unit) {
     }
 }
 
-/** A note or checklist: its title (or its first words, without one), what it holds, and whether it is pinned. */
+/**
+ * A note or checklist: its title (or its first words, without one), what it holds, and whether it
+ * is pinned. Screen readers hear it as something that opens and shuts.
+ */
 @Composable
-private fun NoteRow(note: KeepNote, open: Boolean, toggle: () -> Unit) {
+private fun NoteRow(note: KeepNote, open: Boolean, modifier: Modifier, toggle: () -> Unit) {
     val left = note.items.count { !it.checked }
     val held = if (note.isList) {
         if (note.items.isEmpty()) "empty list" else "$left to do, ${note.items.size - left} done"
@@ -120,7 +112,10 @@ private fun NoteRow(note: KeepNote, open: Boolean, toggle: () -> Unit) {
     }
     GemRow(
         title = note.title.ifBlank { (note.items.firstOrNull()?.text ?: note.text).lineSequence().firstOrNull().orEmpty().ifBlank { "(no title)" } },
-        modifier = Modifier.semantics { stateDescription = if (open) "open" else "shut" },
+        modifier = modifier.semantics {
+            stateDescription = if (open) "open" else "shut"
+            if (open) collapse { toggle(); true } else expand { toggle(); true }
+        },
         detail = if (note.pinned) "pinned · $held" else held,
         detailLines = 1,
         onClick = toggle,
@@ -128,8 +123,8 @@ private fun NoteRow(note: KeepNote, open: Boolean, toggle: () -> Unit) {
 }
 
 /**
- * One line of a checklist. A tap ticks or unticks it in Google Keep; a ticked one is dimmed, as
- * nothing here draws boxes or ticks, and screen readers hear it as a check box. A tick that does
+ * One line of a checklist. A tap ticks or unticks it in Google Keep; a ticked one is dimmed, its
+ * line saying so, as nothing here draws boxes or ticks, and screen readers hear it as a check box. A tick that does
  * not go through is undone, with one line above the lists saying so.
  */
 @Composable
@@ -143,6 +138,7 @@ private fun LineRow(lists: KeepLists, line: KeepItem) {
                 role = Role.Checkbox
                 toggleableState = ToggleableState(line.checked)
             },
+        detail = if (line.checked) "done" else "to do",
         titleColor = if (line.checked) palette.dim else palette.text,
     ) { lists.setChecked(line.id, !line.checked) }
 }

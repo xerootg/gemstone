@@ -323,6 +323,8 @@ class GemApp : Application() {
             online = { online(this) },
             scope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
         )
+        // Opened once here, after the lists listen for a sign-out, so every page finds it settled.
+        CoroutineScope(Dispatchers.IO).launch { keepAccount.open() }
         // Made only while switched on in settings, so while off nothing is ever asked of the service.
         val switches = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         val ytMusic = CatalogueSwitch(prefs.ytMusic, switches) { ytMusicCatalogue(http, ytMusicAccount) }

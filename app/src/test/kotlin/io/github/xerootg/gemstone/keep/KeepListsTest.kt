@@ -125,11 +125,14 @@ class KeepListsTest {
         google.reads[null] = first
         lists.refresh()
         settle()
+        google.reads["v1"] = changes("v1")
         google.write = { sent -> changes("v2", Json.encodeToString(JsonObject.serializer(), JsonObject(sent + ("baseVersion" to JsonPrimitive("2"))))) }
         lists.setChecked("eggs", true)
         assertEquals(true, items()["eggs"])
         settle()
         assertEquals(true, items()["eggs"])
+        // What changed since the last read is read just before the tick is built.
+        assertEquals(listOf(null, "v1", "v1"), notesCalls().map { it.version() })
         val write = notesCalls().last()
         assertEquals("v1", write.version())
         val sent = write.sentNodes().single().jsonObject
@@ -145,7 +148,7 @@ class KeepListsTest {
     }
 
     @Test
-    fun `a tick that fails is undone and the lists read again, and the next tick reads before it is sent`() {
+    fun `a tick that fails is undone and the lists read again, and never sent again by itself`() {
         signIn()
         google.reads[null] = first
         lists.refresh()
@@ -156,8 +159,8 @@ class KeepListsTest {
         settle()
         assertEquals(false, items()["eggs"])
         assertEquals(KeepLists.CHANGE_FAILED, lists.view.value.line)
-        // Sent once, then read again; never sent a second time by itself.
-        assertEquals(listOf(true, false), notesCalls().drop(1).map { it.sentNodes().isNotEmpty() })
+        // Read, sent once, then read again; never sent a second time by itself.
+        assertEquals(listOf(false, true, false), notesCalls().drop(1).map { it.sentNodes().isNotEmpty() })
 
         // Meanwhile another app ticked it: the read before the next tick finds it so, and nothing is sent.
         google.reads["v1"] = changes("v2", node("eggs", KeepTree.LIST_ITEM, parent = "list-1", sort = 20, text = "eggs", checked = true, version = "2"))
@@ -168,14 +171,43 @@ class KeepListsTest {
     }
 
     @Test
+    fun `a line renamed on another device is ticked with its new words, never the old ones`() {
+        signIn()
+        google.reads[null] = first
+        lists.refresh()
+        settle()
+        google.reads["v1"] = changes("v2", node("eggs", KeepTree.LIST_ITEM, parent = "list-1", sort = 20, text = "free-range eggs", checked = false, version = "2"))
+        google.write = { sent -> changes("v3", Json.encodeToString(JsonObject.serializer(), JsonObject(sent + ("baseVersion" to JsonPrimitive("3"))))) }
+        lists.setChecked("eggs", true)
+        settle()
+        val write = notesCalls().last()
+        assertEquals("v2", write.version())
+        val sent = write.sentNodes().single().jsonObject
+        assertEquals(JsonPrimitive("free-range eggs"), sent["text"])
+        assertEquals(JsonPrimitive("2"), sent["baseVersion"])
+        assertEquals(mapOf("free-range eggs" to true, "milk" to true), items())
+    }
+
+    @Test
     fun `offline, nothing is asked and the lists say so`() {
         signIn()
         online = false
         lists.refresh()
         lists.setChecked("eggs", true)
         settle()
-        assertEquals(KeepAccount.OFFLINE, lists.view.value.line)
+        // Nothing was ever read, so there are no lists as last read to fall back on.
+        assertEquals(KeepLists.OFFLINE_UNREAD, lists.view.value.line)
         assertTrue(google.bodies("/notes/v1/changes").isEmpty())
+
+        online = true
+        google.reads[null] = first
+        lists.refresh()
+        settle()
+        online = false
+        lists.refresh()
+        settle()
+        assertEquals(KeepAccount.OFFLINE, lists.view.value.line)
+        assertEquals(mapOf("eggs" to false, "milk" to true), items())
     }
 
     @Test
@@ -205,7 +237,7 @@ class KeepListsTest {
         google.reads[null] = first
         lists.refresh()
         settle()
-        account.signOut()
+        runBlocking { account.signOut() }
         assertEquals(KeepAccount.State.SignedOut(), account.state.value)
         assertTrue(values.map.isEmpty())
         assertNull(cache.read(KeepLists.FILE))
@@ -224,6 +256,17 @@ class KeepListsTest {
         settle()
         assertEquals(listOf<String?>(null), notesCalls().map { it.version() })
         assertEquals(listOf("shopping"), lists.view.value.notes!!.map { it.title })
+    }
+
+    @Test
+    fun `with no sign-in found, an access token and notes left from an earlier one go`() = runBlocking {
+        // As after importing settings without a sign-in: the access token and notes stayed behind.
+        values.put(KeepAccount.ACCESS, box.seal("""{"email":"owner@example.com","token":"ya29.old","expires":9999999999}"""))
+        cache.write(KeepLists.FILE, """{"account":"owner@example.com","version":"v7","nodes":[]}""")
+        account.open()
+        assertEquals(KeepAccount.State.SignedOut(), account.state.value)
+        assertNull(values.get(KeepAccount.ACCESS))
+        assertNull(cache.read(KeepLists.FILE))
     }
 
     @Test

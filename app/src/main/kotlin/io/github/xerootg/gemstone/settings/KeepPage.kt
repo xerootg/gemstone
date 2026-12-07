@@ -47,8 +47,10 @@ private const val KeepWarning = "google keep offers no way in for other apps, so
     "open-source tools use: you sign in on google's own page, and the launcher keeps a token that stands in for your google " +
     "account on this phone. that token can reach most of your google account, not only keep. it is kept only on this phone, " +
     "sealed with a key that never leaves it, and goes in a settings export sealed with your passphrase. google may stop this " +
-    "working at any time. sign out removes the token from this phone. to cut it off from anywhere, open your google account, " +
-    "security, your devices, find the android device that signed in on the day you signed in here, and sign it out. " +
+    "working at any time. sign out removes the token from this phone. to cut it off from anywhere, open " +
+    "myaccount.google.com/device-activity, find the android device that signed in on the day you signed in here, and sign " +
+    "it out; changing your google password cuts it off too. if you back out of the sign-in after google's page has " +
+    "finished, google may already have made that device entry, though nothing was kept here: sign it out the same way. " +
     "here your notes and checklists are only read, and checklist lines ticked or unticked: nothing is ever added, edited, " +
     "archived or deleted."
 
@@ -66,26 +68,26 @@ internal fun keepLine(state: KeepAccount.State): String? = when (state) {
     is KeepAccount.State.SignedOut -> state.line ?: "not signed in; your long-term lists would show on the calendar page"
 }
 
-/** Google Keep's page: what signing in means, then sign in, or the account signed in and sign out. */
+/** Google Keep's page: what signing in means, read before anything else, then sign in, or the account signed in and sign out. */
 @Composable
 fun KeepAccountScreen(app: GemApp, open: (Screen) -> Unit) {
     val account = app.keepAccount
     val state by account.state.collectAsState()
-    LaunchedEffect(account) { account.open() }
+    val scope = rememberCoroutineScope()
     SettingPageFrame("google keep") {
+        SettingHint(KeepWarning)
+        Spacer(Modifier.height(gemUnits(16f)))
         when (val now = state) {
             KeepAccount.State.Opening -> Unit
             is KeepAccount.State.SignedIn -> {
                 SettingHint("signed in as ${now.email}. your notes and checklists show under lists on the calendar page.")
-                SettingRow("sign out") { account.signOut() }
+                SettingRow("sign out") { scope.launch { account.signOut() } }
             }
             is KeepAccount.State.SignedOut -> {
                 now.line?.let { SettingHint(it, Modifier.announced()) }
                 SettingRow("sign in") { open(Screen.KeepSignIn) }
             }
         }
-        Spacer(Modifier.height(gemUnits(16f)))
-        SettingHint(KeepWarning)
     }
 }
 

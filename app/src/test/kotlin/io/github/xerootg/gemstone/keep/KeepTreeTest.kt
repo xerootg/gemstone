@@ -55,7 +55,7 @@ class KeepTreeTest {
     }
 
     @Test
-    fun `a change replaces the fields it carries, and a node without a parent is gone with everything under it`() {
+    fun `a changed node replaces the kept one whole, and a node without a parent is gone with everything under it`() {
         val tree = KeepTree().apply(shopping).apply(
             parse(
                 """{"id":"eggs","parentId":"list-1","type":"LIST_ITEM","checked":true,"baseVersion":"2"}""",
@@ -63,7 +63,7 @@ class KeepTreeTest {
             ),
         )
         assertEquals(true, tree.checked("eggs"))
-        assertEquals("eggs", (tree.nodes.getValue("eggs")["text"] as JsonPrimitive).content)
+        assertNull("a field the change leaves out is not kept from before", tree.nodes.getValue("eggs")["text"])
         assertNull(tree.nodes["note-1"])
         assertNull(tree.nodes["note-1-text"])
         // Pictures and drawings are never kept.
@@ -96,6 +96,37 @@ class KeepTreeTest {
         assertEquals(JsonNull, KeepTree().apply(shopping).tick("eggs", true, now)!!["superListItemId"])
         assertNull(KeepTree().apply(shopping).tick("no-such-line", true, now))
         assertNull("a note's words are not a line to tick", KeepTree().apply(shopping).tick("list-1", true, now))
+    }
+
+    @Test
+    fun `a line un-indented and unticked elsewhere shows so, and its tick carries neither old field`() {
+        // The next read sends both lines again without the fields cleared on another device.
+        val tree = KeepTree().apply(shopping).apply(
+            parse(
+                node("rye", KeepTree.LIST_ITEM, parent = "list-1", sort = 5, text = "rye", version = "2"),
+                node("milk", KeepTree.LIST_ITEM, parent = "list-1", sort = 30, text = "milk", version = "2"),
+            ),
+        )
+        val list = tree.notes().single { it.id == "list-1" }
+        assertEquals(listOf("bread", "milk", "eggs", "rye"), list.items.map { it.text })
+        assertTrue(list.items.none { it.indented || it.checked })
+        val sent = tree.tick("rye", true, Instant.parse("2025-06-01T12:00:00Z"))!!
+        assertEquals(JsonNull, sent["superListItemId"])
+        assertEquals(JsonPrimitive("2"), sent["baseVersion"])
+        assertEquals(false, tree.checked("milk"))
+    }
+
+    @Test
+    fun `a line in the other group from the line it hangs under stands at the left`() {
+        val tree = KeepTree().apply(shopping)
+        // Bread ticked, rye under it still to do: rye stays above, no longer seeming to hang under eggs.
+        val list = tree.notes(mapOf("bread" to true)).single { it.id == "list-1" }
+        assertEquals(listOf("rye", "eggs", "bread", "milk"), list.items.map { it.text })
+        assertEquals(listOf(false, false, false, false), list.items.map { it.indented })
+        // Both ticked, rye hangs under bread again, below.
+        val both = tree.notes(mapOf("bread" to true, "rye" to true)).single { it.id == "list-1" }
+        assertEquals(listOf("eggs", "bread", "rye", "milk"), both.items.map { it.text })
+        assertEquals(listOf(false, false, true, false), both.items.map { it.indented })
     }
 
     @Test
