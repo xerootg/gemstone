@@ -209,4 +209,16 @@ class CalendarDaysTest {
         val secondQuarterToTwo = back.atTime(1, 45).atZone(halfHour).withLaterOffsetAtOverlap().toInstant().toEpochMilli()
         assertEquals(local(back, 2), CalendarDays.newEventStart(back, secondQuarterToTwo, halfHour))
     }
+
+    @Test
+    fun aNewEventNeverStartsInThePastAcrossATwoHourRollback() {
+        // Clocks go back two hours from 3:00 to 1:00: two o'clock happens twice. A quarter to two
+        // the second time round leads to the second two o'clock, not the one 105 minutes ago.
+        val troll = ZoneId.of("Antarctica/Troll")
+        val day = LocalDate.of(2026, 10, 25)
+        val now = day.atTime(1, 45).atZone(troll).withLaterOffsetAtOverlap().toInstant().toEpochMilli()
+        val start = CalendarDays.newEventStart(day, now, troll)
+        assertTrue(start > now)
+        assertEquals(day.atTime(2, 0).atZone(troll).withLaterOffsetAtOverlap().toInstant().toEpochMilli(), start)
+    }
 }

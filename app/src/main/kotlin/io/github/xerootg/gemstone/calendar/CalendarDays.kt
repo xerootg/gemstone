@@ -4,6 +4,7 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.ZoneOffset
+import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
 import java.util.Locale
@@ -191,7 +192,11 @@ object CalendarDays {
         // past: where the offset moves by half an hour, an elapsed hour lands on the half.
         var next = clock.toLocalDateTime().truncatedTo(ChronoUnit.HOURS).plusHours(1)
         while (zone.rules.getValidOffsets(next).isEmpty()) next = next.plusHours(1)
-        return next.atZone(zone).toInstant().toEpochMilli()
+        // In a clock rollback the hour can happen twice: take the one with the clock's present
+        // offset, so the event never starts in the past.
+        var start = ZonedDateTime.ofLocal(next, zone, clock.offset)
+        while (!start.toInstant().isAfter(clock.toInstant())) start = ZonedDateTime.ofLocal(start.toLocalDateTime().plusHours(1), zone, clock.offset)
+        return start.toInstant().toEpochMilli()
     }
 
     private fun utcDate(millis: Long): LocalDate = Instant.ofEpochMilli(millis).atZone(ZoneOffset.UTC).toLocalDate()
