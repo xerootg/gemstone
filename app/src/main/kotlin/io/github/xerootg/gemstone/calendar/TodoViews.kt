@@ -120,12 +120,21 @@ internal fun TodoSection(todo: TodoSource?, setting: TimeSetting, now: Long) {
     }
     val pull = rememberPullDown { scope.launch { todo.refresh(manual = true) } }
     SectionList(top = 0f, modifier = Modifier.nestedScroll(pull)) {
-        line?.let { item(key = "line") { EmptyLine(it) } }
-        item(key = "add") { Column { QuickAdd(todo) } }
-        if (groups.isEmpty()) {
-            item(key = "empty") { if (reading) LoadingLine() else EmptyLine("nothing to do in ${todo.name}") }
+        // Every part takes the next arrival slot, so the section comes in as one move.
+        var slot = 0
+        line?.let { text ->
+            val lineSlot = slot++
+            item(key = "line") { EmptyLine(text, Modifier.gemItem(lineSlot)) }
         }
-        var slot = 1
+        val addSlot = slot
+        slot += QUICK_ADD_SLOTS
+        item(key = "add") { Column { QuickAdd(todo, addSlot) } }
+        if (groups.isEmpty()) {
+            val emptySlot = slot++
+            item(key = "empty") {
+                if (reading) LoadingLine(Modifier.gemItem(emptySlot)) else EmptyLine("nothing to do in ${todo.name}", Modifier.gemItem(emptySlot))
+            }
+        }
         for (group in groups) {
             val headingSlot = slot++
             val heading = when (group.kind) {
@@ -149,19 +158,20 @@ internal fun TodoSection(todo: TodoSource?, setting: TimeSetting, now: Long) {
 
 /**
  * Adding a task: its words, whether it is due today, and add. The button stays in place, greyed,
- * with the reason under it, while the source cannot take one.
+ * with the reason under it, while the source cannot take one. Its parts arrive in the
+ * [QUICK_ADD_SLOTS] slots from [first].
  */
 @Composable
-private fun QuickAdd(todo: TodoSource) {
+private fun QuickAdd(todo: TodoSource, first: Int) {
     val scope = rememberCoroutineScope()
     val blocked by todo.addBlocked.collectAsState()
     var text by rememberSaveable { mutableStateOf("") }
     var dueToday by rememberSaveable { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var said by remember { mutableStateOf<String?>(null) }
-    GemTextBox(text, { text = it; said = null }, "new task", Modifier.gemItem(0), kind = EntryKind.Label)
-    SettingRow("due today", selected = dueToday, checkbox = true) { dueToday = !dueToday }
-    GemWideButton(GemIcon.Add, if (busy) "adding…" else "add", enabled = !busy && blocked == null && text.isNotBlank()) {
+    GemTextBox(text, { text = it; said = null }, "new task", Modifier.gemItem(first), kind = EntryKind.Label)
+    SettingRow("due today", Modifier.gemItem(first + 1), selected = dueToday, checkbox = true) { dueToday = !dueToday }
+    GemWideButton(GemIcon.Add, if (busy) "adding…" else "add", Modifier.gemItem(first + 2), enabled = !busy && blocked == null && text.isNotBlank()) {
         busy = true
         said = null
         scope.launch {
@@ -173,9 +183,11 @@ private fun QuickAdd(todo: TodoSource) {
             }
         }
     }
-    (blocked ?: said)?.let { EmptyLine(it) }
+    (blocked ?: said)?.let { EmptyLine(it, Modifier.gemItem(first + 3)) }
     Spacer(Modifier.height(gemUnits(16f)))
 }
+
+private const val QUICK_ADD_SLOTS = 4
 
 /**
  * One task. A tap ticks it done or takes the tick back; a done one is dimmed, its line saying so,
@@ -210,7 +222,7 @@ internal fun TaskRow(todo: TodoSource, item: TodoItem, setting: TimeSetting, day
 
 /** What a task row says under its title; see [TaskRow]. */
 internal fun taskDetail(item: TodoItem, setting: TimeSetting, day: LocalDate?, today: LocalDate, accent: Color): AnnotatedString = buildAnnotatedString {
-    val due = item.due?.let { millis ->
+    val due = item.dueMillis?.let { millis ->
         val date = Todos.dateOf(item, setting.zone)!!
         val time = CalendarDays.clock(millis, setting)
         if (date == day) time else "${CalendarDays.relative(date, today)}, $time"
@@ -261,6 +273,7 @@ internal fun TodayTaskRow(item: TodoItem, setting: TimeSetting, today: LocalDate
     GemRow(
         title = item.text.ifBlank { "(no title)" },
         detail = taskDetail(item, setting, today, today, LocalPalette.current.accent),
+        clickLabel = "open the calendar",
         onClick = onClick,
     )
 }

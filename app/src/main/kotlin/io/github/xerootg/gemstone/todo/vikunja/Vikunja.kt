@@ -2,11 +2,15 @@ package io.github.xerootg.gemstone.todo.vikunja
 
 import io.github.xerootg.gemstone.sources.ServerAddress
 import io.github.xerootg.gemstone.sources.feeds.Blobs
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl
 
 /**
  * The owner's Vikunja: signing in and out, and the to-do read with the account. Signing out ends
  * the session at the server as its web pages do, then forgets the account and every task kept.
+ * Storage and the key store are only touched off the main thread.
  */
 class Vikunja(val account: VikunjaAccount, private val api: VikunjaApi, cache: Blobs, clock: () -> Long) {
     private val tokens = VikunjaTokens(account, api, clock)
@@ -38,28 +42,38 @@ class Vikunja(val account: VikunjaAccount, private val api: VikunjaApi, cache: B
 
     /** Trades the code [provider]'s page sent back to [redirect] for a session, and keeps it; null once signed in, or the line why not. */
     suspend fun signInWithCode(found: LookUp.Found, provider: OidcProvider, code: String, redirect: String): String? =
-        keep(found, provider.name.ifBlank { provider.key }) { api.openIdCallback(found.server, provider.key, code, redirect) }
+        keep(found, provider.name.ifBlank { provider.key }, OIDC_TWO_FACTOR) { api.openIdCallback(found.server, provider.key, code, redirect) }
 
     /** Signs in with a user name and password; neither is kept. Null once signed in, or the line why not. */
     suspend fun signInWithPassword(found: LookUp.Found, user: String, password: String, totp: String): String? =
-        keep(found, "user name and password") { api.login(found.server, user.trim(), password, totp) }
+        keep(found, "user name and password", PASSWORD_TWO_FACTOR) { api.login(found.server, user.trim(), password, totp) }
 
-    /** Ends the session at the server (whether or not it answers), then forgets the account and every task kept. */
-    suspend fun signOut() {
+    /**
+     * Forgets the account and every task kept, then ends the session at the server (whether or
+     * not it answers). A JWT due for renewal has likely run out, and the server would refuse to
+     * end the session with it, so it is renewed first with what was kept; nothing renewed is kept.
+     */
+    suspend fun signOut() = withContext(Dispatchers.IO) {
         val server = account.addresses()?.first?.let { ServerAddress.of(it) }
         val session = account.session()
         account.forget()
         todo.clear()
         if (server != null && session != null) {
-            try {
-                api.logout(server, session.jwt)
-            } catch (e: VikunjaException) {
-                // Signed out here all the same; the server ends an unused session on its own.
+            // Seen through even if the page that asked goes.
+            withContext(NonCancellable) {
+                try {
+                    val jwt = if (tokens.due(session.jwt)) VikunjaTokens.issue(api, server, session).jwt else session.jwt
+                    api.logout(server, jwt)
+                } catch (e: VikunjaException) {
+                    // Signed out here all the same; the server ends an unused session on its own.
+                }
             }
         }
     }
 
-    private suspend fun keep(found: LookUp.Found, via: String, issue: suspend () -> Issued): String? = try {
+    private suspend fun keep(found: LookUp.Found, via: String, twoFactor: String, issue: suspend () -> Issued): String? = withContext(Dispatchers.IO) { save(found, via, twoFactor, issue) }
+
+    private suspend fun save(found: LookUp.Found, via: String, twoFactor: String, issue: suspend () -> Issued): String? = try {
         val issued = issue()
         val user = api.user(found.server, issued.jwt)
         account.save(found.server.toString(), found.frontend.toString(), user.name.ifBlank { user.username }, via, VikunjaSession(issued.jwt, issued.refresh))
@@ -70,7 +84,13 @@ class Vikunja(val account: VikunjaAccount, private val api: VikunjaApi, cache: B
         when (e.kind) {
             VikunjaException.Kind.Offline -> "cannot reach the server: check that the phone is online, then try again"
             VikunjaException.Kind.SignedOut -> "vikunja turned the sign-in down"
-            else -> if (e.status in 400..499) "vikunja turned the sign-in down" else "vikunja answered with an error"
+            // The server's own two-factor code is missing or wrong.
+            else -> if (e.status == 412) twoFactor else if (e.status in 400..499) "vikunja turned the sign-in down" else "vikunja answered with an error"
         }
+    }
+
+    private companion object {
+        const val OIDC_TWO_FACTOR = "your vikunja account asks for its own two-factor code, which this way of signing in cannot send yet: sign in with a user name and password instead, where your server takes them"
+        const val PASSWORD_TWO_FACTOR = "the two-factor code is missing or wrong: type the current one and try again"
     }
 }

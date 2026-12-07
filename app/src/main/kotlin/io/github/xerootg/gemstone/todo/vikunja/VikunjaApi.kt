@@ -86,8 +86,9 @@ class VikunjaApi(private val http: OkHttpClient) {
 
     internal suspend fun user(server: HttpUrl, jwt: String): VikunjaUser = call(get(api(server, "user"), jwt), VikunjaUser.serializer())
 
-    /** Every project that is not archived. */
-    suspend fun projects(server: HttpUrl, jwt: String): List<VikunjaProject> = pages(server, jwt, listOf("projects"), emptyMap(), VikunjaProject.serializer())
+    /** Every project, leaving out the server's own views (Favorites, saved filters), which hold no tasks of their own. */
+    suspend fun projects(server: HttpUrl, jwt: String): List<VikunjaProject> =
+        pages(server, jwt, listOf("projects"), emptyMap(), VikunjaProject.serializer()).filter { it.id > 0 }
 
     /**
      * Every task not done across the owner's projects. Newer servers list them at "tasks", older

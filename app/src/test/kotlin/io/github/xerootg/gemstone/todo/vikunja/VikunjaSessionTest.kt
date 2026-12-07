@@ -1,5 +1,7 @@
 package io.github.xerootg.gemstone.todo.vikunja
 
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
@@ -8,11 +10,13 @@ import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.SocketPolicy
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Before
 import org.junit.Test
+import java.util.concurrent.TimeUnit
 
 class VikunjaSessionTest {
     private lateinit var server: MockWebServer
@@ -140,18 +144,78 @@ class VikunjaSessionTest {
     }
 
     @Test
-    fun anOlderServersJwtAlreadyOverCannotBeRenewedAndAsksToSignInAgain() {
-        rig.signedIn(VikunjaSession(rig.freshJwt(), null))
+    fun anOlderServersJwtIsTradedEvenIfThePhonesClockSaysItIsOverAndTheServerDecides() {
+        // The phone's clock may run fast: the server's answer, not the clock, ends the session.
+        val old = rig.freshJwt()
+        rig.signedIn(VikunjaSession(old, null))
         rig.now += 11 * 60_000
+        val next = rig.freshJwt("next")
+        server.enqueue(json("""{"token":"$next"}"""))
         val tokens = VikunjaTokens(rig.account, rig.api) { rig.now }
+        assertEquals(next, runBlocking { tokens.current() }.second)
+
+        rig.now += 11 * 60_000
+        server.enqueue(json("""{"message":"expired"}""", 401))
         try {
             runBlocking { tokens.current() }
             fail("an ended JWT must not pass")
         } catch (e: VikunjaException) {
             assertEquals(VikunjaException.Kind.SignedOut, e.kind)
         }
-        assertEquals(0, server.requestCount)
+        assertEquals(2, server.requestCount)
         assertEquals(VikunjaAccount.SIGN_IN_AGAIN, (rig.account.state.value as VikunjaAccount.State.SignedOut).line)
+    }
+
+    @Test
+    fun aServerWithNoWayToRenewAsksToSignInAgain() {
+        rig.signedIn(VikunjaSession(jwt(rig.now, rig.now + 3 * 86_400_000L), null))
+        rig.now += 2 * 86_400_000L
+        server.enqueue(json("""{"message":"Not Found"}""", 404))
+        val tokens = VikunjaTokens(rig.account, rig.api) { rig.now }
+        try {
+            runBlocking { tokens.current() }
+            fail("a renewal with nowhere to go must not pass")
+        } catch (e: VikunjaException) {
+            assertEquals(VikunjaException.Kind.SignedOut, e.kind)
+        }
+        assertEquals(VikunjaAccount.SIGN_IN_AGAIN, (rig.account.state.value as VikunjaAccount.State.SignedOut).line)
+    }
+
+    @Test
+    fun aServerErrorDuringRenewalKeepsTheSessionAndUsesTheJwt() {
+        val old = rig.freshJwt()
+        rig.signedIn(VikunjaSession(old, "r1"))
+        rig.now += 6 * 60_000
+        server.enqueue(json("""{"message":"Internal error"}""", 500))
+        val tokens = VikunjaTokens(rig.account, rig.api) { rig.now }
+        assertEquals(old, runBlocking { tokens.current() }.second)
+        assertEquals(VikunjaSession(old, "r1"), rig.account.session())
+    }
+
+    @Test
+    fun aRenewalSentIsKeptEvenWhenThePageThatAskedGoesMeanwhile() {
+        val old = rig.freshJwt("old")
+        rig.signedIn(VikunjaSession(old, "r1"))
+        rig.now += 6 * 60_000
+        val next = rig.freshJwt("next")
+        // The server has spent r1 by the time its answer comes, which is held back.
+        server.enqueue(
+            json("""{"token":"$next"}""").addHeader("Set-Cookie", "vikunja_refresh_token=r2; Path=/api/v1/user/token/refresh")
+                .setHeadersDelay(300, TimeUnit.MILLISECONDS),
+        )
+        val tokens = VikunjaTokens(rig.account, rig.api) { rig.now }
+        runBlocking {
+            val asker = launch(Dispatchers.Default) { tokens.current() }
+            assertNotNull(server.takeRequest(5, TimeUnit.SECONDS))
+            asker.cancel()
+            asker.join()
+        }
+        assertEquals(VikunjaSession(next, "r2"), rig.account.session())
+
+        rig.now += 6 * 60_000
+        server.enqueue(json("""{"token":"${rig.freshJwt("third")}"}""").addHeader("Set-Cookie", "vikunja_refresh_token=r3; Path=/api/v1/user/token/refresh"))
+        runBlocking { tokens.current() }
+        assertEquals("vikunja_refresh_token=r2", server.takeRequest().getHeader("Cookie"))
     }
 
     @Test
@@ -195,5 +259,29 @@ class VikunjaSessionTest {
         assertEquals(VikunjaAccount.State.SignedOut(), rig.account.state.value)
         assertTrue(rig.values.map.isEmpty())
         assertTrue(rig.cache.map.isEmpty())
+    }
+
+    @Test
+    fun signingOutWithAJwtDueForRenewalRenewsItFirstSoTheServerEndsTheSession() {
+        rig.signedIn(VikunjaSession(rig.freshJwt("old"), "r1"))
+        rig.now += 11 * 60_000
+        val next = rig.freshJwt("next")
+        server.enqueue(json("""{"token":"$next"}""").addHeader("Set-Cookie", "vikunja_refresh_token=r2; Path=/api/v1/user/token/refresh"))
+        server.enqueue(json("""{"message":"Successfully logged out."}"""))
+        runBlocking { rig.vikunja.signOut() }
+        assertEquals("vikunja_refresh_token=r1", server.takeRequest().getHeader("Cookie"))
+        val logout = server.takeRequest()
+        assertEquals("/api/v1/user/logout", logout.requestUrl!!.encodedPath)
+        assertEquals("Bearer $next", logout.getHeader("Authorization"))
+        // Nothing renewed is kept.
+        assertTrue(rig.values.map.isEmpty())
+    }
+
+    @Test
+    fun aSignInThroughAProviderThatVikunjaAsksATwoFactorCodeForSaysSo() {
+        server.enqueue(json("""{"code":1017,"message":"Invalid totp passcode."}""", 412))
+        val line = runBlocking { rig.vikunja.signInWithCode(found(), provider, "c", "r") }
+        assertTrue(line!!.contains("two-factor"))
+        assertTrue(rig.account.state.value is VikunjaAccount.State.SignedOut)
     }
 }

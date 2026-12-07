@@ -1,7 +1,10 @@
 package io.github.xerootg.gemstone.todo.vikunja
 
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -15,30 +18,37 @@ import java.util.Base64
  * (or within [MARGIN_MS] of its end) is renewed: with the refresh token on servers that issue
  * one, each used once and replaced by the next, or else by trading the JWT itself on older
  * servers. Nothing runs in the background, so a session left unused longer than the server
- * keeps it ends, and the owner signs in again. A renewal the server turns down ends the session
- * ([VikunjaAccount.expire]); one that finds no network keeps it, and uses the JWT while it lasts.
- * Renewals go one at a time, so a refresh token is never spent twice.
+ * keeps it ends, and the owner signs in again. Whether a session has ended is the server's to
+ * say, not the phone's clock: a renewal it turns down ends the session ([VikunjaAccount.expire]);
+ * one that finds no network or a server error keeps it, and the JWT is used while the server
+ * takes it. Renewals go one at a time, so a refresh token is never spent twice, and once sent
+ * one always runs to its end and is kept, even if the page that asked has gone: the server may
+ * already have spent the old refresh token.
  */
 class VikunjaTokens(private val account: VikunjaAccount, private val api: VikunjaApi, private val clock: () -> Long) {
     private val lock = Mutex()
 
     /** A server and a JWT to call it with, renewed first when due. Throws [VikunjaException] when there is no session to use. */
-    suspend fun current(): Pair<HttpUrl, String> = lock.withLock {
-        val (server, session) = active()
-        if (!due(session.jwt)) return@withLock server to session.jwt
-        try {
-            server to renew(server, session).jwt
-        } catch (e: VikunjaException) {
-            // Out of reach, the JWT still serves while it lasts.
-            if (e.kind == VikunjaException.Kind.Offline && !expired(session.jwt)) server to session.jwt else throw e
+    suspend fun current(): Pair<HttpUrl, String> = withContext(Dispatchers.IO) {
+        lock.withLock {
+            val (server, session) = active()
+            if (!due(session.jwt)) return@withLock server to session.jwt
+            try {
+                server to renew(server, session).jwt
+            } catch (e: VikunjaException) {
+                // Out of reach or failing for now: the JWT still serves while the server takes it.
+                if (e.kind == VikunjaException.Kind.Offline || e.kind == VikunjaException.Kind.Failed) server to session.jwt else throw e
+            }
         }
     }
 
     /** After a call turned [jwt] down: a renewal, once, if no other call has renewed it meanwhile. */
-    suspend fun afterRefusal(jwt: String): Pair<HttpUrl, String> = lock.withLock {
-        val (server, session) = active()
-        if (session.jwt != jwt) return@withLock server to session.jwt
-        server to renew(server, session).jwt
+    suspend fun afterRefusal(jwt: String): Pair<HttpUrl, String> = withContext(Dispatchers.IO) {
+        lock.withLock {
+            val (server, session) = active()
+            if (session.jwt != jwt) return@withLock server to session.jwt
+            server to renew(server, session).jwt
+        }
     }
 
     private fun active(): Pair<HttpUrl, VikunjaSession> {
@@ -48,17 +58,12 @@ class VikunjaTokens(private val account: VikunjaAccount, private val api: Vikunj
         return server to session
     }
 
-    private suspend fun renew(server: HttpUrl, session: VikunjaSession): VikunjaSession {
-        // A JWT already over cannot be traded on an older server.
-        if (session.refresh == null && expired(session.jwt)) {
-            account.expire(session)
-            throw VikunjaException(VikunjaException.Kind.SignedOut)
-        }
+    private suspend fun renew(server: HttpUrl, session: VikunjaSession): VikunjaSession = withContext(NonCancellable) {
         val issued = try {
-            if (session.refresh != null) api.refresh(server, session.refresh) else api.renew(server, session.jwt)
+            issue(api, server, session)
         } catch (e: VikunjaException) {
-            // Turned down, or a newer server that no longer renews this way: sign in again.
-            if (e.kind == VikunjaException.Kind.SignedOut || e.status == 400) {
+            // Turned down, or a server that no longer renews this way: sign in again.
+            if (e.kind == VikunjaException.Kind.SignedOut || e.kind == VikunjaException.Kind.Missing || e.status == 400) {
                 account.expire(session)
                 throw VikunjaException(VikunjaException.Kind.SignedOut, e.status)
             }
@@ -66,7 +71,7 @@ class VikunjaTokens(private val account: VikunjaAccount, private val api: Vikunj
         }
         val next = VikunjaSession(issued.jwt, issued.refresh ?: session.refresh)
         account.renewed(session, next)
-        return next
+        next
     }
 
     /** Whether [jwt] should be renewed now: past half its life, or near its end. One whose times cannot be read is left as it is. */
@@ -77,11 +82,13 @@ class VikunjaTokens(private val account: VikunjaAccount, private val api: Vikunj
         return now >= half || now >= ends - MARGIN_MS
     }
 
-    private fun expired(jwt: String): Boolean = times(jwt)?.let { clock() >= it.second } ?: false
-
     companion object {
         /** How long before its end a JWT is renewed at the latest. */
         const val MARGIN_MS = 60_000L
+
+        /** A fresh JWT for [session]: through its refresh token where it has one, or by trading the JWT itself. Nothing is kept. */
+        internal suspend fun issue(api: VikunjaApi, server: HttpUrl, session: VikunjaSession): Issued =
+            if (session.refresh != null) api.refresh(server, session.refresh) else api.renew(server, session.jwt)
 
         /** When [jwt] was issued (if it says) and when it ends, in milliseconds; null when it says neither. Its signature is the server's to check. */
         internal fun times(jwt: String): Pair<Long?, Long>? = try {

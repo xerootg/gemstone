@@ -66,12 +66,17 @@ internal data class VikunjaUser(
 @Serializable
 internal data class VikunjaUserSettings(@SerialName("default_project_id") val defaultProject: Long = 0)
 
-/** A project the owner can see; archived ones are only listed when asked for. */
+/**
+ * A project the owner can see, and the project it sits in ([parent], 0 at the top). The list
+ * also holds the server's own views, Favorites and saved filters, under ids of 0 and below,
+ * which are not projects a task can be put in.
+ */
 @Serializable
 data class VikunjaProject(
     val id: Long,
     val title: String = "",
     @SerialName("is_archived") val archived: Boolean = false,
+    @SerialName("parent_project_id") val parent: Long = 0,
 )
 
 @Serializable

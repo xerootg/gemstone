@@ -65,12 +65,44 @@ class VikunjaTodoTest {
         val bins = items().single { it.id == "11" }
         assertEquals(TodoItem("11", "4", "Bins out", false, OffsetDateTime.parse("2027-01-15T18:00:00-08:00").toInstant().toEpochMilli(), "House", 3, listOf("chores")), bins)
         // The zero time is no due date.
-        assertNull(items().single { it.id == "12" }.due)
+        assertNull(items().single { it.id == "12" }.dueMillis)
         // Archived projects and done tasks are left out, whatever an older server sends.
         assertEquals(setOf("11", "12"), items().map { it.id }.toSet())
         assertEquals(3L, todo.defaultProject.value)
         assertEquals(listOf(3L, 4L), todo.projects.value.map { it.id })
         assertNull(todo.line.value)
+    }
+
+    @Test
+    fun favoritesAndSavedFiltersAreNotProjectsAndAreNeverOfferedForNewTasks() {
+        val withViews = """[{"id":-1,"title":"Favorites"},{"id":-2,"title":"Due this week"},{"id":-7,"title":"Waiting"},{"id":3,"title":"Inbox"},{"id":4,"title":"House"}]"""
+        server.enqueue(json(user))
+        server.enqueue(json(withViews))
+        server.enqueue(json(tasks))
+        runBlocking { todo.refresh(manual = true) }
+        assertEquals(listOf(3L, 4L), todo.projects.value.map { it.id })
+        assertEquals(listOf("3", "4"), todo.lists.value.map { it.id })
+    }
+
+    @Test
+    fun aProjectIsNamedAfterThoseItSitsIn() {
+        val all = listOf(
+            VikunjaProject(1, "Home"),
+            VikunjaProject(2, "Inbox", parent = 1),
+            VikunjaProject(3, "Work"),
+            VikunjaProject(4, "Inbox", parent = 3),
+            VikunjaProject(5, "Lost", parent = 99),
+            VikunjaProject(6, "", parent = 4),
+        )
+        assertEquals("Home / Inbox", VikunjaTodo.pathOf(all[1], all))
+        assertEquals("Work / Inbox", VikunjaTodo.pathOf(all[3], all))
+        assertEquals("Home", VikunjaTodo.pathOf(all[0], all))
+        // A parent not listed ends the path; a project with no title still says so.
+        assertEquals("Lost", VikunjaTodo.pathOf(all[4], all))
+        assertEquals("Work / Inbox / (no title)", VikunjaTodo.pathOf(all[5], all))
+        // A loop in what a server sends stops.
+        val loop = listOf(VikunjaProject(7, "A", parent = 8), VikunjaProject(8, "B", parent = 7))
+        assertTrue(VikunjaTodo.pathOf(loop[0], loop).isNotEmpty())
     }
 
     @Test
@@ -113,7 +145,13 @@ class VikunjaTodoTest {
     fun whatWasReadIsKeptForTheNextStartAndGoesWithSignOut() {
         read()
         val again = VikunjaTodo(rig.account, rig.api, VikunjaTokens(rig.account, rig.api) { rig.now }, rig.cache, { rig.now })
+        // Nothing is read from storage when the app starts, only when a page first asks.
+        assertTrue(again.lists.value.isEmpty())
+        server.enqueue(json("""{"message":"Internal error"}""", 500))
+        runBlocking { again.refresh(manual = false) }
         assertEquals(todo.lists.value, again.lists.value)
+        assertEquals(todo.projects.value, again.projects.value)
+        assertEquals(3L, again.defaultProject.value)
         server.enqueue(json("{}"))
         runBlocking { rig.vikunja.signOut() }
         assertTrue(rig.cache.map.isEmpty())

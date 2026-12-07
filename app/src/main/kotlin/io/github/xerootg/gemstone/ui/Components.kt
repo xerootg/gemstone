@@ -261,7 +261,8 @@ const val RowPictureLarge = 60f
  *
  * Nothing changes at the first touch, so scrolling past a row does not flash it; held, the name
  * glows and the detail brightens, then the menu opens. Rows of people and messages pass [quick]
- * and answer sooner. A row that cannot be used is greyed and takes no touch.
+ * and answer sooner. A row that cannot be used is greyed and takes no touch. [clickLabel] tells
+ * a screen reader what a tap does where the title alone does not.
  */
 @Composable
 fun GemRow(
@@ -275,6 +276,7 @@ fun GemRow(
     leading: (@Composable () -> Unit)? = null,
     pictureRow: Boolean = false,
     quick: Boolean = false,
+    clickLabel: String? = null,
     onClick: () -> Unit,
 ) {
     val palette = LocalPalette.current
@@ -290,7 +292,7 @@ fun GemRow(
             modifier
                 .fillMaxWidth()
                 .heightIn(min = gemUnits(if (detail == null && !big) 48f else 64f))
-                .gemHold(hold, onLongClick, onClick, enabled)
+                .gemHold(hold, onLongClick, onClick, enabled, onClickLabel = clickLabel)
                 .padding(horizontal = gemUnits(8f)),
         ) {
             if (big) {

@@ -256,7 +256,8 @@ class SettingsBackupTest {
         assertEquals("1 rating of the phone's songs, matching only on the phone they came from", lines[7])
         assertEquals("1 item kept offline, downloaded again", lines[8])
         assertEquals("1 set of earbuds' keys", lines[9])
-        assertEquals("vikunja: not signed in", lines[10])
+        // No Vikunja account was set up, so none is mentioned.
+        assertEquals("theme, accent and every other choice", lines[10])
         val all = lines.joinToString("\n")
         for (secret in listOf("immich-api-key", "lb-token", "yt-session", "example", "porch", "night", "mail")) {
             assertFalse(secret, all.contains(secret))

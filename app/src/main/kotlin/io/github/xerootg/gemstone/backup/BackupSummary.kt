@@ -75,7 +75,7 @@ object BackupSummary {
         val ratings = snapshot.settings[StoredFiles.RATINGS].orEmpty().size
         val earbuds = text(snapshot.settings[StoredFiles.EARBUDS_KEYS].orEmpty(), EarbudsKeys.KEY).orEmpty().lines().count { it.isNotBlank() }
 
-        return listOf(
+        return listOfNotNull(
             servers,
             "automation: " + automation.ifEmpty { "nothing added" },
             "youtube music: " + (if (ytOn) "on" else "off") + if (ytSignedIn) ", signed in" else "",
@@ -93,7 +93,8 @@ object BackupSummary {
             countOf(earbuds, "set of earbuds' keys", "sets of earbuds' keys"),
             "google keep: " + if (signIns[KeepAccount.KEY] != null) "signed in" else "not signed in",
             // Signed in only when the session came with it; one signed out comes as its address alone.
-            "vikunja: " + if (signIns[VikunjaAccount.KEY] is Stored.SecretIn) "signed in" else "not signed in",
+            // Said only when the file has a Vikunja account at all.
+            signIns[VikunjaAccount.KEY]?.let { "vikunja: " + if (it is Stored.SecretIn) "signed in" else "not signed in" },
             "theme, accent and every other choice",
         )
     }

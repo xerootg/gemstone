@@ -7,9 +7,9 @@ import java.time.LocalDate
 import java.time.ZoneId
 
 /**
- * One thing to do: its words, whether it is done, the instant it is due (milliseconds) if it has
- * one, the name of the list it is on, how pressing it is ([priority], 0 for not set, then 1 low
- * up to 5 for "do now") and the labels on it.
+ * One thing to do: its words, whether it is done, the instant it is due if it has one
+ * ([dueMillis], milliseconds since the epoch), the name of the list it is on, how pressing it is
+ * ([priority], 0 for not set, then 1 low up to 5 for "do now") and the labels on it.
  */
 @Serializable
 data class TodoItem(
@@ -17,7 +17,7 @@ data class TodoItem(
     val listId: String,
     val text: String,
     val checked: Boolean,
-    val due: Long? = null,
+    val dueMillis: Long? = null,
     val listName: String = "",
     val priority: Int = 0,
     val labels: List<String> = emptyList(),
@@ -76,7 +76,7 @@ data class TodoGroup(val kind: TodoWhen, val date: LocalDate?, val items: List<T
 /** Reading to-do lists without a screen. */
 object Todos {
     /** The day [item] is due on in [zone], or null without a due date. */
-    fun dateOf(item: TodoItem, zone: ZoneId): LocalDate? = item.due?.let { Instant.ofEpochMilli(it).atZone(zone).toLocalDate() }
+    fun dateOf(item: TodoItem, zone: ZoneId): LocalDate? = item.dueMillis?.let { Instant.ofEpochMilli(it).atZone(zone).toLocalDate() }
 
     /**
      * The items in [lists] not yet done that are due on [date], across every list, soonest first.
@@ -116,5 +116,5 @@ object Todos {
         return groups
     }
 
-    private val Soonest = compareBy<TodoItem> { it.due ?: Long.MAX_VALUE }.thenByDescending { it.priority }.thenBy { it.text.lowercase() }
+    private val Soonest = compareBy<TodoItem> { it.dueMillis ?: Long.MAX_VALUE }.thenByDescending { it.priority }.thenBy { it.text.lowercase() }
 }

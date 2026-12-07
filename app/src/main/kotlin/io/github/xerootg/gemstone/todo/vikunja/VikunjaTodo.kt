@@ -5,6 +5,7 @@ import io.github.xerootg.gemstone.todo.TodoItem
 import io.github.xerootg.gemstone.todo.TodoList
 import io.github.xerootg.gemstone.todo.TodoSource
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -34,7 +35,9 @@ private data class Kept(val server: String, val lists: List<TodoList>, val proje
  * open tasks. Tasks are read only when [refresh] is asked, by a page showing them, and kept in
  * [cache] (outside backups and the settings export) so pages show the last ones at once; the
  * cache goes with a sign-out. A tick shows at once and is undone if the server does not take it;
- * ticks of one task go out in the order made. What tasks say is never logged.
+ * ticks of one task go out in the order made. What tasks say is never logged. The key store,
+ * the stored account and the cache are only touched off the main thread: the kept tasks are read
+ * by the first [refresh], not when the app starts.
  */
 class VikunjaTodo(
     private val account: VikunjaAccount,
@@ -46,9 +49,7 @@ class VikunjaTodo(
 ) : TodoSource {
     override val name = "vikunja"
 
-    private val kept = readKept()
-
-    private val _lists = MutableStateFlow(kept?.lists.orEmpty())
+    private val _lists = MutableStateFlow(emptyList<TodoList>())
     override val lists: StateFlow<List<TodoList>> = _lists
 
     private val _line = MutableStateFlow<String?>(null)
@@ -57,12 +58,12 @@ class VikunjaTodo(
     private val _reading = MutableStateFlow(false)
     override val reading: StateFlow<Boolean> = _reading
 
-    private val _projects = MutableStateFlow(kept?.projects.orEmpty())
+    private val _projects = MutableStateFlow(emptyList<VikunjaProject>())
 
     /** The projects that are not archived, for choosing where new tasks go. */
     val projects: StateFlow<List<VikunjaProject>> = _projects
 
-    private val _defaultProject = MutableStateFlow(kept?.defaultProject ?: 0L)
+    private val _defaultProject = MutableStateFlow(0L)
 
     /** The owner's default project in Vikunja, 0 when none is set. */
     val defaultProject: StateFlow<Long> = _defaultProject
@@ -74,12 +75,28 @@ class VikunjaTodo(
     private val writes = Mutex()
     private var readAt = Long.MIN_VALUE / 2
 
+    // Whether the kept tasks have been read from [cache] (or no longer matter, after a sign-out).
+    @Volatile
+    private var loaded = false
+
     // Ticks sent and not yet answered, by task: laid over what a read brings, so a read finishing
     // meanwhile does not undo one on screen.
     private val pending = HashMap<String, TodoItem>()
 
-    override suspend fun refresh(manual: Boolean) = reads.withLock {
-        if (!manual && clock() - readAt < FRESH_MS) return@withLock
+    override suspend fun refresh(manual: Boolean) = withContext(Dispatchers.IO) {
+        reads.withLock { read(manual) }
+    }
+
+    private suspend fun read(manual: Boolean) {
+        if (!loaded) {
+            loaded = true
+            readKept()?.let { kept ->
+                _lists.value = overlaid(kept.lists)
+                _projects.value = kept.projects
+                _defaultProject.value = kept.defaultProject
+            }
+        }
+        if (!manual && clock() - readAt < FRESH_MS) return
         _reading.value = true
         try {
             val (server, user) = authed { server, jwt -> server to api.user(server, jwt) }
@@ -100,7 +117,9 @@ class VikunjaTodo(
         }
     }
 
-    override suspend fun setChecked(item: TodoItem, checked: Boolean) {
+    override suspend fun setChecked(item: TodoItem, checked: Boolean) = withContext(Dispatchers.IO) { check(item, checked) }
+
+    private suspend fun check(item: TodoItem, checked: Boolean) {
         val id = item.id.toLongOrNull() ?: return
         val before = _lists.value.flatMap { it.items }.firstOrNull { it.id == item.id }
         val wanted = item.copy(checked = checked)
@@ -128,7 +147,9 @@ class VikunjaTodo(
         }
     }
 
-    override suspend fun add(text: String, dueToday: Boolean): String? {
+    override suspend fun add(text: String, dueToday: Boolean): String? = withContext(Dispatchers.IO) { create(text, dueToday) }
+
+    private suspend fun create(text: String, dueToday: Boolean): String? {
         val title = text.trim()
         if (title.isEmpty()) return "type what to do first"
         blockedLine()?.let { return it }
@@ -150,8 +171,9 @@ class VikunjaTodo(
     override fun pageOf(item: TodoItem): String? =
         account.addresses()?.second?.toHttpUrlOrNull()?.newBuilder()?.addPathSegment("tasks")?.addPathSegment(item.id)?.build()?.toString()
 
-    /** Drops everything read: the account is gone. */
+    /** Drops everything read: the account is gone. Off the main thread, as it writes the cache. */
     fun clear() {
+        loaded = true
         cache.write(FILE, null)
         _lists.value = emptyList()
         _projects.value = emptyList()
@@ -215,11 +237,31 @@ class VikunjaTodo(
             listId = task.projectId.toString(),
             text = task.title,
             checked = task.done,
-            due = task.dueMillis,
+            dueMillis = task.dueMillis,
             listName = project,
             priority = task.priority,
             labels = task.labels.orEmpty().map { it.title }.filter { it.isNotBlank() },
         )
+
+        /**
+         * [project]'s title after those of the projects it sits in, "parent / child", so projects
+         * of the same name in different places can be told apart. A parent not in [all] (archived,
+         * or not shared) ends the path.
+         */
+        fun pathOf(project: VikunjaProject, all: List<VikunjaProject>): String {
+            val byId = all.associateBy { it.id }
+            val names = ArrayList<String>()
+            var at: VikunjaProject? = project
+            // Bounded, so a loop in what the server sends cannot hang the page.
+            while (at != null && names.size < MOST_DEPTH) {
+                val here = at
+                names += here.title.ifBlank { "(no title)" }
+                at = if (here.parent > 0) byId[here.parent] else null
+            }
+            return names.asReversed().joinToString(" / ")
+        }
+
+        private const val MOST_DEPTH = 8
 
         /** [projects] as lists of their [tasks], in the projects' order; tasks in an archived or unknown project are left out. */
         internal fun listsOf(projects: List<VikunjaProject>, tasks: List<VikunjaTask>): List<TodoList> {
