@@ -125,7 +125,8 @@ class VikunjaApi(private val http: OkHttpClient, private val once: OkHttpClient)
         call(put(api(server, "projects", project.toString(), "tasks"), body, jwt), VikunjaTask.serializer(), once)
 
     // Pages of [perPage] until one comes back short or the server says it was the last; capped,
-    // so a server that never says stops being asked.
+    // so a server that never says stops being asked. Reaching the cap first fails the read, so a
+    // part of the tasks never stands in for all of them.
     private suspend fun <T> pages(server: HttpUrl, jwt: String, path: List<String>, query: Map<String, String>, item: KSerializer<T>): List<T> {
         val all = ArrayList<T>()
         for (page in 1..MOST_PAGES) {
@@ -143,9 +144,9 @@ class VikunjaApi(private val http: OkHttpClient, private val once: OkHttpClient)
                 items to (items.isEmpty() || if (total != null) page >= total else items.size < PER_PAGE)
             }
             all += items
-            if (last) break
+            if (last) return all
         }
-        return all
+        throw VikunjaException(VikunjaException.Kind.Failed)
     }
 
     // Sign-ins and renewals, each sent once.

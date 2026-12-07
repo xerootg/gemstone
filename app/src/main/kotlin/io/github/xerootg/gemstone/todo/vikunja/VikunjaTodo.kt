@@ -113,7 +113,6 @@ class VikunjaTodo(
     private suspend fun read(manual: Boolean) {
         val at = epoch
         if (!loaded) {
-            loaded = true
             readKept()?.let { kept ->
                 publish(at) {
                     readLists = kept.lists
@@ -123,6 +122,8 @@ class VikunjaTodo(
                     _addBlocked.value = blockedLine()
                 }
             }
+            // Only now, so a change finishing meanwhile cannot write over the kept tasks unread.
+            loaded = true
         }
         if (!manual && clock() - readAt < FRESH_MS) return
         _reading.value = true
@@ -176,6 +177,7 @@ class VikunjaTodo(
                 publish(at) {
                     synchronized(pending) { taken[item.id] = tap.item }
                     _line.value = null
+                    keepConfirmed()
                 }
             } catch (e: CancellationException) {
                 // Not an answer from the server: nothing is known to put back.
@@ -221,7 +223,8 @@ class VikunjaTodo(
                 publish(at) {
                     synchronized(pending) { taken[added.id] = added }
                     // Added before anything was read, its project is not listed yet.
-                    _lists.update { lists -> place(if (lists.any { it.id == added.listId }) lists else lists + TodoList(added.listId, added.listName, emptyList()), added) }
+                    _lists.update { lists -> place(withListOf(lists, added), added) }
+                    keepConfirmed()
                 }
                 null
             } catch (e: VikunjaException) {
@@ -283,6 +286,17 @@ class VikunjaTodo(
         } catch (e: IOException) {
             // Read again from the server next time.
         }
+    }
+
+    // What the server has taken since the latest read, kept with that read, so a restart before
+    // the next read does not undo it. Not before the kept tasks have been read (they would be
+    // written over unread), nor while the default project is unknown (it would be kept as none).
+    private fun keepConfirmed() {
+        if (!loaded) return
+        val default = _defaultProject.value ?: return
+        val (server, user) = account.owner() ?: return
+        val lists = synchronized(pending) { taken.values.toList() }.fold(readLists) { all, item -> place(withListOf(all, item), item) }
+        keep(json.encodeToString(Kept.serializer(), Kept(server, lists, _projects.value, default, user)))
     }
 
     // Runs [change] only while the account is still the one [at] was taken under.
@@ -394,6 +408,10 @@ class VikunjaTodo(
                 }
             }
         }
+
+        /** [lists] with [item]'s list in them, made empty when it is not listed yet (a task added before anything was read). */
+        internal fun withListOf(lists: List<TodoList>, item: TodoItem): List<TodoList> =
+            if (lists.any { it.id == item.listId }) lists else lists + TodoList(item.listId, item.listName, emptyList())
 
         internal fun remove(lists: List<TodoList>, id: String): List<TodoList> = lists.map { list -> list.copy(items = list.items.filter { it.id != id }) }
 

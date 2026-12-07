@@ -137,6 +137,18 @@ class VikunjaTodoTest {
     }
 
     @Test
+    fun moreTaskPagesThanAreEverAskedForFailTheReadAndKeepWhatWasShown() {
+        read()
+        val before = todo.lists.value
+        server.enqueue(json(user))
+        server.enqueue(json(projects))
+        repeat(40) { page -> server.enqueue(json("""[{"id":${100 + page},"title":"t","project_id":3}]""").addHeader("x-pagination-total-pages", "99")) }
+        runBlocking { todo.refresh(manual = true) }
+        assertEquals(before, todo.lists.value)
+        assertNotNull(todo.line.value)
+    }
+
+    @Test
     fun theServersPageCountIsFollowedEvenWhenItSendsShortPages() {
         // A server that caps pages below the size asked for.
         val page1 = (1..30).joinToString(",", "[", "]") { """{"id":$it,"title":"t$it","project_id":3}""" }
@@ -218,6 +230,24 @@ class VikunjaTodoTest {
         runBlocking { rig.vikunja.signOut() }
         assertTrue(rig.cache.map.isEmpty())
         assertTrue(todo.lists.value.isEmpty())
+    }
+
+    @Test
+    fun aTickAndATaskTheServerTookAreKeptForTheNextStart() {
+        read()
+        val bins = items().single { it.id == "11" }
+        server.enqueue(json("""{"id":11,"title":"Bins out","done":false,"project_id":4}"""))
+        server.enqueue(json("""{"id":11,"title":"Bins out","done":true,"project_id":4}"""))
+        runBlocking { todo.setChecked(bins, true) }
+        server.enqueue(json("""{"id":15,"title":"Call back","done":false,"project_id":3}"""))
+        assertNull(runBlocking { todo.add("Call back", dueToday = false) })
+        // The next start is offline: what it shows is what was kept.
+        val again = VikunjaTodo(rig.account, rig.api, VikunjaTokens(rig.account, rig.api) { rig.now }, rig.cache, { rig.now })
+        server.enqueue(json("""{"message":"Internal error"}""", 500))
+        runBlocking { again.refresh(manual = false) }
+        val kept = again.lists.value.flatMap { it.items }
+        assertTrue(kept.single { it.id == "11" }.checked)
+        assertEquals("Call back", kept.single { it.id == "15" }.text)
     }
 
     @Test
