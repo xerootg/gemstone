@@ -196,4 +196,17 @@ class CalendarDaysTest {
         assertEquals(at(day, 15), CalendarDays.newEventStart(day, at(day, 14, 20), zone))
         assertEquals(at(day.plusDays(1), 9), CalendarDays.newEventStart(day.plusDays(1), at(day, 14, 20), zone))
     }
+
+    @Test
+    fun aNewEventStartsOnAWholeHourAcrossAHalfHourClockChange() {
+        val halfHour = ZoneId.of("Australia/Lord_Howe")
+        fun local(date: LocalDate, hour: Int, minute: Int = 0) = date.atTime(hour, minute).atZone(halfHour).toInstant().toEpochMilli()
+        // Clocks go from 2:00 to 2:30: two o'clock never happens, so the next whole hour is three.
+        val forward = LocalDate.of(2026, 10, 4)
+        assertEquals(local(forward, 3), CalendarDays.newEventStart(forward, local(forward, 1, 45), halfHour))
+        // Clocks go back from 2:00 to 1:30: a quarter to two the second time round still leads to two.
+        val back = LocalDate.of(2026, 4, 5)
+        val secondQuarterToTwo = back.atTime(1, 45).atZone(halfHour).withLaterOffsetAtOverlap().toInstant().toEpochMilli()
+        assertEquals(local(back, 2), CalendarDays.newEventStart(back, secondQuarterToTwo, halfHour))
+    }
 }

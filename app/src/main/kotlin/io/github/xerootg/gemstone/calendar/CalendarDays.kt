@@ -187,7 +187,11 @@ object CalendarDays {
     fun newEventStart(date: LocalDate, now: Long, zone: ZoneId): Long {
         val clock = Instant.ofEpochMilli(now).atZone(zone)
         if (clock.toLocalDate() != date) return date.atTime(9, 0).atZone(zone).toInstant().toEpochMilli()
-        return clock.truncatedTo(ChronoUnit.HOURS).plusHours(1).toInstant().toEpochMilli()
+        // Whole hours on the clock face, not elapsed ones, skipping an hour a clock change jumps
+        // past: where the offset moves by half an hour, an elapsed hour lands on the half.
+        var next = clock.toLocalDateTime().truncatedTo(ChronoUnit.HOURS).plusHours(1)
+        while (zone.rules.getValidOffsets(next).isEmpty()) next = next.plusHours(1)
+        return next.atZone(zone).toInstant().toEpochMilli()
     }
 
     private fun utcDate(millis: Long): LocalDate = Instant.ofEpochMilli(millis).atZone(ZoneOffset.UTC).toLocalDate()
