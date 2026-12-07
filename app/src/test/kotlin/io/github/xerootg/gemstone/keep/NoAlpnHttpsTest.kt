@@ -1,9 +1,6 @@
 package io.github.xerootg.gemstone.keep
 
 import kotlinx.coroutines.runBlocking
-import okhttp3.OkHttpClient
-import okhttp3.Protocol
-import okhttp3.Request
 import okhttp3.internal.tls.OkHostnameVerifier
 import okhttp3.tls.HandshakeCertificates
 import okhttp3.tls.HeldCertificate
@@ -44,7 +41,9 @@ class NoAlpnHttpsTest {
 
     // The client as the phone makes it: its TLS comes from Conscrypt, as Android's does. The JDK's
     // trust manager cannot read a Conscrypt session's server names, so it is handed over plain.
-    private fun phoneClient(trust: HandshakeCertificates = trusting): NoAlpnHttps {
+    private fun phoneClient(trust: HandshakeCertificates = trusting) = NoAlpnHttps(phoneTls(trust).socketFactory, OkHostnameVerifier)
+
+    private fun phoneTls(trust: HandshakeCertificates = trusting): SSLContext {
         val conscrypt = Class.forName("org.conscrypt.OpenSSLProvider").getDeclaredConstructor().newInstance() as Provider
         val jdk = trust.trustManager
         val plain = object : X509TrustManager {
@@ -52,29 +51,30 @@ class NoAlpnHttpsTest {
             override fun checkServerTrusted(chain: Array<out X509Certificate>, authType: String) = jdk.checkServerTrusted(chain, authType)
             override fun getAcceptedIssuers(): Array<X509Certificate> = jdk.acceptedIssuers
         }
-        val context = SSLContext.getInstance("TLS", conscrypt).apply { init(null, arrayOf(plain), null) }
-        return NoAlpnHttps(context.socketFactory, OkHostnameVerifier)
+        return SSLContext.getInstance("TLS", conscrypt).apply { init(null, arrayOf(plain), null) }
     }
 
     @Test
-    fun `the handshake offers no ALPN, where OkHttp held to HTTP 1_1 still offers it`() = runBlocking {
+    fun `the handshake offers no ALPN, though the phone's TLS offers it when asked, as OkHttp asks it to`() = runBlocking {
         val hellos = HelloRecorder().also { closers += it::close }
         // The recorder answers no handshake, so each call fails once its hello is read.
         runCatching { client().post(hellos.url, listOf("a" to "b")) }
         runCatching { phoneClient().post(hellos.url, listOf("a" to "b")) }
+        // What OkHttp does to every socket on a phone, even when held to HTTP/1.1.
         runCatching {
-            OkHttpClient.Builder()
-                .sslSocketFactory(trusting.sslSocketFactory(), trusting.trustManager)
-                .protocols(listOf(Protocol.HTTP_1_1))
-                .build()
-                .newCall(Request.Builder().url(hellos.url).build()).execute().close()
+            (phoneTls().socketFactory.createSocket("localhost", hellos.port) as SSLSocket).use { asked ->
+                Class.forName("org.conscrypt.Conscrypt")
+                    .getMethod("setApplicationProtocols", SSLSocket::class.java, Array<String>::class.java)
+                    .invoke(null, asked, arrayOf("http/1.1"))
+                asked.startHandshake()
+            }
         }
-        val (mine, phone, okhttp) = hellos.seen.toList()
+        val (mine, phone, asked) = hellos.seen.toList()
         assertEquals("the hello is for the host asked for", "localhost", mine.serverName)
         assertNull("no ALPN offered", mine.alpn)
         assertEquals("localhost", phone.serverName)
         assertNull("no ALPN offered by the phone's TLS either", phone.alpn)
-        assertEquals(listOf("http/1.1"), okhttp.alpn)
+        assertEquals(listOf("http/1.1"), asked.alpn)
     }
 
     @Test
@@ -175,7 +175,8 @@ class NoAlpnHttpsTest {
      */
     class HelloRecorder {
         private val socket = ServerSocket(0, 50, InetAddress.getByName("localhost"))
-        val url = "https://localhost:${socket.localPort}/auth"
+        val port = socket.localPort
+        val url = "https://localhost:$port/auth"
         val seen: MutableList<Hello> = Collections.synchronizedList(ArrayList())
 
         init {

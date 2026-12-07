@@ -150,7 +150,9 @@ class KeepLists(
             repeat(MOST_PAGES) {
                 val changes = call { token -> api.changes(token, version) } ?: return false
                 if (at != generation) return false
-                if (changes.forceFullResync && !resynced) {
+                if (changes.forceFullResync) {
+                    // Asked to start over again after starting over: what came is not taken as read.
+                    if (resynced) return false.also { say(REFUSED) }
                     // The server can no longer say what changed since this version: start over.
                     resynced = true
                     tree = KeepTree()
@@ -208,16 +210,24 @@ class KeepLists(
         account.open()
         val email = account.email() ?: return false.also { say(KeepAccount.SIGNED_OUT) }
         if (loadedFor == email) return true
+        val at = generation
         val kept = cache.read(FILE)?.let { text -> runCatching { json.decodeFromString(Kept.serializer(), text) }.getOrNull() }
-        if (kept?.account == email) {
-            tree = KeepTree().apply(kept.nodes)
-            version = kept.version
-        } else {
-            cache.write(FILE, null)
-            tree = KeepTree()
-            version = null
+        // Taken in under the monitor [forget] holds, so a sign-out while the file was being read
+        // wins and nothing of the old account comes back.
+        val current = synchronized(this) {
+            if (at != generation || account.email() != email) return@synchronized false
+            if (kept?.account == email) {
+                tree = KeepTree().apply(kept.nodes)
+                version = kept.version
+            } else {
+                cache.write(FILE, null)
+                tree = KeepTree()
+                version = null
+            }
+            loadedFor = email
+            true
         }
-        loadedFor = email
+        if (!current) return false.also { say(KeepAccount.SIGNED_OUT) }
         publish()
         return true
     }

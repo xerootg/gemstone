@@ -119,6 +119,23 @@ class KeepListsTest {
     }
 
     @Test
+    fun `a second request to start over in one read is not taken as read, and no tick goes out on it`() {
+        signIn()
+        google.reads[null] = first
+        lists.refresh()
+        settle()
+        val again = """{"toVersion":"v1","forceFullResync":true}"""
+        google.reads["v1"] = again
+        google.reads[null] = again
+        google.write = { sent -> changes("v2", Json.encodeToString(JsonObject.serializer(), sent)) }
+        lists.setChecked("eggs", true)
+        settle()
+        assertEquals(listOf(null, "v1", null), notesCalls().map { it.version() })
+        assertEquals(KeepLists.REFUSED, lists.view.value.line)
+        assertTrue(notesCalls().none { it.sentNodes().isNotEmpty() })
+    }
+
+    @Test
     fun `a tick shows at once and is sent once, as the whole line with its ids and times, from the version last read`() {
         signIn()
         google.reads[null] = first
@@ -289,6 +306,21 @@ class KeepListsTest {
         assertTrue(values.map.isEmpty())
         assertNull(cache.read(KeepLists.FILE))
         assertEquals(1, cleared)
+    }
+
+    @Test
+    fun `a sign-out while the kept notes are being read brings none of them back`() {
+        signIn()
+        cache.write(KeepLists.FILE, """{"account":"owner@example.com","version":"v7","nodes":[${node("list-9", KeepTree.LIST, title = "mine")}]}""")
+        // The file is read, then the owner signs out before what was read is taken in.
+        val racing = object : io.github.xerootg.gemstone.sources.feeds.Blobs by cache {
+            override fun read(name: String): String? = cache.read(name).also { runBlocking { account.signOut() } }
+        }
+        val other = KeepLists(account, KeepApi(http, google.url("/notes/v1/")), racing, { online }, scope) { now }
+        other.showKept()
+        settle()
+        assertNull(other.view.value.notes)
+        assertNull(cache.read(KeepLists.FILE))
     }
 
     @Test
