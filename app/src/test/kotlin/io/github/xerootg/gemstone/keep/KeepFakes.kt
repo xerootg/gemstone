@@ -5,10 +5,16 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
+import okhttp3.OkHttpClient
+import okhttp3.Protocol
+import okhttp3.internal.tls.OkHostnameVerifier
 import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.RecordedRequest
+import okhttp3.tls.HandshakeCertificates
+import okhttp3.tls.HeldCertificate
+import java.net.InetAddress
 import java.net.URLDecoder
 import java.util.Collections
 
@@ -43,16 +49,27 @@ fun changes(version: String, vararg nodes: String, truncated: Boolean = false) =
     """{"kind":"notes#downSync","toVersion":"$version","truncated":$truncated,"nodes":[${nodes.joinToString(",")}]}"""
 
 /**
- * Google's sign-in service and the notes sync on one local server, as far as these tests need
- * them. Every request is kept in [seen]; the answers are set by each test.
+ * Google's sign-in service and the notes sync on one local server over HTTPS, as far as these
+ * tests need them. Every request is kept in [seen]; the answers are set by each test. [http]
+ * and [auth] are clients that trust its certificate.
  */
 class FakeGoogle {
     val server = MockWebServer()
+    private val certificate = HeldCertificate.Builder()
+        .addSubjectAlternativeName("localhost")
+        .addSubjectAlternativeName(InetAddress.getByName("localhost").canonicalHostName)
+        .build()
+    private val trusting = HandshakeCertificates.Builder().addTrustedCertificate(certificate.certificate).build()
+    val http: OkHttpClient = OkHttpClient.Builder().sslSocketFactory(trusting.sslSocketFactory(), trusting.trustManager).build()
+    val auth = NoAlpnHttps(trusting.sslSocketFactory(), OkHostnameVerifier)
     val seen: MutableList<Seen> = Collections.synchronizedList(ArrayList())
 
     /** The sign-in service's answer to a token exchange, and to an access-token request. */
     @Volatile var exchange = "Token=aas_et/master-1\nEmail=owner@example.com\nfirstName=Owner\n"
     @Volatile var access = "Auth=ya29.access-1\nExpiry=9999999999\nissueAdvice=auto\n"
+
+    /** The sign-in service's status code, whatever its answer. */
+    @Volatile var authStatus = 200
 
     /** The notes sync's answers, by the version asked from (null for the first read). */
     val reads = Collections.synchronizedMap(HashMap<String?, String>())
@@ -64,12 +81,15 @@ class FakeGoogle {
     @Volatile var status: Int? = null
 
     init {
+        server.useHttps(HandshakeCertificates.Builder().heldCertificate(certificate).build().sslSocketFactory(), false)
+        // HTTP/1.1, as the tests were written against: no HTTP/2 connection shared between calls.
+        server.protocols = listOf(Protocol.HTTP_1_1)
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse {
                 val body = request.body.readUtf8()
                 seen += Seen(request.path, body, request.getHeader("Authorization"))
                 return when (request.path) {
-                    "/auth" -> MockResponse().setBody(if (form(body)["service"] == "ac2dm") exchange else access)
+                    "/auth" -> MockResponse().setResponseCode(authStatus).setBody(if (form(body)["service"] == "ac2dm") exchange else access)
                     "/notes/v1/changes" -> notes(request, body)
                     else -> MockResponse().setResponseCode(404)
                 }

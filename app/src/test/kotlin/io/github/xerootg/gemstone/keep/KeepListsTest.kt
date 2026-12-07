@@ -14,7 +14,6 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
-import okhttp3.OkHttpClient
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -26,7 +25,7 @@ import java.time.Instant
 
 class KeepListsTest {
     private val google = FakeGoogle()
-    private val http = OkHttpClient()
+    private val http = google.http
     private val values = MapFile()
     private val box = InstallBox()
     private val cache = MapBlobs()
@@ -36,7 +35,7 @@ class KeepListsTest {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val now = Instant.parse("2025-06-01T12:00:00Z")
 
-    private val account = KeepAccount(values, box, GoogleAuth(http, google.url("/auth")), { cleared++ }, { seconds }, { "0123456789abcdef" })
+    private val account = KeepAccount(values, box, GoogleAuth(google.auth, google.url("/auth")), { cleared++ }, { seconds }, { "0123456789abcdef" })
     private val lists = KeepLists(account, KeepApi(http, google.url("/notes/v1/"), clock = { now.toEpochMilli() }), cache, { online }, scope) { now }
 
     private val first = changes(

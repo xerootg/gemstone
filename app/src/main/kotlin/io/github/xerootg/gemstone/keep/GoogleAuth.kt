@@ -5,19 +5,16 @@
  */
 package io.github.xerootg.gemstone.keep
 
-import io.github.xerootg.gemstone.sources.fetch
-import okhttp3.FormBody
-import okhttp3.OkHttpClient
-import okhttp3.Request
 import java.io.IOException
 
 /**
  * Google's sign-in service as an Android phone's own Google account uses it. Two calls: one
  * trades the short-lived token Google's own sign-in page leaves behind for a lasting master
  * token, the other trades the master token for an access token to one app's scopes. Neither
- * ever carries a password. [address] is the service's address, another one only in tests.
+ * ever carries a password. The service turns away a connection that offers ALPN, so [http]
+ * offers none. [address] is the service's address, another one only in tests.
  */
-class GoogleAuth(private val http: OkHttpClient, private val address: String = ADDRESS) {
+class GoogleAuth(private val http: NoAlpnHttps, private val address: String = ADDRESS) {
     /** A master token and the account it belongs to. Prints as nothing but its type. */
     class Master(val email: String, val token: String) {
         override fun toString() = "Master"
@@ -93,17 +90,13 @@ class GoogleAuth(private val http: OkHttpClient, private val address: String = A
     )
 
     private suspend fun post(fields: List<Pair<String, String>>): Map<String, String> {
-        val body = FormBody.Builder().apply { fields.forEach { (name, value) -> add(name, value) } }.build()
-        val request = Request.Builder().url(address).post(body)
-            .header("Accept-Encoding", "identity")
-            .header("User-Agent", USER_AGENT)
-            .build()
-        val text = try {
-            http.fetch(request) { it.body?.string().orEmpty() }
+        // The answer is read whatever its status: a refusal comes with a 403 and says why in its body.
+        val answer = try {
+            http.post(address, fields, listOf("Accept-Encoding" to "identity", "User-Agent" to USER_AGENT))
         } catch (e: IOException) {
             throw Failure(Failure.Kind.Unreachable)
         }
-        return parse(text)
+        return parse(answer.body)
     }
 
     companion object {

@@ -1,7 +1,6 @@
 package io.github.xerootg.gemstone.keep
 
 import kotlinx.coroutines.runBlocking
-import okhttp3.OkHttpClient
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -11,7 +10,7 @@ import org.junit.Test
 
 class GoogleAuthTest {
     private val google = FakeGoogle()
-    private val auth = GoogleAuth(OkHttpClient(), google.url("/auth"))
+    private val auth = GoogleAuth(google.auth, google.url("/auth"))
 
     @After
     fun close() = google.close()
@@ -51,6 +50,18 @@ class GoogleAuthTest {
         google.access = "Auth=ya29.access-1\n"
         val access = auth.access(GoogleAuth.Master("owner@example.com", "aas_et/master-1"), "id", KeepApi.SCOPES, KeepApi.APP) { 1_000 }
         assertTrue(access.expires in 1_000 + 40 * 60..1_000 + 60 * 60)
+    }
+
+    @Test
+    fun `a refusal is read from the body of a 403`() = runBlocking {
+        google.authStatus = 403
+        google.access = "Error=BadAuthentication\n"
+        try {
+            auth.access(GoogleAuth.Master("owner@example.com", "aas_et/master-1"), "id", KeepApi.SCOPES, KeepApi.APP) { 0 }
+            fail("refused")
+        } catch (e: GoogleAuth.Failure) {
+            assertEquals(GoogleAuth.Failure.Kind.Refused, e.kind)
+        }
     }
 
     @Test

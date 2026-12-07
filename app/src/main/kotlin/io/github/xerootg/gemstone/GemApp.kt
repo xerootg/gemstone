@@ -32,6 +32,8 @@ import io.github.xerootg.gemstone.keep.GoogleAuth
 import io.github.xerootg.gemstone.keep.KeepAccount
 import io.github.xerootg.gemstone.keep.KeepApi
 import io.github.xerootg.gemstone.keep.KeepLists
+import io.github.xerootg.gemstone.keep.NoAlpnHttps
+import io.github.xerootg.gemstone.keep.phoneSessionTickets
 import io.github.xerootg.gemstone.media.ArtistLookups
 import io.github.xerootg.gemstone.media.Artwork
 import io.github.xerootg.gemstone.media.CombinedSource
@@ -94,7 +96,6 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
-import okhttp3.Protocol
 import java.io.File
 import java.util.concurrent.TimeUnit
 
@@ -312,8 +313,9 @@ class GemApp : Application() {
         keepAccount = KeepAccount(
             sealedPrefs,
             secrets,
-            // Google's sign-in service is spoken to the way the phone's own account manager does, over HTTP/1.1.
-            GoogleAuth(http.newBuilder().protocols(listOf(Protocol.HTTP_1_1)).followRedirects(false).followSslRedirects(false).build()),
+            // Google's sign-in service turns away a connection that offers ALPN, which OkHttp always does,
+            // so it gets a connection of its own that offers none, with session tickets on.
+            GoogleAuth(NoAlpnHttps(tune = ::phoneSessionTickets)),
             clearBrowser = { CoroutineScope(Dispatchers.Main).launch { clearBrowserData(this@GemApp) } },
         )
         keepLists = KeepLists(
