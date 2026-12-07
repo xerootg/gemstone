@@ -4,9 +4,11 @@ name: Release
 # It can also be started by hand from the Actions tab.
 #
 # Versioning, one scheme only:
-#   versionCode = this workflow's run number, which rises by one per run and never repeats,
-#                 so an update can never go backwards. (Renaming this file resets the run
-#                 number, so keep the name release.yml.)
+#   versionCode = this workflow's run number times 10. The run number rises by one per run and
+#                 never repeats, so an update can never go backwards. (Renaming this file
+#                 resets the run number, so keep the name release.yml.) The nine codes after
+#                 each release are left for builds made elsewhere from the same code, which
+#                 then sit between this release and the next.
 #   versionName = <series>.<run number>, where the series is the single line in the
 #                 VERSION_SERIES file at the repository root. Bump it by hand for a new series.
 #   tag         = "v" + versionName
@@ -115,10 +117,10 @@ jobs:
           name="$series.$RUN_NUMBER"
           {
             echo "VERSION_NAME=$name"
-            echo "VERSION_CODE=$RUN_NUMBER"
+            echo "VERSION_CODE=$((RUN_NUMBER * 10))"
             echo "RELEASE_TAG=v$name"
           } >> "$GITHUB_ENV"
-          echo "Releasing v$name (versionCode $RUN_NUMBER)."
+          echo "Releasing v$name (versionCode $((RUN_NUMBER * 10)))."
 
       - name: Restore keystore
         env:

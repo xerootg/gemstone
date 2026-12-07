@@ -16,23 +16,36 @@ class ReleaseCheckTest {
 
     @Test
     fun aNewerReleaseIsNamedWithItsVersionAndOwnPage() {
-        val state = releaseState(parseRelease(answer("v0.2.10")), versionCode = 9)
+        val state = releaseState(parseRelease(answer("v0.2.10")), versionCode = 90)
         val release = (state as ReleaseState.Newer).release
         assertEquals("0.2.10", release.versionName)
-        assertEquals(10L, release.versionCode)
+        assertEquals(100L, release.versionCode)
         // The page is made from the tag, never taken from the answer.
         assertEquals("https://github.com/xerootg/gemstone/releases/tag/v0.2.10", release.page)
     }
 
     @Test
     fun theSameReleaseIsCurrent() {
-        assertEquals(ReleaseState.Current(Release("v0.2.9", "0.2.9", 9), ahead = false), releaseState(parseRelease(answer("v0.2.9")), versionCode = 9))
+        assertEquals(ReleaseState.Current(Release("v0.2.9", "0.2.9", 90), ahead = false), releaseState(parseRelease(answer("v0.2.9")), versionCode = 90))
     }
 
     @Test
     fun anOlderReleaseLeavesThisCopyAhead() {
-        val state = releaseState(parseRelease(answer("v0.2.8")), versionCode = 9)
+        val state = releaseState(parseRelease(answer("v0.2.8")), versionCode = 90)
         assertTrue((state as ReleaseState.Current).ahead)
+    }
+
+    @Test
+    fun aBuildBetweenTwoReleasesIsAheadOfTheOneBeforeAndBehindTheNext() {
+        // Built from the code of release 9, numbered 9 * 10 + 1.
+        assertTrue((releaseState(parseRelease(answer("v0.2.9")), versionCode = 91) as ReleaseState.Current).ahead)
+        assertTrue(releaseState(parseRelease(answer("v0.2.10")), versionCode = 91) is ReleaseState.Newer)
+    }
+
+    @Test
+    fun aReleaseNumberedTheOldWayIsStillOlderThanAnyNewRelease() {
+        // Releases before the change used the build number itself as the code.
+        assertTrue(releaseState(parseRelease(answer("v0.2.52")), versionCode = 51) is ReleaseState.Newer)
     }
 
     @Test
