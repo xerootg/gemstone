@@ -1,6 +1,9 @@
 package io.github.xerootg.gemstone.todo.vikunja
 
 import io.github.xerootg.gemstone.todo.TodoItem
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
@@ -17,6 +20,7 @@ import org.junit.Test
 import java.time.Instant
 import java.time.OffsetDateTime
 import java.time.ZoneId
+import java.util.concurrent.TimeUnit
 
 class VikunjaTodoTest {
     private lateinit var server: MockWebServer
@@ -131,6 +135,18 @@ class VikunjaTodoTest {
     }
 
     @Test
+    fun theServersPageCountIsFollowedEvenWhenItSendsShortPages() {
+        // A server that caps pages below the size asked for.
+        val page1 = (1..30).joinToString(",", "[", "]") { """{"id":$it,"title":"t$it","project_id":3}""" }
+        server.enqueue(json(user))
+        server.enqueue(json(projects))
+        server.enqueue(json(page1).addHeader("x-pagination-total-pages", "2"))
+        server.enqueue(json("""[{"id":31,"title":"t31","project_id":3}]""").addHeader("x-pagination-total-pages", "2"))
+        runBlocking { todo.refresh(manual = true) }
+        assertEquals(31, items().size)
+    }
+
+    @Test
     fun aPageShowingAgainSoonAfterDoesNotReadAgainButAskingDoes() {
         read()
         runBlocking { todo.refresh(manual = false) }
@@ -156,6 +172,62 @@ class VikunjaTodoTest {
         runBlocking { rig.vikunja.signOut() }
         assertTrue(rig.cache.map.isEmpty())
         assertTrue(todo.lists.value.isEmpty())
+    }
+
+    @Test
+    fun whatWasReadForAnotherUserOnTheSameServerIsNeverShown() {
+        read()
+        rig.signedIn(VikunjaSession(rig.freshJwt(), "r1"), userId = 8)
+        val again = VikunjaTodo(rig.account, rig.api, VikunjaTokens(rig.account, rig.api) { rig.now }, rig.cache, { rig.now })
+        server.enqueue(json("""{"message":"Internal error"}""", 500))
+        runBlocking { again.refresh(manual = false) }
+        assertTrue(again.lists.value.isEmpty())
+    }
+
+    @Test
+    fun aTickTheServerTookDuringAReadIsNotUndoneByThatRead() {
+        read()
+        rig.now += VikunjaTodo.FRESH_MS
+        val bins = items().single { it.id == "11" }
+        // The read's task list is answered as it stood before the tick, after the tick went through.
+        server.enqueue(json(user))
+        server.enqueue(json(projects))
+        server.enqueue(json(tasks).setHeadersDelay(400, TimeUnit.MILLISECONDS))
+        server.enqueue(json("""{"id":11,"title":"Bins out","done":false,"project_id":4}"""))
+        server.enqueue(json("""{"id":11,"title":"Bins out","done":true,"project_id":4}"""))
+        runBlocking {
+            val reading = launch(Dispatchers.IO) { todo.refresh(manual = true) }
+            // The first read made three calls; this one's third is the task list.
+            while (server.requestCount < 6) delay(10)
+            todo.setChecked(bins, true)
+            reading.join()
+        }
+        assertNull(todo.line.value)
+        assertTrue(items().single { it.id == "11" }.checked)
+    }
+
+    @Test
+    fun aTickWaitingWhenTheAccountChangesIsNeverSent() {
+        read()
+        val someday = items().single { it.id == "12" }
+        val bins = items().single { it.id == "11" }
+        val before = server.requestCount
+        // The first tick holds the writes while the second waits behind it.
+        server.enqueue(json("""{"id":12,"title":"Someday","done":false,"project_id":3}""").setHeadersDelay(400, TimeUnit.MILLISECONDS))
+        server.enqueue(json("""{"id":12,"title":"Someday","done":true,"project_id":3}"""))
+        runBlocking {
+            val first = launch(Dispatchers.IO) { todo.setChecked(someday, true) }
+            while (server.requestCount < before + 1) delay(10)
+            val second = launch(Dispatchers.IO) { todo.setChecked(bins, true) }
+            delay(100)
+            // Signed out, or into another account, meanwhile.
+            todo.clear()
+            first.join()
+            second.join()
+        }
+        assertEquals(before + 2, server.requestCount)
+        assertTrue(items().isEmpty())
+        assertNull(todo.line.value)
     }
 
     @Test

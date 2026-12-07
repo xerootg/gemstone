@@ -1,5 +1,6 @@
 package io.github.xerootg.gemstone.todo.vikunja
 
+import io.github.xerootg.gemstone.automation.ActionHttp
 import io.github.xerootg.gemstone.backup.InstallBox
 import io.github.xerootg.gemstone.backup.MapBlobs
 import io.github.xerootg.gemstone.backup.MapFile
@@ -26,15 +27,16 @@ class VikunjaRig(val server: MockWebServer) {
     val box = InstallBox()
     val cache = MapBlobs()
     val http: OkHttpClient = OkHttpClient.Builder().callTimeout(5, TimeUnit.SECONDS).build()
-    val api = VikunjaApi(http)
+    private val calls = ActionHttp(http)
+    val api = VikunjaApi(calls.read, calls.send)
     val account = VikunjaAccount(values, box)
     val vikunja = Vikunja(account, api, cache) { now }
 
     val address: String get() = server.url("/").toString()
 
-    /** Signed in as if through a provider, with [session]. */
-    fun signedIn(session: VikunjaSession, project: Long = 0) {
-        account.save(address, address, "sam", "authentik", session)
+    /** Signed in as if through a provider, with [session], as user [userId]. */
+    fun signedIn(session: VikunjaSession, project: Long = 0, userId: Long = 7) {
+        account.save(address, address, "sam", "authentik", session, userId)
         if (project != 0L) account.chooseProject(project)
     }
 

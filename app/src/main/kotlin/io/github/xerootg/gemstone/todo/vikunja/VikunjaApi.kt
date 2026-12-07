@@ -40,11 +40,14 @@ class VikunjaException(val kind: Kind, val status: Int = 0) : Exception("vikunja
 data class Issued(val jwt: String, val refresh: String?)
 
 /**
- * Vikunja's API, version 1, the calls a to-do client needs, as its own web pages make them. [http]
- * must not carry a JWT to another host on a redirect (see sameServerOnly). Every call names its
- * server, as the owner may change it; [server] is the address without the API's path.
+ * Vikunja's API, version 1, the calls a to-do client needs, as its own web pages make them.
+ * Neither client may carry a JWT to another host on a redirect (see sameServerOnly). Reads go
+ * through [http], which may retry; sign-ins, renewals and changes through [once], which must
+ * reach the network at most once per call (see ActionHttp), so a spent refresh token is never
+ * sent again and a task is never added twice. Every call names its server, as the owner may
+ * change it; [server] is the address without the API's path.
  */
-class VikunjaApi(private val http: OkHttpClient) {
+class VikunjaApi(private val http: OkHttpClient, private val once: OkHttpClient) {
     /** The server's public facts, which say how to sign in. */
     suspend fun info(server: HttpUrl): VikunjaInfo = call(get(api(server, "info")), VikunjaInfo.serializer())
 
@@ -70,7 +73,7 @@ class VikunjaApi(private val http: OkHttpClient) {
 
     /** Older servers: a JWT still valid traded for a fresh one. */
     suspend fun renew(server: HttpUrl, jwt: String): Issued =
-        Issued(call(post(api(server, "user", "token"), JsonObject(emptyMap()), jwt), VikunjaToken.serializer()).token, null)
+        Issued(call(post(api(server, "user", "token"), JsonObject(emptyMap()), jwt), VikunjaToken.serializer(), once).token, null)
 
     /** Newer servers: the refresh token traded for a fresh JWT and the next refresh token (each is used once). */
     suspend fun refresh(server: HttpUrl, refresh: String): Issued {
@@ -81,7 +84,7 @@ class VikunjaApi(private val http: OkHttpClient) {
 
     /** Ends the session at the server. */
     suspend fun logout(server: HttpUrl, jwt: String) {
-        send(post(api(server, "user", "logout"), JsonObject(emptyMap()), jwt)) { check(it) }
+        send(post(api(server, "user", "logout"), JsonObject(emptyMap()), jwt), once) { check(it) }
     }
 
     internal suspend fun user(server: HttpUrl, jwt: String): VikunjaUser = call(get(api(server, "user"), jwt), VikunjaUser.serializer())
@@ -110,11 +113,11 @@ class VikunjaApi(private val http: OkHttpClient) {
 
     /** Writes [task] whole over task [id]: the server sets every field it is sent, so it is sent every field it gave. */
     suspend fun update(server: HttpUrl, jwt: String, id: Long, task: JsonObject): JsonObject =
-        call(post(api(server, "tasks", id.toString()), task, jwt), JsonObject.serializer())
+        call(post(api(server, "tasks", id.toString()), task, jwt), JsonObject.serializer(), once)
 
     /** Adds a task to [project]: [body] holds its title, and its due date when it has one. */
     internal suspend fun create(server: HttpUrl, jwt: String, project: Long, body: JsonObject): VikunjaTask =
-        call(put(api(server, "projects", project.toString(), "tasks"), body, jwt), VikunjaTask.serializer())
+        call(put(api(server, "projects", project.toString(), "tasks"), body, jwt), VikunjaTask.serializer(), once)
 
     // Pages of [perPage] until one comes back short or the server says it was the last; capped,
     // so a server that never says stops being asked.
@@ -130,8 +133,9 @@ class VikunjaApi(private val http: OkHttpClient) {
                 check(response)
                 val text = response.body?.string().orEmpty()
                 val items = parse(text, ListSerializer(item))
+                // The server's count of pages is the one to follow; a short page ends it only when it gives none.
                 val total = response.header("x-pagination-total-pages")?.toIntOrNull()
-                items to (items.size < PER_PAGE || (total != null && page >= total))
+                items to (items.isEmpty() || if (total != null) page >= total else items.size < PER_PAGE)
             }
             all += items
             if (last) break
@@ -139,21 +143,22 @@ class VikunjaApi(private val http: OkHttpClient) {
         return all
     }
 
-    private suspend fun issued(request: Request): Issued = send(request) { response ->
+    // Sign-ins and renewals, each sent once.
+    private suspend fun issued(request: Request): Issued = send(request, once) { response ->
         check(response)
         val token = parse(response.body?.string().orEmpty(), VikunjaToken.serializer()).token
         if (token.isEmpty()) throw VikunjaException(VikunjaException.Kind.Failed, response.code)
         Issued(token, refreshCookie(response))
     }
 
-    private suspend fun <T> call(request: Request, serializer: KSerializer<T>): T = send(request) { response ->
+    private suspend fun <T> call(request: Request, serializer: KSerializer<T>, client: OkHttpClient = http): T = send(request, client) { response ->
         check(response)
         parse(response.body?.string().orEmpty(), serializer)
     }
 
     // A call, with no answer at all turned into the kind that says so.
-    private suspend fun <T> send(request: Request, read: (Response) -> T): T = try {
-        http.fetch(request, read)
+    private suspend fun <T> send(request: Request, client: OkHttpClient = http, read: (Response) -> T): T = try {
+        client.fetch(request, read)
     } catch (e: IOException) {
         throw VikunjaException(VikunjaException.Kind.Offline)
     }

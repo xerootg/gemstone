@@ -76,7 +76,7 @@ class Vikunja(val account: VikunjaAccount, private val api: VikunjaApi, cache: B
     private suspend fun save(found: LookUp.Found, via: String, twoFactor: String, issue: suspend () -> Issued): String? = try {
         val issued = issue()
         val user = api.user(found.server, issued.jwt)
-        account.save(found.server.toString(), found.frontend.toString(), user.name.ifBlank { user.username }, via, VikunjaSession(issued.jwt, issued.refresh))
+        account.save(found.server.toString(), found.frontend.toString(), user.name.ifBlank { user.username }, via, VikunjaSession(issued.jwt, issued.refresh), user.id)
         todo.clear()
         todo.accountChanged()
         null

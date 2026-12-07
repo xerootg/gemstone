@@ -72,31 +72,34 @@ internal fun RefreshWhenShown(todo: TodoSource?) {
 }
 
 /**
- * The items ticked done in one view: they stay in it, dimmed, so a tick can be taken back with
- * another tap, even after the source has dropped them as done. Leaving the view lets them go.
+ * The items tapped in one view, ticked or unticked: they stay in it, a done one dimmed, so a tick
+ * can be taken back with another tap, and a change the source turns down shows as the source puts
+ * it back, even once the source has dropped them as done. Leaving the view lets them go.
  */
 @Stable
 internal class Ticked {
     var items by mutableStateOf(emptyMap<String, TodoItem>())
         private set
 
+    /** [item] as just tapped. */
     fun add(item: TodoItem) {
         items = items + (item.id to item)
     }
 
-    fun remove(id: String) {
-        items = items - id
-    }
-
-    /** [shown] with the items ticked here that it no longer holds; where it does hold one, its own state stands. */
-    fun keep(shown: List<TodoItem>): List<TodoItem> {
+    /**
+     * [shown] with the items tapped here that it leaves out, as [all] (every item the source
+     * holds) has them now, or as last tapped where the source no longer holds them.
+     */
+    fun keep(shown: List<TodoItem>, all: List<TodoItem>): List<TodoItem> {
         val there = shown.mapTo(HashSet()) { it.id }
-        return shown + items.values.filter { it.id !in there }
+        val now = all.associateBy { it.id }
+        return shown + items.values.filter { it.id !in there }.map { now[it.id] ?: it }
     }
 }
 
+/** A [Ticked] for one view; a change of [keys] (the day shown) starts a new one. */
 @Composable
-internal fun rememberTicked(): Ticked = remember { Ticked() }
+internal fun rememberTicked(vararg keys: Any?): Ticked = remember(*keys) { Ticked() }
 
 /**
  * The to-do section: a line about the source when something stands in the way, adding a task,
@@ -115,8 +118,10 @@ internal fun TodoSection(todo: TodoSource?, setting: TimeSetting, now: Long) {
     val reading by todo.reading.collectAsState()
     val ticked = rememberTicked()
     val today = dateOf(now, setting)
+    // Done tasks the source still holds show only where they were ticked in this view.
     val groups = remember(lists, ticked.items, today, setting.zone) {
-        Todos.grouped(ticked.keep(lists.flatMap { it.items }), today, setting.zone)
+        val all = lists.flatMap { it.items }
+        Todos.grouped(ticked.keep(all.filter { !it.checked }, all), today, setting.zone)
     }
     val pull = rememberPullDown { scope.launch { todo.refresh(manual = true) } }
     SectionList(top = 0f, modifier = Modifier.nestedScroll(pull)) {
@@ -215,7 +220,7 @@ internal fun TaskRow(todo: TodoSource, item: TodoItem, setting: TimeSetting, day
         onLongClick = open,
     ) {
         val checked = !item.checked
-        if (checked) ticked.add(item.copy(checked = true)) else ticked.remove(item.id)
+        ticked.add(item.copy(checked = checked))
         scope.launch { todo.setChecked(item, checked) }
     }
 }

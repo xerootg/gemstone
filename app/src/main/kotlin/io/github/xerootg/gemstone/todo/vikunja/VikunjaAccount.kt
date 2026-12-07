@@ -15,7 +15,7 @@ data class VikunjaSession(val jwt: String, val refresh: String? = null)
  * The account as it is stored: one value, written in one go. [session] is the [VikunjaSession]
  * sealed by the key store, and missing once the server has signed the owner out, while the
  * address stays for signing in again. [project] is where new tasks go, 0 for the owner's default
- * project in Vikunja.
+ * project in Vikunja. [userId] is the server's number for the user, 0 when not known.
  */
 @Serializable
 private data class StoredAccount(
@@ -25,6 +25,7 @@ private data class StoredAccount(
     val via: String = "",
     val project: Long = 0,
     val session: String? = null,
+    val userId: Long = 0,
 )
 
 /**
@@ -50,6 +51,9 @@ class VikunjaAccount(private val values: KeyValues, private val box: SecretBox) 
     /** The server's address and its web pages', while there is an account at all. */
     fun addresses(): Pair<String, String>? = stored?.let { it.server to it.frontend }
 
+    /** The server and the server's number for the user, so what was read for one user is never shown to another; null when not known. */
+    fun owner(): Pair<String, Long>? = stored?.takeIf { it.userId != 0L }?.let { it.server to it.userId }
+
     /** The session, opened; null when signed out, or when it cannot be opened (the key store was reset). */
     fun session(): VikunjaSession? = stored?.session?.let(box::open)?.let {
         try {
@@ -61,9 +65,9 @@ class VikunjaAccount(private val values: KeyValues, private val box: SecretBox) 
 
     /** Keeps a new sign-in, sealed, in place of anything kept before but the project picked on the same server. */
     @Synchronized
-    fun save(server: String, frontend: String, user: String, via: String, session: VikunjaSession) {
-        val project = stored?.takeIf { it.server == server }?.project ?: 0
-        write(StoredAccount(server, frontend, user, via, project, seal(session)))
+    fun save(server: String, frontend: String, user: String, via: String, session: VikunjaSession, userId: Long = 0) {
+        val project = stored?.takeIf { it.server == server && it.userId == userId }?.project ?: 0
+        write(StoredAccount(server, frontend, user, via, project, seal(session), userId))
     }
 
     /**

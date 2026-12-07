@@ -130,8 +130,14 @@ private fun DaySection(app: GemApp, setting: TimeSetting, now: Long, todoSource:
     val todo by produceState(emptyList<TodoList>(), todoSource) {
         todoSource?.lists?.collect { value = it } ?: run { value = emptyList() }
     }
-    val ticked = rememberTicked()
-    val due = remember(todo, day, today, setting.zone, ticked.items) { ticked.keep(Todos.dueOn(todo, day, today, setting.zone)) }
+    val todoLine by produceState<String?>(null, todoSource) {
+        todoSource?.line?.collect { value = it } ?: run { value = null }
+    }
+    // Ticks belong to the day they were made on, so a task ticked today does not follow to tomorrow.
+    val ticked = rememberTicked(day)
+    val due = remember(todo, day, today, setting.zone, ticked.items) {
+        ticked.keep(Todos.dueOn(todo, day, today, setting.zone), todo.flatMap { it.items })
+    }
     SectionList(top = 0f) {
         item(key = "date") { DateHeading(day, today, setting, Modifier.gemItem(1)) { picked = null } }
         item(key = "toolbar") {
@@ -158,6 +164,7 @@ private fun DaySection(app: GemApp, setting: TimeSetting, now: Long, todoSource:
         }
         if (nowAt == plan.timed.size) item(key = "now") { NowLine(now, setting) }
         item(key = "todo heading") { Box(Modifier.semantics { heading() }) { ListHeading("to-do") } }
+        if (todoSource != null) todoLine?.let { line -> item(key = "todo line") { EmptyLine(line) } }
         when {
             todoSource == null -> item(key = "todo none") { EmptyLine(NoTodoSource) }
             due.isEmpty() -> item(key = "todo empty") { EmptyLine(if (day == today) "nothing due today" else "nothing due this day") }

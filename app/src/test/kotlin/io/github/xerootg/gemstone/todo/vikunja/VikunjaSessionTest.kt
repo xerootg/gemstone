@@ -193,6 +193,18 @@ class VikunjaSessionTest {
     }
 
     @Test
+    fun aRenewalIsNeverSentTwiceEvenWhenTheServerAsksForARetry() {
+        val old = rig.freshJwt()
+        rig.signedIn(VikunjaSession(old, "r1"))
+        rig.now += 6 * 60_000
+        server.enqueue(json("", 503).addHeader("Retry-After", "0"))
+        server.enqueue(json("""{"token":"${rig.freshJwt("next")}"}"""))
+        val tokens = VikunjaTokens(rig.account, rig.api) { rig.now }
+        assertEquals(old, runBlocking { tokens.current() }.second)
+        assertEquals(1, server.requestCount)
+    }
+
+    @Test
     fun aRenewalSentIsKeptEvenWhenThePageThatAskedGoesMeanwhile() {
         val old = rig.freshJwt("old")
         rig.signedIn(VikunjaSession(old, "r1"))

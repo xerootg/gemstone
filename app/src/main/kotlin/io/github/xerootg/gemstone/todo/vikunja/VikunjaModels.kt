@@ -57,6 +57,7 @@ internal data class VikunjaToken(val token: String = "")
 
 @Serializable
 internal data class VikunjaUser(
+    val id: Long = 0,
     val username: String = "",
     val name: String = "",
     val settings: VikunjaUserSettings = VikunjaUserSettings(),

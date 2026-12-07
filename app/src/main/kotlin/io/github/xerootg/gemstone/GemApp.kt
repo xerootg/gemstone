@@ -337,10 +337,11 @@ class GemApp : Application() {
         CoroutineScope(Dispatchers.IO).launch { keepAccount.open() }
         // Its session is sealed beside the servers' sign-ins, so the backup rules leave it out too;
         // the tasks read with it are kept outside backups and the export, and go with a sign-out.
-        // The JWT never follows a redirect to another host.
+        // The JWT never follows a redirect to another host, and sign-ins, renewals and changes are sent once.
+        val vikunjaHttp = ActionHttp(http.sameServerOnly())
         vikunja = Vikunja(
             VikunjaAccount(sealedPrefs, secrets),
-            VikunjaApi(http.sameServerOnly()),
+            VikunjaApi(vikunjaHttp.read, vikunjaHttp.send),
             FileBlobs(File(noBackupFilesDir, StoredFiles.VIKUNJA_DIR)),
             System::currentTimeMillis,
         )
