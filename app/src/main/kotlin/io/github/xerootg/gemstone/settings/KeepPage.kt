@@ -55,13 +55,6 @@ private const val KeepWarning = "google keep offers no way in for other apps, so
     "here your notes and checklists are only read, and checklist lines ticked or unticked: nothing is ever added, edited, " +
     "archived or deleted."
 
-/** The accounts page: every account the launcher signs in to that is not a media source. */
-@Composable
-internal fun AccountsSettings(app: GemApp, open: (Screen) -> Unit) {
-    val state by app.keepAccount.state.collectAsState()
-    SettingRow("google keep", detail = keepLine(state)) { open(Screen.KeepAccount) }
-}
-
 /** How the Google Keep sign-in stands, in one line. */
 internal fun keepLine(state: KeepAccount.State): String? = when (state) {
     KeepAccount.State.Opening -> null

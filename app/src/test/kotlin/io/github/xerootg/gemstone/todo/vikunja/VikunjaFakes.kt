@@ -1,0 +1,43 @@
+package io.github.xerootg.gemstone.todo.vikunja
+
+import io.github.xerootg.gemstone.backup.InstallBox
+import io.github.xerootg.gemstone.backup.MapBlobs
+import io.github.xerootg.gemstone.backup.MapFile
+import okhttp3.OkHttpClient
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
+import java.util.Base64
+import java.util.concurrent.TimeUnit
+
+/** A JWT as Vikunja makes one, issued at [issued] and ending at [ends] (milliseconds); its signature is never checked here. */
+fun jwt(issued: Long, ends: Long, id: String = "a"): String {
+    val enc = Base64.getUrlEncoder().withoutPadding()
+    val header = enc.encodeToString("""{"alg":"HS256","typ":"JWT"}""".toByteArray())
+    val payload = enc.encodeToString("""{"type":1,"id":7,"iat":${issued / 1000},"exp":${ends / 1000},"jti":"$id"}""".toByteArray())
+    return "$header.$payload.signature"
+}
+
+fun json(body: String, code: Int = 200): MockResponse = MockResponse().setResponseCode(code).setBody(body).setHeader("Content-Type", "application/json")
+
+/** A Vikunja account on [server], with everything the source needs around it, against a clock the test moves. */
+class VikunjaRig(val server: MockWebServer) {
+    var now = 1_800_000_000_000L
+    val values = MapFile()
+    val box = InstallBox()
+    val cache = MapBlobs()
+    val http: OkHttpClient = OkHttpClient.Builder().callTimeout(5, TimeUnit.SECONDS).build()
+    val api = VikunjaApi(http)
+    val account = VikunjaAccount(values, box)
+    val vikunja = Vikunja(account, api, cache) { now }
+
+    val address: String get() = server.url("/").toString()
+
+    /** Signed in as if through a provider, with [session]. */
+    fun signedIn(session: VikunjaSession, project: Long = 0) {
+        account.save(address, address, "sam", "authentik", session)
+        if (project != 0L) account.chooseProject(project)
+    }
+
+    /** A JWT fresh from the server: ten minutes long, issued now. */
+    fun freshJwt(id: String = "a") = jwt(now, now + 10 * 60_000, id)
+}

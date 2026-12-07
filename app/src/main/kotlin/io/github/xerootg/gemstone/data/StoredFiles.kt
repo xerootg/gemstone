@@ -41,4 +41,7 @@ object StoredFiles {
 
     /** The folder outside backups and the settings export of the Google Keep notes last read. */
     const val KEEP_NOTES_DIR = "keep"
+
+    /** The folder outside backups and the settings export of the Vikunja tasks last read. */
+    const val VIKUNJA_DIR = "vikunja"
 }

@@ -19,7 +19,8 @@ with Jetpack Compose. Licensed under the GNU GPL v3.
   folds or opens each with a tap, and chooses how "new" shows notifications. Until changed, the
   parts stand in that order, all open. Earbuds, playing, new, history and today show only while
   they hold something. Today lists the next three events still ahead today (all-day ones first),
-  each opening in the calendar app; it needs calendar access.
+  each opening in the calendar app (it needs calendar access), then the first three Vikunja tasks
+  due today or overdue, each opening the calendar page; the folded count counts both.
   The phone's home button, pressed while the launcher is in front, goes back to the menu from
   any screen; on the menu it opens now playing while music or spoken word is queued, so
   pressing it again and again flips between the two. Coming back from another app lands on
@@ -200,10 +201,22 @@ with Jetpack Compose. Licensed under the GNU GPL v3.
   set to show in the calendar app are read, each event marked with its calendar's colour. A twist
   of four sections. "day" shows one day: its date (a tap goes back to today), previous day, new
   event and next day buttons, the all-day events, then the timed ones in order with a "now" line
-  among today's, and the day's to-do under them. "agenda" lists what is still to come, day by
-  day, reading further ahead as it scrolls, up to a year. "to-do" lists every to-do list once a
-  to-do source is set up; there is none yet, so it says so. "lists" holds Google Keep's notes and
-  checklists (see Google Keep below). Events of several days show on each
+  among today's, and the tasks due that day under them (today's include the overdue ones).
+  "agenda" lists what is still to come, day by day, reading further ahead as it scrolls, up to a
+  year. "to-do" lists your open Vikunja tasks from every project that is not archived, grouped
+  overdue, today, each later day, then no due date; each row shows the task's title, its project,
+  when it is due, a high priority in the accent colour, and its labels. A tap ticks a task done at
+  once; if Vikunja does not take it, the tick is undone and one line says so. A ticked task stays,
+  dimmed, until you leave the page, so a second tap takes the tick back. Holding a task opens its
+  Vikunja page in the browser. Above the list, a box and add (with "due today" to give it today's
+  date, at 23:59) add a task to your default project in Vikunja, or the project picked in settings;
+  with neither, add is greyed and says where to pick one. Pull the list down to read it again.
+  Tasks are read only while the calendar or home's today part is shown, at most every two minutes
+  unless pulled, never in the background; the last ones read are kept in no-backup storage, so
+  they show at once and offline, with a line saying they may be old. Without a Vikunja sign-in the
+  to-do parts say where to sign in. Task words are shown on screen only, never written to the log
+  or a notification. "lists" holds Google Keep's notes and checklists (see Google Keep below).
+  Events of several days show on each
   of their days, and times follow the phone's time zone and 12 or 24-hour clock. A tap opens an
   event in the calendar app and new event opens its new-event screen: the launcher only reads
   the calendar and never changes it. Without calendar access the page has one row asking for it.
@@ -536,7 +549,7 @@ with Jetpack Compose. Licensed under the GNU GPL v3.
   Android 12 and later, or one of six fixed colours), typeface, app icons, hidden apps, now playing
   controls (always shown, or on touch), tilt (on or off), contacts access, notifications,
   earbuds, youtube music (on or off), scrobbling, storage, automation, media sources, accounts
-  (google keep), backup, updates and about. A page of choices
+  (vikunja, google keep), backup, updates and about. A page of choices
   marks the current one by showing it at full brightness and the others dimmed; picking one
   applies it at once. Home screen, contacts access and notifications have no page: one tap on
   the row opens the system's choice of home app, asks for contacts (or, once allowed or refused
@@ -544,12 +557,26 @@ with Jetpack Compose. Licensed under the GNU GPL v3.
   under each name says how it stands now, read again on coming back.
   The typeface page lets the launcher use font files you supply on your own phone instead of
   its built-in typeface; only Selawik is included with the launcher.
+- **Accounts**: settings, accounts, vikunja signs in to your own Vikunja server for the calendar's
+  to-do. Type the server's address and tap find how to sign in: the launcher asks the server and
+  offers "sign in with" each OpenID Connect provider it lists (and, only where the server allows
+  it, a user name and password). Signing in with a provider opens the provider's own page in a
+  browser view, exactly as Vikunja's web pages do: the launcher injects nothing and reads no field,
+  so your password never passes through it. The provider's return to Vikunja's web address is
+  caught before it loads, its state checked against the random one sent, and the one-time code is
+  traded with the server for a session; then the browser view's cookies and storage are wiped.
+  The session is kept sealed with the Android Keystore and renewed before it runs out while the
+  launcher uses it, with the refresh token on servers that issue one and by trading the JWT on
+  older ones. A server that turns a renewal down (as after days unused) leaves one line asking to
+  sign in again. Signed in, the page shows who you are, where new tasks go (your default project in
+  Vikunja, or a project you pick) and sign out, which ends the session at the server and deletes
+  the tasks kept on the phone.
 - **Backup**: settings, backup, exports every setting to one file and imports it again, on this
   phone or another, into this build or one with another application id. Export asks for a
   passphrase twice (at least 12 characters, with a line on how hard it is to guess), seals the
   file, then asks where to save it through the system's file picker, under the day's date. The
   file holds the server sign-ins (Immich, Home Assistant and the media servers), the YouTube
-  Music session, the Google Keep master token, the ListenBrainz token and its listens waiting, every automation action and
+  Music session, the Google Keep master token, the Vikunja account and its session (the tasks are read again), the ListenBrainz token and its listens waiting, every automation action and
   chosen scene and lock, saved places and navigation apps, pins, app names and hiding, the look,
   podcast subscriptions with the places in their episodes, ratings (which match songs only on
   the phone they were made on), what is kept offline (the audio is downloaded again), the offline

@@ -71,6 +71,7 @@ import io.github.xerootg.gemstone.sources.fdroid.FdroidMarket
 import io.github.xerootg.gemstone.sources.fdroid.IndexParser
 import io.github.xerootg.gemstone.sources.fdroid.PhoneApps
 import io.github.xerootg.gemstone.sources.jellyfin.JellyfinClientInfo
+import io.github.xerootg.gemstone.sources.sameServerOnly
 import io.github.xerootg.gemstone.sources.sourceHttpClient
 import io.github.xerootg.gemstone.sources.ytmusic.YtMusicAccount
 import io.github.xerootg.gemstone.sources.ytmusic.YtMusicSource
@@ -79,6 +80,9 @@ import io.github.xerootg.gemstone.sources.ytmusic.clearBrowserDataLeftBehind
 import io.github.xerootg.gemstone.sources.ytmusic.ytMusicAccount
 import io.github.xerootg.gemstone.sources.ytmusic.ytMusicCatalogue
 import io.github.xerootg.gemstone.todo.TodoSource
+import io.github.xerootg.gemstone.todo.vikunja.Vikunja
+import io.github.xerootg.gemstone.todo.vikunja.VikunjaAccount
+import io.github.xerootg.gemstone.todo.vikunja.VikunjaApi
 import io.github.xerootg.gemstone.updates.LauncherUpdates
 import io.github.xerootg.gemstone.updates.onUnmeteredNetwork
 import io.github.xerootg.gemstone.updates.online
@@ -128,6 +132,10 @@ class GemApp : Application() {
     lateinit var keepAccount: KeepAccount
         private set
     lateinit var keepLists: KeepLists
+        private set
+
+    /** The owner's Vikunja account, the calendar's to-do source once signed in. */
+    lateinit var vikunja: Vikunja
         private set
 
     /** The places saved for directions. */
@@ -327,6 +335,24 @@ class GemApp : Application() {
         )
         // Opened once here, after the lists listen for a sign-out, so every page finds it settled.
         CoroutineScope(Dispatchers.IO).launch { keepAccount.open() }
+        // Its session is sealed beside the servers' sign-ins, so the backup rules leave it out too;
+        // the tasks read with it are kept outside backups and the export, and go with a sign-out.
+        // The JWT never follows a redirect to another host.
+        vikunja = Vikunja(
+            VikunjaAccount(sealedPrefs, secrets),
+            VikunjaApi(http.sameServerOnly()),
+            FileBlobs(File(noBackupFilesDir, StoredFiles.VIKUNJA_DIR)),
+            System::currentTimeMillis,
+        )
+        // The to-do source while there is an account, signed in or waiting to sign in again, so the
+        // pages show its tasks and the line saying why they are not current.
+        CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate).launch {
+            vikunja.account.state.collect { state ->
+                val signedOutFully = state is VikunjaAccount.State.SignedOut && state.server == null
+                todo.value = if (signedOutFully) null else vikunja.todo
+                vikunja.todo.accountChanged()
+            }
+        }
         // Made only while switched on in settings, so while off nothing is ever asked of the service.
         val switches = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         val ytMusic = CatalogueSwitch(prefs.ytMusic, switches) { ytMusicCatalogue(http, ytMusicAccount) }

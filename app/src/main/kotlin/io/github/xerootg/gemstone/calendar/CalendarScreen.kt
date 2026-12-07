@@ -1,6 +1,5 @@
 package io.github.xerootg.gemstone.calendar
 
-import android.util.Log
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
@@ -20,16 +19,11 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.toggleableState
-import androidx.compose.ui.state.ToggleableState
 import io.github.xerootg.gemstone.GemApp
 import io.github.xerootg.gemstone.motion.gemHold
 import io.github.xerootg.gemstone.motion.gemItem
@@ -37,7 +31,6 @@ import io.github.xerootg.gemstone.motion.rememberHold
 import io.github.xerootg.gemstone.music.EmptyLine
 import io.github.xerootg.gemstone.music.ListHeading
 import io.github.xerootg.gemstone.music.LoadingLine
-import io.github.xerootg.gemstone.todo.TodoItem
 import io.github.xerootg.gemstone.todo.TodoList
 import io.github.xerootg.gemstone.todo.TodoSource
 import io.github.xerootg.gemstone.todo.Todos
@@ -56,19 +49,18 @@ import io.github.xerootg.gemstone.ui.gemUnits
 import io.github.xerootg.gemstone.ui.hangFrom
 import io.github.xerootg.gemstone.ui.listFoot
 import io.github.xerootg.gemstone.ui.scrollBar
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
 
 /** What the to-do parts say while no to-do source is set up. */
-internal const val NoTodoSource = "to-do will come from a to-do service, once one can be signed in to here. nothing to show until then"
+internal const val NoTodoSource = "to-do comes from vikunja: sign in to it in settings, under accounts"
 
 /**
  * The calendar: a twist of "day", one day's events with that day's to-do under them, "agenda",
- * what is coming up day by day, "to-do", every list from the to-do source, and "lists", the
+ * what is coming up day by day, "to-do", every open task from the to-do source, and "lists", the
  * owner's Google Keep notes and checklists ([openKeep] opens its sign-in). Events come from the
- * phone's calendar and open in the calendar app; the launcher never writes them.
+ * phone's calendar and open in the calendar app; the launcher never writes them. The to-do source
+ * is read when the page comes to the front, never in the background.
  */
 @Composable
 fun CalendarScreen(app: GemApp, requestAccess: () -> Unit, openKeep: () -> Unit) {
@@ -87,13 +79,14 @@ fun CalendarScreen(app: GemApp, requestAccess: () -> Unit, openKeep: () -> Unit)
         val now = rememberNow()
         val setting = rememberTimeSetting(now)
         val todo by app.todo.collectAsState()
+        RefreshWhenShown(todo)
         val tabs = listOf("day", "agenda", "to-do", "lists")
         val pager = rememberPagerState { tabs.size }
         GemPivot(tabs, pager = pager) { page ->
             when (page) {
                 0 -> DaySection(app, setting, now, todo)
                 1 -> AgendaSection(app, setting, now)
-                2 -> TodoSection(todo)
+                2 -> TodoSection(todo, setting, now)
                 else -> KeepSection(app, shown = pager.settledPage == page, openKeep = openKeep)
             }
         }
@@ -137,7 +130,8 @@ private fun DaySection(app: GemApp, setting: TimeSetting, now: Long, todoSource:
     val todo by produceState(emptyList<TodoList>(), todoSource) {
         todoSource?.lists?.collect { value = it } ?: run { value = emptyList() }
     }
-    val due = remember(todo, day) { Todos.dueOn(todo, day) }
+    val ticked = rememberTicked()
+    val due = remember(todo, day, today, setting.zone, ticked.items) { ticked.keep(Todos.dueOn(todo, day, today, setting.zone)) }
     SectionList(top = 0f) {
         item(key = "date") { DateHeading(day, today, setting, Modifier.gemItem(1)) { picked = null } }
         item(key = "toolbar") {
@@ -167,7 +161,7 @@ private fun DaySection(app: GemApp, setting: TimeSetting, now: Long, todoSource:
         when {
             todoSource == null -> item(key = "todo none") { EmptyLine(NoTodoSource) }
             due.isEmpty() -> item(key = "todo empty") { EmptyLine(if (day == today) "nothing due today" else "nothing due this day") }
-            else -> for (entry in due) item(key = "todo/" + entry.listId + "/" + entry.id) { TodoRow(todoSource, entry) }
+            else -> for (entry in due) item(key = "todo/" + entry.id) { TaskRow(todoSource, entry, setting, day, today, ticked) }
         }
     }
 }
@@ -243,50 +237,3 @@ private fun AgendaSection(app: GemApp, setting: TimeSetting, now: Long) {
 /** The days a span read by [readSpan] from [today] covers, up to its end at [to]: the day it reads past the last is left off. */
 private fun spanDays(today: LocalDate, to: Long, setting: TimeSetting): Int =
     (ChronoUnit.DAYS.between(today, dateOf(to, setting)) - 1).toInt().coerceAtLeast(0)
-
-@Composable
-private fun TodoSection(todo: TodoSource?) {
-    if (todo == null) {
-        EmptyLine(NoTodoSource)
-        return
-    }
-    val lists by todo.lists.collectAsState()
-    SectionList(top = 0f) {
-        if (lists.isEmpty()) item(key = "empty") { EmptyLine("no to-do lists in ${todo.name}") }
-        for (list in lists) {
-            item(key = "list" + list.id) { ListHeading(list.title.ifBlank { "(no title)" }) }
-            for (entry in list.items) item(key = "item" + list.id + "/" + entry.id) { TodoRow(todo, entry) }
-        }
-    }
-}
-
-/**
- * One thing to do. A tap checks it or unchecks it at its source; a done one is dimmed, its line
- * saying so, as nothing here draws boxes or ticks. Screen readers hear it as a check box. A
- * source that fails to take the change leaves the item as it was rather than stopping the
- * launcher; only the kind of failure is logged, as its message could carry the item's words.
- */
-@Composable
-private fun TodoRow(todo: TodoSource, item: TodoItem) {
-    val palette = LocalPalette.current
-    val scope = rememberCoroutineScope()
-    GemRow(
-        title = item.text.ifBlank { "(empty)" },
-        modifier = Modifier.semantics {
-            role = Role.Checkbox
-            toggleableState = ToggleableState(item.checked)
-        },
-        detail = if (item.checked) "done" else "to do",
-        titleColor = if (item.checked) palette.dim else palette.text,
-    ) {
-        scope.launch {
-            try {
-                todo.setChecked(item, !item.checked)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                Log.w("CalendarScreen", "to-do change failed: ${e.javaClass.simpleName}")
-            }
-        }
-    }
-}

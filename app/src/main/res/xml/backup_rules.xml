@@ -4,6 +4,7 @@
      The YouTube Music session is sealed in sources.xml too; what the sign-in's browser view keeps (app_webview) is wiped
      once the session is taken, and left out in case a backup runs before that.
      The Google Keep tokens are sealed in sources.xml too; the notes last read with them live in the no-backup folder.
+     The Vikunja session is sealed in sources.xml too; the tasks read with it live in the no-backup folder.
      Podcast feed addresses can be private ones that work as passwords: left out too.
      Earbuds' keys are sealed the same way as the sign-ins, and are secrets of their own: left out.
      Audio kept for offline listening and its index live in the app's no-backup folder; the downloads' list

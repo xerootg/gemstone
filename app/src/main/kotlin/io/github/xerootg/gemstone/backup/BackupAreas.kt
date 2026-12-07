@@ -10,6 +10,7 @@ import io.github.xerootg.gemstone.scrobbling.ScrobbleSettings
 import io.github.xerootg.gemstone.sources.AccountStore
 import io.github.xerootg.gemstone.sources.ytmusic.MAY_HOLD_DATA
 import io.github.xerootg.gemstone.sources.ytmusic.YtMusicAccount
+import io.github.xerootg.gemstone.todo.vikunja.VikunjaAccount
 
 /**
  * One preference file the export carries. Keys that [leftOut] says belong to this install alone
@@ -32,8 +33,9 @@ internal class SettingArea(
  * taking the old answers would stop it asking), the mark that the sign-in browser may hold data
  * (it names this install's browser storage), Google Keep's access token (it runs out within the
  * hour and is made again from the master token, which does go), and the release check's file,
- * which is only what the newest release was when last asked. The Google Keep notes last read are
- * kept in a folder of their own that no area names, so they never go either.
+ * which is only what the newest release was when last asked. The Google Keep notes and the
+ * Vikunja tasks last read are kept in folders of their own that no area names, so they never go
+ * either.
  */
 internal val SettingAreas = listOf(
     SettingArea(StoredFiles.SETTINGS, leftOut = { it.startsWith(Prefs.ASKED) }),
@@ -44,7 +46,10 @@ internal val SettingAreas = listOf(
             it.startsWith(AccountStore.SECRET) || it == WebHookStore.KEY || it.startsWith(Automation.COMMANDS) ||
                 it == YtMusicAccount.KEY || it == ScrobbleSettings.OLD_TOKEN || it == KeepAccount.KEY
         },
-        sealedFields = mapOf(ScrobbleSettings.ACCOUNT to ScrobbleSettings.TOKEN_FIELD),
+        sealedFields = mapOf(
+            ScrobbleSettings.ACCOUNT to ScrobbleSettings.TOKEN_FIELD,
+            VikunjaAccount.KEY to VikunjaAccount.SESSION_FIELD,
+        ),
     ),
     SettingArea(StoredFiles.SCROBBLING),
     SettingArea(StoredFiles.OFFLINE),

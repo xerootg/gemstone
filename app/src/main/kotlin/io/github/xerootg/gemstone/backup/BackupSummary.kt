@@ -15,6 +15,7 @@ import io.github.xerootg.gemstone.scrobbling.ScrobbleSettings
 import io.github.xerootg.gemstone.sources.Account
 import io.github.xerootg.gemstone.sources.AccountStore
 import io.github.xerootg.gemstone.sources.ytmusic.YtMusicAccount
+import io.github.xerootg.gemstone.todo.vikunja.VikunjaAccount
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -91,6 +92,8 @@ object BackupSummary {
             countOf(kept, "item kept offline", "items kept offline") + if (kept > 0) ", downloaded again" else "",
             countOf(earbuds, "set of earbuds' keys", "sets of earbuds' keys"),
             "google keep: " + if (signIns[KeepAccount.KEY] != null) "signed in" else "not signed in",
+            // Signed in only when the session came with it; one signed out comes as its address alone.
+            "vikunja: " + if (signIns[VikunjaAccount.KEY] is Stored.SecretIn) "signed in" else "not signed in",
             "theme, accent and every other choice",
         )
     }

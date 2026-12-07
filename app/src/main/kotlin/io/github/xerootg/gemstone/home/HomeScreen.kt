@@ -66,7 +66,10 @@ import io.github.xerootg.gemstone.automation.pinnedLine
 import io.github.xerootg.gemstone.calendar.EventRow
 import io.github.xerootg.gemstone.calendar.rememberNow
 import io.github.xerootg.gemstone.calendar.rememberTimeSetting
+import io.github.xerootg.gemstone.calendar.TodayTaskRow
+import io.github.xerootg.gemstone.calendar.dateOf
 import io.github.xerootg.gemstone.calendar.rememberTodayAhead
+import io.github.xerootg.gemstone.calendar.rememberTodayTasks
 import io.github.xerootg.gemstone.apps.Internet
 import io.github.xerootg.gemstone.apps.ShortcutPinRow
 import io.github.xerootg.gemstone.apps.rememberPinnedShortcuts
@@ -598,6 +601,8 @@ private fun QuickList(
         val clock = rememberNow()
         val timeSetting = rememberTimeSetting(clock)
         val todayAhead = rememberTodayAhead(app.calendar, clock, timeSetting)
+        val todo by app.todo.collectAsState()
+        val todayTasks = rememberTodayTasks(todo, clock, timeSetting)
         // Each part in the owner's order; one with nothing to show is left out, as before.
         for (section in app.prefs.homeOrder) key(section) {
             val fold = section in folded
@@ -628,11 +633,16 @@ private fun QuickList(
                         for (entry in recents) AppListRow(app, entry, notes[entry.owner])
                     }
                 }
-                // The next few events still ahead today; folded, it counts all of them.
-                HomeSection.Today -> if (todayAhead.isNotEmpty()) {
-                    QuickSection("today", fold, todayAhead.size, toggle) {
+                // The next few events still ahead today, then the first few tasks due today or
+                // overdue, which open the calendar; folded, it counts all of both.
+                HomeSection.Today -> if (todayAhead.isNotEmpty() || todayTasks.isNotEmpty()) {
+                    QuickSection("today", fold, todayAhead.size + todayTasks.size, toggle) {
                         for (event in todayAhead.take(TodayRows)) key(event.event.key) {
                             EventRow(event, timeSetting) { app.calendar.open(event.event) }
+                        }
+                        val today = dateOf(clock, timeSetting)
+                        for (task in todayTasks.take(TodayRows)) key("task/" + task.id) {
+                            TodayTaskRow(task, timeSetting, today) { onOpenScreen(Screen.Calendar) }
                         }
                     }
                 }
@@ -641,7 +651,7 @@ private fun QuickList(
     }
 }
 
-/** How many of today's events the quick list shows. */
+/** How many of today's events, and of its tasks, the quick list shows. */
 private const val TodayRows = 3
 
 /** The pins, or a line saying how to pin something while there are none. */

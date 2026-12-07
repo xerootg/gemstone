@@ -1,0 +1,266 @@
+package io.github.xerootg.gemstone.calendar
+
+import android.content.ActivityNotFoundException
+import android.content.Context
+import android.content.Intent
+import android.util.Log
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
+import androidx.core.net.toUri
+import androidx.lifecycle.compose.LifecycleResumeEffect
+import io.github.xerootg.gemstone.motion.gemItem
+import io.github.xerootg.gemstone.music.EmptyLine
+import io.github.xerootg.gemstone.music.ListHeading
+import io.github.xerootg.gemstone.music.LoadingLine
+import io.github.xerootg.gemstone.settings.SettingRow
+import io.github.xerootg.gemstone.todo.TodoItem
+import io.github.xerootg.gemstone.todo.TodoSource
+import io.github.xerootg.gemstone.todo.TodoWhen
+import io.github.xerootg.gemstone.todo.Todos
+import io.github.xerootg.gemstone.ui.EntryKind
+import io.github.xerootg.gemstone.ui.GemIcon
+import io.github.xerootg.gemstone.ui.GemRow
+import io.github.xerootg.gemstone.ui.GemTextBox
+import io.github.xerootg.gemstone.ui.GemWideButton
+import io.github.xerootg.gemstone.ui.LocalPalette
+import io.github.xerootg.gemstone.ui.gemUnits
+import io.github.xerootg.gemstone.ui.rememberPullDown
+import kotlinx.coroutines.launch
+import java.time.LocalDate
+
+/**
+ * Reads [todo] again when the page showing it opens, and each time the launcher comes back to the
+ * front with it open; a read made moments ago is not repeated. Nothing reads while it is not shown.
+ */
+@Composable
+internal fun RefreshWhenShown(todo: TodoSource?) {
+    var resumes by remember { mutableIntStateOf(0) }
+    LifecycleResumeEffect(Unit) {
+        resumes++
+        onPauseOrDispose {}
+    }
+    LaunchedEffect(todo, resumes) { todo?.refresh(manual = false) }
+}
+
+/**
+ * The items ticked done in one view: they stay in it, dimmed, so a tick can be taken back with
+ * another tap, even after the source has dropped them as done. Leaving the view lets them go.
+ */
+@Stable
+internal class Ticked {
+    var items by mutableStateOf(emptyMap<String, TodoItem>())
+        private set
+
+    fun add(item: TodoItem) {
+        items = items + (item.id to item)
+    }
+
+    fun remove(id: String) {
+        items = items - id
+    }
+
+    /** [shown] with the items ticked here that it no longer holds; where it does hold one, its own state stands. */
+    fun keep(shown: List<TodoItem>): List<TodoItem> {
+        val there = shown.mapTo(HashSet()) { it.id }
+        return shown + items.values.filter { it.id !in there }
+    }
+}
+
+@Composable
+internal fun rememberTicked(): Ticked = remember { Ticked() }
+
+/**
+ * The to-do section: a line about the source when something stands in the way, adding a task,
+ * then every open task grouped as the source's own overview groups them (overdue, today, each
+ * later day, then without a due date). Pulled down past its top, it reads the source again.
+ */
+@Composable
+internal fun TodoSection(todo: TodoSource?, setting: TimeSetting, now: Long) {
+    if (todo == null) {
+        EmptyLine(NoTodoSource)
+        return
+    }
+    val scope = rememberCoroutineScope()
+    val lists by todo.lists.collectAsState()
+    val line by todo.line.collectAsState()
+    val reading by todo.reading.collectAsState()
+    val ticked = rememberTicked()
+    val today = dateOf(now, setting)
+    val groups = remember(lists, ticked.items, today, setting.zone) {
+        Todos.grouped(ticked.keep(lists.flatMap { it.items }), today, setting.zone)
+    }
+    val pull = rememberPullDown { scope.launch { todo.refresh(manual = true) } }
+    SectionList(top = 0f, modifier = Modifier.nestedScroll(pull)) {
+        line?.let { item(key = "line") { EmptyLine(it) } }
+        item(key = "add") { Column { QuickAdd(todo) } }
+        if (groups.isEmpty()) {
+            item(key = "empty") { if (reading) LoadingLine() else EmptyLine("nothing to do in ${todo.name}") }
+        }
+        var slot = 1
+        for (group in groups) {
+            val headingSlot = slot++
+            val heading = when (group.kind) {
+                TodoWhen.Overdue -> "overdue"
+                TodoWhen.Today -> "today"
+                TodoWhen.Upcoming -> CalendarDays.heading(group.date!!, today, setting.locale)
+                TodoWhen.Undated -> "no due date"
+            }
+            item(key = "group/${group.kind}/${group.date}") {
+                Box(Modifier.gemItem(headingSlot).semantics { heading() }) { ListHeading(heading) }
+            }
+            for (entry in group.items) {
+                val rowSlot = slot++
+                item(key = "task/" + entry.id) {
+                    TaskRow(todo, entry, setting, if (group.kind == TodoWhen.Overdue) null else group.date, today, ticked, Modifier.gemItem(rowSlot))
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Adding a task: its words, whether it is due today, and add. The button stays in place, greyed,
+ * with the reason under it, while the source cannot take one.
+ */
+@Composable
+private fun QuickAdd(todo: TodoSource) {
+    val scope = rememberCoroutineScope()
+    val blocked by todo.addBlocked.collectAsState()
+    var text by rememberSaveable { mutableStateOf("") }
+    var dueToday by rememberSaveable { mutableStateOf(false) }
+    var busy by remember { mutableStateOf(false) }
+    var said by remember { mutableStateOf<String?>(null) }
+    GemTextBox(text, { text = it; said = null }, "new task", Modifier.gemItem(0), kind = EntryKind.Label)
+    SettingRow("due today", selected = dueToday, checkbox = true) { dueToday = !dueToday }
+    GemWideButton(GemIcon.Add, if (busy) "adding…" else "add", enabled = !busy && blocked == null && text.isNotBlank()) {
+        busy = true
+        said = null
+        scope.launch {
+            said = todo.add(text, dueToday)
+            busy = false
+            if (said == null) {
+                text = ""
+                dueToday = false
+            }
+        }
+    }
+    (blocked ?: said)?.let { EmptyLine(it) }
+    Spacer(Modifier.height(gemUnits(16f)))
+}
+
+/**
+ * One task. A tap ticks it done or takes the tick back; a done one is dimmed, its line saying so,
+ * as nothing here draws boxes or ticks, and a screen reader hears it as a check box. Held, or
+ * through a screen reader's actions, it opens the task's own page in the browser. Under its
+ * title: its list, when it is due (the day too when it is not [day]'s), how pressing it is when
+ * that is high, in the accent, and its labels.
+ */
+@Composable
+internal fun TaskRow(todo: TodoSource, item: TodoItem, setting: TimeSetting, day: LocalDate?, today: LocalDate, ticked: Ticked, modifier: Modifier = Modifier) {
+    val palette = LocalPalette.current
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val page = todo.pageOf(item)
+    val open = page?.let { { openPage(context, it) } }
+    GemRow(
+        title = item.text.ifBlank { "(no title)" },
+        modifier = modifier.semantics {
+            role = Role.Checkbox
+            toggleableState = ToggleableState(item.checked)
+            if (open != null) customActions = listOf(CustomAccessibilityAction("open in ${todo.name}") { open(); true })
+        },
+        detail = if (item.checked) "done" else taskDetail(item, setting, day, today, palette.accent),
+        titleColor = if (item.checked) palette.dim else palette.text,
+        onLongClick = open,
+    ) {
+        val checked = !item.checked
+        if (checked) ticked.add(item.copy(checked = true)) else ticked.remove(item.id)
+        scope.launch { todo.setChecked(item, checked) }
+    }
+}
+
+/** What a task row says under its title; see [TaskRow]. */
+internal fun taskDetail(item: TodoItem, setting: TimeSetting, day: LocalDate?, today: LocalDate, accent: Color): AnnotatedString = buildAnnotatedString {
+    val due = item.due?.let { millis ->
+        val date = Todos.dateOf(item, setting.zone)!!
+        val time = CalendarDays.clock(millis, setting)
+        if (date == day) time else "${CalendarDays.relative(date, today)}, $time"
+    }
+    val parts = listOfNotNull(item.listName.takeIf { it.isNotBlank() }, due)
+    append(parts.joinToString(" · "))
+    priorityWord(item.priority)?.let { word ->
+        if (parts.isNotEmpty()) append(" · ")
+        withStyle(SpanStyle(color = accent)) { append(word) }
+    }
+    if (item.labels.isNotEmpty()) {
+        if (length > 0) append(" · ")
+        append(item.labels.joinToString(", "))
+    }
+}
+
+/** The word for a high priority; the lower ones are not shown, so the row stays quiet. */
+private fun priorityWord(priority: Int): String? = when {
+    priority >= 5 -> "do now"
+    priority == 4 -> "urgent"
+    priority == 3 -> "high"
+    else -> null
+}
+
+private fun openPage(context: Context, address: String) {
+    try {
+        context.startActivity(Intent(Intent.ACTION_VIEW, address.toUri()).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    } catch (e: ActivityNotFoundException) {
+        Log.w("TodoViews", "no browser to open a task in")
+    }
+}
+
+/**
+ * The tasks still to do today, overdue ones first, for home: read when home shows them, never in
+ * the background. Empty without a to-do source.
+ */
+@Composable
+internal fun rememberTodayTasks(todo: TodoSource?, now: Long, setting: TimeSetting): List<TodoItem> {
+    RefreshWhenShown(todo)
+    val lists = todo?.lists?.collectAsState()?.value ?: return emptyList()
+    val today = dateOf(now, setting)
+    return remember(lists, today, setting.zone) { Todos.dueOn(lists, today, today, setting.zone) }
+}
+
+/** A task on home: its title, list and when it is due; a tap opens the calendar, where it can be ticked. */
+@Composable
+internal fun TodayTaskRow(item: TodoItem, setting: TimeSetting, today: LocalDate, onClick: () -> Unit) {
+    GemRow(
+        title = item.text.ifBlank { "(no title)" },
+        detail = taskDetail(item, setting, today, today, LocalPalette.current.accent),
+        onClick = onClick,
+    )
+}

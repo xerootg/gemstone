@@ -112,6 +112,11 @@ import io.github.xerootg.gemstone.podcasts.PodcastsScreen
 import io.github.xerootg.gemstone.settings.AccountScreen
 import io.github.xerootg.gemstone.settings.ContactsTap
 import io.github.xerootg.gemstone.settings.ScrobbleAccountScreen
+import io.github.xerootg.gemstone.settings.VikunjaAccountScreen
+import io.github.xerootg.gemstone.settings.VikunjaPasswordScreen
+import io.github.xerootg.gemstone.settings.VikunjaSignInScreen
+import io.github.xerootg.gemstone.todo.vikunja.OidcProvider
+import io.github.xerootg.gemstone.todo.vikunja.Vikunja
 import io.github.xerootg.gemstone.settings.ExportScreen
 import io.github.xerootg.gemstone.settings.ImportScreen
 import io.github.xerootg.gemstone.settings.KeepAccountScreen
@@ -188,6 +193,11 @@ sealed interface Screen {
 
     /** The ListenBrainz token that plays are reported with. */
     data object ScrobbleAccount : Form
+
+    /** The Vikunja account: the server and how to sign in, or who is signed in; then the provider's page, or a user name and password. */
+    data object VikunjaAccount : Form
+    data class VikunjaSignIn(val found: Vikunja.LookUp.Found, val provider: OidcProvider) : Form
+    data class VikunjaPassword(val found: Vikunja.LookUp.Found) : Form
 
     /** Exporting every setting to a file sealed with a passphrase, and importing one. */
     data object BackupExport : Form
@@ -598,6 +608,10 @@ private fun GemRoot(
                         Screen.Sources -> SourcesScreen(app, requestMusic) { navigator.push(it) }
                         is Screen.Account -> AccountScreen(app, screen.id, screen.kind)
                         Screen.ScrobbleAccount -> ScrobbleAccountScreen(app)
+                        Screen.VikunjaAccount -> VikunjaAccountScreen(app) { navigator.push(it) }
+                        // Done, each returns to Vikunja's page, only from the top: one finishing as the owner backs out must not pop again.
+                        is Screen.VikunjaSignIn -> VikunjaSignInScreen(app, screen.found, screen.provider) { if (navigator.top.screen == screen) navigator.pop() }
+                        is Screen.VikunjaPassword -> VikunjaPasswordScreen(app, screen.found) { if (navigator.top.screen == screen) navigator.pop() }
                         Screen.BackupExport -> ExportScreen(app)
                         Screen.BackupImport -> ImportScreen(app)
                         Screen.Music -> MusicScreen(app, requestMusic, open)
