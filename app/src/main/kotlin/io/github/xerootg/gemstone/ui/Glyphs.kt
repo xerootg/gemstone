@@ -56,8 +56,9 @@ object Glyphs {
         GemIcon.Pause -> Glyph(listOf(rect(-0.8f, -1f, -0.25f, 1f), rect(0.25f, -1f, 0.8f, 1f)))
         GemIcon.Add, GemIcon.VolumeUp, GemIcon.ZoomIn -> Glyph(listOf(plus(1f, Half)))
         GemIcon.VolumeDown, GemIcon.ZoomOut -> Glyph(band(listOf(pt(-1f, 0f), pt(1f, 0f)), Half))
-        // An arrow pointing left: its head and shaft one outline.
+        // An arrow pointing left, and one pointing right: its head and shaft one outline.
         GemIcon.Back -> Glyph(listOf(arrow(listOf(pt(1f, 0f), pt(-1f, 0f)), back = 0.7f, spread = 0.7f, half = Half)))
+        GemIcon.Forward -> Glyph(listOf(arrow(listOf(pt(-1f, 0f), pt(1f, 0f)), back = 0.7f, spread = 0.7f, half = Half)))
         GemIcon.Shuffle -> shuffle()
         GemIcon.Repeat -> repeat()
         GemIcon.Previous -> next().mirrored()

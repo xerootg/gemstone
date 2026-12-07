@@ -11,7 +11,7 @@ import org.junit.Test
 class HomeSectionsBackupTest {
     private val passphrase = "correct horse battery staple".toCharArray()
 
-    private val order = listOf(HomeSection.Pins, HomeSection.New, HomeSection.History, HomeSection.Playing, HomeSection.Earbuds)
+    private val order = listOf(HomeSection.Pins, HomeSection.Today, HomeSection.New, HomeSection.History, HomeSection.Playing, HomeSection.Earbuds)
     private val folded = setOf(HomeSection.History, HomeSection.Earbuds)
 
     private fun laidOut(packageName: String) = Install(packageName).apply {

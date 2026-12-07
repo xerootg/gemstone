@@ -21,7 +21,7 @@ import io.github.xerootg.gemstone.ui.LocalOverlay
 internal fun HomeSectionsSettings(prefs: Prefs) {
     val overlay = LocalOverlay.current
     SettingHint(
-        "the parts of home's quick list, top to bottom. earbuds, now playing, new and history show only when they hold something. " +
+        "the parts of home's quick list, top to bottom. earbuds, now playing, new, history and today show only when they hold something; today needs calendar access. " +
             "tap a part to fold it to its heading or open it again, as its heading on home does; hold it to move it.",
     )
     val order = prefs.homeOrder
