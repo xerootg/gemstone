@@ -162,6 +162,14 @@ class CalendarDaysTest {
     }
 
     @Test
+    fun dayPageTitleKeepsTheDayNumberAndMovesTheWeekdayUnder() {
+        assertEquals("december 9", CalendarDays.titleDate(day.plusDays(2), day, Locale.US))
+        assertEquals("january 1, 2027", CalendarDays.titleDate(LocalDate.of(2027, 1, 1), day, Locale.US))
+        assertEquals("wednesday · in 2 days", CalendarDays.dayLine(day.plusDays(2), day, Locale.US))
+        assertEquals("monday · today", CalendarDays.dayLine(day, day, Locale.US))
+    }
+
+    @Test
     fun nowStandsBeforeTheFirstEventNotYetStarted() {
         val a = timed("a", at(day, 9), at(day, 10))
         val b = timed("b", at(day, 11), at(day, 13))

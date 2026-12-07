@@ -165,7 +165,7 @@ private fun DaySection(app: GemApp, setting: TimeSetting, now: Long, todoSource:
 }
 
 /**
- * The day shown, as an item page's title, and how far it is from today under it. Held, the date
+ * The day shown, as an item page's title, and its weekday and how far it is from today under it. Held, the date
  * glows as a row's name does; a tap goes back to today.
  */
 @Composable
@@ -178,8 +178,8 @@ private fun DateHeading(day: LocalDate, today: LocalDate, setting: TimeSetting, 
             .semantics(mergeDescendants = true) { heading() }
             .padding(horizontal = gemUnits(8f)),
     ) {
-        RowText(CalendarDays.longDate(day, today, setting.locale), GemType.Title, palette.text, Modifier.hangFrom(DateTop, GemType.Title), glow = hold::level)
-        RowText(CalendarDays.relative(day, today), GemType.Second, palette.text.copy(alpha = 0.6f), Modifier.hangFrom(DateLineTop, GemType.Second))
+        RowText(CalendarDays.titleDate(day, today, setting.locale), GemType.Title, palette.text, Modifier.hangFrom(DateTop, GemType.Title), glow = hold::level)
+        RowText(CalendarDays.dayLine(day, today, setting.locale), GemType.Second, palette.text.copy(alpha = 0.6f), Modifier.hangFrom(DateLineTop, GemType.Second))
     }
 }
 
