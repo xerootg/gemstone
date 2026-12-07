@@ -202,6 +202,31 @@ class KeepListsTest {
     }
 
     @Test
+    fun `an empty answer to a tick is not taken as gone through, and the lists are read again`() {
+        signIn()
+        google.reads[null] = first
+        lists.refresh()
+        settle()
+        google.reads["v1"] = changes("v1")
+        google.write = { "{}" }
+        lists.setChecked("eggs", true)
+        settle()
+        assertEquals(false, items()["eggs"])
+        assertEquals(KeepLists.CHANGE_FAILED, lists.view.value.line)
+        assertEquals(listOf(false, true, false), notesCalls().drop(1).map { it.sentNodes().isNotEmpty() })
+    }
+
+    @Test
+    fun `an empty answer to a read is not taken as read`() {
+        signIn()
+        google.reads[null] = "{}"
+        lists.refresh()
+        settle()
+        assertNull(cache.read(KeepLists.FILE))
+        assertEquals(KeepAccount.NEEDS_UPDATE, lists.view.value.line)
+    }
+
+    @Test
     fun `a tick then an untick of the same line each go out in turn, and the last one stands`() {
         signIn()
         google.reads[null] = first

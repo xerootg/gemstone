@@ -91,13 +91,20 @@ class KeepApi(
             code !in 200..299 || error != null -> throw Failure(Failure.Kind.Refused)
             answer == null -> throw Failure(Failure.Kind.Changed)
         }
-        return Changes(
+        val changes = Changes(
             nodes = (answer!!["nodes"] as? JsonArray).orEmpty().filterIsInstance<JsonObject>(),
             toVersion = answer.text("toVersion"),
             truncated = answer.flag("truncated"),
             forceFullResync = answer.flag("forceFullResync"),
             upgradeRecommended = answer.flag("upgradeRecommended"),
         )
+        // An ordinary answer must say where it got to and whether more is waiting; only an answer
+        // asking for a full read or an update may leave those out. Anything else is not understood.
+        val control = changes.forceFullResync || changes.upgradeRecommended
+        if (!control && (changes.toVersion == null || (answer["truncated"] as? JsonPrimitive)?.booleanOrNull == null)) {
+            throw Failure(Failure.Kind.Changed)
+        }
+        return changes
     }
 
     /** The request's body: the nodes, the time, who is asking and what it can show. */
