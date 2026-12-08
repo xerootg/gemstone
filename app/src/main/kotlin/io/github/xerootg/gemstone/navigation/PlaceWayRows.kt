@@ -3,6 +3,7 @@ package io.github.xerootg.gemstone.navigation
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -47,9 +48,13 @@ fun PlaceWayRow(app: GemApp, pin: Pin.PlaceWay, nav: Navigation, actions: List<M
     // An app turned off leaves the apps list just as an uninstalled one does, so only the phone
     // can tell them apart; it is asked only for an app missing from the list, and asked again on
     // a return to the front or a tap, as the owner may have turned it on meanwhile.
+    // Each lookup starts unresolved: a kept answer from the last one would show a turned-off app
+    // as uninstalled, and offer removal, until the phone answers again.
     val missing = nav.known && nav.entry(pin.pkg) == null
-    val off by produceState<Boolean?>(null, pin.pkg, missing, nav.installed, returns, tries) {
-        value = if (missing) app.contactApps.presence(pin.pkg) == AppPresence.Off else false
+    val off by key(pin.pkg, missing, nav.installed, returns, tries) {
+        produceState<Boolean?>(null) {
+            value = if (missing) app.contactApps.presence(pin.pkg) == AppPresence.Off else false
+        }
     }
     val state = nav.state(pin, places, app.places.unreadable, off)
     val ready = state as? WayPinState.Ready
