@@ -9,7 +9,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -116,10 +117,11 @@ fun MethodPinRow(app: GemApp, pin: Pin.Method, requestContacts: () -> Unit) {
     val overlay = LocalOverlay.current
     val palette = LocalPalette.current
     val apps by app.apps.apps.collectAsState()
-    var retries by remember { mutableIntStateOf(0) }
     val returns = rememberReturns()
-    // Null until the first look, and taken as usable until then.
-    val looked by produceState<Looked?>(null, pin, apps, returns, retries) { value = Looked(app.contactApps.find(pin)) }
+    // Null until the first look, and taken as usable until then. A tap's own look is kept here
+    // too, so the row shows what the tap found rather than what was there before.
+    var looked by remember(pin) { mutableStateOf<Looked?>(null) }
+    LaunchedEffect(pin, apps, returns) { looked = Looked(app.contactApps.find(pin)) }
     val state = looked?.state
     val entry = entryOf(apps, pin.pkg)
     val appName = (entry?.label ?: pin.appName).lowercase()
@@ -147,13 +149,14 @@ fun MethodPinRow(app: GemApp, pin: Pin.Method, requestContacts: () -> Unit) {
                 // Only a usable row looked up moments ago is opened as it was found; anything
                 // else is looked up again first, as it may have changed or come back meanwhile.
                 val ready = (looked?.takeIf { it.fresh }?.state as? MethodState.Ready)?.takeIf { it.method.blocked == null }
-                val now = ready ?: app.contactApps.find(pin)
+                val now = ready ?: app.contactApps.find(pin).also { looked = Looked(it) }
                 val method = (now as? MethodState.Ready)?.method
                 when {
                     method != null && method.blocked == null -> openMethod(app, overlay, pin, method, entry)
                     now == MethodState.NoAccess -> requestContacts()
-                    // Neither says the pin is done with, so a tap looks again rather than offering removal.
-                    now == MethodState.Unreadable || now == MethodState.AppOff -> retries++
+                    // Neither says the pin is done with, so the tap's fresh look, now on the row,
+                    // is all it does rather than offering removal.
+                    now == MethodState.Unreadable || now == MethodState.AppOff -> Unit
                     else -> menu()
                 }
             }
