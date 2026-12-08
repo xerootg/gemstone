@@ -12,11 +12,20 @@ fun wayPin(place: Place, way: Way, appName: String) = Pin.PlaceWay(place.id, way
 private val Travels = setOf(Mode.Walk.key, Mode.Transit.key, Mode.Drive.key)
 
 /**
- * The name of [place] taken by the mode kept as [mode] with [app]: the travel mode where there is
- * one ("work · transit"), otherwise the app, as "show" or "open" alone would not say where.
+ * What tells apart ways of one place, for the mode kept as [mode] with [app]: the travel mode
+ * where there is one, otherwise the app, as "show" or "open" alone would not say where.
  */
-fun wayPinTitle(place: String, mode: String, app: String): String =
-    if (mode in Travels) "$place · $mode" else "$place · ${app.lowercase()}"
+fun wayPinWay(mode: String, app: String): String = if (mode in Travels) mode else app.lowercase()
+
+/** The name of [place] taken by the mode kept as [mode] with [app], as shown: "work · transit". */
+fun wayPinTitle(place: String, mode: String, app: String): String = "$place · ${wayPinWay(mode, app)}"
+
+/**
+ * What a screen reader hears for [place] taken by [mode] with [app], with the [line] under it:
+ * plain words apart by commas, so no symbol of the shown name is read out.
+ */
+fun wayPinDescription(place: String, mode: String, app: String, line: String?): String =
+    listOfNotNull(place, wayPinWay(mode, app), line).joinToString(", ")
 
 /**
  * The way the app [pkg] takes [mode] now, given whether it takes a map address ([takesGeo]); null
@@ -80,6 +89,17 @@ fun wayPinLine(state: WayPinState, pin: Pin.PlaceWay): String? = when (state) {
  */
 fun renamedPin(pin: Pin, id: String, name: String): Pin =
     if (pin is Pin.PlaceWay && pin.id == id && pin.placeName != name) pin.copy(placeName = name) else pin
+
+/**
+ * A way of a place as an entry of its "pin or add a way" menu: the way's [label], and where it is
+ * kept already, so that shows before its own menu is opened.
+ */
+fun wayChoiceLabel(label: String, pinned: Boolean, added: Boolean): String = when {
+    pinned && added -> "$label · pinned, on navigation"
+    pinned -> "$label · pinned"
+    added -> "$label · on navigation"
+    else -> label
+}
 
 /** Where a place by one way is kept, [pinned] to home or [added] to navigation, as its line on the place's page. */
 fun wayKeptLine(pinned: Boolean, added: Boolean): String = when {

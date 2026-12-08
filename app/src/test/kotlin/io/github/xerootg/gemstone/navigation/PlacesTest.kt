@@ -88,6 +88,20 @@ class PlacesTest {
     }
 
     @Test
+    fun renamingAPlaceRenamesItsWaysOnNavigation() {
+        val values = MapValues()
+        val places = store(values)
+        val work = places.add("work", "1 Main Street")
+        val home = places.add("home", "2 Side Road")
+        val transit = wayPin(work, Way(GOOGLE_MAPS, Mode.Transit), "Maps")
+        val bus = wayPin(home, Way("org.onebusaway.android", Mode.Open), "OneBusAway")
+        places.toggleQuickWay(transit)
+        places.toggleQuickWay(bus)
+        places.edit(work.id, " office ", "1 Main Street")
+        assertEquals(listOf(transit.copy(placeName = "office"), bus), PlaceStore(values).quickWays.value)
+    }
+
+    @Test
     fun aQuickWayThatCannotBeReadIsLeftOut() {
         val values = MapValues()
         val transit = Pin.PlaceWay("a", Mode.Transit.key, GOOGLE_MAPS, "work", "Maps")

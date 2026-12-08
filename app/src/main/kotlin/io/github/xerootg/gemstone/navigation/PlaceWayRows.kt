@@ -54,7 +54,7 @@ fun PlaceWayRow(app: GemApp, pin: Pin.PlaceWay, nav: Navigation, actions: List<M
             Badged(RowPicture, { InitialTile(placeName) }, entry?.takeIf { app.prefs.showIcons }?.let { { AppIcon(app.apps, it, gemUnits(RowPicture * BadgeShare)) } })
         },
         onLongClick = menu,
-        description = listOfNotNull(title, line).joinToString(", "),
+        description = wayPinDescription(placeName, pin.mode, appName, line),
         clickLabel = if (ready != null) "go" else "show options",
         onClick = { if (ready != null) nav.go(app, context, ready.place, ready.way) else menu() },
     )
@@ -68,7 +68,15 @@ fun PlaceWayRow(app: GemApp, pin: Pin.PlaceWay, nav: Navigation, actions: List<M
 fun wayChoicesEntry(app: GemApp, overlay: OverlayState, nav: Navigation, place: Place, blocked: String?): MenuAction {
     if (nav.ways.isEmpty()) return MenuAction("pin or add a way", blocked = blocked ?: "only when a navigation app is chosen") {}
     return MenuAction("pin or add a way") {
-        overlay.show(place.name, nav.ways.map { way -> MenuAction(nav.label(way)) { showWayChoices(app, overlay, nav, place, way) } })
+        overlay.show(
+            place.name,
+            nav.ways.map { way ->
+                val pin = wayPin(place, way, nav.entry(way)?.label ?: way.pkg)
+                MenuAction(wayChoiceLabel(nav.label(way), app.prefs.isPinned(pin), app.places.hasQuickWay(pin))) {
+                    showWayChoices(app, overlay, nav, place, way)
+                }
+            },
+        )
     }
 }
 

@@ -34,7 +34,11 @@ data class Place(
  * phone's backup, and nowhere else.
  */
 class PlaceStore(private val values: KeyValues, private val newId: () -> String = { UUID.randomUUID().toString() }) {
-    /** True while the stored list could not be read, so nothing should be tidied away to match it. */
+    /**
+     * True while the stored list could not be read, so nothing should be tidied away to match it.
+     * Not observable itself: it only changes as [places] is read or written, so whatever watches
+     * [places] reads it afresh at the same moment.
+     */
     @Volatile
     var unreadable = false
         private set
@@ -79,10 +83,14 @@ class PlaceStore(private val values: KeyValues, private val newId: () -> String 
         return place
     }
 
-    /** Changes the name and address of the place [id], keeping its place in the list. */
+    /**
+     * Changes the name and address of the place [id], keeping its place in the list, and the name
+     * its ways on the navigation page keep, so one pinned from there carries the new name.
+     */
     @Synchronized
     fun edit(id: String, name: String, address: String) {
         write(_places.value.map { if (it.id == id) it.copy(name = name.trim(), address = address.trim()) else it })
+        writeQuickWays(_quickWays.value.map { renamedPin(it, id, name.trim()) as Pin.PlaceWay })
     }
 
     /** Moves the place [id] [by] steps, up when negative; it stops at either end of the list. */

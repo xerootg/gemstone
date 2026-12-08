@@ -2,6 +2,7 @@ package io.github.xerootg.gemstone.navigation
 
 import io.github.xerootg.gemstone.data.Pin
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
@@ -51,6 +52,21 @@ class PlaceWaysTest {
         assertEquals("work · drive", wayPinTitle("work", Mode.Drive.key, "Waze"))
         assertEquals("home · onebusaway", wayPinTitle("home", Mode.Open.key, "OneBusAway"))
         assertEquals("home · osmand", wayPinTitle("home", Mode.Show.key, "OsmAnd"))
+    }
+
+    @Test
+    fun aScreenReaderHearsPlainWordsWithoutTheShownDot() {
+        assertEquals("work, transit, transit with Maps", wayPinDescription("work", Mode.Transit.key, "Maps", "transit with Maps"))
+        assertEquals("home, onebusaway", wayPinDescription("home", Mode.Open.key, "OneBusAway", null))
+        assertFalse('·' in wayPinDescription("work", Mode.Walk.key, "Maps", "hold to remove: Maps is not installed"))
+    }
+
+    @Test
+    fun theWayMenuSaysWhereEachWayIsKeptAlready() {
+        assertEquals("transit with Maps", wayChoiceLabel("transit with Maps", pinned = false, added = false))
+        assertEquals("transit with Maps · pinned", wayChoiceLabel("transit with Maps", pinned = true, added = false))
+        assertEquals("transit with Maps · on navigation", wayChoiceLabel("transit with Maps", pinned = false, added = true))
+        assertEquals("transit with Maps · pinned, on navigation", wayChoiceLabel("transit with Maps", pinned = true, added = true))
     }
 
     @Test
