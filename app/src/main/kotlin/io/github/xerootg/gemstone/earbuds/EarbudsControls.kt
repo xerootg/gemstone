@@ -153,12 +153,15 @@ data class PartLine(val part: Part, val name: String, val battery: Battery?)
 
 /**
  * The parts a set shows, in order: left, right and case for buds, the one battery for a headset.
- * What the [broadcast] reads decides, when it reads any battery, so a set not known by its model
- * shows the parts it has rather than those of a model remembered from before; else the [model].
+ * A kind the [broadcast] carries from the direct connection decides first, as that speaks for the
+ * connected set even when every part is out of reach. Else what the broadcast reads decides, when
+ * it reads any battery, so a set not known by its model shows the parts it has rather than those
+ * of a model remembered from before; else the [model].
  */
 fun partLines(model: EarbudModel?, broadcast: Broadcast?): List<PartLine> {
     val budsRead = broadcast != null && (broadcast.left != null || broadcast.right != null || broadcast.case != null)
     val headset = when {
+        broadcast?.form != null -> broadcast.form == EarbudModel.Form.Headset
         broadcast?.headset != null -> true
         budsRead -> false
         else -> model?.form == EarbudModel.Form.Headset
@@ -182,7 +185,9 @@ fun partLines(model: EarbudModel?, broadcast: Broadcast?): List<PartLine> {
  * The connection speaks for the connected set, so a broadcast of the other kind (a headset's while
  * the connection reports buds, or the reverse) is another set's and is left out entirely: without
  * the set's identity key the broadcast taken may be a neighbour's. With no broadcast, or only
- * another set's, the link's readings stand alone, under the [model] known.
+ * another set's, the link's readings stand alone, under the [model] known. The kind the link's
+ * parts say is kept on the result, so a set whose every part is out of reach still shows its own
+ * parts rather than those of a broadcast or a model remembered from before.
  */
 fun withLinkBatteries(broadcast: Broadcast?, model: EarbudModel?, link: LinkState): Broadcast? {
     val read = (link as? LinkState.Open)?.batteries ?: return broadcast
@@ -190,10 +195,10 @@ fun withLinkBatteries(broadcast: Broadcast?, model: EarbudModel?, link: LinkStat
     val linkHeadset = AapEvent.Batteries.Part.Single in named
     val linkBuds = named.any { it != AapEvent.Batteries.Part.Single }
     // A known model says the broadcast's kind even when it carries no battery; else what it reads does.
-    val form = broadcast?.model?.form
+    val heard = broadcast?.model?.form
     val otherSet = broadcast != null && (
-        (linkBuds && (form == EarbudModel.Form.Headset || broadcast.headset != null)) ||
-            (linkHeadset && (form == EarbudModel.Form.Buds || broadcast.left != null || broadcast.right != null || broadcast.case != null))
+        (linkBuds && (heard == EarbudModel.Form.Headset || broadcast.headset != null)) ||
+            (linkHeadset && (heard == EarbudModel.Form.Buds || broadcast.left != null || broadcast.right != null || broadcast.case != null))
         )
     val base = broadcast?.takeUnless { otherSet } ?: Broadcast(model)
     fun pick(part: AapEvent.Batteries.Part, fallback: Battery?) = if (part in read.away) null else read.of(part) ?: fallback
@@ -202,6 +207,11 @@ fun withLinkBatteries(broadcast: Broadcast?, model: EarbudModel?, link: LinkStat
         right = pick(AapEvent.Batteries.Part.Right, base.right),
         case = pick(AapEvent.Batteries.Part.Case, base.case),
         headset = pick(AapEvent.Batteries.Part.Single, base.headset),
+        form = when {
+            linkHeadset -> EarbudModel.Form.Headset
+            linkBuds -> EarbudModel.Form.Buds
+            else -> base.form
+        },
     )
 }
 
