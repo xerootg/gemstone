@@ -45,8 +45,6 @@ import io.github.xerootg.gemstone.motion.Settle
 import io.github.xerootg.gemstone.motion.gemMotion
 import kotlinx.coroutines.launch
 import kotlin.math.abs
-import kotlin.math.ceil
-import kotlin.math.floor
 import kotlin.math.roundToInt
 
 /** The strip waits while the page comes in, then grows into place from below and to the right. */
@@ -141,13 +139,12 @@ private class StripSteps {
  * the finger: a page's width for each name's width passed.
  */
 private class StripDrag(private val pager: PagerState, private val steps: StripSteps) : DraggableState {
-    private fun pagerPixels(finger: Float): Float {
-        val position = pager.currentPage + pager.currentPageOffsetFraction
-        // The name being crossed: the one in view going on, the one before it going back.
-        val step = steps.of(if (finger < 0f) floor(position).toInt() else ceil(position).toInt() - 1)
-        val stride = pager.layoutInfo.pageSize + pager.layoutInfo.pageSpacing
-        return -finger * if (step > 0 && stride > 0) stride.toFloat() / step else 1f
-    }
+    private fun pagerPixels(finger: Float): Float = PivotLoop.dragPixels(
+        pager.currentPage + pager.currentPageOffsetFraction,
+        finger,
+        (pager.layoutInfo.pageSize + pager.layoutInfo.pageSpacing).toFloat(),
+        steps::of,
+    )
 
     override fun dispatchRawDelta(delta: Float) {
         pager.dispatchRawDelta(pagerPixels(delta))

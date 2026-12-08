@@ -9,6 +9,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import io.github.xerootg.gemstone.motion.GemMotion
 import io.github.xerootg.gemstone.motion.Settle
+import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.roundToInt
@@ -47,12 +48,48 @@ internal object PivotLoop {
     /**
      * Where a drag of the names that let go at [position] (in pages, with its fraction) comes to
      * rest: on toward the next section when flung forward (a negative [velocity], the finger
-     * moving left) past [fling], back when flung the other way, otherwise the nearer one.
+     * moving left) past [fling], back when flung the other way, otherwise the nearer one. A fling
+     * let go exactly on a section still carries on to the next one its way.
      */
     fun settle(position: Float, velocity: Float, fling: Float): Int = when {
-        velocity < -fling -> ceil(position).toInt()
-        velocity > fling -> floor(position).toInt()
+        velocity < -fling -> floor(position).toInt() + 1
+        velocity > fling -> ceil(position).toInt() - 1
         else -> position.roundToInt()
+    }
+
+    /**
+     * How far, in pager pixels, a finger move of [finger] pixels along the names carries the pages
+     * from [position], so the names keep up with the finger: a page's [stride] for each name's
+     * width passed. A move that crosses from one name into the next is measured by each name's
+     * own width in turn. [step] gives the width each page's name reaches to the next one, or 0
+     * where it is not known, and past that the move carries the pages one pixel for one.
+     */
+    fun dragPixels(position: Float, finger: Float, stride: Float, step: (Int) -> Int): Float {
+        if (finger == 0f || stride <= 0f) return -finger
+        val on = finger < 0f
+        // The name being crossed: the one in view going on, the one before it going back, and
+        // how much of it is still to cross.
+        var name = if (on) floor(position).toInt() else ceil(position).toInt() - 1
+        var rest = if (on) name + 1 - position else position - name
+        var left = abs(finger)
+        var pixels = 0f
+        while (true) {
+            val width = step(name)
+            if (width <= 0) {
+                pixels += left
+                break
+            }
+            val across = rest * width
+            if (left <= across) {
+                pixels += left / width * stride
+                break
+            }
+            pixels += rest * stride
+            left -= across
+            name += if (on) 1 else -1
+            rest = 1f
+        }
+        return if (on) pixels else -pixels
     }
 
     /**

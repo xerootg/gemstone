@@ -99,4 +99,25 @@ class PivotLoopTest {
         assertEquals(11, PivotLoop.settle(10.6f, 0f, 300f))
         assertEquals(10, PivotLoop.settle(10.4f, 100f, 300f))
     }
+
+    @Test
+    fun aFlingLetGoOnASectionCarriesOnToTheNext() {
+        assertEquals(11, PivotLoop.settle(10f, -500f, 300f))
+        assertEquals(9, PivotLoop.settle(10f, 500f, 300f))
+    }
+
+    @Test
+    fun aDragAcrossNamesOfUnequalWidthKeepsUpWithTheFinger() {
+        val widths = mapOf(1000 to 200, 1001 to 50)
+        val step = { page: Int -> widths[page] ?: 0 }
+        // Within one name, a page's width for that name's width.
+        assertEquals(100f, PivotLoop.dragPixels(1000.1f, -20f, 1000f, step), 0.5f)
+        // Crossing from the 200 wide name into the 50 wide one: 20 pixels finish the first
+        // (a tenth of a page), the other 20 are two fifths of the next.
+        assertEquals(500f, PivotLoop.dragPixels(1000.9f, -40f, 1000f, step), 0.5f)
+        // Back the same way.
+        assertEquals(-500f, PivotLoop.dragPixels(1001.4f, 40f, 1000f, step), 0.5f)
+        // Past the names laid out, one pixel for one.
+        assertEquals(-30f, PivotLoop.dragPixels(999.5f, 30f, 1000f, step), 0.5f)
+    }
 }
