@@ -103,8 +103,9 @@ private class Remembered(private val look: AppLook) : AppLook by look {
     override fun kinds(pkg: String) = kinds.getOrPut(pkg) { look.kinds(pkg) }
 }
 
+// A declared kind is read only from the columns it declares: another column may hold anything.
 private fun wordsOf(row: DataRow, kind: DataKind?): String? =
-    listOfNotNull(kind?.detailColumn ?: DefaultDetail, SpareDetail, kind?.summaryColumn ?: DefaultSummary)
+    (if (kind == null) listOf(DefaultDetail, SpareDetail, DefaultSummary) else listOfNotNull(kind.detailColumn, kind.summaryColumn))
         .firstNotNullOfOrNull { column -> row.columns[column]?.trim()?.takeIf { it.isNotEmpty() } }
 
 private fun blockedLine(permission: String, appName: String) =

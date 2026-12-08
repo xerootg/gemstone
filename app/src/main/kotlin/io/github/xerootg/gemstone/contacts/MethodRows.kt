@@ -81,7 +81,7 @@ fun MethodRow(app: GemApp, contact: Contact, method: AppMethod, methods: List<Ap
         detail = method.blocked ?: method.appName,
         detailLines = if (method.blocked != null) AllLines else 2,
         titleColor = if (method.blocked != null) palette.faint else Color.Unspecified,
-        leading = entry?.let { { AppIcon(app.apps, it) } },
+        leading = entry?.takeIf { app.prefs.showIcons }?.let { { AppIcon(app.apps, it) } },
         onLongClick = menu,
         quick = true,
         onClick = { if (method.blocked != null) menu() else openMethod(app, overlay, methodPin(contact.lookup, contact.name, method), method, entry) },

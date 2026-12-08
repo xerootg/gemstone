@@ -41,7 +41,8 @@ object Conversations {
     /** The addresses of the people the app attached to the shortcut, where it kept them where a home app can read them. */
     fun personUris(extras: PersistableBundle?): List<String> {
         extras ?: return emptyList()
-        return (1..extras.getInt(PersonCount)).mapNotNull { extras.getPersistableBundle(PersonPrefix + it)?.getString(PersonUri) }
+        // The count is the app's word; no more people than the bundle has entries are read.
+        return (1..extras.getInt(PersonCount).coerceAtMost(extras.size())).mapNotNull { extras.getPersistableBundle(PersonPrefix + it)?.getString(PersonUri) }
     }
 
     /**

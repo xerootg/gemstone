@@ -39,6 +39,9 @@ class ConversationsTest {
         assertEquals(listOf("content://com.android.contacts/contacts/lookup/ana-key/7"), Conversations.personUris(kept))
         assertEquals(emptyList<String>(), Conversations.personUris(PersistableBundle()))
         assertEquals(emptyList<String>(), Conversations.personUris(null))
+        // A count far beyond what the bundle holds is not taken at its word.
+        val inflated = extras("content://com.android.contacts/contacts/7").apply { putInt("extraPersonCount", Int.MAX_VALUE) }
+        assertEquals(listOf("content://com.android.contacts/contacts/7"), Conversations.personUris(inflated))
     }
 
     @Test

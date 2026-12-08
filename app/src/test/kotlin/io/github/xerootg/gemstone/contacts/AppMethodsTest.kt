@@ -55,6 +55,13 @@ class AppMethodsTest {
     }
 
     @Test
+    fun aDeclaredKindIsReadOnlyFromTheColumnsItDeclares() {
+        val declared = mapOf(SignalPkg to mapOf(SignalChat to DataKind(SignalChat, "data2", null)))
+        val methods = methodsFrom(listOf(row(5, SignalPkg, SignalChat, "Message +1 555 0100", data2 = "Signal message")), FakeLook(kinds = declared))
+        assertEquals(listOf("Signal message"), methods.map { it.text })
+    }
+
+    @Test
     fun aRowOpensInItsOwnAppByItsAddressAndType() {
         val intent = openIntent(42, SignalChat, SignalPkg)
         assertEquals(Intent.ACTION_VIEW, intent.action)
