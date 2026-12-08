@@ -14,9 +14,6 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.setValue
-import androidx.lifecycle.compose.LifecycleResumeEffect
 import android.content.pm.ShortcutInfo
 import io.github.xerootg.gemstone.data.AppEntry
 import kotlinx.coroutines.Dispatchers
@@ -26,6 +23,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import io.github.xerootg.gemstone.GemApp
+import io.github.xerootg.gemstone.ui.rememberReturns
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.ui.Alignment
@@ -151,16 +149,12 @@ private fun ContactList(app: GemApp, contacts: List<Contact>, grouped: Boolean, 
 @Composable
 fun ContactDetailScreen(app: GemApp, contact: Contact) {
     val methods by produceState<ContactMethods?>(null, contact.id) { value = app.contacts.methods(contact.id) }
-    var resumes by remember { mutableIntStateOf(0) }
-    LifecycleResumeEffect(Unit) {
-        resumes++
-        onPauseOrDispose { }
-    }
+    val returns = rememberReturns()
     val changed by app.shortcuts.changed.collectAsState()
     val apps by app.apps.apps.collectAsState()
     // Null until first read, so the page comes in whole; a later read keeps the old rows meanwhile.
-    val appMethods by produceState<List<AppMethod>?>(null, contact.id, resumes) { value = app.contactApps.of(contact.id) }
-    val talks by produceState<List<Pair<AppEntry, ShortcutInfo>>?>(null, contact.id, changed, resumes, apps) {
+    val appMethods by produceState<List<AppMethod>?>(null, contact.id, returns) { value = app.contactApps.of(contact.id) }
+    val talks by produceState<List<Pair<AppEntry, ShortcutInfo>>?>(null, contact.id, changed, returns, apps) {
         value = withContext(Dispatchers.IO) {
             app.shortcuts.conversationsWith(contact.lookup, contact.id).mapNotNull { info -> entryOf(apps, info.`package`)?.let { it to info } }
         }

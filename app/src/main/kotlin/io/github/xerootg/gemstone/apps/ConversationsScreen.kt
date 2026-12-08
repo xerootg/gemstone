@@ -11,13 +11,10 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.produceState
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.lifecycle.compose.LifecycleResumeEffect
 import io.github.xerootg.gemstone.GemApp
+import io.github.xerootg.gemstone.ui.rememberReturns
 import io.github.xerootg.gemstone.contacts.ConversationRow
 import io.github.xerootg.gemstone.motion.gemItem
 import io.github.xerootg.gemstone.music.EmptyLine
@@ -37,14 +34,10 @@ import kotlinx.coroutines.withContext
 fun ConversationsScreen(app: GemApp, appKey: String) {
     val apps by app.apps.apps.collectAsState()
     val changed by app.shortcuts.changed.collectAsState()
-    var resumes by remember { mutableIntStateOf(0) }
-    LifecycleResumeEffect(Unit) {
-        resumes++
-        onPauseOrDispose { }
-    }
+    val returns = rememberReturns()
     val entry = apps.firstOrNull { it.key == appKey }
     // Null while reading; inside, null when this launcher may not read them.
-    val read by produceState<Read?>(null, entry, changed, resumes) {
+    val read by produceState<Read?>(null, entry, changed, returns) {
         value = withContext(Dispatchers.IO) { Read(entry?.takeIf { app.shortcuts.available }?.let(app.shortcuts::conversations)) }
     }
     GemScreen("conversations") {

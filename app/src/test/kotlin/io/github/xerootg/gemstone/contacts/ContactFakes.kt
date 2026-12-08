@@ -56,8 +56,9 @@ data class FakeRow(val id: Long, val contact: Long, val raw: Long, val account: 
 class FakeContacts : ContentProvider() {
     override fun onCreate() = true
 
-    override fun query(uri: Uri, projection: Array<out String>?, selection: String?, args: Array<out String>?, sortOrder: String?): Cursor {
+    override fun query(uri: Uri, projection: Array<out String>?, selection: String?, args: Array<out String>?, sortOrder: String?): Cursor? {
         check(!failing) { "provider unavailable" }
+        if (uri.pathSegments.firstOrNull() in answeringNull) return null
         val path = uri.pathSegments
         return when {
             path.take(2) == listOf("contacts", "lookup") ->
@@ -98,5 +99,8 @@ class FakeContacts : ContentProvider() {
 
         /** Every question fails, as when the provider is being upgraded. */
         var failing = false
+
+        /** The tables asked about ("contacts", "raw_contacts", "data") answered with no cursor at all, as the resolver does while it cannot reach the provider. */
+        val answeringNull = HashSet<String>()
     }
 }

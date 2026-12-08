@@ -2,6 +2,7 @@ package io.github.xerootg.gemstone.contacts
 
 import android.content.pm.ShortcutInfo
 import android.os.Process
+import android.os.SystemClock
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
@@ -18,7 +19,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.platform.LocalDensity
-import androidx.lifecycle.compose.LifecycleResumeEffect
 import io.github.xerootg.gemstone.GemApp
 import io.github.xerootg.gemstone.apps.AppIcon
 import io.github.xerootg.gemstone.apps.pinAction
@@ -36,6 +36,7 @@ import io.github.xerootg.gemstone.ui.RowPicture
 import io.github.xerootg.gemstone.ui.RowPictureLarge
 import io.github.xerootg.gemstone.ui.AllLines
 import io.github.xerootg.gemstone.ui.gemUnits
+import io.github.xerootg.gemstone.ui.rememberReturns
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -107,20 +108,19 @@ fun openMethod(app: GemApp, overlay: OverlayState, pin: Pin.Method, method: AppM
  * afresh whenever the launcher comes back to the front or the apps change; one that cannot be
  * opened stays, greyed, with a line saying why. A tap then asks for contacts access where that is
  * what is missing, looks again where the contacts could not be read, and otherwise offers to
- * remove it, as a hold always does.
+ * remove it, as a hold always does. A screen reader hears the name, the app and the line as words,
+ * and what a tap will do.
  */
 @Composable
 fun MethodPinRow(app: GemApp, pin: Pin.Method, requestContacts: () -> Unit) {
     val overlay = LocalOverlay.current
     val palette = LocalPalette.current
     val apps by app.apps.apps.collectAsState()
-    var looks by remember { mutableIntStateOf(0) }
-    LifecycleResumeEffect(Unit) {
-        looks++
-        onPauseOrDispose { }
-    }
+    var retries by remember { mutableIntStateOf(0) }
+    val returns = rememberReturns()
     // Null until the first look, and taken as usable until then.
-    val state by produceState<MethodState?>(null, pin, apps, looks) { value = app.contactApps.find(pin) }
+    val looked by produceState<Looked?>(null, pin, apps, returns, retries) { value = Looked(app.contactApps.find(pin)) }
+    val state = looked?.state
     val entry = entryOf(apps, pin.pkg)
     val appName = (entry?.label ?: pin.appName).lowercase()
     val title = "${pin.name} · $appName"
@@ -135,22 +135,37 @@ fun MethodPinRow(app: GemApp, pin: Pin.Method, requestContacts: () -> Unit) {
         titleColor = if (blocked != null) palette.faint else Color.Unspecified,
         leading = { Badged(RowPicture, { InitialTile(pin.name) }, entry?.takeIf { app.prefs.showIcons }?.let { { AppIcon(app.apps, it, gemUnits(RowPicture * BadgeShare)) } }) },
         onLongClick = menu,
-        // Read out as words, not as the name and a dot.
-        clickLabel = "${pin.name}, $appName, $words",
+        description = "${pin.name}, $appName, ${blocked ?: words}",
+        clickLabel = when {
+            blocked == null -> "open"
+            state == MethodState.NoAccess -> "allow contacts access"
+            state == MethodState.Unreadable -> "try again"
+            else -> "show options"
+        },
         onClick = {
             scope.launch {
-                // Anything but a usable row is looked up again first: it may have come back.
-                val now = (state as? MethodState.Ready)?.takeIf { it.method.blocked == null } ?: app.contactApps.find(pin)
+                // Only a usable row looked up moments ago is opened as it was found; anything
+                // else is looked up again first, as it may have changed or come back meanwhile.
+                val ready = (looked?.takeIf { it.fresh }?.state as? MethodState.Ready)?.takeIf { it.method.blocked == null }
+                val now = ready ?: app.contactApps.find(pin)
                 val method = (now as? MethodState.Ready)?.method
                 when {
                     method != null && method.blocked == null -> openMethod(app, overlay, pin, method, entry)
                     now == MethodState.NoAccess -> requestContacts()
-                    now == MethodState.Unreadable -> looks++
+                    now == MethodState.Unreadable -> retries++
                     else -> menu()
                 }
             }
         },
     )
+}
+
+/** How long a look stays good enough to open from without looking again: a contact may sync meanwhile. */
+private const val FreshMillis = 5_000L
+
+/** Where a pin stood, and when that was found. */
+private class Looked(val state: MethodState, private val at: Long = SystemClock.elapsedRealtime()) {
+    val fresh get() = SystemClock.elapsedRealtime() - at < FreshMillis
 }
 
 /**

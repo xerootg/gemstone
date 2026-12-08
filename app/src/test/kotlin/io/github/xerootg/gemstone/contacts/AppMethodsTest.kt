@@ -98,6 +98,8 @@ class AppMethodsTest {
             MethodState.Unreadable to "contacts could not be read just now; tap to try again",
         )
         for ((state, line) in cases) assertEquals(line, methodLine(state, pin))
+        // A contact only the app added leaves with the app; the app's going is what is said.
+        assertEquals(MethodState.AppGone, methodState(pin, access = true, app = AppPresence.Missing, methods = null))
         val call = chat.copy(mime = SignalCall, blocked = CallsOnly)
         assertEquals(CallsOnly, methodLine(MethodState.Ready(call), pin))
     }

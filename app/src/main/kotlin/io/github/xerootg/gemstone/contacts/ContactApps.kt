@@ -4,13 +4,18 @@ import android.Manifest
 import android.accounts.AccountManager
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ActivityInfo
+import android.content.pm.LauncherApps
 import android.content.pm.PackageManager
+import android.database.Cursor
 import android.net.Uri
 import android.provider.ContactsContract
 import android.provider.ContactsContract.Data
 import android.provider.ContactsContract.RawContacts
+import android.os.UserHandle
 import android.util.Log
 import io.github.xerootg.gemstone.data.Pin
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -75,34 +80,17 @@ class ContactApps(private val context: Context, private val look: AppLook = Phon
     // The contact a lookup key names on this phone; the provider follows it through joins and
     // splits. Throws when the contacts cannot be read, which is not the same as no such contact.
     private fun contactId(lookup: String): Long? =
-        context.contentResolver.query(
-            Uri.withAppendedPath(ContactsContract.Contacts.CONTENT_LOOKUP_URI, lookup),
-            arrayOf(ContactsContract.Contacts._ID),
-            null,
-            null,
-            null,
-        )?.use { if (it.moveToFirst()) it.getLong(0) else null }
+        ask(Uri.withAppendedPath(ContactsContract.Contacts.CONTENT_LOOKUP_URI, lookup), arrayOf(ContactsContract.Contacts._ID))
+            .use { if (it.moveToFirst()) it.getLong(0) else null }
 
     // Each row with the account type of the raw contact it belongs to, which is asked of the raw
     // contacts themselves: whose account added a row is theirs to say. Throws when they cannot be read.
     private fun rows(contactId: Long): List<DataRow> {
         val found = ArrayList<DataRow>()
-        val resolver = context.contentResolver
         val accounts = HashMap<Long, String?>()
-        resolver.query(
-            RawContacts.CONTENT_URI,
-            arrayOf(RawContacts._ID, RawContacts.ACCOUNT_TYPE),
-            "${RawContacts.CONTACT_ID} = ?",
-            arrayOf(contactId.toString()),
-            null,
-        )?.use { cursor -> while (cursor.moveToNext()) accounts[cursor.getLong(0)] = cursor.getString(1) }
-        resolver.query(
-            Data.CONTENT_URI,
-            arrayOf(Data._ID, Data.MIMETYPE, Data.RAW_CONTACT_ID) + DataColumns,
-            "${Data.CONTACT_ID} = ?",
-            arrayOf(contactId.toString()),
-            null,
-        )?.use { cursor ->
+        ask(RawContacts.CONTENT_URI, arrayOf(RawContacts._ID, RawContacts.ACCOUNT_TYPE), "${RawContacts.CONTACT_ID} = ?", contactId)
+            .use { cursor -> while (cursor.moveToNext()) accounts[cursor.getLong(0)] = cursor.getString(1) }
+        ask(Data.CONTENT_URI, arrayOf(Data._ID, Data.MIMETYPE, Data.RAW_CONTACT_ID) + DataColumns, "${Data.CONTACT_ID} = ?", contactId).use { cursor ->
             while (cursor.moveToNext()) {
                 val mime = cursor.getString(1) ?: continue
                 // Only the text columns: an app may keep a picture or bytes in the last one.
@@ -115,6 +103,12 @@ class ContactApps(private val context: Context, private val look: AppLook = Phon
         return found
     }
 
+    // The resolver answers null, rather than throwing, while it cannot reach the contacts provider
+    // (as while it restarts after an update): contacts that cannot be read, not no contacts.
+    private fun ask(uri: Uri, projection: Array<String>, selection: String? = null, contactId: Long? = null): Cursor =
+        context.contentResolver.query(uri, projection, selection, contactId?.let { arrayOf(it.toString()) }, null)
+            ?: throw IllegalStateException("contacts provider unavailable")
+
     private companion object {
         const val TAG = "ContactApps"
 
@@ -123,14 +117,44 @@ class ContactApps(private val context: Context, private val look: AppLook = Phon
     }
 }
 
-/** [AppLook] as the phone answers it: accounts' owners, apps' names and contacts descriptions, and which screen opens a row. */
+/**
+ * [AppLook] as the phone answers it: accounts' owners, apps' names and contacts descriptions, and
+ * which screen opens a row. Home looks up every pinned way to reach someone each time it comes
+ * back to the front, so the slow answers are kept: which app owns which accounts until any app
+ * comes, goes or changes, and an app's contacts description and screens until it is updated.
+ */
 class PhoneAppLook(private val context: Context) : AppLook {
     private val packages = context.packageManager
 
-    override fun ownerOf(accountType: String): String? = try {
-        AccountManager.get(context).authenticatorTypes.firstOrNull { it.type == accountType }?.packageName
-    } catch (e: Exception) {
-        null
+    @Volatile private var owners: Map<String, String>? = null
+
+    // By app and the time it was last updated, so an update is never answered from before it.
+    private val described = ConcurrentHashMap<String, Map<String, DataKind>>()
+    private val screens = ConcurrentHashMap<String, Screen>()
+
+    init {
+        context.getSystemService(LauncherApps::class.java).registerCallback(object : LauncherApps.Callback() {
+            override fun onPackageRemoved(packageName: String, user: UserHandle) = forget()
+            override fun onPackageAdded(packageName: String, user: UserHandle) = forget()
+            override fun onPackageChanged(packageName: String, user: UserHandle) = forget()
+            override fun onPackagesAvailable(packageNames: Array<out String>, user: UserHandle, replacing: Boolean) = forget()
+            override fun onPackagesUnavailable(packageNames: Array<out String>, user: UserHandle, replacing: Boolean) = forget()
+        })
+    }
+
+    private fun forget() {
+        owners = null
+        described.clear()
+        screens.clear()
+    }
+
+    override fun ownerOf(accountType: String): String? {
+        val known = owners ?: try {
+            AccountManager.get(context).authenticatorTypes.associate { it.type to it.packageName }.also { owners = it }
+        } catch (e: Exception) {
+            return null
+        }
+        return known[accountType]
     }
 
     override fun presence(pkg: String) = try {
@@ -147,22 +171,41 @@ class PhoneAppLook(private val context: Context) : AppLook {
 
     // An app describes its rows in the metadata of its sync service; newer apps may use the
     // alternate name.
-    override fun kinds(pkg: String): Map<String, DataKind> = try {
-        packages.queryIntentServices(Intent(SYNC_ADAPTER).setPackage(pkg), PackageManager.GET_META_DATA)
-            .flatMap { found ->
-                Structures.mapNotNull { name -> found.serviceInfo.loadXmlMetaData(packages, name)?.use { readKinds(it).values } }.flatten()
-            }
-            .associateBy { it.mime }
-    } catch (e: Exception) {
-        Log.w("ContactApps", "contacts description unreadable (${e.javaClass.simpleName})")
-        emptyMap()
+    override fun kinds(pkg: String): Map<String, DataKind> {
+        val key = versioned(pkg) ?: return emptyMap()
+        described[key]?.let { return it }
+        return try {
+            packages.queryIntentServices(Intent(SYNC_ADAPTER).setPackage(pkg), PackageManager.GET_META_DATA)
+                .flatMap { found ->
+                    Structures.mapNotNull { name -> found.serviceInfo.loadXmlMetaData(packages, name)?.use { readKinds(it).values } }.flatten()
+                }
+                .associateBy { it.mime }
+                .also { described[key] = it }
+        } catch (e: Exception) {
+            Log.w("ContactApps", "contacts description unreadable (${e.javaClass.simpleName})")
+            emptyMap()
+        }
     }
 
+    // A row's screen depends on its app and kind, not on which row it is.
     override fun opens(intent: Intent): Opens {
-        val screen = packages.resolveActivity(intent, PackageManager.MATCH_DEFAULT_ONLY)?.activityInfo ?: return Opens.No
-        val needs = screen.permission ?: return Opens.Yes
+        val pkg = intent.`package` ?: return Opens.No
+        val key = versioned(pkg)?.let { "$it|${intent.type}" }
+        val screen = key?.let(screens::get) ?: Screen(packages.resolveActivity(intent, PackageManager.MATCH_DEFAULT_ONLY)?.activityInfo)
+            .also { if (key != null) screens[key] = it }
+        val found = screen.info ?: return Opens.No
+        val needs = found.permission ?: return Opens.Yes
         return if (context.checkSelfPermission(needs) == PackageManager.PERMISSION_GRANTED) Opens.Yes else Opens.NeedsPermission(needs)
     }
+
+    private fun versioned(pkg: String): String? = try {
+        "$pkg@${packages.getPackageInfo(pkg, 0).lastUpdateTime}"
+    } catch (e: PackageManager.NameNotFoundException) {
+        null
+    }
+
+    /** The screen that opens an app's kind of row, or none; kept as a value, as none is an answer too. */
+    private class Screen(val info: ActivityInfo?)
 
     private companion object {
         const val SYNC_ADAPTER = "android.content.SyncAdapter"

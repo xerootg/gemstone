@@ -4,6 +4,8 @@ import android.content.Context
 import android.content.pm.LauncherApps
 import android.content.pm.LauncherApps.ShortcutQuery
 import android.content.pm.ShortcutInfo
+import android.graphics.Bitmap
+import android.graphics.drawable.AdaptiveIconDrawable
 import android.os.Build
 import android.os.Process
 import android.os.UserHandle
@@ -12,12 +14,19 @@ import android.util.Log
 import android.util.LruCache
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.core.graphics.applyCanvas
+import androidx.core.graphics.createBitmap
 import androidx.core.graphics.drawable.toBitmap
+import kotlin.math.roundToInt
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
 /** How many shortcut pictures are kept drawn: a few pages of conversations. */
 private const val IconsKept = 64
+
+/** An adaptive picture's layers are this wide, of which the middle [AdaptiveShown] is what any mask shows. */
+private const val AdaptiveWhole = 108f
+private const val AdaptiveShown = 72f
 
 /** How many of an app's shortcuts its menu lists, the ones it ranks first. */
 private const val MenuShortcuts = 4
@@ -120,12 +129,17 @@ class AppShortcuts(context: Context) {
         }
     }
 
-    /** [info]'s own picture, [px] across, or null when it has none; asked of the system, so off the main thread. */
+    /**
+     * [info]'s own picture, [px] square, or null when it has none; asked of the system, so off the
+     * main thread. One given as an adaptive picture is drawn square too (see [square]).
+     */
     fun icon(info: ShortcutInfo, px: Int): ImageBitmap? {
         val key = "${info.`package`}#${userManager.getSerialNumberForUser(info.userHandle)}|${info.id}|$px"
         icons[key]?.let { return it }
         val drawn = try {
-            launcherApps.getShortcutIconDrawable(info, density)?.toBitmap(px, px)?.asImageBitmap()
+            launcherApps.getShortcutIconDrawable(info, density)
+                ?.let { if (it is AdaptiveIconDrawable) square(it, px) else it.toBitmap(px, px) }
+                ?.asImageBitmap()
         } catch (e: Exception) {
             null
         } ?: return null
@@ -200,6 +214,21 @@ class AppShortcuts(context: Context) {
         } catch (e: Exception) {
             Log.w("AppShortcuts", "shortcuts unavailable (${e.javaClass.simpleName})")
             emptyList()
+        }
+    }
+
+    // Messaging apps mostly give a person's picture as an adaptive one, which drawn whole goes
+    // through the phone's icon mask, a circle on many phones, leaving bare corners. The picture's
+    // place is square, so its layers are drawn square instead, cut to the middle part that every
+    // mask shows.
+    private fun square(picture: AdaptiveIconDrawable, px: Int): Bitmap {
+        val whole = (px * AdaptiveWhole / AdaptiveShown).roundToInt()
+        val edge = (whole - px) / 2
+        return createBitmap(px, px).applyCanvas {
+            listOfNotNull(picture.background, picture.foreground).forEach { layer ->
+                layer.setBounds(-edge, -edge, whole - edge, whole - edge)
+                layer.draw(this)
+            }
         }
     }
 

@@ -159,14 +159,15 @@ sealed interface MethodState {
 }
 
 /**
- * What [pin] finds: without contacts access nothing can be said, a contact no longer on the
- * phone ([methods] null) or an app no longer installed is gone, an app turned off may come
- * back, and a row the app no longer gives the contact is gone.
+ * What [pin] finds: without contacts access nothing can be said, an app no longer installed or a
+ * contact no longer on the phone ([methods] null) is gone, an app turned off may come back, and a
+ * row the app no longer gives the contact is gone. The app is asked about first: a contact that
+ * only the app added leaves with it, and its going is the reason worth telling.
  */
 fun methodState(pin: Pin.Method, access: Boolean, app: AppPresence, methods: List<AppMethod>?): MethodState = when {
     !access -> MethodState.NoAccess
-    methods == null -> MethodState.ContactGone
     app == AppPresence.Missing -> MethodState.AppGone
+    methods == null -> MethodState.ContactGone
     app == AppPresence.Off -> MethodState.AppOff
     else -> pick(pin, methods)?.let { MethodState.Ready(it) } ?: MethodState.MethodGone
 }

@@ -44,6 +44,7 @@ class ContactAppsTest {
         FakeContacts.lookups.clear()
         FakeContacts.rows.clear()
         FakeContacts.failing = false
+        FakeContacts.answeringNull.clear()
     }
 
     @Test
@@ -91,6 +92,20 @@ class ContactAppsTest {
         FakeContacts.failing = true
         val chat = Pin.Method("ana-key", "Ana", SignalChat, SignalPkg, "Message +1 555 0100", "Signal")
         assertEquals(MethodState.Unreadable, apps.find(chat))
+        assertEquals(emptyList<AppMethod>(), apps.of(7))
+    }
+
+    @Test
+    fun noAnswerFromTheProviderIsNotTakenAsGone() = runBlocking {
+        shadowOf(context).grantPermissions(Manifest.permission.READ_CONTACTS)
+        val apps = ContactApps(context, FakeLook())
+        val chat = Pin.Method("ana-key", "Ana", SignalChat, SignalPkg, "Message +1 555 0100", "Signal")
+        // Each question in turn: the contact, whose accounts its rows are, and the rows.
+        for (table in listOf("contacts", "raw_contacts", "data")) {
+            FakeContacts.answeringNull.clear()
+            FakeContacts.answeringNull += table
+            assertEquals(table, MethodState.Unreadable, apps.find(chat))
+        }
         assertEquals(emptyList<AppMethod>(), apps.of(7))
     }
 
