@@ -120,4 +120,41 @@ class PivotLoopTest {
         // Past the names laid out, one pixel for one.
         assertEquals(-30f, PivotLoop.dragPixels(999.5f, 30f, 1000f, step), 0.5f)
     }
+
+    @Test
+    fun noSectionsOfferNothing() {
+        assertEquals(0, PivotLoop.pageCount(0))
+        assertFalse(PivotLoop.isOffered(0, 0))
+    }
+
+    @Test
+    fun aTwistLeftAtAnEndAimsForTheMiddleLap() {
+        // Sat on page 0 with one section, then grown to three: the nearest copy of section 2
+        // would be page -1, off the row.
+        assertEquals(PivotLoop.start(2, 3), PivotLoop.target(0, 2, 3))
+        assertEquals(2, PivotLoop.sectionOf(PivotLoop.target(0, 2, 3), 3))
+        // Well inside the row, the shortest way round as before.
+        val at = PivotLoop.start(0, 5)
+        assertEquals(at - 1, PivotLoop.target(at, 4, 5))
+    }
+
+    @Test
+    fun eachSectionIsHeldByExactlyOnePageWhereverThePagesAre() {
+        for (sections in 1..5) {
+            val middle = PivotLoop.start(0, sections)
+            for (tenth in -25..25) {
+                val position = middle + tenth / 10f
+                val pages = (middle - 3 * sections)..(middle + 3 * sections)
+                val held = pages.filter { PivotLoop.holds(it, position, sections) }.map { PivotLoop.sectionOf(it, sections) }
+                if (sections == 1) continue
+                assertEquals("$sections sections at $position", (0 until sections).toList(), held.sorted())
+            }
+        }
+        // With two, the copy the pages are moving toward holds the other section.
+        assertTrue(PivotLoop.holds(101, 100.1f, 2))
+        assertFalse(PivotLoop.holds(99, 100.1f, 2))
+        assertTrue(PivotLoop.holds(99, 99.9f, 2))
+        // The page in view always holds its section.
+        assertTrue(PivotLoop.holds(100, 100f, 3))
+    }
 }

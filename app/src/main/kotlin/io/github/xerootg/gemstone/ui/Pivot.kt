@@ -1,5 +1,7 @@
 package io.github.xerootg.gemstone.ui
 
+import android.os.Parcel
+import android.os.Parcelable
 import androidx.compose.foundation.MutatePriority
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.DragScope
@@ -18,10 +20,17 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.SaveableStateHolder
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.runtime.snapshots.SnapshotStateMap
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ColorProducer
@@ -86,12 +95,15 @@ fun GemPivot(
     val pager = pivot.pager
     val slideUnits = GemMotion.SectionSlide
     LaunchedEffect(pivot, tabs.size) { pivot.recentre() }
-    // A focused field holds its page in place while it has focus, and with the sections
-    // repeating, that page and its own repeat must never be laid out together; a field also
-    // has no business keeping the keyboard up for a section being left. So moving between
-    // sections takes focus away first.
+    // A field has no business keeping the keyboard up for a section being left, so moving
+    // between sections takes focus away first.
     val focus = LocalFocusManager.current
     LaunchedEffect(pager) { snapshotFlow { pager.isScrollInProgress }.collect { if (it) focus.clearFocus() } }
+    // What each section holds (where its list was scrolled) is kept by section, not by page, so
+    // it is the same whichever lap the section is reached on. Only one page shows a section at
+    // a time; [holders] says which, by section.
+    val saved = rememberSaveableStateHolder()
+    val holders = remember(pivot) { mutableStateMapOf<Int, Int>() }
     Column(modifier.fillMaxSize()) {
         // One motion layer for the strip and its caption, so they move as one piece. Both stand
         // a little in front of the page, so they show slightly larger and further out than the
@@ -103,9 +115,11 @@ fun GemPivot(
                 GemText(caption, GemType.Heading, Modifier.padding(start = gemUnits(1f)).baselineAt(CaptionBaseline))
             }
         }
-        // Each section keeps one key on every lap, so what it holds (where its list was
-        // scrolled) is the same whichever way round it is reached.
-        HorizontalPager(pager, Modifier.weight(1f).padding(top = gemUnits(6f)), key = { pivot.sectionOf(it) }) { index ->
+        HorizontalPager(
+            pager,
+            Modifier.weight(1f).padding(top = gemUnits(6f)),
+            key = { PivotPageKey(it, pivot.sectionOf(it)) },
+        ) { index ->
             Box(
                 Modifier.fillMaxSize().graphicsLayer {
                     // Where this page sits, in pages from the one in view.
@@ -113,7 +127,65 @@ fun GemPivot(
                     translationX = -away * size.width + away.coerceIn(-1f, 1f) * size.width * slideUnits / 272f
                     alpha = 1f - abs(away).coerceIn(0f, 1f)
                 },
-            ) { page(pivot.sectionOf(index)) }
+            ) { PivotPage(index, pivot, saved, holders, page) }
+        }
+    }
+}
+
+/**
+ * A page's key in the row. It is the page's own, as the pager needs, but it hashes as its
+ * section: what a page's content saves is filed under keys made from the hashes of the keys
+ * around it, so with this a section's content files the same keys on every lap and finds what
+ * it saved on another.
+ */
+internal class PivotPageKey(val page: Int, val section: Int) : Parcelable {
+    override fun equals(other: Any?): Boolean = other is PivotPageKey && other.page == page && other.section == section
+
+    override fun hashCode(): Int = section
+
+    override fun toString(): String = "PivotPageKey(page=$page, section=$section)"
+
+    override fun describeContents(): Int = 0
+
+    override fun writeToParcel(dest: Parcel, flags: Int) {
+        dest.writeInt(page)
+        dest.writeInt(section)
+    }
+
+    companion object CREATOR : Parcelable.Creator<PivotPageKey> {
+        override fun createFromParcel(source: Parcel): PivotPageKey = PivotPageKey(source.readInt(), source.readInt())
+
+        override fun newArray(size: Int): Array<PivotPageKey?> = arrayOfNulls(size)
+    }
+}
+
+/**
+ * The page at [index] in the row: its section's content when it is the copy that holds the
+ * section, otherwise nothing. A copy that comes to hold its section waits until the one that
+ * held it before has let go, so what the section keeps is saved before it is read again and the
+ * two never hold the same saved state at once.
+ */
+@Composable
+private fun PivotPage(
+    index: Int,
+    pivot: PivotState,
+    saved: SaveableStateHolder,
+    holders: SnapshotStateMap<Int, Int>,
+    page: @Composable (Int) -> Unit,
+) {
+    val pager = pivot.pager
+    val section = pivot.sectionOf(index)
+    val wanted by remember(pivot, index) {
+        derivedStateOf { PivotLoop.holds(index, pager.currentPage + pager.currentPageOffsetFraction, pivot.sections) }
+    }
+    val holder = holders[section]
+    if (wanted && (holder == null || holder == index)) {
+        key(section) {
+            saved.SaveableStateProvider(section) { page(section) }
+            DisposableEffect(Unit) {
+                holders[section] = index
+                onDispose { if (holders[section] == index) holders.remove(section) }
+            }
         }
     }
 }

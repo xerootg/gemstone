@@ -10,11 +10,19 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerState
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.runtime.MonotonicFrameClock
+import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.Recomposer
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.ViewRootForTest
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
@@ -48,6 +56,9 @@ class GemPivotTest {
     private class Seen {
         lateinit var pivot: PivotState
         lateinit var recomposer: Recomposer
+        lateinit var tabs: MutableState<List<String>>
+        val focus = FocusRequester()
+        var focused = false
 
         // What each section was first given, by section: a section that kept its state shows
         // the same mark each time it is composed again.
@@ -65,19 +76,28 @@ class GemPivotTest {
         shadowOf(Looper.getMainLooper()).idle()
     }
 
-    private fun compose(tabs: List<String>): Pair<ActivityController<ComponentActivity>, Seen> {
+    private fun compose(tabs: List<String>, field: Boolean = false): Pair<ActivityController<ComponentActivity>, Seen> {
         val seen = Seen()
+        seen.tabs = mutableStateOf(tabs)
         val controller = Robolectric.buildActivity(ComponentActivity::class.java).setup()
         val recomposer = Recomposer(Dispatchers.Main + Frames)
         CoroutineScope(Dispatchers.Main + Frames).launch { recomposer.runRecomposeAndApplyChanges() }
         seen.recomposer = recomposer
         controller.get().setContent(recomposer) {
-            seen.pivot = rememberPivotState { tabs.size }
+            seen.pivot = rememberPivotState { seen.tabs.value.size }
             Box(Modifier.fillMaxSize()) {
-                GemPivot(tabs, pivot = seen.pivot) { section ->
+                GemPivot(seen.tabs.value, pivot = seen.pivot) { section ->
                     val mark = rememberSaveable { seen.nextMark++ }
                     val marks = seen.marks.getOrPut(section) { mutableListOf() }
                     if (marks.lastOrNull() != mark) marks += mark
+                    if (field && section == 0) {
+                        val text = rememberSaveable { mutableStateOf("") }
+                        BasicTextField(
+                            text.value,
+                            { text.value = it },
+                            Modifier.focusRequester(seen.focus).onFocusChanged { seen.focused = it.isFocused },
+                        )
+                    }
                 }
             }
         }
@@ -210,6 +230,69 @@ class GemPivotTest {
             tabs(controller).last().config.getOrNull(SemanticsActions.CustomActions).orEmpty().last().action()
             settle(controller)
             assertEquals(2, seen.pivot.section)
+        } finally {
+            controller.pause().stop().destroy()
+            seen.recomposer.cancel()
+        }
+    }
+
+    @Test
+    fun growingFromOneSectionWithAFocusedFieldKeepsTheSectionAndWhatItHeld() {
+        val (controller, seen) = compose(listOf("all"), field = true)
+        try {
+            val first = seen.marks.getValue(0).single()
+            seen.focus.requestFocus()
+            settle(controller)
+            assertTrue(seen.focused)
+            // The twist sat on its one page, at the very start of the row; with more sections it
+            // moves to the middle lap, while the field's page is still laid out where it was.
+            seen.tabs.value = listOf("all", "new", "more")
+            settle(controller)
+            assertEquals(0, seen.pivot.section)
+            assertTrue(PivotLoop.nearMiddle(seen.pivot.pager.currentPage, 3))
+            assertEquals(listOf(first), seen.marks.getValue(0))
+            // Round the new loop and back, still the same.
+            val start = seen.pivot.pager.currentPage
+            move(controller, seen) { toPage(start - 1) }
+            move(controller, seen) { toPage(start - 2) }
+            move(controller, seen) { toPage(start - 3) }
+            assertEquals(0, seen.pivot.section)
+            assertEquals(listOf(first), seen.marks.getValue(0))
+        } finally {
+            controller.pause().stop().destroy()
+            seen.recomposer.cancel()
+        }
+    }
+
+    @Test
+    fun aTwistLeftAtTheStartOfTheRowStillReachesTheSectionAskedFor() {
+        // A twist that sat on page 0 with one section and has grown to three, laid out on its
+        // own so nothing moves it back to the middle first.
+        val pivot = PivotState(PagerState(0) { PivotLoop.pageCount(3) }) { 3 }
+        val controller = Robolectric.buildActivity(ComponentActivity::class.java).setup()
+        val recomposer = Recomposer(Dispatchers.Main + Frames)
+        CoroutineScope(Dispatchers.Main + Frames).launch { recomposer.runRecomposeAndApplyChanges() }
+        try {
+            controller.get().setContent(recomposer) {
+                HorizontalPager(pivot.pager, Modifier.fillMaxSize()) { Box(Modifier.fillMaxSize()) }
+            }
+            settle(controller)
+            CoroutineScope(Dispatchers.Main + Frames).launch { pivot.scrollTo(2) }
+            settle(controller)
+            assertEquals(2, pivot.section)
+            assertTrue(PivotLoop.nearMiddle(pivot.pager.currentPage, 3))
+        } finally {
+            controller.pause().stop().destroy()
+            recomposer.cancel()
+        }
+    }
+
+    @Test
+    fun noSectionsOfferNoTabs() {
+        val (controller, seen) = compose(emptyList())
+        try {
+            assertEquals(0, seen.pivot.pager.pageCount)
+            assertEquals(emptyList<SemanticsNode>(), tabs(controller))
         } finally {
             controller.pause().stop().destroy()
             seen.recomposer.cancel()

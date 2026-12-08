@@ -41,6 +41,26 @@ internal object PivotLoop {
         return if (ahead * 2 <= sections) from + ahead else from + ahead - sections
     }
 
+    /**
+     * The page to move to for [section] from [from]: the nearest one when [from] is well inside
+     * the row, otherwise the section's page in the middle lap, so a twist left at an end (from
+     * when it had one section) never aims off the row.
+     */
+    fun target(from: Int, section: Int, sections: Int): Int =
+        if (nearMiddle(from, sections)) nearest(from, section, sections) else start(section, sections)
+
+    /**
+     * Whether [page] is the one copy of its section that shows that section's content while the
+     * pages are at [position] (in pages, with its fraction): the copy within half a lap of it.
+     * Every section has exactly one such page wherever the pages are, so a section's content is
+     * never composed twice at once; the copies further away stand empty.
+     */
+    fun holds(page: Int, position: Float, sections: Int): Boolean {
+        if (sections <= 1) return true
+        val away = page - position
+        return away >= -sections / 2f && away < sections / 2f
+    }
+
     /** Whether [page] is near enough the middle that both ways stay open for a long while. */
     fun nearMiddle(page: Int, sections: Int): Boolean =
         sections <= 1 || page in pageCount(sections) / 4..pageCount(sections) * 3 / 4
@@ -104,7 +124,7 @@ internal object PivotLoop {
     fun stripPages(page: Int, sections: Int): IntRange = if (sections <= 1) page..page else page - 2..page + sections
 
     /** Whether the name at [distance] pages on is the one place its section is offered to touch and screen readers. */
-    fun isOffered(distance: Int, sections: Int): Boolean = distance in 0 until sections.coerceAtLeast(1)
+    fun isOffered(distance: Int, sections: Int): Boolean = distance in 0 until sections
 }
 
 /**
@@ -126,12 +146,12 @@ class PivotState internal constructor(internal val pager: PagerState, private va
 
     /** Straight to [section], with no motion. */
     suspend fun scrollTo(section: Int) {
-        pager.scrollToPage(PivotLoop.nearest(pager.currentPage, section, count()))
+        pager.scrollToPage(PivotLoop.target(pager.currentPage, section, count()))
     }
 
     /** To [section] the shortest way round, with the usual change of section. */
     suspend fun animateTo(section: Int) {
-        toPage(PivotLoop.nearest(pager.currentPage, section, count()))
+        toPage(PivotLoop.target(pager.currentPage, section, count()))
     }
 
     internal suspend fun toPage(page: Int) {
