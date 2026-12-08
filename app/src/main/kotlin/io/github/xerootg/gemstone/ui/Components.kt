@@ -1,6 +1,5 @@
 package io.github.xerootg.gemstone.ui
 
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -23,9 +22,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentWidth
-import androidx.compose.foundation.pager.HorizontalPager
-import androidx.compose.foundation.pager.PagerState
-import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -33,7 +29,6 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
@@ -46,7 +41,6 @@ import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
-import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
@@ -60,7 +54,6 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.toSize
 import androidx.compose.ui.util.lerp
 import androidx.compose.animation.core.tween
@@ -72,12 +65,8 @@ import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import io.github.xerootg.gemstone.motion.Away
 import io.github.xerootg.gemstone.motion.LocalBack
-import io.github.xerootg.gemstone.motion.Move
-import io.github.xerootg.gemstone.motion.Moves
 import io.github.xerootg.gemstone.motion.GemMotion
-import io.github.xerootg.gemstone.motion.gemMotion
 import io.github.xerootg.gemstone.motion.LocalTransition
 import io.github.xerootg.gemstone.motion.LocalTilt
 import io.github.xerootg.gemstone.motion.Phase
@@ -89,8 +78,6 @@ import io.github.xerootg.gemstone.motion.gemContent
 import io.github.xerootg.gemstone.motion.HoldTiming
 import io.github.xerootg.gemstone.motion.rememberHold
 import io.github.xerootg.gemstone.motion.gemHold
-import kotlinx.coroutines.launch
-import kotlin.math.abs
 
 /** Unclipped bounds in root coordinates; `boundsInRoot` would clip to the screen. */
 fun LayoutCoordinates.rootRect(): Rect = Rect(positionInRoot(), size.toSize())
@@ -344,119 +331,6 @@ private fun said(description: String, clickLabel: String?, tap: () -> Unit, hold
         if (hold != null) onLongClick { hold(); true }
         if (!enabled) disabled()
     }
-
-/** The strip waits while the page comes in, then grows into place from below and to the right. */
-private val StripMoves = Moves(
-    enterForward = Move(Away(x = 100f, y = 95f, scale = 0.2f), Settle.Standard, delay = 13, frames = 16),
-    exitBack = Move(Away(y = 10f, z = 400f), Settle(70), frames = 11),
-)
-
-/**
- * The messaging page's strip: it starts much further down and takes longer to grow into place,
- * and coming back to the page it simply appears once the return is over.
- */
-val SocialStripMoves = Moves(
-    enterForward = Move(Away(x = 87f, y = 175f, scale = 0.2f), Settle.Standard, delay = 13, frames = 26),
-    enterBack = Move.AtEnd,
-    exitBack = Move(Away(y = 10f, z = 400f), Settle(70), frames = 11),
-)
-
-/**
- * Twist navigation: a strip of section names above swipeable pages. The current name sits at
- * the left edge in full colour and the rest trail off to the right, dimmed; [caption] is one
- * small line tucked under them that moves with them. Changing section
- * does not slide whole pages: the old content moves a short way toward the side it leaves by
- * and fades while the new content comes in the same short way from the other side. A page that
- * moves to a section by itself (after a choice in another) passes its own [pager].
- */
-@Composable
-fun GemPivot(
-    tabs: List<String>,
-    modifier: Modifier = Modifier,
-    stripMoves: Moves = StripMoves,
-    caption: String? = null,
-    pager: PagerState = rememberPagerState { tabs.size },
-    page: @Composable (Int) -> Unit,
-) {
-    val slideUnits = GemMotion.SectionSlide
-    Column(modifier.fillMaxSize()) {
-        // One motion layer for the strip and its caption, so they move as one piece. Both stand
-        // a little in front of the page, so they show slightly larger and further out than the
-        // content plane would put them; the numbers here are where they show. The caption is
-        // placed by its baseline below the strip's foot, so it adds nothing to the strip's height.
-        Box(Modifier.height(gemUnits(45f)).padding(start = gemUnits(StripLeft)).gemMotion(stripMoves)) {
-            PivotStrip(tabs, pager, Modifier.fillMaxHeight())
-            if (caption != null) {
-                GemText(caption, GemType.Heading, Modifier.padding(start = gemUnits(1f)).baselineAt(CaptionBaseline))
-            }
-        }
-        HorizontalPager(pager, Modifier.weight(1f).padding(top = gemUnits(6f))) { index ->
-            Box(
-                Modifier.fillMaxSize().graphicsLayer {
-                    // Where this page sits, in pages from the one in view.
-                    val away = index - pager.currentPage - pager.currentPageOffsetFraction
-                    translationX = -away * size.width + away.coerceIn(-1f, 1f) * size.width * slideUnits / 272f
-                    alpha = 1f - abs(away).coerceIn(0f, 1f)
-                },
-            ) { page(index) }
-        }
-    }
-}
-
-// Where the strip's names start and rest, and the caption's baseline, in units within the strip.
-private const val StripLeft = 8f
-private const val StripBaseline = 32f
-private const val CaptionBaseline = 44f
-
-@Composable
-private fun PivotStrip(tabs: List<String>, pager: PagerState, modifier: Modifier) {
-    val palette = LocalPalette.current
-    val scope = rememberCoroutineScope()
-    val starts = remember(tabs) { FloatArray(tabs.size) }
-    Layout(
-        modifier = modifier.fillMaxWidth().graphicsLayer {
-            val page = pager.currentPage
-            val fraction = pager.currentPageOffsetFraction
-            val neighbour = (page + if (fraction >= 0f) 1 else -1).coerceIn(0, tabs.lastIndex)
-            translationX = -lerp(starts[page], starts[neighbour], abs(fraction))
-        },
-        content = {
-            tabs.forEachIndexed { index, tab ->
-                // Each name takes a touch the strip's full height, though its letters sit by
-                // their baseline inside it.
-                Box(
-                    Modifier.fillMaxHeight().clickable(remember { MutableInteractionSource() }, indication = null) {
-                        scope.launch { pager.animateScrollToPage(index, animationSpec = tween(GemMotion.SectionChange, easing = Settle.Soft)) }
-                    },
-                ) {
-                    BasicText(
-                        text = tab,
-                        modifier = Modifier.baselineAt(StripBaseline),
-                        style = GemType.Pivot.onCanvas(),
-                        maxLines = 1,
-                        softWrap = false,
-                        color = ColorProducer {
-                            val distance = abs(pager.currentPage + pager.currentPageOffsetFraction - index).coerceIn(0f, 1f)
-                            palette.text.copy(alpha = lerp(1f, 0.4f, distance))
-                        },
-                    )
-                }
-            }
-        },
-    ) { measurables, constraints ->
-        // Names sit 6 units apart (a little more as they show); the strip is the screen less its inset.
-        val gap = (constraints.maxWidth * 6.25f / (272f - StripLeft)).toInt()
-        val placeables = measurables.map { it.measure(constraints.copy(minWidth = 0, maxWidth = Constraints.Infinity, minHeight = constraints.maxHeight)) }
-        var x = 0
-        placeables.forEachIndexed { index, placeable ->
-            starts[index] = x.toFloat()
-            x += placeable.width + gap
-        }
-        layout(constraints.maxWidth, constraints.maxHeight) {
-            placeables.forEachIndexed { index, placeable -> placeable.place(starts[index].toInt(), 0) }
-        }
-    }
-}
 
 /**
  * One entry of a context menu. [blocked] says why it cannot be used, and how to make it usable.

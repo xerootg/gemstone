@@ -7,8 +7,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.pager.PagerState
-import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -29,7 +27,6 @@ import io.github.xerootg.gemstone.media.MusicShelves
 import io.github.xerootg.gemstone.media.ShelfPart
 import io.github.xerootg.gemstone.motion.HeroOrigin
 import io.github.xerootg.gemstone.motion.HoldTiming
-import io.github.xerootg.gemstone.motion.Settle
 import io.github.xerootg.gemstone.motion.GemMotion
 import io.github.xerootg.gemstone.motion.gemContent
 import io.github.xerootg.gemstone.music.PictureRow
@@ -38,10 +35,10 @@ import io.github.xerootg.gemstone.music.rememberPlace
 import io.github.xerootg.gemstone.ui.ToolbarAction
 import io.github.xerootg.gemstone.ui.GemIcon
 import io.github.xerootg.gemstone.ui.GemPivot
+import io.github.xerootg.gemstone.ui.rememberPivotState
 import io.github.xerootg.gemstone.ui.GemScreen
 import io.github.xerootg.gemstone.ui.GemToolbar
 import io.github.xerootg.gemstone.ui.gemUnits
-import androidx.compose.animation.core.tween
 import kotlinx.coroutines.launch
 
 /** A genre picked on a chart's genre list, with the id of the catalogue it belongs to. */
@@ -141,17 +138,17 @@ private fun ChartPage(
     var picked by rememberSaveable(stateSaver = GenrePickSaver) { mutableStateOf<GenrePick?>(null) }
     // A catalogue that went away takes its genre with it.
     val chosen = picked?.let { pick -> withGenres.firstOrNull { it.id == pick.providerId }?.let { GenreChoice(it, pick.genre) } }
-    val pager = rememberPagerState { 2 }
+    val pivot = rememberPivotState { 2 }
     val scope = rememberCoroutineScope()
     val pick: (GenreChoice?) -> Unit = {
         picked = it?.let { choice -> GenrePick(choice.provider.id, choice.genre) }
-        scope.launch { pager.toChart() }
+        scope.launch { pivot.animateTo(0) }
     }
     Box(Modifier.fillMaxSize()) {
         MarketBackdrop(rememberBackdropPicture(providers))
-        GemScreen(title, contentTop = 65f, contentMotion = { gemContent(0f, stillLeavingForward = { pager.currentPage == 0 }) }) {
+        GemScreen(title, contentTop = 65f, contentMotion = { gemContent(0f, stillLeavingForward = { pivot.section == 0 }) }) {
             HoldTiming {
-                GemPivot(listOf(title, "genres"), stripMoves = ChartStripMoves, caption = chosen?.genre?.name, pager = pager) { page ->
+                GemPivot(listOf(title, "genres"), stripMoves = ChartStripMoves, caption = chosen?.genre?.name, pivot = pivot) { page ->
                     if (page == 0) {
                         chart(chosen?.let { listOf(it.provider) } ?: withMusic, chosen)
                     } else {
@@ -162,8 +159,6 @@ private fun ChartPage(
         }
     }
 }
-
-private suspend fun PagerState.toChart() = animateScrollToPage(0, animationSpec = tween(GemMotion.SectionChange, easing = Settle.Soft))
 
 /** Every catalogue's genres under its name, after a row for the whole chart; the chosen one is marked. */
 @Composable
