@@ -1,0 +1,61 @@
+GEMSTONE: CREDITS AND TRADEMARKS
+
+Credits
+=======
+
+- Typeface: Selawik (https://github.com/microsoft/Selawik) by Microsoft, under the SIL Open
+  Font License 1.1 (third_party/selawik/LICENSE.txt).
+- Launcher plumbing (profile-aware app listing, package visibility, opening the notification
+  shade) follows the approach of Olauncher (https://github.com/tanujnotes/Olauncher), GPL v3.
+- The YouTube Music client follows how InnerTune (https://github.com/z-huang/InnerTune) (GPL v3,
+  itself derived from ViMusic (https://github.com/vfsfitvnm/ViMusic), GPL v3) calls the web
+  client's interface and reads its answers (third_party/innertune/NOTICE).
+- AirPods and Beats: how their broadcasts are decoded and opened with the set's keys, the table
+  of models and the settings each takes, and the messages of the direct connection (its opening,
+  the key request and every setting) follow CAPod (https://github.com/d4rken-org/capod) by
+  Matthias Urhahn (d4rken), GPL v3, kept in their own package (earbuds/capod/,
+  third_party/capod/NOTICE); its tests use broadcasts, keys and frames from CAPod's test suite,
+  including the opening and key answers it captured from real sets. Opening the direct connection
+  through the hidden classic channel call, when the public socket settings refuse it, follows
+  CAPod's approach.
+- The hidden-interface exemption for the Bluetooth classes is CAPod's, kept with its other code in
+  earbuds/capod/; CAPod's is based on
+  AndroidHiddenApiBypass (https://github.com/LSPosed/AndroidHiddenApiBypass) by LSPosed, Apache
+  License 2.0 (third_party/hiddenapibypass/NOTICE).
+- Signing in to YouTube Music follows InnerTune's browser-view sign-in and request signing, and
+  Metrolist (https://github.com/MetrolistGroup/Metrolist) (GPL v3, derived from InnerTune) for telling
+  signed-out answers, reading ratings from answers and the library's pages (third_party/metrolist/NOTICE).
+- Songs from YouTube Music are played with streams found by
+  NewPipe Extractor (https://github.com/TeamNewPipe/NewPipeExtractor), GPL v3 or later, used as a
+  library with its own dependencies (third_party/newpipe-extractor/NOTICE).
+- Google Keep: signing in follows gpsoauth (https://github.com/simon-weber/gpsoauth) by Simon
+  Weber, MIT licence (third_party/gpsoauth/LICENSE), for the token exchange and the access-token
+  request; reading and ticking the notes follows gkeepapi (https://github.com/kiwiz/gkeepapi) by
+  Kai Zhong, MIT licence (third_party/gkeepapi/LICENSE), for the notes sync call and its nodes.
+- The settings export's key is made from its passphrase with Argon2id from the
+  Bouncy Castle (https://www.bouncycastle.org) Crypto APIs for Java, used as a library under the
+  Bouncy Castle licence, an MIT licence (third_party/bouncycastle/LICENSE).
+
+Not affiliated with Microsoft
+=============================
+
+This is an independent, non-commercial, open-source project. It is not affiliated with,
+endorsed by, sponsored by, approved by, or in any way officially connected with Microsoft
+Corporation or any of its subsidiaries. It is not a Microsoft product, and Microsoft provides
+no support for it.
+
+Zune and Zune HD were products of Microsoft Corporation, discontinued years ago. Those names
+are used here only to describe the style of interface this project recreates. No claim of
+ownership over them is made, and their use here does not suggest any endorsement.
+
+This project does not contain or distribute any Microsoft software, firmware, source code,
+artwork, icons, sounds or other assets, with one exception: the Selawik typeface, which
+Microsoft publishes under the SIL Open Font License 1.1 and which is included under that
+licence (third_party/selawik/LICENSE.txt). Everything else is the project's own work or is
+used under the open-source licences credited above.
+
+It is likewise not affiliated with or endorsed by Google or YouTube. YouTube Music and Google
+Keep are trademarks of Google LLC. All other trademarks belong to their respective owners.
+
+Anyone with a concern about rights in this project is asked to open an issue on the
+repository, so it can be looked at and addressed.
