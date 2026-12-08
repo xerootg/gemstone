@@ -100,6 +100,8 @@ class AppMethodsTest {
         for ((state, line) in cases) assertEquals(line, methodLine(state, pin))
         // A contact only the app added leaves with the app; the app's going is what is said.
         assertEquals(MethodState.AppGone, methodState(pin, access = true, app = AppPresence.Missing, methods = null))
+        // Its contacts also leave while it is turned off, but come back with it.
+        assertEquals(MethodState.AppOff, methodState(pin, access = true, app = AppPresence.Off, methods = null))
         val call = chat.copy(mime = SignalCall, blocked = CallsOnly)
         assertEquals(CallsOnly, methodLine(MethodState.Ready(call), pin))
     }

@@ -136,6 +136,9 @@ class AppShortcuts(context: Context) {
     fun icon(info: ShortcutInfo, px: Int): ImageBitmap? {
         val key = "${info.`package`}#${userManager.getSerialNumberForUser(info.userHandle)}|${info.id}|$px"
         icons[key]?.let { return it }
+        // A change heard while drawing may already have dropped this picture as stale; what was
+        // drawn is still shown this once, but not kept for later.
+        val seen = _changed.value
         val drawn = try {
             launcherApps.getShortcutIconDrawable(info, density)
                 ?.let { if (it is AdaptiveIconDrawable) square(it, px) else it.toBitmap(px, px) }
@@ -143,7 +146,7 @@ class AppShortcuts(context: Context) {
         } catch (e: Exception) {
             null
         } ?: return null
-        icons.put(key, drawn)
+        if (_changed.value == seen) icons.put(key, drawn)
         return drawn
     }
 
