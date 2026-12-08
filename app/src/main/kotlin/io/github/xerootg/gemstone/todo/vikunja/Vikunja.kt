@@ -58,12 +58,14 @@ class Vikunja(val account: VikunjaAccount, private val api: VikunjaApi, cache: B
      * no task is left kept for an account that is gone.
      */
     suspend fun signOut() = withContext(Dispatchers.IO + NonCancellable) {
-        val (server, session) = tokens.settled {
-            val held = account.addresses()?.first?.let { ServerAddress.of(it) } to account.session()
-            account.forget()
-            held
+        // The to-do's session ends before the account goes, so nothing of it is sent or kept after.
+        val (server, session) = todo.replace {
+            tokens.settled {
+                val held = account.addresses()?.first?.let { ServerAddress.of(it) } to account.session()
+                account.forget()
+                held
+            }
         }
-        todo.clear()
         if (server != null && session != null) {
             try {
                 val jwt = if (tokens.due(session.jwt)) VikunjaTokens.issue(api, server, session).jwt else session.jwt
@@ -79,9 +81,11 @@ class Vikunja(val account: VikunjaAccount, private val api: VikunjaApi, cache: B
     private suspend fun save(found: LookUp.Found, via: String, twoFactor: String, issue: suspend () -> Issued): String? = try {
         val issued = issue()
         val user = api.user(found.server, issued.jwt)
-        account.save(found.server.toString(), found.frontend.toString(), user.name.ifBlank { user.username }, via, VikunjaSession(issued.jwt, issued.refresh), user.id)
-        todo.clear()
-        todo.accountChanged()
+        // Saved only once the to-do's old session has ended, and used only by the new one, so
+        // nothing begun under the account before is sent with this one.
+        todo.replace {
+            account.save(found.server.toString(), found.frontend.toString(), user.name.ifBlank { user.username }, via, VikunjaSession(issued.jwt, issued.refresh), user.id)
+        }
         null
     } catch (e: VikunjaException) {
         when (e.kind) {

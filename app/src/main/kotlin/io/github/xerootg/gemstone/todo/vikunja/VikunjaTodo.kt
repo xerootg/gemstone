@@ -5,11 +5,20 @@ import io.github.xerootg.gemstone.todo.TodoItem
 import io.github.xerootg.gemstone.todo.TodoList
 import io.github.xerootg.gemstone.todo.TodoSource
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.completeWith
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -37,26 +46,89 @@ private data class Kept(
     val user: Long = 0,
 )
 
-/** One tap of a task, told apart from an equal tap made later by being a different object. */
-private class Tap(val item: TodoItem)
+/** A tick on its way to the server: [item] as the tap left it. Told apart from an equal tick made later by being a different object. */
+private class Tick(val item: TodoItem)
+
+/** A change the server took since the latest read began: a tick, or a task [added]. */
+private class Taken(val item: TodoItem, val added: Boolean)
+
+/**
+ * Everything the to-do knows for one account, as one value that is only ever replaced whole.
+ * [server] is the lists as the server last had them, changes it took included; [pending] the
+ * ticks on their way, in the order made; [taken] the changes it took since the latest read began,
+ * which that read may have missed. What the pages show is worked out from it by [shown].
+ */
+private data class Model(
+    val loaded: Boolean,
+    val server: List<TodoList> = emptyList(),
+    val projects: List<VikunjaProject> = emptyList(),
+    val defaultProject: Long? = null,
+    val pending: List<Tick> = emptyList(),
+    val taken: List<Taken> = emptyList(),
+    val readAt: Long = Long.MIN_VALUE / 2,
+    val reading: Boolean = false,
+    val line: String? = null,
+)
+
+/** The lists as the pages show them: as the server last had them, with the ticks on their way laid over in the order made. */
+private fun shown(model: Model): List<TodoList> = model.pending.fold(model.server) { all, tick -> VikunjaTodo.place(all, tick.item) }
+
+/** [lists] with the changes in [taken] made again over them, in the order the server took them. */
+private fun withTaken(lists: List<TodoList>, taken: List<Taken>): List<TodoList> = taken.fold(lists) { all, change ->
+    VikunjaTodo.place(if (change.added) VikunjaTodo.withListOf(all, change.item) else all, change.item)
+}
+
+/** The session that asked has ended: an account change, not a failure. */
+private class Ended : CancellationException("the vikunja account changed")
 
 /**
  * The owner's Vikunja as the calendar's to-do: every project that is not archived as a list of its
  * open tasks. Tasks are read only when [refresh] is asked, by a page showing them, and kept in
  * [cache] (outside backups and the settings export) so pages show the last ones at once; the
- * cache goes with a sign-out. A tick shows at once and is undone if the server does not take it;
- * ticks of one task go out in the order made. What tasks say is never logged. The key store,
- * the stored account and the cache are only touched off the main thread: the kept tasks are read
- * by the first [refresh], not when the app starts.
+ * cache goes with a sign-out. A tick shows at once and is undone if the server does not take it.
+ * What tasks say is never logged.
+ *
+ * Everything that changes runs one step at a time, in the order asked, in one session per account:
+ * reads, ticks, new tasks, the cache read and written, and what the pages show. A session owns
+ * the [Model] and is its only writer; the pages only read the snapshot it publishes after each
+ * step. Calls to the server run outside its steps, in two lanes of their own (reads, and changes,
+ * each one call after another in the order asked), and what they bring comes back as a step of
+ * the session that made them. Signing in or out ends the session and starts a new one before the
+ * new account can be used, so nothing begun under one account is sent, shown or kept under the
+ * next. The key store, the stored account and the cache are only touched off the main thread:
+ * the kept tasks are read by the first [refresh], not when the app starts.
  */
-class VikunjaTodo(
+class VikunjaTodo internal constructor(
     private val account: VikunjaAccount,
-    private val api: VikunjaApi,
-    private val tokens: VikunjaTokens,
+    private val calls: Calls,
     private val cache: Blobs,
     private val clock: () -> Long,
-    private val zone: () -> ZoneId = ZoneId::systemDefault,
+    private val zone: () -> ZoneId,
+    private val dispatcher: CoroutineDispatcher,
 ) : TodoSource {
+    constructor(
+        account: VikunjaAccount,
+        api: VikunjaApi,
+        tokens: VikunjaTokens,
+        cache: Blobs,
+        clock: () -> Long,
+        zone: () -> ZoneId = ZoneId::systemDefault,
+    ) : this(account, ApiCalls(api, tokens), cache, clock, zone, Dispatchers.IO)
+
+    /**
+     * The calls the to-do makes. [guard] throws once the session that asked has ended; each call
+     * runs it after it has a JWT and before it sends, so a sign-in to another account meanwhile
+     * never gets a call meant for this one.
+     */
+    internal interface Calls {
+        suspend fun user(guard: () -> Unit): VikunjaUser
+        suspend fun projects(guard: () -> Unit): List<VikunjaProject>
+        suspend fun openTasks(guard: () -> Unit): List<VikunjaTask>
+        suspend fun task(guard: () -> Unit, id: Long): JsonObject
+        suspend fun update(guard: () -> Unit, id: Long, task: JsonObject)
+        suspend fun create(guard: () -> Unit, project: Long, body: JsonObject): VikunjaTask
+    }
+
     override val name = "vikunja"
 
     private val _lists = MutableStateFlow(emptyList<TodoList>())
@@ -78,258 +150,306 @@ class VikunjaTodo(
     /** The owner's default project in Vikunja: 0 when none is set, null until it has been read. */
     val defaultProject: StateFlow<Long?> = _defaultProject
 
-    private val _addBlocked = MutableStateFlow(blockedLine())
+    private val _addBlocked = MutableStateFlow(blockedLine(Model(loaded = false)))
     override val addBlocked: StateFlow<String?> = _addBlocked
 
-    private val reads = Mutex()
-    private val writes = Mutex()
-    private var readAt = Long.MIN_VALUE / 2
+    // One account change at a time; the session in use is only ever swapped under it.
+    private val switching = Mutex()
 
-    // Whether the kept tasks have been read from [cache] (or no longer matter, after a sign-out).
     @Volatile
-    private var loaded = false
+    private var session = Session(fresh = false)
 
-    // Counts sign-ins and sign-outs: work begun under one account is dropped under the next,
-    // never sent to it, shown or kept. Changed only under [publishing], which everything shown or
-    // kept is done under too, so nothing lands between the check and a sign-out.
-    @Volatile
-    private var epoch = 0
-    private val publishing = Any()
+    override suspend fun refresh(manual: Boolean) = within(Unit) { queue(reads) { read(manual) } }
 
-    // The lists as the server last had them, without taps on their way: what a refused tap goes back to.
-    @Volatile
-    private var readLists = emptyList<TodoList>()
-
-    // Taps sent and not yet answered, by task: laid over what a read brings, so a read finishing
-    // meanwhile does not undo one on screen. And the changes the server took since the latest
-    // read began, which that read may have missed. Both guarded by [pending].
-    private val pending = HashMap<String, Tap>()
-    private val taken = HashMap<String, TodoItem>()
-
-    override suspend fun refresh(manual: Boolean) = withContext(Dispatchers.IO) {
-        reads.withLock { read(manual) }
+    override suspend fun setChecked(item: TodoItem, checked: Boolean) = within(Unit) {
+        val id = item.id.toLongOrNull() ?: return@within
+        val tick = Tick(item.copy(checked = checked))
+        // Shown and handed to the change lane in one step, so the lane sends ticks in the order shown.
+        ask {
+            change { it.copy(pending = it.pending + tick) }
+            enqueue(writes) { send(tick, id, checked) }
+        }.await()
     }
 
-    private suspend fun read(manual: Boolean) {
-        val at = epoch
-        if (!loaded) {
-            readKept()?.let { kept ->
-                publish(at) {
-                    readLists = kept.lists
-                    _lists.value = overlaid(kept.lists)
-                    _projects.value = kept.projects
-                    _defaultProject.value = kept.defaultProject
-                    _addBlocked.value = blockedLine()
-                }
-            }
-            // Only now, so a change finishing meanwhile cannot write over the kept tasks unread.
-            loaded = true
-        }
-        if (!manual && clock() - readAt < FRESH_MS) return
-        _reading.value = true
-        try {
-            // What the server took so far becomes part of what it last had, so a read that fails
-            // still leaves a refused tap something true to go back to; then this read collects anew.
-            publish(at) {
-                synchronized(pending) {
-                    readLists = confirmed(readLists)
-                    taken.clear()
-                }
-            }
-            val (server, user) = authed(at) { server, jwt -> server to api.user(server, jwt) }
-            val projects = authed(at) { server, jwt -> api.projects(server, jwt) }.filter { !it.archived }
-            val tasks = authed(at) { server, jwt -> api.openTasks(server, jwt) }
-            publish(at) {
-                val lists = confirmed(listsOf(projects, tasks))
-                readAt = clock()
-                readLists = lists
-                _projects.value = projects
-                _defaultProject.value = user.settings.defaultProject
-                _lists.value = overlaid(lists)
-                _line.value = null
-                keep(json.encodeToString(Kept.serializer(), Kept(server.toString(), lists, projects, user.settings.defaultProject, user.id)))
-            }
-        } catch (e: VikunjaException) {
-            publish(at) { _line.value = if (e.kind == VikunjaException.Kind.Offline) "cannot reach vikunja: showing what was read last" else lineOf(e) }
-        } finally {
-            _reading.value = false
-            _addBlocked.value = blockedLine()
-        }
-    }
-
-    override suspend fun setChecked(item: TodoItem, checked: Boolean) = withContext(Dispatchers.IO) { check(item, checked) }
-
-    private suspend fun check(item: TodoItem, checked: Boolean) {
-        val id = item.id.toLongOrNull() ?: return
-        val at = epoch
-        val tap = Tap(item.copy(checked = checked))
-        synchronized(pending) { pending[item.id] = tap }
-        _lists.update { place(it, tap.item) }
-        // Seen through to its end, kept or put back, even if the page that asked goes: the server may already have it.
-        withContext(NonCancellable) {
-            try {
-                writes.withLock {
-                    authed(at) { server, jwt ->
-                        val task = api.task(server, jwt, id)
-                        api.update(server, jwt, id, JsonObject(task + ("done" to JsonPrimitive(checked))))
-                    }
-                }
-                publish(at) {
-                    synchronized(pending) { taken[item.id] = tap.item }
-                    _line.value = null
-                    keepConfirmed()
-                }
-            } catch (e: CancellationException) {
-                // Not an answer from the server: nothing is known to put back.
-                throw e
-            } catch (e: Exception) {
-                // Put back as the server last had it (not as an earlier tap showed it), unless a
-                // later tap of the same task has replaced this one.
-                val mine = synchronized(pending) { pending[item.id] === tap }
-                publish(at) {
-                    if (mine) _lists.update { lists -> lastConfirmed(item.id)?.let { place(lists, it) } ?: remove(lists, item.id) }
-                    _line.value = (if (checked) "could not mark it done" else "could not mark it not done") + ": " + lineOf(e)
-                }
-            } finally {
-                synchronized(pending) { if (pending[item.id] === tap) pending.remove(item.id) }
-            }
-        }
-    }
-
-    override suspend fun add(text: String, dueToday: Boolean): String? = withContext(Dispatchers.IO) { create(text, dueToday) }
-
-    private suspend fun create(text: String, dueToday: Boolean): String? {
+    override suspend fun add(text: String, dueToday: Boolean): String? {
         val title = text.trim()
         if (title.isEmpty()) return "type what to do first"
-        blockedLine()?.let { return it }
-        val at = epoch
-        // Seen through to its end even if the page that asked goes, so a task the server added is shown.
-        return withContext(NonCancellable) {
-            try {
-                // Not read yet (nothing kept, and offline since signing in): asked for now.
-                val project = target() ?: authed(at) { server, jwt -> api.user(server, jwt) }.settings.defaultProject.also { found ->
-                    publish(at) {
-                        _defaultProject.value = found
-                        _addBlocked.value = blockedLine()
-                    }
-                }
-                if (project == 0L) return@withContext NO_PROJECT
-                val body = buildJsonObject {
-                    put("title", title)
-                    if (dueToday) put("due_date", endOfToday())
-                }
-                val task = writes.withLock { authed(at) { server, jwt -> api.create(server, jwt, project, body) } }
-                val added = itemOf(task, _projects.value.firstOrNull { it.id == project }?.title.orEmpty())
-                publish(at) {
-                    synchronized(pending) { taken[added.id] = added }
-                    // Added before anything was read, its project is not listed yet.
-                    _lists.update { lists -> place(withListOf(lists, added), added) }
-                    keepConfirmed()
-                }
-                null
-            } catch (e: VikunjaException) {
-                "could not add it: " + lineOf(e)
-            }
+        return within("could not add it: " + lineOf(VikunjaException(VikunjaException.Kind.SignedOut))) {
+            ask<Deferred<String?>> {
+                val blocked = blockedLine(model)
+                if (blocked != null) CompletableDeferred(blocked) else enqueue(writes) { create(title, dueToday) }
+            }.await()
         }
     }
 
     override fun pageOf(item: TodoItem): String? =
         account.addresses()?.second?.toHttpUrlOrNull()?.newBuilder()?.addPathSegment("tasks")?.addPathSegment(item.id)?.build()?.toString()
 
-    /** Drops everything read: the account is gone or another has come. Off the main thread, as it writes the cache. */
-    fun clear() = synchronized(publishing) {
-        epoch++
-        loaded = true
-        synchronized(pending) {
-            pending.clear()
-            taken.clear()
+    /**
+     * Ends the session in use, runs [change] (the account saved, or forgotten), then puts a new,
+     * empty session in its place, with the cache gone. Nothing of the old session runs once this
+     * has begun, and the new account is only used by the new session. Seen through to its end.
+     */
+    internal suspend fun <T> replace(change: suspend () -> T): T = withContext(NonCancellable) {
+        switching.withLock {
+            session.close()
+            val next = Session(fresh = true)
+            next.ask { next.start() }
+            try {
+                change()
+            } finally {
+                session = next
+                next.ask { next.republish() }
+            }
         }
-        keep(null)
-        readLists = emptyList()
-        _lists.value = emptyList()
-        _projects.value = emptyList()
-        _defaultProject.value = null
-        _line.value = null
-        readAt = Long.MIN_VALUE / 2
-        _addBlocked.value = blockedLine()
     }
+
+    /** Drops everything read: the account is gone or another has come. */
+    internal suspend fun clear() = replace {}
 
     /** Says again why adding cannot be done, after the account changed. */
-    fun accountChanged() {
-        _addBlocked.value = blockedLine()
+    suspend fun accountChanged() = within(Unit) { ask { republish() } }
+
+    /** Waits until every read and change asked so far has finished, shown and kept. */
+    internal suspend fun idle() = within(Unit) {
+        queue(reads) {}
+        queue(writes) {}
     }
 
-    // A call with a current JWT; turned down, the JWT is renewed once and the call made again.
-    // Made only while the account is still the one [at] was taken under: a sign-in to another
-    // account while a JWT was fetched or renewed would otherwise get this account's call.
-    private suspend fun <T> authed(at: Int, call: suspend (HttpUrl, String) -> T): T {
-        val (server, jwt) = still(at) { tokens.current() }
+    // Runs [work] in the session in use; once that session has ended, it gives [ended] instead.
+    private suspend fun <T> within(ended: T, work: suspend Session.() -> T): T {
+        val here = session
         return try {
-            call(server, jwt)
+            here.work()
+        } catch (e: CancellationException) {
+            if (!here.open && currentCoroutineContext().isActive) ended else throw e
+        }
+    }
+
+    /** One account's to-do: the only place its [Model] is read or changed. */
+    private inner class Session(fresh: Boolean) {
+        private val job = SupervisorJob()
+        private val scope = CoroutineScope(job + dispatcher)
+        private val steps = Channel<() -> Unit>(Channel.UNLIMITED)
+        val reads = Channel<suspend () -> Unit>(Channel.UNLIMITED)
+        val writes = Channel<suspend () -> Unit>(Channel.UNLIMITED)
+
+        @Volatile
+        var open = true
+            private set
+
+        // Only ever touched by a step.
+        var model = Model(loaded = fresh)
+            private set
+
+        private val actor = scope.launch {
+            for (step in steps) {
+                if (!isActive) break
+                step()
+            }
+        }
+
+        init {
+            scope.launch { for (work in reads) work() }
+            scope.launch { for (work in writes) work() }
+        }
+
+        /** Runs [step] in its turn and gives back what it gave. Throws [Ended] once the session has ended. */
+        suspend fun <T> ask(step: () -> T): T {
+            val answer = CompletableDeferred<T>(job)
+            if (!open || steps.trySend { answer.completeWith(runCatching(step)) }.isFailure) throw Ended()
+            return answer.await()
+        }
+
+        /** Hands [work] to [lane], after everything handed to it before; what it gives can be waited for. */
+        fun <T> enqueue(lane: Channel<suspend () -> Unit>, work: suspend () -> T): Deferred<T> {
+            val answer = CompletableDeferred<T>(job)
+            if (!open || lane.trySend { answer.completeWith(runCatching { work() }) }.isFailure) answer.cancel(Ended())
+            return answer
+        }
+
+        suspend fun <T> queue(lane: Channel<suspend () -> Unit>, work: suspend () -> T): T = enqueue(lane, work).await()
+
+        fun guard() {
+            if (!open) throw VikunjaException(VikunjaException.Kind.SignedOut)
+        }
+
+        /** Ends the session: no step runs once this returns, calls on their way are cancelled, and what they bring is dropped. */
+        suspend fun close() {
+            open = false
+            job.cancel()
+            actor.join()
+        }
+
+        /** A new account's first step: nothing shown, and nothing kept from the one before. */
+        fun start() {
+            write(null)
+            publish()
+        }
+
+        fun republish() = publish()
+
+        fun change(next: (Model) -> Model) {
+            model = next(model)
+            publish()
+        }
+
+        private fun publish() {
+            val now = model
+            _lists.value = shown(now)
+            _projects.value = now.projects
+            _defaultProject.value = now.defaultProject
+            _line.value = now.line
+            _reading.value = now.reading
+            _addBlocked.value = blockedLine(now)
+        }
+
+        // A read, in the read lane. The kept tasks first, the first time; then the server, unless
+        // a read finished moments ago and the owner did not ask.
+        suspend fun read(manual: Boolean) {
+            val go = ask {
+                load()
+                if (!manual && clock() - model.readAt < FRESH_MS) {
+                    false
+                } else {
+                    // What the server took so far is already in [Model.server]; this read collects anew.
+                    change { it.copy(reading = true, taken = emptyList()) }
+                    true
+                }
+            }
+            if (!go) return
+            val read = try {
+                val user = calls.user(::guard)
+                val projects = calls.projects(::guard).filter { !it.archived }
+                Result.success(Triple(user, projects, calls.openTasks(::guard)))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Result.failure(e)
+            }
+            ask {
+                read.onSuccess { (user, projects, tasks) ->
+                    change {
+                        it.copy(
+                            server = withTaken(listsOf(projects, tasks), it.taken),
+                            projects = projects,
+                            defaultProject = user.settings.defaultProject,
+                            taken = emptyList(),
+                            readAt = clock(),
+                            reading = false,
+                            line = null,
+                        )
+                    }
+                    keep()
+                }.onFailure { e ->
+                    val offline = (e as? VikunjaException)?.kind == VikunjaException.Kind.Offline
+                    change { it.copy(reading = false, line = if (offline) "cannot reach vikunja: showing what was read last" else lineOf(e)) }
+                }
+            }
+        }
+
+        // A tick, in the change lane: the whole task as the server has it, sent back with done
+        // changed. Taken, it becomes part of what the server has; refused, it goes, and the task
+        // shows as the server last had it (or as a later tick of it still on its way).
+        suspend fun send(tick: Tick, id: Long, checked: Boolean) {
+            val failed = try {
+                val task = calls.task(::guard, id)
+                calls.update(::guard, id, JsonObject(task + ("done" to JsonPrimitive(checked))))
+                null
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                e
+            }
+            ask {
+                if (failed == null) {
+                    change { it.copy(server = place(it.server, tick.item), pending = it.pending - tick, taken = it.taken + Taken(tick.item, false), line = null) }
+                    keep()
+                } else {
+                    change { it.copy(pending = it.pending - tick, line = (if (checked) "could not mark it done" else "could not mark it not done") + ": " + lineOf(failed)) }
+                }
+            }
+        }
+
+        // A new task, in the change lane. Before anything was read the default project is not
+        // known yet: it is asked for now.
+        suspend fun create(title: String, dueToday: Boolean): String? = try {
+            val project = ask { target(model) } ?: calls.user(::guard).settings.defaultProject.also { found ->
+                ask { change { it.copy(defaultProject = found) } }
+            }
+            if (project == 0L) {
+                NO_PROJECT
+            } else {
+                val body = buildJsonObject {
+                    put("title", title)
+                    if (dueToday) put("due_date", endOfToday())
+                }
+                val task = calls.create(::guard, project, body)
+                ask {
+                    val added = itemOf(task, model.projects.firstOrNull { it.id == project }?.title.orEmpty())
+                    // Added before anything was read, its project is not listed yet.
+                    change { it.copy(server = place(withListOf(it.server, added), added), taken = it.taken + Taken(added, true)) }
+                    keep()
+                }
+                null
+            }
         } catch (e: VikunjaException) {
-            if (e.kind != VikunjaException.Kind.SignedOut) throw e
-            val (again, fresh) = still(at) { tokens.afterRefusal(jwt) }
-            call(again, fresh)
+            "could not add it: " + lineOf(e)
+        }
+
+        // The kept tasks, once: only what was read for this same user on this same server, with
+        // what the server took since this session began made again over them.
+        private fun load() {
+            if (model.loaded) return
+            val kept = readKept()
+            change {
+                if (kept == null) {
+                    it.copy(loaded = true)
+                } else {
+                    it.copy(loaded = true, server = withTaken(kept.lists, it.taken), projects = kept.projects, defaultProject = it.defaultProject ?: kept.defaultProject)
+                }
+            }
+            if (model.taken.isNotEmpty()) keep()
+        }
+
+        // What the server has, kept for the next start: never what is still on its way. Not before
+        // the kept tasks have been read (they would be written over unread), nor while the default
+        // project is unknown (it would be kept as none).
+        private fun keep() {
+            val now = model
+            if (!now.loaded) return
+            val default = now.defaultProject ?: return
+            val (server, user) = account.owner() ?: return
+            write(json.encodeToString(Kept.serializer(), Kept(server, now.server, now.projects, default, user)))
+        }
+
+        // The cache only saves a read for the next start: when it cannot be written (a full disk)
+        // the tasks are still shown; an old one that cannot be removed stays tied to its server and user.
+        private fun write(text: String?) {
+            try {
+                cache.write(FILE, text)
+            } catch (e: IOException) {
+                // Read again from the server next time.
+            }
         }
     }
-
-    private suspend fun <T> still(at: Int, fetch: suspend () -> T): T {
-        if (epoch != at) throw VikunjaException(VikunjaException.Kind.SignedOut)
-        return fetch().also { if (epoch != at) throw VikunjaException(VikunjaException.Kind.SignedOut) }
-    }
-
-    // The cache only saves a read at the next start: when it cannot be written (a full disk) the
-    // tasks are still shown; an old one that cannot be removed stays tied to its server and user.
-    private fun keep(text: String?) {
-        try {
-            cache.write(FILE, text)
-        } catch (e: IOException) {
-            // Read again from the server next time.
-        }
-    }
-
-    // What the server has taken since the latest read, kept with that read, so a restart before
-    // the next read does not undo it. Not before the kept tasks have been read (they would be
-    // written over unread), nor while the default project is unknown (it would be kept as none).
-    private fun keepConfirmed() {
-        if (!loaded) return
-        val default = _defaultProject.value ?: return
-        val (server, user) = account.owner() ?: return
-        val lists = synchronized(pending) { taken.values.toList() }.fold(readLists) { all, item -> place(withListOf(all, item), item) }
-        keep(json.encodeToString(Kept.serializer(), Kept(server, lists, _projects.value, default, user)))
-    }
-
-    // Runs [change] only while the account is still the one [at] was taken under.
-    private inline fun publish(at: Int, change: () -> Unit) = synchronized(publishing) { if (epoch == at) change() }
 
     // The project new tasks go to: the one picked in settings, else the default in Vikunja (0 when
     // none is set); null while that default has not been read.
-    private fun target(): Long? = (account.state.value as? VikunjaAccount.State.SignedIn)?.project?.takeIf { it != 0L } ?: _defaultProject.value
+    private fun target(model: Model): Long? = (account.state.value as? VikunjaAccount.State.SignedIn)?.project?.takeIf { it != 0L } ?: model.defaultProject
 
     // A default project not read yet does not block: adding asks for it. Signed out, it is the
     // account's own line, the same one the section shows, so the page can show it once.
-    private fun blockedLine(): String? = when (val state = account.state.value) {
+    private fun blockedLine(model: Model): String? = when (val state = account.state.value) {
         is VikunjaAccount.State.SignedOut -> state.line ?: "sign in to vikunja to add tasks"
-        is VikunjaAccount.State.SignedIn -> if (target() == 0L) NO_PROJECT else null
+        is VikunjaAccount.State.SignedIn -> if (target(model) == 0L) NO_PROJECT else null
     }
-
-    // [id] as the server last had it: as a change it took since the latest read, else as that read.
-    private fun lastConfirmed(id: String): TodoItem? =
-        synchronized(pending) { taken[id] } ?: readLists.firstNotNullOfOrNull { list -> list.items.firstOrNull { it.id == id } }
 
     // Today's last minute in the phone's zone, as the server reads times.
     private fun endOfToday(): String {
         val today = Instant.ofEpochMilli(clock()).atZone(zone()).toLocalDate()
         return today.atTime(LocalTime.of(23, 59)).atZone(zone()).toOffsetDateTime().format(DateTimeFormatter.ISO_OFFSET_DATE_TIME)
     }
-
-    // [lists] with the changes the server has taken that a read may have missed.
-    private fun confirmed(lists: List<TodoList>): List<TodoList> =
-        synchronized(pending) { taken.values.toList() }.fold(lists) { all, item -> place(all, item) }
-
-    // [lists] with the taps still on their way, as the screen shows them.
-    private fun overlaid(lists: List<TodoList>): List<TodoList> =
-        synchronized(pending) { pending.values.map { it.item } }.fold(lists) { all, item -> place(all, item) }
 
     // Only what was read for this same user on this same server. A cache that cannot be read or
     // understood is passed over: the tasks are read from the server instead.
@@ -340,6 +460,39 @@ class VikunjaTodo(
             json.decodeFromString(Kept.serializer(), text).takeIf { it.server == server && it.user == user }?.let { it.copy(lists = unique(it.lists)) }
         } catch (e: Exception) {
             null
+        }
+    }
+
+    // Each call with a current JWT; turned down, the JWT is renewed once and the call made again.
+    private class ApiCalls(private val api: VikunjaApi, private val tokens: VikunjaTokens) : Calls {
+        override suspend fun user(guard: () -> Unit) = authed(guard) { server, jwt -> api.user(server, jwt) }
+
+        override suspend fun projects(guard: () -> Unit) = authed(guard) { server, jwt -> api.projects(server, jwt) }
+
+        override suspend fun openTasks(guard: () -> Unit) = authed(guard) { server, jwt -> api.openTasks(server, jwt) }
+
+        override suspend fun task(guard: () -> Unit, id: Long) = authed(guard) { server, jwt -> api.task(server, jwt, id) }
+
+        override suspend fun update(guard: () -> Unit, id: Long, task: JsonObject) {
+            authed(guard) { server, jwt -> api.update(server, jwt, id, task) }
+        }
+
+        override suspend fun create(guard: () -> Unit, project: Long, body: JsonObject) = authed(guard) { server, jwt -> api.create(server, jwt, project, body) }
+
+        // [guard] runs again once each JWT is in hand: an account change while one was fetched or
+        // renewed would otherwise send this account's call with the next account's JWT.
+        private suspend fun <T> authed(guard: () -> Unit, call: suspend (HttpUrl, String) -> T): T {
+            guard()
+            val (server, jwt) = tokens.current()
+            guard()
+            return try {
+                call(server, jwt)
+            } catch (e: VikunjaException) {
+                if (e.kind != VikunjaException.Kind.SignedOut) throw e
+                val (again, fresh) = tokens.afterRefusal(jwt)
+                guard()
+                call(again, fresh)
+            }
         }
     }
 
@@ -412,8 +565,6 @@ class VikunjaTodo(
         /** [lists] with [item]'s list in them, made empty when it is not listed yet (a task added before anything was read). */
         internal fun withListOf(lists: List<TodoList>, item: TodoItem): List<TodoList> =
             if (lists.any { it.id == item.listId }) lists else lists + TodoList(item.listId, item.listName, emptyList())
-
-        internal fun remove(lists: List<TodoList>, id: String): List<TodoList> = lists.map { list -> list.copy(items = list.items.filter { it.id != id }) }
 
         /** The one line for a failure, naming only its kind. */
         fun lineOf(e: Throwable): String = when ((e as? VikunjaException)?.kind) {

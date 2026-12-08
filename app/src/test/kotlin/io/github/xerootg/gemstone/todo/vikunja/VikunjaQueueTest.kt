@@ -1,0 +1,353 @@
+package io.github.xerootg.gemstone.todo.vikunja
+
+import io.github.xerootg.gemstone.backup.InstallBox
+import io.github.xerootg.gemstone.backup.MapBlobs
+import io.github.xerootg.gemstone.backup.MapFile
+import io.github.xerootg.gemstone.sources.feeds.Blobs
+import io.github.xerootg.gemstone.todo.TodoItem
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.async
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonPrimitive
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.time.ZoneOffset
+
+/** The server's side of the to-do, answered by hand, so every interleaving is played out in one order on one thread. */
+internal class FakeCalls(private val account: VikunjaAccount) : VikunjaTodo.Calls {
+    /** A call that reached the server: what it was, and the user whose JWT it carried. */
+    class Call(val what: String, val user: Long?) {
+        val answer = CompletableDeferred<Any>()
+    }
+
+    val sent = ArrayList<Call>()
+
+    // The answer arrives whether or not the session that asked is still there, as a real one would.
+    @Suppress("UNCHECKED_CAST")
+    private suspend fun <T> send(guard: () -> Unit, what: String): T {
+        guard()
+        val call = Call(what, account.owner()?.second)
+        sent += call
+        return withContext(NonCancellable) { call.answer.await() } as T
+    }
+
+    fun waiting(what: String): Call = sent.first { it.what == what && !it.answer.isCompleted }
+
+    override suspend fun user(guard: () -> Unit): VikunjaUser = send(guard, "user")
+
+    override suspend fun projects(guard: () -> Unit): List<VikunjaProject> = send(guard, "projects")
+
+    override suspend fun openTasks(guard: () -> Unit): List<VikunjaTask> = send(guard, "tasks")
+
+    override suspend fun task(guard: () -> Unit, id: Long): JsonObject = send(guard, "task $id")
+
+    override suspend fun update(guard: () -> Unit, id: Long, task: JsonObject) = send<Unit>(guard, "update $id ${task["done"]!!.jsonPrimitive.content}")
+
+    override suspend fun create(guard: () -> Unit, project: Long, body: JsonObject): VikunjaTask = send(guard, "create $project")
+}
+
+class VikunjaQueueTest {
+    private val cache = MapBlobs()
+    private val account = VikunjaAccount(MapFile(), InstallBox())
+    private val fake = FakeCalls(account)
+
+    private val user7 = VikunjaUser(7, "sam", settings = VikunjaUserSettings(3))
+    private val projects = listOf(VikunjaProject(3, "Inbox"), VikunjaProject(4, "House"))
+    private val tasks = listOf(VikunjaTask(11, "Bins out", projectId = 4), VikunjaTask(12, "Someday", projectId = 3))
+
+    private fun signIn(user: Long) = account.save("https://tasks.example/", "https://tasks.example/", "sam", "authentik", VikunjaSession("jwt-$user", "r-$user"), user)
+
+    private fun TestScope.source(calls: VikunjaTodo.Calls = fake, kept: Blobs = cache) =
+        VikunjaTodo(account, calls, kept, { 1_800_000_000_000L }, { ZoneOffset.UTC }, StandardTestDispatcher(testScheduler))
+
+    private fun task(id: Long, done: Boolean) = JsonObject(mapOf("id" to JsonPrimitive(id), "done" to JsonPrimitive(done)))
+
+    private fun TestScope.answer(what: String, value: Any) {
+        runCurrent()
+        fake.waiting(what).answer.complete(value)
+        runCurrent()
+    }
+
+    private fun TestScope.refuse(what: String) {
+        runCurrent()
+        fake.waiting(what).answer.completeExceptionally(VikunjaException(VikunjaException.Kind.Failed, 500))
+        runCurrent()
+    }
+
+    // A tick the server takes: the task read, then written back.
+    private fun TestScope.take(id: Long, done: Boolean) {
+        answer("task $id", task(id, !done))
+        answer("update $id $done", Unit)
+    }
+
+    private fun TestScope.read(todo: VikunjaTodo, answer: List<VikunjaTask> = tasks, user: VikunjaUser = user7) {
+        val reading = launch { todo.refresh(manual = true) }
+        answer("user", user)
+        answer("projects", projects)
+        answer("tasks", answer)
+        advanceUntilIdle()
+        assertTrue(reading.isCompleted)
+    }
+
+    private fun VikunjaTodo.item(id: String): TodoItem? = lists.value.flatMap { it.items }.firstOrNull { it.id == id }
+
+    private fun kept(id: String): Boolean? {
+        val text = cache.read("tasks.json") ?: return null
+        val found = Regex("""\{"id":"$id"[^}]*"checked":(true|false)""").find(text) ?: return null
+        return found.groupValues[1].toBoolean()
+    }
+
+    @Test
+    fun aTickQueuedBehindAnotherIsNeverSentOnceAnotherAccountSignsIn() = runTest {
+        signIn(7)
+        val todo = source()
+        read(todo)
+        launch { todo.setChecked(todo.item("11")!!, true) }
+        launch { todo.setChecked(todo.item("12")!!, true) }
+        runCurrent()
+        val before = fake.sent.size
+        launch { todo.replace { signIn(8) } }
+        runCurrent()
+        // The first tick's answer still comes back; nothing more goes out for it or the one behind it.
+        fake.waiting("task 11").answer.complete(task(11, false))
+        advanceUntilIdle()
+        assertEquals(before, fake.sent.size)
+        assertTrue(todo.lists.value.isEmpty())
+        // The new account's own calls carry its JWT.
+        backgroundScope.launch { todo.refresh(manual = true) }
+        runCurrent()
+        assertEquals(8L, fake.sent.last().user)
+    }
+
+    @Test
+    fun aTickMadeWhileTheAccountChangesIsNeitherShownNorSent() = runTest {
+        signIn(7)
+        val todo = source()
+        read(todo)
+        val bins = todo.item("11")!!
+        val saving = CompletableDeferred<Unit>()
+        val switching = launch { todo.replace { saving.await(); signIn(8) } }
+        runCurrent()
+        val before = fake.sent.size
+        val tick = launch { todo.setChecked(bins, true) }
+        runCurrent()
+        assertTrue(tick.isCompleted)
+        assertNull(todo.item("11"))
+        saving.complete(Unit)
+        advanceUntilIdle()
+        assertTrue(switching.isCompleted)
+        assertEquals(before, fake.sent.size)
+        assertTrue(todo.lists.value.isEmpty())
+    }
+
+    @Test
+    fun anAccountChangeBetweenReadingATaskAndWritingItStopsTheWrite() = runTest {
+        signIn(7)
+        val todo = source()
+        read(todo)
+        launch { todo.setChecked(todo.item("11")!!, true) }
+        runCurrent()
+        launch { todo.clear() }
+        runCurrent()
+        fake.waiting("task 11").answer.complete(task(11, false))
+        advanceUntilIdle()
+        assertTrue(fake.sent.none { it.what.startsWith("update") })
+        assertTrue(todo.lists.value.isEmpty())
+        assertNull(cache.read("tasks.json"))
+    }
+
+    @Test
+    fun doneThenNotDoneAreTakenShownAndKeptInTheOrderMade() = runTest {
+        signIn(7)
+        val todo = source()
+        read(todo)
+        val bins = todo.item("11")!!
+        launch { todo.setChecked(bins, true) }
+        launch { todo.setChecked(bins.copy(checked = true), false) }
+        runCurrent()
+        assertFalse(todo.item("11")!!.checked)
+        take(11, true)
+        // The second tick is still on its way, and still shown.
+        assertFalse(todo.item("11")!!.checked)
+        assertEquals(true, kept("11"))
+        take(11, false)
+        advanceUntilIdle()
+        assertEquals(listOf("update 11 true", "update 11 false"), fake.sent.map { it.what }.filter { it.startsWith("update") })
+        assertFalse(todo.item("11")!!.checked)
+        assertEquals(false, kept("11"))
+    }
+
+    @Test
+    fun tickUntickTickEndsTicked() = runTest {
+        signIn(7)
+        val todo = source()
+        read(todo)
+        val bins = todo.item("11")!!
+        launch { todo.setChecked(bins, true) }
+        launch { todo.setChecked(bins.copy(checked = true), false) }
+        launch { todo.setChecked(bins, true) }
+        runCurrent()
+        assertTrue(todo.item("11")!!.checked)
+        take(11, true)
+        take(11, false)
+        assertTrue(todo.item("11")!!.checked)
+        take(11, true)
+        advanceUntilIdle()
+        assertEquals(listOf("update 11 true", "update 11 false", "update 11 true"), fake.sent.map { it.what }.filter { it.startsWith("update") })
+        assertTrue(todo.item("11")!!.checked)
+        assertEquals(true, kept("11"))
+    }
+
+    @Test
+    fun aTickTakenWhileAReadIsOnItsWayOutlastsThatRead() = runTest {
+        signIn(7)
+        val todo = source()
+        read(todo)
+        val reading = launch { todo.refresh(manual = true) }
+        answer("user", user7)
+        launch { todo.setChecked(todo.item("11")!!, true) }
+        take(11, true)
+        // The read's answer was made before the tick reached the server.
+        answer("projects", projects)
+        answer("tasks", tasks)
+        advanceUntilIdle()
+        assertTrue(reading.isCompleted)
+        assertTrue(todo.item("11")!!.checked)
+        assertEquals(true, kept("11"))
+        assertNull(todo.line.value)
+    }
+
+    @Test
+    fun aReadFinishingWhileATickIsOnItsWayShowsTheTickButKeepsItOnlyOnceTaken() = runTest {
+        signIn(7)
+        val todo = source()
+        read(todo)
+        launch { todo.setChecked(todo.item("11")!!, true) }
+        runCurrent()
+        read(todo)
+        assertTrue(todo.item("11")!!.checked)
+        assertEquals(false, kept("11"))
+        take(11, true)
+        advanceUntilIdle()
+        assertTrue(todo.item("11")!!.checked)
+        assertEquals(true, kept("11"))
+    }
+
+    @Test
+    fun aTaskAddedDuringAReadStaysAfterIt() = runTest {
+        signIn(7)
+        val todo = source()
+        read(todo)
+        val reading = launch { todo.refresh(manual = true) }
+        answer("user", user7)
+        val adding = async { todo.add("Call back", dueToday = false) }
+        answer("create 3", VikunjaTask(15, "Call back", projectId = 3))
+        assertNull(adding.await())
+        answer("projects", projects)
+        answer("tasks", tasks)
+        advanceUntilIdle()
+        assertTrue(reading.isCompleted)
+        assertEquals("Call back", todo.item("15")!!.text)
+        assertEquals(false, kept("15"))
+    }
+
+    @Test
+    fun aTaskAddedWhileATickIsOnItsWayShowsWithTheTickStillOverIt() = runTest {
+        signIn(7)
+        val todo = source()
+        read(todo)
+        launch { todo.setChecked(todo.item("11")!!, true) }
+        val adding = async { todo.add("Call back", dueToday = false) }
+        runCurrent()
+        // The change lane sends the tick first: its read is answered, its write is still out.
+        answer("task 11", task(11, false))
+        assertTrue(todo.item("11")!!.checked)
+        answer("update 11 true", Unit)
+        answer("create 3", VikunjaTask(15, "Call back", projectId = 3))
+        assertNull(adding.await())
+        advanceUntilIdle()
+        assertTrue(todo.item("11")!!.checked)
+        assertEquals("Call back", todo.item("15")!!.text)
+        assertEquals(true, kept("11"))
+        assertEquals(false, kept("15"))
+    }
+
+    @Test
+    fun signingOutWithChangesOnTheirWaySendsAndShowsNothingAfter() = runTest {
+        signIn(7)
+        val todo = source()
+        read(todo)
+        launch { todo.setChecked(todo.item("11")!!, true) }
+        launch { todo.setChecked(todo.item("12")!!, true) }
+        val adding = async { todo.add("Call back", dueToday = false) }
+        runCurrent()
+        val before = fake.sent.size
+        launch { todo.replace { account.forget() } }
+        runCurrent()
+        fake.waiting("task 11").answer.complete(task(11, false))
+        advanceUntilIdle()
+        assertEquals(before, fake.sent.size)
+        assertTrue(todo.lists.value.isEmpty())
+        assertNull(todo.line.value)
+        assertNull(cache.read("tasks.json"))
+        // Not added, and it says so.
+        assertNotNull(adding.await())
+    }
+
+    @Test
+    fun signingInAsAnotherAccountRightAfterShowsOnlyThatAccountsTasks() = runTest {
+        signIn(7)
+        val todo = source()
+        read(todo)
+        launch { todo.setChecked(todo.item("11")!!, true) }
+        runCurrent()
+        launch { todo.replace { signIn(8) } }
+        runCurrent()
+        val before = fake.sent.size
+        read(todo, answer = listOf(VikunjaTask(30, "Theirs", projectId = 3)), user = VikunjaUser(8, "kim", settings = VikunjaUserSettings(3)))
+        // The old account's tick answers late; it changes nothing.
+        fake.waiting("task 11").answer.complete(task(11, false))
+        advanceUntilIdle()
+        assertEquals(listOf("30"), todo.lists.value.flatMap { it.items }.map { it.id })
+        assertTrue(fake.sent.drop(before).all { it.user == 8L })
+        assertNull(kept("11"))
+        assertEquals(false, kept("30"))
+    }
+
+    @Test
+    fun afterARestartTheCacheHoldsOnlyWhatTheServerTook() = runTest {
+        signIn(7)
+        val todo = source()
+        read(todo)
+        launch { todo.setChecked(todo.item("11")!!, true) }
+        take(11, true)
+        launch { todo.setChecked(todo.item("12")!!, true) }
+        refuse("task 12")
+        backgroundScope.launch { todo.setChecked(todo.item("11")!!, false) }
+        runCurrent()
+        backgroundScope.launch { todo.add("Call back", dueToday = false) }
+        runCurrent()
+        // Restarted here: the untick and the new task never had an answer.
+        val again = source(FakeCalls(account))
+        val reading = backgroundScope.launch { again.refresh(manual = false) }
+        runCurrent()
+        val shown = again.lists.value.flatMap { it.items }
+        assertTrue(shown.single { it.id == "11" }.checked)
+        assertFalse(shown.single { it.id == "12" }.checked)
+        assertTrue(shown.none { it.id == "15" })
+        assertFalse(reading.isCompleted)
+    }
+}

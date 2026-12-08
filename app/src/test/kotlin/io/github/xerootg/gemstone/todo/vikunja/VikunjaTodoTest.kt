@@ -301,7 +301,8 @@ class VikunjaTodoTest {
             first.join()
             second.join()
         }
-        assertEquals(before + 2, server.requestCount)
+        // The first tick's read of the task, and nothing after: its write is not sent once the account changed.
+        assertEquals(before + 1, server.requestCount)
         assertTrue(items().isEmpty())
         assertNull(todo.line.value)
     }
@@ -337,6 +338,7 @@ class VikunjaTodoTest {
             // The page goes while the write is on its way: the write finishes, and is kept.
             tick.cancel()
             tick.join()
+            todo.idle()
         }
         assertEquals(before + 2, server.requestCount)
         assertTrue(items().single { it.id == "11" }.checked)
@@ -440,7 +442,7 @@ class VikunjaTodoTest {
     @Test
     fun beforeTheFirstReadAddingIsNotBlockedAndAsksForTheDefaultProject() {
         // Signed in, nothing read or kept yet: the default project is not known, which is not "none set".
-        todo.accountChanged()
+        runBlocking { todo.accountChanged() }
         assertNull(todo.defaultProject.value)
         assertNull(todo.addBlocked.value)
         server.enqueue(json(user))

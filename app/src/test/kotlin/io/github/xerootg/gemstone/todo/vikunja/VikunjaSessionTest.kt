@@ -68,7 +68,10 @@ class VikunjaSessionTest {
         assertEquals("authentik", state.via)
         // Only the sealed session holds the tokens: nothing else stored names them.
         val stored = rig.values.map[VikunjaAccount.KEY] as String
-        assertTrue(issued !in stored && "r1" !in stored)
+        // (The sealed field is random text, which can hold any two letters by chance, so it is left out of the check.)
+        val plain = Json.parseToJsonElement(stored).jsonObject.filterKeys { it != VikunjaAccount.SESSION_FIELD }.toString()
+        assertTrue(issued !in plain && "r1" !in plain)
+        assertTrue(issued !in stored)
     }
 
     @Test
