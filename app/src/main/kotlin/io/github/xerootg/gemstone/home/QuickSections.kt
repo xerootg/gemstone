@@ -187,9 +187,10 @@ internal fun Folding(open: Boolean, content: @Composable ColumnScope.() -> Unit)
 }
 
 // The width of an app's expander at the right of its row, in units, and how far it stops short of
-// the list's right edge, as rows do, so its whole cell is clear of the menu's button beside it.
+// the list's right edge: a few units more than rows keep, since its cell reaches right to that
+// margin and tilt shifts the list sideways, and it must stay clear of the menu's button beside it.
 private const val ExpanderWidth = 48f
-private const val ExpanderRight = 8f
+private const val ExpanderRight = 12f
 
 // How far an app's notifications stand in under it, in units: past its icon, or a step in without icons.
 private const val NoteIndentIcon = RowPicture + 9f

@@ -64,6 +64,23 @@ fun quickList(pins: List<Pin>, recents: List<String>, hidden: Set<String>): Quic
     QuickList(pins, recents.filter { it !in hidden })
 
 /**
+ * The [pins] that draw a row on the quick list, in order: an app's while the app is installed
+ * (its key in [apps]), a place's while the place is still saved (its id in [places]), an action's
+ * unless [gone] says it no longer exists. A contact's always draws, and so does a shortcut's, greyed
+ * with a line when it cannot be started. The rows and the folded part's count both come from this,
+ * so the count never takes in a pin that shows nothing.
+ */
+fun drawnPins(pins: List<Pin>, apps: Set<String>, places: Set<String>, gone: (Pin.Action) -> Boolean): List<Pin> =
+    pins.filter { pin ->
+        when (pin) {
+            is Pin.App -> pin.key in apps
+            is Pin.Place -> pin.id in places
+            is Pin.Action -> !gone(pin)
+            is Pin.Contact, is Pin.Shortcut -> true
+        }
+    }
+
+/**
  * Why the app [pkg] cannot be hidden, or null when it can. The launcher (either of its copies,
  * whose ids start with [launcher]) and the phone's settings app (any of [settings], the apps
  * that open the phone's settings) stay in the lists, so the way back to every choice is never

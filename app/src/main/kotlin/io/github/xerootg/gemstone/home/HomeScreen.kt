@@ -69,6 +69,7 @@ import io.github.xerootg.gemstone.calendar.rememberTimeSetting
 import io.github.xerootg.gemstone.calendar.rememberTodayAhead
 import io.github.xerootg.gemstone.apps.Internet
 import io.github.xerootg.gemstone.apps.ShortcutPinRow
+import io.github.xerootg.gemstone.apps.drawnPins
 import io.github.xerootg.gemstone.apps.rememberPinnedShortcuts
 import io.github.xerootg.gemstone.apps.quickList
 import io.github.xerootg.gemstone.apps.defaultBrowser
@@ -620,8 +621,11 @@ private fun QuickList(
                         }
                     }
                 }
-                HomeSection.Pins -> QuickSection("pins", fold, shown.pins.size, toggle) {
-                    PinRows(app, shown.pins, byKey, notes, onOpenScreen, onOpenContact)
+                HomeSection.Pins -> {
+                    val drawn = drawnPins(shown.pins, byKey.keys, places.mapTo(HashSet()) { it.id }) { app.automation.pinned(it) == Pinned.Gone }
+                    QuickSection("pins", fold, drawn.size, toggle) {
+                        PinRows(app, drawn, byKey, notes, onOpenScreen, onOpenContact)
+                    }
                 }
                 HomeSection.History -> if (recents.isNotEmpty()) {
                     QuickSection("history", fold, recents.size, toggle) {
