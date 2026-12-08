@@ -1,7 +1,7 @@
 GEMSTONE: ARCHITECTURE
 
 Media engine
-============
+------------
 
 Playback, queue and library live in media/; the music screens in music/ only read from
 it, and so do the video screens in videos/. Every place media comes from implements one small interface,
@@ -129,7 +129,7 @@ videos puts the music queue aside, and closing the player puts it back. The serv
 system it is playing a film's sound rather than music whenever the current item is a video.
 
 The motion framework
-====================
+--------------------
 
 Everything in motion/ and ui/Components.kt exists to make screens move the Zune HD way,
 so that a new screen gets the behaviour by declaring what its parts are. Timings and
@@ -176,4 +176,3 @@ toward you), not sideways.
 - Context menu and letter picker overlays with their own short arrivals.
 
 No Material components are used.
-

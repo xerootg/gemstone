@@ -1,7 +1,7 @@
 GEMSTONE: CREDITS AND TRADEMARKS
 
 Credits
-=======
+-------
 
 - Typeface: Selawik (https://github.com/microsoft/Selawik) by Microsoft, under the SIL Open
   Font License 1.1 (third_party/selawik/LICENSE.txt).
@@ -37,7 +37,7 @@ Credits
   Bouncy Castle licence, an MIT licence (third_party/bouncycastle/LICENSE).
 
 Not affiliated with Microsoft
-=============================
+-----------------------------
 
 This is an independent, non-commercial, open-source project. It is not affiliated with,
 endorsed by, sponsored by, approved by, or in any way officially connected with Microsoft

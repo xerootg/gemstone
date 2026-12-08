@@ -9,7 +9,7 @@ listening, Ratings, Scrobbling, Settings, Accounts, Backup, Install.
 Use your browser’s find function to jump to a section.
 
 What works
-==========
+----------
 
 
 Home
@@ -723,7 +723,7 @@ as a further source.
 
 
 Install
-=======
+-------
 
 Merges to main are published as signed releases on GitHub unless the release is skipped, and the easiest way to get
 them and keep them updated is Obtainium (https://github.com/ImranR98/Obtainium): tap
@@ -750,4 +750,3 @@ Release builds are signed with the project's release key, and a build you make y
 signed with your local debug key. Android will not update an app across different keys, so
 if a debug build is installed, uninstall it once before installing a release (and the other
 way round).
-
