@@ -11,8 +11,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import io.github.xerootg.gemstone.GemApp
+import io.github.xerootg.gemstone.contacts.ConversationPicture
 import io.github.xerootg.gemstone.data.AppEntry
+import io.github.xerootg.gemstone.data.Conversations
 import io.github.xerootg.gemstone.data.Pin
+import io.github.xerootg.gemstone.ui.AllLines
 import io.github.xerootg.gemstone.ui.LocalOverlay
 import io.github.xerootg.gemstone.ui.LocalPalette
 import io.github.xerootg.gemstone.ui.GemRow
@@ -57,21 +60,28 @@ fun rememberPinnedShortcuts(app: GemApp, pins: List<Pin.Shortcut>): PinnedShortc
 
 /**
  * A pinned shortcut on the quick list: its label and its app's name, starting the shortcut on a
- * tap. One that cannot be started stays in place, greyed, with a line saying why; a tap or hold
- * then offers to remove it. Until the first look it is taken as usable.
+ * tap. A conversation shows its own picture. One that cannot be started stays in place, greyed,
+ * with a line saying why; a tap or hold then offers to remove it. Until the first look it is taken as usable.
  */
 @Composable
 fun ShortcutPinRow(app: GemApp, pin: Pin.Shortcut, entry: AppEntry?, looked: PinnedShortcuts?) {
     val overlay = LocalOverlay.current
     val palette = LocalPalette.current
-    val label = looked?.of(pin)?.shortLabel?.toString()?.takeIf { it.isNotBlank() } ?: pin.label
+    val info = looked?.of(pin)
+    val label = info?.shortLabel?.toString()?.takeIf { it.isNotBlank() } ?: pin.label
     val blocked = shortcutBlockedLine(looked?.state(pin) ?: ShortcutState.Ready, entry?.label)
     val menu = { overlay.show(label, listOf(pinAction(app, pin))) }
     GemRow(
         title = label,
         detail = blocked ?: entry?.label,
+        detailLines = if (blocked != null) AllLines else 2,
         titleColor = if (blocked != null) palette.faint else Color.Unspecified,
-        leading = if (app.prefs.showIcons && entry != null) ({ AppIcon(app.apps, entry) }) else null,
+        leading = when {
+            // A conversation shows its own picture, with its app's icon on the corner.
+            info != null && Conversations.isConversation(info) -> ({ ConversationPicture(app, info, entry) })
+            app.prefs.showIcons && entry != null -> ({ AppIcon(app.apps, entry) })
+            else -> null
+        },
         onLongClick = menu,
         onClick = { if (blocked != null) menu() else startShortcut(app, overlay, pin) },
     )

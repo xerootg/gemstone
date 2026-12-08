@@ -51,6 +51,11 @@ import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
@@ -262,7 +267,9 @@ const val RowPictureLarge = 60f
  * Nothing changes at the first touch, so scrolling past a row does not flash it; held, the name
  * glows and the detail brightens, then the menu opens. Rows of people and messages pass [quick]
  * and answer sooner. A row that cannot be used is greyed and takes no touch. [clickLabel] tells
- * a screen reader what a tap does where the title alone does not.
+ * a screen reader what a tap does where the title alone does not. [description], where given, is
+ * what a screen reader says for the whole row in place of its text, for a row whose text reads
+ * badly aloud; the tap and the hold stay as they are.
  */
 @Composable
 fun GemRow(
@@ -277,6 +284,7 @@ fun GemRow(
     pictureRow: Boolean = false,
     quick: Boolean = false,
     clickLabel: String? = null,
+    description: String? = null,
     onClick: () -> Unit,
 ) {
     val palette = LocalPalette.current
@@ -292,6 +300,7 @@ fun GemRow(
             modifier
                 .fillMaxWidth()
                 .heightIn(min = gemUnits(if (detail == null && !big) 48f else 64f))
+                .then(description?.let { said(it, clickLabel, onClick, onLongClick, enabled) } ?: Modifier)
                 .gemHold(hold, onLongClick, onClick, enabled, onClickLabel = clickLabel)
                 .padding(horizontal = gemUnits(8f)),
         ) {
@@ -325,6 +334,16 @@ fun GemRow(
         }
     }
 }
+
+// A row's semantics replaced by [description]: the text under it is dropped, so it is not read
+// as well, and the tap and hold the clearing would also drop are given back with their labels.
+private fun said(description: String, clickLabel: String?, tap: () -> Unit, hold: (() -> Unit)?, enabled: Boolean) =
+    Modifier.clearAndSetSemantics {
+        contentDescription = description
+        onClick(clickLabel) { tap(); true }
+        if (hold != null) onLongClick { hold(); true }
+        if (!enabled) disabled()
+    }
 
 /** The strip waits while the page comes in, then grows into place from below and to the right. */
 private val StripMoves = Moves(

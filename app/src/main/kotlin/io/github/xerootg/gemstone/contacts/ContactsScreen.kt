@@ -14,11 +14,16 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import android.content.pm.ShortcutInfo
+import io.github.xerootg.gemstone.data.AppEntry
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import io.github.xerootg.gemstone.GemApp
+import io.github.xerootg.gemstone.ui.rememberReturns
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.ui.Alignment
@@ -136,14 +141,31 @@ private fun ContactList(app: GemApp, contacts: List<Contact>, grouped: Boolean, 
     }
 }
 
+/**
+ * A contact's page: call, text and email rows, then the ways apps reach them (a chat or a call
+ * an app added to the contact, and the conversations apps offer with them), then pinning and
+ * the contact card. The apps' ways are read again on each return, as an app may have changed them meanwhile.
+ */
 @Composable
 fun ContactDetailScreen(app: GemApp, contact: Contact) {
     val methods by produceState<ContactMethods?>(null, contact.id) { value = app.contacts.methods(contact.id) }
+    val returns = rememberReturns()
+    val changed by app.shortcuts.changed.collectAsState()
+    val apps by app.apps.apps.collectAsState()
+    // Null until first read, so the page comes in whole; a later read keeps the old rows meanwhile.
+    val appMethods by produceState<List<AppMethod>?>(null, contact.id, returns) { value = app.contactApps.of(contact.id) }
+    val talks by produceState<List<Pair<AppEntry, ShortcutInfo>>?>(null, contact.id, changed, returns, apps) {
+        value = withContext(Dispatchers.IO) {
+            app.shortcuts.conversationsWith(contact.lookup, contact.id).mapNotNull { info -> entryOf(apps, info.`package`)?.let { it to info } }
+        }
+    }
     val pin = pinOf(contact)
     GemScreen(contact.name.lowercase()) {
         val list = rememberLazyListState()
         LazyColumn(Modifier.fillMaxSize().scrollBar(list), list, contentPadding = WindowInsets.navigationBars.asPaddingValues()) {
             val loaded = methods ?: return@LazyColumn
+            val viaApps = appMethods ?: return@LazyColumn
+            val conversations = talks ?: return@LazyColumn
             var slot = 0
             for ((label, number) in loaded.phones) {
                 val callSlot = slot++
@@ -160,6 +182,14 @@ fun ContactDetailScreen(app: GemApp, contact: Contact) {
                 item {
                     GemRow("email $label", Modifier.gemItem(emailSlot), detail = address) { app.contacts.email(address) }
                 }
+            }
+            for (method in viaApps) {
+                val methodSlot = slot++
+                item(key = "m${method.dataId}") { MethodRow(app, contact, method, viaApps, Modifier.gemItem(methodSlot)) }
+            }
+            for ((entry, info) in conversations) {
+                val talkSlot = slot++
+                item(key = "s${entry.key}|${info.id}") { ConversationRow(app, entry, info, Modifier.gemItem(talkSlot)) }
             }
             val tail = slot
             item {

@@ -7,6 +7,7 @@ import android.os.Process
 import android.util.Log
 import android.util.Xml
 import io.github.xerootg.gemstone.data.AppChoices
+import io.github.xerootg.gemstone.contacts.ContactApps
 import io.github.xerootg.gemstone.data.AppShortcuts
 import io.github.xerootg.gemstone.automation.ActionHttp
 import io.github.xerootg.gemstone.automation.Automation
@@ -119,6 +120,10 @@ class GemApp : Application() {
     lateinit var shortcuts: AppShortcuts
         private set
     lateinit var contacts: ContactsRepo
+        private set
+
+    /** The ways messaging apps reach each contact, read from the same contacts. */
+    lateinit var contactApps: ContactApps
         private set
 
     /** The phone's calendar, read while access is allowed. */
@@ -266,6 +271,7 @@ class GemApp : Application() {
         apps = AppsRepo(this, prefs.appNames, prefs::forgetApp)
         shortcuts = AppShortcuts(this)
         contacts = ContactsRepo(this)
+        contactApps = ContactApps(this)
         calendar = CalendarRepo(this).also { it.refresh() }
         // Beside the other settings, so the places go wherever the phone's backup takes those.
         places = PlaceStore(PreferenceValues(getSharedPreferences(StoredFiles.SETTINGS, MODE_PRIVATE)))

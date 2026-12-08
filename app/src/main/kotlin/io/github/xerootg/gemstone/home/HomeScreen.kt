@@ -58,6 +58,7 @@ import io.github.xerootg.gemstone.market.appUpdatesLine
 import io.github.xerootg.gemstone.market.rememberUpdateCount
 import io.github.xerootg.gemstone.GemApp
 import io.github.xerootg.gemstone.apps.AppListRow
+import io.github.xerootg.gemstone.contacts.MethodPinRow
 import io.github.xerootg.gemstone.automation.PinTap
 import io.github.xerootg.gemstone.automation.Pinned
 import io.github.xerootg.gemstone.automation.actionLine
@@ -188,6 +189,7 @@ fun HomeScreen(
     onOpenNowPlaying: () -> Unit,
     onOpenEarbuds: () -> Unit,
     expandNotifications: () -> Unit,
+    requestContacts: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
     val playing by app.playback.current.collectAsState()
@@ -303,6 +305,7 @@ fun HomeScreen(
                     onOpenContact = onOpenContact,
                     onOpenNowPlaying = onOpenNowPlaying,
                     onOpenEarbuds = onOpenEarbuds,
+                    requestContacts = requestContacts,
                     modifier = Modifier.quickListPlace({ state.reveal.value }, widthPx, heightPx) { r ->
                         turnInDepth(tilt, quickListDepth(r), widthPx)
                     },
@@ -544,6 +547,7 @@ private fun QuickList(
     onOpenContact: (Contact) -> Unit,
     onOpenNowPlaying: () -> Unit,
     onOpenEarbuds: () -> Unit,
+    requestContacts: () -> Unit,
     modifier: Modifier,
 ) {
     val playing by app.playback.current.collectAsState()
@@ -632,7 +636,7 @@ private fun QuickList(
                     QuickSection("pins", fold, drawn.size, toggle) {
                         // The hint follows the saved pins, not the drawn ones, so it never shows
                         // while the app list is still loading or a work profile is paused.
-                        PinRows(app, drawn, hint = shown.pins.isEmpty(), byKey, notes, onOpenScreen, onOpenContact)
+                        PinRows(app, drawn, hint = shown.pins.isEmpty(), byKey, notes, onOpenScreen, onOpenContact, requestContacts)
                     }
                 }
                 HomeSection.History -> if (recents.isNotEmpty()) {
@@ -671,6 +675,7 @@ private fun PinRows(
     notes: Map<String, List<Note>>,
     onOpenScreen: (Screen) -> Unit,
     onOpenContact: (Contact) -> Unit,
+    requestContacts: () -> Unit,
 ) {
     val palette = LocalPalette.current
     val overlay = LocalOverlay.current
@@ -697,6 +702,7 @@ private fun PinRows(
                 AppListRow(app, entry, notes[entry.owner])
             }
             is Pin.Shortcut -> ShortcutPinRow(app, pin, byKey[pin.appKey], shortcuts)
+            is Pin.Method -> MethodPinRow(app, pin, requestContacts)
             is Pin.Contact -> {
                 val contact = Contact(pin.id, pin.lookup, pin.name, starred = false)
                 GemRow(
@@ -761,9 +767,10 @@ private fun PinRows(
 /** The line shown in place of pins when there are none, its lines set close. */
 private val PinsHint = GemType.Note.copy(lineHeight = 22.sp)
 
+/** A person's initial on the accent colour, [size] units square, standing in for their picture. */
 @Composable
-fun InitialTile(name: String) {
-    Box(Modifier.size(gemUnits(RowPicture)).background(LocalPalette.current.accent), contentAlignment = Alignment.Center) {
+fun InitialTile(name: String, size: Float = RowPicture) {
+    Box(Modifier.size(gemUnits(size)).background(LocalPalette.current.accent), contentAlignment = Alignment.Center) {
         GemText(name.trim().take(1).uppercase(), GemType.Item, color = Color.White)
     }
 }
