@@ -564,6 +564,7 @@ private fun QuickList(
     }
     val hidden by app.prefs.hiddenApps.collectAsState()
     val byKey = remember(apps) { apps.associateBy { it.key } }
+    val placeIds = remember(places) { places.mapTo(HashSet()) { it.id } }
     val shown = quickList(app.prefs.pins, app.prefs.recents, hidden)
     // A package can have several launcher activities; the first stands for it.
     val byOwner = remember(apps) { apps.asReversed().associateBy { it.owner } }
@@ -622,9 +623,11 @@ private fun QuickList(
                     }
                 }
                 HomeSection.Pins -> {
-                    val drawn = drawnPins(shown.pins, byKey.keys, places.mapTo(HashSet()) { it.id }) { app.automation.pinned(it) == Pinned.Gone }
+                    val drawn = drawnPins(shown.pins, byKey.keys, placeIds) { app.automation.pinned(it) == Pinned.Gone }
                     QuickSection("pins", fold, drawn.size, toggle) {
-                        PinRows(app, drawn, byKey, notes, onOpenScreen, onOpenContact)
+                        // The hint follows the saved pins, not the drawn ones, so it never shows
+                        // while the app list is still loading or a work profile is paused.
+                        PinRows(app, drawn, hint = shown.pins.isEmpty(), byKey, notes, onOpenScreen, onOpenContact)
                     }
                 }
                 HomeSection.History -> if (recents.isNotEmpty()) {
@@ -648,11 +651,12 @@ private fun QuickList(
 /** How many of today's events the quick list shows. */
 private const val TodayRows = 3
 
-/** The pins, or a line saying how to pin something while there are none. */
+/** The pins that draw a row, or, with [hint] (nothing pinned at all), a line saying how to pin something. */
 @Composable
 private fun PinRows(
     app: GemApp,
     pins: List<Pin>,
+    hint: Boolean,
     byKey: Map<String, AppEntry>,
     notes: Map<String, List<Note>>,
     onOpenScreen: (Screen) -> Unit,
@@ -667,7 +671,7 @@ private fun PinRows(
     // Read so the pinned actions are asked again whenever anything about them changes.
     app.automation.updates.collectAsState().value
     val shortcuts = rememberPinnedShortcuts(app, pins.filterIsInstance<Pin.Shortcut>())
-    if (pins.isEmpty()) {
+    if (hint) {
         GemText(
             "long-press an app, a contact, a place or an action to pin it here",
             PinsHint,
