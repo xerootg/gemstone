@@ -15,6 +15,7 @@ import io.github.xerootg.gemstone.scrobbling.ScrobbleSettings
 import io.github.xerootg.gemstone.sources.Account
 import io.github.xerootg.gemstone.sources.AccountStore
 import io.github.xerootg.gemstone.sources.ytmusic.YtMusicAccount
+import io.github.xerootg.gemstone.todo.vikunja.VikunjaAccount
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -74,7 +75,7 @@ object BackupSummary {
         val ratings = snapshot.settings[StoredFiles.RATINGS].orEmpty().size
         val earbuds = text(snapshot.settings[StoredFiles.EARBUDS_KEYS].orEmpty(), EarbudsKeys.KEY).orEmpty().lines().count { it.isNotBlank() }
 
-        return listOf(
+        return listOfNotNull(
             servers,
             "automation: " + automation.ifEmpty { "nothing added" },
             "youtube music: " + (if (ytOn) "on" else "off") + if (ytSignedIn) ", signed in" else "",
@@ -91,6 +92,9 @@ object BackupSummary {
             countOf(kept, "item kept offline", "items kept offline") + if (kept > 0) ", downloaded again" else "",
             countOf(earbuds, "set of earbuds' keys", "sets of earbuds' keys"),
             "google keep: " + if (signIns[KeepAccount.KEY] != null) "signed in" else "not signed in",
+            // Signed in only when the session came with it; one signed out comes as its address alone.
+            // Said only when the file has a Vikunja account at all.
+            signIns[VikunjaAccount.KEY]?.let { "vikunja: " + if (it is Stored.SecretIn) "signed in" else "not signed in" },
             "theme, accent and every other choice",
         )
     }
