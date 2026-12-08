@@ -5,6 +5,7 @@ import io.github.xerootg.gemstone.automation.ChoiceStore
 import io.github.xerootg.gemstone.automation.Chosen
 import io.github.xerootg.gemstone.automation.webhooks.WebHookStore
 import io.github.xerootg.gemstone.data.AppChoices
+import io.github.xerootg.gemstone.data.Pin
 import io.github.xerootg.gemstone.data.Prefs
 import io.github.xerootg.gemstone.data.SettingValues
 import io.github.xerootg.gemstone.data.StoredFiles
@@ -358,6 +359,16 @@ class SettingsBackupTest {
         val off = Install("c").backup.open(old.backup.export(passphrase, FastKdf).bytes, passphrase) as Restore.Ready
         assertFalse(BackupSummary.ownFonts(off.snapshot))
         assertFalse(BackupSummary.ownFonts(Snapshot()))
+    }
+
+    @Test
+    fun `a pinned way to reach someone comes across with what finds its row again, and no row number`() {
+        val pin = Pin.Method("ana-key", "Ana", "vnd.android.cursor.item/vnd.org.thoughtcrime.securesms.contact", "org.thoughtcrime.securesms", "Message +1 555 0100", "Signal")
+        val old = Install("a").apply { settings.map[Prefs.KEY_PINS] = "app|org.example/.Main#0\n" + pin.encoded }
+        val new = Install("b")
+        move(old, new)
+        val pins = (new.settings.map[Prefs.KEY_PINS] as String).split('\n').mapNotNull(Pin::decode)
+        assertEquals(listOf(Pin.App("org.example/.Main#0"), pin), pins)
     }
 
     @Test
