@@ -234,4 +234,22 @@ class EarbudsControlsTest {
         assertNull(shown.case)
         assertEquals(listOf("87%", "91%", null), partLines(EarbudModel.AirPodsPro3, shown).map { percentText(it.battery) })
     }
+
+    @Test
+    fun theLinksKindHoldsWhenEveryPartItNamesIsOutOfReach() {
+        // A headset the link names only to say it is out of reach, heard broadcasting as a model not known.
+        val unknown = Broadcast(null, headset = Battery(40, false))
+        val headsetAway = AapEvent.Batteries(null, null, null, null, away = setOf(AapEvent.Batteries.Part.Single))
+        val shown = withLinkBatteries(unknown, null, LinkState.Open(batteries = headsetAway))!!
+        assertNull(shown.headset)
+        assertEquals(listOf(PartLine(Part.Headset, "battery", null)), partLines(null, shown))
+        // Buds out of reach, with a headset remembered from before and a neighbour's headset heard.
+        val budsAway = AapEvent.Batteries(null, null, null, null, away = setOf(AapEvent.Batteries.Part.Left, AapEvent.Batteries.Part.Right))
+        val neighbour = Broadcast(null, headset = Battery(60, false))
+        val buds = withLinkBatteries(neighbour, EarbudModel.AirPodsMax, LinkState.Open(batteries = budsAway))!!
+        assertEquals(listOf(Part.Left, Part.Right, Part.Case), partLines(EarbudModel.AirPodsMax, buds).map { it.part })
+        assertTrue(partLines(EarbudModel.AirPodsMax, buds).all { it.battery == null })
+        // A report naming no part leaves the kind to the broadcast and the model, as before.
+        assertNull(withLinkBatteries(neighbour, EarbudModel.AirPodsMax, LinkState.Open(batteries = AapEvent.Batteries(null, null, null, null)))!!.form)
+    }
 }

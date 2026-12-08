@@ -18,6 +18,9 @@ data class Battery(val percent: Int, val charging: Boolean?)
  * still read the common way and nothing else is guessed. A set of two buds fills [left], [right]
  * and [case], and says for each bud whether it is in the ear where the model tells; a headset
  * fills [headset] and, where it tells, [worn]. A part the broadcast has no reading for is null.
+ * [form] is the set's kind where something other than the broadcast itself said it (the direct
+ * connection naming its parts), kept so the kind survives when no part has a reading; a decoded
+ * broadcast leaves it null.
  */
 data class Broadcast(
     val model: EarbudModel?,
@@ -28,6 +31,7 @@ data class Broadcast(
     val rightInEar: Boolean? = null,
     val headset: Battery? = null,
     val worn: Boolean? = null,
+    val form: EarbudModel.Form? = null,
 )
 
 /**

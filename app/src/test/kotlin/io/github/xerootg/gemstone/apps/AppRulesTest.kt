@@ -102,6 +102,25 @@ class AppRulesTest {
     }
 
     @Test
+    fun onlyPinsThatDrawARowAreCounted() {
+        val gone = Pin.Action("hooks:old", "old")
+        val pins = listOf(
+            Pin.App(maps.key),
+            Pin.App("com.example.removed/.Main#0"),
+            Pin.Place("home"),
+            Pin.Place("deleted"),
+            gone,
+            Pin.Action("hooks:lights", "lights"),
+            Pin.Contact("lk", 7, "Sam"),
+            // A shortcut its app no longer offers still draws, greyed, so it can be removed.
+            Pin.Shortcut("com.example.removed/.Main#0", "home", "home"),
+        )
+        val drawn = drawnPins(pins, setOf(maps.key, camera.key), setOf("home", "work")) { it == gone }
+        assertEquals(listOf(pins[0], pins[2], pins[5], pins[6], pins[7]), drawn)
+        assertEquals(emptyList<Pin>(), drawnPins(listOf(Pin.App(bus.key)), emptySet(), emptySet()) { false })
+    }
+
+    @Test
     fun theLauncherAndTheSettingsAppCannotBeHidden() {
         val launcher = "io.github.xerootg.gemstone"
         val settings = setOf("com.android.settings")
