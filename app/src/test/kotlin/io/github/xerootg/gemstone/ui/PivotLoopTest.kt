@@ -1,0 +1,102 @@
+package io.github.xerootg.gemstone.ui
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** The looping twist's arithmetic: sections across the lap's seam, the shortest way, the ends. */
+class PivotLoopTest {
+    @Test
+    fun onPastTheLastSectionComesTheFirst() {
+        val last = PivotLoop.start(4, 5)
+        assertEquals(4, PivotLoop.sectionOf(last, 5))
+        assertEquals(0, PivotLoop.sectionOf(last + 1, 5))
+        assertEquals(1, PivotLoop.sectionOf(last + 2, 5))
+    }
+
+    @Test
+    fun backPastTheFirstSectionComesTheLast() {
+        val first = PivotLoop.start(0, 5)
+        assertEquals(0, PivotLoop.sectionOf(first, 5))
+        assertEquals(4, PivotLoop.sectionOf(first - 1, 5))
+        assertEquals(3, PivotLoop.sectionOf(first - 2, 5))
+    }
+
+    @Test
+    fun aTwistStartsInTheMiddleWithRoomBothWays() {
+        val start = PivotLoop.start(2, 4)
+        assertEquals(2, PivotLoop.sectionOf(start, 4))
+        assertTrue(PivotLoop.nearMiddle(start, 4))
+        assertTrue(start > 1000 && PivotLoop.pageCount(4) - start > 1000)
+        assertFalse(PivotLoop.nearMiddle(0, 4))
+    }
+
+    @Test
+    fun aTappedNameIsReachedTheShortestWayRound() {
+        val at = PivotLoop.start(0, 5)
+        // The last section, named at the far right, is one back, not four on.
+        assertEquals(at - 1, PivotLoop.nearest(at, 4, 5))
+        assertEquals(at + 2, PivotLoop.nearest(at, 2, 5))
+        assertEquals(at - 2, PivotLoop.nearest(at, 3, 5))
+        assertEquals(at, PivotLoop.nearest(at, 0, 5))
+        // From the last section, the first is one on.
+        val last = PivotLoop.start(4, 5)
+        assertEquals(last + 1, PivotLoop.nearest(last, 0, 5))
+    }
+
+    @Test
+    fun halfwayRoundGoesOn() {
+        val at = PivotLoop.start(1, 4)
+        assertEquals(at + 2, PivotLoop.nearest(at, 3, 4))
+    }
+
+    @Test
+    fun oneSectionNeitherLoopsNorMoves() {
+        assertEquals(1, PivotLoop.pageCount(1))
+        assertEquals(0, PivotLoop.start(0, 1))
+        assertEquals(0, PivotLoop.sectionOf(0, 1))
+        assertEquals(0, PivotLoop.nearest(0, 0, 1))
+        assertEquals(0..0, PivotLoop.stripPages(0, 1))
+        assertTrue(PivotLoop.isOffered(0, 1))
+        assertEquals(1f, PivotLoop.edge(0f, 1))
+    }
+
+    @Test
+    fun withTwoSectionsNextAndPreviousAreTheOther() {
+        val at = PivotLoop.start(0, 2)
+        assertEquals(1, PivotLoop.sectionOf(at + 1, 2))
+        assertEquals(1, PivotLoop.sectionOf(at - 1, 2))
+        assertEquals(at + 1, PivotLoop.nearest(at, 1, 2))
+        assertEquals(at + 2, PivotLoop.nearest(at + 1, 0, 2))
+        // Both names are offered; the repeats at either end are not.
+        assertTrue(PivotLoop.isOffered(0, 2))
+        assertTrue(PivotLoop.isOffered(1, 2))
+        assertFalse(PivotLoop.isOffered(2, 2))
+        assertFalse(PivotLoop.isOffered(-1, 2))
+    }
+
+    @Test
+    fun theStripShowsEachOtherSectionOnceToTheRight() {
+        // At rest, every name of the lap shows and the next lap's first is out of sight.
+        assertEquals(1f, PivotLoop.edge(0f, 4))
+        assertEquals(1f, PivotLoop.edge(3f, 4))
+        assertEquals(0f, PivotLoop.edge(4f, 4))
+        // Halfway through a swipe on, the repeat of the section being left is half in.
+        assertEquals(0.5f, PivotLoop.edge(3.5f, 4))
+        // The row laid out changes as a swipe passes halfway, from 100 to 101 in view: the name
+        // joining at the right end and the one leaving at the left are both fully faded then.
+        assertEquals(98..104, PivotLoop.stripPages(100, 4))
+        assertEquals(99..105, PivotLoop.stripPages(101, 4))
+        assertEquals(0f, PivotLoop.edge(105 - 100.5f, 4))
+        assertEquals(0f, PivotLoop.edge(98 - 100.5f, 4))
+    }
+
+    @Test
+    fun aLetGoDragRestsByItsFlingOrTheNearerSection() {
+        assertEquals(11, PivotLoop.settle(10.1f, -500f, 300f))
+        assertEquals(10, PivotLoop.settle(10.9f, 500f, 300f))
+        assertEquals(11, PivotLoop.settle(10.6f, 0f, 300f))
+        assertEquals(10, PivotLoop.settle(10.4f, 100f, 300f))
+    }
+}

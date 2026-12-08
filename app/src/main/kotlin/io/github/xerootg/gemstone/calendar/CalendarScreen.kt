@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -38,6 +37,7 @@ import io.github.xerootg.gemstone.todo.Todos
 import io.github.xerootg.gemstone.ui.AllLines
 import io.github.xerootg.gemstone.ui.GemIcon
 import io.github.xerootg.gemstone.ui.GemPivot
+import io.github.xerootg.gemstone.ui.rememberPivotState
 import io.github.xerootg.gemstone.ui.GemRow
 import io.github.xerootg.gemstone.ui.GemScreen
 import io.github.xerootg.gemstone.ui.GemToolbar
@@ -82,13 +82,13 @@ fun CalendarScreen(app: GemApp, requestAccess: () -> Unit, openKeep: () -> Unit)
         val todo by app.todo.collectAsState()
         RefreshWhenShown(todo)
         val tabs = listOf("day", "agenda", "to-do", "lists")
-        val pager = rememberPagerState { tabs.size }
-        GemPivot(tabs, pager = pager) { page ->
+        val pivot = rememberPivotState { tabs.size }
+        GemPivot(tabs, pivot = pivot) { page ->
             when (page) {
                 0 -> DaySection(app, setting, now, todo)
                 1 -> AgendaSection(app, setting, now)
                 2 -> TodoSection(todo, setting, now)
-                else -> KeepSection(app, shown = pager.settledPage == page, openKeep = openKeep)
+                else -> KeepSection(app, shown = pivot.settledSection == page, openKeep = openKeep)
             }
         }
     }

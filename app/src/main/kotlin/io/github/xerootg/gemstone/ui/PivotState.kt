@@ -1,0 +1,121 @@
+package io.github.xerootg.gemstone.ui
+
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.pager.PagerState
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import io.github.xerootg.gemstone.motion.GemMotion
+import io.github.xerootg.gemstone.motion.Settle
+import kotlin.math.ceil
+import kotlin.math.floor
+import kotlin.math.roundToInt
+
+/**
+ * The arithmetic of a twist that loops: its sections repeat lap after lap along a long row of
+ * pages, so swiping on past the last section comes to the first again and back past the first
+ * comes to the last. A twist of one section does not repeat, so it has nowhere to go.
+ */
+internal object PivotLoop {
+    /** Laps either side of the middle one; far more than anyone swipes through in one visit. */
+    private const val Laps = 1000
+
+    fun pageCount(sections: Int): Int = if (sections <= 1) sections.coerceAtLeast(0) else sections * Laps
+
+    /** The page [section] has in the middle lap, where a twist starts. */
+    fun start(section: Int, sections: Int): Int =
+        if (sections <= 1) 0 else Laps / 2 * sections + section.coerceIn(0, sections - 1)
+
+    fun sectionOf(page: Int, sections: Int): Int = if (sections <= 1) 0 else page.mod(sections)
+
+    /**
+     * The page showing [section] that is nearest [from]: the shortest way round. Halfway round
+     * either way (an even number of sections), it goes forward, the way the names read.
+     */
+    fun nearest(from: Int, section: Int, sections: Int): Int {
+        if (sections <= 1) return from
+        val ahead = (section.coerceIn(0, sections - 1) - from.mod(sections)).mod(sections)
+        return if (ahead * 2 <= sections) from + ahead else from + ahead - sections
+    }
+
+    /** Whether [page] is near enough the middle that both ways stay open for a long while. */
+    fun nearMiddle(page: Int, sections: Int): Boolean =
+        sections <= 1 || page in pageCount(sections) / 4..pageCount(sections) * 3 / 4
+
+    /**
+     * Where a drag of the names that let go at [position] (in pages, with its fraction) comes to
+     * rest: on toward the next section when flung forward (a negative [velocity], the finger
+     * moving left) past [fling], back when flung the other way, otherwise the nearer one.
+     */
+    fun settle(position: Float, velocity: Float, fling: Float): Int = when {
+        velocity < -fling -> ceil(position).toInt()
+        velocity > fling -> floor(position).toInt()
+        else -> position.roundToInt()
+    }
+
+    /**
+     * How strongly a name at [distance] pages from the one in view shows at the ends of the row:
+     * the one more than a lap on fades in over its last place as it nears, so the names to the
+     * right are each section once; the second one back fades the same way, out of sight anyway.
+     */
+    fun edge(distance: Float, sections: Int): Float =
+        if (sections <= 1) 1f else minOf((sections - distance).coerceIn(0f, 1f), (distance + 2f).coerceIn(0f, 1f))
+
+    /** The pages whose names the strip lays out while [page] is in view: one lap on and two back. */
+    fun stripPages(page: Int, sections: Int): IntRange = if (sections <= 1) page..page else page - 2..page + sections
+
+    /** Whether the name at [distance] pages on is the one place its section is offered to touch and screen readers. */
+    fun isOffered(distance: Int, sections: Int): Boolean = distance in 0 until sections.coerceAtLeast(1)
+}
+
+/**
+ * Which section of a [GemPivot] is in view, and the way to move it. A page that moves to a
+ * section by itself (after a choice in another) keeps one of these and passes it to the twist.
+ * Sections are counted from 0 in the order the twist names them.
+ */
+@Stable
+class PivotState internal constructor(internal val pager: PagerState, private val count: () -> Int) {
+    val sections: Int get() = count()
+
+    /** The section in view, or the one mostly in view during a swipe. */
+    val section: Int get() = sectionOf(pager.currentPage)
+
+    /** The section the twist last came to rest on. */
+    val settledSection: Int get() = sectionOf(pager.settledPage)
+
+    internal fun sectionOf(page: Int): Int = PivotLoop.sectionOf(page, count())
+
+    /** Straight to [section], with no motion. */
+    suspend fun scrollTo(section: Int) {
+        pager.scrollToPage(PivotLoop.nearest(pager.currentPage, section, count()))
+    }
+
+    /** To [section] the shortest way round, with the usual change of section. */
+    suspend fun animateTo(section: Int) {
+        toPage(PivotLoop.nearest(pager.currentPage, section, count()))
+    }
+
+    internal suspend fun toPage(page: Int) {
+        pager.animateScrollToPage(page, animationSpec = tween(GemMotion.SectionChange, easing = Settle.Soft))
+    }
+
+    /**
+     * Back to the middle lap, on the same section, when the number of sections has changed
+     * enough to leave the twist near an end (from one section, which has only the one page).
+     */
+    internal suspend fun recentre() {
+        val sections = count()
+        if (!PivotLoop.nearMiddle(pager.currentPage, sections)) pager.scrollToPage(PivotLoop.start(section, sections))
+    }
+}
+
+/** A [PivotState] that starts on [initialSection] of [sections], which may change while it is kept. */
+@Composable
+fun rememberPivotState(initialSection: Int = 0, sections: () -> Int): PivotState {
+    // The count is read afresh each time, as a caller's list of sections may be rebuilt.
+    val latest = rememberUpdatedState(sections)
+    val pager = rememberPagerState(PivotLoop.start(initialSection, sections())) { PivotLoop.pageCount(latest.value()) }
+    return remember(pager) { PivotState(pager) { latest.value() } }
+}

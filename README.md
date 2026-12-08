@@ -732,7 +732,7 @@ system it is playing a film's sound rather than music whenever the current item 
 
 ## The motion framework
 
-Everything in `motion/` and `ui/Components.kt` exists to make screens move the Zune HD way,
+Everything in `motion/`, `ui/Components.kt` and `ui/Pivot.kt` exists to make screens move the Zune HD way,
 so that a new screen gets the behaviour by declaring what its parts are. Timings and
 distances follow the device: durations are counted in frames at 60 per second, distances in
 units of a canvas 272 wide, and movement is in depth (things arrive from behind and leave
@@ -748,8 +748,12 @@ toward you), not sideways.
   and fades out when you go a level deeper.
 - `Modifier.gemContent()`: the page body, which rises out of the depth on the way in and
   drops back on the way out.
-- `GemPivot`: the twist strip of section names over swipeable pages. The messaging page
-  arrives more slowly (`NavTiming.Social`), its strip growing from further down.
+- `GemPivot`: the twist strip of section names over swipeable pages. The sections loop: the
+  current name sits at the left and every other follows it in order, round past the last to
+  the first, so a swipe either way always reaches the next one, and a tapped name is reached
+  the shortest way round. The names can be dragged as well as the pages. A page that moves the
+  twist itself keeps a `PivotState`. The messaging page arrives more slowly
+  (`NavTiming.Social`), its strip growing from further down.
 - `Modifier.gemMotion(Moves)`: one part's own move in depth for each kind of transition, with
   its delay and length in frames, for screens whose parts move separately (item pages, now
   playing). `NavTiming` lets a screen take longer transitions than an ordinary page.

@@ -3,7 +3,6 @@ package io.github.xerootg.gemstone.market
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -25,6 +24,7 @@ import io.github.xerootg.gemstone.music.PictureRow
 import io.github.xerootg.gemstone.music.SongRow
 import io.github.xerootg.gemstone.music.rememberPlace
 import io.github.xerootg.gemstone.ui.GemPivot
+import io.github.xerootg.gemstone.ui.rememberPivotState
 import io.github.xerootg.gemstone.ui.GemRow
 import io.github.xerootg.gemstone.ui.GemScreen
 import io.github.xerootg.gemstone.ui.rememberPullDown
@@ -53,13 +53,13 @@ fun MarketSearchScreen(app: GemApp, query: String, open: (Screen, HeroOrigin?) -
         (if (appSearchable.isEmpty()) emptyList() else listOf("apps"))
     val actions = rememberMarketActions(app, open)
     val ready = rememberSourcesReady(app)
-    val pager = rememberPagerState { sections.size }
+    val pivot = rememberPivotState { sections.size }
     Box(Modifier.fillMaxSize()) {
         MarketBackdrop(rememberBackdropPicture(providers))
-        GemScreen("search", contentTop = 65f, contentMotion = { gemContent(0f, stillLeavingForward = { sections.getOrNull(pager.currentPage) == "albums" }) }) {
+        GemScreen("search", contentTop = 65f, contentMotion = { gemContent(0f, stillLeavingForward = { sections.getOrNull(pivot.section) == "albums" }) }) {
             if (sections.isEmpty()) return@GemScreen StripPageLine { if (ready) NothingSearchable(open) else LoadingLine() }
             HoldTiming {
-                GemPivot(sections, stripMoves = StoreStripMoves, caption = query, pager = pager) { page ->
+                GemPivot(sections, stripMoves = StoreStripMoves, caption = query, pivot = pivot) { page ->
                     when (sections[page]) {
                         "albums" -> Albums(app, "albums", searchable, query, actions) { provider, page -> provider.search?.albums(query, page) }
                         "playlists" -> Albums(app, "playlists", playlistSearchable, query, actions) { provider, page -> provider.search?.playlists(query, page) }
