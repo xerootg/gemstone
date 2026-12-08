@@ -106,7 +106,13 @@ with Jetpack Compose. Licensed under the GNU GPL v3.
   hold a place for every way ("walk with Maps", "open OneBusAway" and so on), "default: …" to
   choose the way a tap takes, and edit, move up or down, pin to home (where a tap takes the
   default way too) or remove. A new place starts with the last default chosen; a place with
-  no default of its own drives with the first app when it can, else takes that app's way. "add a place"
+  no default of its own drives with the first app when it can, else takes that app's way.
+  "pin or add a way" in the hold menu (and the list of ways on a saved place's edit page) pins
+  any one way to home or adds it to the navigation page above the places, beside the default:
+  shown as "work · transit" or "home · onebusaway" with the app's icon on the place's initial,
+  it opens straight into that app and mode. Each place and way is its own pin. A pin whose place
+  is removed or whose app is uninstalled stays, greyed, saying which, until removed; a way added
+  to the navigation page goes with its place. "add a place"
   takes a name and an address or a latitude and longitude, kept as typed: nothing is looked up.
   On an empty list "home" and "work" are offered as names. Places are kept with the launcher's
   other settings on the phone, and go wherever the phone's backup takes those; the launcher asks

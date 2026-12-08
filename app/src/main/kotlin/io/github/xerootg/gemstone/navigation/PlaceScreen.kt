@@ -7,8 +7,11 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -20,6 +23,8 @@ import io.github.xerootg.gemstone.motion.gemItem
 import io.github.xerootg.gemstone.settings.FormNote
 import io.github.xerootg.gemstone.ui.EntryKind
 import io.github.xerootg.gemstone.ui.GemIcon
+import io.github.xerootg.gemstone.ui.GemRow
+import io.github.xerootg.gemstone.ui.LocalOverlay
 import io.github.xerootg.gemstone.ui.GemScreen
 import io.github.xerootg.gemstone.ui.GemTextBox
 import io.github.xerootg.gemstone.ui.GemWideButton
@@ -29,11 +34,16 @@ import io.github.xerootg.gemstone.ui.gemUnits
  * Adding a place when [id] is null, its name filled in with [suggested]; otherwise changing the
  * saved place [id]. A name and an address or a pair of coordinates, kept exactly as typed:
  * nothing is looked up, and the navigation app is handed the text when the place is tapped.
+ * A saved place also lists every way the chosen apps offer, each to pin to home or add to the
+ * navigation page.
  */
 @Composable
 fun PlaceScreen(app: GemApp, id: String?, suggested: String) {
     val existing = remember(id) { app.places.places.value.firstOrNull { it.id == id } }
     val back = LocalBack.current
+    val overlay = LocalOverlay.current
+    val nav = rememberNavigation(app, wanted = existing != null)
+    val quickWays by app.places.quickWays.collectAsState()
     var name by remember { mutableStateOf(existing?.name ?: suggested) }
     var address by remember { mutableStateOf(existing?.address.orEmpty()) }
     val missing = when {
@@ -67,8 +77,27 @@ fun PlaceScreen(app: GemApp, id: String?, suggested: String) {
             item(key = "go") {
                 Spacer(Modifier.height(gemUnits(8f)))
                 GemWideButton(GemIcon.Add, "save", Modifier.gemItem(4), enabled = missing == null) {
-                    if (existing == null) app.places.add(name, address) else app.places.edit(existing.id, name, address)
+                    if (existing == null) {
+                        app.places.add(name, address)
+                    } else {
+                        app.places.edit(existing.id, name, address)
+                        app.prefs.updatePins { renamedPin(it, existing.id, name.trim()) }
+                    }
                     back()
+                }
+            }
+            if (existing != null && nav.ways.isNotEmpty()) {
+                item(key = "ways") {
+                    FormNote("pin a way to home, or add it to navigation", Modifier.gemItem(5).padding(top = gemUnits(16f)))
+                }
+                itemsIndexed(nav.ways, key = { _, it -> it.key }) { index, way ->
+                    val pin = wayPin(existing, way, nav.entry(way)?.label ?: way.pkg)
+                    val added = quickWays.any { it.identity == pin.identity }
+                    GemRow(
+                        nav.label(way),
+                        Modifier.gemItem(index + 6),
+                        detail = wayKeptLine(app.prefs.isPinned(pin), added),
+                    ) { showWayChoices(app, overlay, nav, existing, way) }
                 }
             }
         }

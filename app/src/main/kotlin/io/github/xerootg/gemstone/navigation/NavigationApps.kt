@@ -8,6 +8,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import io.github.xerootg.gemstone.GemApp
 import io.github.xerootg.gemstone.data.AppEntry
+import io.github.xerootg.gemstone.data.Pin
 
 /**
  * The owner's navigation apps as the launcher should treat them now: the [maps] default, the
@@ -38,12 +39,18 @@ class Navigation(
 
     fun entry(way: Way): AppEntry? = byPkg[way.pkg]
 
+    fun entry(pkg: String): AppEntry? = byPkg[pkg]
+
     fun label(way: Way): String = wayLabel(way.mode, byPkg[way.pkg]?.label ?: way.pkg)
 
     fun tap(place: Place): PlaceTap = placeTap(place.way, ways, saved != null, maps == Maps.Chooser)
 
     /** Why [place] cannot be reached, once that is known; null while it can, or while unknown. */
     fun blocked(place: Place): String? = if (known) (tap(place) as? PlaceTap.Blocked)?.reason else null
+
+    /** Where [pin] stands among the saved [places], which may be [unreadable]. */
+    fun state(pin: Pin.PlaceWay, places: List<Place>, unreadable: Boolean): WayPinState =
+        wayPinState(pin, places, unreadable, known, byPkg.keys, takesGeo)
 
     /** Takes [way] to [place]; a way whose app has gone does nothing. */
     fun go(app: GemApp, context: Context, place: Place, way: Way) {

@@ -1,5 +1,6 @@
 package io.github.xerootg.gemstone.navigation
 
+import io.github.xerootg.gemstone.data.Pin
 import io.github.xerootg.gemstone.sources.KeyValues
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -62,6 +63,36 @@ class PlacesTest {
         listOf("a", "b", "c").forEach { places.add(it, it) }
         places.remove("id1")
         assertEquals(listOf("a", "c"), places.names())
+    }
+
+    @Test
+    fun waysAddedToNavigationKeepTheirOrderAndGoWithTheirPlace() {
+        val values = MapValues()
+        val places = store(values)
+        val work = places.add("work", "1 Main Street")
+        val home = places.add("home", "2 Side Road")
+        val transit = wayPin(work, Way(GOOGLE_MAPS, Mode.Transit), "Maps")
+        val bus = wayPin(home, Way("org.onebusaway.android", Mode.Open), "OneBusAway")
+        places.toggleQuickWay(transit)
+        places.toggleQuickWay(bus)
+        assertTrue(places.hasQuickWay(transit.copy(placeName = "office")))
+        assertFalse(places.hasQuickWay(wayPin(work, Way(GOOGLE_MAPS, Mode.Walk), "Maps")))
+        assertEquals(listOf(transit, bus), PlaceStore(values).quickWays.value)
+        places.toggleQuickWay(transit)
+        assertEquals(listOf(bus), places.quickWays.value)
+        places.toggleQuickWay(transit)
+        places.remove(home.id)
+        assertEquals(listOf(transit), PlaceStore(values).quickWays.value)
+        places.toggleQuickWay(transit)
+        assertNull(values.get(PlaceStore.KEY_QUICK_WAYS))
+    }
+
+    @Test
+    fun aQuickWayThatCannotBeReadIsLeftOut() {
+        val values = MapValues()
+        val transit = Pin.PlaceWay("a", Mode.Transit.key, GOOGLE_MAPS, "work", "Maps")
+        values.put(PlaceStore.KEY_QUICK_WAYS, "placeway|broken\n${transit.encoded}\napp|com.example/.Main#0")
+        assertEquals(listOf(transit), PlaceStore(values).quickWays.value)
     }
 
     @Test
