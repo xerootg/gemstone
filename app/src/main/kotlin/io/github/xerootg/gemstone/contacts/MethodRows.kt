@@ -107,8 +107,8 @@ fun openMethod(app: GemApp, overlay: OverlayState, pin: Pin.Method, method: AppM
  * the row's own words under it, the person's initial with the app's icon on its corner. Looked up
  * afresh whenever the launcher comes back to the front or the apps change; one that cannot be
  * opened stays, greyed, with a line saying why. A tap then asks for contacts access where that is
- * what is missing, looks again where the contacts could not be read, and otherwise offers to
- * remove it, as a hold always does. A screen reader hears the name, the app and the line as words,
+ * what is missing, looks again where the contacts could not be read or the app is turned off, and
+ * otherwise offers to remove it, as a hold always does. A screen reader hears the name, the app and the line as words,
  * and what a tap will do.
  */
 @Composable
@@ -139,7 +139,7 @@ fun MethodPinRow(app: GemApp, pin: Pin.Method, requestContacts: () -> Unit) {
         clickLabel = when {
             blocked == null -> "open"
             state == MethodState.NoAccess -> "allow contacts access"
-            state == MethodState.Unreadable -> "try again"
+            state == MethodState.Unreadable || state == MethodState.AppOff -> "try again"
             else -> "show options"
         },
         onClick = {
@@ -152,7 +152,8 @@ fun MethodPinRow(app: GemApp, pin: Pin.Method, requestContacts: () -> Unit) {
                 when {
                     method != null && method.blocked == null -> openMethod(app, overlay, pin, method, entry)
                     now == MethodState.NoAccess -> requestContacts()
-                    now == MethodState.Unreadable -> retries++
+                    // Neither says the pin is done with, so a tap looks again rather than offering removal.
+                    now == MethodState.Unreadable || now == MethodState.AppOff -> retries++
                     else -> menu()
                 }
             }
