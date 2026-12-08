@@ -94,7 +94,7 @@ fun GemPivot(
 ) {
     val pager = pivot.pager
     val slideUnits = GemMotion.SectionSlide
-    LaunchedEffect(pivot, tabs.size) { pivot.recentre() }
+    LaunchedEffect(pivot) { pivot.holdSection() }
     // A field has no business keeping the keyboard up for a section being left, so moving
     // between sections takes focus away first.
     val focus = LocalFocusManager.current

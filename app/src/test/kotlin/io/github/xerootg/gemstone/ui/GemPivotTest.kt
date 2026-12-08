@@ -265,6 +265,36 @@ class GemPivotTest {
     }
 
     @Test
+    fun aChangeInTheNumberOfSectionsKeepsTheSectionInView() {
+        val (controller, seen) = compose(listOf("albums", "artists", "songs"))
+        try {
+            // A lap and one on, so the page no longer reads as the same section against any count.
+            val start = seen.pivot.pager.currentPage
+            move(controller, seen) { toPage(start + 4) }
+            assertEquals(1, seen.pivot.section)
+            // A section added at the end.
+            seen.tabs.value = listOf("albums", "artists", "songs", "apps")
+            settle(controller)
+            assertEquals(1, seen.pivot.section)
+            assertEquals(1, seen.pivot.settledSection)
+            // And taken away again, from further round.
+            move(controller, seen) { animateTo(2) }
+            assertEquals(2, seen.pivot.section)
+            seen.tabs.value = listOf("albums", "artists", "songs")
+            settle(controller)
+            assertEquals(2, seen.pivot.section)
+            // A section that goes while in view leaves the twist on the last one there is.
+            seen.tabs.value = listOf("albums", "artists")
+            settle(controller)
+            assertEquals(1, seen.pivot.section)
+            assertTrue(PivotLoop.nearMiddle(seen.pivot.pager.currentPage, 2))
+        } finally {
+            controller.pause().stop().destroy()
+            seen.recomposer.cancel()
+        }
+    }
+
+    @Test
     fun aTwistLeftAtTheStartOfTheRowStillReachesTheSectionAskedFor() {
         // A twist that sat on page 0 with one section and has grown to three, laid out on its
         // own so nothing moves it back to the middle first.

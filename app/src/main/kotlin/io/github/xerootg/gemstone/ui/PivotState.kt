@@ -7,6 +7,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
 import io.github.xerootg.gemstone.motion.GemMotion
 import io.github.xerootg.gemstone.motion.Settle
 import kotlin.math.abs
@@ -159,12 +160,26 @@ class PivotState internal constructor(internal val pager: PagerState, private va
     }
 
     /**
-     * Back to the middle lap, on the same section, when the number of sections has changed
-     * enough to leave the twist near an end (from one section, which has only the one page).
+     * Keeps the twist on the section in view while the number of sections changes, for as long as
+     * it runs. The same page would read as another section against the new count, so the twist
+     * moves to that section's nearest page under it, or to its page in the middle lap when the
+     * change left it near an end (from one section, which has only the one page). A section that
+     * went away leaves the twist on the last one there is.
      */
-    internal suspend fun recentre() {
-        val sections = count()
-        if (!PivotLoop.nearMiddle(pager.currentPage, sections)) pager.scrollToPage(PivotLoop.start(section, sections))
+    internal suspend fun holdSection() {
+        // The count last seen, and the section in view against it.
+        var before: Pair<Int, Int>? = null
+        snapshotFlow { pager.currentPage to count() }.collect { (page, sections) ->
+            val was = before
+            if (was != null && was.first == sections) {
+                before = sections to PivotLoop.sectionOf(page, sections)
+                return@collect
+            }
+            val section = was?.second ?: PivotLoop.sectionOf(page, sections)
+            before = sections to section
+            val target = PivotLoop.target(page, section, sections)
+            if (target != page) pager.scrollToPage(target)
+        }
     }
 }
 
