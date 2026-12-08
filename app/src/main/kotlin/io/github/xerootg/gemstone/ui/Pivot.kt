@@ -28,6 +28,7 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.SaveableStateHolder
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.snapshots.SnapshotStateMap
@@ -94,7 +95,8 @@ fun GemPivot(
 ) {
     val pager = pivot.pager
     val slideUnits = GemMotion.SectionSlide
-    LaunchedEffect(pivot) { pivot.holdSection() }
+    val names = rememberUpdatedState(tabs)
+    LaunchedEffect(pivot) { pivot.holdSection { names.value } }
     // A field has no business keeping the keyboard up for a section being left, so moving
     // between sections takes focus away first.
     val focus = LocalFocusManager.current

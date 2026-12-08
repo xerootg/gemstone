@@ -8,6 +8,7 @@ import android.view.View
 import android.view.ViewGroup
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.MutatePriority
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.pager.HorizontalPager
@@ -32,6 +33,7 @@ import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.text.AnnotatedString
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.junit.Assert.assertEquals
@@ -265,7 +267,7 @@ class GemPivotTest {
     }
 
     @Test
-    fun aChangeInTheNumberOfSectionsKeepsTheSectionInView() {
+    fun aChangeInTheSectionsKeepsTheSectionInView() {
         val (controller, seen) = compose(listOf("albums", "artists", "songs"))
         try {
             // A lap and one on, so the page no longer reads as the same section against any count.
@@ -288,6 +290,45 @@ class GemPivotTest {
             settle(controller)
             assertEquals(1, seen.pivot.section)
             assertTrue(PivotLoop.nearMiddle(seen.pivot.pager.currentPage, 2))
+            // Growing back keeps the one it was left on.
+            seen.tabs.value = listOf("albums", "artists", "songs")
+            settle(controller)
+            assertEquals(1, seen.pivot.section)
+            // A section added before the one in view moves it along with it.
+            seen.tabs.value = listOf("albums", "playlists", "artists", "songs")
+            settle(controller)
+            assertEquals(2, seen.pivot.section)
+            assertEquals(2, seen.pivot.settledSection)
+        } finally {
+            controller.pause().stop().destroy()
+            seen.recomposer.cancel()
+        }
+    }
+
+    @Test
+    fun aDragUnderWayWhenTheSectionsChangeWinsAndTheyAreStillHeldAfter() {
+        val (controller, seen) = compose(listOf("albums", "artists", "songs"))
+        try {
+            val start = seen.pivot.pager.currentPage
+            move(controller, seen) { toPage(start + 4) }
+            assertEquals(1, seen.pivot.section)
+            // A finger holds the pages while a section is added, so the twist is not moved under it.
+            val drag = CoroutineScope(Dispatchers.Main + Frames).launch {
+                seen.pivot.pager.scroll(MutatePriority.UserInput) { awaitCancellation() }
+            }
+            settle(controller)
+            seen.tabs.value = listOf("albums", "artists", "songs", "apps")
+            settle(controller)
+            assertEquals(start + 4, seen.pivot.pager.currentPage)
+            val shown = seen.pivot.section
+            drag.cancel()
+            settle(controller)
+            // Once it lets go, the next change is held by what is shown.
+            val names = listOf("albums", "artists", "songs", "apps")
+            seen.tabs.value = listOf("new") + names
+            settle(controller)
+            assertEquals(shown + 1, seen.pivot.section)
+            assertEquals(shown + 1, seen.pivot.settledSection)
         } finally {
             controller.pause().stop().destroy()
             seen.recomposer.cancel()

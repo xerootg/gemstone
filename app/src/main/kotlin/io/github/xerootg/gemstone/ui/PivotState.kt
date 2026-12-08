@@ -10,6 +10,9 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
 import io.github.xerootg.gemstone.motion.GemMotion
 import io.github.xerootg.gemstone.motion.Settle
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.floor
@@ -160,27 +163,44 @@ class PivotState internal constructor(internal val pager: PagerState, private va
     }
 
     /**
-     * Keeps the twist on the section in view while the number of sections changes, for as long as
-     * it runs. The same page would read as another section against the new count, so the twist
-     * moves to that section's nearest page under it, or to its page in the middle lap when the
-     * change left it near an end (from one section, which has only the one page). A section that
-     * went away leaves the twist on the last one there is.
+     * Keeps the twist on the section in view while its sections change, for as long as it runs.
+     * The section is held by its name in [names]: one added or taken away before it moves it
+     * along with it. A section whose name has gone leaves the twist on the same place in the
+     * list, or the last one there is. The same page would read as another section against a new
+     * count, so the twist moves to the held section's nearest page, or to its page in the middle
+     * lap when the change left it near an end (from one section, which has only the one page).
+     * A finger already moving the twist wins over the move, and the sections are still held after.
      */
-    internal suspend fun holdSection() {
-        // The count last seen, and the section in view against it.
-        var before: Pair<Int, Int>? = null
-        snapshotFlow { pager.currentPage to count() }.collect { (page, sections) ->
+    internal suspend fun holdSection(names: () -> List<String>) {
+        var before: Held? = null
+        snapshotFlow { Held(names(), count(), pager.currentPage) }.collect { now ->
             val was = before
-            if (was != null && was.first == sections) {
-                before = sections to PivotLoop.sectionOf(page, sections)
+            val sections = now.sections
+            if (was != null && was.names == now.names && was.sections == sections) {
+                before = now.copy(section = PivotLoop.sectionOf(now.page, sections))
                 return@collect
             }
-            val section = was?.second ?: PivotLoop.sectionOf(page, sections)
-            before = sections to section
-            val target = PivotLoop.target(page, section, sections)
-            if (target != page) pager.scrollToPage(target)
+            val section = when (was) {
+                null -> PivotLoop.sectionOf(now.page, sections)
+                else -> now.names.indexOf(was.names.getOrNull(was.section)).takeIf { it >= 0 } ?: was.section
+            }.coerceIn(0, (sections - 1).coerceAtLeast(0))
+            before = now.copy(section = section)
+            val target = PivotLoop.target(now.page, section, sections)
+            if (target != now.page) {
+                try {
+                    pager.scrollToPage(target)
+                } catch (cancelled: CancellationException) {
+                    // A drag holds the pager: let it decide, unless this itself is ending, and
+                    // hold what it shows from here.
+                    currentCoroutineContext().ensureActive()
+                    before = now.copy(section = PivotLoop.sectionOf(now.page, sections))
+                }
+            }
         }
     }
+
+    /** The sections' names and count, the page in view, and the section held against them. */
+    private data class Held(val names: List<String>, val sections: Int, val page: Int, val section: Int = 0)
 }
 
 /** A [PivotState] that starts on [initialSection] of [sections], which may change while it is kept. */
