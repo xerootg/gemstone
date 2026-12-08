@@ -135,6 +135,18 @@ class VikunjaSessionTest {
     }
 
     @Test
+    fun anOlderServerAnsweringWithNoJwtLeavesTheKeptOneInPlace() {
+        val old = jwt(rig.now, rig.now + 3 * 86_400_000L, "old")
+        rig.signedIn(VikunjaSession(old, null))
+        rig.now += 2 * 86_400_000L
+        server.enqueue(json("""{"token":""}"""))
+        val tokens = VikunjaTokens(rig.account, rig.api) { rig.now }
+        // The kept JWT still serves, and stays kept.
+        assertEquals(old, runBlocking { tokens.current() }.second)
+        assertEquals(VikunjaSession(old, null), rig.account.session())
+    }
+
+    @Test
     fun aRenewalTurnedDownEndsTheSessionAndAsksToSignInAgainKeepingTheAddress() {
         rig.signedIn(VikunjaSession(rig.freshJwt(), "r1"))
         rig.now += 9 * 60_000

@@ -71,9 +71,9 @@ class VikunjaApi(private val http: OkHttpClient, private val once: OkHttpClient)
         return issued(post(api(server, "login"), body))
     }
 
-    /** Older servers: a JWT still valid traded for a fresh one. */
+    /** Older servers: a JWT still valid traded for a fresh one. An answer with no JWT fails, so the one kept is not written over. */
     suspend fun renew(server: HttpUrl, jwt: String): Issued =
-        Issued(call(post(api(server, "user", "token"), JsonObject(emptyMap()), jwt), VikunjaToken.serializer(), once).token, null)
+        issued(post(api(server, "user", "token"), JsonObject(emptyMap()), jwt)).copy(refresh = null)
 
     /** Newer servers: the refresh token traded for a fresh JWT and the next refresh token (each is used once). */
     suspend fun refresh(server: HttpUrl, refresh: String): Issued {
