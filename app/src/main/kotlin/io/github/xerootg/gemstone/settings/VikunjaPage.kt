@@ -59,6 +59,7 @@ import io.github.xerootg.gemstone.ui.gemUnits
 import io.github.xerootg.gemstone.ui.listFoot
 import io.github.xerootg.gemstone.ui.scrollBar
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
@@ -117,10 +118,13 @@ private fun SignedIn(vikunja: Vikunja, state: VikunjaAccount.State.SignedIn) {
             selected = state.project == 0L,
             blocked = if (default == 0L) "none is set in vikunja's own settings; pick a project below" else null,
             detail = if (default == null) "read from vikunja with your tasks" else projects.firstOrNull { it.id == default }?.title,
-        ) { vikunja.account.chooseProject(0) }
+        ) {
+            // Off the main thread: the account's lock is also held while a renewal seals its session.
+            scope.launch(Dispatchers.IO) { vikunja.account.chooseProject(0) }
+        }
         for (project in projects) {
             SettingRow(VikunjaTodo.pathOf(project, projects), Modifier.gemItem(slot++), selected = state.project == project.id) {
-                vikunja.account.chooseProject(project.id)
+                scope.launch(Dispatchers.IO) { vikunja.account.chooseProject(project.id) }
             }
         }
     }

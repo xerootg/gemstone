@@ -54,8 +54,9 @@ class Vikunja(val account: VikunjaAccount, private val api: VikunjaApi, cache: B
      * not it answers). The account is forgotten once any renewal on its way has finished, so the
      * session ended is the one that renewal left. A JWT due for renewal has likely run out, and
      * the server would refuse to end the session with it, so it is renewed first with what was
-     * kept; nothing renewed is kept. Seen through to its end even if the page that asked goes, so
-     * no task is left kept for an account that is gone.
+     * kept, and with the kept JWT if that renewal fails; nothing renewed is kept. Seen through to
+     * its end even if the page that asked goes, so no task is left kept for an account that is
+     * gone.
      */
     suspend fun signOut() = withContext(Dispatchers.IO + NonCancellable) {
         // The to-do's session ends before the account goes, so nothing of it is sent or kept after.
@@ -68,7 +69,16 @@ class Vikunja(val account: VikunjaAccount, private val api: VikunjaApi, cache: B
         }
         if (server != null && session != null) {
             try {
-                val jwt = if (tokens.due(session.jwt)) VikunjaTokens.issue(api, server, session).jwt else session.jwt
+                // A renewal that fails still leaves the kept JWT, which may yet be taken.
+                val jwt = if (tokens.due(session.jwt)) {
+                    try {
+                        VikunjaTokens.issue(api, server, session).jwt
+                    } catch (e: VikunjaException) {
+                        session.jwt
+                    }
+                } else {
+                    session.jwt
+                }
                 api.logout(server, jwt)
             } catch (e: VikunjaException) {
                 // Signed out here all the same; the server ends an unused session on its own.
