@@ -38,6 +38,7 @@ import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.lifecycleScope
 import io.github.xerootg.gemstone.apps.AppsScreen
+import io.github.xerootg.gemstone.apps.ConversationsScreen
 import io.github.xerootg.gemstone.apps.RenameAppScreen
 import io.github.xerootg.gemstone.automation.AutomationScreen
 import io.github.xerootg.gemstone.automation.HaChooseScreen
@@ -161,6 +162,9 @@ sealed interface Screen {
 
     /** The launcher's own name for the app with key [key]. */
     data class RenameApp(val key: String) : Form
+
+    /** The conversations the app [appKey] offers. */
+    data class AppConversations(val appKey: String) : Screen
     data object Contacts : Screen
     data class ContactDetail(val contact: Contact) : Screen
     data object Messaging : Screen
@@ -585,6 +589,7 @@ private fun GemRoot(
                         )
                         Screen.Apps -> AppsScreen(app)
                         is Screen.RenameApp -> RenameAppScreen(app, screen.key)
+                        is Screen.AppConversations -> ConversationsScreen(app, screen.appKey)
                         Screen.Contacts -> ContactsScreen(
                             app = app,
                             requestAccess = requestContacts,

@@ -4,14 +4,24 @@ import android.content.Context
 import android.content.pm.LauncherApps
 import android.content.pm.LauncherApps.ShortcutQuery
 import android.content.pm.ShortcutInfo
+import android.os.Build
+import android.os.Process
 import android.os.UserHandle
 import android.os.UserManager
 import android.util.Log
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.core.graphics.drawable.toBitmap
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import java.util.concurrent.ConcurrentHashMap
 
 /** How many of an app's shortcuts its menu lists, the ones it ranks first. */
 private const val MenuShortcuts = 4
+
+/** What a conversation can be among an app's shortcuts: listed now, pinned here, or kept for a notification. */
+private val ConversationFlags = ShortcutQuery.FLAG_MATCH_DYNAMIC or ShortcutQuery.FLAG_MATCH_PINNED or
+    (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) ShortcutQuery.FLAG_MATCH_CACHED else 0)
 
 /**
  * Other apps' shortcuts: the ones an app publishes for jumping straight to something inside it.
@@ -22,6 +32,10 @@ private const val MenuShortcuts = 4
 class AppShortcuts(context: Context) {
     private val launcherApps = context.getSystemService(LauncherApps::class.java)
     private val userManager = context.getSystemService(UserManager::class.java)
+    private val density = context.resources.displayMetrics.densityDpi
+
+    // Shortcuts' pictures by app, profile, id and size; an app changing its shortcuts may change them.
+    private val icons = ConcurrentHashMap<String, ImageBitmap>()
 
     private val _changed = MutableStateFlow(0)
 
@@ -44,6 +58,7 @@ class AppShortcuts(context: Context) {
                 _changed.value++
             }
             override fun onShortcutsChanged(packageName: String, shortcuts: MutableList<ShortcutInfo>, user: UserHandle) {
+                icons.keys.removeAll { it.startsWith("$packageName#") }
                 _changed.value++
             }
         })
@@ -75,6 +90,39 @@ class AppShortcuts(context: Context) {
             .filter { it.isEnabled }
             // Those built into the app first, then the ones it adds as it goes, each by its rank.
             .sortedWith(compareBy<ShortcutInfo> { !it.isDeclaredInManifest }.thenBy { it.rank })
+    }
+
+    /**
+     * The conversations [entry]'s app offers now (see [Conversations]), the most recently changed
+     * first: those it lists, those pinned here, and those the system keeps for a conversation's
+     * notification. Shortcuts pinned by other launchers are not asked for, as the system gives
+     * those only to its own apps.
+     */
+    fun conversations(entry: AppEntry): List<ShortcutInfo> {
+        if (!available) return emptyList()
+        val query = ShortcutQuery().setPackage(entry.component.packageName).setQueryFlags(ConversationFlags)
+        return read(query, entry.user).filter { it.isEnabled && Conversations.isConversation(it) }.sortedByDescending { it.lastChangedTimestamp }
+    }
+
+    /**
+     * The conversations any app in this profile offers with the contact [lookup] / [contactId]
+     * among its people, matched only by the contact's own address (see [Conversations.isContact]).
+     */
+    fun conversationsWith(lookup: String, contactId: Long): List<ShortcutInfo> {
+        if (!available) return emptyList()
+        return read(ShortcutQuery().setQueryFlags(ConversationFlags), Process.myUserHandle()).filter { info ->
+            info.isEnabled && Conversations.isConversation(info) &&
+                Conversations.personUris(info.extras).any { Conversations.isContact(it, lookup, contactId) }
+        }
+    }
+
+    /** [info]'s own picture, [px] across, or null when it has none; asked of the system, so off the main thread. */
+    fun icon(info: ShortcutInfo, px: Int): ImageBitmap? = icons.getOrPut("${info.`package`}#${userManager.getSerialNumberForUser(info.userHandle)}|${info.id}|$px") {
+        try {
+            launcherApps.getShortcutIconDrawable(info, density)?.toBitmap(px, px)?.asImageBitmap()
+        } catch (e: Exception) {
+            null
+        } ?: return null
     }
 
     /**

@@ -13,7 +13,7 @@ import kotlinx.coroutines.flow.StateFlow
 import java.net.URLDecoder
 import java.net.URLEncoder
 
-/** A pinned app, contact, saved place, app shortcut or automation action on the home quick list. */
+/** A pinned app, contact, way to reach a contact, saved place, app shortcut or automation action on the home quick list. */
 sealed interface Pin {
     val encoded: String
 
@@ -46,6 +46,18 @@ sealed interface Pin {
     }
 
     /**
+     * One way a messaging app reaches a person (a chat, a call), as the app added it to their
+     * contact. A contact's data rows are numbered afresh on every phone, so the pin holds what
+     * finds the row again anywhere: the contact's [lookup] key, the row's [mime] type, the app's
+     * [pkg] and the row's own words ([text]). [name] and [appName] are kept to name the pin while
+     * the row cannot be found. Every part is outside text, so each is escaped.
+     */
+    data class Method(val lookup: String, val name: String, val mime: String, val pkg: String, val text: String, val appName: String) : Pin {
+        override val encoded get() = listOf("method", lookup, mime, pkg, text, name, appName).joinToString("|") { escape(it) }
+        override val identity get() = listOf("method", lookup, mime, pkg, text).joinToString("|") { escape(it) }
+    }
+
+    /**
      * An automation action by its id, with the name it had when pinned to show until its
      * provider has answered. Whether a tap fires it is decided afresh each time from the action
      * itself, never from the pin.
@@ -67,8 +79,17 @@ sealed interface Pin {
                     runCatching { Shortcut(parts[1], unescape(parts[2]), unescape(parts[3])) }.getOrNull()?.takeIf { it.id.isNotEmpty() }
                 // Action ids have no '|', so everything after the second one is the name.
                 parts[0] == "action" && parts.size >= 3 -> Action(parts[1], text.substringAfter('|').substringAfter('|'))
+                parts[0] == "method" -> decodeMethod(text)
                 else -> null
             }
+        }
+
+        private fun decodeMethod(text: String): Method? {
+            val parts = text.split('|')
+            if (parts.size != 7) return null
+            val read = runCatching { parts.map(::unescape) }.getOrNull() ?: return null
+            val method = Method(lookup = read[1], name = read[5], mime = read[2], pkg = read[3], text = read[4], appName = read[6])
+            return method.takeIf { it.lookup.isNotEmpty() && it.mime.isNotEmpty() && it.pkg.isNotEmpty() }
         }
 
         private fun escape(text: String) = URLEncoder.encode(text, "UTF-8")

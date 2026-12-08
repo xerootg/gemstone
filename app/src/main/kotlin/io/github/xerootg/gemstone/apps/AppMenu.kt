@@ -1,5 +1,6 @@
 package io.github.xerootg.gemstone.apps
 
+import android.content.pm.ShortcutInfo
 import io.github.xerootg.gemstone.Screen
 import io.github.xerootg.gemstone.GemApp
 import io.github.xerootg.gemstone.data.AppEntry
@@ -27,7 +28,8 @@ private const val ShortcutWaitMs = 100L
 
 /**
  * The menu held open on an app: the app's own shortcuts first, where the system shows them to
- * this launcher, then what the launcher does with the app. Holding a shortcut offers to pin it.
+ * this launcher, then, where the app offers conversations, a page of all of them, then what the
+ * launcher does with the app. Holding a shortcut offers to pin it.
  * The shortcuts and the settings apps are asked of the system off the main thread. A slow answer
  * about shortcuts is not waited for, so the menu opens while the finger is still on the row; it
  * opens without them that once. An app a catalogue says is built from a GitHub repository can be
@@ -36,10 +38,10 @@ private const val ShortcutWaitMs = 100L
 suspend fun showAppMenu(app: GemApp, overlay: OverlayState, open: (Screen) -> Unit, entry: AppEntry, notes: List<Note>) {
     val request = ++latestMenu
     // Outside this coroutine, so giving up on it does not wait for the system's answer.
-    val asked = ShortcutLookups.async { app.shortcuts.of(entry) }
+    val asked = ShortcutLookups.async { app.shortcuts.of(entry) to app.shortcuts.conversations(entry).isNotEmpty() }
     val settings = withContext(Dispatchers.IO) { app.apps.settingsPackages() }
     val obtainium = withContext(Dispatchers.IO) { Obtainium.installed(app) }
-    val shortcuts = withTimeoutOrNull(ShortcutWaitMs) { asked.await() }.orEmpty()
+    val (shortcuts, talks) = withTimeoutOrNull(ShortcutWaitMs) { asked.await() } ?: (emptyList<ShortcutInfo>() to false)
     // A later hold, or another menu opened meanwhile, wins over this one.
     if (request != latestMenu || overlay.actions != null) return
     val actions = ArrayList<MenuAction>()
@@ -52,6 +54,7 @@ suspend fun showAppMenu(app: GemApp, overlay: OverlayState, open: (Screen) -> Un
             holdLabel = pinLabel(app, pin),
         ) { startShortcut(app, overlay, pin) }
     }
+    if (talks) actions += MenuAction("conversations") { open(Screen.AppConversations(entry.key)) }
     if (notes.isNotEmpty()) {
         actions += MenuAction("open app") { launchApp(app, entry) }
         actions += MenuAction("clear notifications") { NotificationService.clear(notes) }
