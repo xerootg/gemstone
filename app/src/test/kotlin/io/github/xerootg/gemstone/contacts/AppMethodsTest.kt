@@ -80,13 +80,15 @@ class AppMethodsTest {
     fun aPinThatCannotBeOpenedSaysWhy() {
         val pin = Pin.Method("lk", "Ana", SignalChat, SignalPkg, "Message +1 555 0100", "Signal")
         val chat = AppMethod(3, SignalChat, SignalPkg, "Signal", "Message +1 555 0100", null)
-        assertEquals(MethodState.Ready(chat), methodState(pin, access = true, installed = true, methods = listOf(chat)))
+        assertEquals(MethodState.Ready(chat), methodState(pin, access = true, app = AppPresence.Ready, methods = listOf(chat)))
         assertNull(methodLine(MethodState.Ready(chat), pin))
         val cases = mapOf(
-            methodState(pin, access = false, installed = true, methods = listOf(chat)) to "opens once contacts access is allowed",
-            methodState(pin, access = true, installed = true, methods = null) to "hold to remove: Ana is no longer in your contacts",
-            methodState(pin, access = true, installed = false, methods = emptyList()) to "hold to remove: Signal is not installed",
-            methodState(pin, access = true, installed = true, methods = emptyList()) to "hold to remove: Signal no longer offers this",
+            methodState(pin, access = false, app = AppPresence.Ready, methods = listOf(chat)) to "opens once contacts access is allowed; tap to allow it",
+            methodState(pin, access = true, app = AppPresence.Ready, methods = null) to "hold to remove: Ana is no longer in your contacts",
+            methodState(pin, access = true, app = AppPresence.Missing, methods = emptyList()) to "hold to remove: Signal is not installed",
+            methodState(pin, access = true, app = AppPresence.Off, methods = emptyList()) to "opens once Signal is turned on again",
+            methodState(pin, access = true, app = AppPresence.Ready, methods = emptyList()) to "hold to remove: Signal no longer offers this",
+            MethodState.Unreadable to "contacts could not be read just now; tap to try again",
         )
         for ((state, line) in cases) assertEquals(line, methodLine(state, pin))
         val call = chat.copy(mime = SignalCall, blocked = CallsOnly)

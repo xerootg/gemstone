@@ -35,7 +35,7 @@ interface AppLook {
     /** The installed app that owns accounts of [accountType], or null. */
     fun ownerOf(accountType: String): String?
 
-    fun installed(pkg: String): Boolean
+    fun presence(pkg: String): AppPresence
 
     fun appName(pkg: String): String?
 
@@ -44,6 +44,9 @@ interface AppLook {
 
     fun opens(intent: Intent): Opens
 }
+
+/** Whether an app is on the phone and can be used: there and on, there but turned off, or not there. */
+enum class AppPresence { Ready, Off, Missing }
 
 /** The kinds of row every contact can carry, which the contact page shows in its own way or not at all. */
 private val CommonKinds = setOf(
@@ -67,12 +70,13 @@ const val CallsOnly = "starts only from the app itself or the phone's contacts a
  * launcher does not have stays, with a line saying so. The same words from the same app twice
  * (a person in two of the app's accounts) show once.
  */
-fun methodsFrom(rows: List<DataRow>, look: AppLook): List<AppMethod> {
+fun methodsFrom(rows: List<DataRow>, phone: AppLook): List<AppMethod> {
+    val look = Remembered(phone)
     val found = LinkedHashMap<String, AppMethod>()
     for (row in rows) {
         if (row.mime in CommonKinds) continue
         val pkg = row.accountType?.let(look::ownerOf) ?: continue
-        if (!look.installed(pkg)) continue
+        if (look.presence(pkg) != AppPresence.Ready) continue
         val opens = look.opens(openIntent(row.id, row.mime, pkg))
         if (opens == Opens.No) continue
         val appName = look.appName(pkg) ?: pkg
@@ -81,6 +85,22 @@ fun methodsFrom(rows: List<DataRow>, look: AppLook): List<AppMethod> {
         found.putIfAbsent("$pkg|${row.mime}|$text", AppMethod(row.id, row.mime, pkg, appName, text, blocked))
     }
     return found.values.sortedBy { it.appName.lowercase() }
+}
+
+/**
+ * [look] asked once per account type and app within one reading: a person's rows mostly come
+ * from a few apps, and each answer means asking the system or reading an app's files.
+ */
+private class Remembered(private val look: AppLook) : AppLook by look {
+    private val owners = HashMap<String, String?>()
+    private val presences = HashMap<String, AppPresence>()
+    private val names = HashMap<String, String?>()
+    private val kinds = HashMap<String, Map<String, DataKind>>()
+
+    override fun ownerOf(accountType: String) = owners.getOrPut(accountType) { look.ownerOf(accountType) }
+    override fun presence(pkg: String) = presences.getOrPut(pkg) { look.presence(pkg) }
+    override fun appName(pkg: String) = names.getOrPut(pkg) { look.appName(pkg) }
+    override fun kinds(pkg: String) = kinds.getOrPut(pkg) { look.kinds(pkg) }
 }
 
 private fun wordsOf(row: DataRow, kind: DataKind?): String? =
@@ -113,33 +133,51 @@ fun pick(pin: Pin.Method, methods: List<AppMethod>): AppMethod? {
     return same.firstOrNull { it.text == pin.text } ?: same.singleOrNull()
 }
 
+/**
+ * The pin among [pins] that already stands for [method], one of the contact [contactId]'s
+ * [methods], whatever lookup key or words it was pinned with: a contact joined or split since,
+ * or a row reworded, would otherwise be offered for pinning a second time. [contactOf] gives the
+ * contact a pin's lookup key names on this phone.
+ */
+fun pinnedAs(method: AppMethod, methods: List<AppMethod>, contactId: Long, pins: List<Pin>, contactOf: (String) -> Long?): Pin.Method? =
+    pins.filterIsInstance<Pin.Method>().firstOrNull { pin ->
+        pin.pkg == method.pkg && pin.mime == method.mime && pick(pin, methods) == method && contactOf(pin.lookup) == contactId
+    }
+
 /** Where a pinned way to reach someone stands now. */
 sealed interface MethodState {
     data class Ready(val method: AppMethod) : MethodState
     data object NoAccess : MethodState
+
+    /** The contacts could not be read just now, which says nothing about whether the row is still there. */
+    data object Unreadable : MethodState
     data object ContactGone : MethodState
     data object AppGone : MethodState
+    data object AppOff : MethodState
     data object MethodGone : MethodState
 }
 
 /**
  * What [pin] finds: without contacts access nothing can be said, a contact no longer on the
- * phone ([methods] null) or an app no longer installed is gone, and so is a row the app no
- * longer gives the contact.
+ * phone ([methods] null) or an app no longer installed is gone, an app turned off may come
+ * back, and a row the app no longer gives the contact is gone.
  */
-fun methodState(pin: Pin.Method, access: Boolean, installed: Boolean, methods: List<AppMethod>?): MethodState = when {
+fun methodState(pin: Pin.Method, access: Boolean, app: AppPresence, methods: List<AppMethod>?): MethodState = when {
     !access -> MethodState.NoAccess
     methods == null -> MethodState.ContactGone
-    !installed -> MethodState.AppGone
+    app == AppPresence.Missing -> MethodState.AppGone
+    app == AppPresence.Off -> MethodState.AppOff
     else -> pick(pin, methods)?.let { MethodState.Ready(it) } ?: MethodState.MethodGone
 }
 
 /** The line under a pinned way to reach someone that cannot be opened, saying why; null when it can. */
 fun methodLine(state: MethodState, pin: Pin.Method): String? = when (state) {
     is MethodState.Ready -> state.method.blocked
-    MethodState.NoAccess -> "opens once contacts access is allowed"
+    MethodState.NoAccess -> "opens once contacts access is allowed; tap to allow it"
+    MethodState.Unreadable -> "contacts could not be read just now; tap to try again"
     MethodState.ContactGone -> "hold to remove: ${pin.name} is no longer in your contacts"
     MethodState.AppGone -> "hold to remove: ${pin.appName} is not installed"
+    MethodState.AppOff -> "opens once ${pin.appName} is turned on again"
     MethodState.MethodGone -> "hold to remove: ${pin.appName} no longer offers this"
 }
 

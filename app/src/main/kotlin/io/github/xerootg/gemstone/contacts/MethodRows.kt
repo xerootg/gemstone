@@ -33,12 +33,18 @@ import io.github.xerootg.gemstone.ui.LocalPalette
 import io.github.xerootg.gemstone.ui.MenuAction
 import io.github.xerootg.gemstone.ui.OverlayState
 import io.github.xerootg.gemstone.ui.RowPicture
+import io.github.xerootg.gemstone.ui.RowPictureLarge
+import io.github.xerootg.gemstone.ui.AllLines
 import io.github.xerootg.gemstone.ui.gemUnits
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** How much of a row's picture an app's badge covers, at its lower right corner. */
+/**
+ * How much of a picture an app's badge covers. It sits on the lower right corner, where the
+ * phone's own conversation notifications put an app's mark on a person's picture, so it reads
+ * as the same thing.
+ */
 private const val BadgeShare = 0.5f
 
 /** The launcher entry of [pkg] in this profile, the one contacts and their apps live in; null when it has none. */
@@ -46,27 +52,39 @@ fun entryOf(apps: List<AppEntry>, pkg: String): AppEntry? =
     apps.firstOrNull { it.component.packageName == pkg && it.user == Process.myUserHandle() }
 
 /**
- * A way to reach a contact through an app, as a row on the contact's page: its own words, its
- * app's name and icon. A tap opens it; one that cannot be opened from here is greyed with a line
- * saying why, and a tap opens its menu instead. Holding it offers to pin it to home.
+ * A way to reach a contact through an app, one of their [methods], as a row on the contact's
+ * page: its own words, its app's name and icon. A tap opens it; one that cannot be opened from
+ * here is greyed with a line saying why, and a tap opens its menu instead. Holding it offers to
+ * pin it to home, or to unpin it where it is already pinned, however it was pinned; one that
+ * cannot be opened is not offered for pinning, as its pin could never open either.
  */
 @Composable
-fun MethodRow(app: GemApp, contact: Contact, method: AppMethod, modifier: Modifier) {
+fun MethodRow(app: GemApp, contact: Contact, method: AppMethod, methods: List<AppMethod>, modifier: Modifier) {
     val overlay = LocalOverlay.current
     val palette = LocalPalette.current
     val apps by app.apps.apps.collectAsState()
     val entry = entryOf(apps, method.pkg)
-    val pin = methodPin(contact.lookup, contact.name, method)
     val title = method.text.lowercase()
-    val menu = { overlay.show(title, listOf(pinAction(app, pin))) }
+    val scope = rememberCoroutineScope()
+    val menu: () -> Unit = {
+        val pins = app.prefs.pins.toList()
+        scope.launch {
+            val pinned = app.contactApps.pinFor(method, methods, contact.id, pins)
+            val reason = method.blocked?.let { MenuAction(title, blocked = it) {} }
+            val pin = pinned ?: methodPin(contact.lookup, contact.name, method).takeIf { method.blocked == null }
+            overlay.show(title, listOfNotNull(reason, pin?.let { pinAction(app, it) }))
+        }
+    }
     GemRow(
         title = title,
         modifier = modifier,
         detail = method.blocked ?: method.appName,
+        detailLines = if (method.blocked != null) AllLines else 2,
         titleColor = if (method.blocked != null) palette.faint else Color.Unspecified,
         leading = entry?.let { { AppIcon(app.apps, it) } },
         onLongClick = menu,
-        onClick = { if (method.blocked != null) menu() else openMethod(app, overlay, pin, method, entry) },
+        quick = true,
+        onClick = { if (method.blocked != null) menu() else openMethod(app, overlay, methodPin(contact.lookup, contact.name, method), method, entry) },
     )
 }
 
@@ -87,47 +105,58 @@ fun openMethod(app: GemApp, overlay: OverlayState, pin: Pin.Method, method: AppM
  * A pinned way to reach someone on the quick list: the person's name and the app ("ana · signal"),
  * the row's own words under it, the person's initial with the app's icon on its corner. Looked up
  * afresh whenever the launcher comes back to the front or the apps change; one that cannot be
- * opened stays, greyed, with a line saying why, and a tap or hold offers to remove it.
+ * opened stays, greyed, with a line saying why. A tap then asks for contacts access where that is
+ * what is missing, looks again where the contacts could not be read, and otherwise offers to
+ * remove it, as a hold always does.
  */
 @Composable
-fun MethodPinRow(app: GemApp, pin: Pin.Method) {
+fun MethodPinRow(app: GemApp, pin: Pin.Method, requestContacts: () -> Unit) {
     val overlay = LocalOverlay.current
     val palette = LocalPalette.current
     val apps by app.apps.apps.collectAsState()
-    var resumes by remember { mutableIntStateOf(0) }
+    var looks by remember { mutableIntStateOf(0) }
     LifecycleResumeEffect(Unit) {
-        resumes++
+        looks++
         onPauseOrDispose { }
     }
     // Null until the first look, and taken as usable until then.
-    val state by produceState<MethodState?>(null, pin, apps, resumes) { value = app.contactApps.find(pin) }
+    val state by produceState<MethodState?>(null, pin, apps, looks) { value = app.contactApps.find(pin) }
     val entry = entryOf(apps, pin.pkg)
     val appName = (entry?.label ?: pin.appName).lowercase()
     val title = "${pin.name} · $appName"
     val blocked = state?.let { methodLine(it, pin) }
-    val ready = (state as? MethodState.Ready)?.method
+    val words = (state as? MethodState.Ready)?.method?.text ?: pin.text
     val scope = rememberCoroutineScope()
     val menu = { overlay.show(title, listOf(MenuAction("unpin from home") { app.prefs.unpin(pin) })) }
     GemRow(
         title = title,
-        detail = blocked ?: (ready?.text ?: pin.text),
+        detail = blocked ?: words,
+        detailLines = if (blocked != null) AllLines else 2,
         titleColor = if (blocked != null) palette.faint else Color.Unspecified,
-        leading = { Badged({ InitialTile(pin.name) }, entry?.takeIf { app.prefs.showIcons }?.let { { AppIcon(app.apps, it, gemUnits(RowPicture * BadgeShare)) } }) },
+        leading = { Badged(RowPicture, { InitialTile(pin.name) }, entry?.takeIf { app.prefs.showIcons }?.let { { AppIcon(app.apps, it, gemUnits(RowPicture * BadgeShare)) } }) },
         onLongClick = menu,
+        // Read out as words, not as the name and a dot.
+        clickLabel = "${pin.name}, $appName, $words",
         onClick = {
-            // A tap before the first look has ended looks it up itself.
             scope.launch {
-                val now = state ?: app.contactApps.find(pin)
+                // Anything but a usable row is looked up again first: it may have come back.
+                val now = (state as? MethodState.Ready)?.takeIf { it.method.blocked == null } ?: app.contactApps.find(pin)
                 val method = (now as? MethodState.Ready)?.method
-                if (method != null && method.blocked == null) openMethod(app, overlay, pin, method, entry) else menu()
+                when {
+                    method != null && method.blocked == null -> openMethod(app, overlay, pin, method, entry)
+                    now == MethodState.NoAccess -> requestContacts()
+                    now == MethodState.Unreadable -> looks++
+                    else -> menu()
+                }
             }
         },
     )
 }
 
 /**
- * A conversation an app offers, as a row: its own label and picture with its app's icon on the
- * picture's corner, and the app's name under it. A tap opens it; holding offers to pin it.
+ * A conversation an app offers, as a row in the look of a person in an inbox: its own label and
+ * picture with its app's icon on the picture's corner, and the app's name under it. A tap opens
+ * it; holding offers to pin it.
  */
 @Composable
 fun ConversationRow(app: GemApp, entry: AppEntry, info: ShortcutInfo, modifier: Modifier = Modifier, showApp: Boolean = true) {
@@ -138,33 +167,40 @@ fun ConversationRow(app: GemApp, entry: AppEntry, info: ShortcutInfo, modifier: 
         title = label,
         modifier = modifier,
         detail = if (showApp) entry.label else info.longLabel?.toString()?.takeIf { it.isNotBlank() && it != label },
-        leading = { ConversationPicture(app, info, entry) },
+        leading = { ConversationPicture(app, info, entry, RowPictureLarge) },
+        pictureRow = true,
+        quick = true,
         onLongClick = { overlay.show(label, listOf(pinAction(app, pin))) },
         onClick = { startShortcut(app, overlay, pin) },
     )
 }
 
-/** A conversation's own picture with its app's icon on the corner, or the app's icon alone while it has none. */
+/**
+ * A conversation's own picture, [size] units square, with its app's icon on the corner, or the
+ * app's icon alone while it has none. Fetched again when any app changes its shortcuts, as a
+ * conversation's picture may have changed with them.
+ */
 @Composable
-fun ConversationPicture(app: GemApp, info: ShortcutInfo, entry: AppEntry?) {
-    val size = gemUnits(RowPicture)
-    val px = with(LocalDensity.current) { size.roundToPx() }
-    val picture by produceState<ImageBitmap?>(null, info.id, info.`package`, px) {
+fun ConversationPicture(app: GemApp, info: ShortcutInfo, entry: AppEntry?, size: Float = RowPicture) {
+    val units = gemUnits(size)
+    val px = with(LocalDensity.current) { units.roundToPx() }
+    val changed by app.shortcuts.changed.collectAsState()
+    val picture by produceState<ImageBitmap?>(null, info.id, info.`package`, px, changed) {
         value = withContext(Dispatchers.IO) { app.shortcuts.icon(info, px) }
     }
     val badge = entry?.takeIf { app.prefs.showIcons }
     val shown = picture
     if (shown == null) {
-        badge?.let { AppIcon(app.apps, it) } ?: InitialTile(info.shortLabel?.toString().orEmpty())
+        badge?.let { AppIcon(app.apps, it, units) } ?: InitialTile(info.shortLabel?.toString().orEmpty(), size)
     } else {
-        Badged({ Image(shown, contentDescription = null, modifier = Modifier.size(size)) }, badge?.let { { AppIcon(app.apps, it, gemUnits(RowPicture * BadgeShare)) } })
+        Badged(size, { Image(shown, contentDescription = null, modifier = Modifier.size(units)) }, badge?.let { { AppIcon(app.apps, it, gemUnits(size * BadgeShare)) } })
     }
 }
 
-/** A row's picture with a smaller one, an app's icon, on its lower right corner. */
+/** A picture [size] units square with a smaller one, an app's icon, on its lower right corner. */
 @Composable
-private fun Badged(picture: @Composable () -> Unit, badge: (@Composable () -> Unit)?) {
-    Box(Modifier.size(gemUnits(RowPicture))) {
+private fun Badged(size: Float, picture: @Composable () -> Unit, badge: (@Composable () -> Unit)?) {
+    Box(Modifier.size(gemUnits(size))) {
         picture()
         if (badge != null) Box(Modifier.align(Alignment.BottomEnd)) { badge() }
     }

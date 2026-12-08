@@ -158,8 +158,9 @@ fun ContactDetailScreen(app: GemApp, contact: Contact) {
     }
     val changed by app.shortcuts.changed.collectAsState()
     val apps by app.apps.apps.collectAsState()
-    val appMethods by produceState(emptyList<AppMethod>(), contact.id, resumes) { value = app.contactApps.of(contact.id) }
-    val talks by produceState(emptyList<Pair<AppEntry, ShortcutInfo>>(), contact.id, changed, resumes, apps) {
+    // Null until first read, so the page comes in whole; a later read keeps the old rows meanwhile.
+    val appMethods by produceState<List<AppMethod>?>(null, contact.id, resumes) { value = app.contactApps.of(contact.id) }
+    val talks by produceState<List<Pair<AppEntry, ShortcutInfo>>?>(null, contact.id, changed, resumes, apps) {
         value = withContext(Dispatchers.IO) {
             app.shortcuts.conversationsWith(contact.lookup, contact.id).mapNotNull { info -> entryOf(apps, info.`package`)?.let { it to info } }
         }
@@ -169,6 +170,8 @@ fun ContactDetailScreen(app: GemApp, contact: Contact) {
         val list = rememberLazyListState()
         LazyColumn(Modifier.fillMaxSize().scrollBar(list), list, contentPadding = WindowInsets.navigationBars.asPaddingValues()) {
             val loaded = methods ?: return@LazyColumn
+            val viaApps = appMethods ?: return@LazyColumn
+            val conversations = talks ?: return@LazyColumn
             var slot = 0
             for ((label, number) in loaded.phones) {
                 val callSlot = slot++
@@ -186,11 +189,11 @@ fun ContactDetailScreen(app: GemApp, contact: Contact) {
                     GemRow("email $label", Modifier.gemItem(emailSlot), detail = address) { app.contacts.email(address) }
                 }
             }
-            for (method in appMethods) {
+            for (method in viaApps) {
                 val methodSlot = slot++
-                item(key = "m${method.dataId}") { MethodRow(app, contact, method, Modifier.gemItem(methodSlot)) }
+                item(key = "m${method.dataId}") { MethodRow(app, contact, method, viaApps, Modifier.gemItem(methodSlot)) }
             }
-            for ((entry, info) in talks) {
+            for ((entry, info) in conversations) {
                 val talkSlot = slot++
                 item(key = "s${entry.key}|${info.id}") { ConversationRow(app, entry, info, Modifier.gemItem(talkSlot)) }
             }

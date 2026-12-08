@@ -586,6 +586,7 @@ private fun GemRoot(
                             onOpenNowPlaying = { navigator.push(Screen.NowPlaying) },
                             onOpenEarbuds = { navigator.push(Screen.Setting(SettingPage.Earbuds)) },
                             expandNotifications = expandNotifications,
+                            requestContacts = requestContacts,
                         )
                         Screen.Apps -> AppsScreen(app)
                         is Screen.RenameApp -> RenameAppScreen(app, screen.key)

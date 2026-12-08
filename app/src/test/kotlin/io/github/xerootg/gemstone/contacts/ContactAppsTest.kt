@@ -43,6 +43,7 @@ class ContactAppsTest {
     fun clear() {
         FakeContacts.lookups.clear()
         FakeContacts.rows.clear()
+        FakeContacts.failing = false
     }
 
     @Test
@@ -78,8 +79,41 @@ class ContactAppsTest {
         val chat = Pin.Method("ana-key", "Ana", SignalChat, SignalPkg, "Message +1 555 0100", "Signal")
         assertEquals(MethodState.ContactGone, apps.find(chat.copy(lookup = "someone-else")))
         assertEquals(MethodState.AppGone, ContactApps(context, FakeLook(installed = setOf(WhatsAppPkg))).find(chat))
+        assertEquals(MethodState.AppOff, ContactApps(context, FakeLook(off = setOf(SignalPkg))).find(chat))
         FakeContacts.rows.removeAll { it.id == 71L }
         assertEquals(MethodState.MethodGone, apps.find(chat))
+    }
+
+    @Test
+    fun contactsThatCannotBeReadAreNotTakenAsGone() = runBlocking {
+        shadowOf(context).grantPermissions(Manifest.permission.READ_CONTACTS)
+        val apps = ContactApps(context, FakeLook())
+        FakeContacts.failing = true
+        val chat = Pin.Method("ana-key", "Ana", SignalChat, SignalPkg, "Message +1 555 0100", "Signal")
+        assertEquals(MethodState.Unreadable, apps.find(chat))
+        assertEquals(emptyList<AppMethod>(), apps.of(7))
+    }
+
+    @Test
+    fun aContactsAppIsAskedAboutOnceARead() = runBlocking {
+        shadowOf(context).grantPermissions(Manifest.permission.READ_CONTACTS)
+        val look = FakeLook()
+        ContactApps(context, look).of(7)
+        assertEquals(mapOf(SignalPkg to 1, WhatsAppPkg to 1), look.kindsRead)
+    }
+
+    @Test
+    fun aRowPinnedUnderAnOlderLookupKeyOrWordsShowsAsPinned() = runBlocking {
+        shadowOf(context).grantPermissions(Manifest.permission.READ_CONTACTS)
+        // The same contact under the key it had before a join, and the row's words as they were then.
+        FakeContacts.lookups["ana-old-key"] = 7
+        val apps = ContactApps(context, FakeLook())
+        val methods = apps.of(7)
+        val chat = methods.first { it.mime == SignalChat }
+        val earlier = Pin.Method("ana-old-key", "Ana", SignalChat, SignalPkg, "Message +15550100", "Signal")
+        val someoneElse = earlier.copy(lookup = "bo-key")
+        assertEquals(earlier, apps.pinFor(chat, methods, 7, listOf(someoneElse, earlier)))
+        assertNull(apps.pinFor(chat, methods, 7, listOf(someoneElse)))
     }
 
     @Test

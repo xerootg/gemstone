@@ -23,11 +23,22 @@ const val Phone = "vnd.android.cursor.item/phone_v2"
 class FakeLook(
     private val installed: Set<String> = setOf(SignalPkg, WhatsAppPkg),
     private val kinds: Map<String, Map<String, DataKind>> = emptyMap(),
+    private val off: Set<String> = emptySet(),
 ) : AppLook {
+    /** How often each app's contacts description was read. */
+    val kindsRead = HashMap<String, Int>()
+
     override fun ownerOf(accountType: String) = mapOf(SignalPkg to SignalPkg, WhatsAppPkg to WhatsAppPkg, "com.google" to "com.google.android.gms")[accountType]
-    override fun installed(pkg: String) = pkg in installed
+    override fun presence(pkg: String) = when (pkg) {
+        in off -> AppPresence.Off
+        in installed -> AppPresence.Ready
+        else -> AppPresence.Missing
+    }
     override fun appName(pkg: String) = mapOf(SignalPkg to "Signal", WhatsAppPkg to "WhatsApp")[pkg]
-    override fun kinds(pkg: String) = kinds[pkg].orEmpty()
+    override fun kinds(pkg: String): Map<String, DataKind> {
+        kindsRead.merge(pkg, 1, Int::plus)
+        return kinds[pkg].orEmpty()
+    }
     override fun opens(intent: Intent): Opens = when {
         intent.type == SignalCall -> Opens.NeedsPermission(Manifest.permission.CALL_PHONE)
         intent.`package` == SignalPkg || intent.`package` == WhatsAppPkg -> Opens.Yes
@@ -46,6 +57,7 @@ class FakeContacts : ContentProvider() {
     override fun onCreate() = true
 
     override fun query(uri: Uri, projection: Array<out String>?, selection: String?, args: Array<out String>?, sortOrder: String?): Cursor {
+        check(!failing) { "provider unavailable" }
         val path = uri.pathSegments
         return when {
             path.take(2) == listOf("contacts", "lookup") ->
@@ -83,5 +95,8 @@ class FakeContacts : ContentProvider() {
         /** Contact ids by lookup key. */
         val lookups = HashMap<String, Long>()
         val rows = ArrayList<FakeRow>()
+
+        /** Every question fails, as when the provider is being upgraded. */
+        var failing = false
     }
 }

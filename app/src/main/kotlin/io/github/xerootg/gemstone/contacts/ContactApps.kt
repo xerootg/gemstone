@@ -22,16 +22,42 @@ import kotlinx.coroutines.withContext
 class ContactApps(private val context: Context, private val look: AppLook = PhoneAppLook(context)) {
     private val granted get() = context.checkSelfPermission(Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED
 
-    /** The contact [contactId]'s ways to reach them through apps; empty without access. */
+    /** The contact [contactId]'s ways to reach them through apps; empty without access or when the contacts cannot be read. */
     suspend fun of(contactId: Long): List<AppMethod> = withContext(Dispatchers.IO) {
-        if (granted) methodsFrom(rows(contactId), look) else emptyList()
+        if (!granted) return@withContext emptyList()
+        try {
+            methodsFrom(rows(contactId), look)
+        } catch (e: Exception) {
+            Log.w(TAG, "contact rows unreadable (${e.javaClass.simpleName})")
+            emptyList()
+        }
     }
 
     /** Where [pin] stands now, looked up afresh by its contact's lookup key, as the row's number differs from phone to phone. */
     suspend fun find(pin: Pin.Method): MethodState = withContext(Dispatchers.IO) {
-        if (!granted) return@withContext methodState(pin, access = false, installed = false, methods = null)
-        val methods = contactId(pin.lookup)?.let { methodsFrom(rows(it), look) }
-        methodState(pin, access = true, installed = look.installed(pin.pkg), methods = methods)
+        if (!granted) return@withContext methodState(pin, access = false, app = AppPresence.Missing, methods = null)
+        try {
+            val methods = contactId(pin.lookup)?.let { methodsFrom(rows(it), look) }
+            methodState(pin, access = true, app = look.presence(pin.pkg), methods = methods)
+        } catch (e: Exception) {
+            // Not taken as the contact or row being gone, which would ask the owner to remove a working pin.
+            Log.w(TAG, "contact rows unreadable (${e.javaClass.simpleName})")
+            MethodState.Unreadable
+        }
+    }
+
+    /**
+     * The pin already standing for [method], one of the contact [contactId]'s [methods], among
+     * [pins] (see [pinnedAs]); null when it is not pinned or the contacts cannot be read.
+     */
+    suspend fun pinFor(method: AppMethod, methods: List<AppMethod>, contactId: Long, pins: List<Pin>): Pin.Method? = withContext(Dispatchers.IO) {
+        if (!granted) return@withContext null
+        try {
+            pinnedAs(method, methods, contactId, pins, ::contactId)
+        } catch (e: Exception) {
+            Log.w(TAG, "contact lookup failed (${e.javaClass.simpleName})")
+            null
+        }
     }
 
     /**
@@ -46,8 +72,9 @@ class ContactApps(private val context: Context, private val look: AppLook = Phon
         false
     }
 
-    // The contact a lookup key names on this phone; the provider follows it through joins and splits.
-    private fun contactId(lookup: String): Long? = try {
+    // The contact a lookup key names on this phone; the provider follows it through joins and
+    // splits. Throws when the contacts cannot be read, which is not the same as no such contact.
+    private fun contactId(lookup: String): Long? =
         context.contentResolver.query(
             Uri.withAppendedPath(ContactsContract.Contacts.CONTENT_LOOKUP_URI, lookup),
             arrayOf(ContactsContract.Contacts._ID),
@@ -55,43 +82,35 @@ class ContactApps(private val context: Context, private val look: AppLook = Phon
             null,
             null,
         )?.use { if (it.moveToFirst()) it.getLong(0) else null }
-    } catch (e: Exception) {
-        Log.w(TAG, "contact lookup failed (${e.javaClass.simpleName})")
-        null
-    }
 
     // Each row with the account type of the raw contact it belongs to, which is asked of the raw
-    // contacts themselves: whose account added a row is theirs to say.
+    // contacts themselves: whose account added a row is theirs to say. Throws when they cannot be read.
     private fun rows(contactId: Long): List<DataRow> {
         val found = ArrayList<DataRow>()
         val resolver = context.contentResolver
-        try {
-            val accounts = HashMap<Long, String?>()
-            resolver.query(
-                RawContacts.CONTENT_URI,
-                arrayOf(RawContacts._ID, RawContacts.ACCOUNT_TYPE),
-                "${RawContacts.CONTACT_ID} = ?",
-                arrayOf(contactId.toString()),
-                null,
-            )?.use { cursor -> while (cursor.moveToNext()) accounts[cursor.getLong(0)] = cursor.getString(1) }
-            resolver.query(
-                Data.CONTENT_URI,
-                arrayOf(Data._ID, Data.MIMETYPE, Data.RAW_CONTACT_ID) + DataColumns,
-                "${Data.CONTACT_ID} = ?",
-                arrayOf(contactId.toString()),
-                null,
-            )?.use { cursor ->
-                while (cursor.moveToNext()) {
-                    val mime = cursor.getString(1) ?: continue
-                    // Only the text columns: an app may keep a picture or bytes in the last one.
-                    val columns = DataColumns.withIndex().associate { (i, name) ->
-                        name to runCatching { cursor.getString(3 + i) }.getOrNull()
-                    }
-                    found += DataRow(cursor.getLong(0), mime, accounts[cursor.getLong(2)], columns)
+        val accounts = HashMap<Long, String?>()
+        resolver.query(
+            RawContacts.CONTENT_URI,
+            arrayOf(RawContacts._ID, RawContacts.ACCOUNT_TYPE),
+            "${RawContacts.CONTACT_ID} = ?",
+            arrayOf(contactId.toString()),
+            null,
+        )?.use { cursor -> while (cursor.moveToNext()) accounts[cursor.getLong(0)] = cursor.getString(1) }
+        resolver.query(
+            Data.CONTENT_URI,
+            arrayOf(Data._ID, Data.MIMETYPE, Data.RAW_CONTACT_ID) + DataColumns,
+            "${Data.CONTACT_ID} = ?",
+            arrayOf(contactId.toString()),
+            null,
+        )?.use { cursor ->
+            while (cursor.moveToNext()) {
+                val mime = cursor.getString(1) ?: continue
+                // Only the text columns: an app may keep a picture or bytes in the last one.
+                val columns = DataColumns.withIndex().associate { (i, name) ->
+                    name to runCatching { cursor.getString(3 + i) }.getOrNull()
                 }
+                found += DataRow(cursor.getLong(0), mime, accounts[cursor.getLong(2)], columns)
             }
-        } catch (e: Exception) {
-            Log.w(TAG, "contact rows unreadable (${e.javaClass.simpleName})")
         }
         return found
     }
@@ -114,10 +133,10 @@ class PhoneAppLook(private val context: Context) : AppLook {
         null
     }
 
-    override fun installed(pkg: String) = try {
-        packages.getApplicationInfo(pkg, 0).enabled
+    override fun presence(pkg: String) = try {
+        if (packages.getApplicationInfo(pkg, 0).enabled) AppPresence.Ready else AppPresence.Off
     } catch (e: PackageManager.NameNotFoundException) {
-        false
+        AppPresence.Missing
     }
 
     override fun appName(pkg: String): String? = try {

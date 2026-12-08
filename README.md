@@ -57,11 +57,13 @@ with Jetpack Compose. Licensed under the GNU GPL v3.
   opening in that app on a tap as the phone's contacts app would, and, where an app tied one of
   its conversations to the contact's own entry, that conversation. A call an app starts only for
   apps allowed to place calls (Signal's and Telegram's) stays greyed, saying so: the launcher
-  never may. Holding one pins it to home, named for the person and the app ("ana · signal") with
+  never may, and is not offered for pinning. Holding one pins it to home, named for the person and the app ("ana · signal") with
   the app's icon on the person's initial, opening straight into that chat or call. The pin keeps
   the contact's lookup key, the row's kind, the app and the row's words, never the row's number,
-  so it finds the row again on another phone after an import; a contact, app or row that is gone
-  leaves the pin greyed, saying which, until removed. Nothing about a contact is logged.
+  so it finds the row again on another phone after an import, and the contact's page still knows
+  it as pinned after the contact is joined or the row reworded. A contact, app or row that is gone
+  leaves the pin greyed, saying which, until removed; an app turned off, or contacts access
+  withdrawn, greys it until that is undone, a tap on the latter asking for access again. Nothing about a contact is logged.
 - **Music**: the phone's own music as a twist page of artists, albums, songs and genres, with
   pages for each artist, album and genre. An artist's page is a twist of their albums, songs,
   biography, pictures and related artists, with their picture dim behind it; the last three

@@ -120,6 +120,7 @@ class GemApp : Application() {
     lateinit var shortcuts: AppShortcuts
         private set
     lateinit var contacts: ContactsRepo
+        private set
 
     /** The ways messaging apps reach each contact, read from the same contacts. */
     lateinit var contactApps: ContactApps

@@ -9,12 +9,15 @@ import android.os.Process
 import android.os.UserHandle
 import android.os.UserManager
 import android.util.Log
+import android.util.LruCache
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.core.graphics.drawable.toBitmap
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
-import java.util.concurrent.ConcurrentHashMap
+
+/** How many shortcut pictures are kept drawn: a few pages of conversations. */
+private const val IconsKept = 64
 
 /** How many of an app's shortcuts its menu lists, the ones it ranks first. */
 private const val MenuShortcuts = 4
@@ -34,8 +37,9 @@ class AppShortcuts(context: Context) {
     private val userManager = context.getSystemService(UserManager::class.java)
     private val density = context.resources.displayMetrics.densityDpi
 
-    // Shortcuts' pictures by app, profile, id and size; an app changing its shortcuts may change them.
-    private val icons = ConcurrentHashMap<String, ImageBitmap>()
+    // Shortcuts' pictures by app, profile, id and size; an app changing its shortcuts may change
+    // them. Only the latest few are kept, as an app may offer a picture for every conversation.
+    private val icons = LruCache<String, ImageBitmap>(IconsKept)
 
     private val _changed = MutableStateFlow(0)
 
@@ -58,7 +62,7 @@ class AppShortcuts(context: Context) {
                 _changed.value++
             }
             override fun onShortcutsChanged(packageName: String, shortcuts: MutableList<ShortcutInfo>, user: UserHandle) {
-                icons.keys.removeAll { it.startsWith("$packageName#") }
+                icons.snapshot().keys.filter { it.startsWith("$packageName#") }.forEach(icons::remove)
                 _changed.value++
             }
         })
@@ -117,12 +121,16 @@ class AppShortcuts(context: Context) {
     }
 
     /** [info]'s own picture, [px] across, or null when it has none; asked of the system, so off the main thread. */
-    fun icon(info: ShortcutInfo, px: Int): ImageBitmap? = icons.getOrPut("${info.`package`}#${userManager.getSerialNumberForUser(info.userHandle)}|${info.id}|$px") {
-        try {
+    fun icon(info: ShortcutInfo, px: Int): ImageBitmap? {
+        val key = "${info.`package`}#${userManager.getSerialNumberForUser(info.userHandle)}|${info.id}|$px"
+        icons[key]?.let { return it }
+        val drawn = try {
             launcherApps.getShortcutIconDrawable(info, density)?.toBitmap(px, px)?.asImageBitmap()
         } catch (e: Exception) {
             null
         } ?: return null
+        icons.put(key, drawn)
+        return drawn
     }
 
     /**

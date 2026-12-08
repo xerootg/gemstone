@@ -1,6 +1,7 @@
 package io.github.xerootg.gemstone.apps
 
 import android.content.pm.ShortcutInfo
+import android.os.SystemClock
 import io.github.xerootg.gemstone.Screen
 import io.github.xerootg.gemstone.GemApp
 import io.github.xerootg.gemstone.data.AppEntry
@@ -11,6 +12,7 @@ import io.github.xerootg.gemstone.ui.MenuAction
 import io.github.xerootg.gemstone.ui.OverlayState
 import io.github.xerootg.gemstone.updates.Obtainium
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
@@ -30,18 +32,23 @@ private const val ShortcutWaitMs = 100L
  * The menu held open on an app: the app's own shortcuts first, where the system shows them to
  * this launcher, then, where the app offers conversations, a page of all of them, then what the
  * launcher does with the app. Holding a shortcut offers to pin it.
- * The shortcuts and the settings apps are asked of the system off the main thread. A slow answer
- * about shortcuts is not waited for, so the menu opens while the finger is still on the row; it
- * opens without them that once. An app a catalogue says is built from a GitHub repository can be
+ * The shortcuts, the conversations and the settings apps are asked of the system off the main
+ * thread. A slow answer about shortcuts or conversations is not waited for, so the menu opens
+ * while the finger is still on the row; it opens without that part that once. An app a catalogue says is built from a GitHub repository can be
  * added to Obtainium, greyed with the reason while Obtainium is not installed.
  */
 suspend fun showAppMenu(app: GemApp, overlay: OverlayState, open: (Screen) -> Unit, entry: AppEntry, notes: List<Note>) {
     val request = ++latestMenu
     // Outside this coroutine, so giving up on it does not wait for the system's answer.
-    val asked = ShortcutLookups.async { app.shortcuts.of(entry) to app.shortcuts.conversations(entry).isNotEmpty() }
+    // Apart, so an app slow to list its conversations never costs the menu its shortcuts.
+    val asked = ShortcutLookups.async { app.shortcuts.of(entry) }
+    val talking = ShortcutLookups.async { app.shortcuts.conversations(entry).isNotEmpty() }
     val settings = withContext(Dispatchers.IO) { app.apps.settingsPackages() }
     val obtainium = withContext(Dispatchers.IO) { Obtainium.installed(app) }
-    val (shortcuts, talks) = withTimeoutOrNull(ShortcutWaitMs) { asked.await() } ?: (emptyList<ShortcutInfo>() to false)
+    // One wait for both: the second is given only what is left of it.
+    val until = SystemClock.uptimeMillis() + ShortcutWaitMs
+    val shortcuts = asked.awaitUntil(until) ?: emptyList<ShortcutInfo>()
+    val talks = talking.awaitUntil(until) ?: false
     // A later hold, or another menu opened meanwhile, wins over this one.
     if (request != latestMenu || overlay.actions != null) return
     val actions = ArrayList<MenuAction>()
@@ -78,6 +85,10 @@ suspend fun showAppMenu(app: GemApp, overlay: OverlayState, open: (Screen) -> Un
     actions += MenuAction("uninstall") { app.apps.uninstall(entry) }
     overlay.show(entry.label, actions)
 }
+
+// The answer if it comes by [until] (uptime); a timeout of zero would not even look.
+private suspend fun <T> Deferred<T>.awaitUntil(until: Long): T? =
+    withTimeoutOrNull((until - SystemClock.uptimeMillis()).coerceAtLeast(1)) { await() }
 
 private fun pinLabel(app: GemApp, pin: Pin) = if (app.prefs.isPinned(pin)) "unpin from home" else "pin to home"
 
