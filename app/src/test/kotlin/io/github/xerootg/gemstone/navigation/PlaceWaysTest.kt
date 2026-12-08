@@ -16,8 +16,8 @@ class PlaceWaysTest {
     private val installed = setOf(GOOGLE_MAPS, WAZE, osm, bus)
     private val takesGeo = setOf(GOOGLE_MAPS, WAZE, osm)
 
-    private fun state(pin: Pin.PlaceWay, places: List<Place> = listOf(work, home), unreadable: Boolean = false, known: Boolean = true, apps: Set<String> = installed, geo: Set<String> = takesGeo) =
-        wayPinState(pin, places, unreadable, known, apps, geo)
+    private fun state(pin: Pin.PlaceWay, places: List<Place> = listOf(work, home), unreadable: Boolean = false, known: Boolean = true, apps: Set<String> = installed, geo: Set<String> = takesGeo, off: Boolean? = false) =
+        wayPinState(pin, places, unreadable, known, apps, geo, off)
 
     /** What the pin opens: the way it takes, the app it is held to and the addresses tried in turn. */
     private fun opens(pin: Pin.PlaceWay): Pair<Way, List<String>> {
@@ -99,9 +99,22 @@ class PlaceWaysTest {
         val transit = wayPin(work, Way(GOOGLE_MAPS, Mode.Transit), "Maps")
         // Places that could not be read say nothing about this one.
         assertSame(WayPinState.Unreadable, state(transit, places = emptyList(), unreadable = true))
-        assertEquals("saved places could not be read just now", wayPinLine(WayPinState.Unreadable, transit))
+        assertEquals("the saved places could not be read on this phone", wayPinLine(WayPinState.Unreadable, transit))
         // Until the apps list has arrived the app is taken as there.
         assertEquals(WayPinState.Ready(work, Way(GOOGLE_MAPS, Mode.Transit)), state(transit, known = false, apps = emptySet()))
+        // Nor is an app missing from the list before the phone has said whether it is only turned off.
+        assertEquals(WayPinState.Ready(work, Way(GOOGLE_MAPS, Mode.Transit)), state(transit, apps = emptySet(), off = null))
+    }
+
+    @Test
+    fun anAppTurnedOffIsNotCalledGone() {
+        val transit = wayPin(work, Way(GOOGLE_MAPS, Mode.Transit), "Maps")
+        assertSame(WayPinState.AppOff, state(transit, apps = setOf(WAZE), off = true))
+        assertEquals("opens once Maps is turned on again", wayPinLine(WayPinState.AppOff, transit))
+        // The place is still asked about first.
+        assertSame(WayPinState.PlaceGone, state(transit, places = listOf(home), apps = setOf(WAZE), off = true))
+        // An app in the list is used whatever was last said about it.
+        assertEquals(WayPinState.Ready(work, Way(GOOGLE_MAPS, Mode.Transit)), state(transit, off = true))
     }
 
     @Test

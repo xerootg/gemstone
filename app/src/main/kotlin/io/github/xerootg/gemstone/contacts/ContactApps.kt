@@ -38,6 +38,9 @@ class ContactApps(private val context: Context, private val look: AppLook = Phon
         }
     }
 
+    /** Whether [pkg] is on the phone and on, turned off, or not there; asked off the main thread. */
+    suspend fun presence(pkg: String): AppPresence = withContext(Dispatchers.IO) { look.presence(pkg) }
+
     /** Where [pin] stands now, looked up afresh by its contact's lookup key, as the row's number differs from phone to phone. */
     suspend fun find(pin: Pin.Method): MethodState = withContext(Dispatchers.IO) {
         if (!granted) return@withContext methodState(pin, access = false, app = AppPresence.Missing, methods = null)

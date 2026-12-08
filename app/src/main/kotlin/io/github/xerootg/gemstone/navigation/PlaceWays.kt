@@ -49,15 +49,20 @@ sealed interface WayPinState {
     data object PlaceGone : WayPinState
     data object AppGone : WayPinState
 
+    /** The app is on the phone but turned off, so the pin works again once it is turned back on. */
+    data object AppOff : WayPinState
+
     /** The app is there but cannot be asked for this, as with a mode a later version kept. */
     data object WayGone : WayPinState
 }
 
 /**
  * What [pin] finds among the saved [places] (which may be [unreadable]) and the [installed]
- * packages of the owner's own profile, which of them take a map address being [takesGeo]. The
- * place is asked about first: without it there is nowhere to go, whatever the app. Until the
- * apps are [known] the app is taken as there, so nothing is greyed before it is known to be gone.
+ * packages of the owner's own profile, which of them take a map address being [takesGeo]. An
+ * app missing from [installed] may only be turned off, which [off] says once the phone has been
+ * asked (null until then). The place is asked about first: without it there is nowhere to go,
+ * whatever the app. Until the apps are [known], and until a missing app has been asked about, the
+ * app is taken as there, so nothing is greyed before it is known to be gone.
  */
 fun wayPinState(
     pin: Pin.PlaceWay,
@@ -66,20 +71,28 @@ fun wayPinState(
     known: Boolean,
     installed: Set<String>,
     takesGeo: Set<String>,
+    off: Boolean?,
 ): WayPinState {
     val place = places.firstOrNull { it.id == pin.id } ?: return if (unreadable) WayPinState.Unreadable else WayPinState.PlaceGone
     val mode = Mode.entries.firstOrNull { it.key == pin.mode } ?: return WayPinState.WayGone
     if (!known) return WayPinState.Ready(place, Way(pin.pkg, mode))
-    if (pin.pkg !in installed) return WayPinState.AppGone
+    if (pin.pkg !in installed) {
+        return when (off) {
+            null -> WayPinState.Ready(place, Way(pin.pkg, mode))
+            true -> WayPinState.AppOff
+            false -> WayPinState.AppGone
+        }
+    }
     return pinnedWay(pin.pkg, mode, pin.pkg in takesGeo)?.let { WayPinState.Ready(place, it) } ?: WayPinState.WayGone
 }
 
 /** The line under a place taken a chosen way that cannot be, saying why; null when it can. */
 fun wayPinLine(state: WayPinState, pin: Pin.PlaceWay): String? = when (state) {
     is WayPinState.Ready -> null
-    WayPinState.Unreadable -> "saved places could not be read just now"
+    WayPinState.Unreadable -> "the saved places could not be read on this phone"
     WayPinState.PlaceGone -> "hold to remove: ${pin.placeName} is no longer a saved place"
     WayPinState.AppGone -> "hold to remove: ${pin.appName} is not installed"
+    WayPinState.AppOff -> "opens once ${pin.appName} is turned on again"
     WayPinState.WayGone -> "hold to remove: ${pin.appName} cannot be asked for this"
 }
 

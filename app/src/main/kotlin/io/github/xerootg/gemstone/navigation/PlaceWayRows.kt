@@ -3,12 +3,17 @@ package io.github.xerootg.gemstone.navigation
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import io.github.xerootg.gemstone.GemApp
 import io.github.xerootg.gemstone.apps.AppIcon
 import io.github.xerootg.gemstone.apps.pinAction
+import io.github.xerootg.gemstone.contacts.AppPresence
 import io.github.xerootg.gemstone.data.Pin
 import io.github.xerootg.gemstone.home.InitialTile
 import io.github.xerootg.gemstone.ui.AllLines
@@ -21,13 +26,15 @@ import io.github.xerootg.gemstone.ui.MenuAction
 import io.github.xerootg.gemstone.ui.OverlayState
 import io.github.xerootg.gemstone.ui.RowPicture
 import io.github.xerootg.gemstone.ui.gemUnits
+import io.github.xerootg.gemstone.ui.rememberReturns
 
 /**
  * A place taken one chosen way, on home or the navigation page: the place and the mode ("work ·
  * transit"), the way under it, the place's initial with the app's icon on its corner. A tap goes
  * straight that way. One whose place was removed or whose app is gone stays, greyed, with a line
- * saying why, and a tap then opens its menu of [actions], as a hold always does. A screen reader
- * hears the name and the line as words, and what a tap will do.
+ * saying why, and a tap then opens its menu of [actions], as a hold always does. One whose app is
+ * only turned off says it opens once the app is on again, and a tap looks again rather than
+ * offering removal. A screen reader hears the name and the line as words, and what a tap will do.
  */
 @Composable
 fun PlaceWayRow(app: GemApp, pin: Pin.PlaceWay, nav: Navigation, actions: List<MenuAction>, modifier: Modifier = Modifier) {
@@ -35,7 +42,16 @@ fun PlaceWayRow(app: GemApp, pin: Pin.PlaceWay, nav: Navigation, actions: List<M
     val palette = LocalPalette.current
     val context = LocalContext.current
     val places by app.places.places.collectAsState()
-    val state = nav.state(pin, places, app.places.unreadable)
+    val returns = rememberReturns()
+    var tries by remember(pin) { mutableIntStateOf(0) }
+    // An app turned off leaves the apps list just as an uninstalled one does, so only the phone
+    // can tell them apart; it is asked only for an app missing from the list, and asked again on
+    // a return to the front or a tap, as the owner may have turned it on meanwhile.
+    val missing = nav.known && nav.entry(pin.pkg) == null
+    val off by produceState<Boolean?>(null, pin.pkg, missing, nav.installed, returns, tries) {
+        value = if (missing) app.contactApps.presence(pin.pkg) == AppPresence.Off else false
+    }
+    val state = nav.state(pin, places, app.places.unreadable, off)
     val ready = state as? WayPinState.Ready
     val entry = nav.entry(pin.pkg)
     val appName = entry?.label ?: pin.appName
@@ -55,9 +71,29 @@ fun PlaceWayRow(app: GemApp, pin: Pin.PlaceWay, nav: Navigation, actions: List<M
         },
         onLongClick = menu,
         description = wayPinDescription(placeName, pin.mode, appName, line),
-        clickLabel = if (ready != null) "go" else "show options",
-        onClick = { if (ready != null) nav.go(app, context, ready.place, ready.way) else menu() },
+        clickLabel = when {
+            ready != null -> "go"
+            state == WayPinState.AppOff -> "try again"
+            else -> "show options"
+        },
+        onClick = {
+            when {
+                ready != null -> nav.go(app, context, ready.place, ready.way)
+                state == WayPinState.AppOff -> tries++
+                else -> menu()
+            }
+        },
     )
+}
+
+/**
+ * Changes the name and address of the saved place [id], and the name every pin of it by a chosen
+ * way keeps, on home and on the navigation page together, so one whose place is later removed is
+ * named as the owner last knew it.
+ */
+fun editPlace(app: GemApp, id: String, name: String, address: String) {
+    app.places.edit(id, name, address)
+    app.prefs.updatePins { renamedPin(it, id, name.trim()) }
 }
 
 /**
@@ -80,12 +116,15 @@ fun wayChoicesEntry(app: GemApp, overlay: OverlayState, nav: Navigation, place: 
     }
 }
 
-/** The menu for [place] by [way]: pin it to home, and add it to the navigation page, or undo either. */
-fun showWayChoices(app: GemApp, overlay: OverlayState, nav: Navigation, place: Place, way: Way) {
+/**
+ * The menu for [place] by [way]: pin it to home, and add it to the navigation page, or undo either.
+ * Its title names the place [shownName], as a name being edited reads before it is saved.
+ */
+fun showWayChoices(app: GemApp, overlay: OverlayState, nav: Navigation, place: Place, way: Way, shownName: String = place.name) {
     val appName = nav.entry(way)?.label ?: way.pkg
     val pin = wayPin(place, way, appName)
     overlay.show(
-        wayPinTitle(place.name, pin.mode, appName),
+        wayPinTitle(shownName, pin.mode, appName),
         listOf(
             pinAction(app, pin),
             MenuAction(if (app.places.hasQuickWay(pin)) "remove from navigation" else "add to navigation") { app.places.toggleQuickWay(pin) },

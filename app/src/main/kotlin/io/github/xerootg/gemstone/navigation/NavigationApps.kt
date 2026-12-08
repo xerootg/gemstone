@@ -48,9 +48,12 @@ class Navigation(
     /** Why [place] cannot be reached, once that is known; null while it can, or while unknown. */
     fun blocked(place: Place): String? = if (known) (tap(place) as? PlaceTap.Blocked)?.reason else null
 
-    /** Where [pin] stands among the saved [places], which may be [unreadable]. */
-    fun state(pin: Pin.PlaceWay, places: List<Place>, unreadable: Boolean): WayPinState =
-        wayPinState(pin, places, unreadable, known, byPkg.keys, takesGeo)
+    /**
+     * Where [pin] stands among the saved [places], which may be [unreadable], its app being turned
+     * off as [off] says when it is not among the installed apps (null until asked).
+     */
+    fun state(pin: Pin.PlaceWay, places: List<Place>, unreadable: Boolean, off: Boolean?): WayPinState =
+        wayPinState(pin, places, unreadable, known, byPkg.keys, takesGeo, off)
 
     /** Takes [way] to [place]; a way whose app has gone does nothing. */
     fun go(app: GemApp, context: Context, place: Place, way: Way) {

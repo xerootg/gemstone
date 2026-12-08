@@ -85,7 +85,8 @@ class PlaceStore(private val values: KeyValues, private val newId: () -> String 
 
     /**
      * Changes the name and address of the place [id], keeping its place in the list, and the name
-     * its ways on the navigation page keep, so one pinned from there carries the new name.
+     * its ways on the navigation page keep, so one pinned from there carries the new name. The
+     * screens change a place through [editPlace], which renames its home pins as well.
      */
     @Synchronized
     fun edit(id: String, name: String, address: String) {

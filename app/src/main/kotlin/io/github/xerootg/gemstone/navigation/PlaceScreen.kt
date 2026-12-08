@@ -80,8 +80,7 @@ fun PlaceScreen(app: GemApp, id: String?, suggested: String) {
                     if (existing == null) {
                         app.places.add(name, address)
                     } else {
-                        app.places.edit(existing.id, name, address)
-                        app.prefs.updatePins { renamedPin(it, existing.id, name.trim()) }
+                        editPlace(app, existing.id, name, address)
                     }
                     back()
                 }
@@ -97,7 +96,8 @@ fun PlaceScreen(app: GemApp, id: String?, suggested: String) {
                         nav.label(way),
                         Modifier.gemItem(index + 6),
                         detail = wayKeptLine(app.prefs.isPinned(pin), added),
-                    ) { showWayChoices(app, overlay, nav, existing, way) }
+                        clickLabel = "choose",
+                    ) { showWayChoices(app, overlay, nav, existing, way, name.trim().ifEmpty { existing.name }) }
                 }
             }
         }
