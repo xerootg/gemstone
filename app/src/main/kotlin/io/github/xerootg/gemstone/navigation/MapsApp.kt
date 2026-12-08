@@ -76,11 +76,15 @@ fun openMapsChooser(context: Context) {
  * that leaves the launcher, and it is never logged.
  */
 fun startWay(app: GemApp, context: Context, entry: AppEntry, way: Way, place: Place) {
-    for (address in wayAddresses(way, place.name, destinationOf(place.address))) {
-        if (start(context, viewIntent(address).setPackage(way.pkg))) return
+    for (intent in wayIntents(way, place)) {
+        if (start(context, intent)) return
     }
     launchApp(app, entry)
 }
+
+/** What [startWay] asks for, in turn: each of [way]'s addresses for [place], held to the way's app. */
+fun wayIntents(way: Way, place: Place): List<Intent> =
+    wayAddresses(way, place.name, destinationOf(place.address)).map { viewIntent(it).setPackage(way.pkg) }
 
 /** Hands [place] to the system's chooser as the generic map address, naming no app. */
 fun showInChooser(context: Context, place: Place) {

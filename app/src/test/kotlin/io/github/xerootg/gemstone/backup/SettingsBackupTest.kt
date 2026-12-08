@@ -372,6 +372,32 @@ class SettingsBackupTest {
     }
 
     @Test
+    fun `places pinned by a chosen way come across beside plain place pins, and those on navigation too`() {
+        val transit = Pin.PlaceWay("p1", "transit", "com.google.android.apps.maps", "work", "Maps")
+        val bus = Pin.PlaceWay("p1", "open", "org.onebusaway.android", "work", "OneBusAway")
+        val old = Install("a").apply {
+            settings.map[Prefs.KEY_PINS] = listOf("place|p1", transit.encoded, bus.encoded).joinToString("\n")
+            settings.map[PlaceStore.KEY_QUICK_WAYS] = bus.encoded
+        }
+        val new = Install("b")
+        move(old, new)
+        val pins = (new.settings.map[Prefs.KEY_PINS] as String).split('\n').mapNotNull(Pin::decode)
+        assertEquals(listOf(Pin.Place("p1"), transit, bus), pins)
+        assertEquals(listOf(bus), PlaceStore(new.settings).quickWays.value)
+    }
+
+    @Test
+    fun `an export with only plain place pins imports unchanged`() {
+        val old = Install("a").apply { settings.map[Prefs.KEY_PINS] = "app|org.example/.Main#0\nplace|p1\nplace|p2" }
+        val new = Install("b")
+        move(old, new)
+        assertEquals("app|org.example/.Main#0\nplace|p1\nplace|p2", new.settings.map[Prefs.KEY_PINS])
+        val pins = (new.settings.map[Prefs.KEY_PINS] as String).split('\n').mapNotNull(Pin::decode)
+        assertEquals(listOf(Pin.App("org.example/.Main#0"), Pin.Place("p1"), Pin.Place("p2")), pins)
+        assertEquals(emptyList<Pin.PlaceWay>(), PlaceStore(new.settings).quickWays.value)
+    }
+
+    @Test
     fun `shortcuts on home and chosen as actions are counted for the line on pinning them again`() {
         val old = filled("a")
         val restore = Install("b").backup.open(old.backup.export(passphrase, FastKdf).bytes, passphrase) as Restore.Ready

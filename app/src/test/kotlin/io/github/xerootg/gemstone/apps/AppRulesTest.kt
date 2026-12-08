@@ -114,9 +114,11 @@ class AppRulesTest {
             Pin.Contact("lk", 7, "Sam"),
             // A shortcut its app no longer offers still draws, greyed, so it can be removed.
             Pin.Shortcut("com.example.removed/.Main#0", "home", "home"),
+            // So does a place by a chosen way whose place was removed.
+            Pin.PlaceWay("deleted", "transit", "com.example.maps", "old", "Maps"),
         )
         val drawn = drawnPins(pins, setOf(maps.key, camera.key), setOf("home", "work")) { it == gone }
-        assertEquals(listOf(pins[0], pins[2], pins[5], pins[6], pins[7]), drawn)
+        assertEquals(listOf(pins[0], pins[2], pins[5], pins[6], pins[7], pins[8]), drawn)
         assertEquals(emptyList<Pin>(), drawnPins(listOf(Pin.App(bus.key)), emptySet(), emptySet()) { false })
     }
 

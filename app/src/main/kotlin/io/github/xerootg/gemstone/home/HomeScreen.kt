@@ -92,6 +92,7 @@ import io.github.xerootg.gemstone.messaging.rememberInbox
 import io.github.xerootg.gemstone.motion.HeroOrigin
 import io.github.xerootg.gemstone.music.AlbumArt
 import io.github.xerootg.gemstone.music.nowPlayingLine
+import io.github.xerootg.gemstone.navigation.PlaceWayRow
 import io.github.xerootg.gemstone.navigation.rememberNavigation
 import io.github.xerootg.gemstone.motion.LocalTilt
 import io.github.xerootg.gemstone.motion.LocalTransition
@@ -681,7 +682,7 @@ private fun PinRows(
     val overlay = LocalOverlay.current
     val context = LocalContext.current
     val places by app.places.places.collectAsState()
-    val nav = rememberNavigation(app, wanted = pins.any { it is Pin.Place })
+    val nav = rememberNavigation(app, wanted = pins.any { it is Pin.Place || it is Pin.PlaceWay })
     val fired by app.automation.firer.feedback.collectAsState()
     // Read so the pinned actions are asked again whenever anything about them changes.
     app.automation.updates.collectAsState().value
@@ -703,6 +704,7 @@ private fun PinRows(
             }
             is Pin.Shortcut -> ShortcutPinRow(app, pin, byKey[pin.appKey], shortcuts)
             is Pin.Method -> MethodPinRow(app, pin, requestContacts)
+            is Pin.PlaceWay -> PlaceWayRow(app, pin, nav, listOf(MenuAction("unpin from home") { app.prefs.unpin(pin) }))
             is Pin.Contact -> {
                 val contact = Contact(pin.id, pin.lookup, pin.name, starred = false)
                 GemRow(
