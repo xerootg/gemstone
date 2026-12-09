@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="420" viewBox="0 0 1000 420" role="img" aria-labelledby="title description">
+  <title id="title">gemstone home screen illustration</title>
+  <desc id="description">A stylized phone showing the quick list beside a menu of large lowercase labels.</desc>
+  <rect width="1000" height="420" rx="20" fill="#17171b"/>
+  <circle cx="718" cy="210" r="160" fill="#24212a"/>
+  <rect x="352" y="24" width="296" height="372" rx="27" fill="#080808" stroke="#55515c" stroke-width="3"/>
+  <rect x="462" y="34" width="76" height="5" rx="2.5" fill="#55515c"/>
+  <g font-family="sans-serif" fill="#fff">
+    <text x="375" y="93" font-size="12" fill="#aaa">quick list</text>
+    <text x="375" y="124" font-size="13" fill="#aaa">pins</text>
+    <rect x="375" y="137" width="34" height="34" rx="3" fill="#dc477f"/>
+    <rect x="375" y="179" width="34" height="34" rx="3" fill="#e68a38"/>
+    <path d="M430 70v275" stroke="#55515c"/>
+    <text x="450" y="103" font-size="32">music</text>
+    <text x="450" y="150" font-size="32">videos</text>
+    <text x="450" y="197" font-size="32">pictures</text>
+    <text x="450" y="244" font-size="32">podcasts</text>
+    <text x="450" y="291" font-size="32">apps</text>
+    <text x="450" y="338" font-size="32">settings</text>
+  </g>
+  <text x="82" y="185" fill="#fff" font-family="sans-serif" font-size="35">gemstone</text>
+  <text x="82" y="218" fill="#bcb8c0" font-family="sans-serif" font-size="16">your home, in motion</text>
+  <path d="M82 242h120" stroke="#e95d72" stroke-width="4"/>
+</svg>
