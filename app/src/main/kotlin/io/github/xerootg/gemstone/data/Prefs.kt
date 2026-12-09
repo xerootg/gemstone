@@ -13,7 +13,10 @@ import kotlinx.coroutines.flow.StateFlow
 import java.net.URLDecoder
 import java.net.URLEncoder
 
-/** A pinned app, contact, way to reach a contact, saved place, app shortcut or automation action on the home quick list. */
+/**
+ * A pinned app, contact, way to reach a contact, saved place, saved place by one chosen way, app
+ * shortcut or automation action on the home quick list.
+ */
 sealed interface Pin {
     val encoded: String
 
@@ -31,6 +34,17 @@ sealed interface Pin {
     /** A saved place by its id, so the pin follows the place through edits. */
     data class Place(val id: String) : Pin {
         override val encoded get() = "place|$id"
+    }
+
+    /**
+     * A saved place by its [id] taken one chosen way, whatever the place's default: the app [pkg]
+     * asked to do [mode] (a navigation mode's key). The same place by another way is another pin.
+     * [placeName] and [appName] are kept to name the pin once the place or the app is gone. The
+     * names are the owner's and the app's own text, so every part is escaped.
+     */
+    data class PlaceWay(val id: String, val mode: String, val pkg: String, val placeName: String, val appName: String) : Pin {
+        override val encoded get() = listOf("placeway", id, mode, pkg, placeName, appName).joinToString("|") { escape(it) }
+        override val identity get() = listOf("placeway", id, mode, pkg).joinToString("|") { escape(it) }
     }
 
     /**
@@ -80,6 +94,7 @@ sealed interface Pin {
                 // Action ids have no '|', so everything after the second one is the name.
                 parts[0] == "action" && parts.size >= 3 -> Action(parts[1], text.substringAfter('|').substringAfter('|'))
                 parts[0] == "method" -> decodeMethod(text)
+                parts[0] == "placeway" -> decodePlaceWay(text)
                 else -> null
             }
         }
@@ -90,6 +105,14 @@ sealed interface Pin {
             val read = runCatching { parts.map(::unescape) }.getOrNull() ?: return null
             val method = Method(lookup = read[1], name = read[5], mime = read[2], pkg = read[3], text = read[4], appName = read[6])
             return method.takeIf { it.lookup.isNotEmpty() && it.mime.isNotEmpty() && it.pkg.isNotEmpty() }
+        }
+
+        private fun decodePlaceWay(text: String): PlaceWay? {
+            val parts = text.split('|')
+            if (parts.size != 6) return null
+            val read = runCatching { parts.map(::unescape) }.getOrNull() ?: return null
+            val pin = PlaceWay(id = read[1], mode = read[2], pkg = read[3], placeName = read[4], appName = read[5])
+            return pin.takeIf { it.id.isNotEmpty() && it.mode.isNotEmpty() && it.pkg.isNotEmpty() }
         }
 
         private fun escape(text: String) = URLEncoder.encode(text, "UTF-8")
@@ -275,6 +298,19 @@ class Prefs(context: Context) {
 
     fun unpin(pin: Pin) {
         if (pins.removeAll { it.identity == pin.identity }) writeList(KEY_PINS, pins.map { it.encoded })
+    }
+
+    /** Puts [change] of each pin in its place, keeping the order; written only when one changed. */
+    fun updatePins(change: (Pin) -> Pin) {
+        var changed = false
+        for (i in pins.indices) {
+            val now = change(pins[i])
+            if (now != pins[i]) {
+                pins[i] = now
+                changed = true
+            }
+        }
+        if (changed) writeList(KEY_PINS, pins.map { it.encoded })
     }
 
     /** Names the app [key] [name]; an empty name gives it back its own. */

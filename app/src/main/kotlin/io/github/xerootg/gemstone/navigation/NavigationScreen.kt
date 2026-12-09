@@ -20,6 +20,7 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import io.github.xerootg.gemstone.Screen
 import io.github.xerootg.gemstone.GemApp
 import io.github.xerootg.gemstone.apps.launchApp
+import io.github.xerootg.gemstone.apps.pinAction
 import io.github.xerootg.gemstone.data.Pin
 import io.github.xerootg.gemstone.motion.gemItem
 import io.github.xerootg.gemstone.ui.LocalOverlay
@@ -65,8 +66,8 @@ fun mapsKnown(app: GemApp): Boolean = app.apps.apps.collectAsState().value.isNot
 /**
  * Saved places and the apps that take the owner to them. "open maps" opens the owner's maps app
  * where it was left; "navigation apps" chooses the apps the places offer. Each place takes its
- * default way, and holding one offers every way, the choice of default, and edit, move, pin and
- * remove. Places are only handed to the chosen app as the address typed; nothing is looked up
+ * default way, and holding one offers every way, the choice of default, any way to pin to home
+ * or add above the places, and edit, move, pin and remove. Places are only handed to the chosen app as the address typed; nothing is looked up
  * and the phone's position is never read.
  */
 @Composable
@@ -75,6 +76,7 @@ fun NavigationScreen(app: GemApp, open: (Screen) -> Unit) {
     val overlay = LocalOverlay.current
     val palette = LocalPalette.current
     val places by app.places.places.collectAsState()
+    val quickWays by app.places.quickWays.collectAsState()
     val nav = rememberNavigation(app)
     val maps = nav.maps
     val missing = maps == null && nav.known
@@ -113,6 +115,17 @@ fun NavigationScreen(app: GemApp, open: (Screen) -> Unit) {
                     detailLines = AllLines,
                 ) { open(Screen.NavigationApps) }
             }
+            // The places by chosen ways, above the places, so a way taken often is one tap away.
+            itemsIndexed(quickWays, key = { _, it -> it.identity }) { index, pin ->
+                PlaceWayRow(
+                    app,
+                    pin,
+                    nav,
+                    listOf(pinAction(app, pin), MenuAction("remove from navigation") { app.places.toggleQuickWay(pin) }),
+                    Modifier.gemItem(index + 2),
+                )
+            }
+            val placesFrom = quickWays.size + 2
             itemsIndexed(places, key = { _, it -> it.id }) { index, place ->
                 val pin = Pin.Place(place.id)
                 val blocked = nav.blocked(place)
@@ -121,6 +134,7 @@ fun NavigationScreen(app: GemApp, open: (Screen) -> Unit) {
                         place.name,
                         nav.ways.map { way -> MenuAction(nav.label(way)) { nav.go(app, context, place, way) } } +
                             defaultEntry(nav, place, blocked, { app.places.setWay(place.id, it) }) { overlay.show("default for ${place.name}", it) } +
+                            wayChoicesEntry(app, overlay, nav, place, blocked) +
                             listOf(
                                 MenuAction("edit") { open(Screen.PlaceForm(place.id)) },
                                 MenuAction("move up", blocked = if (index == 0) "already first" else null) { app.places.move(place.id, -1) },
@@ -137,7 +151,7 @@ fun NavigationScreen(app: GemApp, open: (Screen) -> Unit) {
                 // or a hold still offers its menu so it can be changed or removed.
                 GemRow(
                     place.name,
-                    Modifier.gemItem(index + 2),
+                    Modifier.gemItem(index + placesFrom),
                     // The reason alone, as on the home pin: under an address it would be cut off.
                     detail = blocked ?: place.address,
                     detailLines = if (blocked != null) AllLines else 2,
@@ -149,7 +163,7 @@ fun NavigationScreen(app: GemApp, open: (Screen) -> Unit) {
             }
             if (places.isEmpty()) {
                 itemsIndexed(Suggested, key = { _, it -> "suggest-$it" }) { index, name ->
-                    GemRow(name, Modifier.gemItem(index + 2), detail = "tap to give its address", detailLines = AllLines) {
+                    GemRow(name, Modifier.gemItem(index + placesFrom), detail = "tap to give its address", detailLines = AllLines) {
                         open(Screen.PlaceForm(null, name))
                     }
                 }
@@ -157,7 +171,7 @@ fun NavigationScreen(app: GemApp, open: (Screen) -> Unit) {
             item(key = "add") {
                 GemRow(
                     "add a place",
-                    Modifier.gemItem((if (places.isEmpty()) Suggested.size else places.size) + 2),
+                    Modifier.gemItem((if (places.isEmpty()) Suggested.size else places.size) + placesFrom),
                     detail = "a name, and an address or coordinates",
                     detailLines = AllLines,
                 ) { open(Screen.PlaceForm(null)) }

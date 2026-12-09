@@ -4,7 +4,6 @@ import android.content.pm.ShortcutInfo
 import android.os.Process
 import android.os.SystemClock
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -15,7 +14,6 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
@@ -36,18 +34,13 @@ import io.github.xerootg.gemstone.ui.OverlayState
 import io.github.xerootg.gemstone.ui.RowPicture
 import io.github.xerootg.gemstone.ui.RowPictureLarge
 import io.github.xerootg.gemstone.ui.AllLines
+import io.github.xerootg.gemstone.ui.BadgeShare
+import io.github.xerootg.gemstone.ui.Badged
 import io.github.xerootg.gemstone.ui.gemUnits
 import io.github.xerootg.gemstone.ui.rememberReturns
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-
-/**
- * How much of a picture an app's badge covers. It sits on the lower right corner, where the
- * phone's own conversation notifications put an app's mark on a person's picture, so it reads
- * as the same thing.
- */
-private const val BadgeShare = 0.5f
 
 /** The launcher entry of [pkg] in this profile, the one contacts and their apps live in; null when it has none. */
 fun entryOf(apps: List<AppEntry>, pkg: String): AppEntry? =
@@ -213,14 +206,5 @@ fun ConversationPicture(app: GemApp, info: ShortcutInfo, entry: AppEntry?, size:
         badge?.let { AppIcon(app.apps, it, units) } ?: InitialTile(info.shortLabel?.toString().orEmpty(), size)
     } else {
         Badged(size, { Image(shown, contentDescription = null, modifier = Modifier.size(units)) }, badge?.let { { AppIcon(app.apps, it, gemUnits(size * BadgeShare)) } })
-    }
-}
-
-/** A picture [size] units square with a smaller one, an app's icon, on its lower right corner. */
-@Composable
-private fun Badged(size: Float, picture: @Composable () -> Unit, badge: (@Composable () -> Unit)?) {
-    Box(Modifier.size(gemUnits(size))) {
-        picture()
-        if (badge != null) Box(Modifier.align(Alignment.BottomEnd)) { badge() }
     }
 }

@@ -7,8 +7,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.pager.PagerState
-import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -30,6 +28,8 @@ import io.github.xerootg.gemstone.music.ListGap
 import io.github.xerootg.gemstone.music.LoadingLine
 import io.github.xerootg.gemstone.music.rememberPlace
 import io.github.xerootg.gemstone.ui.GemPivot
+import io.github.xerootg.gemstone.ui.PivotState
+import io.github.xerootg.gemstone.ui.rememberPivotState
 import io.github.xerootg.gemstone.ui.GemRow
 import io.github.xerootg.gemstone.ui.GemScreen
 import io.github.xerootg.gemstone.ui.gemUnits
@@ -55,7 +55,7 @@ fun MarketMusicScreen(app: GemApp, open: (Screen, HeroOrigin?) -> Unit) {
         (if (libraries.providers.isEmpty()) emptyList() else listOf("library"))
     val actions = rememberMarketActions(app, open)
     val ready = rememberSourcesReady(app)
-    val pager = rememberSectionPager(sections)
+    val pivot = rememberSectionPivot(sections)
     Box(Modifier.fillMaxSize()) {
         MarketBackdrop(rememberBackdropPicture(providers))
         GemScreen("music", contentTop = 65f, contentRise = 0f) {
@@ -72,7 +72,7 @@ fun MarketMusicScreen(app: GemApp, open: (Screen, HeroOrigin?) -> Unit) {
                 return@GemScreen
             }
             HoldTiming {
-                GemPivot(sections, stripMoves = StoreStripMoves, pager = pager) { page ->
+                GemPivot(sections, stripMoves = StoreStripMoves, pivot = pivot) { page ->
                     when (sections[page]) {
                         "new releases" -> CoverGrid(app, "new releases", "nothing new here", withMusic, actions) { provider, ask -> provider.music?.newReleases(ask) }
                         // Picks and playlists come from a home page made for whoever is signed in.
@@ -88,21 +88,21 @@ fun MarketMusicScreen(app: GemApp, open: (Screen, HeroOrigin?) -> Unit) {
 }
 
 /**
- * The pager for [sections], holding its place by section name: the playlists section appearing or
+ * The twist's place in [sections], held by section name: the playlists section appearing or
  * going while the page is kept would otherwise leave the page in view on its neighbour.
  */
 @Composable
-private fun rememberSectionPager(sections: List<String>): PagerState {
-    val pager = rememberPagerState { sections.size }
+private fun rememberSectionPivot(sections: List<String>): PivotState {
+    val pivot = rememberPivotState { sections.size }
     var shown by rememberSaveable { mutableStateOf(sections.first()) }
     // Back on the named section first, then following the pager by this list's names; started
     // afresh for each new list, so a page number is never read against the wrong one.
     LaunchedEffect(sections) {
         val at = sections.indexOf(shown)
-        if (at >= 0 && at != pager.currentPage) pager.scrollToPage(at)
-        snapshotFlow { pager.currentPage }.collect { page -> sections.getOrNull(page)?.let { shown = it } }
+        if (at >= 0 && at != pivot.section) pivot.scrollTo(at)
+        snapshotFlow { pivot.section }.collect { page -> sections.getOrNull(page)?.let { shown = it } }
     }
-    return pager
+    return pivot
 }
 
 /** A shelf of albums as a grid of covers, two across: the new releases, and the playlists. */

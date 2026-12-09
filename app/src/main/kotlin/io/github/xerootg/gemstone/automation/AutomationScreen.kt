@@ -2,7 +2,6 @@ package io.github.xerootg.gemstone.automation
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -23,6 +22,7 @@ import io.github.xerootg.gemstone.music.LoadingLine
 import io.github.xerootg.gemstone.settings.SettingPage
 import io.github.xerootg.gemstone.ui.GemHoldSheet
 import io.github.xerootg.gemstone.ui.GemPivot
+import io.github.xerootg.gemstone.ui.rememberPivotState
 import io.github.xerootg.gemstone.ui.GemRow
 import io.github.xerootg.gemstone.ui.GemScreen
 
@@ -56,10 +56,10 @@ fun AutomationScreen(app: GemApp, focus: String?, open: (Screen) -> Unit) {
                 // without them and then starting over, swipe and all, when they arrive.
                 if (haStatus == Automation.HaStatus.BUILDING || app.automation.listsLoading()) return@HoldTiming LoadingLine()
                 if (sections.isEmpty()) return@HoldTiming NothingChosen(app, haStatus, updates, open)
-                // A new pager when the sections change, so it starts on the right one.
+                // A fresh twist when the sections change, so it starts on the right one.
                 key(sections) {
-                    val pager = rememberPagerState(app.automation.sectionIndex(focus, sections)) { sections.size }
-                    GemPivot(sections.map { it.title }, pager = pager) { page ->
+                    val pivot = rememberPivotState(app.automation.sectionIndex(focus, sections)) { sections.size }
+                    GemPivot(sections.map { it.title }, pivot = pivot) { page ->
                         SectionPage(app, sections[page], focus, open, onConfirm)
                     }
                 }
