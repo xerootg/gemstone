@@ -3,6 +3,7 @@ package io.github.xerootg.gemstone.backup
 import io.github.xerootg.gemstone.automation.Automation
 import io.github.xerootg.gemstone.automation.ChoiceStore
 import io.github.xerootg.gemstone.automation.webhooks.WebHookStore
+import io.github.xerootg.gemstone.chats.ChatLinks
 import io.github.xerootg.gemstone.data.AppChoices
 import io.github.xerootg.gemstone.data.Prefs
 import io.github.xerootg.gemstone.data.SettingValues
@@ -95,6 +96,8 @@ object BackupSummary {
             // Signed in only when the session came with it; one signed out comes as its address alone.
             // Said only when the file has a Vikunja account at all.
             signIns[VikunjaAccount.KEY]?.let { "vikunja: " + if (it is Stored.SecretIn) "signed in" else "not signed in" },
+            // Said only when the file has some.
+            listSize(signIns, ChatLinks.KEY).takeIf { it > 0 }?.let { countOf(it, "conversation link", "conversation links") },
             "theme, accent and every other choice",
         )
     }
