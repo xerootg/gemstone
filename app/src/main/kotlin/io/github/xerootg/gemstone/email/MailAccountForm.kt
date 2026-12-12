@@ -9,7 +9,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -23,7 +23,6 @@ import androidx.compose.ui.platform.LocalContext
 import io.github.xerootg.gemstone.GemApp
 import io.github.xerootg.gemstone.data.AppEntry
 import io.github.xerootg.gemstone.motion.LocalBack
-import io.github.xerootg.gemstone.motion.gemItem
 import io.github.xerootg.gemstone.settings.FormNote
 import io.github.xerootg.gemstone.settings.SettingRow
 import io.github.xerootg.gemstone.ui.EntryKind
@@ -57,47 +56,43 @@ fun MailAccountFormScreen(app: GemApp, id: String?) {
     val chosen = pkg
     val label = choices.firstOrNull { it.component.packageName == chosen }?.label?.lowercase() ?: chosen?.let { MailApp.of(it).label }.orEmpty()
     val missing = when {
+        // Until the apps list arrives nothing is said, as every app would read as missing.
+        apps.isEmpty() -> ""
         chosen == null -> "no mail app is installed"
         existing == null && match.isBlank() -> "type the account as $label names it"
         else -> null
     }
 
-    GemScreen(existing?.name ?: "add an account") {
+    // A fixed word: the account's own name, often a whole address, would be cut off as the title.
+    GemScreen(if (existing != null) "rename" else "add an account") {
         LazyColumn(Modifier.fillMaxSize().imePadding(), contentPadding = WindowInsets.navigationBars.asPaddingValues()) {
             item(key = "about") {
                 val about = if (existing != null) {
-                    "the name the email page shows; $label names this account ${existing.match}"
+                    "the name the email page shows for ${existing.name}; $label names this account ${existing.match}"
                 } else {
                     "kept on this phone with the other settings: the account's name and address, never a password or any mail"
                 }
-                FormNote(about, Modifier.gemItem(0))
+                FormNote(about)
             }
-            var slot = 1
             if (existing == null) {
-                val from = slot
-                itemsIndexed(choices, key = { _, it -> it.key }) { index, entry ->
+                items(choices, key = { it.key }) { entry ->
                     val each = entry.component.packageName
-                    SettingRow(entry.label.lowercase(), Modifier.gemItem(from + index), selected = each == pkg) { pkg = each }
+                    SettingRow(entry.label.lowercase(), selected = each == pkg) { pkg = each }
                 }
-                slot += choices.size
-                val at = slot++
                 item(key = "match") {
-                    GemTextBox(match, { match = it }, matchPrompt(chosen?.let(MailApp::of), label), Modifier.gemItem(at), kind = EntryKind.Name)
+                    GemTextBox(match, { match = it }, matchPrompt(chosen?.let(MailApp::of), label), kind = EntryKind.Name)
                 }
                 item(key = "gap") { Spacer(Modifier.height(gemUnits(8f))) }
             }
-            val nameAt = slot++
             item(key = "name") {
-                GemTextBox(name, { name = it }, "name shown, such as personal", Modifier.gemItem(nameAt), kind = EntryKind.Label)
+                GemTextBox(name, { name = it }, "name shown, such as personal", kind = EntryKind.Label)
             }
-            val noteAt = slot++
             item(key = "missing") {
                 // Always present, so the button does not jump as the form is filled in.
-                FormNote(missing.orEmpty(), Modifier.gemItem(noteAt))
+                FormNote(missing.orEmpty())
             }
-            val goAt = slot
             item(key = "go") {
-                GemWideButton(if (existing != null) GemIcon.Done else GemIcon.Add, "save", Modifier.gemItem(goAt), enabled = missing == null) {
+                GemWideButton(if (existing != null) GemIcon.Done else GemIcon.Add, "save", enabled = missing == null) {
                     if (existing != null) {
                         app.mail.rename(existing.id, name)
                     } else if (chosen != null) {

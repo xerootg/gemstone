@@ -10,6 +10,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
@@ -19,6 +20,8 @@ import io.github.xerootg.gemstone.GemApp
 import io.github.xerootg.gemstone.apps.launchApp
 import io.github.xerootg.gemstone.data.AppEntry
 import io.github.xerootg.gemstone.data.NotificationService
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 private const val Tag = "Mail"
 
@@ -97,7 +100,10 @@ fun rememberMail(app: GemApp): MailView {
         apps.filter { it.user == Process.myUserHandle() }.distinctBy { it.component.packageName }.associateBy { it.component.packageName }
     }
     val counts = remember(notes) { mailCounts(notes) }
-    val shortcuts = remember(accounts, installed, changed, resumes) { accountShortcuts(app, accounts, installed) }
+    // Asked of the system off the main thread, as home reads this page's state for its count too.
+    val shortcuts by produceState(emptyMap<String, String>(), accounts, installed, changed, resumes) {
+        value = withContext(Dispatchers.IO) { accountShortcuts(app, accounts, installed) }
+    }
     val granted = remember(connected, resumes) {
         connected || NotificationManagerCompat.getEnabledListenerPackages(context).contains(context.packageName)
     }

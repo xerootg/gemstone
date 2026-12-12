@@ -10,12 +10,14 @@ class MailBackupTest {
     private val passphrase = "correct horse".toCharArray()
 
     @Test
-    fun theAccountsTheirNamesOrderAndWhatWasRemovedComeAcross() {
+    fun theAccountsTheirNamesOrderGroupsAndWhatWasRemovedComeAcrossButNotTheAppsIds() {
         val old = Install("io.github.xerootg.gemstone")
         var next = 0
         MailAccounts(old.settings) { "id${next++}" }.apply {
             discover(listOf("com.google.android.gm" to "sam@example.com", "ch.protonmail.android" to "me@proton.me", "org.example.gone" to "x"))
             add("com.fsck.k9", "home", "personal", accountId = "uuid-1")
+            moveApp(listOf("com.google.android.gm", "com.fsck.k9"), "com.fsck.k9", -1)
+            toggleFolded("ch.protonmail.android")
         }
         val saved = MailAccounts(old.settings)
         saved.accounts.value.first { it.pkg == "org.example.gone" }.let { saved.remove(it.id) }
@@ -28,11 +30,16 @@ class MailBackupTest {
         new.backup.applyStaged()
 
         val after = MailAccounts(new.settings)
-        assertEquals(before, after.accounts.value)
-        assertEquals(MailAccount(before[2].id, "com.fsck.k9", "home", "personal", "uuid-1"), after.accounts.value[2])
+        // K-9's id names the app as set up on the old phone, so it stays behind: the account is
+        // picked again from the app's shortcut list rather than opening another account.
+        val withoutIds = before.map { it.copy(accountId = null) }
+        assertEquals(withoutIds, after.accounts.value)
+        assertEquals(MailAccount(before[2].id, "com.fsck.k9", "home", "personal"), after.accounts.value[2])
+        assertEquals(listOf("com.fsck.k9", "com.google.android.gm"), after.appOrder.value)
+        assertEquals(setOf("ch.protonmail.android"), after.folded.value)
         // What was removed stays removed in the new install.
         after.discover(listOf("org.example.gone" to "x"))
-        assertEquals(before, after.accounts.value)
+        assertEquals(withoutIds, after.accounts.value)
         // The summary counts them, and names no account.
         val lines = BackupSummary.of(restore.snapshot)
         assertTrue("3 mail accounts" in lines)

@@ -6,6 +6,7 @@ import io.github.xerootg.gemstone.chats.ChatLinks
 import io.github.xerootg.gemstone.data.Prefs
 import io.github.xerootg.gemstone.data.StoredFiles
 import io.github.xerootg.gemstone.earbuds.EarbudsKeys
+import io.github.xerootg.gemstone.email.MailAccounts
 import io.github.xerootg.gemstone.keep.KeepAccount
 import io.github.xerootg.gemstone.scrobbling.ScrobbleSettings
 import io.github.xerootg.gemstone.sources.AccountStore
@@ -31,7 +32,8 @@ internal class SettingArea(
  * sealed value is added here.
  *
  * Left out: whether each permission was asked for (the new install has asked nothing yet, and
- * taking the old answers would stop it asking), the mark that the sign-in browser may hold data
+ * taking the old answers would stop it asking), the ids the mail apps gave their accounts (they
+ * name the apps as set up on this phone), the mark that the sign-in browser may hold data
  * (it names this install's browser storage), Google Keep's access token (it runs out within the
  * hour and is made again from the master token, which does go), and the release check's file,
  * which is only what the newest release was when last asked. The Google Keep notes and the
@@ -39,7 +41,7 @@ internal class SettingArea(
  * either.
  */
 internal val SettingAreas = listOf(
-    SettingArea(StoredFiles.SETTINGS, leftOut = { it.startsWith(Prefs.ASKED) }),
+    SettingArea(StoredFiles.SETTINGS, leftOut = { it.startsWith(Prefs.ASKED) || it == MailAccounts.KEY_IDS }),
     SettingArea(
         StoredFiles.SIGN_INS,
         leftOut = { it == MAY_HOLD_DATA || it == KeepAccount.ACCESS },

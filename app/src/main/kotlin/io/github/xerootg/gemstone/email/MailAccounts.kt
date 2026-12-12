@@ -4,7 +4,10 @@ import io.github.xerootg.gemstone.sources.KeyValues
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.Transient
 import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.builtins.MapSerializer
+import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.Json
 import java.util.UUID
 
@@ -12,8 +15,8 @@ import java.util.UUID
  * One mail account on the email page: the app [pkg] it lives in, the [name] the owner sees, and
  * [match], the account as the app itself names it (an address, or the account's name in K-9 and
  * Thunderbird), which its notifications are matched by. [accountId] is the id K-9 or Thunderbird
- * handed over through its shortcut list, and opens that account. A [hidden] account stays saved
- * but leaves the page and home's count.
+ * handed over through its shortcut list, and opens that account; it is kept apart from the rest
+ * (see [MailAccounts.KEY_IDS]). A [hidden] account stays saved but leaves the page and home's count.
  */
 @Serializable
 data class MailAccount(
@@ -21,7 +24,7 @@ data class MailAccount(
     val pkg: String,
     val name: String,
     val match: String,
-    val accountId: String? = null,
+    @Transient val accountId: String? = null,
     val hidden: Boolean = false,
 ) {
     val app: MailApp get() = MailApp.of(pkg)
@@ -33,7 +36,8 @@ data class MailAccount(
  * folded. Accounts the notifications name are added by themselves; the owner adds others,
  * renames, hides, moves and removes them. One removed is not
  * added again by itself, only by hand. Kept in plain beside the other settings, so they go into
- * the settings export: they hold account names and addresses, never a password or any mail.
+ * the settings export, all but the apps' ids ([KEY_IDS]): they hold account names and addresses,
+ * never a password or any mail.
  */
 class MailAccounts(private val values: KeyValues, private val newId: () -> String = { UUID.randomUUID().toString() }) {
     private val _accounts = MutableStateFlow(read())
@@ -96,14 +100,16 @@ class MailAccounts(private val values: KeyValues, private val newId: () -> Strin
 
     /**
      * Moves the account [id] [by] steps among the accounts of its own app, up when negative, since
-     * the page lists each app's accounts together; it stops at either end.
+     * the page lists each app's accounts together; it stops at either end. Only the accounts
+     * [among] count as steps, so moving past one the page does not show (a hidden one) is never
+     * a step that changes nothing visible.
      */
     @Synchronized
-    fun move(id: String, by: Int) {
+    fun move(id: String, by: Int, among: Collection<String>? = null) {
         val list = _accounts.value.toMutableList()
         val from = list.indexOfFirst { it.id == id }
         if (from < 0 || by == 0) return
-        val sameApp = list.indices.filter { list[it].pkg == list[from].pkg }
+        val sameApp = list.indices.filter { list[it].pkg == list[from].pkg && (it == from || among == null || list[it].id in among) }
         val at = sameApp.indexOf(from)
         val target = sameApp.getOrNull((at + by).coerceIn(0, sameApp.lastIndex)) ?: return
         if (target == from) return
@@ -156,19 +162,34 @@ class MailAccounts(private val values: KeyValues, private val newId: () -> Strin
     private fun lines(stored: String?): List<String> = stored?.split('\n')?.filter { it.isNotEmpty() }.orEmpty()
 
     // A list that cannot be read, as one from a later version in another shape, reads as none;
-    // the next change replaces it.
-    private fun read(): List<MailAccount> = values.get(KEY)?.let {
-        runCatching { json.decodeFromString(ListSerializer(MailAccount.serializer()), it) }.getOrNull()
-    }.orEmpty()
+    // the next change replaces it. The apps' ids join from their own key; one whose account is
+    // not in the list (as after an import brought other accounts) is dropped on the next write.
+    private fun read(): List<MailAccount> {
+        val list = values.get(KEY)?.let {
+            runCatching { json.decodeFromString(ListSerializer(MailAccount.serializer()), it) }.getOrNull()
+        }.orEmpty()
+        val ids = values.get(KEY_IDS)?.let { runCatching { json.decodeFromString(idsSerializer, it) }.getOrNull() }.orEmpty()
+        return list.map { it.copy(accountId = ids[it.id]) }
+    }
 
     private fun write(list: List<MailAccount>) {
         values.put(KEY, json.encodeToString(ListSerializer(MailAccount.serializer()), list))
+        val ids = list.mapNotNull { account -> account.accountId?.let { account.id to it } }.toMap()
+        values.put(KEY_IDS, ids.takeIf { it.isNotEmpty() }?.let { json.encodeToString(idsSerializer, it) })
         _accounts.value = list
     }
 
     companion object {
         /** The preference the accounts are kept under, as a JSON list. */
         const val KEY = "mailAccounts"
+
+        /**
+         * The ids K-9 and Thunderbird handed over, by account, as a JSON object. They belong to the
+         * apps as set up on this phone, so they stay out of the export: on another phone, or after
+         * the app is set up again, an old id would open, or write from, its default account
+         * instead. Imported accounts are picked again from the app's shortcut list.
+         */
+        const val KEY_IDS = "mailAccountIds"
 
         /** The accounts removed, one "package|account" a line, so they are not found again. */
         const val KEY_REMOVED = "mailAccountsRemoved"
@@ -178,6 +199,7 @@ class MailAccounts(private val values: KeyValues, private val newId: () -> Strin
         /** The app groups folded, one package a line. */
         const val KEY_FOLDED = "mailAppsFolded"
         private val json = Json { ignoreUnknownKeys = true }
+        private val idsSerializer = MapSerializer(String.serializer(), String.serializer())
     }
 }
 

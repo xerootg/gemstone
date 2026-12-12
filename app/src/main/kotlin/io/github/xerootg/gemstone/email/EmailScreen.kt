@@ -15,6 +15,7 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.getValue
@@ -34,7 +35,6 @@ import io.github.xerootg.gemstone.Screen
 import io.github.xerootg.gemstone.home.QuickHeading
 import io.github.xerootg.gemstone.messaging.openNotificationAccess
 import io.github.xerootg.gemstone.messaging.requestListenerRebind
-import io.github.xerootg.gemstone.motion.gemItem
 import io.github.xerootg.gemstone.music.ListHeading
 import io.github.xerootg.gemstone.ui.AllLines
 import io.github.xerootg.gemstone.ui.GemRow
@@ -44,6 +44,8 @@ import io.github.xerootg.gemstone.ui.LocalPalette
 import io.github.xerootg.gemstone.ui.MenuAction
 import io.github.xerootg.gemstone.ui.OverlayState
 import io.github.xerootg.gemstone.ui.scrollBar
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /**
  * The owner's mail accounts across their mail apps, grouped by app, each with how much mail is
@@ -61,8 +63,9 @@ fun EmailScreen(app: GemApp, open: (Screen) -> Unit) {
     val view = rememberMail(app)
     val gmail = MailApp.Gmail.packages.first()
     // Google accounts this launcher may already see join as Gmail's, once Gmail is known installed.
+    // The system's account list is asked off the main thread, as it is a call to another process.
     LaunchedEffect(gmail in view.installed) {
-        if (gmail in view.installed) app.mail.discover(visibleGoogleAccounts(context).map { gmail to it })
+        if (gmail in view.installed) app.mail.discover(withContext(Dispatchers.IO) { visibleGoogleAccounts(context) }.map { gmail to it })
     }
     val pickGoogle = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         result.data?.getStringExtra(AccountManager.KEY_ACCOUNT_NAME)?.let { app.mail.add(gmail, null, it) }
@@ -84,14 +87,14 @@ fun EmailScreen(app: GemApp, open: (Screen) -> Unit) {
         resumes++
         onPauseOrDispose { }
     }
-    val listers = remember(view.installed, resumes) {
-        listOf(MailApp.K9, MailApp.Thunderbird).flatMap { it.packages }.filter { it in view.installed }.associateWith { shortcutList(context, it) != null }
+    val listers by produceState(emptyMap<String, Boolean>(), view.installed, resumes) {
+        val packages = listOf(MailApp.K9, MailApp.Thunderbird).flatMap { it.packages }.filter { it in view.installed }
+        value = withContext(Dispatchers.IO) { packages.associateWith { shortcutList(context, it) != null } }
     }
 
     GemScreen("email") {
         val list = rememberLazyListState()
         LazyColumn(Modifier.fillMaxSize().scrollBar(list), list, contentPadding = WindowInsets.navigationBars.asPaddingValues()) {
-            var slot = 0
             // Without the notifications there is nothing to count; the accounts still open.
             val access = when {
                 !view.access -> Triple("allow notification access", "the counts here come from mail notifications; without access every account shows no count") {
@@ -103,21 +106,18 @@ fun EmailScreen(app: GemApp, open: (Screen) -> Unit) {
                 else -> null
             }
             if (access != null) {
-                val at = slot++
-                item(key = "access") { GemRow(access.first, Modifier.gemItem(at), detail = access.second, detailLines = AllLines, onClick = access.third) }
+                item(key = "access") { GemRow(access.first, detail = access.second, detailLines = AllLines, onClick = access.third) }
             }
             for (pkg in packages) {
-                slot = appGroup(app, view, overlay, open, packages, pkg, pkg in folded, slot)
+                appGroup(app, view, overlay, open, packages, pkg, pkg in folded)
             }
             val hidden = view.accounts.filter { it.hidden }
             if (hidden.isNotEmpty()) {
-                heading("h:hidden", "hidden", slot++)
+                heading("h:hidden", "hidden")
                 for (account in hidden) {
-                    val at = slot++
                     item(key = "a" + account.id) {
                         GemRow(
                             account.name,
-                            Modifier.gemItem(at),
                             detail = "hidden from this page and home's count · ${view.label(account.pkg)}",
                             detailLines = AllLines,
                             titleColor = LocalPalette.current.faint,
@@ -126,36 +126,31 @@ fun EmailScreen(app: GemApp, open: (Screen) -> Unit) {
                     }
                 }
             }
-            heading("h:add", "add", slot++)
-            val addAt = slot++
+            heading("h:add", "add")
             item(key = "add") {
-                GemRow("add an account", Modifier.gemItem(addAt), detail = "an app, and the account as it names it", detailLines = AllLines) {
+                GemRow("add an account", detail = "an app, and the account as it names it", detailLines = AllLines) {
                     open(Screen.MailAccountForm(null))
                 }
             }
             if (gmail in view.installed) {
-                val at = slot++
                 item(key = "google") {
                     GemRow(
                         "find google accounts",
-                        Modifier.gemItem(at),
                         detail = "pick an account gmail uses from the system's list; only the one picked is shown to the launcher",
                         detailLines = AllLines,
                     ) { pickGoogle.launch(chooseGoogleAccount()) }
                 }
             }
             for ((pkg, offered) in listers) {
-                val at = slot++
                 item(key = "list$pkg") {
                     val label = view.label(pkg)
                     val why = when {
                         offered -> null
                         !app.shortcuts.available -> "only while gemstone is the home app"
-                        else -> "$label offers no shortcut list until an account is set up in it"
+                        else -> "$label offers no shortcut list right now"
                     }
                     GemRow(
                         "add from $label",
-                        Modifier.gemItem(at),
                         enabled = why == null,
                         titleColor = if (why != null) LocalPalette.current.faint else Color.Unspecified,
                         detail = why ?: "pick an account in $label's shortcut list; it then opens that account and writes from it",
@@ -183,8 +178,8 @@ private fun pagePackages(view: MailView): List<String> {
     return known + (withAccounts + notifying).filter { it !in known }.distinct().sortedBy(view::label)
 }
 
-private fun LazyListScope.heading(key: String, text: String, at: Int) {
-    item(key = key) { Box(Modifier.gemItem(at).semantics { heading() }) { ListHeading(text) } }
+private fun LazyListScope.heading(key: String, text: String) {
+    item(key = key) { Box(Modifier.semantics { heading() }) { ListHeading(text) } }
 }
 
 /**
@@ -200,28 +195,23 @@ private fun LazyListScope.appGroup(
     packages: List<String>,
     pkg: String,
     folded: Boolean,
-    from: Int,
-): Int {
-    var slot = from
+) {
     val label = view.label(pkg)
-    val headAt = slot++
     item(key = "h/$pkg") {
         val count = view.appTotal(pkg).takeIf { folded && it > 0 }
-        QuickHeading(label, count, folded, { app.mail.toggleFolded(pkg) }, Modifier.gemItem(headAt)) {
+        QuickHeading(label, count, folded, { app.mail.toggleFolded(pkg) }) {
             overlay.show(label, groupMenu(app, view, packages, pkg))
         }
     }
-    if (folded) return slot
+    if (folded) return
     val accounts = view.shown.filter { it.pkg == pkg }
     for (account in accounts) {
-        val at = slot++
         item(key = "a" + account.id) {
             val context = LocalContext.current
             val missing = view.missing(account)
             val menu = { overlay.show(account.name, accountMenu(app, context, view, account, open)) }
             GemRow(
                 account.name,
-                Modifier.gemItem(at),
                 detail = listOfNotNull(missing ?: newSinceClearedLine(view.count(account)), view.limit(account).takeIf { missing == null }).joinToString(" · "),
                 detailLines = AllLines,
                 titleColor = if (missing != null) LocalPalette.current.faint else Color.Unspecified,
@@ -234,14 +224,12 @@ private fun LazyListScope.appGroup(
     val noneSaved = view.accounts.none { it.pkg == pkg }
     val hidden = view.allHidden(pkg)
     if (entry != null && (noneSaved || hidden || unnamed > 0)) {
-        val at = slot++
         item(key = "app$pkg") {
             // With no account saved, everything the app notifies about is this row's; with every
             // account hidden, none of it is counted.
             val count = newSinceClearedLine(unnamed)
             GemRow(
                 if (accounts.isEmpty()) label else "more in $label",
-                Modifier.gemItem(at),
                 detail = when {
                     hidden -> "every account in $label is hidden, so its mail is not counted"
                     noneSaved -> "$count · no account found yet: one shows once $label notifies about it, or add it below"
@@ -252,7 +240,6 @@ private fun LazyListScope.appGroup(
             ) { launchApp(app, entry) }
         }
     }
-    return slot
 }
 
 /** An app group's hold menu: move it among the groups on the page, and the app's info. */
@@ -265,17 +252,22 @@ private fun groupMenu(app: GemApp, view: MailView, packages: List<String>, pkg: 
     )
 }
 
-/** An account's hold menu: write from it, rename, hide, move within its app, remove, and the app's info. */
+/**
+ * An account's hold menu: write from it (or in its app, where the app picks the sender), rename,
+ * hide, move among its app's accounts on the page, remove, and the app's info.
+ */
 private fun accountMenu(app: GemApp, context: Context, view: MailView, account: MailAccount, open: (Screen) -> Unit): List<MenuAction> {
     val missing = view.missing(account)
-    val same = view.accounts.filter { it.pkg == account.pkg }
+    // Moves count only the accounts shown, so a hidden one is never a step that changes nothing.
+    val same = view.shown.filter { it.pkg == account.pkg }.map { it.id }
     val entry = view.installed[account.pkg]
+    val (write, _) = writeEntries(listOf(account), view::label).single()
     return listOfNotNull(
-        MenuAction("write from ${account.name}", blocked = missing) { writeFrom(app, context, view, account) },
+        MenuAction(write, blocked = missing) { writeFrom(app, context, view, account) },
         MenuAction("rename") { open(Screen.MailAccountForm(account.id)) },
         MenuAction("hide") { app.mail.setHidden(account.id, true) },
-        MenuAction("move up", blocked = if (same.firstOrNull()?.id == account.id) "already first" else null) { app.mail.move(account.id, -1) },
-        MenuAction("move down", blocked = if (same.lastOrNull()?.id == account.id) "already last" else null) { app.mail.move(account.id, 1) },
+        MenuAction("move up", blocked = if (same.firstOrNull() == account.id) "already first" else null) { app.mail.move(account.id, -1, among = same) },
+        MenuAction("move down", blocked = if (same.lastOrNull() == account.id) "already last" else null) { app.mail.move(account.id, 1, among = same) },
         MenuAction("remove") { remove(app, view, account) },
         entry?.let { MenuAction("app info") { app.apps.openInfo(it) } },
     )

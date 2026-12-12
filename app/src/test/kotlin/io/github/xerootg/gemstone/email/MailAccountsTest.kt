@@ -77,6 +77,27 @@ class MailAccountsTest {
     }
 
     @Test
+    fun aMoveStepsOnlyAmongTheAccountsGiven() {
+        val mail = store()
+        mail.discover(listOf(gmail to "a@example.com", gmail to "b@example.com", gmail to "c@example.com"))
+        mail.setHidden("id1", true)
+        // With b hidden, c moving up passes it and lands above a: one step on the page.
+        mail.move("id2", -1, among = listOf("id0", "id2"))
+        assertEquals(listOf("c@example.com", "a@example.com", "b@example.com"), mail.names())
+    }
+
+    @Test
+    fun theAppsIdsAreKeptApartFromTheAccounts() {
+        val values = MapValues()
+        val mail = store(values)
+        mail.add(k9, "home", "personal", accountId = "uuid-1")
+        assertTrue("uuid-1" !in values.get(MailAccounts.KEY)!!)
+        assertEquals("uuid-1", store(values).accounts.value.single().accountId)
+        mail.remove("id0")
+        assertEquals(null, values.get(MailAccounts.KEY_IDS))
+    }
+
+    @Test
     fun anAppsOwnNameForAnAccountNeverReplacesOneTheOwnerChose() {
         val mail = store()
         mail.add(k9, "home mail", "personal")
