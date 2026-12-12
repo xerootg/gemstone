@@ -89,7 +89,13 @@ class PhoneNetwork(context: Context) : NetworkState {
 
     // Works out the reach and the local route again from what Android last said; [joinedOne]
     // when that was a network the phone was not on before.
+    // The local route is put in place before the reach or a join is told, so whatever those set
+    // going (changes left waiting, covers tried again) already goes the right way.
     private fun settle(joinedOne: Boolean = false) = synchronized(this) {
+        // A VPN as the default route may carry the home network itself; it is left to do so.
+        val vpn = defaultCaps?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true
+        val home = locals.keys.firstOrNull { it != default }
+        lan = if (home != null && !vpn) Route(home) else null
         val all = listOfNotNull(defaultCaps) + locals.values
         val before = _reach.value
         _reach.value = when {
@@ -99,10 +105,6 @@ class PhoneNetwork(context: Context) : NetworkState {
         }
         // A reach that changed already says enough; only an unchanged one is told this way.
         if (joinedOne && _reach.value == before && before != Reach.None) _joined.value++
-        // A VPN as the default route may carry the home network itself; it is left to do so.
-        val vpn = defaultCaps?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true
-        val home = locals.keys.firstOrNull { it != default }
-        lan = if (home != null && !vpn) Route(home) else null
     }
 
     // A Wi-Fi or wired network not behind a sign-in page: one the callback for local networks keeps.

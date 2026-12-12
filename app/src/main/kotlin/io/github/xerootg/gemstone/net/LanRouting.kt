@@ -94,7 +94,7 @@ class LanNames(
         val owners = homeName(name)
         if (owners && !passedLately(route, name)) {
             val found = ask(route, hostname)
-            if (found != null && found.all(::onlyLocal)) return remembered(route, found)
+            if (found != null && found.all(::onlyLocal)) remembered(route, found)?.let { return it }
             // Not known at home, or not with an address at home: the default way may know it.
             synchronized(lanAddresses) { if (current() == route) passedOver[name] = now() }
         }
@@ -150,11 +150,13 @@ class LanNames(
         return name in home() || '.' !in name || LOCAL_SUFFIXES.any { name.endsWith(it) }
     }
 
-    // Kept only while [route] is still the local network, so an answer that arrives after a
-    // change does not join the next network's.
-    private fun remembered(route: LanRoute, found: List<InetAddress>): List<InetAddress> {
-        synchronized(lanAddresses) { if (current() == route) lanAddresses += found }
-        return found
+    // Kept, and given, only while [route] is still the local network: an answer that arrives
+    // after a change belongs to a network the phone has left, and a private address from it
+    // could be someone else's on the next one, so it is let go (null).
+    private fun remembered(route: LanRoute, found: List<InetAddress>): List<InetAddress>? = synchronized(lanAddresses) {
+        if (current() != route) return@synchronized null
+        lanAddresses += found
+        found
     }
 
     private companion object {

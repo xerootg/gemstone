@@ -20,6 +20,8 @@ import io.github.xerootg.gemstone.media.Stream
 import io.github.xerootg.gemstone.media.StreamPart
 import io.github.xerootg.gemstone.media.Track
 import io.github.xerootg.gemstone.net.Outbox
+import io.github.xerootg.gemstone.net.neverLeft
+import io.github.xerootg.gemstone.net.EntryState
 import io.github.xerootg.gemstone.net.OutboxEntry
 import io.github.xerootg.gemstone.net.Outcome
 import io.github.xerootg.gemstone.net.outOfReach
@@ -48,9 +50,10 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 /**
  * Where a book or episode was left while the server could not be told: the place, the item's
  * length (0 when not known), and when. [before] are the older places for the same item this
- * one replaced in the outbox, newest last: any may have reached the server with no answer
- * coming back, or the app may have stopped since, so the server's note of one of them is told
- * apart from a place heard elsewhere, and never stops this newer one going.
+ * one replaced in the outbox that had already been sent with no answer, or were on their way
+ * (newest last): they may have reached the server, so the server's note of one of them is
+ * told apart from a place heard elsewhere, and never stops this newer one going. A place that
+ * was never sent is never among them.
  */
 @Serializable
 data class WaitingPlace(val positionMs: Long, val durationMs: Long, val at: Long, val before: List<PlaceTried> = emptyList())
@@ -206,7 +209,14 @@ class AudiobookshelfSource internal constructor(
             wrote[path] = Wrote(place.at, clock())
             Outcome.Sent
         } catch (e: AbsException) {
-            placeOutcome(e)
+            // Gone with no answer, it may have arrived: marked so, a newer place for it knows the
+            // server's note of it may be this phone's own.
+            if (outOfReach(e.trouble) && !neverLeft(e)) {
+                warn("could not keep the place: ${e.message}")
+                Outcome.Unknown
+            } else {
+                placeOutcome(e)
+            }
         }
     }
 
@@ -444,11 +454,16 @@ class AudiobookshelfSource internal constructor(
         val box = places
         if (box != null) {
             val kept = withContext(Dispatchers.IO) {
-                // The older places for it this one replaces are named in it (a few, newest last),
-                // as any may have reached the server already: its note of one is known for this
-                // phone's own write.
-                val older = box.entries.value.lastOrNull { it.target == path }?.value
-                val before = older?.let { (it.before + PlaceTried(it.positionMs, it.at)).takeLast(triedKept) }.orEmpty()
+                // The older places for it this one replaces that were sent, or on their way, are
+                // named in it (a few, newest last), as any may have reached the server already:
+                // its note of one is known for this phone's own write. One never sent is not.
+                val older = box.entries.value.lastOrNull { it.target == path }
+                val sent = older != null && (older.state == EntryState.Sending || older.maybeArrived)
+                val before = when {
+                    older == null -> emptyList()
+                    sent -> (older.value.before + PlaceTried(older.value.positionMs, older.value.at)).takeLast(triedKept)
+                    else -> older.value.before
+                }
                 box.put(path, WaitingPlace(positionMs, durationMs, reportedAt, before), coalesce = true)
             }
             if (kept == null) {

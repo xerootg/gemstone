@@ -256,6 +256,11 @@ class GateTest {
         assertTrue(neverLeft(Resting()))
         assertFalse(neverLeft(SocketTimeoutException("timeout")))
         assertFalse(neverLeft(IOException("connection reset")))
+        // One address refused, another took the request and then dropped it: it may have arrived.
+        val routes = ConnectException("refused").apply { addSuppressed(IOException("unexpected end of stream")) }
+        assertFalse(neverLeft(IOException("wrapped", routes)))
+        // Every address refused: nothing went.
+        assertTrue(neverLeft(ConnectException("refused").apply { addSuppressed(ConnectException("refused too")) }))
     }
 
     @Test

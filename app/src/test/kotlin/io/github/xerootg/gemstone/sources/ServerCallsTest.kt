@@ -137,6 +137,25 @@ class ServerCallsTest {
     }
 
     @Test
+    fun aRefreshTurnedDownForTheOneThingAskedLetsItsSavedAnswerGoAndSaysSo() = runTest {
+        val owedOn = StandardTestDispatcher(testScheduler)
+        val kept = SavedAnswers(HashedFiles(folder.newFolder("item"), SavedAnswers.LIMIT_BYTES), owedOn) { now }
+        val keeping = ServerCalls(true, SourceAccess(audio = true, video = false), { now }, keeps = true, owedOn = owedOn)
+        keeping.call("seasons") { kept.through("seasons", { "two seasons" }) { it } }
+        now += ServerCalls.RECENT_MS
+        val revision = keeping.revision.value
+        // Shown from what was saved; the server then says the show is gone.
+        assertEquals("two seasons", keeping.call("seasons") {
+            kept.through("seasons", { throw ServerException(SourceTrouble.Failed, aboutServer = false, "404") }) { it }
+        })
+        advanceUntilIdle()
+        assertNull(kept.read("seasons"))
+        assertEquals(revision + 1, keeping.revision.value)
+        // The server as a whole is not in trouble for it.
+        assertNull(keeping.access.value.trouble)
+    }
+
+    @Test
     fun aRefreshBegunBeforeAChangeThatFailsAfterwardsUndoesNothingNewer() = runTest {
         val owedOn = StandardTestDispatcher(testScheduler)
         val kept = SavedAnswers(HashedFiles(folder.newFolder("stale"), SavedAnswers.LIMIT_BYTES), owedOn) { now }

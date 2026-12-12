@@ -140,6 +140,27 @@ class LanRoutingTest {
     }
 
     @Test
+    fun anAnswerFromALocalNetworkThePhoneLeftWhileAskingIsNeverUsed() {
+        val next = FakeLan()
+        val left = object : LanRoute {
+            override fun bind(socket: java.net.Socket) = Unit
+            override fun lookup(host: String): List<InetAddress> {
+                // The phone moves to another Wi-Fi while this one is still answering.
+                network.lan = next
+                return listOf(home)
+            }
+        }
+        network.lan = left
+        val names = LanNames(network, system = system)
+        try {
+            names.lookup("nas.local")
+            fail("an address from a network the phone left was used")
+        } catch (e: UnknownHostException) {
+        }
+        assertFalse(names.fromLan(home))
+    }
+
+    @Test
     fun aLocalNameServerThatNeverAnswersCostsTheBoundAndNoMore() {
         val lan = object : LanRoute {
             override fun bind(socket: java.net.Socket) = Unit

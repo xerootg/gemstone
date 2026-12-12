@@ -49,11 +49,23 @@ fun heldBack(error: Throwable): Boolean = generateSequence(error) { it.cause }.a
 /**
  * Whether [error] means the request certainly never left the phone: held back by the gate, a name
  * that could not be looked up, or a connection refused or with no route. A timeout or a dropped
- * connection may come after the request went out, so it never counts.
+ * connection may come after the request went out, so it never counts; nor does a refused
+ * connection that OkHttp reports alongside another attempt (kept as suppressed) that failed
+ * after connecting, as when one of a server's addresses refuses and another takes the request.
  */
-fun neverLeft(error: Throwable): Boolean = generateSequence(error) { it.cause }.any {
-    it is NoNetwork || it is NoInternet || it is Resting || it is UnknownHostException || it is ConnectException || it is NoRouteToHostException
+fun neverLeft(error: Throwable): Boolean {
+    val chain = generateSequence(error) { it.cause }.toList()
+    if (chain.none(::refusedBeforeSending)) return false
+    return chain.flatMap(::suppressedWithin).none { it is IOException && !refusedBeforeSending(it) }
 }
+
+// Whether [error] alone says nothing was sent.
+private fun refusedBeforeSending(error: Throwable): Boolean =
+    error is NoNetwork || error is NoInternet || error is Resting || error is UnknownHostException || error is ConnectException || error is NoRouteToHostException
+
+// Every exception kept as suppressed by [error], and theirs, with their causes.
+private fun suppressedWithin(error: Throwable): List<Throwable> =
+    error.suppressed.flatMap { top -> generateSequence(top) { it.cause }.toList() + suppressedWithin(top) }
 
 /** A failure that already knows its kind of trouble, such as a server's error answer. */
 interface Classified {

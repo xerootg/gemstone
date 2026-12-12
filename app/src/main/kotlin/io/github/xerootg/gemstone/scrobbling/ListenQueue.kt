@@ -169,11 +169,16 @@ class ListenQueue(private val blobs: Blobs, private val account: () -> ScrobbleA
     // file is only let go once every listen in it is in [into]. One storage cannot take stops the
     // move, and the file is left holding it and those after it, for the next time.
     private fun moveOld(into: Outbox<Listen>) {
+        val text = runCatching { blobs.read(OLD_NAME) }.getOrNull() ?: return
         val old = try {
-            blobs.read(OLD_NAME)?.let { json.decodeFromString(OldHeld.serializer(), it) }
+            json.decodeFromString(OldHeld.serializer(), text)
         } catch (e: Exception) {
-            null
-        } ?: return
+            // A file that cannot be read holds nothing that can be sent: it is set aside, under a
+            // name of its own, so it no longer holds every new listen back.
+            runCatching { blobs.write(UNREADABLE_NAME, text) }
+            runCatching { blobs.write(OLD_NAME, null) }
+            return
+        }
         into.load()
         val there = into.entries.value.mapTo(HashSet()) { it.value }
         val moving = old.listens.drop(old.out)
@@ -245,6 +250,9 @@ class ListenQueue(private val blobs: Blobs, private val account: () -> ScrobbleA
 
         /** The single file of listens an earlier version kept, moved into the outbox when found. */
         internal const val OLD_NAME = "listens.json"
+
+        /** Where an earlier version's file that could not be read is set aside. */
+        internal const val UNREADABLE_NAME = "listens-unreadable.json"
 
         private const val LANE = "listenbrainz"
         private const val TARGET = "listen"

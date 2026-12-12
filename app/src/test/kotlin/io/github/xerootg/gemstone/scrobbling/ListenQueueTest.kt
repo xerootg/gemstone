@@ -181,6 +181,17 @@ class ListenQueueTest {
     }
 
     @Test
+    fun anEarlierVersionsFileThatCannotBeReadIsSetAsideAndHoldsNothingBack() {
+        val blobs = MemoryBlobs()
+        blobs.write(ListenQueue.OLD_NAME, "not a list of listens")
+        val queue = listenQueue(blobs)
+        queue.add(listen(1))
+        assertEquals(listOf(listen(1)), queue.out(10, listener))
+        assertFalse(blobs.has(ListenQueue.OLD_NAME))
+        assertEquals("not a list of listens", blobs.read(ListenQueue.UNREADABLE_NAME))
+    }
+
+    @Test
     fun anImportReplacesEveryListenWaitingRatherThanAddingToThem() {
         val blobs = MemoryBlobs()
         val queue = listenQueue(blobs)

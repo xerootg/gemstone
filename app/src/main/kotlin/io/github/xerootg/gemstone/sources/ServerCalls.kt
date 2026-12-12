@@ -317,7 +317,14 @@ class ServerCalls(
             synchronized(recent) { storeOf(side, market).remove(key) }
             // Named as a call made now would be: an answer that cannot be read is the server's fault too.
             val failure = e as? ServerException ?: ServerException(classify(e), aboutServer = true, "the answer could not be read")
-            if (side || !failure.aboutServer) return@withPermit
+            if (!failure.aboutServer) {
+                // Turned down for the one thing asked (gone since, say): what was saved for it
+                // goes, and the screens ask again, to be told so; the server stays usable.
+                owed.forEach { it.drop() }
+                _revision.update { it + 1 }
+                return@withPermit
+            }
+            if (side) return@withPermit
             if (outOfReach(failure.trouble)) {
                 // Out of reach, the saved answers go on standing in, saying how old they are.
                 servedKept(key, failure.trouble, owed.minOf { it.savedAt }, fresh = true)

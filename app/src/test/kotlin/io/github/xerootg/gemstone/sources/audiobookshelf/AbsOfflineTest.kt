@@ -168,14 +168,15 @@ class AbsOfflineTest {
     fun aNewerPlaceStillGoesAfterAnOlderWriteWhoseAnswerWasLostAndARestart() = runBlocking {
         val written = java.util.Collections.synchronizedList(ArrayList<Double>())
         val noted = java.util.concurrent.atomic.AtomicLong()
+        val restartedYet = java.util.concurrent.atomic.AtomicBoolean(false)
         server.dispatcher = object : okhttp3.mockwebserver.Dispatcher() {
             override fun dispatch(request: okhttp3.mockwebserver.RecordedRequest): MockResponse = when (request.method) {
                 "PATCH" -> {
                     val place = Json.parseToJsonElement(request.body.readUtf8()).jsonObject["currentTime"]!!.jsonPrimitive.double
                     written += place
-                    // The first place is taken, and noted, but no answer to it ever comes back,
-                    // however often it is sent.
-                    if (place == 100.0) {
+                    // The first place is taken, and noted, but no answer to it comes back, however
+                    // often it is sent, until the app starts again.
+                    if (!restartedYet.get()) {
                         if (noted.get() == 0L) noted.set(now)
                         MockResponse().setSocketPolicy(okhttp3.mockwebserver.SocketPolicy.DISCONNECT_AFTER_REQUEST)
                     } else {
@@ -197,10 +198,27 @@ class AbsOfflineTest {
         source.report(episode, PlayReport(PlayReport.Stage.Progress, 200_000, paused = true))
         network.reach.value = Reach.Internet
         val restarted = Outboxes(blobs, "places", WaitingPlace.serializer()).of(Identity("https://books.example/", "owner", "abs-1"))
+        restartedYet.set(true)
         source(box = restarted).sendPlaces()?.join()
         // The server's later note is that older write, not a place heard elsewhere: the newer one goes.
         assertEquals(200.0, written.last(), 0.001)
         assertTrue(restarted.waiting().isEmpty())
+    }
+
+    @Test
+    fun aPlaceHeardElsewhereThatMatchesAnOlderOneNeverSentHereIsNotWrittenOver() = runBlocking {
+        val source = source()
+        network.reach.value = Reach.None
+        source.report(episode, PlayReport(PlayReport.Stage.Progress, 100_000, paused = true))
+        now += 5_000
+        source.report(episode, PlayReport(PlayReport.Stage.Progress, 200_000, paused = true))
+        network.reach.value = Reach.Internet
+        // Neither was sent; another device has since saved 100 s, later than both.
+        answer("""{"lastUpdate":${now + 60_000},"currentTime":100.0}""")
+        source.sendPlaces()?.join()
+        assertEquals("GET", server.takeRequest(1, TimeUnit.SECONDS)!!.method)
+        assertNull(server.takeRequest(200, TimeUnit.MILLISECONDS))
+        assertTrue(places.waiting().isEmpty())
     }
 
     @Test

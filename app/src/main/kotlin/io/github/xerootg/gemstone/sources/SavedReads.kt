@@ -6,6 +6,7 @@ import io.github.xerootg.gemstone.net.Unanswered
 import io.github.xerootg.gemstone.net.cacheFirst
 import io.github.xerootg.gemstone.net.outOfReach
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.withContext
 import kotlin.coroutines.AbstractCoroutineContextElement
 import kotlin.coroutines.CoroutineContext
 
@@ -27,15 +28,19 @@ class KeptWatch(
 ) : AbstractCoroutineContextElement(KeptWatch) {
     companion object Key : CoroutineContext.Key<KeptWatch>
 
-    /** A refresh due for a saved answer saved at [savedAt] that was shown in its place: true when the server's answer differs. */
-    class Owed(val savedAt: Long, val fetch: suspend () -> Boolean)
+    /**
+     * A refresh due for a saved answer saved at [savedAt] that was shown in its place: true when
+     * the server's answer differs. [drop] lets that saved answer go, for a refresh the server
+     * turned down for the one thing asked (gone since, say).
+     */
+    class Owed(val savedAt: Long, val fetch: suspend () -> Boolean, val drop: suspend () -> Unit = {})
 
     private val _owed = ArrayList<Owed>()
 
     val owed: List<Owed> get() = synchronized(this) { _owed.toList() }
 
     /** A saved answer saved at [savedAt] was shown at once; [fetch] brings the server's own, later. */
-    fun owe(savedAt: Long, fetch: suspend () -> Boolean) = synchronized(this) { _owed += Owed(savedAt, fetch) }
+    fun owe(savedAt: Long, fetch: suspend () -> Boolean, drop: suspend () -> Unit = {}) = synchronized(this) { _owed += Owed(savedAt, fetch, drop) }
 
     @Volatile
     var savedAt: Long? = null
@@ -94,7 +99,7 @@ suspend fun <T> SavedAnswers?.through(key: String?, fetch: suspend () -> String,
             notBefore = watch?.changedAt ?: Long.MIN_VALUE,
             savedOnly = keptOnly?.trouble,
             // Shown at once only for a call made through [ServerCalls]; once just settled, nothing more is owed.
-            refreshLater = watch?.let { w -> { savedAt, refresh -> if (!w.settled) w.owe(savedAt, refresh) } },
+            refreshLater = watch?.let { w -> { savedAt, refresh -> if (!w.settled) w.owe(savedAt, refresh) { withContext(io) { remove(key) } } } },
             current = watch?.current ?: { true },
         )
     } catch (e: Unanswered) {
