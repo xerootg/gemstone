@@ -53,9 +53,15 @@ class ContactsRepo(private val context: Context) {
 
     private fun kept(large: Boolean) = if (large) largePhotos else photos
 
+    // Counts the times the pictures were let go, so a picture on screen reads itself again: one
+    // may have changed while the launcher was away.
+    private val _photosRead = MutableStateFlow(0)
+    val photosRead: StateFlow<Int> = _photosRead
+
     fun refresh() {
         photos.evictAll()
         largePhotos.evictAll()
+        _photosRead.value++
         _granted.value = context.checkSelfPermission(Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED
         if (!_granted.value) return
         scope.launch {

@@ -152,7 +152,10 @@ fun ContactPicture(app: GemApp, contact: Contact, size: Float, large: Boolean = 
         val first = app.contacts.cachedPhoto(contact.id, large) ?: app.contacts.cachedPhoto(contact.id).takeIf { large }
         mutableStateOf(first?.bitmap)
     }
-    LaunchedEffect(contact.id, large) {
+    // Read again whenever the pictures were let go; the one showing stays until the new one is in,
+    // so coming back to the launcher does not flash the initial.
+    val read by app.contacts.photosRead.collectAsState()
+    LaunchedEffect(contact.id, large, read) {
         if (app.contacts.cachedPhoto(contact.id, large) == null) photo.value = app.contacts.photo(contact.id, large)
     }
     val shown = photo.value

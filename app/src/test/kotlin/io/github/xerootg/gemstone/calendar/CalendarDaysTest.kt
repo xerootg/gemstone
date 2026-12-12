@@ -166,7 +166,9 @@ class CalendarDaysTest {
         assertEquals("monday, december 7 · today", CalendarDays.caption(day, day, Locale.US))
         assertEquals("wednesday, december 9 · in 2 days", CalendarDays.caption(day.plusDays(2), day, Locale.US))
         assertEquals("sunday, december 6 · yesterday", CalendarDays.caption(day.minusDays(1), day, Locale.US))
-        assertEquals("friday, january 1, 2027 · in 25 days", CalendarDays.caption(LocalDate.of(2027, 1, 1), day, Locale.US))
+        // Another year's date gives up its weekday for the year, so the distance stays in view.
+        assertEquals("january 1, 2027 · in 25 days", CalendarDays.caption(LocalDate.of(2027, 1, 1), day, Locale.US))
+        assertEquals("september 29, 2027 · in 296 days", CalendarDays.caption(LocalDate.of(2027, 9, 29), day, Locale.US))
     }
 
     @Test
