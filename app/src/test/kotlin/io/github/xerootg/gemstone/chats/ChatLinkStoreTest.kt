@@ -11,13 +11,12 @@ import io.github.xerootg.gemstone.data.StoredFiles
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
-import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -56,13 +55,14 @@ class ChatLinkStoreTest {
         }
     }
 
-    // The application's scope: its own job, never the test's, so cancelling a caller leaves it be.
-    private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    // Everything runs on the test's one thread and clock: the application's scope is the test's
+    // background one (its own job, never the test's, so cancelling a caller leaves it be), and
+    // the work kept off the main thread goes to the same scheduler.
+    private fun TestScope.links(install: Install, pins: FakePins = FakePins()) =
+        ChatLinks(install.signIns, install.box, backgroundScope, pins, StandardTestDispatcher(testScheduler))
 
-    @After
-    fun stop() = appScope.cancel()
-
-    private fun links(install: Install, pins: FakePins = FakePins()) = ChatLinks(install.signIns, install.box, appScope, pins)
+    // A caller's own scope, a page's or a row's, on the test's scheduler too.
+    private fun TestScope.caller() = CoroutineScope(coroutineContext + Job())
 
     private suspend fun ChatLinks.save(link: ChatLink, adding: Boolean) = save(UUID.randomUUID().toString(), link, adding).kept()
 
@@ -74,7 +74,10 @@ class ChatLinkStoreTest {
         val kept = links(install).save(link, adding = true)!!
         assertTrue(kept.id.isNotEmpty())
         val stored = install.signIns.get(ChatLinks.KEY)!!
-        assertFalse("nothing of the link in plain", stored.contains("424242") || stored.contains("ana"))
+        // Sealed text is random-looking letters and digits, which can hold "ana" by chance; what
+        // the link would look like written out in plain has quotes and an @, which it never has.
+        assertFalse("nothing of the link in plain", stored.contains("\"ana\"") || stored.contains("@me/424242"))
+        assertTrue("the link is in the sealed text", install.box.open(stored)!!.contains("@me/424242424242424242"))
         val again = links(install).apply { load() }
         assertEquals(listOf(kept), again.store.items.value)
         assertEquals(listOf(kept), again.of(ChatApp.Discord, "com.discord") { true })
@@ -139,7 +142,7 @@ class ChatLinkStoreTest {
         val store = links(install, pins)
         val draft = "draft-1"
         // The page waits on the save in its own scope, which closes partway through.
-        val page = CoroutineScope(Job())
+        val page = caller()
         val waiting = page.async { store.save(draft, link, adding = true).kept() }
         pins.reached.await()
         page.cancel()
@@ -190,7 +193,7 @@ class ChatLinkStoreTest {
         // Fresh signals: the save above already reached its pin.
         pins.gate = CompletableDeferred()
         pins.reached = CompletableDeferred()
-        val row = CoroutineScope(Job())
+        val row = caller()
         val asked = row.async { store.remove(kept.id).await() }
         pins.reached.await()
         row.cancel()

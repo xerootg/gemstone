@@ -1,6 +1,7 @@
 package io.github.xerootg.gemstone.automation.homeassistant
 
 import io.github.xerootg.gemstone.automation.ActionException
+import io.github.xerootg.gemstone.automation.ActionTime
 import io.github.xerootg.gemstone.automation.Deadline
 import io.github.xerootg.gemstone.automation.Failure
 import io.github.xerootg.gemstone.automation.NetNow
@@ -100,6 +101,8 @@ private fun homeAllowed(names: List<String>, net: NetNow): Boolean {
 internal class HaRouter(
     val addresses: HaAddresses,
     private val networks: Networks,
+    /** The clock every limit on calls to this server runs on. */
+    val time: ActionTime,
     private val connectMs: Long = CONNECT_MS,
 ) {
     private val way = MutableStateFlow<LastWay?>(null)

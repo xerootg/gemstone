@@ -80,7 +80,7 @@ class Automation(
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     val hooks = WebHookStore(values, box)
-    private val hookActions = WebHookActions(hooks, http.send, networks)
+    private val hookActions = WebHookActions(hooks, http.send, networks, time = http.time)
 
     /** The owner's chosen scenes and locks, and their order. */
     val choices = ChoiceStore(values)
@@ -203,7 +203,7 @@ class Automation(
         // Left empty for a saved server, the token it has keeps on: Home Assistant shows a token
         // only once, so changing the addresses must not mean making a new one.
         val token = if (id != null && typed.isEmpty()) withContext(Dispatchers.IO) { accounts.secret(id) } ?: return KEPT_TOKEN_GONE else typed
-        return when (val result = HaSignIn.signIn(http.read, http.send, address, token, home, homeWifi, networks)) {
+        return when (val result = HaSignIn.signIn(http.read, http.send, address, token, home, homeWifi, networks, http.time)) {
             is HaSignInResult.Refused -> result.line
             is HaSignInResult.Done -> withContext(Dispatchers.IO) {
                 val addresses = result.addresses
@@ -335,7 +335,7 @@ class Automation(
             HomeAssistantActions(
                 account.id,
                 account.address,
-                HaClient(http.read, http.send, HaRouter(addresses, networks), token),
+                HaClient(http.read, http.send, HaRouter(addresses, networks, http.time), token),
                 cache = kept?.let { HaCache(it, account.address) },
             )
         }

@@ -12,6 +12,7 @@ import io.github.xerootg.gemstone.automation.NO_NETWORK
 import io.github.xerootg.gemstone.automation.Risk
 import io.github.xerootg.gemstone.automation.fireLine
 import io.github.xerootg.gemstone.automation.refusedLine
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -62,6 +63,7 @@ class HomeAssistantActions internal constructor(
     private val followMillis: Long = 30_000L,
     private val clock: () -> Long = System::currentTimeMillis,
     private val cache: HaCache? = null,
+    private val io: CoroutineDispatcher = Dispatchers.IO,
 ) : ActionProvider {
     override val id = HA_PROVIDER
 
@@ -116,7 +118,7 @@ class HomeAssistantActions internal constructor(
         // Nothing asked is nothing learned: a failure stands, and an old read stays old.
         if (entityIds.isEmpty()) return
         // One limit for the whole poll, however many locks it reads.
-        val deadline = Deadline(HaClient.READ_MS)
+        val deadline = Deadline(HaClient.READ_MS, client.time)
         // A poll cut short starts the next one where it stopped, so a lock late in the list is
         // read in its turn rather than never.
         val start = pollFrom % entityIds.size
@@ -146,8 +148,8 @@ class HomeAssistantActions internal constructor(
     }
 
     // Writes full read number [read], [view], to the cache when what it holds changed, or now and
-    // then so its age stays close; off the main thread, where the screens' reads end. One write at
-    // a time, and never one older than the last written.
+    // then so its age stays close; off the main thread (on [io]), where the screens' reads end.
+    // One write at a time, and never one older than the last written.
     private suspend fun keepCopy(view: HaView, read: Long) {
         val cache = cache ?: return
         val entities = view.entities ?: return
@@ -159,7 +161,7 @@ class HomeAssistantActions internal constructor(
             val before = saved
             if (before != null && before.first == entities && at - before.second < SAVE_EVERY_MS) return
             saved = entities to at
-            withContext(Dispatchers.IO) { cache.save(entities, at) }
+            withContext(io) { cache.save(entities, at) }
         }
     }
 
@@ -199,7 +201,7 @@ class HomeAssistantActions internal constructor(
             domain == HaDomain.LOCK && action.verb == HaVerb.UNLOCK && action.risk == Risk.Guarded -> "unlock"
             else -> return Fired.Failed(NOT_OFFERED)
         }
-        val deadline = Deadline(HaClient.SEND_MS)
+        val deadline = Deadline(HaClient.SEND_MS, client.time)
         val now = try {
             // The read may take only part of the time, so the call itself always has some left.
             client.state(entityId, deadline.part(PRE_READ_MS))

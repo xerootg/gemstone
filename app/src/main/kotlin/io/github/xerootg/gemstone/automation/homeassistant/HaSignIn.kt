@@ -1,6 +1,7 @@
 package io.github.xerootg.gemstone.automation.homeassistant
 
 import io.github.xerootg.gemstone.automation.ActionException
+import io.github.xerootg.gemstone.automation.ActionTime
 import io.github.xerootg.gemstone.automation.Failure
 import io.github.xerootg.gemstone.automation.Networks
 import io.github.xerootg.gemstone.automation.fireLine
@@ -35,13 +36,14 @@ internal object HaSignIn {
         home: String = "",
         homeWifi: List<String> = emptyList(),
         networks: Networks = Networks.Unknown,
+        time: ActionTime = ActionTime.System,
     ): HaSignInResult {
         val base = addressOf(address) ?: return HaSignInResult.Refused(ServerAddress.BAD_ADDRESS)
         val homeBase = if (home.isBlank()) null else addressOf(home) ?: return HaSignInResult.Refused(BAD_HOME)
         // A header cannot carry these; checked here so the token never reaches an error.
         if (token.trim().let { it.isEmpty() || it.any { c -> c < '!' || c > '~' } }) return HaSignInResult.Refused(BAD_TOKEN)
         val addresses = HaAddresses(base, homeBase, homeWifi)
-        val client = HaClient(read, send, HaRouter(addresses, networks), token.trim())
+        val client = HaClient(read, send, HaRouter(addresses, networks, time), token.trim())
         return try {
             val name = client.check()
             HaSignInResult.Done(addresses, name?.trim()?.lowercase()?.takeIf { it.isNotEmpty() } ?: base.host)

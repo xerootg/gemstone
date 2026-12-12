@@ -120,8 +120,10 @@ private val STATUS_WORDS = mapOf(
  * when it is next written to, and OkHttp checks a kept connection before a request only when the
  * request is not a GET; without a retry, a web hook tapped a minute later would then fail once
  * without being sent. Each action goes out on a fresh connection instead.
+ *
+ * Every time limit on these calls runs on [time] (see [Deadline]).
  */
-class ActionHttp(base: OkHttpClient) {
+class ActionHttp(base: OkHttpClient, val time: ActionTime = ActionTime.System) {
     val read: OkHttpClient = base.newBuilder().followRedirects(false).followSslRedirects(false).build()
     val send: OkHttpClient = read.newBuilder()
         .connectionPool(ConnectionPool(0, 1, TimeUnit.MILLISECONDS))

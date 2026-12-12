@@ -1,7 +1,6 @@
 package io.github.xerootg.gemstone.automation
 
 import okhttp3.OkHttpClient
-import java.util.concurrent.TimeUnit
 
 /**
  * What the phone is connected to right now, as far as an action needs to know: whether there is
@@ -50,34 +49,6 @@ fun interface Networks {
         /** For when the phone cannot say: never stops a request from being tried. */
         val Unknown = Networks { NetNow.UNKNOWN }
     }
-}
-
-/**
- * A time limit for one action or read, shared by every request it makes, so trying a second
- * address or following a redirect never stretches it. [clock] reads milliseconds.
- */
-class Deadline(private val millis: Long, private val clock: () -> Long = { System.nanoTime() / 1_000_000 }) {
-    private val start = clock()
-
-    /** How much of the limit is left, never below zero. */
-    fun left(): Long = (millis - (clock() - start)).coerceAtLeast(0)
-
-    /** A limit for a part of this one: at most [cap] of what is left. */
-    fun part(cap: Long): Deadline = Deadline(minOf(cap, left()), clock)
-}
-
-/**
- * [base] made to give up on its own once [deadline] runs out, connecting within [connect] at
- * most, and bound to [binding]'s network when there is one. A timeout set this way ends the
- * call inside OkHttp, so an action that was on its way still fails as one that may have arrived.
- */
-fun timed(base: OkHttpClient, deadline: Deadline, connect: Long = Long.MAX_VALUE, binding: Binding? = null): OkHttpClient {
-    // OkHttp reads a timeout of zero as none at all.
-    val left = deadline.left().coerceAtLeast(1)
-    val builder = base.newBuilder()
-        .callTimeout(left, TimeUnit.MILLISECONDS)
-        .connectTimeout(minOf(connect, left), TimeUnit.MILLISECONDS)
-    return (binding?.bind(builder) ?: builder).build()
 }
 
 /**

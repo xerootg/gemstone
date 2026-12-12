@@ -1,6 +1,7 @@
 package io.github.xerootg.gemstone.automation.homeassistant
 
 import io.github.xerootg.gemstone.automation.ActionException
+import io.github.xerootg.gemstone.automation.ActionTime
 import io.github.xerootg.gemstone.automation.Deadline
 import io.github.xerootg.gemstone.automation.Failure
 import io.github.xerootg.gemstone.automation.failureOf
@@ -45,10 +46,14 @@ internal class HaClient(
     private val token: String,
 ) {
     /** A client for a server known by one address, tried whatever the networks: what tests use. */
-    constructor(read: OkHttpClient, send: OkHttpClient, base: HttpUrl, token: String) : this(read, send, HaRouter(HaAddresses(base), Networks.Unknown), token)
+    constructor(read: OkHttpClient, send: OkHttpClient, base: HttpUrl, token: String, time: ActionTime = ActionTime.System) :
+        this(read, send, HaRouter(HaAddresses(base), Networks.Unknown, time), token)
+
+    /** The clock this server's limits run on. */
+    val time: ActionTime get() = route.time
 
     /** Proves the server is a Home Assistant API and the token works; returns the home's name, if it has one. */
-    suspend fun check(deadline: Deadline = Deadline(READ_MS)): String? {
+    suspend fun check(deadline: Deadline = Deadline(READ_MS, time)): String? {
         get("api/", deadline, parse = ::running)
         return try {
             // Only a body that names the home is Home Assistant's: any other object (a proxy's
@@ -60,7 +65,7 @@ internal class HaClient(
         }
     }
 
-    suspend fun states(deadline: Deadline = Deadline(READ_MS)): List<HaEntity> =
+    suspend fun states(deadline: Deadline = Deadline(READ_MS, time)): List<HaEntity> =
         get("api/states", deadline) { text ->
             // Home Assistant gives every entity a state, if only an empty one: a list with an
             // entity without one is someone else's.
@@ -70,7 +75,7 @@ internal class HaClient(
         }
 
     /** One entity's state; fails as [Failure.Gone] only once Home Assistant itself says it no longer has it. */
-    suspend fun state(entityId: String, deadline: Deadline = Deadline(READ_MS)): HaEntity =
+    suspend fun state(entityId: String, deadline: Deadline = Deadline(READ_MS, time)): HaEntity =
         get("api/states/$entityId", deadline, refusal = ::entityGone) { text ->
             val element = json.parseToJsonElement(text)
             if (!hasState(element)) return@get null
@@ -86,7 +91,7 @@ internal class HaClient(
     }
 
     /** Calls [service] of [domain] on [entityId] once, with [code] when there is one, at the address [to]. */
-    suspend fun call(to: Reached, domain: String, service: String, entityId: String, code: String?, deadline: Deadline = Deadline(SEND_MS)) {
+    suspend fun call(to: Reached, domain: String, service: String, entityId: String, code: String?, deadline: Deadline = Deadline(SEND_MS, time)) {
         val body = buildJsonObject {
             put("entity_id", entityId)
             if (code != null) put("code", code)
