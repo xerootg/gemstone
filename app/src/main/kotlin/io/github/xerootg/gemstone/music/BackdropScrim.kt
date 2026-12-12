@@ -1,5 +1,6 @@
 package io.github.xerootg.gemstone.music
 
+import android.graphics.Bitmap
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.core.graphics.scale
@@ -47,9 +48,14 @@ class Tones(val darkest: Float, val brightest: Float) {
             return Tones(tones[tenth], tones[tones.size - 1 - tenth])
         }
 
-        /** Measured from [image], shrunk first, as only the spread of tones matters; off the main thread. */
+        /**
+         * Measured from [image], shrunk first, as only the spread of tones matters; off the main
+         * thread. A picture held only by the graphics hardware cannot have its pixels read, so it
+         * is copied into memory first.
+         */
         fun of(image: ImageBitmap): Tones {
-            val small = image.asAndroidBitmap().scale(SAMPLE, SAMPLE)
+            val bitmap = image.asAndroidBitmap().let { if (it.config == Bitmap.Config.HARDWARE) it.copy(Bitmap.Config.ARGB_8888, false) else it }
+            val small = bitmap.scale(SAMPLE, SAMPLE)
             val pixels = IntArray(SAMPLE * SAMPLE)
             small.getPixels(pixels, 0, SAMPLE, 0, 0, SAMPLE, SAMPLE)
             return of(pixels)

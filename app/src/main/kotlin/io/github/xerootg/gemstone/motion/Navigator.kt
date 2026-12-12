@@ -182,8 +182,8 @@ class GemNavigator<S>(
  * Makes a page that must not act ignore every way in: touches are swallowed before the content
  * sees them, the page leaves the accessibility tree so a screen reader or switch cannot press
  * it, keyboard focus cannot move into it and lets go of anything on it that already held it,
- * and keys meant for something on it stop here (back still goes through, so it can cancel the
- * transition). The leaving screen gets this: touches fall through the arriving screen's empty
+ * and keys that would press something on it stop here (back still goes through, so it can cancel
+ * the transition, and so do volume and media keys, which belong to the phone, not the page). The leaving screen gets this: touches fall through the arriving screen's empty
  * parts, and a second tap there would act twice. Both pages of a flip get it too, and so does
  * any part of a screen while it cannot be seen (see [gemMotion]).
  */
@@ -195,12 +195,17 @@ internal fun Modifier.ignoreInput(): Modifier = composed {
         .focusGroup()
 }
     .clearAndSetSemantics {}
-    .onPreviewKeyEvent { it.key != Key.Back }
+    .onPreviewKeyEvent { pressesSomething(it.key) }
     .pointerInput(Unit) {
         awaitPointerEventScope {
             while (true) awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() }
         }
     }
+
+/** The keys that act on what has focus, which a page that must not act swallows. */
+internal fun pressesSomething(key: Key): Boolean = key in ActivationKeys
+
+private val ActivationKeys = setOf(Key.Enter, Key.NumPadEnter, Key.DirectionCenter, Key.Spacebar)
 
 val LocalBack = staticCompositionLocalOf<() -> Unit> { {} }
 

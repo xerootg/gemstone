@@ -100,7 +100,7 @@ fun ArtistBackdrop(
                 coroutineScope { layers.toList().map { async { it.alpha.animateTo(0f, fade()) } }.awaitAll() }
                 layers.clear()
                 if (picture == null) return@LaunchedEffect
-                image = retried(loader, picture, px) ?: return@LaunchedEffect
+                image = retried(loader, picture, px)
             }
             val shown = image
             val layer = Layer(picture, px, generation, shown, withContext(Dispatchers.Default) { Tones.of(shown) })
@@ -153,17 +153,16 @@ private const val ScrimTo = 0.98f
 private fun fade() = tween<Float>(GemMotion.frames(FadeFrames), easing = LinearEasing)
 
 private const val RetryMs = 30_000L
-private const val Retries = 3
 
-// A picture that failed to load is tried again a few times, so a moment without a network does
-// not leave now playing bare for the rest of the artist's songs. One the source has none of is
+// A picture that failed to load is tried again every half minute for as long as it is wanted on
+// screen, so a while without a network does not leave now playing bare for the rest of the
+// artist's songs. Leaving the page or a new picture ends the tries. One the source has none of is
 // remembered as missing by the loader, so trying it again asks nothing.
-private suspend fun retried(loader: Artwork, picture: String, px: Int): ImageBitmap? {
-    repeat(Retries) {
+private suspend fun retried(loader: Artwork, picture: String, px: Int): ImageBitmap {
+    while (true) {
         delay(RetryMs)
         loader.load(picture, px)?.let { return it }
     }
-    return null
 }
 
 /**

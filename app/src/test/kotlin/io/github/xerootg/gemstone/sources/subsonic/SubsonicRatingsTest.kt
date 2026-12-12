@@ -244,6 +244,17 @@ class SubsonicRatingsTest {
     }
 
     @Test
+    fun aDeletedPlaylistAnsweredWithAPlainNotFoundIsMadeAgain() = runBlocking {
+        val source = source()
+        source.rate(song("s-1"), Rating.Liked)
+        fake.lists.clear()
+        fake.plainMissing = true
+        assertNull(source.rate(song("s-2"), Rating.Liked))
+        assertEquals(listOf("s-2"), fake.own("Liked").single().songs)
+        assertEquals(Rating.Liked, source.shown("s-2"))
+    }
+
+    @Test
     fun aPlaylistRenamedElsewhereIsLeftAndLikedMadeAgain() = runBlocking {
         val source = source()
         source.rate(song("s-1"), Rating.Liked)

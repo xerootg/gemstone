@@ -51,9 +51,7 @@ class Lettered<T>(val rows: List<LetterRow<T>>, val complete: Boolean = true) {
  */
 fun <T> lettered(items: List<T>, name: (T) -> String, complete: Boolean = true, key: (T) -> String): Lettered<T> {
     val groups = items.groupBy { groupLetter(name(it)) }
-    val order = groups.keys.sortedWith(
-        compareBy<String> { IndexLetters.indexOf(it).let { at -> if (at < 0) Int.MAX_VALUE else at } }.thenBy { it },
-    )
+    val order = groups.keys.sortedBy { IndexLetters.indexOf(it) }
     return Lettered(
         order.flatMap { letter ->
             listOf(LetterRow.Header(letter)) + groups.getValue(letter).map { LetterRow.Item(it, key(it)) }

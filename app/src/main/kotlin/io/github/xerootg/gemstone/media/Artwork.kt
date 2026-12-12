@@ -22,6 +22,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.job
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -77,7 +78,14 @@ class Artwork(
     // A list asks for the same cover from many rows at once; decode it once and share it. Keyed
     // with the generation too, so a load after a rescan never joins a decode from before it.
     // This lock also guards the caches against a rescan clearing them mid-write.
-    private val inFlight = HashMap<String, Deferred<ImageBitmap?>>()
+    private val inFlight = HashMap<String, Decode>()
+
+    // One shared decode and how many loads await it. When the last of them is called off (its
+    // row scrolled away), so is the decode, and one still queued behind the few running never
+    // starts. Guarded by [inFlight].
+    private class Decode(val job: Deferred<ImageBitmap?>) {
+        var waiting = 0
+    }
 
     private val _generation = MutableStateFlow(0)
 
@@ -108,13 +116,14 @@ class Artwork(
         if (missing.get(artwork) != null) return null
         val step = step(sizePx)
         val key = key(artwork, step)
-        val job = synchronized(inFlight) {
+        var decodeKey = ""
+        val decode = synchronized(inFlight) {
             val generation = _generation.value
             val version = _versions.value[artwork] ?: 0
-            val decodeKey = "$generation|$version|$key"
+            decodeKey = "$generation|$version|$key"
             inFlight.getOrPut(decodeKey) {
                 // Started only once it is in the map, so it cannot finish and remove itself first.
-                scope.async(start = CoroutineStart.LAZY) {
+                Decode(scope.async(start = CoroutineStart.LAZY) {
                     try {
                         val bitmap = try {
                             val picture = if (LateAddress.isLate(artwork) || isOpenPicture(artwork)) fetch(artwork, step) else decode(artwork.toUri(), step)
@@ -137,20 +146,34 @@ class Artwork(
                         }
                         bitmap
                     } finally {
-                        synchronized(inFlight) { inFlight.remove(decodeKey) }
+                        // Only this decode's own entry: one called off may have been replaced.
+                        val self = coroutineContext.job
+                        synchronized(inFlight) { if (inFlight[decodeKey]?.job === self) inFlight.remove(decodeKey) }
                     }
-                }
-            }
+                })
+            }.also { it.waiting++ }
         }
-        job.start()
+        decode.job.start()
         return try {
-            job.await()
+            decode.job.await()
         } catch (e: CancellationException) {
             // The shared load was called off by everything being dropped, not this caller: show
             // nothing now; the generation going up has the screens ask again.
             currentCoroutineContext().ensureActive()
             null
+        } finally {
+            leave(decodeKey, decode)
         }
+    }
+
+    // A load no longer awaits [decode]. The last one gone calls it off and takes it out of the
+    // map at once, so a row that comes back starts a decode of its own rather than joining one
+    // that was called off.
+    private fun leave(decodeKey: String, decode: Decode) = synchronized(inFlight) {
+        decode.waiting--
+        if (decode.waiting > 0 || decode.job.isCompleted) return@synchronized
+        if (inFlight[decodeKey] === decode) inFlight.remove(decodeKey)
+        decode.job.cancel()
     }
 
     private fun clear() {
@@ -159,7 +182,7 @@ class Artwork(
             missing.evictAll()
             // No later load can join these once the generation goes up, so call them off, and a
             // cover being fetched from a source that just left stops being read from it.
-            inFlight.values.forEach { it.cancel() }
+            inFlight.values.forEach { it.job.cancel() }
             inFlight.clear()
             _versions.value = emptyMap()
             _generation.value += 1

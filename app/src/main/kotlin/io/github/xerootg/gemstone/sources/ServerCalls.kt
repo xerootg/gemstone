@@ -46,9 +46,11 @@ class ServerCalls(
 
     // Recent answers by call, least used dropped first; side answers are kept apart, so that a
     // long listening session asking about each song's artist does not push the lists' answers
-    // out. Both guarded by [recent].
+    // out, and so are the marketplace's, so that browsing its shelves does not either. All
+    // guarded by [recent].
     private val recent = recentStore(RECENT)
     private val sideRecent = recentStore(SIDE_RECENT)
+    private val marketRecent = recentStore(MARKET_RECENT)
 
     // Side calls that failed lately, by call, so that the callers queued behind one fail with
     // it instead of each waiting out its own timeout. Guarded by [recent].
@@ -102,6 +104,7 @@ class ServerCalls(
     private fun forgetAnswers() = synchronized(recent) {
         recent.clear()
         sideRecent.clear()
+        marketRecent.clear()
         sideFailed.clear()
     }
 
@@ -126,12 +129,15 @@ class ServerCalls(
      * nothing about whether the lists can load. Its answering ends a trouble only when its call
      * is one of those whose failure began it. A side call that failed fails again at once for
      * [SIDE_FAIL_MS], so a slow server is not asked the same thing by each caller in turn.
+     *
+     * A [market] call is the marketplace reading the server: it counts as the lists' calls do,
+     * but its answer is kept apart from theirs. Any kept answer serves any call of the same key.
      */
     @Suppress("UNCHECKED_CAST")
-    suspend fun <R : Any> call(key: String, side: Boolean = false, ask: suspend () -> R): R {
+    suspend fun <R : Any> call(key: String, side: Boolean = false, market: Boolean = false, ask: suspend () -> R): R {
         val now = clock()
         synchronized(recent) {
-            val kept = recent[key] ?: sideRecent[key]
+            val kept = recent[key] ?: sideRecent[key] ?: marketRecent[key]
             kept?.takeIf { now - it.at < RECENT_MS }?.let { return it.answer as R }
             if (side) sideFailed[key]?.takeIf { now - it.first < SIDE_FAIL_MS }?.let { throw it.second }
         }
@@ -151,7 +157,12 @@ class ServerCalls(
             throw e
         }
         synchronized(recent) {
-            (if (side) sideRecent else recent)[key] = Recent(now, answer)
+            val store = when {
+                side -> sideRecent
+                market -> marketRecent
+                else -> recent
+            }
+            store[key] = Recent(now, answer)
             sideFailed.remove(key)
         }
         // One of the calls that failed answering is the end of the trouble; lists shown empty
@@ -183,6 +194,7 @@ class ServerCalls(
     companion object {
         const val RECENT = 64
         const val SIDE_RECENT = 16
+        const val MARKET_RECENT = 32
         const val SIDE_FAIL_MS = 30 * 1000L
         const val RECENT_MS = 5 * 60 * 1000L
         const val STALE_MS = 15 * 60 * 1000L

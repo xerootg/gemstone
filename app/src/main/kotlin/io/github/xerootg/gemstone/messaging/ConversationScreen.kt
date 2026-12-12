@@ -15,6 +15,8 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.exclude
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
@@ -82,10 +84,12 @@ fun ConversationScreen(app: GemApp, screen: Screen.Conversation) {
         // Every item is keyed, so a message arriving above the reply box moves the box instead of
         // rebuilding it, which would close the keyboard in the middle of typing.
         val list = rememberLazyListState()
+        // The keyboard's room already covers the navigation bar, so the bar's room is left out
+        // while the keyboard is up rather than added under it.
         LazyColumn(
             Modifier.fillMaxSize().padding(top = gemUnits(140f)).imePadding().gemContent().scrollBar(list),
             list,
-            contentPadding = PaddingValues(top = gemUnits(16f), bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()),
+            contentPadding = PaddingValues(top = gemUnits(16f), bottom = WindowInsets.navigationBars.exclude(WindowInsets.ime).asPaddingValues().calculateBottomPadding()),
         ) {
             if (live == null) {
                 item(key = "gone") { EmptyLine("the notification has gone: nothing newer shows here and replies have stopped") }
@@ -182,9 +186,12 @@ private fun WithLine(app: GemApp, entry: AppEntry?, title: String, group: Boolea
 private fun MessageBlock(message: Message, group: Boolean, faded: Boolean, gapBelow: Boolean) {
     val palette = LocalPalette.current
     val context = LocalContext.current
-    val today = DateUtils.isToday(message.time)
-    val flags = DateUtils.FORMAT_SHOW_TIME or if (today) 0 else DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_ABBREV_MONTH
-    val time = DateUtils.formatDateTime(context, message.time, flags).lowercase()
+    // Worked out once per message rather than on every pass, as typing above it recomposes the list.
+    val time = remember(message.time) {
+        val today = DateUtils.isToday(message.time)
+        val flags = DateUtils.FORMAT_SHOW_TIME or if (today) 0 else DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_ABBREV_MONTH
+        DateUtils.formatDateTime(context, message.time, flags).lowercase()
+    }
     Column(
         Modifier
             .padding(start = gemUnits(8f), end = gemUnits(8f), bottom = gemUnits(if (gapBelow) 12f else 0f))

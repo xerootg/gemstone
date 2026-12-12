@@ -50,12 +50,20 @@ enum class SystemSetting(val title: String, val onLine: String, val offLine: Str
 enum class ContactsTap { Ask, AppSettings }
 
 /**
- * Asked before and the system no longer shows its question ([rationale] false), the refusal is
+ * Refused before and the system no longer shows its question ([rationale] false), the refusal is
  * for good and asking again would do nothing, so the switch on this app's page is the way.
  * Once allowed, that page is also where access is taken back.
  */
-fun contactsTap(granted: Boolean, asked: Boolean, rationale: Boolean): ContactsTap =
-    if (granted || (asked && !rationale)) ContactsTap.AppSettings else ContactsTap.Ask
+fun contactsTap(granted: Boolean, refused: Boolean, rationale: Boolean): ContactsTap =
+    if (granted || (refused && !rationale)) ContactsTap.AppSettings else ContactsTap.Ask
+
+/**
+ * Whether the answer to a permission question was a real refusal, read just after it: the
+ * system then offers its reasons ([rationale] true). A question dismissed without an answer
+ * leaves no reasons and is not a refusal, so the next tap asks again rather than sending the
+ * owner to system settings; only a refusal followed by the system's silence is for good.
+ */
+fun refusedOnce(granted: Boolean, rationale: Boolean): Boolean = !granted && rationale
 
 /** Whether this launcher is the home app: the home role from Android 10, before it whichever app answers home. */
 internal fun isDefaultHome(context: Context): Boolean =

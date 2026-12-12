@@ -101,8 +101,8 @@ private const val CannotRead = "cannot read this from the server right now; tap 
 private const val FirstStoreAlbums = 4
 private const val FirstStoreSongs = 5
 
-/** An answer that may be null, told apart from no answer yet. */
-private class Answer(val info: ArtistInfo?)
+/** An answer that may be null, told apart from no answer yet, and the [attempt] it answers. */
+private class Answer(val info: ArtistInfo?, val attempt: Int)
 
 /**
  * One artist as a twist page: their albums and songs, and what is known of them: the biography,
@@ -133,7 +133,11 @@ fun ArtistPage(app: GemApp, artist: Artist, open: (Screen, HeroOrigin?) -> Unit)
     val revision by source.revision.collectAsState()
     val knows = remember(source, artist.id, revision) { source.knowsArtists(artist.id) }
     var attempt by remember { mutableIntStateOf(0) }
-    val info = rememberMedia(source, artist.id, knows, attempt) { Answer(if (knows) artistInfo(artist.id) else null) }
+    val asked = attempt
+    val read = rememberMedia(source, artist.id, knows, attempt) { Answer(if (knows) artistInfo(artist.id) else null, asked) }
+    // The last answer stays while the source is asked again; after a tap on the line saying it
+    // could not be read, the old answer no longer counts, so the loading line shows meanwhile.
+    val info = read?.takeIf { it.attempt == attempt }
     val troubles by app.library.troubles.collectAsState()
     val trouble = troubles.firstOrNull { it.source == artist.id.source }?.trouble
     val own = SourceSide(knows, info != null, info?.info, trouble)

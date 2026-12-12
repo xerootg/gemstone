@@ -62,7 +62,9 @@ fun VideoPlayerScreen(app: GemApp) {
     val failed by playback.failed.collectAsState()
     val aspect by playback.videoAspect.collectAsState()
     val palette = LocalPalette.current
-    val latestSession by playback.videoSession.collectAsState()
+    // Read here in composition, not inside the effect below, so a newer session alone composes
+    // the screen again and the effect follows it at once.
+    val latestSession = playback.videoSession.collectAsState().value
     // Read when the clean-up runs, not when it was set up, so it closes what the screen holds then.
     val session = remember { mutableIntStateOf(playback.videoSession.value) }
 

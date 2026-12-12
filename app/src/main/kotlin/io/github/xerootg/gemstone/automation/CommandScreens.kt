@@ -56,6 +56,7 @@ import io.github.xerootg.gemstone.music.LoadingLine
 import io.github.xerootg.gemstone.settings.FormNote
 import io.github.xerootg.gemstone.settings.SettingHint
 import io.github.xerootg.gemstone.settings.SettingRow
+import io.github.xerootg.gemstone.settings.refusedOnce
 import io.github.xerootg.gemstone.ui.EntryKind
 import io.github.xerootg.gemstone.ui.LocalOverlay
 import io.github.xerootg.gemstone.ui.MenuAction
@@ -185,14 +186,17 @@ fun <T : Command> CommandSettings(app: GemApp, kind: CommandActions<T>, open: (S
 private fun TaskerAccess(app: GemApp, line: String?) {
     val context = LocalContext.current
     val activity = LocalActivity.current
-    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { app.automation.refreshLater(app.automation.tasker, always = true) }
+    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        // Kept only when it was a real refusal; see refusedOnce.
+        if (refusedOnce(granted, activity?.shouldShowRequestPermissionRationale(Tasker.PERMISSION) == true)) app.prefs.markRefused(Tasker.PERMISSION)
+        app.automation.refreshLater(app.automation.tasker, always = true)
+    }
     var unopened by remember { mutableStateOf(false) }
     line ?: return
     when (line) {
         taskerLine(TaskerStatus.NoPermission) -> SettingRow("allow running tasker tasks", detail = "this launcher needs tasker's permission to run its tasks") {
             val permission = Tasker.PERMISSION
-            if (!app.prefs.hasAsked(permission) || activity?.shouldShowRequestPermissionRationale(permission) == true) {
-                app.prefs.noteAsked(permission)
+            if (!app.prefs.hasRefused(permission) || activity?.shouldShowRequestPermissionRationale(permission) == true) {
                 ask.launch(permission)
             } else {
                 context.startActivity(

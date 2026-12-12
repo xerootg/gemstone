@@ -3,6 +3,7 @@ package io.github.xerootg.gemstone.messaging
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.os.Process
 import android.provider.Settings
 import android.provider.Telephony
 import android.service.notification.NotificationListenerService
@@ -63,7 +64,8 @@ fun rememberInbox(app: GemApp): Inbox {
     // A package can have several launcher activities; the first stands for it.
     val apps = remember(installed) { installed.distinctBy { it.owner } }
     val sms = remember(installed, resumes) { Telephony.Sms.getDefaultSmsPackage(context) }
-    val suggested = remember(apps, sms, posters) { suggestedApps(apps.map { it.owner }, sms, posters) }
+    val smsOwner = remember(apps, sms) { apps.firstOrNull { it.component.packageName == sms && it.user == Process.myUserHandle() }?.owner }
+    val suggested = remember(apps, smsOwner, posters) { suggestedApps(apps.map { it.owner }, smsOwner, posters) }
     val saved = app.prefs.messagingApps
     val chosen = saved ?: suggested
     val conversations = remember(notes, chosen, saved) { conversationsOf(notes, chosen, saved.orEmpty()) }

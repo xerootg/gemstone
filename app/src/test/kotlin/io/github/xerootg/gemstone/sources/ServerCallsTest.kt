@@ -14,8 +14,8 @@ class ServerCallsTest {
 
     private val down = ServerException(SourceTrouble.Unreachable, aboutServer = true, "no answer")
 
-    private suspend fun ask(key: String, side: Boolean = false, fails: Boolean = false): String? = try {
-        calls.call(key, side) {
+    private suspend fun ask(key: String, side: Boolean = false, fails: Boolean = false, market: Boolean = false): String? = try {
+        calls.call(key, side, market) {
             asked++
             if (fails) throw down
             "answer to $key"
@@ -74,6 +74,20 @@ class ServerCallsTest {
         val before = asked
         for (key in lists) ask(key)
         assertEquals(before, asked)
+    }
+
+    @Test
+    fun marketAnswersDoNotPushOutTheListsAnswers() = runBlocking {
+        val lists = (1..ServerCalls.RECENT).map { "list-$it" }
+        for (key in lists) ask(key)
+        for (n in 1..ServerCalls.MARKET_RECENT * 2) ask("shelf-$n", market = true)
+        val before = asked
+        for (key in lists) ask(key)
+        assertEquals(before, asked)
+        // A market answer still serves the same call from the lists.
+        ask("getAlbum?id=7", market = true)
+        assertEquals("answer to getAlbum?id=7", ask("getAlbum?id=7"))
+        assertEquals(before + 1, asked)
     }
 
     @Test

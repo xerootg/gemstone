@@ -6,6 +6,7 @@ import androidx.compose.ui.composed
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.unit.toSize
@@ -14,6 +15,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.util.lerp
+import io.github.xerootg.gemstone.ui.LocalGemUnit
 import kotlin.math.pow
 
 /**
@@ -132,6 +134,10 @@ fun Modifier.gemMotion(moves: Moves, inner: Modifier = Modifier): Modifier = gem
 fun Modifier.gemMotion(moves: () -> Moves, inner: Modifier = Modifier): Modifier = composed {
     val transition = LocalTransition.current
     val tilt = LocalTilt.current
+    // A part on a fitted canvas (a turned or short screen) moves in that canvas's units, which are
+    // smaller than the screen's, so it drifts as far as its own size says; elsewhere a unit is a
+    // 272nd of the screen's width.
+    val canvasUnit = LocalGemUnit.current?.let { with(LocalDensity.current) { it.toPx() } }
     // Not state: the layer reads it while drawing, and layout always runs before that.
     val bounds = remember { Bounds() }
     val currentMoves by rememberUpdatedState(moves)
@@ -142,8 +148,9 @@ fun Modifier.gemMotion(moves: () -> Moves, inner: Modifier = Modifier): Modifier
             val at = moves().placement(transition) ?: return@graphicsLayer
             scaleX = at.scale
             scaleY = at.scale
-            translationX = units(at.x, transition.screenWidthPx)
-            translationY = units(at.y, transition.screenWidthPx)
+            val across = canvasUnit?.let { it * 272f } ?: transition.screenWidthPx
+            translationX = units(at.x, across)
+            translationY = units(at.y, across)
             alpha = at.alpha
             turnInDepth(tilt, at.z, transition.screenWidthPx)
             val rect = bounds.rect

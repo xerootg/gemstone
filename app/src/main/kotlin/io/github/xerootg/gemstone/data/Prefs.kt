@@ -366,12 +366,12 @@ class Prefs(context: Context) {
     }
 
     /**
-     * Whether this app has asked for [permission] before. Android only says "asked and refused
-     * for good" by not showing its question, which looks the same as "never asked".
+     * Whether the owner has refused [permission] before (see refusedOnce). Android only says
+     * "refused for good" by not showing its question, which looks the same as "never asked".
      */
-    fun hasAsked(permission: String) = store.getBoolean("$ASKED$permission", false)
+    fun hasRefused(permission: String) = store.getBoolean("$ASKED$permission", false)
 
-    fun noteAsked(permission: String) {
+    fun markRefused(permission: String) {
         store.edit { putBoolean("$ASKED$permission", true) }
     }
 

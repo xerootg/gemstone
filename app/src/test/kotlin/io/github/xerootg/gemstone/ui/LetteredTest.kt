@@ -32,9 +32,12 @@ class LetteredTest {
     }
 
     @Test
-    fun lettersOutsideTheIndexComeLast() {
-        val list = lettered(listOf("émile", "abba", "zed"), { it }) { it }
-        assertEquals(listOf("A", "Z", "É"), headers(list))
+    fun accentedNamesFileUnderTheirPlainLetterAndOtherAlphabetsUnderHash() {
+        // A plain sort puts "émile" after "zed"; it still files under E, which the index reaches.
+        val list = lettered(listOf("abba", "eve", "zed", "émile", "Ølstykke", "Ωmega"), { it }) { it }
+        assertEquals(listOf("#", "A", "E", "Z"), headers(list))
+        assertEquals(listOf("Ølstykke", "Ωmega", "abba", "eve", "émile", "zed"), list.ordered)
+        assertEquals(list.letters, list.letters.filter { it in IndexLetters }.toSet())
     }
 
     @Test

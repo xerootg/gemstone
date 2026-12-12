@@ -308,9 +308,10 @@ class SubsonicSource internal constructor(
 
     private class Paged<T>(var end: Int) : ArrayList<T>()
 
-    // Open to the marketplace's provider for this server, which reads through the same kept answers and trouble.
-    internal suspend fun call(endpoint: String, vararg params: Pair<String, String>, side: Boolean = false): Response =
-        calls.call(endpoint + params.joinToString("&", "?") { "${it.first}=${it.second}" }, side) { client.get(endpoint, params.toList()) }
+    // Open to the marketplace's provider for this server, which reads through the same trouble,
+    // its answers kept apart from the lists' ([market]).
+    internal suspend fun call(endpoint: String, vararg params: Pair<String, String>, side: Boolean = false, market: Boolean = false): Response =
+        calls.call(endpoint + params.joinToString("&", "?") { "${it.first}=${it.second}" }, side, market) { client.get(endpoint, params.toList()) }
 
     private suspend fun <T> guard(empty: T, block: suspend () -> T): T = calls.guard(empty, warn, block)
 
