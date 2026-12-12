@@ -49,6 +49,14 @@ internal class AbsClient(
 
     private val renewing = Mutex()
 
+    /**
+     * How far the server's clock runs ahead of the phone's, as its last answer's date said; null
+     * before any answer gave one. Times the server notes are on its clock, the phone's on its own.
+     */
+    @Volatile
+    var serverAheadMs: Long? = null
+        private set
+
     /** The address of [path] under the server's address, with [params]. Carries no sign-in. */
     fun url(path: String, params: List<Pair<String, String>> = emptyList()): HttpUrl =
         base.newBuilder().addPathSegments(path).apply { params.forEach { (k, v) -> addQueryParameter(k, v) } }.build()
@@ -73,7 +81,7 @@ internal class AbsClient(
     suspend fun <T> get(path: String, params: List<Pair<String, String>>, reader: KSerializer<T>): T {
         val key = if (path.startsWith(PROGRESS)) null else "$path?" + params.joinToString("&") { "${it.first}=${it.second}" }
         return try {
-            kept.through(key, { call(StringReader) { Request.Builder().url(url(path, params)) } }) { text -> json.decodeFromString(reader, text) }
+            kept.through(key, { call(TextReader) { Request.Builder().url(url(path, params)) } }) { text -> json.decodeFromString(reader, text) }
         } catch (e: ServerException) {
             throw e
         } catch (e: CancellationException) {
@@ -132,6 +140,7 @@ internal class AbsClient(
 
     private suspend fun <T> send(request: Request, reader: KSerializer<T>?): T = try {
         http.fetch(request) { reply ->
+            reply.headers.getDate("Date")?.let { serverAheadMs = it.time - clock() }
             when (reply.code) {
                 401 -> throw AbsException(SourceTrouble.WrongSignIn, status = reply.code)
                 // Turned away from one item (a library the account may not read, say) is about
@@ -149,7 +158,7 @@ internal class AbsClient(
             if (reader == null) return@fetch Unit as T
             val text = reply.body?.string() ?: throw AbsException(SourceTrouble.Failed)
             // A read that is kept wants the text itself, to keep it once it reads well.
-            if (reader === StringReader) text as T else json.decodeFromString(reader, text)
+            if (reader === TextReader) text as T else json.decodeFromString(reader, text)
         }
     } catch (e: AbsException) {
         throw e
@@ -173,8 +182,9 @@ internal class AbsClient(
         /** Where the owner is in an item: never answered from what is kept. */
         const val PROGRESS = "api/me/progress"
 
-        // Marks a read that wants the answer's text as it came.
-        private val StringReader = String.serializer()
+        // Marks a read that wants the answer's text as it came: an object of its own, so no other
+        // reader of strings is taken for it.
+        private object TextReader : KSerializer<String> by String.serializer()
 
         val json = Json {
             ignoreUnknownKeys = true

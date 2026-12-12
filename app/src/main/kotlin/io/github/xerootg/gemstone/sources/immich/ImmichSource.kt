@@ -75,6 +75,8 @@ class ImmichSource internal constructor(
 
     override fun retry() = calls.retry()
 
+    override fun close() = calls.close()
+
     /** The owner's albums, by name. Like every call here it fails only as a [ServerException]. */
     suspend fun albums(): List<PictureFolder> = calls.call("albums") {
         signedIn().get("albums", emptyList(), ListSerializer(ImmichAlbum.serializer()))

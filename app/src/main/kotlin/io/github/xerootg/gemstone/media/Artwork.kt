@@ -20,15 +20,19 @@ import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
+import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import io.github.xerootg.gemstone.sources.fetch
 import io.github.xerootg.gemstone.sources.signInStaysHome
 import okhttp3.Dispatcher
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.FileNotFoundException
@@ -45,10 +49,12 @@ import java.io.IOException
  * add, replace or remove covers; only the covers named when [replaced] emits are dropped, for a
  * source that knows exactly which pictures changed.
  *
- * Each fetched cover is also kept in [files], and shown from there when it cannot be fetched (the
- * phone offline, or its server out of reach), so lists keep their covers without a network; a
- * cover that could be fetched is always the server's current one. [reconnected] has the covers
- * that failed to load tried again once the network is back.
+ * Each fetched cover is also kept in [files], and a cover kept there is shown from there at once,
+ * so lists keep their covers without a network and never wait on a server that is out of reach;
+ * the server is asked for it afterwards, once per cover until everything is dropped, and a cover
+ * that changed there replaces the one shown, as does one its source says was [replaced], which
+ * is asked for again. [reconnected] has the covers that could not be fetched tried again once
+ * the network is back.
  */
 class Artwork(
     private val context: Context,
@@ -93,6 +99,20 @@ class Artwork(
     // Covers whose fetch failed since the network was last back, to try again then; guarded by [inFlight].
     private val failed = HashSet<String>()
 
+    // Kept covers, by size step and artwork, the server was asked for since everything was last
+    // dropped, or is being asked for now; a cover shown from what is kept is asked for once.
+    // Guarded by [inFlight], as is the one below.
+    private val asked = HashSet<String>()
+
+    // When a server last failed to give a cover asked for in the background, by host: for a short
+    // while the others it holds are not asked for, so a server out of reach is not sent a request
+    // per cover in view, each waiting out its timeout. They are asked again once the network is back.
+    private val hostFailedAt = HashMap<String, Long>()
+
+    // The background asks, called off when everything is dropped.
+    private val asking = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val askingTurns = Semaphore(ASKING)
+
     private val _versions = MutableStateFlow<Map<String, Int>>(emptyMap())
 
     /** How many times each cover was dropped on its own since everything last was, so a shown one knows to load again. */
@@ -100,7 +120,13 @@ class Artwork(
 
     init {
         scope.launch { changes.collect { clear() } }
-        scope.launch { replaced.collect { forget(it) } }
+        scope.launch {
+            replaced.collect {
+                // Their kept copies are old: shown until the new ones come, which are asked for again.
+                synchronized(inFlight) { asked.removeAll { key -> key.substringAfter('|') in it } }
+                forget(it)
+            }
+        }
     }
 
     fun cached(artwork: String, sizePx: Int): ImageBitmap? {
@@ -165,7 +191,10 @@ class Artwork(
 
     /** Tries again the covers that failed to load, for when the network is back: the screens showing them load them anew. */
     fun reconnected() {
-        val again = synchronized(inFlight) { failed.toSet().also { failed.clear() } }
+        val again = synchronized(inFlight) {
+            hostFailedAt.clear()
+            failed.toSet().also { failed.clear() }
+        }
         if (again.isNotEmpty()) forget(again)
     }
 
@@ -177,6 +206,9 @@ class Artwork(
             // cover being fetched from a source that just left stops being read from it.
             inFlight.values.forEach { it.cancel() }
             inFlight.clear()
+            asking.coroutineContext.cancelChildren()
+            asked.clear()
+            hostFailedAt.clear()
             _versions.value = emptyMap()
             _generation.value += 1
         }
@@ -204,18 +236,54 @@ class Artwork(
      * remembered as missing, when the source has none to give; an answer that is not a picture
      * counts as none, since this API answers a missing cover with an error message. A network
      * failure throws, so the cover is tried again next time rather than remembered as missing.
-     * What is thrown names the failure only: the address it went to carries a sign-in.
+     * What is thrown names the failure only: the address it went to carries a sign-in. A copy
+     * kept on the phone is decoded instead, at once, and the server asked afterwards.
      */
     private suspend fun fetch(artwork: String, size: Int): Bitmap? {
-        val bytes = try {
-            fetchBytes(artwork, size)?.also { files?.write(artwork, size, it) }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            // Not fetched now: the copy kept from last time, if there is one, stands in, and the
-            // cover is still fetched anew once the network is back.
-            files?.read(artwork, size)?.also { synchronized(inFlight) { failed += artwork } } ?: throw e
-        } ?: return null
+        val kept = files?.read(artwork, size)
+        if (kept != null) {
+            askLater(artwork, size, kept)
+            return decodeBytes(kept, size)
+        }
+        val bytes = fetchBytes(artwork, size)?.also { files?.write(artwork, size, it) } ?: return null
+        return decodeBytes(bytes, size)
+    }
+
+    // Asks the server, in the background, for a cover shown from the copy [kept]: one that differs
+    // is kept and replaces the one shown. Once per cover and size until everything is dropped; a
+    // couple at a time, so a server found out of reach is not then sent the rest.
+    private fun askLater(artwork: String, size: Int, kept: ByteArray) {
+        val key = key(artwork, size)
+        if (!synchronized(inFlight) { asked.add(key) }) return
+        asking.launch {
+            askingTurns.withPermit {
+                var host: String? = null
+                try {
+                    val stream = streamOf(artwork, size) ?: return@withPermit
+                    host = stream.uri.toHttpUrlOrNull()?.host
+                    val resting = synchronized(inFlight) { host?.let { hostFailedAt[it] }?.let { now() - it < HOST_REST_MS } == true }
+                    if (resting) throw IOException("its server failed moments ago")
+                    val bytes = fetchFrom(stream)
+                    // None there now: the kept copy goes on standing in rather than leave a blank.
+                    if (bytes != null && !bytes.contentEquals(kept)) {
+                        files?.write(artwork, size, bytes)
+                        forget(setOf(artwork))
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    synchronized(inFlight) {
+                        asked -= key
+                        failed += artwork
+                        // Only a fresh failure starts the rest; one skipped for it does not lengthen it.
+                        if (host != null && hostFailedAt[host]?.let { now() - it < HOST_REST_MS } != true) hostFailedAt[host] = now()
+                    }
+                }
+            }
+        }
+    }
+
+    private fun decodeBytes(bytes: ByteArray, size: Int): Bitmap? {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
         if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
@@ -224,8 +292,12 @@ class Artwork(
     }
 
     // The cover's bytes from its server, or null when it has none; a network failure throws.
-    private suspend fun fetchBytes(artwork: String, size: Int): ByteArray? {
-        val stream = if (isOpenPicture(artwork)) Stream(artwork) else resolve(artwork, size) ?: return null
+    private suspend fun fetchBytes(artwork: String, size: Int): ByteArray? = streamOf(artwork, size)?.let { fetchFrom(it) }
+
+    // Where the cover is fetched from, or null when its source has none to give.
+    private suspend fun streamOf(artwork: String, size: Int): Stream? = if (isOpenPicture(artwork)) Stream(artwork) else resolve(artwork, size)
+
+    private suspend fun fetchFrom(stream: Stream): ByteArray? {
         val request = Request.Builder().url(stream.uri).apply { stream.headers.forEach { (k, v) -> header(k, v) } }.build()
         return try {
             http.fetch(request) { reply ->
@@ -296,6 +368,8 @@ class Artwork(
 
     private fun key(artwork: String, step: Int) = "$step|$artwork"
 
+    private fun now() = System.nanoTime() / 1_000_000
+
     // A picture at a public https address, such as an app's icon in a catalogue: it carries no
     // sign-in, so it is fetched as it is rather than asked of a source.
     private fun isOpenPicture(artwork: String) = artwork.startsWith("https://")
@@ -304,6 +378,8 @@ class Artwork(
         private const val TAG = "Artwork"
         private const val MISSING_ENTRIES = 512
         private const val DECODES = 4
+        private const val ASKING = 2
+        private const val HOST_REST_MS = 60_000L
         private const val MAX_STEP = 1024
         private const val MAX_COVER_BYTES = 16L shl 20
         private val CACHE_BYTES = (Runtime.getRuntime().maxMemory() / 16).coerceAtMost(48L shl 20).toInt()

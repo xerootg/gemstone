@@ -10,7 +10,9 @@ import io.github.xerootg.gemstone.net.Reach
 import io.github.xerootg.gemstone.net.WaitingWrites
 import io.github.xerootg.gemstone.net.gatedClient
 import io.github.xerootg.gemstone.sources.KeptAnswers
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.double
 import kotlinx.serialization.json.jsonObject
@@ -27,6 +29,9 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import java.time.Instant
+import java.time.ZoneOffset
+import java.time.format.DateTimeFormatter
 import java.util.concurrent.TimeUnit
 
 /** Where books and episodes were left, and their lists, while the server cannot be reached. */
@@ -134,7 +139,49 @@ class AbsOfflineTest {
         val offline = source(kept)
         val books = offline.bookPage(0, 2)
         assertEquals(listOf("Dune", "The Hobbit"), books.map { it.title })
-        assertEquals(SourceTrouble.Offline, offline.access.value.trouble)
+        // Shown at once from what was kept; the server is asked afterwards, and that says offline.
+        assertEquals(SourceTrouble.Offline, withTimeout(5_000) { offline.access.first { it.trouble != null } }.trouble)
         assertEquals(3, server.requestCount)
+    }
+
+    // The server's answer about a place, its clock reading [serverNow] as it answers.
+    private fun heard(lastUpdate: Long, serverNow: Long) = server.enqueue(
+        MockResponse().setBody("""{"lastUpdate":$lastUpdate,"currentTime":900}""").setHeader("Content-Type", "application/json")
+            .setHeader("Date", DateTimeFormatter.RFC_1123_DATE_TIME.format(Instant.ofEpochMilli(serverNow).atOffset(ZoneOffset.UTC))),
+    )
+
+    @Test
+    fun aServerClockBehindThePhonesStillKeepsALaterPlaceHeardElsewhere() = runBlocking {
+        now = 1_800_000_000_000L
+        val source = source()
+        network.reach.value = Reach.None
+        source.report(episode, PlayReport(PlayReport.Stage.Progress, 700_000, paused = true))
+        val left = now
+        now += 60_000
+        network.reach.value = Reach.Internet
+        // The server's clock is an hour behind; another device told it a place half a minute after this one was left.
+        heard(lastUpdate = left - 3_600_000 + 30_000, serverNow = now - 3_600_000)
+        source.sendPlaces()?.join()
+        assertEquals("GET", server.takeRequest(1, TimeUnit.SECONDS)!!.method)
+        assertNull(server.takeRequest(200, TimeUnit.MILLISECONDS))
+        assertTrue(places.all().isEmpty())
+    }
+
+    @Test
+    fun aServerClockAheadOfThePhonesDoesNotLetAnOlderPlaceWin() = runBlocking {
+        now = 1_800_000_000_000L
+        val source = source()
+        network.reach.value = Reach.None
+        source.report(episode, PlayReport(PlayReport.Stage.Progress, 700_000, paused = true))
+        val left = now
+        now += 60_000
+        network.reach.value = Reach.Internet
+        // The server's clock is an hour ahead; the place it holds was told half a minute before this one was left.
+        heard(lastUpdate = left + 3_600_000 - 30_000, serverNow = now + 3_600_000)
+        answer("{}")
+        source.sendPlaces()?.join()
+        assertEquals("GET", server.takeRequest(1, TimeUnit.SECONDS)!!.method)
+        assertEquals("PATCH", server.takeRequest(1, TimeUnit.SECONDS)!!.method)
+        assertTrue(places.all().isEmpty())
     }
 }

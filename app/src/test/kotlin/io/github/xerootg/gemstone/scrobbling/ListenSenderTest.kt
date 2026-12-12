@@ -1,6 +1,12 @@
 package io.github.xerootg.gemstone.scrobbling
 
+import io.github.xerootg.gemstone.net.FakeNetwork
+import io.github.xerootg.gemstone.net.NetworkGate
+import io.github.xerootg.gemstone.net.Reach
+import io.github.xerootg.gemstone.sources.SecretBox
 import io.github.xerootg.gemstone.sources.feeds.MemoryBlobs
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
@@ -15,14 +21,11 @@ import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.RecordedRequest
 import okhttp3.mockwebserver.SocketPolicy
-import io.github.xerootg.gemstone.sources.SecretBox
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.util.concurrent.CopyOnWriteArrayList
-import java.util.concurrent.TimeUnit
 
 class ListenSenderTest {
     private val server = MockWebServer().apply { start() }
@@ -68,6 +71,26 @@ class ListenSenderTest {
         sending.keep(listen(1))
         sending.flush()
         sending.flush()
+        assertEquals(1, server.requestCount)
+    }
+
+    @Test
+    fun listensKeptWithNoNetworkWaitAndAreSentOnceWhenItIsBack() = runBlocking {
+        val network = FakeNetwork(Reach.None)
+        val gated = ListenSender(settings, queue) { ListenBrainzClient(testHttp.newBuilder().addInterceptor(NetworkGate(network, needsInternet = false)).build(), it, testClient) }
+        gated.keep(listen(1))
+        gated.keep(listen(2))
+        // Nothing went out, and nothing was lost.
+        assertEquals(0, server.requestCount)
+        assertEquals(2, queue.count.value)
+
+        network.reach.value = Reach.Internet
+        server.enqueue(ok())
+        gated.flushOnConnection(changed = true)
+        assertEquals((1..2).map { 1_700_000_000L + it }, server.takeRequest().listenedAt())
+        assertEquals(0, queue.count.value)
+        // The network reported again: nothing is left to send twice.
+        gated.flushOnConnection(changed = true)
         assertEquals(1, server.requestCount)
     }
 

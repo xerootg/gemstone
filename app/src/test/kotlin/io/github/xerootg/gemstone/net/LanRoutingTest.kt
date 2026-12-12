@@ -113,6 +113,33 @@ class LanRoutingTest {
     }
 
     @Test
+    fun aLocalNetworkThatDidNotAnswerForAnOwnersNameIsNotAskedAgainForAWhile() {
+        var asked = 0
+        var clock = 0L
+        network.lan = object : LanRoute {
+            override fun bind(socket: java.net.Socket) = Unit
+
+            override fun lookup(host: String): List<InetAddress> {
+                asked++
+                Thread.sleep(10_000)
+                return listOf(home)
+            }
+        }
+        val names = LanNames(network, home = { setOf("example.com") }, system = system, lanLookupMs = 200, now = { clock })
+        assertEquals(listOf(public), names.lookup("example.com"))
+        assertEquals(1, asked)
+        // The next call to that server goes straight the default way.
+        val started = System.nanoTime()
+        assertEquals(listOf(public), names.lookup("example.com"))
+        assertTrue(System.nanoTime() - started < java.util.concurrent.TimeUnit.MILLISECONDS.toNanos(100))
+        assertEquals(1, asked)
+        // A minute on, it is given another chance.
+        clock += 60_000
+        names.lookup("example.com")
+        assertEquals(2, asked)
+    }
+
+    @Test
     fun addressesFromOneLocalNetworkAreForgottenWhenThePhoneMovesToAnother() {
         network.lan = FakeLan(mapOf("nas.local" to listOf(home)))
         val names = LanNames(network, system = system)

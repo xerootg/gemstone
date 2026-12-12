@@ -158,11 +158,39 @@ class VikunjaWaitingTest {
         todo.sendWaiting()
         todo.idle()
         assertTrue(server.takeRequest(1, TimeUnit.SECONDS)!!.method == "PUT")
-        assertTrue(todo.line.value!!.startsWith("could not add it"))
+        // Said by name, since it may come long after it was typed.
+        assertEquals("could not add “Call the plumber”: cannot reach vikunja", todo.line.value)
         assertNull(blobs.read("vikunja.json"))
         todo.sendWaiting()
         todo.idle()
         assertNull(server.takeRequest(200, TimeUnit.MILLISECONDS))
+    }
+
+    @Test
+    fun aTaskWaitingWhenTheSignInIsTurnedDownKeepsWaitingAndGoesOnceSignedInAgain() = runBlocking {
+        read()
+        network.reach.value = Reach.None
+        todo.add("Call the plumber", dueToday = false)
+        todo.idle()
+        // A long time offline: the sign-in needs renewing, and the server turns the renewal down.
+        rig.now += 9 * 60_000
+        network.reach.value = Reach.Internet
+        server.enqueue(json("""{"code":16004,"message":"expired"}""", 401))
+        todo.sendWaiting()
+        todo.idle()
+        assertEquals("/api/v1/user/token/refresh", server.takeRequest(1, TimeUnit.SECONDS)!!.requestUrl!!.encodedPath)
+        // Nothing was made, so the task is still on the phone, shown, and named in the line.
+        assertTrue(items().any { it.text == "Call the plumber" })
+        assertTrue(blobs.read("vikunja.json")!!.contains("Call the plumber"))
+        assertEquals("“Call the plumber” not added yet: " + VikunjaAccount.SIGN_IN_AGAIN, todo.line.value)
+
+        rig.signedIn(VikunjaSession(rig.freshJwt(), "r2"))
+        server.enqueue(json("""{"id":20,"title":"Call the plumber","done":false,"project_id":3}"""))
+        todo.sendWaiting()
+        todo.idle()
+        val sent = generateSequence { server.takeRequest(1, TimeUnit.SECONDS) }.toList()
+        assertEquals(1, sent.count { it.method == "PUT" && it.path == "/api/v1/projects/3/tasks" })
+        assertNull(blobs.read("vikunja.json"))
     }
 
     @Test

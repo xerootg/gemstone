@@ -47,6 +47,10 @@ class PhoneNetwork(context: Context) : NetworkState {
             synchronized(this) {
                 default = manager.activeNetwork
                 defaultCaps = default?.let(manager::getNetworkCapabilities)
+                // The Wi-Fi already carrying everything is no network joined when its first
+                // callback comes, so it is known from the start.
+                val caps = defaultCaps
+                if (caps != null && isLocal(caps)) default?.let { locals[it] = caps }
             }
             settle()
             manager.registerDefaultNetworkCallback(Default())
@@ -100,6 +104,11 @@ class PhoneNetwork(context: Context) : NetworkState {
         val home = locals.keys.firstOrNull { it != default }
         lan = if (home != null && !vpn) Route(home) else null
     }
+
+    // A Wi-Fi or wired network not behind a sign-in page: one the callback for local networks keeps.
+    private fun isLocal(caps: NetworkCapabilities) =
+        (caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) || caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)) &&
+            !caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_CAPTIVE_PORTAL)
 
     // Equal for the same network, so a route worked out again is told apart from a new one.
     private data class Route(private val network: Network) : LanRoute {

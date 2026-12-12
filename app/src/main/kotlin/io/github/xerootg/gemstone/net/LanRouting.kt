@@ -62,18 +62,25 @@ class LanSocketFactory(
  * when every address in it can only be at home; any other answer (a name server sending every
  * name somewhere of its own choosing) is passed over for the default way's. And each question to
  * it is given [lanLookupMs] at most, so a local network whose name servers never answer (a
- * camera's own Wi-Fi, say) costs a call that long and no more before the default way is asked.
+ * camera's own Wi-Fi, say) costs a call that long and no more before the default way is asked;
+ * an owner's name the local network did not answer well for is not asked of it again for
+ * [passMs], so later calls to that server do not each pay it.
  */
 class LanNames(
     private val network: NetworkState,
     private val home: () -> Set<String> = { emptySet() },
     private val system: Dns = Dns.SYSTEM,
     private val lanLookupMs: Long = LAN_LOOKUP_MS,
+    private val passMs: Long = PASS_MS,
+    private val now: () -> Long = { System.nanoTime() / 1_000_000 },
 ) : Dns {
     // Addresses only the local network gave, for the network they came from; a few dozen at most.
     // Both guarded by [lanAddresses].
     private val lanAddresses = HashSet<InetAddress>()
     private var cameFrom: LanRoute? = null
+
+    // The owner's names the local network did not answer well for, and when; guarded by [lanAddresses].
+    private val passedOver = HashMap<String, Long>()
 
     /** Whether [address] came from the local network's own name servers, the one the phone is on now. */
     fun fromLan(address: InetAddress): Boolean = synchronized(lanAddresses) {
@@ -83,10 +90,12 @@ class LanNames(
 
     override fun lookup(hostname: String): List<InetAddress> {
         val route = synchronized(lanAddresses) { current() } ?: return system.lookup(hostname)
-        if (homeName(hostname)) {
+        val name = hostname.lowercase().trimEnd('.')
+        if (homeName(name) && !passedLately(route, name)) {
             val found = ask(route, hostname)
             if (found != null && found.all(::onlyLocal)) return remembered(route, found)
             // Not known at home, or not with an address at home: the default way may know it.
+            synchronized(lanAddresses) { if (current() == route) passedOver[name] = now() }
         }
         return try {
             system.lookup(hostname)
@@ -100,9 +109,15 @@ class LanNames(
         val now = network.lan
         if (now != cameFrom) {
             lanAddresses.clear()
+            passedOver.clear()
             cameFrom = now
         }
         return now
+    }
+
+    // Whether the local network [route] was asked for [name] moments ago without a good answer.
+    private fun passedLately(route: LanRoute, name: String): Boolean = synchronized(lanAddresses) {
+        current() == route && passedOver[name]?.let { now() - it < passMs } == true
     }
 
     // What [route]'s name servers say for [host] within [lanLookupMs]; null when they do not know
@@ -123,8 +138,8 @@ class LanNames(
         }
     }
 
-    private fun homeName(host: String): Boolean {
-        val name = host.lowercase().trimEnd('.')
+    // [name] already lowercased, without a final dot.
+    private fun homeName(name: String): Boolean {
         return name in home() || '.' !in name || LOCAL_SUFFIXES.any { name.endsWith(it) }
     }
 
@@ -140,6 +155,7 @@ class LanNames(
         val LOCAL_SUFFIXES = listOf(".local", ".lan", ".home", ".home.arpa", ".internal", ".localdomain")
 
         const val LAN_LOOKUP_MS = 2_000L
+        const val PASS_MS = 60_000L
 
         // Lookups on the local network run here, so one that hangs can be given up on; the
         // threads end once idle, and never hold the app open.

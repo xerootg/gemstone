@@ -100,7 +100,7 @@ class RatingSaver(
         // its source's queue in the order it was set.
         scope.launch(start = CoroutineStart.UNDISPATCHED) {
             delay(settleMs)
-            save(id, rating, mine, onTrouble)
+            save(id, rating, mine, onTrouble = onTrouble)
         }
     }
 
@@ -122,7 +122,7 @@ class RatingSaver(
                             if (id in latest) return@synchronized null
                             1.also { latest[id] = it }
                         } ?: continue
-                        launch { save(id, rating, mine) {} }
+                        launch { save(id, rating, mine, again = true) {} }
                     }
                 }
             }
@@ -131,8 +131,9 @@ class RatingSaver(
 
     // Saves the rating set as turn [mine] for [id], if it is still the latest, and says how it went.
     // What is kept on the phone changes under the source's lock too, so an older save can never
-    // keep or drop a rating after a newer one of the same song has been saved.
-    private suspend fun save(id: MediaId, rating: Rating, mine: Int, onTrouble: (SourceTrouble) -> Unit) {
+    // keep or drop a rating after a newer one of the same song has been saved. A rating sent
+    // [again] from the waiting list that still cannot go waits on quietly: it said so when first held.
+    private suspend fun save(id: MediaId, rating: Rating, mine: Int, again: Boolean = false, onTrouble: (SourceTrouble) -> Unit) {
         val lock = synchronized(locks) { locks.getOrPut(id.source) { Mutex() } }
         var held = false
         val trouble = lock.withLock {
@@ -149,7 +150,7 @@ class RatingSaver(
         }
         if (held && trouble != null) {
             // Kept, and still shown, until it can be sent.
-            show(Notice(id, waitingLine(trouble)))
+            if (!again) show(Notice(id, waitingLine(trouble)))
             return
         }
         // Shown no longer, unless the owner has set the song again meanwhile.

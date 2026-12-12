@@ -59,6 +59,8 @@ class JellyfinSource internal constructor(
 
     override fun retry() = calls.retry()
 
+    override fun close() = calls.close()
+
     override suspend fun signOut() {
         if (auth == null) return
         try {

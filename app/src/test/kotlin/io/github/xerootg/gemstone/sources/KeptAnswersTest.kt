@@ -20,7 +20,11 @@ import io.github.xerootg.gemstone.sources.subsonic.Canned
 import io.github.xerootg.gemstone.sources.subsonic.SubsonicAuth
 import io.github.xerootg.gemstone.sources.subsonic.SubsonicClient
 import io.github.xerootg.gemstone.sources.subsonic.SubsonicSource
+import io.github.xerootg.gemstone.media.SourceAccess
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.SocketPolicy
@@ -60,6 +64,13 @@ class KeptAnswersTest {
 
     private fun answer(body: String) = server.enqueue(MockResponse().setBody(body).setHeader("Content-Type", "application/json"))
 
+    // A list shown from what was kept asks the server afterwards: its trouble, if any, comes then.
+    private suspend fun troubled(access: StateFlow<SourceAccess>): SourceAccess = withTimeout(5_000) { access.first { it.trouble != null } }
+
+    private suspend fun waitFor(what: () -> Boolean) = withTimeout(5_000) {
+        while (!what()) kotlinx.coroutines.delay(10)
+    }
+
     @Test
     fun withNoNetworkTheListShowsAtOnceFromWhatWasKeptAndSaysHowOld() = runBlocking {
         answer(Canned.artists)
@@ -68,9 +79,9 @@ class KeptAnswersTest {
         network.reach.value = Reach.None
         val offline = source()
         assertEquals(listOf("Air", "Björk"), offline.artists().map { it.name })
+        val access = troubled(offline.access)
         // Nothing went out for it.
         assertEquals(1, server.requestCount)
-        val access = offline.access.value
         assertEquals(SourceTrouble.Offline, access.trouble)
         assertEquals(1_000_000L, access.keptAt)
         assertEquals("offline · showing what was saved 2 h ago", troubleLine(access.trouble!!, access.keptAt, now))
@@ -84,7 +95,7 @@ class KeptAnswersTest {
         val quick = gatedClient(network).newBuilder().callTimeout(1, TimeUnit.SECONDS).build()
         val down = source(quick)
         assertEquals(listOf("Air", "Björk"), down.artists().map { it.name })
-        assertEquals(SourceTrouble.Unreachable, down.access.value.trouble)
+        assertEquals(SourceTrouble.Unreachable, troubled(down.access).trouble)
         // While calls fail at once, what is kept answers and nothing else goes out.
         val before = server.requestCount
         assertEquals(2, down.artists().size)
@@ -98,15 +109,15 @@ class KeptAnswersTest {
         network.reach.value = Reach.None
         val shown = source()
         shown.artists()
-        assertEquals(SourceTrouble.Offline, shown.access.value.trouble)
+        assertEquals(SourceTrouble.Offline, troubled(shown.access).trouble)
         network.reach.value = Reach.Internet
         answer(Canned.artists)
         // What the app does when the network comes back.
         shown.retry()
         assertEquals(2, shown.artists().size)
+        waitFor { server.requestCount == 2 }
         assertNull(shown.access.value.trouble)
         assertNull(shown.access.value.keptAt)
-        assertEquals(2, server.requestCount)
     }
 
     @Test
@@ -156,7 +167,7 @@ class KeptAnswersTest {
         network.reach.value = Reach.None
         val offline = films()
         assertEquals(listOf("Alien", "Brazil"), offline.videoPage(Shelf.Films, 0, 2).map { it.title })
-        assertEquals(SourceTrouble.Offline, offline.access.value.trouble)
+        assertEquals(SourceTrouble.Offline, troubled(offline.access).trouble)
         assertEquals(1, server.requestCount)
         // The token goes in a header, never into what is kept.
         assertFalse(folder.root.walkTopDown().filter { it.isFile }.any { it.readText().contains("tok-123") })
@@ -170,7 +181,39 @@ class KeptAnswersTest {
         network.reach.value = Reach.None
         val offline = pictures()
         assertEquals(listOf("Beach"), offline.albums().map { it.name })
-        assertEquals(SourceTrouble.Offline, offline.access.value.trouble)
+        assertEquals(SourceTrouble.Offline, troubled(offline.access).trouble)
         assertEquals(1, server.requestCount)
+    }
+
+    @Test
+    fun aServerThatStallsDoesNotHoldUpTheKeptListAfterARestart() = runBlocking {
+        answer(Canned.artists)
+        source().artists()
+        // The app started again; the server takes the connection and never answers.
+        server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.NO_RESPONSE))
+        val slow = gatedClient(network).newBuilder().callTimeout(3, TimeUnit.SECONDS).build()
+        val restarted = source(slow)
+        val began = System.nanoTime()
+        assertEquals(listOf("Air", "Björk"), restarted.artists().map { it.name })
+        // Shown from what was kept without waiting on the server at all.
+        assertTrue((System.nanoTime() - began) / 1_000_000 < 1_000)
+        // The server's silence is found out afterwards, and said.
+        assertEquals(SourceTrouble.Unreachable, troubled(restarted.access).trouble)
+    }
+
+    @Test
+    fun aChangedAnswerFromTheServerReplacesTheKeptOneOnce() = runBlocking {
+        answer(Canned.artists)
+        source().artists()
+        val restarted = source()
+        val before = restarted.revision.value
+        server.enqueue(MockResponse().setBody(Canned.artists.replace("Björk", "Bonobo")).setHeader("Content-Type", "application/json"))
+        // What was kept shows first; the server's answer comes after and has the screens ask again.
+        assertEquals(listOf("Air", "Björk"), restarted.artists().map { it.name })
+        withTimeout(5_000) { restarted.revision.first { it > before } }
+        assertEquals(listOf("Air", "Bonobo"), restarted.artists().map { it.name })
+        // Asked again at once, the answer just fetched is not fetched a second time.
+        assertEquals(2, server.requestCount)
+        assertNull(restarted.access.value.trouble)
     }
 }

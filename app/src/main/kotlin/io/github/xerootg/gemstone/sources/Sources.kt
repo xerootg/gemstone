@@ -246,14 +246,15 @@ class Sources(
                 Log.w(TAG, "cannot seal the sign-in: ${e.javaClass.simpleName}")
                 return@withContext CANNOT_SAVE
             }
+            // The source of the sign-in before goes first, so nothing it still reads is kept after.
+            forget(account.id)
             // A new sign-in may be to another server: nothing kept from before stands for it.
-            answersOf(account.id)?.clear()
+            dropAnswers(account.id)
             // Places waiting go only to the server and user they were left under; signing in
             // again to the same one keeps them.
             if (before != null && (before.address != account.address || before.user != account.user)) {
-                runCatching { waiting?.write(placesFile(account.id), null) }
+                runCatching { placesOf(account.id)?.clear() }
             }
-            forget(account.id)
             rebuild()
             null
         }
@@ -263,9 +264,10 @@ class Sources(
         val source = _servers.value[id]
         store.remove(id)
         scope.launch {
-            runCatching { waiting?.write(placesFile(id), null) }
-            answersOf(id)?.clear()
+            // The source goes first, so nothing it still reads or sends is kept after.
             forget(id)
+            runCatching { placesOf(id)?.clear() }
+            dropAnswers(id)
             rebuild()
             // After it is gone from the phone, so a slow server does not hold the list up.
             source?.signOut()
@@ -307,7 +309,23 @@ class Sources(
         _ready.value = true
     }
 
-    private fun answersOf(id: String): KeptAnswers? = answersDir?.let { KeptAnswers(HashedFiles(File(it, id), KeptAnswers.LIMIT_BYTES)) }
+    // One of each per account, shared by every source made for it, so their writes take turns.
+    private val answers = HashMap<String, KeptAnswers>()
+    private val places = HashMap<String, WaitingWrites<WaitingPlace>>()
+
+    private fun answersOf(id: String): KeptAnswers? =
+        answersDir?.let { dir -> synchronized(answers) { answers.getOrPut(id) { KeptAnswers(HashedFiles(File(dir, id), KeptAnswers.LIMIT_BYTES)) } } }
+
+    // Lets every answer kept for account [id] go, folder and all; the old store takes no more
+    // writes, so a read still on its way cannot put them back. The next source gets a new one.
+    private fun dropAnswers(id: String) {
+        val dir = answersDir ?: return
+        synchronized(answers) { answers.remove(id) }?.clear()
+        File(dir, id).deleteRecursively()
+    }
+
+    private fun placesOf(id: String): WaitingWrites<WaitingPlace>? =
+        waiting?.let { blobs -> synchronized(places) { places.getOrPut(id) { WaitingWrites(blobs, placesFile(id), WaitingPlace.serializer()) } } }
 
     private fun place(source: MediaSource): MediaSource = placed.getOrPut(source) { inLibrary(source) }
 
@@ -352,8 +370,7 @@ class Sources(
             }
         }
         val client = AbsClient(http, base, absAuth(secret), renewed, answersOf(account.id), System::currentTimeMillis)
-        val places = waiting?.let { WaitingWrites(it, placesFile(account.id), WaitingPlace.serializer()) }
-        return AudiobookshelfSource(account.id, client, AbsDevice(clientInfo.version, clientInfo.device), warn = { Log.w("AudiobookshelfSource", it) }, places = places)
+        return AudiobookshelfSource(account.id, client, AbsDevice(clientInfo.version, clientInfo.device), warn = { Log.w("AudiobookshelfSource", it) }, places = placesOf(account.id))
     }
 
     private fun gpodder(account: Account, secret: String?): ServerSource? {

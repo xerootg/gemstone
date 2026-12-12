@@ -3,6 +3,13 @@ package io.github.xerootg.gemstone.sources.fdroid
 import io.github.xerootg.gemstone.media.InstallStep
 import io.github.xerootg.gemstone.media.MarketResult
 import io.github.xerootg.gemstone.media.MarketTrouble
+import io.github.xerootg.gemstone.net.FakeNetwork
+import io.github.xerootg.gemstone.net.Reach
+import io.github.xerootg.gemstone.net.internetOnly
+import java.io.File
+import java.nio.file.Files
+import java.util.concurrent.TimeUnit
+import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -22,10 +29,6 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
-import java.io.File
-import java.nio.file.Files
-import java.util.concurrent.TimeUnit
-import kotlin.coroutines.CoroutineContext
 
 /** The provider's rules for its copy and its installs, against a server on this machine and a clock of its own. */
 class FdroidMarketTest {
@@ -63,6 +66,7 @@ class FdroidMarketTest {
         installed: InstalledApps = InstalledApps { null },
         unmetered: Boolean = false,
         scope: CoroutineScope = this.scope,
+        http: OkHttpClient = this.http,
     ) = FdroidMarket(
         store,
         CatalogueFetcher(
@@ -147,6 +151,16 @@ class FdroidMarketTest {
         market.status.first { it?.failed == true }
         assertEquals(MarketResult.Refused(MarketTrouble.Failed), market.app("org.example.notes"))
         assertNull(store.load())
+    }
+
+    @Test
+    fun onANetworkThatReachesOnlyHomeTheCatalogueIsNotAskedForAndTheShelfSaysOffline() = runBlocking {
+        val market = market(http = http.internetOnly(FakeNetwork(Reach.Local)))
+        assertEquals(MarketResult.Refused(MarketTrouble.Preparing), market.app("org.example.notes"))
+        val failed = market.status.first { it?.failed == true }!!
+        assertEquals(MarketTrouble.Offline.line, failed.line)
+        assertEquals(MarketResult.Refused(MarketTrouble.Offline), market.app("org.example.notes"))
+        assertEquals(0, server.requestCount)
     }
 
     @Test

@@ -2,9 +2,17 @@ package io.github.xerootg.gemstone.sources
 
 import io.github.xerootg.gemstone.media.SourceAccess
 import io.github.xerootg.gemstone.media.SourceTrouble
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 
 /**
@@ -35,7 +43,10 @@ open class ServerException(val trouble: SourceTrouble, val aboutServer: Boolean,
  * server could not take answered from what was kept instead; the source is then in trouble all
  * the same, its access saying since when the answers shown were saved, and while calls fail at
  * once only what is kept is read: every call such a client makes checks [KeptWatch] first. Answers from what is kept are not kept again in memory, so the server is asked anew
- * as soon as calls go out again.
+ * as soon as calls go out again. While the server is not known to be in trouble, a call with a
+ * kept answer is given that at once and the server is asked afterwards, in the background: an
+ * answer that differs, or the end of a trouble, has screens ask again; a failure puts the source
+ * in trouble as if the call itself had failed. [close] stops those.
  */
 class ServerCalls(
     private val signedIn: Boolean,
@@ -62,6 +73,11 @@ class ServerCalls(
     // it instead of each waiting out its own timeout. Guarded by [recent].
     private val sideFailed = HashMap<String, Pair<Long, ServerException>>()
 
+    // When each call's owed fetch last brought the server's answer, now kept; a call asked again
+    // soon after shows that without owing another, so an answer that differs each time it is
+    // asked cannot keep the screens asking. Guarded by [recent].
+    private val settledAt = HashMap<String, Long>()
+
     // The calls whose failure put the source in trouble, and when and how the server last
     // failed; all guarded by [failing].
     private val failing = HashSet<String>()
@@ -73,6 +89,15 @@ class ServerCalls(
 
     @Volatile
     private var askedAt = clock()
+
+    // When the server was last told of a change: kept answers from before it are not shown ahead of its own.
+    @Volatile
+    private var changedAt = 0L
+
+    // The fetches owed for kept answers shown at once; a couple at a time, so a server that has
+    // gone is found out by the first and the rest are not sent after it.
+    private val background = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val owing = Semaphore(OWING)
 
     /**
      * Asks everything again when the server was in trouble, or when what was asked is getting
@@ -103,9 +128,13 @@ class ServerCalls(
 
     /** Drops every kept answer and tells screens to ask again: what the server holds has changed. */
     fun changed() {
+        changedAt = clock()
         forgetAnswers()
         _revision.update { it + 1 }
     }
+
+    /** Stops the fetches still owed: the source is no longer listed. */
+    fun close() = background.cancel()
 
     /** How the server last failed, while calls still fail at once for it; null otherwise. */
     fun recentFailure(): ServerException? = synchronized(failing) { failure?.takeIf { clock() - failedAt < FAIL_FAST_MS } }
@@ -114,6 +143,7 @@ class ServerCalls(
         recent.clear()
         sideRecent.clear()
         sideFailed.clear()
+        settledAt.clear()
     }
 
     // Asked afresh, the server shows whether it is still in trouble.
@@ -150,7 +180,8 @@ class ServerCalls(
         // While calls fail at once, only what the client kept may answer; nothing goes out.
         val failingNow = recentFailure()
         if (failingNow != null && !keeps) throw failingNow
-        val watch = KeptWatch(failingNow)
+        val settled = synchronized(recent) { settledAt[key]?.let { now - it < RECENT_MS } == true }
+        val watch = KeptWatch(failingNow, changedAt, settled)
         val answer = try {
             withContext(watch) { ask() }
         } catch (e: ServerException) {
@@ -171,6 +202,13 @@ class ServerCalls(
         val trouble = watch.trouble
         if (savedAt != null && trouble != null) {
             if (!side) servedKept(key, trouble, savedAt, failingNow == null)
+            return answer
+        }
+        val owed = watch.owed
+        if (owed.isNotEmpty()) {
+            // Kept in memory while the server is asked, so the other rows asking the same do not each ask it.
+            synchronized(recent) { (if (side) sideRecent else recent)[key] = Recent(now, answer) }
+            background.launch { settle(key, side, owed) }
             return answer
         }
         synchronized(recent) {
@@ -206,6 +244,47 @@ class ServerCalls(
         _access.value = SourceAccess(audio = false, video = false, trouble = trouble, keptAt = keptAt)
     }
 
+    // Asks the server for the answers [owed] to the call [key], shown from what was kept.
+    private suspend fun settle(key: String, side: Boolean, owed: List<KeptWatch.Owed>) = owing.withPermit {
+        // Found out of reach meanwhile: what is kept goes on standing in, saying so, the next time it is asked for.
+        if (recentFailure() != null) {
+            synchronized(recent) { (if (side) sideRecent else recent).remove(key) }
+            return@withPermit
+        }
+        var differs = false
+        try {
+            for (one in owed) if (one.fetch()) differs = true
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            synchronized(recent) { (if (side) sideRecent else recent).remove(key) }
+            val failure = e as? ServerException
+            val trouble = failure?.trouble ?: sourceTroubleOf(e)
+            if (!side && (failure?.aboutServer == true || outOfReach(trouble))) {
+                servedKept(key, trouble, owed.minOf { it.savedAt }, fresh = true)
+            }
+            return@withPermit
+        }
+        val over = synchronized(failing) {
+            failing.remove(key).also {
+                if (it) {
+                    failing.clear()
+                    failure = null
+                    keptAt = null
+                    _access.value = ready
+                }
+            }
+        }
+        synchronized(recent) {
+            settledAt[key] = clock()
+            if (differs) {
+                recent.remove(key)
+                sideRecent.remove(key)
+            }
+        }
+        if (differs || over) _revision.update { it + 1 }
+    }
+
     /** Runs a call, turning a failure into [empty]; [call] has already said why, where it matters. */
     suspend fun <T> guard(empty: T, warn: (String) -> Unit, block: suspend () -> T): T {
         if (!signedIn) return empty
@@ -224,6 +303,7 @@ class ServerCalls(
         const val RECENT_MS = 5 * 60 * 1000L
         const val STALE_MS = 15 * 60 * 1000L
         const val FAIL_FAST_MS = 60 * 1000L
+        const val OWING = 2
 
         private fun recentStore(limit: Int) = object : LinkedHashMap<String, Recent>(limit, 0.75f, true) {
             override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Recent>?) = size > limit

@@ -3,7 +3,11 @@ package io.github.xerootg.gemstone.keep
 import io.github.xerootg.gemstone.backup.InstallBox
 import io.github.xerootg.gemstone.backup.MapBlobs
 import io.github.xerootg.gemstone.backup.MapFile
+import io.github.xerootg.gemstone.net.FakeNetwork
+import io.github.xerootg.gemstone.net.Reach
 import io.github.xerootg.gemstone.net.WaitingWrites
+import io.github.xerootg.gemstone.net.internetOnly
+import java.time.Instant
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -23,7 +27,6 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.time.Instant
 
 class KeepListsTest {
     private val google = FakeGoogle()
@@ -277,6 +280,20 @@ class KeepListsTest {
         assertEquals(false, items()["eggs"])
         assertEquals(KeepLists.UNFINISHED, lists.view.value.line)
         assertEquals(0, notesCalls().count { it.sentNodes().isNotEmpty() })
+    }
+
+    @Test
+    fun `on a network that reaches only home, Google is never asked and the lists say offline`() {
+        signIn()
+        // Wired as the app wires it: through the client for internet services, the network
+        // turning local only after the lists last checked it.
+        val network = FakeNetwork()
+        val gated = KeepLists(account, KeepApi(http.internetOnly(network), google.url("/notes/v1/"), clock = { now.toEpochMilli() }), cache, { true }, scope) { now }
+        network.reach.value = Reach.Local
+        gated.refresh()
+        settle()
+        assertTrue(google.bodies("/notes/v1/changes").isEmpty())
+        assertEquals(KeepLists.OFFLINE_UNREAD, gated.view.value.line)
     }
 
     @Test

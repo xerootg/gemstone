@@ -460,15 +460,41 @@ class VikunjaTodo internal constructor(
         // A new task, in the change lane. Before anything was read the default project is not
         // known yet: it is asked for now. One that waited on the phone comes with the [project]
         // and [due] date it was given, and under its [key] there, kept again if it still cannot go.
-        suspend fun create(title: String, dueToday: Boolean, project: Long = 0, due: String? = null, key: String? = null): String? {
+        // One that waited and is now [again] turned down without the server making anything (the
+        // sign-in refused, say) is kept waiting too, so the title typed is never lost.
+        suspend fun create(title: String, dueToday: Boolean, project: Long = 0, due: String? = null, key: String? = null, again: Held? = null): String? {
             val dueDate = due ?: if (dueToday) endOfToday() else null
             var notSent = true
             return try {
                 createNow(title, project, dueDate) { notSent = false }
             } catch (e: VikunjaException) {
                 val holding = key ?: "add:${clock()}-${(++adds)}"
-                if (unreached(e, notSent) && ask { holdAdd(holding, title, project, dueDate, e.noNetwork) }) null else "could not add it: " + lineOf(e)
+                when {
+                    unreached(e, notSent) && ask { holdAdd(holding, title, project, dueDate, e.noNetwork) } -> null
+                    again != null && nothingMade(e, notSent) && ask { holdAgain(holding, again, e) } -> null
+                    again != null -> "could not add “$title”: " + lineOf(e)
+                    else -> "could not add it: " + lineOf(e)
+                }
             }
+        }
+
+        // Whether [e] certainly left nothing on the server: refused before it went, the sign-in
+        // turned down, or a request the server answered as wrong, which makes nothing.
+        private fun nothingMade(e: VikunjaException, notSent: Boolean): Boolean =
+            notSent || e.notSent || e.kind == VikunjaException.Kind.SignedOut || e.status in 400..499
+
+        // A step. Puts [held] back on the waiting list as it was, under the account it was made
+        // under even while signed out, the line naming it and why it did not go; false when
+        // storage refuses.
+        private fun holdAgain(key: String, held: Held, e: VikunjaException): Boolean {
+            val keep = waiting ?: return false
+            try {
+                keep.put(key, held)
+            } catch (failed: Exception) {
+                return false
+            }
+            change { it.copy(held = it.held.filter { (k, _) -> k != key } + (key to held), line = "“${held.item.text}” not added yet: " + lineOf(e)) }
+            return true
         }
 
         private suspend fun createNow(title: String, chosen: Long, dueDate: String?, sending: () -> Unit): String? {
@@ -549,7 +575,7 @@ class VikunjaTodo internal constructor(
                 }
                 if (!off) continue
                 if (held.add) {
-                    val line = create(held.item.text, dueToday = false, project = held.project, due = held.due, key = key)
+                    val line = create(held.item.text, dueToday = false, project = held.project, due = held.due, key = key, again = held)
                     if (line != null) ask { change { it.copy(line = line) } }
                 } else {
                     val id = held.item.id.toLongOrNull() ?: continue

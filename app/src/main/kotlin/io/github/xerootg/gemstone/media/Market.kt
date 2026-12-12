@@ -238,7 +238,7 @@ val NotOffered = MarketResult.Refused(MarketTrouble.NotOffered)
 
 /** Why a provider could not answer; each is one plain line on screen, after the provider's name. */
 enum class MarketTrouble(val line: String) {
-    Offline("offline: the phone does not reach the internet now; tap to try again"),
+    Offline("offline: no network reaches it now; tap to try again"),
     Unreachable("cannot be reached right now; tap to try again"),
     SignedOut("not signed in: sign in again in settings, under media sources"),
     NotOffered("does not offer this"),

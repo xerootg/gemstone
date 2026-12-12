@@ -242,9 +242,10 @@ class SubsonicSource internal constructor(
         ratingLoad = scope.launch { ratingBook.load() }
     }
 
-    /** Stops a read of the ratings still going; the source is no longer listed. */
+    /** Stops a read of the ratings, and the server's answers to lists shown from what was kept, still going; the source is no longer listed. */
     override fun close() {
         scope.cancel()
+        calls.close()
     }
 
     private fun ratingTrouble(): ServerException? =

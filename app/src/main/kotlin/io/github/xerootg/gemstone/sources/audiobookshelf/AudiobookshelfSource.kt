@@ -144,7 +144,10 @@ class AudiobookshelfSource internal constructor(
         sendPlaces()
     }
 
-    override fun close() = sending.cancel()
+    override fun close() {
+        sending.cancel()
+        calls.close()
+    }
 
     /** Writes each place left waiting to the owner's progress, once, unless the server knows a later one. */
     internal fun sendPlaces(): Job? {
@@ -157,7 +160,9 @@ class AudiobookshelfSource internal constructor(
                 for ((path, place) in all) {
                     try {
                         val heard = client.get(path, emptyList(), HeardPlace.serializer())
-                        if (heard.lastUpdate > place.at) {
+                        // The server notes on its own clock: the phone's time is put on it first, so
+                        // clocks set apart cannot let an older place win or a newer one go.
+                        if (heard.lastUpdate > place.at + (client.serverAheadMs ?: 0)) {
                             runCatching { keep.remove(path, place) }
                             continue
                         }

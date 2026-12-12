@@ -1,5 +1,6 @@
 package io.github.xerootg.gemstone.updates
 
+import io.github.xerootg.gemstone.net.heldBack
 import io.github.xerootg.gemstone.sources.KeyValues
 import io.github.xerootg.gemstone.sources.fetch
 import kotlinx.coroutines.CancellationException
@@ -20,7 +21,8 @@ import java.io.IOException
  *
  * The newest release's tag and when it was last asked are kept in [values] (nothing secret), so
  * what was found shows again after a restart without asking. The time is kept as the ask starts,
- * so a daily check that fails counts as that day's check and is not tried again until the next.
+ * so a daily check that fails counts as that day's check and is not tried again until the next;
+ * one never sent, the phone not reaching the internet, is still due.
  * [runningName] is the running copy's version name, for the page to show.
  */
 class LauncherUpdates(
@@ -58,10 +60,12 @@ class LauncherUpdates(
             asking = true
             before
         }
+        val checkedBefore = values.get(CHECKED_AT)
         values.put(CHECKED_AT, clock().toString())
         scope.launch {
             try {
                 val found = latest()
+                if (found == OFFLINE) values.put(CHECKED_AT, checkedBefore)
                 found.release?.let { values.put(TAG, it.tag) }
                 // A check nobody is waiting on leaves what was shown before when it fails.
                 synchronized(this@LauncherUpdates) {
@@ -94,7 +98,7 @@ class LauncherUpdates(
     } catch (e: CancellationException) {
         throw e
     } catch (e: IOException) {
-        ReleaseState.Failed("github cannot be reached right now")
+        if (heldBack(e)) OFFLINE else ReleaseState.Failed("github cannot be reached right now")
     } catch (e: Exception) {
         // Anything else stays a line on the page rather than ending the launcher.
         ReleaseState.Failed("github's answer could not be read")
@@ -107,6 +111,7 @@ class LauncherUpdates(
     }
 
     private companion object {
+        val OFFLINE = ReleaseState.Failed("offline: github is asked once the phone reaches the internet")
         const val CHECKED_AT = "release_checked_at"
         const val TAG = "release_tag"
 
