@@ -187,15 +187,19 @@ internal class NextAddress(private val once: OnceOnly) : Interceptor {
         val host = chain.request().url.host
         val failures = ArrayList<IOException>()
         var index = 0
+        // The name is looked up once, on the first try, and every later try keeps that list, so a
+        // lookup answering differently in between can neither skip an address nor run past the end.
+        var addresses: List<InetAddress>? = null
         while (true) {
-            val tried = Try(host, index)
+            val tried = Try(host, index, addresses)
             try {
                 return tried.during { chain.proceed(chain.request()) }
             } catch (e: IOException) {
                 failures += e
+                addresses = tried.addresses
                 val call = chain.call()
                 val again = !once.reached(call) && !call.isCanceled() && classify(e) != SourceTrouble.Untrusted &&
-                    index + 1 < (tried.addresses?.size ?: 0)
+                    index + 1 < (addresses?.size ?: 0)
                 if (!again) throw e.apply { failures.dropLast(1).forEach(::addSuppressed) }
                 index++
             }
@@ -216,9 +220,8 @@ internal class OneAddress(private val dns: Dns) : Dns {
     }
 }
 
-// One try at [host]'s address [index]; [addresses] is the name's whole list once looked up.
-private class Try(val host: String, val index: Int) {
-    var addresses: List<InetAddress>? = null
+// One try at [host]'s address [index]; [addresses] is the name's whole list, once looked up.
+private class Try(val host: String, val index: Int, var addresses: List<InetAddress>?) {
 
     fun <T> during(block: () -> T): T {
         current.set(this)

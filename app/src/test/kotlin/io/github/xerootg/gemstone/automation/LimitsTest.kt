@@ -79,8 +79,14 @@ class LimitsTest {
         private fun unused(): Nothing = throw UnsupportedOperationException("OkHttp connects an unconnected socket")
     }
 
+    // How many times "two.test" was looked up, and what to do after each lookup.
+    @Volatile private var lookups = 0
+
+    @Volatile private var afterLookup: () -> Unit = {}
+
     private val dns = object : Dns {
-        override fun lookup(hostname: String) = if (hostname == "two.test") twoTest else Dns.SYSTEM.lookup(hostname)
+        override fun lookup(hostname: String) =
+            if (hostname == "two.test") twoTest.also { lookups++; afterLookup() } else Dns.SYSTEM.lookup(hostname)
     }
 
     private val http = ActionHttp(
@@ -238,5 +244,15 @@ class LimitsTest {
         val time = HandTime()
         timed(http.read, Deadline(5000, time)).newCall(Request.Builder().url(server.url("/")).build()).execute().use { it.body!!.string() }
         assertNull(time.soonest())
+    }
+
+    @Test
+    fun anActionKeepsTheAddressesItFirstLookedUp() {
+        // Asked again, the name would give the working address first and the silent one second,
+        // so a try that looked it up again would go to the silent address a second time.
+        afterLookup = { twoTest = listOf(answering, silent) }
+        assertEquals("hello", send())
+        assertEquals(listOf(silent, answering), connects.map { it.first })
+        assertEquals(1, lookups)
     }
 }
