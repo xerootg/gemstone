@@ -46,7 +46,7 @@ internal class HaClient(
     private val token: String,
 ) {
     /** A client for a server known by one address, tried whatever the networks: what tests use. */
-    constructor(read: OkHttpClient, send: OkHttpClient, base: HttpUrl, token: String, time: ActionTime = ActionTime.System) :
+    constructor(read: OkHttpClient, send: OkHttpClient, base: HttpUrl, token: String, time: ActionTime) :
         this(read, send, HaRouter(HaAddresses(base), Networks.Unknown, time), token)
 
     /** The clock this server's limits run on. */

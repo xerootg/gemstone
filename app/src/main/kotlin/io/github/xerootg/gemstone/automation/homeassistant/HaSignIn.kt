@@ -33,10 +33,10 @@ internal object HaSignIn {
         send: OkHttpClient,
         address: String,
         token: String,
+        time: ActionTime,
         home: String = "",
         homeWifi: List<String> = emptyList(),
         networks: Networks = Networks.Unknown,
-        time: ActionTime = ActionTime.System,
     ): HaSignInResult {
         val base = addressOf(address) ?: return HaSignInResult.Refused(ServerAddress.BAD_ADDRESS)
         val homeBase = if (home.isBlank()) null else addressOf(home) ?: return HaSignInResult.Refused(BAD_HOME)

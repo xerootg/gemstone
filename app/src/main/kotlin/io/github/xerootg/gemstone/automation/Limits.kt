@@ -1,6 +1,7 @@
 package io.github.xerootg.gemstone.automation
 
 import okhttp3.Call
+import okhttp3.Interceptor
 import okhttp3.MediaType
 import okhttp3.OkHttpClient
 import okhttp3.ResponseBody
@@ -10,15 +11,13 @@ import okio.ForwardingSource
 import okio.buffer
 import java.io.IOException
 import java.io.InterruptedIOException
-import java.util.Collections
-import java.util.WeakHashMap
 import java.util.concurrent.ScheduledThreadPoolExecutor
 import java.util.concurrent.TimeUnit
 
 /**
- * The clock every time limit on actions and their reads runs on: [now] reads it, and [after]
- * ends what ran out. One clock for both, passed in rather than read from the phone where a limit
- * is set, so a limit runs out only when this clock says so; a test moves it by hand.
+ * The clock the time limit of every action and read runs on (see [timed]): [now] reads it, and
+ * [after] ends what ran out. One clock for both, passed in rather than read from the phone where
+ * a limit is set, so a limit runs out only when this clock says so; a test moves it by hand.
  */
 interface ActionTime {
     /** Milliseconds on a clock that only moves forward; only differences between readings mean anything. */
@@ -61,51 +60,46 @@ class Deadline(private val millis: Long, val time: ActionTime) {
 }
 
 /**
- * [base] made to give up on its own once [deadline] runs out, connecting within [connect] at
- * most, and bound to [binding]'s network when there is one. The limits run on the deadline's own
- * clock, not OkHttp's: a call still going once one ends is cancelled, and fails as a timeout
- * wherever it was, the body included, so an action that was on its way still fails as one that
- * may have arrived.
+ * [base] made to give up on its own once [deadline] runs out, and bound to [binding]'s network
+ * when there is one. The deadline runs on its own clock, not OkHttp's: a call still going once it
+ * ends is cancelled, and fails as a timeout wherever it was, the body included, so an action that
+ * was on its way still fails as one that may have arrived.
+ *
+ * [connect] limits each socket's connect instead, inside OkHttp, never the call as a whole: a
+ * name with several addresses, one of which never answers, still reaches the next one, as a
+ * hostname whose IPv6 address is broken on some network still connects over IPv4.
  */
 fun timed(base: OkHttpClient, deadline: Deadline, connect: Long = Long.MAX_VALUE, binding: Binding? = null): OkHttpClient {
-    val watches: MutableMap<Call, Watch> = Collections.synchronizedMap(WeakHashMap())
     val builder = base.newBuilder()
-        // None of OkHttp's own: they would run on the phone's clock whatever the deadline's is.
+        // OkHttp's limit on the whole call would run on the phone's clock whatever the deadline's is.
         .callTimeout(0, TimeUnit.MILLISECONDS)
-        .connectTimeout(0, TimeUnit.MILLISECONDS)
-        .addInterceptor { chain ->
-            val watch = Watch(chain.call(), deadline, connect).also { watches[chain.call()] = it }
-            val response = try {
-                chain.proceed(chain.request())
-            } catch (e: IOException) {
-                watch.close()
-                throw watch.failure(e)
-            }
-            // The limit holds until the body is read and closed.
-            val body = response.body ?: return@addInterceptor response.also { watch.close() }
-            response.newBuilder().body(WatchedBody(body, watch)).build()
-        }
-        // Network interceptors run once the connection is there.
-        .addNetworkInterceptor { chain ->
-            watches[chain.call()]?.connected()
+        // OkHttp reads a timeout of zero as none at all.
+        .connectTimeout(minOf(connect, deadline.left()).coerceAtLeast(1), TimeUnit.MILLISECONDS)
+    // Ahead of every interceptor the client already has, so the limit also covers a wait in one
+    // of them, such as the shared gate's wait for a turn.
+    builder.interceptors().add(0, Interceptor { chain ->
+        val watch = Watch(chain.call(), deadline)
+        val response = try {
             chain.proceed(chain.request())
+        } catch (e: IOException) {
+            watch.close()
+            throw watch.failure(e)
         }
+        // The limit holds until the body is read and closed.
+        val body = response.body ?: return@Interceptor response.also { watch.close() }
+        response.newBuilder().body(WatchedBody(body, watch)).build()
+    })
     return (binding?.bind(builder) ?: builder).build()
 }
 
-// One call's limits: the whole of what is left of the deadline, and the time to connect.
-private class Watch(call: Call, deadline: Deadline, connect: Long) : AutoCloseable {
+// One call's limit: what is left of the deadline.
+private class Watch(call: Call, deadline: Deadline) : AutoCloseable {
     @Volatile private var ended = false
     private val whole = deadline.time.after(deadline.left()) { end(call) }
-    private val connecting = if (connect < deadline.left()) deadline.time.after(connect) { end(call) } else null
 
     private fun end(call: Call) {
         ended = true
         call.cancel()
-    }
-
-    fun connected() {
-        connecting?.close()
     }
 
     /** [e] as the call ending says it: a timeout once a limit ended it, so the cause is kept beneath it. */
@@ -113,11 +107,10 @@ private class Watch(call: Call, deadline: Deadline, connect: Long) : AutoCloseab
 
     override fun close() {
         whole.close()
-        connecting?.close()
     }
 }
 
-// A body read under its call's limits, which end once it is closed.
+// A body read under its call's limit, which ends once it is closed.
 private class WatchedBody(private val body: ResponseBody, private val watch: Watch) : ResponseBody() {
     private val source: BufferedSource = object : ForwardingSource(body.source()) {
         override fun read(sink: Buffer, byteCount: Long): Long = try {

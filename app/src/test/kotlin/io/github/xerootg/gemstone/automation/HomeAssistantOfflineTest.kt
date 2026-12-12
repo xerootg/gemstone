@@ -16,6 +16,9 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
+import okhttp3.Call
+import okhttp3.EventListener
+import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Response
@@ -33,6 +36,8 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.Timeout
+import java.io.IOException
+import java.net.InetAddress
 import java.util.Collections
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.TimeUnit
@@ -105,8 +110,14 @@ class HomeAssistantOfflineTest {
                     return answer(request)
                 }
             }
-            server.start()
+            server.start(LOOPBACK, 0)
         }
+
+        // Written as the one address the server listens on, so it has one route. The server's
+        // own url names "localhost", which has two, and the action client tries only the first:
+        // once the race cancels a call to this server on a new connection, OkHttp puts the
+        // address that works last, and an action would go to the one nothing listens on.
+        fun url(path: String): HttpUrl = server.url(path).newBuilder().host(LOOPBACK.hostAddress!!).build()
 
         /** A gate that opens once a request [which] matches arrives here. */
         fun arrives(which: (RecordedRequest) -> Boolean = { true }): Gate = gate().also { arrivals += which to it }
@@ -126,6 +137,13 @@ class HomeAssistantOfflineTest {
     // What the phone does with each answer's headers as they arrive, for a test to wait on.
     @Volatile private var onHeaders: (Response) -> Unit = {}
 
+    // Gates that open once a call [which] matches has ended at the phone, its answer read or failed.
+    private val endings = CopyOnWriteArrayList<Pair<(Call) -> Boolean, Gate>>()
+
+    private fun ended(which: (Call) -> Boolean): Gate = gate().also { endings += which to it }
+
+    private fun callEnded(call: Call) = endings.forEach { (which, gate) -> if (which(call)) gate.open() }
+
     // No limit of OkHttp's own: every limit runs on [time].
     private val http = ActionHttp(
         OkHttpClient.Builder()
@@ -133,6 +151,11 @@ class HomeAssistantOfflineTest {
             .readTimeout(0, TimeUnit.MILLISECONDS)
             .writeTimeout(0, TimeUnit.MILLISECONDS)
             .addNetworkInterceptor { chain -> chain.proceed(chain.request()).also { onHeaders(it) } }
+            .eventListener(object : EventListener() {
+                override fun callEnd(call: Call) = callEnded(call)
+
+                override fun callFailed(call: Call, ioe: IOException) = callEnded(call)
+            })
             .build(),
         time,
     )
@@ -152,7 +175,7 @@ class HomeAssistantOfflineTest {
         runCatching { outside.server.shutdown() }
     }
 
-    private fun addresses() = HaAddresses(outside.server.url("/"), home.server.url("/"))
+    private fun addresses() = HaAddresses(outside.url("/"), home.url("/"))
 
     private fun route() = HaRouter(addresses(), { net }, time)
 
@@ -262,10 +285,13 @@ class HomeAssistantOfflineTest {
 
     // Against servers.
 
-    // Home answers each of [paths] only once the outside address has been asked it, so what the
-    // outside sends back comes first.
+    // Home answers each of [paths] only once the phone has read the outside's whole answer to it:
+    // that answer is in hand, with only its judging left, before home's is even written.
     private fun homeAfterOutside(vararg paths: String) {
-        for (path in paths) home.holdUntil(outside.arrives { it.path == path }) { it.path == path }
+        for (path in paths) {
+            val outsideDone = ended { it.request().url.port == outside.server.port && it.request().url.encodedPath == path }
+            home.holdUntil(outsideDone) { it.path == path }
+        }
     }
 
     // Answers as Home Assistant, with [posts] for a service call.
@@ -632,15 +658,15 @@ class HomeAssistantOfflineTest {
     fun signingInWorksThroughTheHomeAddressWhileTheOutsideIsDown() {
         outside.server.shutdown()
         val done = runBlocking {
-            HaSignIn.signIn(http.read, http.send, outside.server.url("/").toString(), "token", home.server.url("/").toString(), listOf("home"), { net }, time)
+            HaSignIn.signIn(http.read, http.send, outside.url("/").toString(), "token", time, home.url("/").toString(), listOf("home"), { net })
         } as HaSignInResult.Done
-        assertEquals(home.server.url("/"), done.addresses.home)
+        assertEquals(home.url("/"), done.addresses.home)
         assertEquals(listOf("home"), done.addresses.homeWifi)
         val refused = runBlocking {
-            HaSignIn.signIn(http.read, http.send, outside.server.url("/").toString(), "other", home.server.url("/").toString(), time = time)
+            HaSignIn.signIn(http.read, http.send, outside.url("/").toString(), "other", time, home.url("/").toString())
         } as HaSignInResult.Refused
         assertEquals("the home network address: " + HaSignIn.WRONG_TOKEN, refused.line)
-        val bad = runBlocking { HaSignIn.signIn(http.read, http.send, outside.server.url("/").toString(), "token", "not an address", time = time) }
+        val bad = runBlocking { HaSignIn.signIn(http.read, http.send, outside.url("/").toString(), "token", time, "not an address") }
         assertEquals(HaSignIn.BAD_HOME, (bad as HaSignInResult.Refused).line)
     }
 
@@ -672,6 +698,8 @@ class HomeAssistantOfflineTest {
                 else -> MockResponse().setResponseCode(404)
             }
         }
+
+        private val LOOPBACK = InetAddress.getByAddress("127.0.0.1", byteArrayOf(127, 0, 0, 1))
 
         private const val LOCK = """{"entity_id":"lock.front_door","state":"locked","attributes":{"friendly_name":"Front door","battery":80}}"""
     }

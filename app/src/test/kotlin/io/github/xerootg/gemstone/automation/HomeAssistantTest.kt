@@ -79,7 +79,7 @@ class HomeAssistantTest {
     @Volatile private var now = 0L
 
     private fun ha(token: String = "good-token") =
-        HomeAssistantActions("ha-1", "http://home.example/", HaClient(http.read, http.send, server.url("/"), token), stepMillis = 10, followMillis = 2000, clock = { now })
+        HomeAssistantActions("ha-1", "http://home.example/", HaClient(http.read, http.send, server.url("/"), token, http.time), stepMillis = 10, followMillis = 2000, clock = { now })
 
     private fun services() = seen.filter { it.method == "POST" }
 
@@ -266,7 +266,7 @@ class HomeAssistantTest {
 
     @Test
     fun aTokenThatCannotBeSentIsTurnedDownWithoutSendingIt() {
-        val refused = runBlocking { HaSignIn.signIn(http.read, http.send, server.url("/").toString(), "good\ntoken") } as HaSignInResult.Refused
+        val refused = runBlocking { HaSignIn.signIn(http.read, http.send, server.url("/").toString(), "good\ntoken", http.time) } as HaSignInResult.Refused
         assertEquals(HaSignIn.BAD_TOKEN, refused.line)
         assertTrue(seen.isEmpty())
     }
@@ -304,10 +304,10 @@ class HomeAssistantTest {
 
     @Test
     fun signInProvesTheToken() {
-        val done = runBlocking { HaSignIn.signIn(http.read, http.send, server.url("/lovelace/0").toString(), "good-token") } as HaSignInResult.Done
+        val done = runBlocking { HaSignIn.signIn(http.read, http.send, server.url("/lovelace/0").toString(), "good-token", http.time) } as HaSignInResult.Done
         assertEquals("home", done.label)
         assertEquals(server.url("/"), done.addresses.outside)
-        val refused = runBlocking { HaSignIn.signIn(http.read, http.send, server.url("/").toString(), "wrong") } as HaSignInResult.Refused
+        val refused = runBlocking { HaSignIn.signIn(http.read, http.send, server.url("/").toString(), "wrong", http.time) } as HaSignInResult.Refused
         assertEquals(HaSignIn.WRONG_TOKEN, refused.line)
     }
 
@@ -315,7 +315,7 @@ class HomeAssistantTest {
     fun noErrorCarriesTheToken() {
         val error = runBlocking {
             try {
-                HaClient(http.read, http.send, server.url("/"), "wrong").states()
+                HaClient(http.read, http.send, server.url("/"), "wrong", http.time).states()
                 null
             } catch (e: ActionException) {
                 e

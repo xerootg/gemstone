@@ -52,9 +52,9 @@ private class Answer(val status: Int, val location: String?)
 class WebHookActions(
     private val store: WebHookStore,
     private val send: OkHttpClient,
+    private val time: ActionTime,
     private val networks: Networks = Networks.Unknown,
     private val limitMillis: Long = LIMIT_MS,
-    private val time: ActionTime = ActionTime.System,
 ) : ActionProvider, ActionSource {
     override val id = HOOK_PROVIDER
 
