@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -93,6 +94,8 @@ fun GemItemPage(
     picture: (@Composable () -> Unit)? = null,
     look: ItemTitle = ItemTitle.Standard,
     titleStyle: TextStyle = GemType.Title,
+    listModifier: Modifier = Modifier,
+    listState: LazyListState = rememberLazyListState(),
     content: LazyListScope.() -> Unit,
 ) {
     val palette = LocalPalette.current
@@ -119,10 +122,9 @@ fun GemItemPage(
                 color = palette.text.copy(alpha = 0.6f),
             )
         }
-        val list = rememberLazyListState()
         LazyColumn(
-            Modifier.fillMaxSize().padding(top = gemUnits(look.listTop)).gemContent().scrollBar(list),
-            list,
+            Modifier.fillMaxSize().padding(top = gemUnits(look.listTop)).gemContent().then(listModifier).scrollBar(listState),
+            listState,
             contentPadding = PaddingValues(top = gemUnits(16f), bottom = bottom + gemUnits(RunOut)),
             content = content,
         )

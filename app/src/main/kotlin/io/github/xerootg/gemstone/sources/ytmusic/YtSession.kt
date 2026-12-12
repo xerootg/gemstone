@@ -19,9 +19,9 @@ internal class YtSession(val cookies: Map<String, String>, val name: String) {
     /** The Cookie header of a signed call. */
     val cookieHeader: String get() = cookies.entries.joinToString("; ") { (name, value) -> "$name=$value" }
 
-    /** The Authorization header of a call signed at [epochSeconds]. */
-    fun authorization(epochSeconds: Long): String {
-        val hash = sha1Hex("$epochSeconds ${cookies[YtMusicInterface.SIGNING_COOKIE].orEmpty()} ${YtMusicInterface.ORIGIN}")
+    /** The Authorization header of a call signed at [epochSeconds] for [origin]. */
+    fun authorization(epochSeconds: Long, origin: String = YtMusicInterface.ORIGIN): String {
+        val hash = sha1Hex("$epochSeconds ${cookies[YtMusicInterface.SIGNING_COOKIE].orEmpty()} $origin")
         return "${YtMusicInterface.AUTH_SCHEME} ${epochSeconds}_$hash"
     }
 
