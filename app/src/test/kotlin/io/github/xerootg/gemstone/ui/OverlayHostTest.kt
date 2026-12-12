@@ -222,10 +222,12 @@ class OverlayHostTest {
         val list = lettered(listOf("abba", "air", "beck", "cher"), { it }) { it }
         val controller = launcher(state) { LetteredList(list) { GemRow(it) {} } }
         try {
-            val view = controller.get().window.decorView
-            val unit = view.width / 272f
-            // The first marker: the list's first row, its square 8 in.
-            tap(controller, 30f * unit, 30f * unit)
+            // The first marker, wherever the list frame puts the list's first row: the "A" on the
+            // left, not the index's down the right edge.
+            val marker = semantics(controller).first { node ->
+                node.config.getOrNull(SemanticsProperties.Text)?.any { it.text == "A" } == true && node.boundsInRoot.left < 50f
+            }.boundsInRoot
+            tap(controller, marker.center.x, marker.center.y)
             assertEquals(setOf("A", "B", "C"), state.picking?.present)
         } finally {
             controller.pause().stop().destroy()
