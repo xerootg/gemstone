@@ -12,15 +12,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import io.github.xerootg.gemstone.Screen
 import io.github.xerootg.gemstone.GemApp
 import io.github.xerootg.gemstone.motion.HeroOrigin
-import io.github.xerootg.gemstone.motion.LocalTransition
-import io.github.xerootg.gemstone.motion.Phase
-import io.github.xerootg.gemstone.music.rememberPlace
-import io.github.xerootg.gemstone.music.trackPlace
 import io.github.xerootg.gemstone.ui.GemScreen
 import io.github.xerootg.gemstone.ui.gemUnits
 
@@ -66,7 +61,6 @@ internal val SettingsEntries: List<SettingsEntry> = listOf(
  */
 @Composable
 fun SettingsScreen(app: GemApp, requestContacts: () -> Unit, open: (Screen, HeroOrigin?) -> Unit) {
-    val transition = LocalTransition.current
     // The launcher's own update shows under its row once found, whether on the page or on coming back to the launcher.
     val release by app.launcherUpdates.state.collectAsState()
     GemScreen("settings", contentTop = SettingsTop) {
@@ -76,18 +70,11 @@ fun SettingsScreen(app: GemApp, requestContacts: () -> Unit, open: (Screen, Hero
             for (entry in SettingsEntries) {
                 when (entry) {
                     is SettingsEntry.Acts -> SystemSettingRow(app, entry.setting, requestContacts)
-                    is SettingsEntry.Opens -> {
-                        val place = rememberPlace()
-                        SettingRow(
-                            entry.name,
-                            nameLines = 1,
-                            detail = if (entry.screen == Screen.Setting(SettingPage.Updates)) releaseRowLine(release) else null,
-                            // The header word stands in for the tapped name until the move is over.
-                            nameModifier = Modifier.trackPlace(place).graphicsLayer {
-                                alpha = if (transition.phase != Phase.Idle && transition.hiddenHeroKey == entry.name) 0f else 1f
-                            },
-                        ) { open(entry.screen, HeroOrigin(entry.name, place.rect)) }
-                    }
+                    is SettingsEntry.Opens -> SettingLink(
+                        entry.name,
+                        nameLines = 1,
+                        detail = if (entry.screen == Screen.Setting(SettingPage.Updates)) releaseRowLine(release) else null,
+                    ) { open(entry.screen, it) }
                 }
             }
             Spacer(Modifier.height(gemUnits(SettingsTail)))

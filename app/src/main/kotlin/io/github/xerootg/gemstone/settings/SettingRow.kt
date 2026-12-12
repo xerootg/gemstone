@@ -21,10 +21,13 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.toggleableState
 import androidx.compose.ui.state.ToggleableState
+import io.github.xerootg.gemstone.motion.HeroOrigin
 import io.github.xerootg.gemstone.motion.rememberHold
 import io.github.xerootg.gemstone.motion.gemHold
 import io.github.xerootg.gemstone.ui.heardWords
 import io.github.xerootg.gemstone.ui.LocalPalette
+import io.github.xerootg.gemstone.ui.heroWord
+import io.github.xerootg.gemstone.ui.rememberHeroWord
 import io.github.xerootg.gemstone.ui.RowText
 import io.github.xerootg.gemstone.ui.GemType
 import io.github.xerootg.gemstone.ui.hangFrom
@@ -43,9 +46,9 @@ const val SettingsTail = 64f
  * page of choices [selected] says whether this is the current one: the current choice is at
  * full brightness and the others dimmed, and a screen reader hears which is selected. A row
  * that cannot be used ([blocked] says why) stays in place, greyed, with the reason under it.
- * [leading] stands before the name, as the accent page's swatches do; [nameModifier] lets the
- * top list follow where a name is, for the header word to grow from. A name wraps to
- * [nameLines]; the top list keeps one, since its header word grows from a single line.
+ * [leading] stands before the name, as the accent page's swatches do; [nameModifier] lets a
+ * [SettingLink] follow where its name is, for the header word to grow from. A name wraps to
+ * [nameLines]; the top list keeps one.
  * [clickLabel] tells a screen reader what a tap does where the name alone does not. Where the
  * name alone does not say what the row is for (an "on" among several), [spoken] is what a
  * screen reader says for it instead. A row that is one of several that may be on at once is a
@@ -131,3 +134,43 @@ fun SettingRow(
         Spacer(Modifier.height(gemUnits(8f)))
     }
 }
+
+/**
+ * A [SettingRow] that opens a page. Where the page's header word is the row's name, the name
+ * grows into it when tapped and shrinks back into it on the way back: [open] is handed where the
+ * name was, to push with the page, and the name hides while the header stands in for it. Where
+ * the page is headed by another word ([title], when it is not [name]), a word taking the name's
+ * place would be seen to swap, so [open] is handed nothing and the header grows from its default
+ * place while the name stays put. [key] tells this name apart from others on the page that read
+ * the same (two accounts with one label). The rest is as on [SettingRow].
+ */
+@Composable
+fun SettingLink(
+    name: String,
+    modifier: Modifier = Modifier,
+    title: String = name,
+    key: String = name,
+    blocked: CharSequence? = null,
+    nameLines: Int = 2,
+    clickLabel: String? = null,
+    showReason: Boolean = true,
+    detail: CharSequence? = null,
+    onLongClick: (() -> Unit)? = null,
+    holdLabel: String? = null,
+    open: (HeroOrigin?) -> Unit,
+) {
+    val word = if (title == name) rememberHeroWord(key) else null
+    SettingRow(
+        name,
+        modifier,
+        blocked = blocked,
+        nameModifier = word?.let { Modifier.heroWord(it) } ?: Modifier,
+        nameLines = nameLines,
+        clickLabel = clickLabel,
+        showReason = showReason,
+        detail = detail,
+        onLongClick = onLongClick,
+        holdLabel = holdLabel,
+    ) { open(word?.origin()) }
+}
+

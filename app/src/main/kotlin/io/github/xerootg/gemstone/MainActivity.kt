@@ -92,6 +92,7 @@ import io.github.xerootg.gemstone.messaging.MessagingScreen
 import io.github.xerootg.gemstone.motion.HeroOrigin
 import io.github.xerootg.gemstone.motion.GemOverscrollFactory
 import io.github.xerootg.gemstone.motion.LocalBack
+import io.github.xerootg.gemstone.motion.LocalFinish
 import io.github.xerootg.gemstone.motion.LocalAnimationsRemoved
 import io.github.xerootg.gemstone.motion.LocalTilt
 import io.github.xerootg.gemstone.motion.gemCard
@@ -590,6 +591,7 @@ private fun GemRoot(
         LocalGemFace provides face,
         LocalOverlay provides overlay,
         LocalBack provides { navigator.pop() },
+        LocalFinish provides { navigator.finish() },
         LocalOpen provides openPlain,
         LocalArtwork provides app.artwork,
         LocalTilt provides app.tilt.state,
@@ -631,22 +633,23 @@ private fun GemRoot(
                         Screen.Calendar -> CalendarScreen(app, requestCalendar) { navigator.push(Screen.KeepAccount) }
                         is Screen.Conversation -> ConversationScreen(app, screen)
                         Screen.Settings -> SettingsScreen(app, requestContacts, open)
-                        is Screen.Setting -> SettingPageScreen(app, screen.page, requestEarbuds) { navigator.push(it) }
-                        Screen.YtMusicWarning -> YtMusicWarningScreen(app) { navigator.push(it) }
+                        is Screen.Setting -> SettingPageScreen(app, screen.page, requestEarbuds, open)
+                        Screen.YtMusicWarning -> YtMusicWarningScreen(app, open)
                         // Done, it returns past the warning to the settings page it began on.
                         // Only from the top: a sign-in finishing as the owner backs out must not pop twice more.
-                        Screen.YtMusicSignIn -> YtMusicSignInScreen(app) { if (navigator.top.screen == Screen.YtMusicSignIn) navigator.pop(2) }
-                        Screen.KeepAccount -> KeepAccountScreen(app) { navigator.push(it) }
+                        // A sign-in that succeeded changes the page beneath, so the header goes back to its own place.
+                        Screen.YtMusicSignIn -> YtMusicSignInScreen(app) { if (navigator.top.screen == Screen.YtMusicSignIn) navigator.finish(2) }
+                        Screen.KeepAccount -> KeepAccountScreen(app, open)
                         // Done, it returns to the Google Keep page, only from the top as above.
-                        Screen.KeepSignIn -> KeepSignInScreen(app) { if (navigator.top.screen == Screen.KeepSignIn) navigator.pop() }
+                        Screen.KeepSignIn -> KeepSignInScreen(app) { if (navigator.top.screen == Screen.KeepSignIn) navigator.finish() }
                         is Screen.MarketLibrary -> MarketLibraryScreen(app, screen.shelf, open)
-                        Screen.Sources -> SourcesScreen(app, requestMusic) { navigator.push(it) }
+                        Screen.Sources -> SourcesScreen(app, requestMusic, open)
                         is Screen.Account -> AccountScreen(app, screen.id, screen.kind)
                         Screen.ScrobbleAccount -> ScrobbleAccountScreen(app)
-                        Screen.VikunjaAccount -> VikunjaAccountScreen(app) { navigator.push(it) }
+                        Screen.VikunjaAccount -> VikunjaAccountScreen(app, open)
                         // Done, each returns to Vikunja's page, only from the top: one finishing as the owner backs out must not pop again.
-                        is Screen.VikunjaSignIn -> VikunjaSignInScreen(app, screen.found, screen.provider) { if (navigator.top.screen == screen) navigator.pop() }
-                        is Screen.VikunjaPassword -> VikunjaPasswordScreen(app, screen.found) { if (navigator.top.screen == screen) navigator.pop() }
+                        is Screen.VikunjaSignIn -> VikunjaSignInScreen(app, screen.found, screen.provider) { if (navigator.top.screen == screen) navigator.finish() }
+                        is Screen.VikunjaPassword -> VikunjaPasswordScreen(app, screen.found) { if (navigator.top.screen == screen) navigator.finish() }
                         Screen.NextcloudAccount -> NextcloudAccountScreen(app)
                         Screen.BackupExport -> ExportScreen(app)
                         Screen.BackupImport -> ImportScreen(app)
@@ -678,11 +681,11 @@ private fun GemRoot(
                         is Screen.WebHookForm -> WebHookFormScreen(app, screen.id)
                         // Saving a picked shortcut goes back past the picker too, to where adding began.
                         is Screen.CommandForm -> CommandFormScreen(app, screen.kind, screen.id, screen.pick) {
-                            if (navigator.top.screen == screen) navigator.pop(if (screen.pick != null) 2 else 1)
+                            if (navigator.top.screen == screen) navigator.finish(if (screen.pick != null) 2 else 1)
                         }
                         Screen.ShortcutPicker -> ShortcutPickerScreen(app) { navigator.push(it) }
                         is Screen.ChatLinkForm -> ChatLinkFormScreen(app, screen.id, screen.shared, screen.sharedText, screen.pkg) {
-                            if (navigator.top.screen == screen) navigator.pop()
+                            if (navigator.top.screen == screen) navigator.finish()
                         }
                         Screen.Marketplace -> MarketScreen(app, open)
                         Screen.MarketMusic -> MarketMusicScreen(app, open)

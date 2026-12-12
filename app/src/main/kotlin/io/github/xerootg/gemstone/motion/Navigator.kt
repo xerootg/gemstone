@@ -35,7 +35,15 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
-class NavEntry<S>(val id: Int, val screen: S, val hero: HeroOrigin?)
+/**
+ * A screen on the back stack, and the tapped word it was opened from. [hero] is only read when a
+ * transition starts, and goes once the word's place is no longer where it was (see
+ * [GemNavigator.forgetPlaces]).
+ */
+class NavEntry<S>(val id: Int, val screen: S, hero: HeroOrigin?) {
+    var hero: HeroOrigin? = hero
+        internal set
+}
 
 /**
  * How long transitions into and out of a screen run. Between two screens the longer one wins,
@@ -89,6 +97,12 @@ class GemNavigator<S>(
         val flip: Boolean = false,
         /** Going forward, how much longer the arriving screen's own part runs than the leaving one's. */
         settle: Int = 0,
+        /**
+         * The tapped word the header flies from or back to. Going forward it is the arriving
+         * screen's; going back it is the leaving screen's, or none where the word is not on the
+         * screen being landed on (see [pop]).
+         */
+        val hero: HeroOrigin? = if (forward) to.hero else from.hero,
     ) {
         /** Share of the clock the leaving screen uses, and the point where the arriving one starts. */
         val leaveEnd: Float
@@ -134,22 +148,49 @@ class GemNavigator<S>(
 
     /**
      * Goes back [levels] screens at once (no further than the root), as one move from the top to
-     * the screen it lands on: a flow of pages that is finished returns to where it began.
+     * the screen it lands on: a flow of pages that is finished returns to where it began. The
+     * header only shrinks back into the word that was tapped when that word is on the screen
+     * landed on, which is the one directly beneath; from further up it shrinks to the default
+     * place, and nothing on the screen landed on is hidden for it.
      */
-    fun pop(levels: Int): Boolean {
-        if (stack.size <= 1 || levels < 1) return false
-        val from = stack.removeAt(stack.lastIndex)
-        repeat(levels - 1) { if (stack.size > 1) stack.removeAt(stack.lastIndex) }
-        start(Running(from, top, forward = false, fadeUp = fadesUp(top), millis = millis(from, top, forward = false), flip = flips(from, top)))
-        return true
+    fun pop(levels: Int): Boolean = back(levels, toTapped = true)
+
+    /**
+     * Goes back [levels] screens once a flow on the top one is done (a sign-in that succeeded).
+     * The page beneath has changed with it, so the word tapped to start the flow may be gone or
+     * somewhere else: the header shrinks to the default place rather than to where it was.
+     */
+    fun finish(levels: Int = 1): Boolean = back(levels, toTapped = false)
+
+    /**
+     * Forgets where every tapped word on the stack was. Their places were taken on a screen of
+     * another size (the phone turned, or the window was resized), so a header returning to one
+     * would fly to a spot where nothing is: it goes to the default place instead, and nothing
+     * beneath is hidden for it. A transition already running keeps its word.
+     */
+    fun forgetPlaces() {
+        for (entry in stack) entry.hero = null
     }
 
     fun popToRoot() {
         if (stack.size <= 1) return
-        val from = top
-        while (stack.size > 1) stack.removeAt(stack.lastIndex)
-        // Only a screen that sits directly on the root can hand its header back to the menu.
-        start(Running(from, top, forward = false, fadeUp = fadesUp(top), millis = millis(from, top, forward = false), flip = flips(from, top)))
+        back(stack.size - 1, toTapped = true)
+    }
+
+    private fun back(levels: Int, toTapped: Boolean): Boolean {
+        if (stack.size <= 1 || levels < 1) return false
+        val from = stack.removeAt(stack.lastIndex)
+        var skipped = false
+        repeat(levels - 1) {
+            if (stack.size > 1) {
+                stack.removeAt(stack.lastIndex)
+                skipped = true
+            }
+        }
+        val to = top
+        val hero = if (toTapped && !skipped) from.hero else null
+        start(Running(from, to, forward = false, fadeUp = fadesUp(to), millis = millis(from, to, forward = false), flip = flips(from, to), hero = hero))
+        return true
     }
 
     private fun timing(screen: S): NavTiming = motion(screen).timing
@@ -202,7 +243,66 @@ internal fun Modifier.ignoreInput(): Modifier = composed {
         }
     }
 
+/**
+ * How [entry] moves at this point of the running transition, if any: its phase, its clocks and
+ * the tapped word its header flies from or hides for.
+ */
+internal fun <S> GemNavigator<S>.transitionScope(entry: NavEntry<S>, widthPx: Float, heightPx: Float): TransitionScope {
+    val run = running
+    return when {
+        run == null -> TransitionScope(Phase.Idle, { 1f }, screenWidthPx = widthPx, screenHeightPx = heightPx)
+        // A flip turns the page as a whole, so its parts hold still as if idle.
+        run.flip -> TransitionScope(
+            Phase.Idle,
+            { 1f },
+            screenWidthPx = widthPx,
+            screenHeightPx = heightPx,
+            departing = entry === run.from,
+        )
+        entry === run.from -> {
+            val leaving = { (clock.value / run.leaveEnd).coerceIn(0f, 1f) }
+            TransitionScope(
+                phase = if (run.forward) Phase.ExitForward else Phase.ExitBack,
+                progress = leaving,
+                hero = if (run.forward) null else run.hero,
+                hiddenHeroKey = if (run.forward) run.hero?.key else null,
+                heroProgress = leaving,
+                screenWidthPx = widthPx,
+                screenHeightPx = heightPx,
+                phaseMillis = (run.totalMillis * run.leaveEnd).toInt(),
+                departing = true,
+                runProgress = { clock.value },
+                runMillis = run.totalMillis,
+            )
+        }
+        else -> TransitionScope(
+            phase = if (run.forward) Phase.EnterForward else Phase.EnterBack,
+            progress = {
+                ((clock.value - run.arriveStart) / (1f - run.arriveStart)).coerceIn(0f, 1f)
+            },
+            hero = if (run.forward) run.hero else null,
+            hiddenHeroKey = if (run.forward) null else run.hero?.key,
+            // The header keeps the leaving screen's time, so on a return that fades
+            // up late it still comes back together with the leaving page.
+            heroProgress = { (clock.value / run.leaveEnd).coerceIn(0f, 1f) },
+            screenWidthPx = widthPx,
+            screenHeightPx = heightPx,
+            phaseMillis = (run.totalMillis * (1f - run.arriveStart)).toInt(),
+            runProgress = { clock.value },
+            runMillis = run.totalMillis,
+            waiting = { clock.value < run.arriveStart },
+        )
+    }
+}
+
 val LocalBack = staticCompositionLocalOf<() -> Unit> { {} }
+
+/**
+ * Goes back once the page's work is done and has changed the page beneath (a save that adds,
+ * moves or renames a row, a sign-out that removes one): the tapped word may be gone or have
+ * moved, so the header shrinks to the default place. Cancelling stays on [LocalBack].
+ */
+val LocalFinish = staticCompositionLocalOf<() -> Unit> { {} }
 
 /**
  * Whether the page reading it is still the top of the stack, asked when needed rather than
@@ -227,52 +327,18 @@ fun <S> GemNavHost(navigator: GemNavigator<S>, modifier: Modifier = Modifier, co
     BoxWithConstraints(modifier.fillMaxSize()) {
         val widthPx = constraints.maxWidth.toFloat()
         val heightPx = constraints.maxHeight.toFloat()
+        // The size the words on the stack were placed on; not state, as nothing draws from it.
+        val placedOn = remember { floatArrayOf(widthPx, heightPx) }
+        SideEffect {
+            if (placedOn[0] != widthPx || placedOn[1] != heightPx) {
+                navigator.forgetPlaces()
+                placedOn[0] = widthPx
+                placedOn[1] = heightPx
+            }
+        }
         for (entry in visible) {
             key(entry.id) {
-                val scope = when {
-                    run == null -> TransitionScope(Phase.Idle, { 1f }, screenWidthPx = widthPx, screenHeightPx = heightPx)
-                    // A flip turns the page as a whole, so its parts hold still as if idle.
-                    run.flip -> TransitionScope(
-                        Phase.Idle,
-                        { 1f },
-                        screenWidthPx = widthPx,
-                        screenHeightPx = heightPx,
-                        departing = entry === run.from,
-                    )
-                    entry === run.from -> {
-                        val leaving = { (navigator.clock.value / run.leaveEnd).coerceIn(0f, 1f) }
-                        TransitionScope(
-                            phase = if (run.forward) Phase.ExitForward else Phase.ExitBack,
-                            progress = leaving,
-                            hero = if (run.forward) null else run.from.hero,
-                            hiddenHeroKey = if (run.forward) run.to.hero?.key else null,
-                            heroProgress = leaving,
-                            screenWidthPx = widthPx,
-                            screenHeightPx = heightPx,
-                            phaseMillis = (run.totalMillis * run.leaveEnd).toInt(),
-                            departing = true,
-                            runProgress = { navigator.clock.value },
-                            runMillis = run.totalMillis,
-                        )
-                    }
-                    else -> TransitionScope(
-                        phase = if (run.forward) Phase.EnterForward else Phase.EnterBack,
-                        progress = {
-                            ((navigator.clock.value - run.arriveStart) / (1f - run.arriveStart)).coerceIn(0f, 1f)
-                        },
-                        hero = if (run.forward) run.to.hero else null,
-                        hiddenHeroKey = if (run.forward) null else run.from.hero?.key,
-                        // The header keeps the leaving screen's time, so on a return that fades
-                        // up late it still comes back together with the leaving page.
-                        heroProgress = { (navigator.clock.value / run.leaveEnd).coerceIn(0f, 1f) },
-                        screenWidthPx = widthPx,
-                        screenHeightPx = heightPx,
-                        phaseMillis = (run.totalMillis * (1f - run.arriveStart)).toInt(),
-                        runProgress = { navigator.clock.value },
-                        runMillis = run.totalMillis,
-                        waiting = { navigator.clock.value < run.arriveStart },
-                    )
-                }
+                val scope = navigator.transitionScope(entry, widthPx, heightPx)
                 val leaving = run != null && entry === run.from
                 val turn = if (run != null && run.flip) {
                     Modifier.flipping({ navigator.clock.value }, leaving, run.forward)

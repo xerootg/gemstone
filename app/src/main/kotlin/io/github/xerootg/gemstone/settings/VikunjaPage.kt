@@ -36,6 +36,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import io.github.xerootg.gemstone.motion.HeroOrigin
 import io.github.xerootg.gemstone.GemApp
 import io.github.xerootg.gemstone.Screen
 import io.github.xerootg.gemstone.motion.LocalTransition
@@ -78,7 +79,7 @@ internal fun vikunjaLine(state: VikunjaAccount.State): String = when (state) {
  * the providers found are asked for again.
  */
 @Composable
-fun VikunjaAccountScreen(app: GemApp, open: (Screen) -> Unit) {
+fun VikunjaAccountScreen(app: GemApp, open: (Screen, HeroOrigin?) -> Unit) {
     val vikunja = app.vikunja
     val state by vikunja.account.state.collectAsState()
     GemScreen("vikunja", contentTop = SettingsTop) {
@@ -136,7 +137,7 @@ private fun SignedIn(vikunja: Vikunja, state: VikunjaAccount.State.SignedIn) {
 }
 
 @Composable
-private fun SignedOut(vikunja: Vikunja, state: VikunjaAccount.State.SignedOut, open: (Screen) -> Unit) {
+private fun SignedOut(vikunja: Vikunja, state: VikunjaAccount.State.SignedOut, open: (Screen, HeroOrigin?) -> Unit) {
     val scope = rememberCoroutineScope()
     var address by rememberSaveable { mutableStateOf(state.server.orEmpty()) }
     var found by remember { mutableStateOf<Vikunja.LookUp.Found?>(null) }
@@ -169,11 +170,11 @@ private fun SignedOut(vikunja: Vikunja, state: VikunjaAccount.State.SignedOut, o
     found?.let { ways ->
         Spacer(Modifier.height(gemUnits(16f)))
         for (provider in ways.providers) {
-            SettingRow("sign in with ${provider.name.ifBlank { provider.key }}") { open(Screen.VikunjaSignIn(ways, provider)) }
+            SettingLink("sign in with ${provider.name.ifBlank { provider.key }}", title = "sign in") { open(Screen.VikunjaSignIn(ways, provider), it) }
         }
         if (ways.local) {
-            SettingRow("sign in with a user name and password", detail = "typed here and sent to your server; neither is kept") {
-                open(Screen.VikunjaPassword(ways))
+            SettingLink("sign in with a user name and password", title = "sign in", detail = "typed here and sent to your server; neither is kept") {
+                open(Screen.VikunjaPassword(ways), it)
             }
         }
     }
