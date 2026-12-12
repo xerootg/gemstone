@@ -63,6 +63,10 @@ class Nextcloud(
     @Volatile
     private var waiting: Job? = null
 
+    // Held while a wait is stopped or replaced, and while a granted app password is kept, so a
+    // sign-in stopped in between is never kept.
+    private val turn = Any()
+
     /**
      * Starts a sign-in on the server the owner typed and waits, in [scope], for access to be
      * granted. A sign-in already waiting is stopped first. Call on the main thread.
@@ -87,23 +91,26 @@ class Nextcloud(
         // Started lazily, so it is the one waiting before it can say how it ended; a wait that
         // was stopped meanwhile says nothing over the one that replaced it.
         val job = scope.launch(start = CoroutineStart.LAZY) {
-            val outcome = await(started)
-            if (waiting === coroutineContext[Job]) {
+            val me = coroutineContext[Job]
+            val outcome = await(started) { waiting === me }
+            if (waiting === me) {
                 _signIn.value = when (outcome) {
                     Outcome.SignedIn -> SignIn.Idle
                     is Outcome.Problem -> SignIn.Ended(outcome.line)
                 }
             }
         }
-        waiting = job
+        synchronized(turn) { waiting = job }
         job.start()
         return Start.Open(started.login)
     }
 
     /** Stops a sign-in waiting; the server lets it run out on its own. */
     fun stopSignIn() {
-        waiting?.cancel()
-        waiting = null
+        synchronized(turn) {
+            waiting?.cancel()
+            waiting = null
+        }
         _signIn.value = SignIn.Idle
     }
 
@@ -118,9 +125,10 @@ class Nextcloud(
      * the server's [NextcloudLoginFlow.LIFETIME_MS] is up. No network or a server error for a
      * moment is asked through, as the owner may be switching networks in the browser. Once
      * granted, the app password is sealed at once (the server gives it only once), then the user
-     * and the server's version are read.
+     * and the server's version are read. One granted after [current] stops holding (the owner
+     * stopped this sign-in or started another) is deleted at the server rather than kept.
      */
-    suspend fun await(started: NextcloudLoginFlow.Started): Outcome {
+    suspend fun await(started: NextcloudLoginFlow.Started, current: () -> Boolean = { true }): Outcome {
         val until = clock() + NextcloudLoginFlow.LIFETIME_MS
         while (clock() < until) {
             val poll = try {
@@ -129,13 +137,38 @@ class Nextcloud(
                 NextcloudLoginFlow.Poll.Pending
             }
             if (poll is NextcloudLoginFlow.Poll.Granted) {
-                withContext(Dispatchers.IO + NonCancellable) { account.save(poll.login) }
+                val problem = withContext(Dispatchers.IO + NonCancellable) { keep(poll.login, current) }
+                if (problem != null) return problem
                 refresh()
                 return Outcome.SignedIn
             }
             pause(NextcloudLoginFlow.EVERY_MS)
         }
         return Outcome.Problem(RAN_OUT)
+    }
+
+    /**
+     * Seals and keeps [login] if its sign-in is still [current]; null when kept. One that is no
+     * longer wanted, or that the key store fails to seal, is deleted at the server, as no one
+     * else holds it; if the server does not hear that, the line says where to remove it.
+     */
+    private suspend fun keep(login: NextcloudLogin, current: () -> Boolean): Outcome.Problem? {
+        val kept = try {
+            synchronized(turn) { current().also { if (it) account.save(login) } }
+        } catch (e: Exception) {
+            return revoke(login, NOT_SEALED)
+        }
+        return if (kept) null else revoke(login, "the sign-in was stopped")
+    }
+
+    private suspend fun revoke(login: NextcloudLogin, line: String): Outcome.Problem {
+        val gone = try {
+            client.deleteAppPassword(login)
+            true
+        } catch (e: NextcloudException) {
+            e.kind == NextcloudException.Kind.SignedOut
+        }
+        return Outcome.Problem(if (gone) line else "$line; remove gemstone under devices & sessions in nextcloud's security settings")
     }
 
     /**
@@ -192,6 +225,7 @@ class Nextcloud(
         // An ask cut off after the server granted access uses up the sign-in there and leaves an
         // app password no one holds, so the line says where to remove it.
         const val RAN_OUT = "the sign-in ran out of time before access was granted. start again; if gemstone already shows under devices & sessions in nextcloud's security settings, remove it there."
+        const val NOT_SEALED = "this phone's key store could not keep the app password, so it was not kept. try again"
         const val NOT_DELETED = "signed out here, but nextcloud did not answer: remove gemstone under devices & sessions in its security settings"
     }
 }

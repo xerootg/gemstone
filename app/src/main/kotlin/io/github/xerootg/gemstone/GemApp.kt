@@ -4,6 +4,7 @@ import android.app.Application
 import android.os.Build
 import android.os.LocaleList
 import android.os.Process
+import android.os.SystemClock
 import android.util.Log
 import android.util.Xml
 import io.github.xerootg.gemstone.data.AppChoices
@@ -374,7 +375,8 @@ class GemApp : Application() {
             NextcloudAccount(sealedPrefs, secrets),
             NextcloudClient(NextcloudCalls(http)),
             CoroutineScope(SupervisorJob() + Dispatchers.IO),
-            System::currentTimeMillis,
+            // Time since boot, so changing the phone's clock neither stretches nor cuts the sign-in's wait.
+            SystemClock::elapsedRealtime,
         )
         // Made only while switched on in settings, so while off nothing is ever asked of the service.
         val switches = CoroutineScope(SupervisorJob() + Dispatchers.Default)

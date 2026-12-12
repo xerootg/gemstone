@@ -2,6 +2,7 @@ package io.github.xerootg.gemstone.nextcloud
 
 import io.github.xerootg.gemstone.backup.InstallBox
 import io.github.xerootg.gemstone.backup.MapFile
+import io.github.xerootg.gemstone.sources.SecretBox
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -267,5 +268,38 @@ class NextcloudTest {
         assertEquals(Nextcloud.SignIn.Ended(Nextcloud.RAN_OUT), nextcloud.signIn.value)
         nextcloud.dismissEnded()
         assertEquals(Nextcloud.SignIn.Idle, nextcloud.signIn.value)
+    }
+
+    @Test
+    fun anAppPasswordGrantedAfterTheSignInWasStoppedIsDeletedNotKept() {
+        val started = started()
+        server.takeRequest()
+        server.enqueue(json(granted))
+        server.enqueue(json("""{"ocs":{"meta":{"statuscode":200},"data":[]}}"""))
+        val outcome = runBlocking { nextcloud.await(started) { false } }
+        assertTrue(outcome is Nextcloud.Outcome.Problem)
+        server.takeRequest()
+        val delete = server.takeRequest()
+        assertEquals("DELETE", delete.method)
+        assertEquals("/ocs/v2.php/core/apppassword", delete.requestUrl!!.encodedPath)
+        assertEquals(Credentials.basic("sam@example.org", "app-pass-123"), delete.getHeader("Authorization"))
+        assertEquals(NextcloudAccount.State.SignedOut(), account.state.value)
+    }
+
+    @Test
+    fun anAppPasswordTheKeyStoreCannotSealIsDeletedAndSaysSo() {
+        val broken = object : SecretBox {
+            override fun seal(plain: String): String = throw IllegalStateException("key store unavailable")
+
+            override fun open(sealed: String): String? = null
+        }
+        val rig = Nextcloud(NextcloudAccount(MapFile(), broken), NextcloudClient(NextcloudCalls(OkHttpClient())), CoroutineScope(SupervisorJob() + Dispatchers.IO), { now }, { now += it })
+        val started = started()
+        server.takeRequest()
+        server.enqueue(json(granted))
+        server.enqueue(json("""{"ocs":{"meta":{"statuscode":200},"data":[]}}"""))
+        assertEquals(Nextcloud.Outcome.Problem(Nextcloud.NOT_SEALED), runBlocking { rig.await(started) })
+        server.takeRequest()
+        assertEquals("DELETE", server.takeRequest().method)
     }
 }
