@@ -1,13 +1,11 @@
 package io.github.xerootg.gemstone.pictures
 
+import io.github.xerootg.gemstone.ui.GemList
+import io.github.xerootg.gemstone.ui.ListLead
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -15,10 +13,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
-import io.github.xerootg.gemstone.music.ListGap
-import io.github.xerootg.gemstone.ui.RunOut
-import io.github.xerootg.gemstone.ui.listFoot
-import io.github.xerootg.gemstone.ui.scrollBar
 import io.github.xerootg.gemstone.ui.gemUnits
 
 /** Where the grid starts under the top of its area, the line above it keeping its room. */
@@ -28,14 +22,14 @@ private const val GridTop = 45f
 private const val AheadRows = 4
 
 /**
- * A grid of [count] tiles two across, 272 units wide: a [ListGap] gap, then [line] (the one line a
- * grid shows when it is loading, empty, cannot be read or is sharing), whose room stays whether or
- * not there is a line so the grid never jumps, then the tiles from [GridTop] down, and room after
- * the last row for it to scroll clear of the bottom edge. [onNearEnd] is asked whenever the last
- * rows come into view, for a list read a page at a time.
+ * A grid of [count] tiles two across, 272 units wide, in the list frame: [line] (the one line a
+ * grid shows when it is empty, cannot be read or is sharing), whose room stays whether or not
+ * there is a line so the grid never jumps, then the tiles from [GridTop] down. While [loading] it
+ * shows the loading line alone, and the tiles fade in as they arrive. [onNearEnd] is asked
+ * whenever the last rows come into view, for a list read a page at a time.
  */
 @Composable
-fun PictureGrid(count: Int, line: (@Composable () -> Unit)?, onNearEnd: () -> Unit = {}, tile: @Composable (Int) -> Unit) {
+fun PictureGrid(count: Int, line: (@Composable () -> Unit)?, loading: Boolean = false, onNearEnd: () -> Unit = {}, tile: @Composable (Int) -> Unit) {
     val list = rememberLazyListState()
     val rows = (count + 1) / 2
     val nearEnd by rememberUpdatedState(onNearEnd)
@@ -45,16 +39,11 @@ fun PictureGrid(count: Int, line: (@Composable () -> Unit)?, onNearEnd: () -> Un
             if (last >= rows - AheadRows) nearEnd()
         }
     }
-    LazyColumn(
-        Modifier.fillMaxSize().scrollBar(list),
-        list,
-        contentPadding = PaddingValues(bottom = listFoot() + gemUnits(RunOut)),
-    ) {
+    GemList(state = list, loading = loading) {
+        if (loading) return@GemList
         item(key = "line") {
             // A long line (a reason that wraps) pushes the grid down rather than running into it.
-            Box(Modifier.fillMaxWidth().heightIn(min = gemUnits(GridTop))) {
-                if (line != null) Box(Modifier.padding(top = gemUnits(ListGap))) { line() }
-            }
+            Box(Modifier.fillMaxWidth().heightIn(min = gemUnits(GridTop - ListLead))) { line?.invoke() }
         }
         items(rows, key = { it }) { row ->
             Row {

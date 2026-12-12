@@ -1,14 +1,9 @@
 package io.github.xerootg.gemstone.contacts
 
+import io.github.xerootg.gemstone.ui.GemList
+import androidx.compose.foundation.layout.navigationBarsPadding
 import io.github.xerootg.gemstone.ui.AllLines
-import io.github.xerootg.gemstone.ui.scrubberWidth
-import io.github.xerootg.gemstone.ui.scrollBar
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.navigationBars
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
@@ -21,7 +16,6 @@ import kotlinx.coroutines.withContext
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
 import io.github.xerootg.gemstone.GemApp
 import android.content.Context
 import androidx.compose.ui.platform.LocalContext
@@ -32,7 +26,6 @@ import io.github.xerootg.gemstone.email.rememberMail
 import io.github.xerootg.gemstone.email.writeFrom
 import io.github.xerootg.gemstone.ui.rememberReturns
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.ui.Alignment
 import io.github.xerootg.gemstone.ui.AlphabetScrubber
 import io.github.xerootg.gemstone.ui.groupLetter
@@ -48,9 +41,6 @@ import io.github.xerootg.gemstone.ui.OverlayState
 import io.github.xerootg.gemstone.ui.GemPivot
 import io.github.xerootg.gemstone.ui.GemRow
 import io.github.xerootg.gemstone.ui.GemScreen
-import io.github.xerootg.gemstone.ui.gemUnits
-import io.github.xerootg.gemstone.music.ListGap
-import io.github.xerootg.gemstone.ui.Status
 
 private fun pinOf(contact: Contact) = Pin.Contact(contact.lookup, contact.id, contact.name)
 
@@ -72,28 +62,28 @@ fun ContactsScreen(app: GemApp, requestAccess: () -> Unit, onOpen: (Contact) -> 
     val palette = LocalPalette.current
     GemScreen("contacts", contentTop = 65f) {
         if (!granted) {
-            GemRow(
-                title = "allow contacts access",
-                detail = "needed to list your contacts here",
-                detailLines = AllLines,
-                onClick = requestAccess,
-            )
+            GemList {
+                item {
+                    GemRow(
+                        title = "allow contacts access",
+                        detail = "needed to list your contacts here",
+                        detailLines = AllLines,
+                        onClick = requestAccess,
+                    )
+                }
+            }
             return@GemScreen
         }
         val favourites = remember(contacts) { contacts.filter { it.starred } }
         GemPivot(listOf("all", "favorites")) { page ->
             val shown = if (page == 0) contacts else favourites
-            if (shown.isEmpty()) {
-                Status(if (page == 0) "no contacts on this phone" else "star a contact to see it here", Modifier.padding(top = gemUnits(ListGap)))
-            } else {
-                ContactList(app, shown, grouped = page == 0, onOpen = onOpen)
-            }
+            ContactList(app, shown, grouped = page == 0, empty = if (page == 0) "no contacts on this phone" else "star a contact to see it here", onOpen = onOpen)
         }
     }
 }
 
 @Composable
-private fun ContactList(app: GemApp, contacts: List<Contact>, grouped: Boolean, onOpen: (Contact) -> Unit) {
+private fun ContactList(app: GemApp, contacts: List<Contact>, grouped: Boolean, empty: String, onOpen: (Contact) -> Unit) {
     val overlay = LocalOverlay.current
     val listState = rememberLazyListState()
     // A null entry is a letter header for the contact that follows it.
@@ -112,11 +102,7 @@ private fun ContactList(app: GemApp, contacts: List<Contact>, grouped: Boolean, 
     }
     val present = remember(rows) { rows.mapNotNull { it.first }.toSet() }
     Box(Modifier.fillMaxSize()) {
-        LazyColumn(
-            state = listState,
-            modifier = Modifier.fillMaxSize().padding(end = if (grouped) scrubberWidth() else 0.dp).then(if (grouped) Modifier else Modifier.scrollBar(listState)),
-            contentPadding = WindowInsets.navigationBars.asPaddingValues(),
-        ) {
+        GemList(state = listState, empty = empty.takeIf { contacts.isEmpty() }, index = grouped) {
             items(rows, key = { row -> (row.first ?: "c") + row.second.id }) { (header, contact) ->
                 if (header != null) {
                     LetterMarker(header, MarkerShape.Row)
@@ -162,11 +148,12 @@ fun ContactDetailScreen(app: GemApp, contact: Contact) {
     val overlay = LocalOverlay.current
     val context = LocalContext.current
     GemScreen(contact.name.lowercase()) {
-        val list = rememberLazyListState()
-        LazyColumn(Modifier.fillMaxSize().scrollBar(list), list, contentPadding = WindowInsets.navigationBars.asPaddingValues()) {
-            val loaded = methods ?: return@LazyColumn
-            val viaApps = appMethods ?: return@LazyColumn
-            val conversations = talks ?: return@LazyColumn
+        val loaded = methods
+        val viaApps = appMethods
+        val conversations = talks
+        // The page comes in whole once every part is read, fading in as one.
+        GemList(loading = loaded == null || viaApps == null || conversations == null) {
+            if (loaded == null || viaApps == null || conversations == null) return@GemList
             for ((label, number) in loaded.phones) {
                 item {
                     GemRow("call $label", detail = number) { app.contacts.dial(number) }

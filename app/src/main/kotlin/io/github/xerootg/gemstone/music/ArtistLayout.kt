@@ -2,11 +2,13 @@ package io.github.xerootg.gemstone.music
 
 import io.github.xerootg.gemstone.ui.TypeRule
 import io.github.xerootg.gemstone.ui.GemType
+import io.github.xerootg.gemstone.ui.ListLead
 import kotlin.math.roundToInt
 
 /**
  * Where the artist page's parts stand, as plain numbers so they can be checked without a screen.
- * Units are the canvas's, counted from the top of a section's scrolling area.
+ * Units are the canvas's, counted from under the gap every list opens with at the top of a
+ * section's scrolling area ([ListLead]).
  */
 object ArtistLayout {
     /**
@@ -14,10 +16,10 @@ object ArtistLayout {
      * album row does under the toolbar and its heading, so every section's content starts on one
      * line. The line naming the catalogue they came from stands where that heading would.
      */
-    const val LeadIn = 110f
+    const val LeadIn = 94f
 
     /** Where the catalogue's line hangs in the lead-in, as a list heading does under a toolbar. */
-    const val LeadInLine = 88f
+    const val LeadInLine = 72f
 
     /** Where a stand-in line hangs in a section with a lead-in: the heading's place less its own 16. */
     const val LeadInStandIn = LeadInLine - 16f
@@ -26,7 +28,7 @@ object ArtistLayout {
     const val NameStandIn = 16f
 
     /** The artist's name in about: where its first line's box starts, the block one line takes, and each further line. */
-    const val NameTop = 48f
+    const val NameTop = 32f
     const val NameBlock = 58f
     val NamePitch = GemType.Huge.lineHeight.value * TypeRule.UnitsPerSp
 

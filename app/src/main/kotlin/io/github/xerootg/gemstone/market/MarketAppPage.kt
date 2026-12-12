@@ -1,5 +1,6 @@
 package io.github.xerootg.gemstone.market
 
+import io.github.xerootg.gemstone.ui.GemList
 import io.github.xerootg.gemstone.ui.hangFrom
 import android.os.Process
 import androidx.compose.foundation.layout.Box
@@ -151,10 +152,10 @@ private fun Details(app: GemApp, provider: MarketProvider, shelves: AppShelves, 
             }
         }
     }
-    Listing {
+    GemList {
         item {
             val follow = details?.source?.let { source -> ToolbarAction(GemIcon.Add, "add to obtainium", enabled = obtainium == true) { obtainiumFailed = !Obtainium.add(context, source) } }
-            GemToolbar(actions(details, step, launch != null, install) { launch?.let { launchApp(app, it) } } + listOfNotNull(follow), Modifier.padding(top = gemUnits(16f)), gap = 20f)
+            GemToolbar(actions(details, step, launch != null, install) { launch?.let { launchApp(app, it) } } + listOfNotNull(follow), gap = 20f)
         }
         details?.let { blockedLine(it, launch != null) }
         if (details?.source != null && obtainium == false) item { Status(Obtainium.NotInstalled, color = LocalPalette.current.text.copy(alpha = 0.6f)) }
@@ -322,7 +323,7 @@ internal fun sizeWords(bytes: Long): String = when {
 private fun Screenshots(app: GemApp, provider: MarketProvider, entry: MarketApp, open: (Screen, HeroOrigin?) -> Unit) {
     val shelf = rememberShelf("screenshots", listOf(provider), entry.key) { it, page -> it.apps?.screenshots(entry.key, page) }
     val recovery = rememberRecovery(app, open)
-    Listing {
+    GemList {
         shelfParts(shelf, empty = "no screenshots", none = "no screenshots", recovery = recovery) { part ->
             items(part.items.chunked(2)) { pair ->
                 Row {

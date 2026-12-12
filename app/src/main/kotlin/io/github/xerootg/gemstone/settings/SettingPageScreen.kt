@@ -1,18 +1,12 @@
 package io.github.xerootg.gemstone.settings
 
-import io.github.xerootg.gemstone.ui.scrollBar
+import io.github.xerootg.gemstone.ui.GemList
 import android.os.Process
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -91,12 +85,8 @@ fun SettingPageScreen(
 @Composable
 internal fun SettingPageFrame(title: String, content: @Composable ColumnScope.() -> Unit) {
     GemScreen(title, contentTop = SettingsTop) {
-        val scroll = rememberScrollState()
-        Column(Modifier.fillMaxSize().scrollBar(scroll).verticalScroll(scroll).navigationBarsPadding()) {
-            Spacer(Modifier.height(gemUnits(SettingsLead)))
-            content()
-            Spacer(Modifier.height(gemUnits(SettingsTail)))
-        }
+        // One block in the list frame, which gives it the list's gap, room at the foot and the scroll bar.
+        GemList { item { Column { content() } } }
     }
 }
 

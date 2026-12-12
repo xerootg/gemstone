@@ -1,5 +1,6 @@
 package io.github.xerootg.gemstone.settings
 
+import io.github.xerootg.gemstone.ui.GemList
 import android.annotation.SuppressLint
 import android.os.Handler
 import android.os.Looper
@@ -10,14 +11,12 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -54,8 +53,6 @@ import io.github.xerootg.gemstone.ui.GemTextBox
 import io.github.xerootg.gemstone.ui.GemWideButton
 import io.github.xerootg.gemstone.ui.LocalPalette
 import io.github.xerootg.gemstone.ui.gemUnits
-import io.github.xerootg.gemstone.ui.listFoot
-import io.github.xerootg.gemstone.ui.scrollBar
 import io.github.xerootg.gemstone.ui.Explain
 import io.github.xerootg.gemstone.ui.waiting
 import io.github.xerootg.gemstone.ui.busyLabel
@@ -83,11 +80,7 @@ fun VikunjaAccountScreen(app: GemApp, open: (Screen) -> Unit) {
     val state by vikunja.account.state.collectAsState()
     GemScreen("vikunja", contentTop = SettingsTop) {
         val list = rememberLazyListState()
-        LazyColumn(
-            Modifier.fillMaxSize().imePadding().scrollBar(list),
-            list,
-            contentPadding = PaddingValues(top = gemUnits(SettingsLead), bottom = listFoot() + gemUnits(SettingsTail)),
-        ) {
+        GemList(state = list, form = true) {
             when (val now = state) {
                 // One item each, laid out as a column: the page is short, and its parts change together.
                 is VikunjaAccount.State.SignedIn -> item(key = "signed in") { Column { SignedIn(vikunja, now) } }
@@ -194,11 +187,7 @@ fun VikunjaPasswordScreen(app: GemApp, found: Vikunja.LookUp.Found, done: () -> 
     var said by remember { mutableStateOf<String?>(null) }
     GemScreen("sign in", contentTop = SettingsTop) {
         val list = rememberLazyListState()
-        LazyColumn(
-            Modifier.fillMaxSize().imePadding().scrollBar(list),
-            list,
-            contentPadding = PaddingValues(top = gemUnits(SettingsLead), bottom = listFoot() + gemUnits(SettingsTail)),
-        ) {
+        GemList(state = list, form = true) {
             item(key = "about") { Explain("your vikunja user name and password, as on its own sign-in page.", form = true) }
             item(key = "user") { GemTextBox(user, { user = it; said = null }, "user name", kind = EntryKind.Name) }
             item(key = "password") { GemTextBox(password, { password = it; said = null }, "password", kind = EntryKind.Secret) }

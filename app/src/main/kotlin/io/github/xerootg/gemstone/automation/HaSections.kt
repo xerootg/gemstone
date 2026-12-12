@@ -1,10 +1,6 @@
 package io.github.xerootg.gemstone.automation
 
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.asPaddingValues
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.navigationBars
-import androidx.compose.foundation.lazy.LazyColumn
+import io.github.xerootg.gemstone.ui.GemList
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -56,7 +52,7 @@ private const val LOCK_POLL_MS = 4000L
 @Composable
 fun HaPage(app: GemApp, title: String, focus: String?, open: (Screen) -> Unit, onConfirm: (Confirmation) -> Unit) {
     val ha by app.automation.homeAssistant.collectAsState()
-    val server = ha ?: return Status(NOT_SIGNED_IN)
+    val server = ha ?: return GemList(empty = NOT_SIGNED_IN)
     HaSection(app, server, if (title == HaSource.LOCKS) HaDomain.LOCK else HaDomain.SCENE, focus, open, onConfirm)
 }
 
@@ -132,7 +128,7 @@ private fun HaSection(app: GemApp, ha: HomeAssistantActions, domain: String, foc
     val actions = remember(view, list, tick, moving) {
         (view.entities.orEmpty().filter { e -> e.entityId == visiting?.entityId || list.any { it.id == e.entityId } }).associate { it.entityId to ha.actionOf(it) }
     }
-    LazyColumn(Modifier.fillMaxSize(), state, contentPadding = WindowInsets.navigationBars.asPaddingValues()) {
+    GemList(state = state) {
         item(key = "problem") {
             // Tapping the line asks the server again at once.
             view.problem?.let { Status(it, Modifier.gemPress(highlight = palette.text) { ha.refreshLater(app) }) }
@@ -273,7 +269,7 @@ private fun HomeAssistantActions.refreshLater(app: GemApp) = app.automation.laun
 fun HaChooseScreen(app: GemApp, domain: String) {
     val ha by app.automation.homeAssistant.collectAsState()
     GemScreen("choose ${plural(domain)}") {
-        val server = ha ?: return@GemScreen Status(NOT_SIGNED_IN)
+        val server = ha ?: return@GemScreen GemList(empty = NOT_SIGNED_IN)
         LaunchedEffect(server) { server.refresh() }
         EntityPicker(app, server, domain)
     }
@@ -297,7 +293,7 @@ private fun EntityPicker(app: GemApp, ha: HomeAssistantActions, domain: String) 
     val rows = chosen.map { it to true } +
         reported.filter { e -> chosen.none { it.id == e.entityId } }.sortedBy { it.name.lowercase() }.map { Chosen(it.entityId, it.name) to false }
     val words = plural(domain)
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = WindowInsets.navigationBars.asPaddingValues()) {
+    GemList {
         item(key = "about") {
             Explain("$words switched on show on the automation page, in this order; tap one to switch it, hold one to move it", form = true)
         }

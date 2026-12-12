@@ -1,5 +1,6 @@
 package io.github.xerootg.gemstone.pictures
 
+import io.github.xerootg.gemstone.ui.GemList
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -47,18 +48,22 @@ fun PicturesScreen(app: GemApp, open: (Screen, HeroOrigin?) -> Unit) {
     val source by app.pictures.source.collectAsState()
     GemScreen("pictures", contentTop = 65f) {
         if (account == null) {
-            GemRow(
-                title = "add an immich server",
-                detail = "your albums and timeline from immich show here",
-                detailLines = AllLines,
-            ) { open(Screen.Account(null, Account.IMMICH), null) }
+            GemList {
+                item {
+                    GemRow(
+                        title = "add an immich server",
+                        detail = "your albums and timeline from immich show here",
+                        detailLines = AllLines,
+                    ) { open(Screen.Account(null, Account.IMMICH), null) }
+                }
+            }
             return@GemScreen
         }
         HoldTiming {
             GemPivot(Sections) { page ->
                 // The account's source is built off the main thread; until then the section is loading.
                 when (val built = source) {
-                    null -> PictureGrid(0, line = { Status("loading", busy = true) }) {}
+                    null -> PictureGrid(0, line = null, loading = true) {}
                     else -> FolderSection(app, built, albums = page == 0, open)
                 }
             }
@@ -94,7 +99,7 @@ private fun FolderSection(app: GemApp, source: ImmichSource, albums: Boolean, op
         attempt++
     }
     when (val shown = folders) {
-        Folders.Loading -> PictureGrid(0, line = { Status("loading", busy = true) }) {}
+        Folders.Loading -> PictureGrid(0, line = null, loading = true) {}
         is Folders.Failed -> PictureGrid(0, line = {
             Status(troubleLine(shown.trouble), Modifier.gemPress(highlight = palette.text, onClick = retry))
         }) {}

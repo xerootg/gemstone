@@ -1,6 +1,6 @@
 package io.github.xerootg.gemstone.apps
 
-import io.github.xerootg.gemstone.ui.scrubberWidth
+import io.github.xerootg.gemstone.ui.GemList
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -9,18 +9,15 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.ui.platform.LocalDensity
 import io.github.xerootg.gemstone.ui.PressText
 import io.github.xerootg.gemstone.ui.hangFrom
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.BasicTextField
@@ -105,11 +102,9 @@ fun AppsScreen(app: GemApp) {
                 if (target >= 0) listState.requestScrollToItem(target)
             }
             Box(Modifier.fillMaxSize().imePadding()) {
-                LazyColumn(
-                    state = listState,
-                    modifier = Modifier.fillMaxSize().padding(end = scrubberWidth()),
-                    contentPadding = WindowInsets.navigationBars.asPaddingValues(),
-                ) {
+                // A form: the search box above it holds the keyboard, which scrolling or a tap in
+                // the list takes away.
+                GemList(state = listState, form = true, index = true) {
                     items(list.rows, key = { row -> row.key }) { row ->
                         when (row) {
                             is LetterRow.Header -> LetterMarker(row.letter, MarkerShape.Row, onClickLabel = "choose a letter") { jumping = true }

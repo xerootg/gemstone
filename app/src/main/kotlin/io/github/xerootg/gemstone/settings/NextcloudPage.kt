@@ -1,12 +1,9 @@
 package io.github.xerootg.gemstone.settings
 
+import io.github.xerootg.gemstone.ui.GemList
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -32,8 +29,6 @@ import io.github.xerootg.gemstone.ui.GemScreen
 import io.github.xerootg.gemstone.ui.GemTextBox
 import io.github.xerootg.gemstone.ui.GemWideButton
 import io.github.xerootg.gemstone.ui.gemUnits
-import io.github.xerootg.gemstone.ui.listFoot
-import io.github.xerootg.gemstone.ui.scrollBar
 import kotlinx.coroutines.launch
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
@@ -79,11 +74,7 @@ fun NextcloudAccountScreen(app: GemApp) {
     LaunchedEffect(Unit) { nextcloud.refresh() }
     GemScreen("nextcloud", contentTop = SettingsTop) {
         val list = rememberLazyListState()
-        LazyColumn(
-            Modifier.fillMaxSize().imePadding().scrollBar(list),
-            list,
-            contentPadding = PaddingValues(top = gemUnits(SettingsLead), bottom = listFoot() + gemUnits(SettingsTail)),
-        ) {
+        GemList(state = list, form = true) {
             // One item each, laid out as a column: the page is short, and its parts change together.
             when (val phase = snapshot.phase) {
                 is Nextcloud.Phase.SignedIn -> item(key = "signed in") { Column { SignedIn(nextcloud, snapshot, phase) } }

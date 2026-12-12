@@ -1,5 +1,6 @@
 package io.github.xerootg.gemstone.market
 
+import io.github.xerootg.gemstone.ui.GemList
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -96,7 +97,7 @@ internal fun UpdatesList(providers: List<MarketProvider>, open: (Screen, HeroOri
         count == 0 -> "every app from the catalogue is up to date"
         else -> null
     }
-    Listing {
+    GemList {
         item { Box(Modifier.height(gemUnits(16f))) }
         item {
             val label = if (count > 1) "update all ${countWord(count)}" else "update all"

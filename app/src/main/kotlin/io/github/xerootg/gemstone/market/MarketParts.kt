@@ -1,12 +1,7 @@
 package io.github.xerootg.gemstone.market
 
-import androidx.compose.foundation.lazy.rememberLazyListState
-import io.github.xerootg.gemstone.ui.scrollBar
-import androidx.compose.foundation.layout.Box
+import io.github.xerootg.gemstone.ui.GemList
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -43,16 +38,11 @@ import io.github.xerootg.gemstone.motion.LocalTransition
 import io.github.xerootg.gemstone.motion.Settle
 import io.github.xerootg.gemstone.motion.gemPress
 import io.github.xerootg.gemstone.music.ArtistBackdrop
-import io.github.xerootg.gemstone.music.ListGap
 import io.github.xerootg.gemstone.music.arrived
 import io.github.xerootg.gemstone.ui.LocalPalette
 import io.github.xerootg.gemstone.ui.RoundButton
 import io.github.xerootg.gemstone.ui.RoundSpec
 import io.github.xerootg.gemstone.ui.GemIcon
-import io.github.xerootg.gemstone.ui.ListTop
-import io.github.xerootg.gemstone.ui.RunOut
-import io.github.xerootg.gemstone.ui.StripTop
-import io.github.xerootg.gemstone.ui.listFoot
 import io.github.xerootg.gemstone.ui.gemUnits
 import io.github.xerootg.gemstone.ui.Heading
 import io.github.xerootg.gemstone.ui.Status
@@ -140,8 +130,7 @@ internal fun <T> rememberAnswer(vararg keys: Any?, ask: suspend () -> MarketResu
  * is out, or the expand button that reads the next page. [none] stands for the whole shelf when
  * no provider has it. On a [pullable] page, each app catalogue's heading also offers a screen
  * reader what pulling the list down does: bringing the catalogue's copy up to date. A line that
- * stands for the whole shelf comes after the list's gap of [lead] units, as a heading does; a
- * shelf right under a toolbar, whose own gap is that gap, passes none.
+ * stands for the whole shelf comes where its first heading would.
  */
 internal fun <T> LazyListScope.shelfParts(
     shelf: Shelf<T>,
@@ -149,11 +138,10 @@ internal fun <T> LazyListScope.shelfParts(
     none: String,
     recovery: Recovery,
     pullable: Boolean = false,
-    lead: Float = ListGap,
     body: LazyListScope.(ShelfPart<T>) -> Unit,
 ) {
-    val parts = shelf.parts ?: return item { Status("loading", Modifier.padding(top = gemUnits(lead)), busy = true) }
-    if (parts.isEmpty()) return item { Status(none, Modifier.padding(top = gemUnits(lead))) }
+    val parts = shelf.parts ?: return item { Status("loading", busy = true) }
+    if (parts.isEmpty()) return item { Status(none) }
     for (part in parts) {
         val freshen = part.provider.apps?.takeIf { pullable }?.let { shelves -> { shelves.freshen(force = true) } }
         item(key = "heading-${part.provider.id}") { PartHeading(part.provider.name, freshen) }
@@ -260,21 +248,14 @@ internal fun Modifier.spokenAsStage(line: CharSequence): Modifier {
 
 private val Percent = Regex(",? *\\d+%")
 
-/** A list filling its section, running on [RunOut] units past its last item and clear of the navigation bar. */
-@Composable
-internal fun Listing(modifier: Modifier = Modifier, content: LazyListScope.() -> Unit) {
-    val list = rememberLazyListState()
-    LazyColumn(modifier.fillMaxSize().scrollBar(list), list, contentPadding = PaddingValues(bottom = listFoot() + gemUnits(RunOut)), content = content)
-}
-
 /**
- * A line standing alone on a strip page while it has no strip (loading, or nothing to show):
- * placed where it will stay once the strip and the list under it are there, the list's gap below
- * the list's top, clear of the header's lower strokes.
+ * A line standing alone on a strip page while it has no strip (loading, or nothing to show), in
+ * the list frame: from the list line, after the list's gap, where it will stay once the strip and
+ * the list under it are there.
  */
 @Composable
 internal fun StripPageLine(line: @Composable () -> Unit) {
-    Box(Modifier.padding(top = gemUnits(ListTop - StripTop + ListGap))) { line() }
+    GemList { item { line() } }
 }
 
 /**

@@ -1,16 +1,12 @@
 package io.github.xerootg.gemstone.music
 
+import io.github.xerootg.gemstone.ui.GemList
+import io.github.xerootg.gemstone.ui.ListTop
 import io.github.xerootg.gemstone.ui.hangFrom
-import io.github.xerootg.gemstone.ui.scrollBar
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
@@ -33,7 +29,6 @@ import io.github.xerootg.gemstone.ui.LocalOverlay
 import io.github.xerootg.gemstone.ui.MenuAction
 import io.github.xerootg.gemstone.ui.OverlayState
 import io.github.xerootg.gemstone.ui.PageHeader
-import io.github.xerootg.gemstone.ui.RunOut
 import io.github.xerootg.gemstone.ui.GemText
 import io.github.xerootg.gemstone.ui.GemType
 import io.github.xerootg.gemstone.ui.gemUnits
@@ -70,9 +65,6 @@ fun NowPlayingListScreen(app: GemApp) {
     }
 }
 
-@Composable
-private fun navigationBottom() = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-
 /** The chapters of the book playing, the one at the player's place marked; tapping one moves there. */
 @Composable
 private fun ChapterList(playback: Playback, chapters: List<Chapter>) {
@@ -87,11 +79,7 @@ private fun ChapterList(playback: Playback, chapters: List<Chapter>) {
         Modifier.padding(start = gemUnits(52f)).width(gemUnits(220f)).hangFrom(70f, GemType.Title).gemHeader(),
     )
     HoldTiming {
-        LazyColumn(
-            Modifier.fillMaxSize().padding(top = gemUnits(116f)).gemContent().scrollBar(list),
-            state = list,
-            contentPadding = PaddingValues(bottom = navigationBottom() + gemUnits(RunOut)),
-        ) {
+        GemList(Modifier.gemContent(), list, top = ListTop) {
             itemsIndexed(chapters, key = { index, _ -> index }) { index, chapter ->
                 SongRow(
                     title = chapter.title,
@@ -121,11 +109,7 @@ private fun QueueList(app: GemApp, playback: Playback) {
         Modifier.padding(start = gemUnits(52f)).width(gemUnits(220f)).hangFrom(70f, GemType.Title).gemHeader(),
     )
     HoldTiming {
-        LazyColumn(
-            Modifier.fillMaxSize().padding(top = gemUnits(116f)).gemContent().scrollBar(list),
-            state = list,
-            contentPadding = PaddingValues(bottom = navigationBottom() + gemUnits(RunOut)),
-        ) {
+        GemList(Modifier.gemContent(), list, top = ListTop) {
             // The same song can be queued twice, so its place is part of its key.
             itemsIndexed(queue, key = { at, item -> "$at|${item.id.encoded}" }) { at, item ->
                 SongRow(

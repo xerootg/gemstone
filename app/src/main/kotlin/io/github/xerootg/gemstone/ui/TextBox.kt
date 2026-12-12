@@ -94,7 +94,9 @@ enum class EntryKind(val options: KeyboardOptions, val oneLine: Boolean) {
  * literal text wrap onto as many lines as they need, and the enter key starts a new line: it
  * never acts on what was typed, so nothing is sent by a stray press of enter. The other [kind]s
  * are one line, for a form; a [EntryKind.Search] box hands what was typed to [onSearch] when the
- * keyboard's search key is pressed.
+ * keyboard's search key is pressed, and a box whose key is done hands it to [onDone] where given,
+ * so the keyboard's key does what the form's button beside it does. In a [GemList] form, a tap on
+ * the box keeps the keyboard where a tap anywhere else in the form takes it away.
  */
 @Composable
 fun GemTextBox(
@@ -107,6 +109,7 @@ fun GemTextBox(
     inset: Float = 8f,
     style: TextStyle = GemType.Entry,
     onSearch: () -> Unit = {},
+    onDone: (() -> Unit)? = null,
     readOnly: Boolean = false,
 ) {
     val lines = if (kind.oneLine) 1 else minLines
@@ -135,9 +138,12 @@ fun GemTextBox(
         singleLine = kind.oneLine,
         visualTransformation = if (secret) PasswordVisualTransformation() else VisualTransformation.None,
         keyboardOptions = kind.options,
-        keyboardActions = KeyboardActions(onSearch = { onSearch() }),
+        keyboardActions = KeyboardActions(
+            onSearch = { onSearch() },
+            onDone = { onDone?.invoke() ?: defaultKeyboardAction(ImeAction.Done) },
+        ),
         interactionSource = source,
-        modifier = modifier.fillMaxWidth().padding(horizontal = gemUnits(inset), vertical = gemUnits(BoxClear)),
+        modifier = modifier.fillMaxWidth().padding(horizontal = gemUnits(inset), vertical = gemUnits(BoxClear)).formField(),
         decorationBox = { field ->
             Box(
                 Modifier

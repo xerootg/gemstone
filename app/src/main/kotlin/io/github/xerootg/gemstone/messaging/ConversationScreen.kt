@@ -1,24 +1,18 @@
 package io.github.xerootg.gemstone.messaging
 
+import io.github.xerootg.gemstone.ui.GemList
 import io.github.xerootg.gemstone.ui.AllLines
 import io.github.xerootg.gemstone.ui.hangFrom
 import androidx.compose.foundation.lazy.rememberLazyListState
-import io.github.xerootg.gemstone.ui.scrollBar
 import android.text.format.DateUtils
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -61,6 +55,9 @@ import io.github.xerootg.gemstone.ui.Explain
  * notification goes away, or comes back for someone else, the page says it has gone, keeps what
  * it last showed, dimmed, and offers the app.
  */
+/** Where a conversation's messages start, under who it is with, in units. */
+private const val ConversationTop = 140f
+
 @Composable
 fun ConversationScreen(app: GemApp, screen: Screen.Conversation) {
     val inbox = rememberInbox(app)
@@ -83,11 +80,7 @@ fun ConversationScreen(app: GemApp, screen: Screen.Conversation) {
         // Every item is keyed, so a message arriving above the reply box moves the box instead of
         // rebuilding it, which would close the keyboard in the middle of typing.
         val list = rememberLazyListState()
-        LazyColumn(
-            Modifier.fillMaxSize().padding(top = gemUnits(140f)).imePadding().gemContent().scrollBar(list),
-            list,
-            contentPadding = PaddingValues(top = gemUnits(16f), bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()),
-        ) {
+        GemList(Modifier.gemContent(), list, top = ConversationTop, form = true) {
             if (live == null) {
                 item(key = "gone") { Status("the notification has gone: nothing newer shows here and replies have stopped") }
                 item(key = "openApp") {
@@ -101,7 +94,7 @@ fun ConversationScreen(app: GemApp, screen: Screen.Conversation) {
                     )
                 }
             }
-            val conversation = shown ?: return@LazyColumn
+            val conversation = shown ?: return@GemList
             val keys = messageKeys(conversation.messages)
             itemsIndexed(conversation.messages, key = { index, _ -> keys[index] }, contentType = { _, _ -> "message" }) { index, message ->
                 MessageBlock(message, conversation.group, faded = live == null, gapBelow = index < conversation.messages.lastIndex)
@@ -111,7 +104,7 @@ fun ConversationScreen(app: GemApp, screen: Screen.Conversation) {
                 // The box went with the notification; what was typed stays readable and can be
                 // copied into the app, but there is nothing to send it with here.
                 if (draft.isNotBlank()) item(key = "draft") { UnsentDraft(draft, name) }
-                return@LazyColumn
+                return@GemList
             }
             item(key = "reply") {
                 val key = live.replyKey

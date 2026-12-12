@@ -1,11 +1,8 @@
 package io.github.xerootg.gemstone.settings
 
-import androidx.compose.foundation.layout.PaddingValues
+import io.github.xerootg.gemstone.ui.GemList
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -28,8 +25,6 @@ import io.github.xerootg.gemstone.ui.GemIcon
 import io.github.xerootg.gemstone.ui.GemScreen
 import io.github.xerootg.gemstone.ui.GemTextBox
 import io.github.xerootg.gemstone.ui.GemWideButton
-import io.github.xerootg.gemstone.ui.scrollBar
-import io.github.xerootg.gemstone.ui.listFoot
 import io.github.xerootg.gemstone.ui.gemUnits
 import io.github.xerootg.gemstone.ui.Explain
 import io.github.xerootg.gemstone.ui.busyLabel
@@ -62,11 +57,7 @@ fun ScrobbleAccountScreen(app: GemApp) {
     // Opened from the scrobbling page, it starts where every settings page does.
     GemScreen("listenbrainz", contentTop = SettingsTop) {
         val list = rememberLazyListState()
-        LazyColumn(
-            Modifier.fillMaxSize().imePadding().scrollBar(list),
-            list,
-            contentPadding = PaddingValues(top = gemUnits(SettingsLead), bottom = listFoot() + gemUnits(SettingsTail)),
-        ) {
+        GemList(state = list, form = true) {
             item(key = "about") {
                 Explain("copy your user token from your profile page on listenbrainz.org and paste it here.", form = true)
             }

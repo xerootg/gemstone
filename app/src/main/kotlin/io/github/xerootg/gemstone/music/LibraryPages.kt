@@ -1,5 +1,6 @@
 package io.github.xerootg.gemstone.music
 
+import io.github.xerootg.gemstone.ui.LoadingLook
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -47,6 +48,7 @@ fun AlbumPage(app: GemApp, album: Album, open: (Screen, HeroOrigin?) -> Unit) {
             title = album.title,
             subtitle = listOfNotNull(album.artist, album.year?.toString()).joinToString(" · "),
             picture = { AlbumArt(album.artwork, gemUnits(295f), placeholder = false) },
+            loading = tracks == null,
         ) {
             // The songs follow the toolbar directly.
             item { GemToolbar(playAndQueue(actions, album.id) + keep, gap = 0f) }
@@ -77,6 +79,9 @@ fun GenrePage(app: GemApp, genre: Genre, open: (Screen, HeroOrigin?) -> Unit) {
             // An empty line until the albums are counted, so the list does not jump down.
             subtitle = albums?.let { countOf(it.size, "album", "albums") } ?: "",
             titleStyle = GenreTitle,
+            // Faint covers stand where the first albums will be until they arrive.
+            loading = albums == null,
+            placeholder = LoadingLook.Covers,
         ) {
             item { GemToolbar(playAndQueue(actions, genre.id), gap = 0f) }
             albums?.let { albumRows(actions, it, heading = false) }

@@ -52,12 +52,16 @@ internal fun KeepSection(app: GemApp, shown: Boolean, openKeep: () -> Unit) {
     when (val now = signIn) {
         KeepAccount.State.Opening -> return
         is KeepAccount.State.SignedOut -> {
-            GemRow(
-                title = "sign in to google keep",
-                detail = now.line ?: "your long-term lists from google keep show here, to read and tick off",
-                detailLines = AllLines,
-                onClick = openKeep,
-            )
+            SectionList {
+                item {
+                    GemRow(
+                        title = "sign in to google keep",
+                        detail = now.line ?: "your long-term lists from google keep show here, to read and tick off",
+                        detailLines = AllLines,
+                        onClick = openKeep,
+                    )
+                }
+            }
             return
         }
         is KeepAccount.State.SignedIn -> Unit
@@ -71,7 +75,7 @@ internal fun KeepSection(app: GemApp, shown: Boolean, openKeep: () -> Unit) {
     // The notes opened, by id; all shut when the page is opened again.
     var opened by remember { mutableStateOf(emptySet<String>()) }
     val pull = rememberPullDown(lists::refresh)
-    SectionList(top = 0f, Modifier.nestedScroll(pull)) {
+    SectionList(Modifier.nestedScroll(pull)) {
         view.line?.let { line -> item(key = "line") { Status(line, Modifier.semantics { liveRegion = LiveRegionMode.Polite }) } }
         val notes = view.notes
         when {

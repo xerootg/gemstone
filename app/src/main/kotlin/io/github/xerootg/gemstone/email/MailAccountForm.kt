@@ -1,14 +1,9 @@
 package io.github.xerootg.gemstone.email
 
+import io.github.xerootg.gemstone.ui.GemList
 import android.os.Process
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.asPaddingValues
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBars
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -65,7 +60,7 @@ fun MailAccountFormScreen(app: GemApp, id: String?) {
 
     // A fixed word: the account's own name, often a whole address, would be cut off as the title.
     GemScreen(if (existing != null) "rename" else "add an account") {
-        LazyColumn(Modifier.fillMaxSize().imePadding(), contentPadding = WindowInsets.navigationBars.asPaddingValues()) {
+        GemList(form = true) {
             item(key = "about") {
                 val about = if (existing != null) {
                     "the name the email page shows for ${existing.name}; $label names this account ${existing.match}"

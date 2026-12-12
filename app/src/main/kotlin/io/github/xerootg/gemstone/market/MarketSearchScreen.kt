@@ -1,5 +1,6 @@
 package io.github.xerootg.gemstone.market
 
+import io.github.xerootg.gemstone.ui.GemList
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -86,7 +87,7 @@ private fun NothingSearchable(open: (Screen, HeroOrigin?) -> Unit) {
 private fun Albums(app: GemApp, name: String, providers: List<MarketProvider>, query: String, actions: MarketActions, ask: ShelfAsk<MarketAlbum>) {
     val shelf = rememberShelf(name, providers, query, ask = ask)
     val recovery = rememberRecovery(app, actions.open)
-    Listing {
+    GemList {
         shelfParts(shelf, empty = NothingFound, none = NoSearch, recovery = recovery) { part ->
             items(part.items) { album ->
                 val name = rememberPlace()
@@ -103,7 +104,7 @@ private fun Albums(app: GemApp, name: String, providers: List<MarketProvider>, q
 private fun Artists(app: GemApp, providers: List<MarketProvider>, query: String, open: (Screen, HeroOrigin?) -> Unit) {
     val shelf = rememberShelf("artists", providers, query) { provider, page -> provider.search?.artists(query, page) }
     val recovery = rememberRecovery(app, open)
-    Listing {
+    GemList {
         shelfParts(shelf, empty = NothingFound, none = NoSearch, recovery = recovery) { part ->
             items(part.items) { found ->
                 val place = rememberPlace()
@@ -121,7 +122,7 @@ private fun Songs(app: GemApp, providers: List<MarketProvider>, query: String, a
     val shelf = rememberShelf("songs", providers, query) { provider, page -> provider.search?.songs(query, page) }
     val recovery = rememberRecovery(app, actions.open)
     val onPhone = app.offline.rememberOnPhone()
-    Listing {
+    GemList {
         shelfParts(shelf, empty = NothingFound, none = NoSearch, recovery = recovery) { part ->
             items(part.items) { song ->
                 SongRow(
@@ -149,7 +150,7 @@ private fun Apps(app: GemApp, providers: List<MarketProvider>, query: String, op
     val pull = rememberPullDown { providers.forEach { it.apps?.freshen(force = true) } }
     Column(Modifier.fillMaxSize().nestedScroll(pull)) {
         CatalogueLines(providers)
-        Listing {
+        GemList {
             shelfParts(shelf, empty = NothingFound, none = NoAppCatalogue, recovery = recovery, pullable = true) { part -> appRows(part, open) }
         }
     }

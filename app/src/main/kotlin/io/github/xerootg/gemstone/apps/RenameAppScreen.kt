@@ -1,13 +1,8 @@
 package io.github.xerootg.gemstone.apps
 
+import io.github.xerootg.gemstone.ui.GemList
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.asPaddingValues
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBars
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -39,7 +34,7 @@ fun RenameAppScreen(app: GemApp, key: String) {
     val back = LocalBack.current
     var name by remember { mutableStateOf(entry?.label.orEmpty()) }
     GemScreen("rename") {
-        LazyColumn(Modifier.fillMaxSize().imePadding(), contentPadding = WindowInsets.navigationBars.asPaddingValues()) {
+        GemList(form = true) {
             item(key = "about") {
                 Explain(
                     if (entry == null) "this app is no longer installed" else "the name this launcher shows for ${entry.ownLabel}. the app itself is not changed.",

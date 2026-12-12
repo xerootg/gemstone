@@ -1,10 +1,6 @@
 package io.github.xerootg.gemstone.automation
 
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.asPaddingValues
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.navigationBars
-import androidx.compose.foundation.lazy.LazyColumn
+import io.github.xerootg.gemstone.ui.GemList
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
@@ -13,13 +9,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
 import io.github.xerootg.gemstone.Screen
 import io.github.xerootg.gemstone.GemApp
 import io.github.xerootg.gemstone.settings.SettingPage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import io.github.xerootg.gemstone.ui.Status
 
 /**
  * The rows of a source with no page of its own: what its provider lists, each through
@@ -28,21 +22,22 @@ import io.github.xerootg.gemstone.ui.Status
  */
 @Composable
 fun GenericSection(app: GemApp, source: ActionSource, focus: String?, open: (Screen) -> Unit, onConfirm: (Confirmation) -> Unit) {
-    val provider = source.provider ?: return Status("not set up yet")
+    val provider = source.provider ?: return GemList(empty = "not set up yet")
     var listing by remember(provider) { mutableStateOf<Listing?>(null) }
     LaunchedEffect(provider) { listing = withContext(Dispatchers.IO) { provider.actions() } }
-    when (val now = listing) {
-        null -> Status("loading", busy = true)
-        is Listing.Failed -> Status(now.line)
-        is Listing.Listed -> {
-            val focused = now.actions.indexOfFirst { it.id == focus }
-            val state = rememberLazyListState(initialFirstVisibleItemIndex = focused.coerceAtLeast(0))
-            LazyColumn(Modifier.fillMaxSize(), state, contentPadding = WindowInsets.navigationBars.asPaddingValues()) {
-                if (now.actions.isEmpty()) item(key = "none") { Status("nothing offered yet") }
-                items(now.actions, key = { it.id }) { action ->
-                    ActionRow(app, action, action.state ?: action.kind, listOf(pinEntry(app, action), settingsEntry(open, Screen.Setting(SettingPage.Automation))), onConfirm)
-                }
-            }
+    val listed = listing as? Listing.Listed
+    val focused = listed?.actions.orEmpty().indexOfFirst { it.id == focus }
+    val state = rememberLazyListState()
+    // Once the actions arrive, the one opened from a pin is brought into view.
+    LaunchedEffect(listed != null) { if (focused >= 0) state.requestScrollToItem(focused) }
+    val empty = when (val now = listing) {
+        is Listing.Failed -> now.line
+        is Listing.Listed -> "nothing offered yet".takeIf { now.actions.isEmpty() }
+        null -> null
+    }
+    GemList(state = state, loading = listing == null, empty = empty) {
+        items(listed?.actions.orEmpty(), key = { it.id }) { action ->
+            ActionRow(app, action, action.state ?: action.kind, listOf(pinEntry(app, action), settingsEntry(open, Screen.Setting(SettingPage.Automation))), onConfirm)
         }
     }
 }

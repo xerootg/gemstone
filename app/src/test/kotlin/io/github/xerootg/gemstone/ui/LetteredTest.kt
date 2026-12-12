@@ -43,4 +43,22 @@ class LetteredTest {
         assertEquals(emptyList<LetterRow<String>>(), list.rows)
         assertEquals(emptySet<String>(), list.letters)
     }
+
+    @Test
+    fun aListStillOnItsWayLoadsAndOnlyOneFoundEmptySaysSo() {
+        val none = Lettered<String>(emptyList(), complete = true)
+        val more = Lettered<String>(emptyList(), complete = false)
+        val some = lettered(listOf("abba"), { it }, complete = false) { it }
+        // Not read yet, or nothing yet with more to come: still loading, and nothing said.
+        assertEquals(true, stillComing(null))
+        assertEquals(true, stillComing(more))
+        assertEquals(null, emptyLine(more, "nothing"))
+        assertEquals(null, emptyLine(null, "nothing"))
+        // Rows already there show, even with more to come.
+        assertEquals(false, stillComing(some))
+        assertEquals(null, emptyLine(some, "nothing"))
+        // Read to its end and empty: the line.
+        assertEquals(false, stillComing(none))
+        assertEquals("nothing", emptyLine(none, "nothing"))
+    }
 }

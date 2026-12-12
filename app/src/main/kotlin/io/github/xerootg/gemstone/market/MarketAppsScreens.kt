@@ -1,9 +1,9 @@
 package io.github.xerootg.gemstone.market
 
+import io.github.xerootg.gemstone.ui.GemList
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
@@ -28,14 +28,12 @@ import io.github.xerootg.gemstone.motion.HeroOrigin
 import io.github.xerootg.gemstone.motion.HoldTiming
 import io.github.xerootg.gemstone.motion.LocalEntryKeep
 import io.github.xerootg.gemstone.motion.gemPress
-import io.github.xerootg.gemstone.music.ListGap
 import io.github.xerootg.gemstone.music.PictureRow
 import io.github.xerootg.gemstone.music.rememberPlace
 import io.github.xerootg.gemstone.ui.LocalPalette
 import io.github.xerootg.gemstone.ui.GemPivot
 import io.github.xerootg.gemstone.ui.GemScreen
 import io.github.xerootg.gemstone.ui.StripTop
-import io.github.xerootg.gemstone.ui.gemUnits
 import io.github.xerootg.gemstone.ui.rememberPullDown
 import io.github.xerootg.gemstone.ui.Status
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -169,7 +167,7 @@ private fun AppList(app: GemApp, all: List<Lists>, name: String, revision: List<
         list?.let { provider.apps?.apps(it, page) }
     }
     val recovery = rememberRecovery(app, open)
-    Listing {
+    GemList {
         shelfParts(shelf, empty = "no apps on this list", none = NoAppCatalogue, recovery = recovery, pullable = true) { part -> appRows(part, open) }
     }
 }
@@ -179,7 +177,7 @@ private fun AppList(app: GemApp, all: List<Lists>, name: String, revision: List<
 private fun CategoryList(app: GemApp, providers: List<MarketProvider>, revision: List<Int>, open: (Screen, HeroOrigin?) -> Unit) {
     val shelf = rememberShelf(Categories, providers, copy = revision) { provider, page -> provider.apps?.categories(page) }
     val recovery = rememberRecovery(app, open)
-    Listing {
+    GemList {
         shelfParts(shelf, empty = "no categories", none = NoAppCatalogue, recovery = recovery, pullable = true) { part ->
             items(part.items) { list ->
                 val place = rememberPlace()
@@ -208,11 +206,11 @@ fun MarketAppCategoryPage(app: GemApp, providerId: String, list: MarketAppList, 
         MarketBackdrop(rememberBackdropPicture(rememberProviders(app)))
         GemScreen(list.name.lowercase()) {
             // A plain list page: its content already starts at the list's top.
-            if (provider == null) return@GemScreen if (ready) Status(NoLongerSetUp, Modifier.padding(top = gemUnits(ListGap))) else Status("loading", Modifier.padding(top = gemUnits(ListGap)), busy = true)
+            if (provider == null) return@GemScreen if (ready) GemList(empty = NoLongerSetUp) else GemList(loading = true)
             Column(Modifier.fillMaxSize().nestedScroll(pull)) {
                 CatalogueLines(providers)
                 HoldTiming {
-                    Listing {
+                    GemList {
                         shelfParts(shelf, empty = "no apps in this category", none = NoAppCatalogue, recovery = recovery, pullable = true) { part -> appRows(part, open) }
                     }
                 }

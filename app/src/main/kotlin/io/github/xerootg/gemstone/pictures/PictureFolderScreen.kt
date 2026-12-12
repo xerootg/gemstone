@@ -26,7 +26,6 @@ import kotlinx.coroutines.flow.first
 import io.github.xerootg.gemstone.sources.immich.Picture
 import io.github.xerootg.gemstone.sources.immich.PictureFolder
 import io.github.xerootg.gemstone.sources.troubleLine
-import io.github.xerootg.gemstone.ui.ListTop
 import io.github.xerootg.gemstone.ui.LocalOverlay
 import io.github.xerootg.gemstone.ui.LocalPalette
 import io.github.xerootg.gemstone.ui.MenuAction
@@ -68,9 +67,10 @@ fun PictureFolderScreen(app: GemApp, folder: PictureFolder, open: (Screen, HeroO
             FolderTitle,
             Modifier.padding(start = gemUnits(8f)).width(gemUnits(264f)).hangFrom(TitleSlotTop, FolderTitle).gemHeader(),
         )
-        Box(Modifier.fillMaxSize().padding(top = gemUnits(ListTop)).gemContent()) {
+        // The grid starts at the list line by itself.
+        Box(Modifier.fillMaxSize().gemContent()) {
             when (val built = source) {
-                null -> PictureGrid(0, line = { Status("loading", busy = true) }) {}
+                null -> PictureGrid(0, line = null, loading = true) {}
                 else -> HoldTiming { FolderGrid(app, built, folder, open) }
             }
         }
@@ -116,11 +116,10 @@ private fun FolderGrid(app: GemApp, source: ImmichSource, folder: PictureFolder,
         shareLine == Sharing -> { { Status(waiting(Sharing)) } }
         shareLine != null -> { { Status(shareLine.orEmpty()) } }
         trouble != null -> { { Status(troubleLine(trouble), Modifier.gemPress(highlight = palette.text) { app.sources.retry(); failing.retry() }) } }
-        list.items == null -> { { Status("loading", busy = true) } }
         items.isEmpty() && list.done -> { { Status("nothing in here") } }
         else -> null
     }
-    PictureGrid(items.size, line, onNearEnd = list::more) { index ->
+    PictureGrid(items.size, line, loading = list.items == null && line == null, onNearEnd = list::more) { index ->
         val picture = items[index]
         PictureTile(
             picture.artwork,

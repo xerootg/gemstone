@@ -20,6 +20,7 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -98,6 +99,7 @@ fun GemPivot(
     // between sections takes focus away first, and so does a pull on the content.
     val focus = LocalFocusManager.current
     LaunchedEffect(pager) { snapshotFlow { pager.isScrollInProgress }.collect { if (it) focus.clearFocus() } }
+    val start = LocalContentStart.current
     val density = LocalDensity.current
     val reach = with(density) { gemUnits(SectionPull.Reach).toPx() }
     val breakAt = with(density) { gemUnits(SectionPull.Break).toPx() }
@@ -115,7 +117,7 @@ fun GemPivot(
         // larger and further out than the content plane would put them; the numbers here are
         // where they show. The caption is placed by its baseline below the strip's foot, so it
         // adds nothing to the strip's height. Each moves on its own, outside the sections' move.
-        Box(Modifier.height(gemUnits(45f)).padding(start = gemUnits(StripLeft))) {
+        Box(Modifier.height(gemUnits(StripHeight)).padding(start = gemUnits(StripLeft))) {
             PivotStrip(tabs, pivot, Modifier.fillMaxHeight().gemStrip())
             if (caption != null) {
                 GemText(caption, GemType.Heading, Modifier.padding(start = gemUnits(1f)).baselineAt(CaptionBaseline).gemStripLine())
@@ -124,7 +126,7 @@ fun GemPivot(
         // The pages never follow a finger themselves: only the timed change and the strip move them.
         HorizontalPager(
             pager,
-            Modifier.weight(1f).padding(top = gemUnits(6f))
+            Modifier.weight(1f).padding(top = gemUnits(PageGap))
                 .draggable(
                     pull,
                     Orientation.Horizontal,
@@ -148,7 +150,12 @@ fun GemPivot(
                     translationX = -away * size.width + canvasPx(at.x, size.width) + held
                     alpha = at.alpha
                 },
-            ) { PivotPage(index, pivot, names.value, saved, holders, page) }
+            ) {
+                // The sections start under the strip, and their lists measure from there.
+                CompositionLocalProvider(LocalContentStart provides start + StripHeight + PageGap) {
+                    PivotPage(index, pivot, names.value, saved, holders, page)
+                }
+            }
         }
     }
 }
@@ -213,6 +220,10 @@ private fun PivotPage(
         }
     }
 }
+
+// The strip's height and the gap under it before the sections, in units.
+private const val StripHeight = 45f
+private const val PageGap = 6f
 
 // Where the strip's names start and rest, and the caption's baseline, in units within the strip.
 private const val StripLeft = 8f

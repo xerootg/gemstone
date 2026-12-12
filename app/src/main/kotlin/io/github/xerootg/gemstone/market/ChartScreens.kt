@@ -1,10 +1,8 @@
 package io.github.xerootg.gemstone.market
 
+import io.github.xerootg.gemstone.ui.GemList
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
@@ -29,7 +27,6 @@ import io.github.xerootg.gemstone.motion.HeroOrigin
 import io.github.xerootg.gemstone.motion.HoldTiming
 import io.github.xerootg.gemstone.motion.GemMotion
 import io.github.xerootg.gemstone.music.PictureRow
-import io.github.xerootg.gemstone.music.ListGap
 import io.github.xerootg.gemstone.music.rememberPlace
 import io.github.xerootg.gemstone.ui.ToolbarAction
 import io.github.xerootg.gemstone.ui.GemIcon
@@ -37,7 +34,6 @@ import io.github.xerootg.gemstone.ui.GemPivot
 import io.github.xerootg.gemstone.ui.rememberPivotState
 import io.github.xerootg.gemstone.ui.GemScreen
 import io.github.xerootg.gemstone.ui.GemToolbar
-import io.github.xerootg.gemstone.ui.gemUnits
 import kotlinx.coroutines.launch
 
 /** A genre picked on a chart's genre list, with the id of the catalogue it belongs to. */
@@ -64,7 +60,7 @@ fun TopAlbumsScreen(app: GemApp, open: (Screen, HeroOrigin?) -> Unit) {
             if (choice == null) provider.music?.topAlbums(page) else provider.music?.genreAlbums(choice.genre, page)
         }
         val recovery = rememberRecovery(app, open)
-        Listing {
+        GemList {
             shelfParts(shelf, empty = "no albums here", none = NoMusicCatalogue, recovery = recovery) { part ->
                 items(part.items) { album ->
                     val name = rememberPlace()
@@ -94,17 +90,16 @@ fun TopSongsScreen(app: GemApp, open: (Screen, HeroOrigin?) -> Unit) {
         val listed = shelf.parts.orEmpty().flatMap(ShelfPart<MarketSong>::items)
         val onPhone = app.offline.rememberOnPhone()
         HoldTiming(GemMotion.SocialHoldMenu) {
-            Listing {
+            GemList {
                 // The toolbar's gap is the one the shelf's first heading or line hangs in, so the
-                // rows start as close under it as a list's do under its top.
+                // rows start as close under it as a list's do under its top, after the list's gap.
                 item {
                     GemToolbar(
                         listOf(ToolbarAction(GemIcon.Play, "play these songs", enabled = listed.any { it.track != null }) { actions.play(listed) }),
-                        Modifier.padding(top = gemUnits(16f)),
                         gap = 0f,
                     )
                 }
-                shelfParts(shelf, empty = "no songs here", none = NoMusicCatalogue, recovery = recovery, lead = 0f) { part ->
+                shelfParts(shelf, empty = "no songs here", none = NoMusicCatalogue, recovery = recovery) { part ->
                     items(part.items) { song ->
                         val name = rememberPlace()
                         PictureSongRow(song, name, onPhone = song.track?.id?.let(onPhone) == true, onLongClick = { actions.songMenu(song) }) {
@@ -166,8 +161,7 @@ private fun Genres(app: GemApp, providers: List<MarketProvider>, chosen: GenreCh
     val recovery = rememberRecovery(app, open)
     val all = rememberPlace()
     // One group of which one is picked, to a screen reader.
-    Listing(Modifier.semantics { selectableGroup() }) {
-        item { Spacer(Modifier.height(gemUnits(ListGap))) }
+    GemList(Modifier.semantics { selectableGroup() }) {
         item { NameRow("all genres", all, selected = chosen == null) { pick(null) } }
         genreRows(shelf, chosen, recovery, pick)
     }
