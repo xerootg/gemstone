@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
@@ -75,7 +76,9 @@ import io.github.xerootg.gemstone.motion.rememberArrival
 import io.github.xerootg.gemstone.motion.turnInDepth
 import io.github.xerootg.gemstone.motion.units
 import io.github.xerootg.gemstone.motion.Moves
+import io.github.xerootg.gemstone.motion.LocalContentLayer
 import io.github.xerootg.gemstone.motion.gemContent
+import io.github.xerootg.gemstone.motion.rememberContentLayer
 import io.github.xerootg.gemstone.motion.HoldTiming
 import io.github.xerootg.gemstone.motion.rememberHold
 import io.github.xerootg.gemstone.motion.gemHold
@@ -191,7 +194,8 @@ const val StripTop = 65f
  * strokes, and may put one line in the [titleSlot] above it at [TitleSlotTop] (the apps page's
  * search box); twist pages pass 65 to put their section strip there instead. The content moves
  * as the screen's kind declares (see [gemContent]); a page whose content moves differently for
- * the section in view passes [adjustContent], which is read as the content is drawn.
+ * the section in view passes [adjustContent], which is read as the content is drawn. A twist in
+ * the content takes that move onto its sections alone, so its strip moves on its own.
  */
 @Composable
 fun GemScreen(
@@ -205,9 +209,12 @@ fun GemScreen(
         PageHeader(title)
         // The slot rides in the same column as the content, so both rise in together.
         val top = if (titleSlot != null) minOf(TitleSlotTop, contentTop) else contentTop
-        Column(Modifier.fillMaxSize().padding(top = gemUnits(top)).gemContent(adjustContent)) {
-            if (titleSlot != null) Box(Modifier.fillMaxWidth().height(gemUnits(contentTop - top))) { titleSlot() }
-            content()
+        val layer = rememberContentLayer(adjustContent)
+        Column(Modifier.fillMaxSize().padding(top = gemUnits(top)).gemContent(layer)) {
+            CompositionLocalProvider(LocalContentLayer provides layer) {
+                if (titleSlot != null) Box(Modifier.fillMaxWidth().height(gemUnits(contentTop - top))) { titleSlot() }
+                content()
+            }
         }
     }
 }

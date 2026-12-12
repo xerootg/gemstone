@@ -20,6 +20,7 @@ import io.github.xerootg.gemstone.media.Shelf
 import io.github.xerootg.gemstone.media.Video
 import io.github.xerootg.gemstone.motion.HeroOrigin
 import io.github.xerootg.gemstone.motion.HoldTiming
+import io.github.xerootg.gemstone.motion.ScreenMotion
 import io.github.xerootg.gemstone.motion.gemPress
 import io.github.xerootg.gemstone.music.EmptyLine
 import io.github.xerootg.gemstone.music.LoadingLine
@@ -60,8 +61,9 @@ fun VideosScreen(app: GemApp, requestAccess: () -> Unit, open: (Screen, HeroOrig
     if (!ready) return
     val shelves = app.library.shelves
     if (Shelf.Films !in shelves && Shelf.Television !in shelves) {
-        // A plain list page: the list starts where the twist page's sections do.
-        GemScreen("videos") { PhoneVideos(app, actions, requestAccess) }
+        // A plain list page: the list starts where the twist page's sections do, and with no
+        // twist it moves as any list page does, rising on the way in and sinking on the way back.
+        GemScreen("videos", adjustContent = { PlainListMoves }) { PhoneVideos(app, actions, requestAccess) }
         return
     }
     val troubles by app.library.troubles.collectAsState()
@@ -92,6 +94,9 @@ fun VideosScreen(app: GemApp, requestAccess: () -> Unit, open: (Screen, HeroOrig
         }
     }
 }
+
+/** The videos page's moves when it is one plain list rather than a twist. */
+internal val PlainListMoves = ScreenMotion.LibraryList.content
 
 /** Blank units above the first row of a list of videos, and where its empty line stands in that gap. */
 private const val ListGap = 16f

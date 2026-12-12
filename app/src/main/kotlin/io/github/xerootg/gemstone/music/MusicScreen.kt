@@ -31,6 +31,7 @@ import io.github.xerootg.gemstone.media.Shelf
 import io.github.xerootg.gemstone.motion.HeroOrigin
 import io.github.xerootg.gemstone.motion.HoldTiming
 import io.github.xerootg.gemstone.motion.ScreenMotion
+import io.github.xerootg.gemstone.motion.SectionMoves
 import io.github.xerootg.gemstone.motion.gemPress
 import io.github.xerootg.gemstone.sources.Account
 import io.github.xerootg.gemstone.sources.troubleLine
@@ -82,7 +83,7 @@ fun MusicScreen(app: GemApp, requestAccess: () -> Unit, open: (Screen, HeroOrigi
     val pull = rememberPullDown { app.library.loadRatings() }
     val pivot = rememberPivotState { MusicSections.size }
     // The artists and the genres come back from barely in front; the songs and albums from further.
-    val shallow = ScreenMotion.ShallowList.content
+    val shallow = ScreenMotion.ShallowSectionList.content
     GemScreen("music", contentTop = 65f, adjustContent = { if (MusicSections.getOrNull(pivot.section) in ShallowSections) shallow else it }) {
         // With no server the page is the phone's library alone, and asks for it first.
         if (!local.audio && accounts.isEmpty()) {
@@ -96,7 +97,7 @@ fun MusicScreen(app: GemApp, requestAccess: () -> Unit, open: (Screen, HeroOrigi
         }
         val empty = if (accounts.isEmpty()) NoMusic else NoMusicAnywhere
         HoldTiming {
-            GemPivot(MusicSections, pivot = pivot) { page ->
+            GemPivot(MusicSections, pivot = pivot, sectionMoves = { if (MusicSections[it] in SlowSections) SectionMoves.SlowStart else SectionMoves.Standard }) { page ->
                 Column(Modifier.fillMaxSize().nestedScroll(pull)) {
                     if (!local.audio) {
                         GemRow(title = "allow music access", detail = "to list the music on this phone too", onClick = requestAccess)
@@ -130,6 +131,9 @@ private const val GridGap = 20f
 /** The music page's sections, and those of them (the artists and the genres) that return from barely in front. */
 private val MusicSections = listOf("artists", "albums", "songs", "genres")
 private val ShallowSections = setOf("artists", "genres")
+
+/** The sections (the album grid and the genres) whose content starts slowly as it comes in from the right. */
+private val SlowSections = setOf("albums", "genres")
 
 /** The empty and loading lines stand where a list's first row would, after its gap. */
 private val AfterGap: Modifier @Composable get() = Modifier.padding(top = gemUnits(ListGap))
