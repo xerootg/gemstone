@@ -58,7 +58,8 @@ private const val SheetLabelTop = 38f
  * and grows when it must, scrolling when the keyboard leaves it too little room. [top] stands at
  * its head; [foot] at its foot, the buttons. On it the palette turns over: dark type on light, or
  * light on dark. It rises into place while it fades in, and closing sinks the whole rise while it
- * fades out. While closing the clear area no longer cancels.
+ * fades out. While closing the clear area no longer cancels and the panel no longer scrolls, so a
+ * drag reaches the page.
  */
 @Composable
 internal fun GemSheet(
@@ -99,7 +100,7 @@ internal fun GemSheet(
                 .swallowTaps()
                 .navigationBarsPadding()
                 .imePadding()
-                .verticalScroll(rememberScrollState()),
+                .verticalScroll(rememberScrollState(), enabled = open),
         ) {
             CompositionLocalProvider(LocalPalette provides gemPalette(!outer.isDark, outer.accentOnText, outer.accent)) {
                 Column(Modifier.fillMaxWidth().heightIn(min = gemUnits(SheetHeight)), verticalArrangement = Arrangement.SpaceBetween) {

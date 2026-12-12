@@ -68,7 +68,7 @@ fun GemHoldSheet(
             Explain(if (ready) note else "type the code first", top = 4f)
             if (askCode) {
                 // The box keeps its own 4 units clear above and below.
-                GemTextBox(code, { code = it }, "code", kind = EntryKind.Secret)
+                GemTextBox(code, { code = it }, "code", kind = EntryKind.Secret, enabled = open)
                 Spacer(Modifier.height(gemUnits(4f)))
             }
         },
