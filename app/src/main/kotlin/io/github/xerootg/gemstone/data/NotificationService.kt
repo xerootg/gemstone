@@ -11,6 +11,8 @@ import android.os.UserManager
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import android.util.Log
+import io.github.xerootg.gemstone.email.MailApp
+import io.github.xerootg.gemstone.email.MailNote
 import io.github.xerootg.gemstone.messaging.noteIsFor
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -41,6 +43,7 @@ class NotificationService : NotificationListenerService() {
         _connected.value = false
         _notes.value = emptyMap()
         _messages.value = emptyList()
+        _mail.value = emptyList()
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification?) = publish()
@@ -52,6 +55,7 @@ class NotificationService : NotificationListenerService() {
         val grouped = HashMap<String, MutableList<Note>>()
         val messages = ArrayList<MessageNote>()
         val posting = HashSet<String>()
+        val mail = ArrayList<MailNote>()
         val active = try {
             activeNotifications
         } catch (e: Exception) {
@@ -62,16 +66,42 @@ class NotificationService : NotificationListenerService() {
             // Another app's notification can fail to read, a bundle that will not unpack for one;
             // that one is skipped so it cannot take the launcher down, now or on every reconnect.
             // Only the kind of failure is logged, never what the notification says.
+            // The mail count reads it apart, so a failure in one leaves the other whole.
             try {
                 read(sbn, users, grouped, messages, posting)
             } catch (e: Exception) {
                 Log.w(Tag, "skipped a notification (${e.javaClass.simpleName})")
+            }
+            try {
+                readMail(sbn, users)?.let(mail::add)
+            } catch (e: Exception) {
+                Log.w(Tag, "skipped a mail notification (${e.javaClass.simpleName})")
             }
         }
         for (list in grouped.values) list.sortByDescending { it.time }
         _notes.value = grouped
         _messages.value = messages
         _posters.value += posting
+        _mail.value = mail
+    }
+
+    /**
+     * What the email page counts of a notification from a mail app, or one marked as mail: its
+     * shape and the account it names, never who wrote or what. Group summaries are read too, as
+     * some apps put a single message or a count there.
+     */
+    private fun readMail(sbn: StatusBarNotification, users: UserManager): MailNote? {
+        val notification = sbn.notification
+        if (sbn.packageName !in MailApp.knownPackages && notification.category != Notification.CATEGORY_EMAIL) return null
+        return MailNote(
+            owner = ownerOf(sbn, users),
+            account = notification.extras.getCharSequence(Notification.EXTRA_SUB_TEXT)?.toString(),
+            category = notification.category,
+            channel = notification.channelId,
+            summary = notification.flags and Notification.FLAG_GROUP_SUMMARY != 0,
+            number = notification.number,
+            ongoing = sbn.isOngoing,
+        )
     }
 
     private fun read(
@@ -137,6 +167,7 @@ class NotificationService : NotificationListenerService() {
         private val _messages = MutableStateFlow<List<MessageNote>>(emptyList())
         private val _posters = MutableStateFlow<Set<String>>(emptySet())
         private val _connected = MutableStateFlow(false)
+        private val _mail = MutableStateFlow<List<MailNote>>(emptyList())
 
         /** Current notifications by app owner key (`package#userSerial`), newest first. */
         val notes: StateFlow<Map<String, List<Note>>> = _notes
@@ -149,6 +180,9 @@ class NotificationService : NotificationListenerService() {
 
         /** Apps (owner keys) seen posting a message since the launcher started. */
         val posters: StateFlow<Set<String>> = _posters
+
+        /** The current notifications from mail apps, by shape and account only, for the email page's counts. */
+        val mail: StateFlow<List<MailNote>> = _mail
 
         /** Whether the system has the service running, which it does only with access allowed. */
         val connected: StateFlow<Boolean> = _connected

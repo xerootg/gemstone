@@ -47,6 +47,9 @@ import io.github.xerootg.gemstone.media.Playback
 import io.github.xerootg.gemstone.motion.TiltSensor
 import io.github.xerootg.gemstone.music.RatingSaver
 import io.github.xerootg.gemstone.navigation.PlaceStore
+import io.github.xerootg.gemstone.email.MailAccounts
+import io.github.xerootg.gemstone.email.namedAccounts
+import io.github.xerootg.gemstone.data.NotificationService
 import io.github.xerootg.gemstone.offline.KeptFallback
 import io.github.xerootg.gemstone.offline.Offline
 import io.github.xerootg.gemstone.pictures.FullPictures
@@ -147,6 +150,10 @@ class GemApp : Application() {
 
     /** The places saved for directions. */
     lateinit var places: PlaceStore
+        private set
+
+    /** The mail accounts on the email page. */
+    lateinit var mail: MailAccounts
         private set
     lateinit var localMedia: LocalMediaSource
         private set
@@ -281,6 +288,12 @@ class GemApp : Application() {
         calendar = CalendarRepo(this).also { it.refresh() }
         // Beside the other settings, so the places go wherever the phone's backup takes those.
         places = PlaceStore(PreferenceValues(getSharedPreferences(StoredFiles.SETTINGS, MODE_PRIVATE)))
+        // Beside them too, and in plain: account names and addresses, never a password or any mail.
+        mail = MailAccounts(PreferenceValues(getSharedPreferences(StoredFiles.SETTINGS, MODE_PRIVATE)))
+        // The accounts the mail notifications name join the email page as they appear.
+        CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate).launch {
+            NotificationService.mail.collect { mail.discover(namedAccounts(it)) }
+        }
         localMedia = LocalMediaSource(this)
         val http = sourceHttpClient()
         // Sign-ins are kept apart from the other settings, so the backup rules can leave them out.

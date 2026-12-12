@@ -38,6 +38,8 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.lifecycleScope
+import io.github.xerootg.gemstone.email.EmailScreen
+import io.github.xerootg.gemstone.email.MailAccountFormScreen
 import io.github.xerootg.gemstone.apps.AppsScreen
 import io.github.xerootg.gemstone.apps.ConversationsScreen
 import io.github.xerootg.gemstone.apps.RenameAppScreen
@@ -173,6 +175,10 @@ sealed interface Screen {
     data class ContactDetail(val contact: Contact) : Screen
     data object Messaging : Screen
     data object MessagingApps : Screen
+
+    /** The owner's mail accounts across their mail apps, and adding or renaming one ([MailAccountForm]). */
+    data object Email : Screen
+    data class MailAccountForm(val id: String?) : Form
 
     /** The phone's calendar: one day, the agenda ahead, and to-do. */
     data object Calendar : Screen
@@ -616,6 +622,8 @@ private fun GemRoot(
                         is Screen.ContactDetail -> ContactDetailScreen(app, screen.contact)
                         Screen.Messaging -> MessagingScreen(app, open)
                         Screen.MessagingApps -> AppPickerScreen(app)
+                        Screen.Email -> EmailScreen(app) { navigator.push(it) }
+                        is Screen.MailAccountForm -> MailAccountFormScreen(app, screen.id)
                         Screen.Calendar -> CalendarScreen(app, requestCalendar) { navigator.push(Screen.KeepAccount) }
                         is Screen.Conversation -> ConversationScreen(app, screen)
                         Screen.Settings -> SettingsScreen(app, requestContacts, open)

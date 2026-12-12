@@ -89,6 +89,8 @@ import io.github.xerootg.gemstone.data.Note
 import io.github.xerootg.gemstone.data.NotesView
 import io.github.xerootg.gemstone.earbuds.EarbudsQuickRow
 import io.github.xerootg.gemstone.messaging.newConversationsLine
+import io.github.xerootg.gemstone.email.newMailLine
+import io.github.xerootg.gemstone.email.rememberMail
 import io.github.xerootg.gemstone.messaging.rememberInbox
 import io.github.xerootg.gemstone.motion.HeroOrigin
 import io.github.xerootg.gemstone.music.AlbumArt
@@ -211,6 +213,8 @@ fun HomeScreen(
     // How many conversations are new, in words, under "messaging".
     val inbox = rememberInbox(app)
     val messagingLine = if (inbox.access) newConversationsLine(inbox.conversations.size) else null
+    // How much mail is new across the accounts shown, in words, under "email".
+    val mailLine = newMailLine(rememberMail(app).total)
     // How many apps the marketplace can update, in words, under "marketplace".
     val marketLine = appUpdatesLine(rememberUpdateCount(app))
     // The default browser is changed in system settings, so it is asked for again each time the
@@ -225,7 +229,7 @@ fun HomeScreen(
     }
     val browser = remember(apps, resumes) { defaultBrowser(context, apps) }
     val appsLoaded = apps.isNotEmpty()
-    val entries = remember(musicLine, messagingLine, marketLine, browser, appsLoaded) {
+    val entries = remember(musicLine, messagingLine, mailLine, marketLine, browser, appsLoaded) {
         listOf(
             MenuEntry("music", "music", target = Screen.Music, detail = musicLine),
             MenuEntry("videos", "videos", target = Screen.Videos),
@@ -253,6 +257,7 @@ fun HomeScreen(
             MenuEntry("automation", "automation", target = Screen.Automation()),
             MenuEntry("contacts", "contacts", target = Screen.Contacts),
             MenuEntry("messaging", "messaging", target = Screen.Messaging, detail = messagingLine),
+            MenuEntry("email", "email", target = Screen.Email, detail = mailLine),
             MenuEntry("calendar", "calendar", target = Screen.Calendar),
             MenuEntry("phone", "phone", action = { app.contacts.dial(null) }),
             MenuEntry("apps", "apps", target = Screen.Apps),

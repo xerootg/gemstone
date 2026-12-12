@@ -20,6 +20,7 @@ class ScreenFormTest {
             Screen.WebHookForm(null),
             Screen.CommandForm("link", null),
             Screen.Feeds,
+            Screen.MailAccountForm(null),
         ).forEach { assertTrue("$it", it is Screen.Form) }
     }
 
