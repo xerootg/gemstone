@@ -305,11 +305,11 @@ fun HomeScreen(
                 modifier = layer,
             )
         },
-        playButton = { inFront ->
+        playButton = { bringForward ->
             StripPlay(
                 stripState(queuedKind(playing, queued) == Queued.Audio, ongoing, reach),
                 Modifier.offset { IntOffset(0, menuTop() - menuScroll.value + menuEdge.edgeOffset().y.roundToInt()) },
-                touch = inFront,
+                bringForward = bringForward,
                 onClick = stripTap,
             )
         },
@@ -448,11 +448,11 @@ private const val StripShuffle = 5000
  * The round play button in the strip beside the first menu word: it plays or pauses what is
  * queued, showing the pause mark while a tap would pause, or with nothing queued plays the
  * whole library in a shuffled order. With no music anywhere it stays, greyed, and the line under
- * "music" says why. Without [touch] (the menu at the back) it is only drawn, so a tap there
- * goes to the menu's layer and brings it forward.
+ * "music" says why. With [bringForward] (the menu at the back) a tap on it calls that instead,
+ * greyed or not, as a tap on the menu's words there does.
  */
 @Composable
-private fun StripPlay(strip: StripState, modifier: Modifier, touch: Boolean, onClick: () -> Unit) {
+private fun StripPlay(strip: StripState, modifier: Modifier, bringForward: (() -> Unit)?, onClick: () -> Unit) {
     RoundButton(
         if (strip.pauses) GemIcon.Pause else GemIcon.Play,
         RoundSpec.Strip,
@@ -461,7 +461,7 @@ private fun StripPlay(strip: StripState, modifier: Modifier, touch: Boolean, onC
         description = strip.description,
         // The ring's middle 30 units in, though the cell starts at the screen's edge.
         iconOffset = DpOffset(gemUnits(StripPlayShift), gemUnits(0f)),
-        interactive = touch,
+        backTap = bringForward,
         onClick = onClick,
     )
 }

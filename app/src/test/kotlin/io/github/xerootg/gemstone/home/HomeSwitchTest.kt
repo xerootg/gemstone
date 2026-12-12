@@ -20,8 +20,10 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
@@ -34,6 +36,7 @@ import io.github.xerootg.gemstone.motion.TransitionScope
 import io.github.xerootg.gemstone.motion.canvasPx
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -43,6 +46,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import java.time.Duration
+import kotlin.math.roundToInt
 
 /**
  * Touches on home's two layers land on what is drawn under them, at rest, part way through the
@@ -60,6 +64,7 @@ class HomeSwitchTest {
         var rows = 0
         var words = 0
         var play = 0
+        var folds = 0
     }
 
     // Where the switch is on the screen, in window pixels.
@@ -72,6 +77,12 @@ class HomeSwitchTest {
     private companion object {
         const val CellWidth = 70
         const val CellHeight = 80
+
+        // A heading's fold chevron in the quick list, before its scale: its top in pixels, and
+        // its size and how far short of the list's right edge it ends, in units, as the real one.
+        const val ChevronTop = 600
+        const val Chevron = 14f
+        const val ChevronRight = 8f
     }
 
     private fun returning() = TransitionScope(
@@ -113,18 +124,33 @@ class HomeSwitchTest {
                     ) {
                         HomeSwitch(
                             state = state,
-                            quickList = { place -> Box(place) { Box(Modifier.fillMaxSize().clickable { taps.rows++ }) } },
+                            quickList = { place ->
+                                Box(place) {
+                                    Box(Modifier.fillMaxSize().clickable { taps.rows++ })
+                                    // The list is laid out its rows' width, so a unit is a 180th of it.
+                                    Box(
+                                        Modifier.fillMaxSize().layout { measurable, constraints ->
+                                            val unit = constraints.maxWidth / HomeLayers.QuickWidth
+                                            val side = (Chevron * unit).roundToInt()
+                                            val placeable = measurable.measure(Constraints.fixed(side, side))
+                                            layout(constraints.maxWidth, constraints.maxHeight) {
+                                                placeable.place((constraints.maxWidth - (ChevronRight + Chevron) * unit).roundToInt(), ChevronTop)
+                                            }
+                                        },
+                                    ) { Box(Modifier.fillMaxSize().clickable { taps.folds++ }) }
+                                }
+                            },
                             menu = { layer, _ ->
                                 Column(layer.fillMaxSize()) {
                                     repeat(14) { Box(Modifier.fillMaxWidth().height(64.dp).clickable { taps.words++ }) }
                                 }
                             },
-                            playButton = { inFront ->
+                            playButton = { bringForward ->
                                 Box(
                                     Modifier
                                         .offset { IntOffset(0, playTop) }
                                         .size(CellWidth.dp, CellHeight.dp)
-                                        .then(if (inFront) Modifier.clickable { taps.play++ } else Modifier),
+                                        .clickable { bringForward?.invoke() ?: taps.play++ },
                                 )
                             },
                         )
@@ -152,6 +178,22 @@ class HomeSwitchTest {
     private fun inMenuLayer(reveal: Float, x: Float, y: Float): Offset {
         val s = HomeLayers.menuScale(reveal)
         return Offset(canvasPx(HomeLayers.menuShift(reveal), w()) + x * s, h() / 2f + (y - h() / 2f) * s)
+    }
+
+    // Where a point of the quick list, in its own units, is drawn on the screen for [reveal].
+    private fun inQuickList(reveal: Float, x: Float, yPx: Float): Offset {
+        val s = HomeLayers.quickScale(reveal)
+        return Offset(
+            canvasPx(HomeLayers.quickLeft(reveal), w()) + canvasPx(x, w()) * s,
+            HomeLayers.quickTop(reveal, h()) + yPx * s,
+        )
+    }
+
+    // Whether a point on the screen is on the play button's cell at rest, in the menu at the back.
+    private fun onPlayCellAtRest(at: Offset): Boolean {
+        val topLeft = inMenuLayer(1f, 0f, playTop.toFloat())
+        val bottomRight = inMenuLayer(1f, cellWidth(), playTop + cellHeight())
+        return at.x in topLeft.x..bottomRight.x && at.y in topLeft.y..bottomRight.y
     }
 
     private fun onQuickList(reveal: Float, at: Offset): Boolean {
@@ -208,18 +250,45 @@ class HomeSwitchTest {
     }
 
     @Test
-    fun thePlayButtonAtTheBackBringsTheMenuForwardPartWay() {
-        val reveal = 0.6f
+    fun thePlayButtonAtTheBackBringsTheMenuForwardPartWayAndAtRest() {
+        for (reveal in listOf(0.6f, 1f)) {
+            val state = HomeState()
+            runBlocking { state.reveal.snapTo(reveal) }
+            val taps = Taps()
+            home(state, TransitionScope(Phase.Idle, { 1f }), taps) { view ->
+                val at = inMenuLayer(reveal, cellWidth() / 2f, playTop + cellHeight() / 2f)
+                assertTrue("the play button passes over the quick list at $reveal", onQuickList(reveal, at))
+                tap(view, at.x, at.y)
+                assertEquals("the menu comes forward from $reveal", 0f, state.reveal.targetValue)
+                assertEquals("no quick list row opens at $reveal", 0, taps.rows)
+                assertEquals("the button does not play at $reveal", 0, taps.play)
+            }
+        }
+    }
+
+    @Test
+    fun theEndsOfTheQuickListsRowsAndChevronsWorkBesideTheMenuAtRest() {
+        // About 187 units across: past the menu layer's left edge at rest, short of the rows' ends.
+        val across = 187f
+        val x = (across - HomeLayers.QuickFrontLeft) / HomeLayers.QuickFrontScale
         val state = HomeState()
-        runBlocking { state.reveal.snapTo(reveal) }
+        runBlocking { state.reveal.snapTo(1f) }
         val taps = Taps()
         home(state, TransitionScope(Phase.Idle, { 1f }), taps) { view ->
-            val at = inMenuLayer(reveal, cellWidth() / 2f, playTop + cellHeight() / 2f)
-            assertTrue("the play button passes over the quick list here", onQuickList(reveal, at))
-            tap(view, at.x, at.y)
-            assertEquals("the menu comes forward", 0f, state.reveal.targetValue)
-            assertEquals("no quick list row opens", 0, taps.rows)
-            assertEquals("the button does not play", 0, taps.play)
+            val unitPx = canvasPx(1f, w())
+            val row = inQuickList(1f, x, 100f)
+            val chevron = inQuickList(1f, x, ChevronTop + Chevron / 2f * unitPx)
+            for (at in listOf(row, chevron)) {
+                assertTrue("the point lies over the menu's layer", at.x > canvasPx(HomeLayers.MenuBackShift, w()))
+                assertFalse("the point is clear of the play button", onPlayCellAtRest(at))
+            }
+            tap(view, row.x, row.y)
+            assertEquals("a tap on the end of a row opens it", 1, taps.rows)
+            assertEquals("and leaves the quick list in front", 1f, state.reveal.targetValue)
+            tap(view, chevron.x, chevron.y)
+            assertEquals("a tap on a heading's chevron folds the part", 1, taps.folds)
+            assertEquals("and leaves the quick list in front", 1f, state.reveal.targetValue)
+            assertEquals("no menu word opens", 0, taps.words)
         }
     }
 }

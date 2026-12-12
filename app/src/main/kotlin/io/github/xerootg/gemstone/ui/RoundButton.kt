@@ -155,8 +155,9 @@ class RoundSpec(
  * middle of the screen. [caption] is a few characters in the middle of the ring, over the icon
  * or, with no [icon], alone: the seconds a jump covers, or the speed spoken word plays at. [iconOffset] moves the drawn button off the
  * middle of its cell, for a button that rests partly off the screen while its cell stays whole.
- * Without [interactive] it is only drawn, exactly as it would be, with no touch and nothing for a
- * screen reader, for a button whose layer is at the back and takes the taps there itself.
+ * With [backTap] the button's layer is at the back: it is drawn exactly as it would be, whatever
+ * [enabled] says, and a tap in its cell calls [backTap] instead of [onClick], with no halo and
+ * nothing for a screen reader, as a tap anywhere else on a layer at the back would.
  */
 @Composable
 fun RoundButton(
@@ -173,7 +174,7 @@ fun RoundButton(
     iconPadding: PaddingValues = PaddingValues(),
     caption: String? = null,
     iconOffset: DpOffset = DpOffset.Zero,
-    interactive: Boolean = true,
+    backTap: (() -> Unit)? = null,
     onClick: () -> Unit,
 ) {
     val palette = LocalPalette.current
@@ -189,16 +190,19 @@ fun RoundButton(
         }
     }
     val dim = if (enabled) 1f else 0.4f
+    // Its own source, so a tap on a layer at the back never lights the halo.
+    val backSource = remember { MutableInteractionSource() }
     Box(
         modifier
             .size(DpSize(gemUnits(spec.cellWidth), gemUnits(spec.cellHeight)))
             .then(
-                if (interactive) {
+                if (backTap == null) {
                     Modifier
                         .clickable(source, indication = null, enabled = enabled, onClick = onClick)
                         .semantics { if (description != null) contentDescription = description }
                 } else {
-                    Modifier.clearAndSetSemantics {}
+                    // Cleared first, so the tap it takes is not offered as the button's own.
+                    Modifier.clearAndSetSemantics {}.clickable(backSource, indication = null, onClick = backTap)
                 },
             ),
     ) {

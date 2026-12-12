@@ -34,6 +34,11 @@ import androidx.compose.ui.unit.IntSize
  * before the content does. The empty step sits far off the screen, so the finger-sized slack the
  * layout system gives small targets never reaches anything on it; the content is placed back
  * exactly where it would have been.
+ *
+ * This leans on two things Compose's hit testing does today, worth checking on a Compose upgrade
+ * (HiddenInputTest fails if either changes): it still walks into a node's children placed outside
+ * the node's bounds when no layer clips them, and a pointer input node that returns true from
+ * interceptOutOfBoundsChildEvents is handed the touches those children take there.
  */
 internal fun Modifier.ignoreInputWhereDrawn(blocking: () -> Boolean): Modifier = composed {
     val fit = remember { ContentFit() }

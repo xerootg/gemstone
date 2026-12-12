@@ -42,18 +42,20 @@ private fun menuDepth(reveal: Float) = lerp(0f, MenuBackDepth, reveal)
 /**
  * Home's two layers and the switch between them: the quick list, the menu, and the strip's play
  * button, which belongs to the menu's layer. A sideways drag moves the switch, and whichever
- * layer is at the back is one big button that brings it forward.
+ * layer is at the back brings itself forward wherever it is drawn: the quick list's strip, or
+ * the menu's words and play button.
  *
  * [quickList] is given the modifier that places it; [menu] the modifier that moves and places it
- * and the screen's height in pixels; [playButton] is drawn inside the menu's layer, told whether
- * the menu is in front (only then does it take its own taps).
+ * and the screen's height in pixels; [playButton] is drawn inside the menu's layer and given null
+ * while the menu is in front, when it plays, or else what a tap on it does instead: bring the
+ * menu forward.
  */
 @Composable
 internal fun HomeSwitch(
     state: HomeState,
     quickList: @Composable (place: Modifier) -> Unit,
     menu: @Composable (layer: Modifier, screenHeightPx: Float) -> Unit,
-    playButton: @Composable (inFront: Boolean) -> Unit,
+    playButton: @Composable (bringForward: (() -> Unit)?) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
     val tilt = LocalTilt.current
@@ -65,8 +67,8 @@ internal fun HomeSwitch(
         val drag = rememberDraggableState { delta ->
             scope.launch { state.reveal.snapTo((state.reveal.value + delta / (widthPx * 0.7f)).coerceIn(0f, 1f)) }
         }
-        // Past halfway the quick list is in front, and the menu behind it is one button that
-        // brings it forward, the strip's play button included.
+        // Past halfway the quick list is in front, and everything the menu draws behind it, its
+        // words and the strip's play button, brings it forward.
         val menuInFront by remember { derivedStateOf { state.reveal.value < 0.5f } }
         Box(
             Modifier.fillMaxSize().draggable(
@@ -98,9 +100,11 @@ internal fun HomeSwitch(
             // input block follows where it is drawn, not the quick list beside it.
             val menuLayer = Modifier.menuLayer({ state.reveal.value }, widthPx) { r -> turnInDepth(tilt, menuDepth(r), widthPx) }
             menu(Modifier.gemContent(inner = menuLayer).padding(start = stripWidth), heightPx)
-            // Whichever layer is in the background acts as one big button that brings it forward.
-            // Neither waits on home's move: a layer at the back is always there to bring forward.
+            // Whichever layer is in the background brings itself forward. The strip and the menu's
+            // words do not wait on home's move: a layer at the back is always there to bring
+            // forward. The play button is drawn in the menu's move, so it is hidden with it.
             val quiet = remember { MutableInteractionSource() }
+            val bringMenuForward: () -> Unit = remember(state, scope) { { scope.launch { state.close() } } }
             if (menuInFront) {
                 Box(
                     Modifier
@@ -109,24 +113,27 @@ internal fun HomeSwitch(
                         .clickable(quiet, indication = null) { scope.launch { state.open() } },
                 )
             } else {
-                // The menu's own layer, play button and all, from the screen's top to its foot, so
-                // part way through the switch it is wherever the menu is drawn. At rest its left
-                // edge, the play button's cell, sits a few units over the end of the quick list's rows.
+                // The menu's words, placed as the menu places them, from the screen's top to its
+                // foot, so part way through the switch it is wherever the words are drawn. It starts
+                // where the words do, past the strip's cell, so it covers nothing of the quick list
+                // beside it: at rest that cell overlaps the end of the list's rows, and only the play
+                // button drawn there brings the menu forward from it.
                 Box(
                     Modifier
                         .fillMaxSize()
                         .then(menuLayer)
+                        .padding(start = stripWidth)
                         .menuReach({ state.reveal.value }, heightPx)
-                        .clickable(quiet, indication = null) { scope.launch { state.close() } },
+                        .clickable(quiet, indication = null, onClick = bringMenuForward),
                 )
             }
             // The strip's play button is part of the menu's layer, level with its first word as
-            // the menu scrolls, and goes back with it. Drawn over the strip, so in front it takes
-            // its own taps; at the back it takes none, and the menu's button under it brings the
-            // menu forward. The layer is the screen's size, so it scales about the same point as
-            // the menu does; while hidden its input block covers only the button.
+            // the menu scrolls, and goes back with it. Drawn over the strip and the quick list, so
+            // in front it plays and at the back a tap on it brings the menu forward. The layer is
+            // the screen's size, so it scales about the same point as the menu does; while hidden
+            // its input block covers only the button.
             Box(Modifier.fillMaxSize().gemContent(inner = menuLayer)) {
-                playButton(menuInFront)
+                playButton(if (menuInFront) null else bringMenuForward)
             }
         }
     }
