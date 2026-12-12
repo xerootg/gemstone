@@ -146,7 +146,7 @@ import io.github.xerootg.gemstone.ui.LocalPalette
 import io.github.xerootg.gemstone.ui.LocalGemFace
 import io.github.xerootg.gemstone.ui.OverlayState
 import io.github.xerootg.gemstone.ui.GemAccents
-import io.github.xerootg.gemstone.ui.GemMenuOverlay
+import io.github.xerootg.gemstone.ui.GemOverlays
 import io.github.xerootg.gemstone.ui.resolveAccent
 import io.github.xerootg.gemstone.ui.systemAccent
 import io.github.xerootg.gemstone.ui.gemPalette
@@ -594,10 +594,10 @@ private fun GemRoot(
     }
 
     // A menu left open is closed first, so it never covers the form the share opens.
-    LaunchedEffect(shared) { shared?.let { overlay.dismiss(); navigator.push(it.form) } }
+    LaunchedEffect(shared) { shared?.let { overlay.close(); navigator.push(it.form) } }
 
+    // An open overlay hears back first: see [GemOverlays].
     BackHandler {
-        if (overlay.dismiss()) return@BackHandler
         if (!navigator.pop()) scope.launch { home.close() }
     }
 
@@ -715,7 +715,7 @@ private fun GemRoot(
                         is Screen.MarketAppPage -> MarketAppPage(app, screen.provider, screen.app, open)
                     }
                 }
-                GemMenuOverlay(overlay)
+                GemOverlays(overlay)
             }
         }
     }
