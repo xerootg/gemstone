@@ -322,6 +322,7 @@ internal class YtMusicMarket(
     } catch (e: YtMusicException) {
         MarketResult.Refused(
             when (e.kind) {
+                YtMusicException.Kind.Offline -> MarketTrouble.Offline
                 YtMusicException.Kind.Unreachable -> MarketTrouble.Unreachable
                 YtMusicException.Kind.Refused -> MarketTrouble.Failed
                 YtMusicException.Kind.Changed -> MarketTrouble.NeedsUpdate

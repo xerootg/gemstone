@@ -212,8 +212,9 @@ class Artwork(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            // Not fetched now: the copy kept from last time, if there is one, stands in.
-            files?.read(artwork, size) ?: throw e
+            // Not fetched now: the copy kept from last time, if there is one, stands in, and the
+            // cover is still fetched anew once the network is back.
+            files?.read(artwork, size)?.also { synchronized(inFlight) { failed += artwork } } ?: throw e
         } ?: return null
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)

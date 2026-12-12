@@ -78,6 +78,8 @@ suspend fun failFast() {
 suspend fun <T> KeptAnswers?.through(key: String?, fetch: suspend () -> String, parse: (String) -> T): T {
     val watch = currentCoroutineContext()[KeptWatch]
     watch?.keptOnly?.let { failure ->
+        // A refused sign-in, an untrusted certificate or an error answer is no reason to show what was kept.
+        if (!outOfReach(failure.trouble)) throw failure
         val kept = key?.let { k -> this?.let { withContext(Dispatchers.IO) { it.read(k) } } } ?: throw failure
         return parse(kept.text).also { watch.served(kept.savedAt, failure.trouble) }
     }
@@ -88,9 +90,12 @@ suspend fun <T> KeptAnswers?.through(key: String?, fetch: suspend () -> String, 
         throw e
     } catch (e: Exception) {
         val trouble = (e as? ServerException)?.trouble ?: sourceTroubleOf(e)
-        if (trouble != SourceTrouble.Offline && trouble != SourceTrouble.Unreachable) throw e
+        if (!outOfReach(trouble)) throw e
         val kept = withContext(Dispatchers.IO) { read(key) } ?: throw e
         return parse(kept.text).also { watch?.served(kept.savedAt, trouble) }
     }
     return parse(text).also { withContext(Dispatchers.IO) { write(key, text) } }
 }
+
+// The only troubles kept answers stand in for: the server could not be reached, for whatever reason.
+private fun outOfReach(trouble: SourceTrouble) = trouble == SourceTrouble.Offline || trouble == SourceTrouble.Unreachable

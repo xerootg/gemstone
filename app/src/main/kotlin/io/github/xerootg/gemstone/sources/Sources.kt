@@ -238,6 +238,7 @@ class Sources(
             val taken = store.accounts.value.any { it.id != accountId && it.label == named }
             val label = if (taken) "$named (${address.host})" else named
             val account = Account(accountId, kind, address.toString(), user, label, device)
+            val before = store.accounts.value.firstOrNull { it.id == accountId }
             try {
                 store.save(account, secret())
             } catch (e: Exception) {
@@ -247,6 +248,11 @@ class Sources(
             }
             // A new sign-in may be to another server: nothing kept from before stands for it.
             answersOf(account.id)?.clear()
+            // Places waiting go only to the server and user they were left under; signing in
+            // again to the same one keeps them.
+            if (before != null && (before.address != account.address || before.user != account.user)) {
+                runCatching { waiting?.write(placesFile(account.id), null) }
+            }
             forget(account.id)
             rebuild()
             null

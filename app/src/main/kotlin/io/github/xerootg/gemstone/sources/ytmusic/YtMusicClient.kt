@@ -1,6 +1,7 @@
 package io.github.xerootg.gemstone.sources.ytmusic
 
 import io.github.xerootg.gemstone.media.Rating
+import io.github.xerootg.gemstone.net.heldBack
 import io.github.xerootg.gemstone.sources.fetch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -29,7 +30,8 @@ import java.util.concurrent.atomic.AtomicBoolean
  * never what was asked, and never anything of a session.
  */
 internal class YtMusicException(val kind: Kind, message: String) : Exception(message) {
-    enum class Kind { Unreachable, Refused, Changed, SignedOut }
+    /** [Offline]: not tried, the phone's network does not reach the internet now. */
+    enum class Kind { Offline, Unreachable, Refused, Changed, SignedOut }
 }
 
 /**
@@ -292,7 +294,8 @@ internal class YtMusicClient(
                 }
             }
         } catch (e: IOException) {
-            throw YtMusicException(YtMusicException.Kind.Unreachable, "no answer: ${e.javaClass.simpleName}")
+            val kind = if (heldBack(e)) YtMusicException.Kind.Offline else YtMusicException.Kind.Unreachable
+            throw YtMusicException(kind, "no answer: ${e.javaClass.simpleName}")
         }
         val parsed = try {
             json.parseToJsonElement(answer).jsonObject

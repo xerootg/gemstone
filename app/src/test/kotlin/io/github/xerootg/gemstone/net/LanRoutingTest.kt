@@ -164,4 +164,19 @@ class LanRoutingTest {
         assertEquals(2, ran)
         watching.coroutineContext[Job]!!.cancel()
     }
+
+    @Test
+    fun joiningAnotherNetworkWithTheSameReachRunsTheActionButNotWithNoNetwork() = runTest(UnconfinedTestDispatcher()) {
+        val network = FakeNetwork(Reach.Internet)
+        var ran = 0
+        val watching = CoroutineScope(coroutineContext + Job())
+        network.whenBack(watching) { ran++ }
+        // From mobile data onto home Wi-Fi: still the internet, but home servers may answer now.
+        network.joined.value++
+        assertEquals(1, ran)
+        network.reach.value = Reach.None
+        network.joined.value++
+        assertEquals(1, ran)
+        watching.coroutineContext[Job]!!.cancel()
+    }
 }

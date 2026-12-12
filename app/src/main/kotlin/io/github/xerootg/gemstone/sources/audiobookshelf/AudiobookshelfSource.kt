@@ -152,22 +152,27 @@ class AudiobookshelfSource internal constructor(
         if (client.auth == null) return null
         return sending.launch {
             sendingLock.withLock {
-                for ((path, place) in keep.all()) {
+                // Storage refusing, what waits stays where it is for a later try.
+                val all = runCatching { keep.all() }.getOrNull() ?: return@withLock
+                for ((path, place) in all) {
                     try {
                         val heard = client.get(path, emptyList(), HeardPlace.serializer())
                         if (heard.lastUpdate > place.at) {
-                            keep.remove(path, place)
+                            runCatching { keep.remove(path, place) }
                             continue
                         }
                     } catch (e: AbsException) {
                         // None kept there yet is no later place; anything else waits for the next try.
                         if (e.status != 404) return@withLock
                     }
+                    // Playing on meanwhile reports a newer place, which lets this one go: never
+                    // written over it.
+                    if (runCatching { keep.all()[path] }.getOrNull() != place) continue
                     try {
                         client.patch(path, placeBody(place.positionMs, place.durationMs))
-                        keep.remove(path, place)
+                        runCatching { keep.remove(path, place) }
                     } catch (e: AbsException) {
-                        if (!unreached(e)) keep.remove(path, place)
+                        if (!unreached(e)) runCatching { keep.remove(path, place) }
                         return@withLock
                     }
                 }
@@ -288,6 +293,8 @@ class AudiobookshelfSource internal constructor(
         }
         try {
             client.post<Unit>("api/session/${play.session}/${if (stopped) "close" else "sync"}", body, null)
+            // The server has a newer place than any waiting for the item, which must not follow it.
+            progressPath(id)?.let { path -> runCatching { places?.remove(path) } }
         } catch (e: AbsException) {
             if (e.status == 404) {
                 // The server closed the session itself (it does after a long pause): keep the
@@ -365,7 +372,7 @@ class AudiobookshelfSource internal constructor(
         val path = progressPath(id) ?: return
         try {
             client.patch(path, placeBody(positionMs, durationMs))
-            places?.remove(path)
+            runCatching { places?.remove(path) }
         } catch (e: AbsException) {
             warn("could not keep the place: ${e.message}")
             if (unreached(e)) holdPlace(id, positionMs, durationMs)

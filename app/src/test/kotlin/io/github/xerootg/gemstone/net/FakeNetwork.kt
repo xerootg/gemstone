@@ -10,6 +10,7 @@ import java.util.concurrent.TimeUnit
 class FakeNetwork(reach: Reach = Reach.Internet) : NetworkState {
     override val reach = MutableStateFlow(reach)
     override var lan: LanRoute? = null
+    override val joined = MutableStateFlow(0)
 }
 
 /** A local network that only notes what was sent through it, and knows the names it is given. */

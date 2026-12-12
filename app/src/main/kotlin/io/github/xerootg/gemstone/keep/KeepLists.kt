@@ -124,13 +124,20 @@ class KeepLists(
                     if (runCatching { keep.all() }.getOrDefault(emptyMap()).isEmpty()) return@withContext
                     if (!load() || at != generation) return@withContext
                     val email = loadedFor ?: return@withContext
-                    for ((key, checked) in keep.all()) {
+                    for ((key, checked) in runCatching { keep.all() }.getOrDefault(emptyMap())) {
                         val itemId = key.removePrefix("$email|").takeIf { it != key } ?: continue
-                        keep.remove(key, checked)
+                        // Sent only once off the list: one that cannot be taken off stays, unsent.
+                        if (runCatching { keep.remove(key, checked) }.isFailure) return@withContext
                         // Still out of reach, nothing was sent: it goes back to wait, and so do the rest.
                         if (!send(itemId, checked)) {
-                            keep.put(key, checked)
-                            say(if (offline) WAITING else WAITING_UNREACHABLE)
+                            if (runCatching { keep.put(key, checked) }.isSuccess) {
+                                say(if (offline) WAITING else WAITING_UNREACHABLE)
+                            } else {
+                                // Storage refusing, it cannot wait any longer: undone, as a failed tick is.
+                                synchronized(this@KeepLists) { if (ticks[itemId]?.checked == checked) ticks = ticks - itemId }
+                                say(CHANGE_FAILED)
+                                publish()
+                            }
                             return@withContext
                         }
                         synchronized(this@KeepLists) { if (ticks[itemId]?.checked == checked) ticks = ticks - itemId }
@@ -151,15 +158,18 @@ class KeepLists(
             return false
         }
         val email = loadedFor ?: return false
+        // This tap replaces any tick of the line still waiting, which must never go out after it.
+        runCatching { keep.remove("$email|$itemId") }
         if (send(itemId, checked)) return false
-        keep.put("$email|$itemId", checked)
+        if (runCatching { keep.put("$email|$itemId", checked) }.isFailure) return false.also { say(CHANGE_FAILED) }
         say(if (offline) WAITING else WAITING_UNREACHABLE)
         return true
     }
 
     // Under [lock]. Sends one tick, once, built from what the server holds now: the line may have
     // been changed elsewhere since the page last read, and a tick must never write old words back.
-    // False only when the read before it could not reach Google, so nothing was sent.
+    // False only when the read before it, or the sign-in's renewal, could not reach Google, so
+    // nothing was sent.
     private suspend fun send(itemId: String, checked: Boolean): Boolean {
         if (!read()) return !unreached
         // Already as asked (another app changed it meanwhile): nothing to send.
@@ -169,6 +179,11 @@ class KeepLists(
         val changes = try {
             api.changes(account.accessToken(), version, listOf(node))
         } catch (e: KeepAccount.Trouble) {
+            // A renewal that could not reach Google sent nothing: the tick may wait.
+            if (e.line == KeepAccount.OFFLINE) {
+                unreached = true
+                return false.also { say(e.line) }
+            }
             return true.also { say(e.line) }
         } catch (e: KeepApi.Failure) {
             // It may have arrived: what the server holds is read again, never assumed.
@@ -260,6 +275,8 @@ class KeepLists(
             make(account.accessToken(renew = true))
         }
     } catch (e: KeepAccount.Trouble) {
+        // A renewal that could not reach Google sent nothing either: a tick behind it may wait.
+        if (e.line == KeepAccount.OFFLINE) unreached = true
         say(e.line)
         null
     } catch (e: KeepApi.Failure) {

@@ -2,7 +2,9 @@ package io.github.xerootg.gemstone.net
 
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 import java.net.InetAddress
 import java.net.Socket
@@ -32,7 +34,16 @@ interface NetworkState {
 
     /** The local network to reach servers at home through, while it is not the default route; null otherwise. */
     val lan: LanRoute?
+
+    /**
+     * Goes up each time the phone joins a network it was not on while its reach stays the same
+     * (from mobile data onto home Wi-Fi, say), which may bring servers into reach all the same.
+     */
+    val joined: StateFlow<Int> get() = neverJoins
 }
+
+// For a network state that never says it joined anything; never changed.
+private val neverJoins = MutableStateFlow(0)
 
 /** A local network a socket can be bound to, and its own name lookups. */
 interface LanRoute {
@@ -44,16 +55,19 @@ interface LanRoute {
 }
 
 /**
- * Runs [action] each time the network reaches further than it did: back from none at all, or
- * the internet coming back to a network that had only reached local servers. That is the moment
- * to send what waited and to read what could not be read; a reach that only shrinks says nothing.
+ * Runs [action] each time the network reaches further than it did (back from none at all, or the
+ * internet coming back to a network that had only reached local servers), and each time the phone
+ * joins another network while it has one ([NetworkState.joined]). That is the moment to send what
+ * waited and to read what could not be read; a reach that only shrinks says nothing.
  */
 fun NetworkState.whenBack(scope: CoroutineScope, action: () -> Unit) {
     scope.launch {
         var before = reach.value
-        reach.collect { now ->
-            if (now > before) action()
+        var joinedBefore = joined.value
+        combine(reach, joined, ::Pair).collect { (now, joinedNow) ->
+            if (now > before || (joinedNow != joinedBefore && now != Reach.None)) action()
             before = now
+            joinedBefore = joinedNow
         }
     }
 }

@@ -82,7 +82,7 @@ class RatingSaver(
         // Ratings left waiting when the app last closed show again, under any set since.
         if (waiting != null) {
             scope.launch {
-                val kept = withContext(io) { waiting.all() }.mapNotNull { (key, rating) -> MediaId.decode(key)?.let { it to rating } }.toMap()
+                val kept = runCatching { withContext(io) { waiting.all() } }.getOrDefault(emptyMap()).mapNotNull { (key, rating) -> MediaId.decode(key)?.let { it to rating } }.toMap()
                 _pending.update { kept + it }
             }
         }
@@ -115,7 +115,7 @@ class RatingSaver(
             // meanwhile (the network coming back in two steps) then reads only what is still waiting.
             sending.withLock {
                 coroutineScope {
-                    val kept = withContext(io) { keep.all() }
+                    val kept = runCatching { withContext(io) { keep.all() } }.getOrDefault(emptyMap())
                     for ((key, rating) in kept) {
                         val id = MediaId.decode(key) ?: continue
                         val mine = synchronized(latest) {
@@ -130,19 +130,30 @@ class RatingSaver(
     }
 
     // Saves the rating set as turn [mine] for [id], if it is still the latest, and says how it went.
+    // What is kept on the phone changes under the source's lock too, so an older save can never
+    // keep or drop a rating after a newer one of the same song has been saved.
     private suspend fun save(id: MediaId, rating: Rating, mine: Int, onTrouble: (SourceTrouble) -> Unit) {
         val lock = synchronized(locks) { locks.getOrPut(id.source) { Mutex() } }
-        val trouble = lock.withLock { if (isLatest(id, mine)) source.rate(id, rating) else null }
-        val last = synchronized(latest) { (latest[id] == mine).also { if (it) latest.remove(id) } }
-        if (!last) return
-        if (waiting != null && (trouble == SourceTrouble.Offline || trouble == SourceTrouble.Unreachable)) {
+        var held = false
+        val trouble = lock.withLock {
+            val trouble = if (isLatest(id, mine)) source.rate(id, rating) else null
+            val last = synchronized(latest) { (latest[id] == mine).also { if (it) latest.remove(id) } }
+            if (!last) return
+            val unreached = trouble == SourceTrouble.Offline || trouble == SourceTrouble.Unreachable
+            // Storage refusing to keep it, it cannot wait: it fails as it would have without a queue.
+            val keep = waiting
+            held = keep != null && unreached && runCatching { withContext(io) { keep.put(id.encoded, rating) } }.isSuccess
+            // Not kept, or let go: a copy left behind only means a rating sent again, which changes nothing.
+            if (!held && keep != null) runCatching { withContext(io) { keep.remove(id.encoded) } }
+            trouble
+        }
+        if (held && trouble != null) {
             // Kept, and still shown, until it can be sent.
-            withContext(io) { waiting.put(id.encoded, rating) }
             show(Notice(id, waitingLine(trouble)))
             return
         }
-        waiting?.let { keep -> withContext(io) { keep.remove(id.encoded) } }
-        _pending.update { it - id }
+        // Shown no longer, unless the owner has set the song again meanwhile.
+        _pending.update { if (synchronized(latest) { id in latest }) it else it - id }
         if (trouble == null) {
             _notice.update { it?.takeUnless { notice -> notice.id == id } }
             return

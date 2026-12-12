@@ -32,6 +32,9 @@ class PhoneNetwork(context: Context) : NetworkState {
     private val _reach = MutableStateFlow(if (connectivity == null) Reach.Internet else Reach.None)
     override val reach: StateFlow<Reach> = _reach
 
+    private val _joined = MutableStateFlow(0)
+    override val joined: StateFlow<Int> = _joined
+
     @Volatile
     override var lan: LanRoute? = null
         private set
@@ -80,14 +83,18 @@ class PhoneNetwork(context: Context) : NetworkState {
         }
     }
 
-    // Works out the reach and the local route again from what Android last said.
-    private fun settle() = synchronized(this) {
+    // Works out the reach and the local route again from what Android last said; [joinedOne]
+    // when that was a network the phone was not on before.
+    private fun settle(joinedOne: Boolean = false) = synchronized(this) {
         val all = listOfNotNull(defaultCaps) + locals.values
+        val before = _reach.value
         _reach.value = when {
             all.any { it.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) } -> Reach.Internet
             default != null || locals.isNotEmpty() -> Reach.Local
             else -> Reach.None
         }
+        // A reach that changed already says enough; only an unchanged one is told this way.
+        if (joinedOne && _reach.value == before && before != Reach.None) _joined.value++
         // A VPN as the default route may carry the home network itself; it is left to do so.
         val vpn = defaultCaps?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true
         val home = locals.keys.firstOrNull { it != default }
@@ -103,11 +110,13 @@ class PhoneNetwork(context: Context) : NetworkState {
 
     private inner class Default : ConnectivityManager.NetworkCallback() {
         override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
-            synchronized(this@PhoneNetwork) {
-                default = network
-                defaultCaps = caps
+            val joinedOne = synchronized(this@PhoneNetwork) {
+                (default != network).also {
+                    default = network
+                    defaultCaps = caps
+                }
             }
-            settle()
+            settle(joinedOne)
         }
 
         override fun onLost(network: Network) {
@@ -123,11 +132,16 @@ class PhoneNetwork(context: Context) : NetworkState {
 
     private inner class Locals : ConnectivityManager.NetworkCallback() {
         override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
-            synchronized(this@PhoneNetwork) {
+            val joinedOne = synchronized(this@PhoneNetwork) {
                 // Behind a sign-in page it is no home network; it may become one once signed in.
-                if (caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_CAPTIVE_PORTAL)) locals.remove(network) else locals[network] = caps
+                if (caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_CAPTIVE_PORTAL)) {
+                    locals.remove(network)
+                    false
+                } else {
+                    (network !in locals).also { locals[network] = caps }
+                }
             }
-            settle()
+            settle(joinedOne)
         }
 
         override fun onLost(network: Network) {

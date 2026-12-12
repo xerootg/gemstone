@@ -162,7 +162,7 @@ class YtMusicAccount internal constructor(
             calls.accountName(YtSession(cookies, ""))
         } catch (e: YtMusicException) {
             return when (e.kind) {
-                YtMusicException.Kind.Unreachable -> UNREACHABLE
+                YtMusicException.Kind.Offline, YtMusicException.Kind.Unreachable -> UNREACHABLE
                 YtMusicException.Kind.SignedOut -> DID_NOT_TAKE
                 YtMusicException.Kind.Refused -> REFUSED
                 YtMusicException.Kind.Changed -> NEEDS_UPDATE
@@ -295,6 +295,7 @@ class YtMusicAccount internal constructor(
             null
         } catch (e: YtMusicException) {
             when (e.kind) {
+                YtMusicException.Kind.Offline -> SourceTrouble.Offline
                 YtMusicException.Kind.Unreachable -> SourceTrouble.Unreachable
                 YtMusicException.Kind.SignedOut -> SourceTrouble.SignedOut
                 else -> SourceTrouble.Failed

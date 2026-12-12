@@ -31,8 +31,13 @@ class HashedFiles(private val dir: File, private val limitBytes: Long) {
             val file = fileOf(key)
             // A file of its own for each write, so two writes of one key at once never mix.
             val part = File.createTempFile(file.name, PART, dir)
-            part.writeBytes(bytes)
-            if (!part.renameTo(file)) part.delete()
+            try {
+                part.writeBytes(bytes)
+                if (!part.renameTo(file)) part.delete()
+            } catch (e: IOException) {
+                part.delete()
+                throw e
+            }
         } catch (e: IOException) {
             return
         }
@@ -51,7 +56,9 @@ class HashedFiles(private val dir: File, private val limitBytes: Long) {
 
     // Drops the least recently read until what is kept fits.
     internal fun trim() {
-        val files = dir.listFiles()?.filter { it.isFile } ?: return
+        // A file still being written is left alone; one left behind by a write cut short goes in time.
+        val now = System.currentTimeMillis()
+        val files = dir.listFiles()?.filter { it.isFile && !(it.name.endsWith(PART) && now - it.lastModified() < WRITING_MS) } ?: return
         var total = files.sumOf { it.length() }
         for (file in files.sortedBy { it.lastModified() }) {
             if (total <= limitBytes) break
@@ -67,6 +74,9 @@ class HashedFiles(private val dir: File, private val limitBytes: Long) {
 
     private companion object {
         const val PART = ".part"
+
+        // Longer than any one write takes.
+        const val WRITING_MS = 60_000L
 
         // Trimmed after each tenth of the limit written, not after every file.
         const val TRIM_EVERY = 10

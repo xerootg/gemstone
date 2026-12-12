@@ -238,6 +238,7 @@ val NotOffered = MarketResult.Refused(MarketTrouble.NotOffered)
 
 /** Why a provider could not answer; each is one plain line on screen, after the provider's name. */
 enum class MarketTrouble(val line: String) {
+    Offline("offline: the phone does not reach the internet now; tap to try again"),
     Unreachable("cannot be reached right now; tap to try again"),
     SignedOut("not signed in: sign in again in settings, under media sources"),
     NotOffered("does not offer this"),
@@ -249,7 +250,7 @@ enum class MarketTrouble(val line: String) {
 }
 
 /** How a provider can be asked again after [trouble]: anything but a call it does not offer. */
-val MarketTrouble.retryable: Boolean get() = this == MarketTrouble.Unreachable || this == MarketTrouble.Failed
+val MarketTrouble.retryable: Boolean get() = this == MarketTrouble.Offline || this == MarketTrouble.Unreachable || this == MarketTrouble.Failed
 
 /**
  * An album in a catalogue. [key] names it to its provider. [year] and [songCount] are null and

@@ -520,13 +520,15 @@ class VikunjaTodo internal constructor(
             return true
         }
 
-        // A step. Holds a new task, standing in the list it goes to until the server lists it.
+        // A step. Holds a new task, standing in the list it goes to until the server lists it; 0
+        // when that is not known yet, and then the default one once sent.
         private fun holdAdd(key: String, title: String, project: Long, due: String?, offline: Boolean): Boolean {
             val target = project.takeIf { it != 0L } ?: target(model) ?: 0L
             val listName = model.projects.firstOrNull { it.id == target }?.title.orEmpty()
             val dueMillis = due?.let { runCatching { OffsetDateTime.parse(it).toInstant().toEpochMilli() }.getOrNull() }
             val item = TodoItem("$WAITING_ITEM$key", target.toString(), title, checked = false, dueMillis = dueMillis, listName = listName)
-            return hold(key, item, add = true, project, due, offline)
+            // Kept with the list it shows in, so it is added there whatever is chosen meanwhile.
+            return hold(key, item, add = true, target, due, offline)
         }
 
         // In the change lane: each change waiting, in the order made, leaving the waiting list as
