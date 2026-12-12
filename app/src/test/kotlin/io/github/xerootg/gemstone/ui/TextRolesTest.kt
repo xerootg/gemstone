@@ -9,10 +9,12 @@ import android.view.View
 import android.view.ViewGroup
 import androidx.compose.foundation.layout.Box
 import androidx.compose.ui.platform.ViewRootForTest
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.text.AnnotatedString
 import io.github.xerootg.gemstone.automation.commands.shownLink
+import io.github.xerootg.gemstone.market.spokenAsStage
 import org.junit.Assert.assertTrue
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Column
@@ -127,6 +129,26 @@ class TextRolesTest {
     }
 
     @Test
+    fun aBusyButtonIsHeardAsOneButtonWithItsWordsOnce() {
+        compose { GemWideButton(GemIcon.Add, busyLabel("saving")) {} }
+        fun button() = merged().single { SemanticsProperties.Role in it.config && it.config[SemanticsProperties.Role] == Role.Button }
+        // Its words alone, once, with the glow's copy unheard, and still so as the dots count.
+        assertEquals(listOf("saving"), button().config.getOrElse(SemanticsProperties.Text) { emptyList() }.map { it.text })
+        frame()
+        assertEquals(listOf("saving"), button().config.getOrElse(SemanticsProperties.Text) { emptyList() }.map { it.text })
+    }
+
+    @Test
+    fun anInstallStepWaitingIsHeardByItsWordsAlone() {
+        val line = waiting("checking the download…")
+        compose { Status(line, Modifier.spokenAsStage(line)) }
+        val heard = texts()
+        assertTrue(heard.toString(), heard.none { "check" in it })
+        val described = merged().flatMap { it.config.getOrElse(SemanticsProperties.ContentDescription) { emptyList() } }
+        assertEquals(listOf("checking the download"), described)
+    }
+
+    @Test
     fun aHeadingHangsInABlockThatKeepsTheSameRoomBelowItsLine() {
         val heights = mutableMapOf<String, Int>()
         var unit = 0f
@@ -183,6 +205,12 @@ class TextRolesTest {
         fun walk(node: SemanticsNode): List<String> =
             node.config.getOrElse(SemanticsProperties.Text) { emptyList() }.map { it.text } + node.children.flatMap(::walk)
         return walk(root)
+    }
+
+    /** Every node a screen reader stops on, with what it merges from inside it. */
+    private fun merged(): List<SemanticsNode> {
+        fun walk(node: SemanticsNode): List<SemanticsNode> = listOf(node) + node.children.flatMap(::walk)
+        return walk(root().semanticsOwner.rootSemanticsNode)
     }
 
     /** The composition's root, for its semantics. */

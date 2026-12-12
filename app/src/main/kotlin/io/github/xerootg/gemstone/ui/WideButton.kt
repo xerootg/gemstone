@@ -22,6 +22,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.AnnotatedString
 import io.github.xerootg.gemstone.motion.GemMotion
 
@@ -55,9 +56,10 @@ fun GemWideButton(icon: GemIcon, label: CharSequence, modifier: Modifier = Modif
         val text = label as? AnnotatedString ?: AnnotatedString(label.toString())
         BasicText(text, at.heardAsWords(label), style, maxLines = 1)
         // The glow is a blurred copy faded while drawing, so the fade does not recompose the row.
+        // It is only drawn: the button is heard by its one label above, never twice.
         BasicText(
             text,
-            at.heardAsWords(label).graphicsLayer { alpha = glow.value },
+            at.clearAndSetSemantics {}.graphicsLayer { alpha = glow.value },
             style.copy(shadow = Shadow(palette.text.copy(alpha = 0.8f), blurRadius = 24f)),
             maxLines = 1,
         )
