@@ -26,7 +26,7 @@ class LabelledSource(val source: MediaSource, val label: String)
  * A source that cannot give its content now: the name the owner knows it by, why, and what it
  * lists. [source] is its [MediaSource.name], so a page about one item can find its source's trouble.
  */
-data class SourceProblem(val label: String, val trouble: SourceTrouble, val shelves: Set<Shelf>, val source: String)
+data class SourceProblem(val label: String, val trouble: SourceTrouble, val shelves: Set<Shelf>, val source: String, val keptAt: Long? = null)
 
 /**
  * Every source at once, as one [MediaSource]: the phone's own music and every signed-in
@@ -159,7 +159,7 @@ class CombinedSource(private val entries: StateFlow<List<LabelledSource>>, priva
                 _musicReadable.value = states.any { (entry, access) -> Shelf.Music in entry.source.shelves && access.audio && access.trouble == null }
                 _musicTrouble.value = states.any { (entry, access) -> Shelf.Music in entry.source.shelves && access.trouble != null }
                 _troubles.value = states.mapNotNull { (entry, access) ->
-                    access.trouble?.let { SourceProblem(entry.label, it, entry.source.shelves, entry.source.name) }
+                    access.trouble?.let { SourceProblem(entry.label, it, entry.source.shelves, entry.source.name, access.keptAt) }
                 }
             }
         }

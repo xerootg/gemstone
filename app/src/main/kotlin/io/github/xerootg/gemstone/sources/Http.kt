@@ -1,5 +1,9 @@
 package io.github.xerootg.gemstone.sources
 
+import io.github.xerootg.gemstone.net.LanNames
+import io.github.xerootg.gemstone.net.LanSocketFactory
+import io.github.xerootg.gemstone.net.NetworkGate
+import io.github.xerootg.gemstone.net.NetworkState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
@@ -21,13 +25,35 @@ import kotlin.coroutines.resumeWithException
  * never hangs it. The whole call is held to twenty seconds, which also bounds how long the
  * merged library waits for a slow server before showing the phone's own music. Certificates
  * are checked as the phone checks them; see the network security config for which it trusts.
+ *
+ * Given the phone's [network], a call made with no network fails at once without trying, and a
+ * server at home stays reachable through the local network while the default route is elsewhere
+ * (see [LanSocketFactory]); [homeHosts] names the hosts of the owner's own servers, whose names
+ * the local network is asked about first then.
  */
-fun sourceHttpClient(): OkHttpClient = OkHttpClient.Builder()
-    .connectTimeout(5, TimeUnit.SECONDS)
-    .readTimeout(15, TimeUnit.SECONDS)
-    .writeTimeout(15, TimeUnit.SECONDS)
-    .callTimeout(20, TimeUnit.SECONDS)
+fun sourceHttpClient(network: NetworkState? = null, homeHosts: () -> Set<String> = { emptySet() }): OkHttpClient = OkHttpClient.Builder()
+    .connectTimeout(CONNECT_SECONDS, TimeUnit.SECONDS)
+    .readTimeout(READ_SECONDS, TimeUnit.SECONDS)
+    .writeTimeout(READ_SECONDS, TimeUnit.SECONDS)
+    .callTimeout(CALL_SECONDS, TimeUnit.SECONDS)
+    .apply {
+        if (network != null) {
+            val names = LanNames(network, homeHosts)
+            addInterceptor(NetworkGate(network, needsInternet = false))
+            dns(names)
+            socketFactory(LanSocketFactory(network, names))
+        }
+    }
     .build()
+
+/** The longest a connection may take to open. */
+const val CONNECT_SECONDS = 5L
+
+/** The longest a read or a write may wait on the other side. */
+const val READ_SECONDS = 15L
+
+/** The longest a whole call may take, answer read included. */
+const val CALL_SECONDS = 20L
 
 /**
  * Whether a request that carries a sign-in may follow a redirect [from] one address [to]

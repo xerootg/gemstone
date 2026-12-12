@@ -5,8 +5,11 @@ import io.github.xerootg.gemstone.media.MediaSource
 import io.github.xerootg.gemstone.media.Rating
 import io.github.xerootg.gemstone.media.Ratings
 import io.github.xerootg.gemstone.media.SourceTrouble
+import io.github.xerootg.gemstone.net.WaitingWrites
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -14,6 +17,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 
 /** How long the line saying a rating was not saved stays up. */
 const val NotSavedMs = 3_000L
@@ -35,6 +39,12 @@ const val SettleMs = 500L
  * saved, and once the last is done the song shows what the source holds. A failure becomes
  * [notice] for [holdMs], and goes to that rating's own `onTrouble`.
  *
+ * A rating its server could not be reached for (the phone offline, or the server out of reach)
+ * is not lost: it is kept in [waiting], on the phone, and keeps showing, and [sendWaiting] sends
+ * it once the network is back. Setting a rating is the same however often it is sent, so the
+ * last one set is the one that stands; one that a newer rating of the song replaced meanwhile is
+ * let go unsent.
+ *
  * A server that has just failed answers a rating at once with that failure; [retry] asks the
  * servers again first, for a rating the owner explicitly tried again.
  */
@@ -44,6 +54,8 @@ class RatingSaver(
     private val retry: () -> Unit = {},
     private val holdMs: Long = NotSavedMs,
     private val settleMs: Long = SettleMs,
+    private val waiting: WaitingWrites<Rating>? = null,
+    private val io: CoroutineDispatcher = Dispatchers.IO,
 ) {
     /** The line saying the last rating set for [id] was not saved. */
     class Notice(val id: MediaId, val line: String)
@@ -62,6 +74,16 @@ class RatingSaver(
     // How many ratings have been set for each song still saving, so only the last reports.
     private val latest = HashMap<MediaId, Int>()
 
+    init {
+        // Ratings left waiting when the app last closed show again, under any set since.
+        if (waiting != null) {
+            scope.launch {
+                val kept = withContext(io) { waiting.all() }.mapNotNull { (key, rating) -> MediaId.decode(key)?.let { it to rating } }.toMap()
+                _pending.update { kept + it }
+            }
+        }
+    }
+
     /** What to show for [id]: a rating still saving, or else what the source knows. */
     fun shown(id: MediaId, ratings: Ratings, pending: Map<MediaId, Rating> = _pending.value): Rating = pending[id] ?: ratings[id]
 
@@ -74,21 +96,55 @@ class RatingSaver(
         // its source's queue in the order it was set.
         scope.launch(start = CoroutineStart.UNDISPATCHED) {
             delay(settleMs)
-            val lock = synchronized(locks) { locks.getOrPut(id.source) { Mutex() } }
-            val trouble = lock.withLock { if (isLatest(id, mine)) source.rate(id, rating) else null }
-            val last = synchronized(latest) { (latest[id] == mine).also { if (it) latest.remove(id) } }
-            if (!last) return@launch
-            _pending.update { it - id }
-            if (trouble == null) {
-                _notice.update { it?.takeUnless { notice -> notice.id == id } }
-                return@launch
-            }
-            val notice = Notice(id, notSavedLine(trouble))
-            _notice.value = notice
-            onTrouble(trouble)
-            delay(holdMs)
-            _notice.compareAndSet(notice, null)
+            save(id, rating, mine, onTrouble)
         }
+    }
+
+    /**
+     * Sends every rating left waiting, each once, for when the network is back. One the owner
+     * set again meanwhile is left to that newer one.
+     */
+    fun sendWaiting() {
+        val keep = waiting ?: return
+        scope.launch {
+            val kept = withContext(io) { keep.all() }
+            for ((key, rating) in kept) {
+                val id = MediaId.decode(key) ?: continue
+                val mine = synchronized(latest) {
+                    if (id in latest) return@synchronized null
+                    1.also { latest[id] = it }
+                } ?: continue
+                launch { save(id, rating, mine) {} }
+            }
+        }
+    }
+
+    // Saves the rating set as turn [mine] for [id], if it is still the latest, and says how it went.
+    private suspend fun save(id: MediaId, rating: Rating, mine: Int, onTrouble: (SourceTrouble) -> Unit) {
+        val lock = synchronized(locks) { locks.getOrPut(id.source) { Mutex() } }
+        val trouble = lock.withLock { if (isLatest(id, mine)) source.rate(id, rating) else null }
+        val last = synchronized(latest) { (latest[id] == mine).also { if (it) latest.remove(id) } }
+        if (!last) return
+        if (waiting != null && (trouble == SourceTrouble.Offline || trouble == SourceTrouble.Unreachable)) {
+            // Kept, and still shown, until it can be sent.
+            withContext(io) { waiting.put(id.encoded, rating) }
+            show(Notice(id, waitingLine(trouble)))
+            return
+        }
+        waiting?.let { keep -> withContext(io) { keep.remove(id.encoded) } }
+        _pending.update { it - id }
+        if (trouble == null) {
+            _notice.update { it?.takeUnless { notice -> notice.id == id } }
+            return
+        }
+        onTrouble(trouble)
+        show(Notice(id, notSavedLine(trouble)))
+    }
+
+    private suspend fun show(notice: Notice) {
+        _notice.value = notice
+        delay(holdMs)
+        _notice.compareAndSet(notice, null)
     }
 
     private fun isLatest(id: MediaId, mine: Int) = synchronized(latest) { latest[id] == mine }

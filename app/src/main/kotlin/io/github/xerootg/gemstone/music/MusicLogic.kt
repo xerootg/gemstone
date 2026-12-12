@@ -51,10 +51,14 @@ fun nextRepeat(mode: RepeatMode): RepeatMode = when (mode) {
 fun notSavedLine(trouble: SourceTrouble): String = "not saved: " + when (trouble) {
     SourceTrouble.SignedOut -> "signed out"
     SourceTrouble.WrongSignIn -> "sign-in turned down"
+    SourceTrouble.Offline -> "offline"
     SourceTrouble.Unreachable -> "server out of reach"
     SourceTrouble.Untrusted -> "certificate not trusted"
     SourceTrouble.Failed -> "server error"
 }
+
+/** The one short line a rating kept on the phone to be sent later leaves on screen. */
+fun waitingLine(trouble: SourceTrouble): String = (if (trouble == SourceTrouble.Offline) "offline" else "server out of reach") + ": sent once back"
 
 /**
  * Why a song's rating stays greyed, and what would let it be rated where anything can. The

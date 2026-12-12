@@ -83,6 +83,7 @@ private fun FolderSection(app: GemApp, source: ImmichSource, albums: Boolean, op
     val palette = LocalPalette.current
     val overlay = LocalOverlay.current
     val revision by source.revision.collectAsState()
+    val access by source.access.collectAsState()
     var attempt by remember { mutableIntStateOf(0) }
     val folders by produceState<Folders>(Folders.Loading, source, revision, attempt) {
         value = try {
@@ -109,7 +110,14 @@ private fun FolderSection(app: GemApp, source: ImmichSource, albums: Boolean, op
                 albums -> "no albums on the server yet"
                 else -> "no pictures on the server yet"
             }
-            PictureGrid(list.size, line = empty?.let { { EmptyLine(it) } }) { index ->
+            // Shown from what was kept, the line says so and how old it is; a tap asks again.
+            val kept = access.keptAt?.let { at -> access.trouble?.let { troubleLine(it, at) } }
+            val line: (@Composable () -> Unit)? = when {
+                kept != null -> { { EmptyLine(kept, Modifier.gemPress(highlight = palette.text, onClick = retry)) } }
+                empty != null -> { { EmptyLine(empty) } }
+                else -> null
+            }
+            PictureGrid(list.size, line = line) { index ->
                 val folder = list[index]
                 val name = rememberPlace()
                 // Started afresh for each folder and cover, as a row may be reused for another

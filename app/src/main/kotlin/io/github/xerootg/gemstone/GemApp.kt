@@ -40,13 +40,20 @@ import io.github.xerootg.gemstone.keep.phoneSessionTickets
 import io.github.xerootg.gemstone.media.ArtistLookups
 import io.github.xerootg.gemstone.media.Artwork
 import io.github.xerootg.gemstone.media.CombinedSource
+import io.github.xerootg.gemstone.media.CoverFiles
 import io.github.xerootg.gemstone.media.LocalMediaSource
 import io.github.xerootg.gemstone.media.MarketProvider
 import io.github.xerootg.gemstone.media.Mixes
 import io.github.xerootg.gemstone.media.Playback
+import io.github.xerootg.gemstone.media.Rating
 import io.github.xerootg.gemstone.motion.TiltSensor
 import io.github.xerootg.gemstone.music.RatingSaver
 import io.github.xerootg.gemstone.navigation.PlaceStore
+import io.github.xerootg.gemstone.net.PhoneNetwork
+import io.github.xerootg.gemstone.net.Reach
+import io.github.xerootg.gemstone.net.WaitingWrites
+import io.github.xerootg.gemstone.net.internetOnly
+import io.github.xerootg.gemstone.net.whenBack
 import io.github.xerootg.gemstone.offline.KeptFallback
 import io.github.xerootg.gemstone.offline.Offline
 import io.github.xerootg.gemstone.pictures.FullPictures
@@ -83,12 +90,12 @@ import io.github.xerootg.gemstone.sources.ytmusic.clearBrowserDataLeftBehind
 import io.github.xerootg.gemstone.sources.ytmusic.ytMusicAccount
 import io.github.xerootg.gemstone.sources.ytmusic.ytMusicCatalogue
 import io.github.xerootg.gemstone.todo.TodoSource
+import io.github.xerootg.gemstone.todo.vikunja.Held
 import io.github.xerootg.gemstone.todo.vikunja.Vikunja
 import io.github.xerootg.gemstone.todo.vikunja.VikunjaAccount
 import io.github.xerootg.gemstone.todo.vikunja.VikunjaApi
 import io.github.xerootg.gemstone.updates.LauncherUpdates
 import io.github.xerootg.gemstone.updates.onUnmeteredNetwork
-import io.github.xerootg.gemstone.updates.online
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -98,10 +105,13 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.builtins.serializer
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import java.io.File
 import java.util.concurrent.TimeUnit
@@ -206,6 +216,10 @@ class GemApp : Application() {
     lateinit var fullPictures: FullPictures
         private set
 
+    /** How far the phone's network reaches; every network call checks it first. */
+    lateinit var network: PhoneNetwork
+        private set
+
     /** Listens only while the activity is in front and asks for it. */
     lateinit var tilt: TiltSensor
         private set
@@ -282,10 +296,18 @@ class GemApp : Application() {
         // Beside the other settings, so the places go wherever the phone's backup takes those.
         places = PlaceStore(PreferenceValues(getSharedPreferences(StoredFiles.SETTINGS, MODE_PRIVATE)))
         localMedia = LocalMediaSource(this)
-        val http = sourceHttpClient()
+        network = PhoneNetwork(this)
         // Sign-ins are kept apart from the other settings, so the backup rules can leave them out.
         val sealedPrefs = PreferenceValues(getSharedPreferences(StoredFiles.SIGN_INS, MODE_PRIVATE))
         val accounts = AccountStore(sealedPrefs, secrets)
+        // Every call knows the phone's network: none at all fails at once, and the owner's own
+        // servers (their hosts read from what is already in memory) stay reachable at home while
+        // mobile data carries the internet.
+        val http = sourceHttpClient(network) { homeHosts(accounts) }
+        // Services only on the internet fail at once while the phone reaches only a local network.
+        val internet = http.internetOnly(network)
+        // Changes that could not reach their server wait here, outside backups, to be sent once back online.
+        val waiting = FileBlobs(File(noBackupFilesDir, StoredFiles.WAITING_DIR))
         // Beside the sign-ins, so the backup rules leave the sealed web hooks and commands out with them.
         val openers = Openers(TaskerOpener(this), ShortcutOpener(PhoneShortcuts(shortcuts)), LinkOpener(this))
         automation = Automation(accounts, sealedPrefs, secrets, ActionHttp(http), openers) { matches ->
@@ -327,7 +349,7 @@ class GemApp : Application() {
         // Its session is sealed beside the servers' sign-ins, so the backup rules leave it out too.
         // The browser view is only ever touched on the main thread.
         ytMusicAccount = ytMusicAccount(
-            http,
+            internet,
             PreferenceValues(getSharedPreferences(StoredFiles.SIGN_INS, MODE_PRIVATE)),
             KeystoreSecretBox(),
             phoneRatings = { localMedia.phoneRatings(YtMusicSource.NAME) },
@@ -345,10 +367,11 @@ class GemApp : Application() {
         )
         keepLists = KeepLists(
             keepAccount,
-            KeepApi(http),
+            KeepApi(internet),
             FileBlobs(File(noBackupFilesDir, StoredFiles.KEEP_NOTES_DIR)),
-            online = { online(this) },
+            online = { network.reach.value == Reach.Internet },
             scope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
+            waiting = WaitingWrites(waiting, "keep.json", Boolean.serializer()),
         )
         // Opened once here, after the lists listen for a sign-out, so every page finds it settled.
         CoroutineScope(Dispatchers.IO).launch { keepAccount.open() }
@@ -360,6 +383,7 @@ class GemApp : Application() {
             VikunjaAccount(sealedPrefs, secrets),
             VikunjaApi(vikunjaHttp.read, vikunjaHttp.send),
             FileBlobs(File(noBackupFilesDir, StoredFiles.VIKUNJA_DIR)),
+            WaitingWrites(waiting, "vikunja.json", Held.serializer()),
             System::currentTimeMillis,
         )
         // The to-do source while there is an account, signed in or waiting to sign in again, so the
@@ -373,12 +397,12 @@ class GemApp : Application() {
         }
         // Made only while switched on in settings, so while off nothing is ever asked of the service.
         val switches = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-        val ytMusic = CatalogueSwitch(prefs.ytMusic, switches) { ytMusicCatalogue(http, ytMusicAccount) }
+        val ytMusic = CatalogueSwitch(prefs.ytMusic, switches) { ytMusicCatalogue(internet, ytMusicAccount) }
         // Switched off is signed out, however it came about; the settings page asks first.
         switches.launch { prefs.ytMusic.collect { on -> if (!on) withContext(Dispatchers.IO) { ytMusicAccount.signOutIfSignedIn() } } }
         // Before the sources, whose lists fall back on what it keeps; it reads the library only as things load.
-        offline = Offline(this, { sources.library }, accounts.accounts.map { list -> list.mapTo(HashSet()) { it.id } }, http)
-        sources = Sources(localMedia, feeds, accounts, http, JellyfinClientInfo(version, Build.MODEL), ytMusic.catalogues) {
+        offline = Offline(this, { sources.library }, accounts.accounts.map { list -> list.mapTo(HashSet()) { it.id } }, http, network.reach)
+        sources = Sources(localMedia, feeds, accounts, http, JellyfinClientInfo(version, Build.MODEL), ytMusic.catalogues, waiting, File(noBackupFilesDir, "answers")) {
             KeptFallback(it, offline.kept, offline.online)
         }
         // The ListenBrainz token sits with the servers' sign-ins, outside backups; the listens
@@ -389,16 +413,21 @@ class GemApp : Application() {
             http,
             ClientInfo(PLAYER_NAME, version),
         )
-        ratingSaver = RatingSaver(library, CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate), retry = sources::retry)
-        artwork = Artwork(this, sources.coversChanged, sources.coversReplaced, library::cover, http)
+        ratingSaver = RatingSaver(
+            library,
+            CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
+            retry = sources::retry,
+            waiting = WaitingWrites(waiting, "ratings.json", Rating.serializer()),
+        )
+        artwork = Artwork(this, sources.coversChanged, sources.coversReplaced, library::cover, http, CoverFiles(File(cacheDir, "covers")))
         pictures = Pictures(sources, CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate))
         fullPictures = FullPictures(http)
         pictureShare = PictureShare(this).also { share -> CoroutineScope(Dispatchers.IO).launch { share.cleanUp() } }
-        fdroid = fdroidMarket(http)
+        fdroid = fdroidMarket(internet)
         watchUpdates()
         // Kept beside the other settings: only the newest release's tag and when it was asked.
         launcherUpdates = LauncherUpdates(
-            http,
+            internet,
             PreferenceValues(getSharedPreferences(StoredFiles.UPDATES, MODE_PRIVATE)),
             packageManager.getPackageInfo(packageName, 0).longVersionCode,
             version,
@@ -416,6 +445,28 @@ class GemApp : Application() {
         tilt = TiltSensor(this)
         apps.refresh()
         contacts.refresh()
+        // Changes left waiting by an earlier run go out now if there is a network, and every
+        // time the network comes back (or reaches further) everything that waited goes out,
+        // servers that failed are asked again and covers that could not load are tried anew.
+        // None of it is waited for: the start and every screen go on from what is kept.
+        val main = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+        if (network.reach.value != Reach.None) sendWaiting()
+        network.whenBack(main) {
+            sources.retry()
+            artwork.reconnected()
+            sendWaiting()
+        }
+    }
+
+    // Sends every change kept on the phone for want of a network; each part sends its own once.
+    // Ratings wait for the servers to be built, so a rating is never sent to a source not there yet.
+    private fun sendWaiting() {
+        CoroutineScope(Dispatchers.Main.immediate).launch {
+            sources.ready.first { it }
+            ratingSaver.sendWaiting()
+        }
+        keepLists.sendWaiting()
+        CoroutineScope(Dispatchers.IO).launch { vikunja.todo.sendWaiting() }
     }
 
     // Apps whose pins changed while they could not be told; told once they can be, at this
@@ -442,6 +493,19 @@ class GemApp : Application() {
     private fun tellPinned(appKey: String): Boolean {
         val chosen = automation.appShortcuts.store.items.value.orEmpty().map { it.appKey to it.shortcutId }
         return shortcuts.keepPinned(appKey, AppChoices.keptShortcuts(appKey, prefs.pins.filterIsInstance<Pin.Shortcut>(), chosen))
+    }
+
+    // The hosts of the owner's own servers: the media servers, Home Assistant and Vikunja.
+    private fun homeHosts(accounts: AccountStore): Set<String> {
+        val vikunjaServer = if (::vikunja.isInitialized) {
+            when (val state = vikunja.account.state.value) {
+                is VikunjaAccount.State.SignedIn -> state.server
+                is VikunjaAccount.State.SignedOut -> state.server
+            }
+        } else {
+            null
+        }
+        return (accounts.accounts.value.map { it.address } + listOfNotNull(vikunjaServer)).mapNotNullTo(HashSet()) { it.toHttpUrlOrNull()?.host?.lowercase() }
     }
 
     private companion object {

@@ -36,7 +36,7 @@ internal object AbsSignIn {
         clock: () -> Long = System::currentTimeMillis,
     ): AbsSignInResult {
         val base = addressOf(address) ?: return AbsSignInResult.Refused(ServerAddress.BAD_ADDRESS)
-        val open = AbsClient(http, base, null, {}, clock)
+        val open = AbsClient(http, base, null, {}, clock = clock)
         return try {
             val status = open.get("status", emptyList(), StatusInfo.serializer())
             if (!isAbs(status)) return AbsSignInResult.Refused(NOT_ABS)
@@ -44,7 +44,7 @@ internal object AbsSignIn {
             val auth = if (useKey) {
                 val keyed = AbsAuth(secret, null, deviceId)
                 // Any call that needs a sign-in proves the key; this one also says who it is.
-                AbsClient(http, base, keyed, {}, clock).post("api/authorize", null, LoginReply.serializer())
+                AbsClient(http, base, keyed, {}, clock = clock).post("api/authorize", null, LoginReply.serializer())
                 keyed
             } else {
                 val body = buildJsonObject {

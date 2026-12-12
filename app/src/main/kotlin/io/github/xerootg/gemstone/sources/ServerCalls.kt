@@ -5,6 +5,7 @@ import io.github.xerootg.gemstone.media.SourceTrouble
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.withContext
 
 /**
  * A failed server call, as the screens will describe it. [aboutServer] says the whole server
@@ -29,11 +30,18 @@ open class ServerException(val trouble: SourceTrouble, val aboutServer: Boolean,
  * either, so a server out of reach (the phone away from home, say) does not make each list wait
  * out a timeout before the phone's own content shows; answers kept from before still serve, and
  * [retry] asks at once. [onAskAgain] lets the source drop what it worked out from old answers.
+ *
+ * A source whose client keeps its answers on the phone ([KeptAnswers], [keeps]) has a call the
+ * server could not take answered from what was kept instead; the source is then in trouble all
+ * the same, its access saying since when the answers shown were saved, and while calls fail at
+ * once only what is kept is read: every call such a client makes checks [KeptWatch] first. Answers from what is kept are not kept again in memory, so the server is asked anew
+ * as soon as calls go out again.
  */
 class ServerCalls(
     private val signedIn: Boolean,
     private val ready: SourceAccess,
     private val clock: () -> Long,
+    private val keeps: Boolean = false,
     private val onAskAgain: () -> Unit = {},
 ) {
     private val _access = MutableStateFlow(if (signedIn) ready else SourceAccess(false, false, trouble = SourceTrouble.SignedOut))
@@ -59,6 +67,9 @@ class ServerCalls(
     private val failing = HashSet<String>()
     private var failedAt = 0L
     private var failure: ServerException? = null
+
+    // When the oldest kept answer shown since the trouble began was saved; guarded by [failing].
+    private var keptAt: Long? = null
 
     @Volatile
     private var askedAt = clock()
@@ -110,6 +121,7 @@ class ServerCalls(
         synchronized(failing) {
             failing.clear()
             failure = null
+            keptAt = null
             _access.value = ready
         }
         onAskAgain()
@@ -135,20 +147,31 @@ class ServerCalls(
             kept?.takeIf { now - it.at < RECENT_MS }?.let { return it.answer as R }
             if (side) sideFailed[key]?.takeIf { now - it.first < SIDE_FAIL_MS }?.let { throw it.second }
         }
-        recentFailure()?.let { throw it }
+        // While calls fail at once, only what the client kept may answer; nothing goes out.
+        val failingNow = recentFailure()
+        if (failingNow != null && !keeps) throw failingNow
+        val watch = KeptWatch(failingNow)
         val answer = try {
-            ask()
+            withContext(watch) { ask() }
         } catch (e: ServerException) {
+            // The failure already known, given again: nothing new was learned of the server.
+            if (failingNow != null && e === failingNow) throw e
             if (side) synchronized(recent) { sideFailed[key] = clock() to e }
             if (e.aboutServer && !side) {
                 synchronized(failing) {
                     failing += key
                     failure = e
                     failedAt = clock()
-                    _access.value = SourceAccess(audio = false, video = false, trouble = e.trouble)
+                    _access.value = SourceAccess(audio = false, video = false, trouble = e.trouble, keptAt = keptAt)
                 }
             }
             throw e
+        }
+        val savedAt = watch.savedAt
+        val trouble = watch.trouble
+        if (savedAt != null && trouble != null) {
+            if (!side) servedKept(key, trouble, savedAt, failingNow == null)
+            return answer
         }
         synchronized(recent) {
             (if (side) sideRecent else recent)[key] = Recent(now, answer)
@@ -161,12 +184,26 @@ class ServerCalls(
                 if (it) {
                     failing.clear()
                     failure = null
+                    keptAt = null
                     _access.value = ready
                 }
             }
         }
         if (over) _revision.update { it + 1 }
         return answer
+    }
+
+    // A kept answer stood in for the call [key], saved at [savedAt], for [trouble]: the source is in
+    // trouble as if the call had failed, its access saying how old what shows is. A call that
+    // [fresh]ly failed starts the time calls fail at once; one made in it leaves that time as it is.
+    private fun servedKept(key: String, trouble: SourceTrouble, savedAt: Long, fresh: Boolean) = synchronized(failing) {
+        failing += key
+        if (fresh || failure == null) {
+            failure = ServerException(trouble, aboutServer = true, "answered from what was kept")
+            failedAt = clock()
+        }
+        keptAt = keptAt?.let { minOf(it, savedAt) } ?: savedAt
+        _access.value = SourceAccess(audio = false, video = false, trouble = trouble, keptAt = keptAt)
     }
 
     /** Runs a call, turning a failure into [empty]; [call] has already said why, where it matters. */

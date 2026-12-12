@@ -103,7 +103,7 @@ fun MusicScreen(app: GemApp, requestAccess: () -> Unit, open: (Screen, HeroOrigi
                     for (problem in troubles) {
                         if (Shelf.Music !in problem.shelves) continue
                         EmptyLine(
-                            "${problem.label}: ${troubleLine(problem.trouble)}",
+                            "${problem.label}: ${troubleLine(problem.trouble, problem.keptAt)}",
                             Modifier.gemPress(highlight = palette.text, onClick = app.sources::retry),
                         )
                     }

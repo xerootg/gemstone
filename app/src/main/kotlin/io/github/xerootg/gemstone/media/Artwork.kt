@@ -44,6 +44,11 @@ import java.io.IOException
  * Everything remembered is dropped whenever [changes] emits, since a rescan or a sign-in can
  * add, replace or remove covers; only the covers named when [replaced] emits are dropped, for a
  * source that knows exactly which pictures changed.
+ *
+ * Each fetched cover is also kept in [files], and shown from there when it cannot be fetched (the
+ * phone offline, or its server out of reach), so lists keep their covers without a network; a
+ * cover that could be fetched is always the server's current one. [reconnected] has the covers
+ * that failed to load tried again once the network is back.
  */
 class Artwork(
     private val context: Context,
@@ -51,6 +56,7 @@ class Artwork(
     replaced: Flow<Set<String>>,
     private val resolve: suspend (artwork: String, sizePx: Int) -> Stream?,
     http: OkHttpClient,
+    private val files: CoverFiles? = null,
 ) {
     // Covers wait their turn in a queue of their own: a fling asks for hundreds, and in the
     // shared client's queue they would hold up the next page of the list behind them. The
@@ -83,6 +89,9 @@ class Artwork(
 
     /** Goes up each time everything remembered is dropped, so shown covers know to load again. */
     val generation: StateFlow<Int> = _generation
+
+    // Covers whose fetch failed since the network was last back, to try again then; guarded by [inFlight].
+    private val failed = HashSet<String>()
 
     private val _versions = MutableStateFlow<Map<String, Int>>(emptyMap())
 
@@ -127,6 +136,7 @@ class Artwork(
                             // do not remember it as missing: the next try may succeed.
                             // Only the kind of failure: a cover's address can say what was browsed or played.
                             Log.w(TAG, "cannot load a cover: ${t.javaClass.simpleName}")
+                            synchronized(inFlight) { failed += artwork }
                             return@async null
                         }
                         synchronized(inFlight) {
@@ -151,6 +161,12 @@ class Artwork(
             currentCoroutineContext().ensureActive()
             null
         }
+    }
+
+    /** Tries again the covers that failed to load, for when the network is back: the screens showing them load them anew. */
+    fun reconnected() {
+        val again = synchronized(inFlight) { failed.toSet().also { failed.clear() } }
+        if (again.isNotEmpty()) forget(again)
     }
 
     private fun clear() {
@@ -191,9 +207,26 @@ class Artwork(
      * What is thrown names the failure only: the address it went to carries a sign-in.
      */
     private suspend fun fetch(artwork: String, size: Int): Bitmap? {
+        val bytes = try {
+            fetchBytes(artwork, size)?.also { files?.write(artwork, size, it) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // Not fetched now: the copy kept from last time, if there is one, stands in.
+            files?.read(artwork, size) ?: throw e
+        } ?: return null
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+        val options = BitmapFactory.Options().apply { inSampleSize = sampleSize(bounds.outWidth, bounds.outHeight, size) }
+        return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
+    }
+
+    // The cover's bytes from its server, or null when it has none; a network failure throws.
+    private suspend fun fetchBytes(artwork: String, size: Int): ByteArray? {
         val stream = if (isOpenPicture(artwork)) Stream(artwork) else resolve(artwork, size) ?: return null
         val request = Request.Builder().url(stream.uri).apply { stream.headers.forEach { (k, v) -> header(k, v) } }.build()
-        val bytes = try {
+        return try {
             http.fetch(request) { reply ->
                 val body = reply.body
                 when {
@@ -210,12 +243,7 @@ class Artwork(
             }
         } catch (e: IOException) {
             throw IOException("cover fetch failed: ${e.javaClass.simpleName}")
-        } ?: return null
-        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
-        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
-        val options = BitmapFactory.Options().apply { inSampleSize = sampleSize(bounds.outWidth, bounds.outHeight, size) }
-        return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
+        }
     }
 
     private fun decode(uri: Uri, size: Int): Bitmap? {

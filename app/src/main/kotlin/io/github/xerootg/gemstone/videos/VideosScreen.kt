@@ -76,7 +76,7 @@ fun VideosScreen(app: GemApp, requestAccess: () -> Unit, open: (Screen, HeroOrig
                         // Tapping a server's line asks it again at once.
                         for (problem in listed) {
                             EmptyLine(
-                                "${problem.label}: ${troubleLine(problem.trouble)}",
+                                "${problem.label}: ${troubleLine(problem.trouble, problem.keptAt)}",
                                 Modifier.gemPress(highlight = palette.text, onClick = app.sources::retry),
                             )
                         }

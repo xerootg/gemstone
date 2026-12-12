@@ -85,7 +85,7 @@ class SubsonicSource internal constructor(
     private val infoReads = ConcurrentHashMap<String, Mutex>()
 
     // Asked afresh, the server shows whether it is still in trouble, for ratings as well.
-    private val calls = ServerCalls(signedIn, SourceAccess(audio = true, video = false), clock) {
+    private val calls = ServerCalls(signedIn, SourceAccess(audio = true, video = false), clock, keeps = client.kept != null) {
         ratingFailure = null
         synchronized(songPlaces) { songPlaces.clear() }
     }

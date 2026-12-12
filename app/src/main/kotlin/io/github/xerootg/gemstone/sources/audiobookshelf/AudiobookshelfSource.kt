@@ -15,13 +15,23 @@ import io.github.xerootg.gemstone.media.PlayReport
 import io.github.xerootg.gemstone.media.Podcast
 import io.github.xerootg.gemstone.media.Shelf
 import io.github.xerootg.gemstone.media.SourceAccess
+import io.github.xerootg.gemstone.media.SourceTrouble
 import io.github.xerootg.gemstone.media.Stream
 import io.github.xerootg.gemstone.media.StreamPart
 import io.github.xerootg.gemstone.media.Track
+import io.github.xerootg.gemstone.net.WaitingWrites
 import io.github.xerootg.gemstone.sources.ServerCalls
 import io.github.xerootg.gemstone.sources.ServerSource
+import io.github.xerootg.gemstone.sources.through
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -29,6 +39,18 @@ import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.putJsonObject
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+
+/** Where a book or episode was left while the server could not be told: the place, the item's length (0 when not known), and when. */
+@Serializable
+data class WaitingPlace(val positionMs: Long, val durationMs: Long, val at: Long)
+
+/** What "who am I" says that the lists need, as kept on the phone: where the owner is in each item, and how titles sort. */
+@Serializable
+internal class KeptWho(val places: List<Progress>, val ignorePrefix: Boolean)
+
+/** When the server last heard where the owner is in an item, in milliseconds. */
+@Serializable
+internal class HeardPlace(val lastUpdate: Long = 0)
 
 /** How this app names itself and the phone in the server's list of listening sessions. */
 class AbsDevice(val version: String, val model: String)
@@ -46,6 +68,10 @@ class AbsDevice(val version: String, val model: String)
  * from there. Once an item stops, the session is closed and kept lists dropped, so the places
  * left off show anew.
  *
+ * A place that could not reach the server (the phone offline, or the server out of reach) is kept
+ * in [places] on the phone and written to the owner's progress when the server is next asked
+ * again, unless the server has heard of a later place since, from this phone or another.
+ *
  * Nothing here holds a password; [client] carries the token, and the addresses that need it
  * are given out only when the player or the artwork loader asks.
  */
@@ -54,10 +80,21 @@ class AudiobookshelfSource internal constructor(
     private val client: AbsClient,
     private val device: AbsDevice,
     private val warn: (String) -> Unit,
+    private val places: WaitingWrites<WaitingPlace>? = null,
     private val clock: () -> Long = System::currentTimeMillis,
 ) : ServerSource {
+    // Sends the places left waiting; let go when the source is.
+    private val sending = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val sendingLock = Mutex()
+
+    init {
+        // Places left waiting by an earlier run go out as soon as the source is made, off the
+        // thread that made it; with no network they fail at once and wait on.
+        sendWaiting()
+    }
+
     private val map = AbsMapping(name)
-    private val calls = ServerCalls(client.auth != null, SourceAccess(audio = true, video = false), clock)
+    private val calls = ServerCalls(client.auth != null, SourceAccess(audio = true, video = false), clock, keeps = client.kept != null)
 
     override val shelves = setOf(Shelf.Audiobooks, Shelf.Podcasts)
     override val access = calls.access
@@ -98,7 +135,41 @@ class AudiobookshelfSource internal constructor(
 
     override fun refresh() = calls.refresh()
 
-    override fun retry() = calls.retry()
+    override fun retry() {
+        calls.retry()
+        sendWaiting()
+    }
+
+    override fun close() = sending.cancel()
+
+    /** Writes each place left waiting to the owner's progress, once, unless the server knows a later one. */
+    internal fun sendWaiting(): Job? {
+        val keep = places ?: return null
+        if (client.auth == null) return null
+        return sending.launch {
+            sendingLock.withLock {
+                for ((path, place) in keep.all()) {
+                    try {
+                        val heard = client.get(path, emptyList(), HeardPlace.serializer())
+                        if (heard.lastUpdate > place.at) {
+                            keep.remove(path, place)
+                            continue
+                        }
+                    } catch (e: AbsException) {
+                        // None kept there yet is no later place; anything else waits for the next try.
+                        if (e.status != 404) return@withLock
+                    }
+                    try {
+                        client.patch(path, placeBody(place.positionMs, place.durationMs))
+                        keep.remove(path, place)
+                    } catch (e: AbsException) {
+                        if (!unreached(e)) keep.remove(path, place)
+                        return@withLock
+                    }
+                }
+            }
+        }
+    }
 
     // Answers are kept a few minutes; pulled down, the page wants the server's word now.
     override fun freshen(shelf: Shelf, force: Boolean) {
@@ -225,6 +296,8 @@ class AudiobookshelfSource internal constructor(
             } else {
                 // A missed report only leaves the place a little behind; not worth troubling the owner.
                 warn("could not report listening: ${e.message}")
+                // Out of reach, the place waits on the phone to be written when the server is back.
+                if (unreached(e)) holdPlace(id, report.positionMs, play.durationMs)
             }
         }
         // Lists show where this play was left.
@@ -283,28 +356,52 @@ class AudiobookshelfSource internal constructor(
 
     // Where a session that went away left the item: written straight to the owner's progress.
     // A length of zero is not known, and then only the place is sent.
+    // Out of reach, it waits on the phone instead; see [sendWaiting].
     private suspend fun keepPlace(id: MediaId, positionMs: Long, durationMs: Long) {
-        val path = when (id.kind) {
-            MediaId.Kind.Book -> "api/me/progress/${id.key}"
-            else -> episodeKey(id.key)?.let { (item, episode) -> "api/me/progress/$item/$episode" } ?: return
-        }
-        val body = buildJsonObject {
-            put("currentTime", positionMs / 1000.0)
-            if (durationMs > 0) {
-                put("duration", durationMs / 1000.0)
-                put("progress", (positionMs.toDouble() / durationMs).coerceIn(0.0, 1.0))
-            }
-        }
+        val path = progressPath(id) ?: return
         try {
-            client.patch(path, body)
+            client.patch(path, placeBody(positionMs, durationMs))
+            places?.remove(path)
         } catch (e: AbsException) {
             warn("could not keep the place: ${e.message}")
+            if (unreached(e)) holdPlace(id, positionMs, durationMs)
         }
     }
 
+    // Keeps where [id] was left, to be written once the server can be reached.
+    private fun holdPlace(id: MediaId, positionMs: Long, durationMs: Long) {
+        val path = progressPath(id) ?: return
+        try {
+            places?.put(path, WaitingPlace(positionMs, durationMs, clock()))
+        } catch (e: Exception) {
+            warn("could not keep the place on the phone: ${e.javaClass.simpleName}")
+        }
+    }
+
+    private fun progressPath(id: MediaId): String? = when (id.kind) {
+        MediaId.Kind.Book -> "api/me/progress/${id.key}"
+        else -> episodeKey(id.key)?.let { (item, episode) -> "api/me/progress/$item/$episode" }
+    }
+
+    private fun placeBody(positionMs: Long, durationMs: Long) = buildJsonObject {
+        put("currentTime", positionMs / 1000.0)
+        if (durationMs > 0) {
+            put("duration", durationMs / 1000.0)
+            put("progress", (positionMs.toDouble() / durationMs).coerceIn(0.0, 1.0))
+        }
+    }
+
+    private fun unreached(e: AbsException) = e.trouble == SourceTrouble.Offline || e.trouble == SourceTrouble.Unreachable
+
+    // Kept as only the places and the sorting rule: the answer itself also carries the sign-in's tokens.
     private suspend fun who(): Who = calls.call("authorize") {
-        val reply = client.post("api/authorize", null, LoginReply.serializer())
-        Who(reply.user?.mediaProgress.orEmpty().associateBy(AbsMapping::placeKey), reply.serverSettings?.sortingIgnorePrefix == true)
+        client.kept.through("authorize", {
+            val reply = client.post("api/authorize", null, LoginReply.serializer())
+            AbsClient.json.encodeToString(KeptWho.serializer(), KeptWho(reply.user?.mediaProgress.orEmpty(), reply.serverSettings?.sortingIgnorePrefix == true))
+        }) { text ->
+            val kept = AbsClient.json.decodeFromString(KeptWho.serializer(), text)
+            Who(kept.places.associateBy(AbsMapping::placeKey), kept.ignorePrefix)
+        }
     }
 
     private suspend fun libraries(type: String): List<Library> =

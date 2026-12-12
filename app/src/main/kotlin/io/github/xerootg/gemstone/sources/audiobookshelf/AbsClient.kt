@@ -1,13 +1,17 @@
 package io.github.xerootg.gemstone.sources.audiobookshelf
 
 import io.github.xerootg.gemstone.media.SourceTrouble
+import io.github.xerootg.gemstone.sources.KeptAnswers
 import io.github.xerootg.gemstone.sources.ServerException
+import io.github.xerootg.gemstone.sources.failFast
 import io.github.xerootg.gemstone.sources.fetch
+import io.github.xerootg.gemstone.sources.through
 import io.github.xerootg.gemstone.sources.troubleOf
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.KSerializer
+import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import okhttp3.HttpUrl
@@ -35,6 +39,8 @@ internal class AbsClient(
     val base: HttpUrl,
     auth: AbsAuth?,
     private val onRenewed: (AbsAuth) -> Unit,
+    /** Where the answers to reads are kept, to stand in while the server cannot be reached; none when null. */
+    val kept: KeptAnswers? = null,
     private val clock: () -> Long,
 ) {
     @Volatile
@@ -60,15 +66,32 @@ internal class AbsClient(
         return auth?.let { "Bearer ${it.access}" }
     }
 
-    suspend fun <T> get(path: String, params: List<Pair<String, String>>, reader: KSerializer<T>): T =
-        call(reader) { Request.Builder().url(url(path, params)) }
+    /**
+     * A read. Its answer is kept, when [kept] is given, to stand in while the server cannot be
+     * reached, unless it is where the owner is in an item ([PROGRESS]): that must be the server's own word.
+     */
+    suspend fun <T> get(path: String, params: List<Pair<String, String>>, reader: KSerializer<T>): T {
+        val key = if (path.startsWith(PROGRESS)) null else "$path?" + params.joinToString("&") { "${it.first}=${it.second}" }
+        return try {
+            kept.through(key, { call(StringReader) { Request.Builder().url(url(path, params)) } }) { text -> json.decodeFromString(reader, text) }
+        } catch (e: ServerException) {
+            throw e
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            throw AbsException(troubleOf(e))
+        }
+    }
 
-    suspend fun <T> post(path: String, body: JsonElement?, reader: KSerializer<T>?, headers: Map<String, String> = emptyMap()): T =
-        call(reader) {
+    suspend fun <T> post(path: String, body: JsonElement?, reader: KSerializer<T>?, headers: Map<String, String> = emptyMap()): T {
+        failFast()
+        return call(reader) {
             Request.Builder().url(url(path)).post((body?.toString() ?: "{}").toRequestBody(JSON)).apply { headers.forEach(::header) }
         }
+    }
 
     suspend fun patch(path: String, body: JsonElement) {
+        failFast()
         call<Unit>(null) { Request.Builder().url(url(path)).patch(body.toString().toRequestBody(JSON)) }
     }
 
@@ -125,7 +148,8 @@ internal class AbsClient(
             @Suppress("UNCHECKED_CAST")
             if (reader == null) return@fetch Unit as T
             val text = reply.body?.string() ?: throw AbsException(SourceTrouble.Failed)
-            json.decodeFromString(reader, text)
+            // A read that is kept wants the text itself, to keep it once it reads well.
+            if (reader === StringReader) text as T else json.decodeFromString(reader, text)
         }
     } catch (e: AbsException) {
         throw e
@@ -145,6 +169,12 @@ internal class AbsClient(
         private val JSON = "application/json".toMediaType()
 
         private val ITEM_PATHS = listOf("/api/items/", "/api/session/", "/api/me/progress/")
+
+        /** Where the owner is in an item: never answered from what is kept. */
+        const val PROGRESS = "api/me/progress"
+
+        // Marks a read that wants the answer's text as it came.
+        private val StringReader = String.serializer()
 
         val json = Json {
             ignoreUnknownKeys = true

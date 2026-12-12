@@ -3,12 +3,14 @@ package io.github.xerootg.gemstone.keep
 import io.github.xerootg.gemstone.backup.InstallBox
 import io.github.xerootg.gemstone.backup.MapBlobs
 import io.github.xerootg.gemstone.backup.MapFile
+import io.github.xerootg.gemstone.net.WaitingWrites
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.job
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -295,7 +297,8 @@ class KeepListsTest {
         online = false
         lists.refresh()
         settle()
-        assertEquals(KeepAccount.OFFLINE, lists.view.value.line)
+        // What was read stays, with how old it is.
+        assertEquals("offline · showing what was saved moments ago", lists.view.value.line)
         assertEquals(mapOf("eggs" to false, "milk" to true), items())
     }
 
@@ -379,5 +382,44 @@ class KeepListsTest {
         account.open()
         assertEquals(KeepAccount.State.SignedOut(KeepAccount.UNREADABLE), account.state.value)
         assertNull(values.get(KeepAccount.KEY))
+    }
+
+    @Test
+    fun `a tick made offline waits on the phone, still shown, and is sent once when back`() {
+        signIn()
+        google.reads[null] = first
+        lists.refresh()
+        settle()
+        val waiting = MapBlobs()
+        val kept = KeepLists(account, KeepApi(http, google.url("/notes/v1/"), clock = { now.toEpochMilli() }), cache, { online }, scope, WaitingWrites(waiting, "keep.json", Boolean.serializer())) { now }
+        kept.showKept()
+        settle()
+        val before = notesCalls().size
+        online = false
+        kept.setChecked("eggs", true)
+        settle()
+        // Nothing asked of Google, the tick stands, and the line says it will go.
+        assertEquals(before, notesCalls().size)
+        assertEquals(true, kept.view.value.notes!!.single { it.id == "list-1" }.items.single { it.text == "eggs" }.checked)
+        assertEquals(KeepLists.WAITING, kept.view.value.line)
+
+        // The app closed and opened again: the tick still shows.
+        val again = KeepLists(account, KeepApi(http, google.url("/notes/v1/"), clock = { now.toEpochMilli() }), cache, { online }, scope, WaitingWrites(waiting, "keep.json", Boolean.serializer())) { now }
+        again.showKept()
+        settle()
+        assertEquals(true, again.view.value.notes!!.single { it.id == "list-1" }.items.single { it.text == "eggs" }.checked)
+
+        online = true
+        google.reads["v1"] = changes("v1")
+        google.write = { sent -> changes("v2", Json.encodeToString(JsonObject.serializer(), JsonObject(sent + ("baseVersion" to JsonPrimitive("2"))))) }
+        again.sendWaiting()
+        settle()
+        assertEquals(1, notesCalls().count { it.sentNodes().isNotEmpty() })
+        assertEquals(JsonPrimitive(true), notesCalls().last().sentNodes().single().jsonObject["checked"])
+        // Sent once: a second time back finds nothing waiting.
+        again.sendWaiting()
+        settle()
+        assertEquals(1, notesCalls().count { it.sentNodes().isNotEmpty() })
+        assertNull(waiting.read("keep.json"))
     }
 }

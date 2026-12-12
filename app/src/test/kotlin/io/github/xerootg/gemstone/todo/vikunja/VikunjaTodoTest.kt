@@ -534,6 +534,7 @@ class VikunjaTodoTest {
         server.shutdown()
         runBlocking { todo.refresh(manual = true) }
         assertEquals(2, items().size)
-        assertEquals("cannot reach vikunja: showing what was read last", todo.line.value)
+        // A server that does not answer, with the phone online, is unreachable; the line says how old the tasks are.
+        assertEquals("server unreachable · showing what was saved 2 min ago", todo.line.value)
     }
 }

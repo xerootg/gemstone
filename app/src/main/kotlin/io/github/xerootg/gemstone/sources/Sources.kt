@@ -1,17 +1,21 @@
 package io.github.xerootg.gemstone.sources
 
 import android.util.Log
+import io.github.xerootg.gemstone.data.HashedFiles
 import io.github.xerootg.gemstone.media.CombinedSource
 import io.github.xerootg.gemstone.media.LabelledSource
 import io.github.xerootg.gemstone.media.MarketProvider
 import io.github.xerootg.gemstone.media.MediaSource
 import io.github.xerootg.gemstone.media.Shelf
+import io.github.xerootg.gemstone.net.WaitingWrites
 import io.github.xerootg.gemstone.sources.audiobookshelf.AbsAuth
 import io.github.xerootg.gemstone.sources.audiobookshelf.AbsClient
 import io.github.xerootg.gemstone.sources.audiobookshelf.AbsDevice
 import io.github.xerootg.gemstone.sources.audiobookshelf.AbsSignIn
 import io.github.xerootg.gemstone.sources.audiobookshelf.AbsSignInResult
 import io.github.xerootg.gemstone.sources.audiobookshelf.AudiobookshelfSource
+import io.github.xerootg.gemstone.sources.audiobookshelf.WaitingPlace
+import io.github.xerootg.gemstone.sources.feeds.Blobs
 import io.github.xerootg.gemstone.sources.feeds.FeedSource
 import io.github.xerootg.gemstone.sources.gpodder.GpodderAuth
 import io.github.xerootg.gemstone.sources.gpodder.GpodderClient
@@ -29,9 +33,9 @@ import io.github.xerootg.gemstone.sources.jellyfin.JellyfinSignIn
 import io.github.xerootg.gemstone.sources.jellyfin.JellyfinSignInResult
 import io.github.xerootg.gemstone.sources.jellyfin.JellyfinSource
 import io.github.xerootg.gemstone.sources.jellyfin.PhoneCodecs
+import io.github.xerootg.gemstone.sources.subsonic.SignIn
 import io.github.xerootg.gemstone.sources.subsonic.SubsonicAuth
 import io.github.xerootg.gemstone.sources.subsonic.SubsonicClient
-import io.github.xerootg.gemstone.sources.subsonic.SignIn
 import io.github.xerootg.gemstone.sources.subsonic.SubsonicSignIn
 import io.github.xerootg.gemstone.sources.subsonic.SubsonicSource
 import kotlinx.coroutines.CoroutineScope
@@ -48,6 +52,7 @@ import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
+import java.io.File
 import java.security.SecureRandom
 
 /**
@@ -69,6 +74,10 @@ class Sources(
     private val clientInfo: JellyfinClientInfo,
     /** The catalogues switched on now, for pages that list where music can come from. */
     val switched: StateFlow<List<SwitchedCatalogue>> = MutableStateFlow(emptyList()),
+    /** Where changes that could not reach a server wait to be sent (places in books, say), a file per account; none kept when null. */
+    private val waiting: Blobs? = null,
+    /** Where each account's answers to its reads are kept, a folder per account, to show while its server cannot be reached; none kept when null. */
+    private val answersDir: File? = null,
     /**
      * Gives each server its place in the library: by default itself; offline listening wraps it
      * so its lists show what is kept while it cannot be reached. A catalogue keeps no lists of
@@ -236,16 +245,20 @@ class Sources(
                 Log.w(TAG, "cannot seal the sign-in: ${e.javaClass.simpleName}")
                 return@withContext CANNOT_SAVE
             }
+            // A new sign-in may be to another server: nothing kept from before stands for it.
+            answersOf(account.id)?.clear()
             forget(account.id)
             rebuild()
             null
         }
 
-    /** Signs out of the account: forgets it and its sign-in on this phone. */
+    /** Signs out of the account: forgets it and its sign-in on this phone, and any change still waiting for it. */
     fun remove(id: String) {
         val source = _servers.value[id]
         store.remove(id)
         scope.launch {
+            runCatching { waiting?.write(placesFile(id), null) }
+            answersOf(id)?.clear()
             forget(id)
             rebuild()
             // After it is gone from the phone, so a slow server does not hold the list up.
@@ -283,6 +296,8 @@ class Sources(
         _ready.value = true
     }
 
+    private fun answersOf(id: String): KeptAnswers? = answersDir?.let { KeptAnswers(HashedFiles(File(it, id), KeptAnswers.LIMIT_BYTES)) }
+
     private fun place(source: MediaSource): MediaSource = placed.getOrPut(source) { inLibrary(source) }
 
     // Drops the source made for account [id], if any, so the next rebuild makes it afresh.
@@ -300,14 +315,14 @@ class Sources(
                 null
             }
         }
-        return SubsonicSource(account.id, SubsonicClient(http, base, auth), warn = { Log.w("SubsonicSource", it) })
+        return SubsonicSource(account.id, SubsonicClient(http, base, auth, answersOf(account.id)), warn = { Log.w("SubsonicSource", it) })
     }
 
     private fun jellyfin(account: Account, secret: String?): ServerSource? {
         val base = account.address.toHttpUrlOrNull() ?: return null
         val auth = jellyfinAuth(secret)
         // Signed out, there are no calls to make, so the device id only has to be well formed.
-        val client = JellyfinClient(http, base, clientInfo, auth?.deviceId ?: newDeviceId(), auth)
+        val client = JellyfinClient(http, base, clientInfo, auth?.deviceId ?: newDeviceId(), auth, answersOf(account.id))
         return JellyfinSource(account.id, client, { PhoneCodecs.probed }, warn = { Log.w("JellyfinSource", it) })
     }
 
@@ -325,8 +340,9 @@ class Sources(
                 Log.w(TAG, "cannot seal the renewed sign-in: ${e.javaClass.simpleName}")
             }
         }
-        val client = AbsClient(http, base, absAuth(secret), renewed, System::currentTimeMillis)
-        return AudiobookshelfSource(account.id, client, AbsDevice(clientInfo.version, clientInfo.device), warn = { Log.w("AudiobookshelfSource", it) })
+        val client = AbsClient(http, base, absAuth(secret), renewed, answersOf(account.id), System::currentTimeMillis)
+        val places = waiting?.let { WaitingWrites(it, placesFile(account.id), WaitingPlace.serializer()) }
+        return AudiobookshelfSource(account.id, client, AbsDevice(clientInfo.version, clientInfo.device), warn = { Log.w("AudiobookshelfSource", it) }, places = places)
     }
 
     private fun gpodder(account: Account, secret: String?): ServerSource? {
@@ -344,7 +360,7 @@ class Sources(
 
     private fun immich(account: Account, secret: String?): ServerSource? {
         val base = account.address.toHttpUrlOrNull() ?: return null
-        return ImmichSource(account.id, secret?.let { ImmichClient(http, base, it) })
+        return ImmichSource(account.id, secret?.let { ImmichClient(http, base, it, answersOf(account.id)) })
     }
 
     // The sources that are always there: the phone's own media and the feeds subscribed to on it.
@@ -373,6 +389,9 @@ class Sources(
         const val ONE_IMMICH = "only one immich server at a time: sign out of the one there first"
         private const val IMMICH_LABEL = "immich"
         private const val TAG = "Sources"
+
+        // The file of an account's places waiting to be written to its server.
+        private fun placesFile(id: String) = "places-$id.json"
 
         /** A new account's id, which is also its source name: no colons, unique enough for one phone. */
         fun newId(kind: String, random: SecureRandom = SecureRandom()): String =

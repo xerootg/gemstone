@@ -43,7 +43,7 @@ class JellyfinSource internal constructor(
 ) : ServerSource {
     private val map = JellyfinMapping(name)
     private val auth = client.auth
-    private val calls = ServerCalls(auth != null, SourceAccess(audio = false, video = true), clock)
+    private val calls = ServerCalls(auth != null, SourceAccess(audio = false, video = true), clock, keeps = client.kept != null)
 
     override val shelves = setOf(Shelf.Films, Shelf.Television)
     override val access = calls.access

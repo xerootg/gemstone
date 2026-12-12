@@ -231,6 +231,8 @@ data class SourceAccess(
     val video: Boolean,
     val videoLimited: Boolean = false,
     val trouble: SourceTrouble? = null,
+    /** While in [trouble], when the oldest of the answers kept on the phone that its lists show instead was saved; null when none is shown. */
+    val keptAt: Long? = null,
 )
 
 /**
@@ -270,7 +272,10 @@ enum class SourceTrouble {
     /** The server turned the user name, password or key down. */
     WrongSignIn,
 
-    /** No answer: the address is wrong, the server is down, or the phone is offline. */
+    /** The phone's network does not reach the server now (none at all, or none to the internet for a service there), so it was not asked. */
+    Offline,
+
+    /** No answer: the address is wrong, or the server is down or out of reach of the network the phone is on. */
     Unreachable,
 
     /** The server answered over https with a certificate this phone does not trust. */

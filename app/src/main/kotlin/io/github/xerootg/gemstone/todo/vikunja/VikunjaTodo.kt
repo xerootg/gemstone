@@ -1,5 +1,9 @@
 package io.github.xerootg.gemstone.todo.vikunja
 
+import io.github.xerootg.gemstone.net.OFFLINE
+import io.github.xerootg.gemstone.net.UNREACHABLE
+import io.github.xerootg.gemstone.net.WaitingWrites
+import io.github.xerootg.gemstone.net.keptLine
 import io.github.xerootg.gemstone.sources.feeds.Blobs
 import io.github.xerootg.gemstone.todo.TodoItem
 import io.github.xerootg.gemstone.todo.TodoList
@@ -33,6 +37,7 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import java.io.IOException
 import java.time.Instant
 import java.time.LocalTime
+import java.time.OffsetDateTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
@@ -44,10 +49,26 @@ private data class Kept(
     val projects: List<VikunjaProject> = emptyList(),
     val defaultProject: Long = 0,
     val user: Long = 0,
+    val savedAt: Long? = null,
 )
 
 /** A tick on its way to the server: [item] as the tap left it. Told apart from an equal tick made later by being a different object. */
 private class Tick(val item: TodoItem)
+
+/**
+ * A change that could not reach the server and waits on the phone to be sent: a tick ([item] as
+ * the tap left it), or a new task ([add]; [item] then stands for it until the server lists it,
+ * [project] where it goes, 0 for the default one, and [due] the due date it was given). Kept for
+ * one account only, its server and user being its [owner].
+ */
+@Serializable
+data class Held(
+    val owner: String,
+    val item: TodoItem,
+    val add: Boolean = false,
+    val project: Long = 0,
+    val due: String? = null,
+)
 
 /** A change the server took since the latest read began: a tick, or a task [added]. */
 private class Taken(val item: TodoItem, val added: Boolean)
@@ -55,7 +76,8 @@ private class Taken(val item: TodoItem, val added: Boolean)
 /**
  * Everything the to-do knows for one account, as one value that is only ever replaced whole.
  * [server] is the lists as the server last had them, changes it took included; [pending] the
- * ticks on their way, in the order made; [taken] the changes it took since the latest read began,
+ * ticks on their way, in the order made; [held] the changes waiting on the phone for the network,
+ * by their key there; [taken] the changes it took since the latest read began,
  * which that read may have missed. What the pages show is worked out from it by [shown].
  */
 private data class Model(
@@ -64,14 +86,21 @@ private data class Model(
     val projects: List<VikunjaProject> = emptyList(),
     val defaultProject: Long? = null,
     val pending: List<Tick> = emptyList(),
+    val held: List<Pair<String, Held>> = emptyList(),
     val taken: List<Taken> = emptyList(),
     val readAt: Long = Long.MIN_VALUE / 2,
+    val savedAt: Long? = null,
     val reading: Boolean = false,
     val line: String? = null,
 )
 
-/** The lists as the pages show them: as the server last had them, with the ticks on their way laid over in the order made. */
-private fun shown(model: Model): List<TodoList> = model.pending.fold(model.server) { all, tick -> VikunjaTodo.place(all, tick.item) }
+/** The lists as the pages show them: as the server last had them, with the changes waiting and then the ticks on their way laid over in the order made. */
+private fun shown(model: Model): List<TodoList> {
+    val waiting = model.held.fold(model.server) { all, (_, held) ->
+        VikunjaTodo.place(if (held.add) VikunjaTodo.withListOf(all, held.item) else all, held.item)
+    }
+    return model.pending.fold(waiting) { all, tick -> VikunjaTodo.place(all, tick.item) }
+}
 
 /** [lists] with the changes in [taken] made again over them, in the order the server took them. */
 private fun withTaken(lists: List<TodoList>, taken: List<Taken>): List<TodoList> = taken.fold(lists) { all, change ->
@@ -97,6 +126,11 @@ private class Ended : CancellationException("the vikunja account changed")
  * new account can be used, so nothing begun under one account is sent, shown or kept under the
  * next. The key store, the stored account and the cache are only touched off the main thread:
  * the kept tasks are read by the first [refresh], not when the app starts.
+ *
+ * A tick or a new task that could not reach the server, and certainly never left the phone, is
+ * not lost: it is kept in [waiting], shows as made, and [sendWaiting] sends it once the network is
+ * back. Each leaves the waiting list as it goes out, so it is sent at most once: one whose answer
+ * never came back is not sent again, and says so. New tasks keep the due date they were given.
  */
 class VikunjaTodo internal constructor(
     private val account: VikunjaAccount,
@@ -105,6 +139,7 @@ class VikunjaTodo internal constructor(
     private val clock: () -> Long,
     private val zone: () -> ZoneId,
     private val dispatcher: CoroutineDispatcher,
+    private val waiting: WaitingWrites<Held>? = null,
 ) : TodoSource {
     constructor(
         account: VikunjaAccount,
@@ -113,7 +148,8 @@ class VikunjaTodo internal constructor(
         cache: Blobs,
         clock: () -> Long,
         zone: () -> ZoneId = ZoneId::systemDefault,
-    ) : this(account, ApiCalls(api, tokens), cache, clock, zone, Dispatchers.IO)
+        waiting: WaitingWrites<Held>? = null,
+    ) : this(account, ApiCalls(api, tokens), cache, clock, zone, Dispatchers.IO, waiting)
 
     /**
      * The calls the to-do makes. [guard] throws once the session that asked has ended; each call
@@ -165,7 +201,17 @@ class VikunjaTodo internal constructor(
         val id = item.id.toLongOrNull() ?: return@within
         val tick = Tick(item.copy(checked = checked))
         // Shown and handed to the change lane in one step, so the lane sends ticks in the order shown.
+        // A tick of the same task still waiting is replaced by this one.
         ask {
+            val key = "tick:$id"
+            if (model.held.any { it.first == key }) {
+                try {
+                    waiting?.remove(key)
+                } catch (e: Exception) {
+                    // The newer tick is sent after it either way, and the last one stands.
+                }
+                change { it.copy(held = it.held.filter { (k, _) -> k != key }) }
+            }
             change { it.copy(pending = it.pending + tick) }
             enqueue(writes) { send(tick, id, checked) }
         }.await()
@@ -206,6 +252,27 @@ class VikunjaTodo internal constructor(
 
     /** Drops everything read: the account is gone or another has come. */
     internal suspend fun clear() = replace {}
+
+    /**
+     * Sends every change left waiting, in the order made, for when the network is back; the kept
+     * tasks and changes are read first if nothing has read them yet.
+     */
+    suspend fun sendWaiting() = within(Unit) {
+        // Nothing waiting, nothing is read: the kept tasks still wait for the first refresh.
+        val keep = waiting ?: return@within
+        if (withContext(dispatcher) { runCatching { keep.all() }.getOrDefault(emptyMap()) }.isEmpty()) return@within
+        ask { load() }
+        queue(writes) { sendHeld() }
+    }
+
+    /** Lets every change waiting go, with the account they were made under. */
+    internal fun dropWaiting() {
+        try {
+            waiting?.clear()
+        } catch (e: Exception) {
+            // Kept for an owner no longer signed in, they are never shown or sent.
+        }
+    }
 
     /** Says again why adding cannot be done, after the account changed. */
     suspend fun accountChanged() = within(Unit) { ask { republish() } }
@@ -336,14 +403,20 @@ class VikunjaTodo internal constructor(
                             defaultProject = user.settings.defaultProject,
                             taken = emptyList(),
                             readAt = clock(),
+                            savedAt = clock(),
                             reading = false,
                             line = null,
                         )
                     }
                     keep()
                 }.onFailure { e ->
-                    val offline = (e as? VikunjaException)?.kind == VikunjaException.Kind.Offline
-                    change { it.copy(reading = false, line = if (offline) "cannot reach vikunja: showing what was read last" else lineOf(e)) }
+                    val failed = e as? VikunjaException
+                    val line = if (failed?.kind == VikunjaException.Kind.Offline) {
+                        keptLine(if (failed.noNetwork) OFFLINE else UNREACHABLE, model.savedAt, clock())
+                    } else {
+                        lineOf(e)
+                    }
+                    change { it.copy(reading = false, line = line) }
                 }
             }
         }
@@ -352,8 +425,11 @@ class VikunjaTodo internal constructor(
         // changed. Taken, it becomes part of what the server has; refused, it goes, and the task
         // shows as the server last had it (or as a later tick of it still on its way).
         suspend fun send(tick: Tick, id: Long, checked: Boolean) {
+            // Failing before the update, nothing was changed; failing in it, only if it never left.
+            var notSent = true
             val failed = try {
                 val task = calls.task(::guard, id)
+                notSent = false
                 calls.update(::guard, id, JsonObject(task + ("done" to JsonPrimitive(checked))))
                 null
             } catch (e: CancellationException) {
@@ -365,6 +441,8 @@ class VikunjaTodo internal constructor(
                 if (failed == null) {
                     change { it.copy(server = place(it.server, tick.item), pending = it.pending - tick, taken = it.taken + Taken(tick.item, false), line = null) }
                     keep()
+                } else if (unreached(failed, notSent) && hold("tick:$id", tick.item, add = false)) {
+                    change { it.copy(pending = it.pending - tick) }
                 } else {
                     change { it.copy(pending = it.pending - tick, line = (if (checked) "could not mark it done" else "could not mark it not done") + ": " + lineOf(failed)) }
                 }
@@ -372,18 +450,31 @@ class VikunjaTodo internal constructor(
         }
 
         // A new task, in the change lane. Before anything was read the default project is not
-        // known yet: it is asked for now.
-        suspend fun create(title: String, dueToday: Boolean): String? = try {
-            val project = ask { target(model) } ?: calls.user(::guard).settings.defaultProject.also { found ->
+        // known yet: it is asked for now. One that waited on the phone comes with the [project]
+        // and [due] date it was given, and under its [key] there, kept again if it still cannot go.
+        suspend fun create(title: String, dueToday: Boolean, project: Long = 0, due: String? = null, key: String? = null): String? {
+            val dueDate = due ?: if (dueToday) endOfToday() else null
+            var notSent = true
+            return try {
+                createNow(title, project, dueDate) { notSent = false }
+            } catch (e: VikunjaException) {
+                val holding = key ?: "add:${clock()}-${(++adds)}"
+                if (unreached(e, notSent) && ask { holdAdd(holding, title, project, dueDate) }) null else "could not add it: " + lineOf(e)
+            }
+        }
+
+        private suspend fun createNow(title: String, chosen: Long, dueDate: String?, sending: () -> Unit): String? {
+            val project = chosen.takeIf { it != 0L } ?: ask { target(model) } ?: calls.user(::guard).settings.defaultProject.also { found ->
                 ask { change { it.copy(defaultProject = found) } }
             }
-            if (project == 0L) {
+            return if (project == 0L) {
                 NO_PROJECT
             } else {
                 val body = buildJsonObject {
                     put("title", title)
-                    if (dueToday) put("due_date", endOfToday())
+                    if (dueDate != null) put("due_date", dueDate)
                 }
+                sending()
                 val task = calls.create(::guard, project, body)
                 ask {
                     val added = itemOf(task, model.projects.firstOrNull { it.id == project }?.title.orEmpty())
@@ -393,20 +484,92 @@ class VikunjaTodo internal constructor(
                 }
                 null
             }
-        } catch (e: VikunjaException) {
-            "could not add it: " + lineOf(e)
+        }
+
+        // Counts the new tasks held in this session, so two in one millisecond keep apart.
+        private var adds = 0
+
+        // Whether [failed] means the change can wait: the server could not be reached, and the
+        // change certainly never left ([notSent], or the call itself saying so).
+        private fun unreached(failed: Throwable, notSent: Boolean): Boolean {
+            val e = failed as? VikunjaException ?: return false
+            return waiting != null && e.kind == VikunjaException.Kind.Offline && (notSent || e.notSent)
+        }
+
+        // A step. Keeps a change to send later under [key], shown as made; false when it cannot
+        // be kept (signed out, or storage refusing), and then it fails as before.
+        fun hold(key: String, item: TodoItem, add: Boolean, project: Long = 0, due: String? = null): Boolean {
+            val keep = waiting ?: return false
+            val (server, user) = account.owner() ?: return false
+            val held = Held("$server|$user", item, add, project, due)
+            try {
+                keep.put(key, held)
+            } catch (e: Exception) {
+                return false
+            }
+            change { it.copy(held = it.held.filter { (k, _) -> k != key } + (key to held), line = WAITING) }
+            return true
+        }
+
+        // A step. Holds a new task, standing in the list it goes to until the server lists it.
+        private fun holdAdd(key: String, title: String, project: Long, due: String?): Boolean {
+            val target = project.takeIf { it != 0L } ?: target(model) ?: 0L
+            val listName = model.projects.firstOrNull { it.id == target }?.title.orEmpty()
+            val dueMillis = due?.let { runCatching { OffsetDateTime.parse(it).toInstant().toEpochMilli() }.getOrNull() }
+            val item = TodoItem("waiting-$key", target.toString(), title, checked = false, dueMillis = dueMillis, listName = listName)
+            return hold(key, item, add = true, project, due)
+        }
+
+        // In the change lane: each change waiting, in the order made, leaving the waiting list as
+        // it goes out, so none is ever sent twice; one that still cannot go is held again.
+        suspend fun sendHeld() {
+            val all = ask { model.held }
+            for ((key, held) in all) {
+                // Sent only once off the waiting list: one that cannot be taken off it stays held
+                // rather than risk going out again at the next start.
+                val off = ask {
+                    try {
+                        waiting?.remove(key)
+                        change { it.copy(held = it.held.filter { (k, _) -> k != key }, line = null) }
+                        true
+                    } catch (e: Exception) {
+                        false
+                    }
+                }
+                if (!off) continue
+                if (held.add) {
+                    val line = create(held.item.text, dueToday = false, project = held.project, due = held.due, key = key)
+                    if (line != null) ask { change { it.copy(line = line) } }
+                } else {
+                    val id = held.item.id.toLongOrNull() ?: continue
+                    val tick = Tick(held.item)
+                    ask { change { it.copy(pending = it.pending + tick) } }
+                    send(tick, id, held.item.checked)
+                }
+            }
         }
 
         // The kept tasks, once: only what was read for this same user on this same server, with
         // what the server took since this session began made again over them.
-        private fun load() {
-            if (model.loaded) return
+        fun load() {
+            if (model.loaded) {
+                if (model.held.isEmpty()) change { it.copy(held = readHeld()) }
+                return
+            }
             val kept = readKept()
+            val held = readHeld()
             change {
                 if (kept == null) {
-                    it.copy(loaded = true)
+                    it.copy(loaded = true, held = held)
                 } else {
-                    it.copy(loaded = true, server = withTaken(kept.lists, it.taken), projects = kept.projects, defaultProject = it.defaultProject ?: kept.defaultProject)
+                    it.copy(
+                        loaded = true,
+                        held = held,
+                        server = withTaken(kept.lists, it.taken),
+                        projects = kept.projects,
+                        defaultProject = it.defaultProject ?: kept.defaultProject,
+                        savedAt = it.savedAt ?: kept.savedAt,
+                    )
                 }
             }
             if (model.taken.isNotEmpty()) keep()
@@ -420,7 +583,7 @@ class VikunjaTodo internal constructor(
             if (!now.loaded) return
             val default = now.defaultProject ?: return
             val (server, user) = account.owner() ?: return
-            write(json.encodeToString(Kept.serializer(), Kept(server, now.server, now.projects, default, user)))
+            write(json.encodeToString(Kept.serializer(), Kept(server, now.server, now.projects, default, user, now.savedAt)))
         }
 
         // The cache only saves a read for the next start: when it cannot be written (a full disk)
@@ -449,6 +612,21 @@ class VikunjaTodo internal constructor(
     private fun endOfToday(): String {
         val today = Instant.ofEpochMilli(clock()).atZone(zone()).toLocalDate()
         return today.atTime(LocalTime.of(23, 59)).atZone(zone()).toOffsetDateTime().format(DateTimeFormatter.ISO_OFFSET_DATE_TIME)
+    }
+
+    // The changes waiting that were made under this same account, in the order made; those of
+    // another account, whose session has gone, are let go.
+    private fun readHeld(): List<Pair<String, Held>> {
+        val keep = waiting ?: return emptyList()
+        val (server, user) = account.owner() ?: return emptyList()
+        val owner = "$server|$user"
+        return try {
+            val all = keep.all()
+            all.filterValues { it.owner != owner }.keys.forEach { keep.remove(it) }
+            all.filterValues { it.owner == owner }.toList()
+        } catch (e: Exception) {
+            emptyList()
+        }
     }
 
     // Only what was read for this same user on this same server. A cache that cannot be read or
@@ -500,6 +678,7 @@ class VikunjaTodo internal constructor(
         /** How long a read stays fresh enough that a page coming to the front does not read again. */
         const val FRESH_MS = 2 * 60 * 1000L
         const val NO_PROJECT = "no default project is set in vikunja: pick one for new tasks in settings, under accounts, vikunja"
+        const val WAITING = "offline: changes made here are sent once back online"
         private const val FILE = "tasks.json"
         private val json = Json { ignoreUnknownKeys = true }
 

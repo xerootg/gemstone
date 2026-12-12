@@ -102,7 +102,9 @@ with Jetpack Compose. Licensed under the GNU GPL v3.
   line (drag it to seek), the next few songs, shuffle,
   repeat and a heart for the song's rating: each tap steps from no rating to liked, to
   disliked, and back; a rating that cannot be saved says so in one line and the heart goes
-  back to what was last saved. A song that cannot be rated (its server signed out, say) shows
+  back to what was last saved. One set while the phone is offline or the server cannot be
+  reached stays as set, says it will be sent once back, waits on the phone (through restarts)
+  and is sent once when the network returns. A song that cannot be rated (its server signed out, say) shows
   the heart greyed with a line saying why. Tap the cover for the transport: play or pause, previous and next, and the phone's
   media volume up and down; it closes on back, on a tap beside it, or by itself after a few
   seconds untouched. Swipe or flick the cover to skip (at the end of the queue it gives a little and
@@ -247,14 +249,18 @@ with Jetpack Compose. Licensed under the GNU GPL v3.
   year. "to-do" lists your open Vikunja tasks from every project that is not archived, grouped
   overdue, today, each later day, then no due date; each row shows the task's title, its project,
   when it is due, a high priority in the accent colour, and its labels. A tap ticks a task done at
-  once; if Vikunja does not take it, the tick is undone and one line says so. A ticked task stays,
+  once; if Vikunja does not take it, the tick is undone and one line says so. A tick or a new
+  task made while Vikunja cannot be reached, which therefore never left the phone, stays as
+  made, waits on the phone (through restarts) and is sent once when the network returns; one
+  whose answer never came back is not sent again, and says so. A ticked task stays,
   dimmed, until you leave the page, so a second tap takes the tick back. Holding a task opens its
   Vikunja page in the browser. Above the list, a box and add (with "due today" to give it today's
   date, at 23:59) add a task to your default project in Vikunja, or the project picked in settings;
   with neither, add is greyed and says where to pick one. Pull the list down to read it again.
   Tasks are read only while the calendar or home's today part is shown, at most every two minutes
   unless pulled, never in the background; the last ones read are kept in no-backup storage, so
-  they show at once and offline, with a line saying they may be old. Without a Vikunja sign-in the
+  they show at once and offline, with a line saying how old they are ("offline · showing what
+  was saved 2 h ago", or "server unreachable" when the phone is online but Vikunja does not answer). Without a Vikunja sign-in the
   to-do parts say where to sign in. Task words are shown on screen only, never written to the log
   or a notification. "lists" holds Google Keep's notes and checklists (see Google Keep below).
   Events of several days show on each
@@ -289,9 +295,11 @@ with Jetpack Compose. Licensed under the GNU GPL v3.
   last read and builds the tick from that, so it never writes back words or fields another device
   has since changed, and sends it once, with its version, server ids and times; if it does not go
   through it is undone with one line saying so and the lists are read again. A tick is never sent
-  again by itself. Nothing is ever added,
-  edited, archived or deleted. Offline, signed out by Google, or a sign-in Google wants made again
-  each show as one line; a sign-in Google turns down is deleted with everything kept for it.
+  again by itself. A tick made while Google cannot be reached has not been sent at all: it stays
+  as made, waits on the phone (through restarts) and goes out once, by the same read and build,
+  when the network returns. Nothing is ever added,
+  edited, archived or deleted. Offline (with how old the lists shown are), signed out by Google,
+  or a sign-in Google wants made again each show as one line; a sign-in Google turns down is deleted with everything kept for it.
   Without a sign-in the section is one row that opens the sign-in page. Note content is never
   written to the log or a notification. Reminders, labels, colours, pictures and drawings are not
   shown.
@@ -547,8 +555,11 @@ with Jetpack Compose. Licensed under the GNU GPL v3.
   listening session there as any play does, and its listening is reported as usual. Played from
   its start or from a chapter, or with no connection, it opens none: where it was left still
   reaches the server, the time listened does not. Opened from what is kept while offline, it
-  starts from its beginning, as the place is the server's to give. While a server cannot be
-  reached, or the phone has no network, its lists show what is kept of it; a catalogue has no
+  starts from its beginning, as the place is the server's to give. Where a book or episode was
+  left while its server could not be told waits on the phone and is written when the server is
+  back, unless the server has heard of a later place since. While a server cannot be
+  reached, or the phone has no network, its lists show them as last read, with a line saying how
+  old they are, or else what is kept of it; a catalogue has no
   lists of yours, so its kept songs are found on storage. Storage shows the room the cache and
   kept items take and what is free, the two choices, "clear cache" (kept items stay) and every kept album, podcast and item with how its
   download goes, a failed one saying why in one line; a tap offers to remove it (and to try a
@@ -766,8 +777,28 @@ the name is noted beside the item's lengths, and a copy other than the one partl
 first lets go of what is there (and downloads a kept item again from the start), so bytes of two
 copies are never joined. The other sources serve one file per item and name none. Nothing of an
 item whose source has left the library plays, not even from the phone: the player is refused
-before it reads, and so is every load of it. Covers of kept items are not kept, so they are
-missing while the phone is offline.
+before it reads, and so is every load of it. Each server cover fetched is also kept in the app's
+cache (up to 64 MB, named by a hash of the cover and its size, never by an address with a sign-in) and shown from there
+when it cannot be fetched, so lists keep their covers offline.
+
+## Network
+
+Every network call goes through one HTTP client (`sources/Http.kt`) that knows how far the
+phone's network reaches (`net/`): none at all, a local network only (home Wi-Fi whose router
+has lost its uplink), or the internet. With none, a call fails at once without trying and the
+screen says "offline"; with a local network only, calls to the owner's own servers still go
+out, and services only on the internet (Google Keep, YouTube Music, F-Droid, the release check)
+fail at once. While Android carries the internet over mobile data because the Wi-Fi has none,
+a call to an address that can only be at home (a private address, or a name only the home
+network knows, or the host of one of the owner's own servers) is sent through the Wi-Fi all the
+same, so home servers stay reachable. Every call is held to five seconds to connect, fifteen
+to read and twenty in all (downloads of large files to thirty seconds without a byte).
+The music, film, audiobook and picture servers keep the answers to the reads their lists are
+made from (never a change, never an answer holding a sign-in) in the app's no-backup storage, up
+to 16 MB each, and show them while the server cannot be reached, saying how old they are.
+Changes that could not be sent (ratings, ticks, new tasks, places in books) wait in no-backup
+storage, outside the settings export, and go out once the network is back: each part keeps its
+own rule for sending exactly once. Nothing at start waits on the network.
 
 `Playback` is the one object screens use to play things: it exposes the current item, play
 state, position, duration, queue, shuffle and repeat as `StateFlow`s and sends commands to a

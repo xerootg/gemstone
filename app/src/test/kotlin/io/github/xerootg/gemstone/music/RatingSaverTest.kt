@@ -11,7 +11,10 @@ import io.github.xerootg.gemstone.media.Shelf
 import io.github.xerootg.gemstone.media.SourceAccess
 import io.github.xerootg.gemstone.media.SourceTrouble
 import io.github.xerootg.gemstone.media.Track
+import io.github.xerootg.gemstone.backup.MapBlobs
+import io.github.xerootg.gemstone.net.WaitingWrites
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
@@ -125,5 +128,75 @@ class RatingSaverTest {
         source.asked[0].second.complete(null)
         settle()
         assertEquals(emptyMap<MediaId, Rating>(), saver.pending.value)
+    }
+
+    @Test
+    fun aRatingOfflineWaitsOnThePhoneStillShownAndIsSentOnceWhenBack() = runBlocking {
+        val source = Slow()
+        val blobs = MapBlobs()
+        val waiting = WaitingWrites(blobs, "ratings.json", Rating.serializer())
+        val saver = RatingSaver(source, this, holdMs = 200, settleMs = 0, waiting = waiting, io = Dispatchers.Unconfined)
+        var told: SourceTrouble? = null
+        saver.set(song, Rating.Liked) { told = it }
+        source.asked.single().second.complete(SourceTrouble.Offline)
+        settle()
+        // Not undone, and not reported as lost: it waits, and the line says it will go.
+        assertEquals(Rating.Liked, saver.shown(song, source.ratings.value))
+        assertEquals(waitingLine(SourceTrouble.Offline), saver.notice.value?.line)
+        assertNull(told)
+        assertEquals(mapOf(song.encoded to Rating.Liked), waiting.all())
+
+        // The app closed and opened again: it still shows.
+        val again = RatingSaver(source, this, holdMs = 200, settleMs = 0, waiting = waiting, io = Dispatchers.Unconfined)
+        settle()
+        assertEquals(Rating.Liked, again.shown(song, source.ratings.value))
+
+        again.sendWaiting()
+        settle()
+        assertEquals(2, source.asked.size)
+        assertEquals(Rating.Liked, source.asked[1].first)
+        source.asked[1].second.complete(null)
+        settle()
+        assertEquals(emptyMap<String, Rating>(), waiting.all())
+        assertEquals(emptyMap<MediaId, Rating>(), again.pending.value)
+        // Sent once: nothing is left to send again.
+        again.sendWaiting()
+        settle()
+        assertEquals(2, source.asked.size)
+    }
+
+    @Test
+    fun aRatingWaitingIsLetGoWhenTheServerTurnsItDownOnceBack() = runBlocking {
+        val source = Slow()
+        val waiting = WaitingWrites(MapBlobs(), "ratings.json", Rating.serializer())
+        val saver = RatingSaver(source, this, holdMs = 200, settleMs = 0, waiting = waiting, io = Dispatchers.Unconfined)
+        saver.set(song, Rating.Liked)
+        source.asked.single().second.complete(SourceTrouble.Unreachable)
+        settle()
+        saver.sendWaiting()
+        settle()
+        source.asked[1].second.complete(SourceTrouble.SignedOut)
+        settle()
+        assertEquals(Rating.Neutral, saver.shown(song, source.ratings.value))
+        assertEquals(notSavedLine(SourceTrouble.SignedOut), saver.notice.value?.line)
+        assertEquals(emptyMap<String, Rating>(), waiting.all())
+    }
+
+    @Test
+    fun aNewerRatingSetWhileOneWaitsReplacesIt() = runBlocking {
+        val source = Slow()
+        val waiting = WaitingWrites(MapBlobs(), "ratings.json", Rating.serializer())
+        val saver = RatingSaver(source, this, holdMs = 200, settleMs = 0, waiting = waiting, io = Dispatchers.Unconfined)
+        saver.set(song, Rating.Liked)
+        source.asked.single().second.complete(SourceTrouble.Offline)
+        settle()
+        saver.set(song, Rating.Disliked)
+        source.asked[1].second.complete(null)
+        settle()
+        // The newer one saved: the older one waiting is gone and is never sent.
+        assertEquals(emptyMap<String, Rating>(), waiting.all())
+        saver.sendWaiting()
+        settle()
+        assertEquals(2, source.asked.size)
     }
 }

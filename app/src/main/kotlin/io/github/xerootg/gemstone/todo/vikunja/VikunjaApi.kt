@@ -1,5 +1,7 @@
 package io.github.xerootg.gemstone.todo.vikunja
 
+import io.github.xerootg.gemstone.net.heldBack
+import io.github.xerootg.gemstone.net.neverLeft
 import io.github.xerootg.gemstone.sources.fetch
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.SerializationException
@@ -20,7 +22,7 @@ import java.io.IOException
  * A failed call to the server, by kind. The message names only the kind and the status, never an
  * address, a token or anything a task says, so it is safe to log.
  */
-class VikunjaException(val kind: Kind, val status: Int = 0) : Exception("vikunja: $kind $status") {
+class VikunjaException(val kind: Kind, val status: Int = 0, val notSent: Boolean = false, val noNetwork: Boolean = false) : Exception("vikunja: $kind $status") {
     enum class Kind {
         /** The server turned the sign-in down (or its renewal): the owner has to sign in again. */
         SignedOut,
@@ -162,11 +164,12 @@ class VikunjaApi(private val http: OkHttpClient, private val once: OkHttpClient)
         parse(response.body?.string().orEmpty(), serializer)
     }
 
-    // A call, with no answer at all turned into the kind that says so.
+    // A call, with no answer at all turned into the kind that says so, and whether it is certain
+    // the request never left: held back with no network, or no connection made at all.
     private suspend fun <T> send(request: Request, client: OkHttpClient = http, read: (Response) -> T): T = try {
         client.fetch(request, read)
     } catch (e: IOException) {
-        throw VikunjaException(VikunjaException.Kind.Offline)
+        throw VikunjaException(VikunjaException.Kind.Offline, notSent = neverLeft(e), noNetwork = heldBack(e))
     }
 
     private fun check(response: Response) {

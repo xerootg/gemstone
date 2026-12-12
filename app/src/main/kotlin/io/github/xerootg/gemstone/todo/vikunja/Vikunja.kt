@@ -1,5 +1,6 @@
 package io.github.xerootg.gemstone.todo.vikunja
 
+import io.github.xerootg.gemstone.net.WaitingWrites
 import io.github.xerootg.gemstone.sources.ServerAddress
 import io.github.xerootg.gemstone.sources.feeds.Blobs
 import kotlinx.coroutines.Dispatchers
@@ -9,12 +10,13 @@ import okhttp3.HttpUrl
 
 /**
  * The owner's Vikunja: signing in and out, and the to-do read with the account. Signing out ends
- * the session at the server as its web pages do, then forgets the account and every task kept.
+ * the session at the server as its web pages do, then forgets the account, every task kept and
+ * every change still waiting to be sent.
  * Storage and the key store are only touched off the main thread.
  */
-class Vikunja(val account: VikunjaAccount, private val api: VikunjaApi, cache: Blobs, clock: () -> Long) {
+class Vikunja(val account: VikunjaAccount, private val api: VikunjaApi, cache: Blobs, waiting: WaitingWrites<Held>? = null, clock: () -> Long) {
     private val tokens = VikunjaTokens(account, api, clock)
-    val todo = VikunjaTodo(account, api, tokens, cache, clock)
+    val todo = VikunjaTodo(account, api, tokens, cache, clock, waiting = waiting)
 
     /** How the server signs in, as its public facts say: the providers it offers, and whether a user name and password will do ([local], for a local or an LDAP account). */
     sealed interface LookUp {
@@ -67,6 +69,8 @@ class Vikunja(val account: VikunjaAccount, private val api: VikunjaApi, cache: B
                 held
             }
         }
+        // Changes still waiting were the account's own: they go with it, unsent.
+        todo.dropWaiting()
         if (server != null && session != null) {
             try {
                 // A renewal that fails still leaves the kept JWT, which may yet be taken.

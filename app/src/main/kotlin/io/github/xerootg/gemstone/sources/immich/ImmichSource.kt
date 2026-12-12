@@ -58,7 +58,7 @@ class ImmichSource internal constructor(
     private val client: ImmichClient?,
     clock: () -> Long = System::currentTimeMillis,
 ) : ServerSource {
-    private val calls = ServerCalls(client != null, SourceAccess(audio = false, video = false), clock)
+    private val calls = ServerCalls(client != null, SourceAccess(audio = false, video = false), clock, keeps = client?.kept != null)
 
     override val shelves: Set<Shelf> = emptySet()
     override val access = calls.access

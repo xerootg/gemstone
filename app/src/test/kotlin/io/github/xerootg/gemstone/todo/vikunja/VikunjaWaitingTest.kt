@@ -1,0 +1,145 @@
+package io.github.xerootg.gemstone.todo.vikunja
+
+import io.github.xerootg.gemstone.automation.ActionHttp
+import io.github.xerootg.gemstone.backup.MapBlobs
+import io.github.xerootg.gemstone.net.FakeNetwork
+import io.github.xerootg.gemstone.net.Reach
+import io.github.xerootg.gemstone.net.WaitingWrites
+import io.github.xerootg.gemstone.net.gatedClient
+import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.SocketPolicy
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import java.util.concurrent.TimeUnit
+
+/** Ticks and new tasks made while Vikunja cannot be reached wait on the phone and go once, when back. */
+class VikunjaWaitingTest {
+    private lateinit var server: MockWebServer
+    private lateinit var rig: VikunjaRig
+    private val network = FakeNetwork()
+    private val blobs = MapBlobs()
+    private lateinit var vikunja: Vikunja
+
+    private val user = """{"id":7,"username":"sam","settings":{"default_project_id":3}}"""
+    private val projects = """[{"id":3,"title":"Inbox","is_archived":false},{"id":4,"title":"House","is_archived":false}]"""
+    private val tasks = """[{"id":11,"title":"Bins out","done":false,"project_id":4}]"""
+
+    @Before
+    fun start() {
+        server = MockWebServer().apply { start() }
+        rig = VikunjaRig(server)
+        rig.signedIn(VikunjaSession(rig.freshJwt(), "r1"))
+        vikunja = make()
+    }
+
+    @After
+    fun stop() = server.shutdown()
+
+    // The to-do as the app makes it, its calls held to the fake network.
+    private fun make(): Vikunja {
+        val calls = ActionHttp(gatedClient(network))
+        return Vikunja(rig.account, VikunjaApi(calls.read, calls.send), rig.cache, WaitingWrites(blobs, "vikunja.json", Held.serializer())) { rig.now }
+    }
+
+    private val todo get() = vikunja.todo
+
+    private fun read() {
+        server.enqueue(json(user))
+        server.enqueue(json(projects))
+        server.enqueue(json(tasks))
+        runBlocking { todo.refresh(manual = true) }
+        repeat(3) { server.takeRequest() }
+    }
+
+    private fun items() = todo.lists.value.flatMap { it.items }
+
+    @Test
+    fun aTickOfflineWaitsStillShownAndIsSentOnceWhenBack() = runBlocking {
+        read()
+        network.reach.value = Reach.None
+        val bins = items().single { it.id == "11" }
+        todo.setChecked(bins, true)
+        todo.idle()
+        assertEquals(true, items().single { it.id == "11" }.checked)
+        assertEquals(VikunjaTodo.WAITING, todo.line.value)
+        assertEquals(0, server.requestCount - 3)
+
+        // Kept on the phone, so the app closing and opening again keeps it.
+        assertTrue(blobs.read("vikunja.json")!!.contains("tick:11"))
+        vikunja = make()
+        network.reach.value = Reach.Internet
+        server.enqueue(json("""{"id":11,"title":"Bins out","done":false,"project_id":4}"""))
+        server.enqueue(json("""{"id":11,"title":"Bins out","done":true,"project_id":4}"""))
+        todo.sendWaiting()
+        todo.idle()
+        val sent = generateSequence { server.takeRequest(1, TimeUnit.SECONDS) }.toList()
+        val updates = sent.filter { it.method == "POST" && it.path == "/api/v1/tasks/11" }
+        assertEquals(1, updates.size)
+        assertEquals(true, Json.parseToJsonElement(updates.single().body.readUtf8()).jsonObject["done"]!!.jsonPrimitive.content.toBoolean())
+        assertNull(blobs.read("vikunja.json"))
+        // Nothing left to send a second time.
+        todo.sendWaiting()
+        todo.idle()
+        assertNull(server.takeRequest(200, TimeUnit.MILLISECONDS))
+    }
+
+    @Test
+    fun aTaskAddedOfflineShowsAndIsAddedOnceWhenBack() = runBlocking {
+        read()
+        network.reach.value = Reach.None
+        assertNull(todo.add("Call the plumber", dueToday = false))
+        todo.idle()
+        assertTrue(items().any { it.text == "Call the plumber" })
+        network.reach.value = Reach.Internet
+        server.enqueue(json("""{"id":20,"title":"Call the plumber","done":false,"project_id":3}"""))
+        todo.sendWaiting()
+        todo.idle()
+        val created = server.takeRequest(1, TimeUnit.SECONDS)!!
+        assertEquals("PUT", created.method)
+        assertEquals("/api/v1/projects/3/tasks", created.path)
+        // Shown once, now as the server's own task.
+        assertEquals(listOf("20"), items().filter { it.text == "Call the plumber" }.map { it.id })
+        todo.sendWaiting()
+        todo.idle()
+        assertNull(server.takeRequest(200, TimeUnit.MILLISECONDS))
+    }
+
+    @Test
+    fun aNewTaskWhoseAnswerNeverCameIsNotSentAgain() = runBlocking {
+        read()
+        network.reach.value = Reach.None
+        todo.add("Call the plumber", dueToday = false)
+        todo.idle()
+        network.reach.value = Reach.Internet
+        // It may have arrived: the connection drops after it was sent.
+        server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST))
+        todo.sendWaiting()
+        todo.idle()
+        assertTrue(server.takeRequest(1, TimeUnit.SECONDS)!!.method == "PUT")
+        assertTrue(todo.line.value!!.startsWith("could not add it"))
+        assertNull(blobs.read("vikunja.json"))
+        todo.sendWaiting()
+        todo.idle()
+        assertNull(server.takeRequest(200, TimeUnit.MILLISECONDS))
+    }
+
+    @Test
+    fun signingOutLetsEveryWaitingChangeGo() = runBlocking {
+        read()
+        network.reach.value = Reach.None
+        todo.add("Call the plumber", dueToday = false)
+        todo.idle()
+        assertTrue(blobs.read("vikunja.json") != null)
+        vikunja.signOut()
+        assertNull(blobs.read("vikunja.json"))
+    }
+}

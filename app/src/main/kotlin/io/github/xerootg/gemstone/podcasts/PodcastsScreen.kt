@@ -150,7 +150,7 @@ private fun Books(app: GemApp, actions: SpokenActions, open: (Screen, HeroOrigin
 
 // Feeds failing together are not a server, and their line says so.
 private fun lineOf(problem: SourceProblem) =
-    if (problem.source == FeedSource.NAME) FeedSource.everyFeedLine(problem.trouble) else troubleLine(problem.trouble)
+    if (problem.source == FeedSource.NAME) FeedSource.everyFeedLine(problem.trouble) else troubleLine(problem.trouble, problem.keptAt)
 
 /**
  * Holds what stands in for an empty list. It scrolls nowhere, but taking drags as a list would
