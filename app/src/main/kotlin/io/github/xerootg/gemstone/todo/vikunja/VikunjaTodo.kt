@@ -161,6 +161,7 @@ class VikunjaTodo internal constructor(
         suspend fun user(guard: () -> Unit): VikunjaUser
         suspend fun projects(guard: () -> Unit): List<VikunjaProject>
         suspend fun openTasks(guard: () -> Unit): List<VikunjaTask>
+        suspend fun recentTasks(guard: () -> Unit): List<VikunjaTask>
         suspend fun task(guard: () -> Unit, id: Long): JsonObject
         suspend fun update(guard: () -> Unit, id: Long, task: JsonObject)
         suspend fun create(guard: () -> Unit, project: Long, body: JsonObject): VikunjaTask
@@ -556,10 +557,11 @@ class VikunjaTodo internal constructor(
             }
         }
 
-        // Whether a new task sent with no answer was made after all: an open task of its title in
-        // its project, made since it was sent (the clocks allowed to differ a little).
+        // Whether a new task sent with no answer was made after all: a task of its title in its
+        // project, made since it was sent (the clocks allowed to differ a little), among those made
+        // last, done or not: one ticked done elsewhere since was still made.
         private suspend fun madeAlready(held: Held, madeAt: Long): Boolean {
-            val found = calls.openTasks(::guard).firstOrNull { task ->
+            val found = calls.recentTasks(::guard).firstOrNull { task ->
                 task.title == held.item.text && (held.project == 0L || task.projectId == held.project) &&
                     (task.createdMillis ?: Long.MAX_VALUE) >= madeAt - CLOCKS_APART_MS
             } ?: return false
@@ -720,6 +722,8 @@ class VikunjaTodo internal constructor(
         override suspend fun projects(guard: () -> Unit) = authed(guard) { server, jwt -> api.projects(server, jwt) }
 
         override suspend fun openTasks(guard: () -> Unit) = authed(guard) { server, jwt -> api.openTasks(server, jwt) }
+
+        override suspend fun recentTasks(guard: () -> Unit) = authed(guard) { server, jwt -> api.recentTasks(server, jwt) }
 
         override suspend fun task(guard: () -> Unit, id: Long) = authed(guard) { server, jwt -> api.task(server, jwt, id) }
 

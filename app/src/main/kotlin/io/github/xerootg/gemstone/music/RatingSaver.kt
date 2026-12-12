@@ -87,12 +87,13 @@ class RatingSaver(
     // How many ratings have been set for each song still settling or saving, so only the last reports.
     private val latest = HashMap<MediaId, Int>()
 
-    // For each entry put by a tap in this run, that tap's own `onTrouble`; it says how its first
-    // attempt went. A rating sent again later from the outbox goes quietly. Guarded by itself.
-    private val live = HashMap<Long, (SourceTrouble) -> Unit>()
+    // For each entry put by a tap in this run, by its outbox's identity and its place there, that
+    // tap's own `onTrouble`; it says how its first attempt went. A rating sent again later from
+    // the outbox goes quietly. Guarded by itself.
+    private val live = HashMap<Pair<Identity, Long>, (SourceTrouble) -> Unit>()
 
     // Why the last attempt at each entry did not go, for the line saying so. Guarded by [live].
-    private val why = HashMap<Long, SourceTrouble>()
+    private val why = HashMap<Pair<Identity, Long>, SourceTrouble>()
 
     init {
         // Ratings left waiting when the app last closed show again, under any set since.
@@ -105,6 +106,9 @@ class RatingSaver(
     /** Sets [id] to [rating]; [again] when the owner asked to try a failed one again. */
     fun set(id: MediaId, rating: Rating, again: Boolean = false, onTrouble: (SourceTrouble) -> Unit = {}) {
         if (again) retry()
+        // Who the song's account is as it is tapped: a tap saved after the account was signed in
+        // again as someone else is not saved at all.
+        val tappedAs = identityOf(id.source)
         val mine = synchronized(latest) { ((latest[id] ?: 0) + 1).also { latest[id] = it } }
         taps.update { it + (id to rating) }
         recompute()
@@ -112,7 +116,7 @@ class RatingSaver(
         // its queue in the order it was set.
         scope.launch(start = CoroutineStart.UNDISPATCHED) {
             delay(settleMs)
-            save(id, rating, mine, onTrouble)
+            save(id, rating, mine, tappedAs, onTrouble)
         }
     }
 
@@ -122,17 +126,42 @@ class RatingSaver(
         scope.launch { for (box in boxes.loaded()) launch { deliver(box) } }
     }
 
-    private suspend fun save(id: MediaId, rating: Rating, mine: Int, onTrouble: (SourceTrouble) -> Unit) {
+    private suspend fun save(id: MediaId, rating: Rating, mine: Int, tappedAs: Identity?, onTrouble: (SourceTrouble) -> Unit) {
         if (!isLatest(id, mine)) return
-        val box = outboxes?.let { all -> identityOf(id.source)?.let { withContext(io) { all.of(it) } } }
-        val entry = box?.let { withContext(io) { it.put(id.encoded, rating, coalesce = true) } }
-        if (box == null || entry == null) {
-            // No outbox for it, or storage refusing to keep it: saved now, as it always was.
+        if (identityOf(id.source) != tappedAs) {
+            // Signed in again as someone else while it settled: it was set for the account before.
+            finish(id, mine)
+            return
+        }
+        val box = outboxes?.let { all -> tappedAs?.let { withContext(io) { all.of(it) } } }
+        if (box == null) {
+            // No outbox for it: saved now, as it always was.
             saveNow(id, rating, mine, onTrouble)
             return
         }
-        synchronized(live) { live[entry.seq] = onTrouble }
+        // Put only while still the latest tap, checked under the same lock a newer tap counts
+        // itself under, so an older tap can never be put after a newer one.
+        var kept: OutboxEntry<Rating>? = null
+        val current = withContext(io) { synchronized(latest) { (latest[id] == mine).also { if (it) kept = box.put(id.encoded, rating, coalesce = true) } } }
+        if (!current) return
+        val entry = kept ?: run {
+            // The phone could not keep it: sending it now, outside the outbox, could land before a
+            // rating still waiting there, so it is not saved, and says so.
+            finish(id, mine)
+            onTrouble(SourceTrouble.Failed)
+            show(Notice(id, NOT_KEPT))
+            return
+        }
+        synchronized(live) { live[box.identity to entry.seq] = onTrouble }
         // Now on the phone, the outbox shows it; the tap does no longer, unless set again meanwhile.
+        finish(id, mine)
+        deliver(box)
+    }
+
+    private suspend fun deliver(box: Outbox<Rating>) = box.deliver({ send(box, it) }, { entry, outcome -> settled(box, entry, outcome) })
+
+    // Ends tap [mine] of [id]: shown no longer as a tap, unless set again meanwhile.
+    private fun finish(id: MediaId, mine: Int) {
         synchronized(latest) {
             if (latest[id] == mine) {
                 latest.remove(id)
@@ -140,10 +169,7 @@ class RatingSaver(
             }
         }
         recompute()
-        deliver(box)
     }
-
-    private suspend fun deliver(box: Outbox<Rating>) = box.deliver({ send(box, it) }, ::settled)
 
     // One attempt at a rating waiting in [box]. It goes only while the song's account is still the
     // box's identity: an account signed in again as someone else meanwhile sends nothing of it,
@@ -152,7 +178,7 @@ class RatingSaver(
         val id = MediaId.decode(entry.target) ?: return Outcome.Refused(notSavedLine(SourceTrouble.Failed))
         if (identityOf(id.source) != box.identity) return Outcome.NotSent
         val trouble = source.rate(id, entry.value) ?: return Outcome.Sent
-        synchronized(live) { why[entry.seq] = trouble }
+        synchronized(live) { why[box.identity to entry.seq] = trouble }
         return when (trouble) {
             // Setting a rating again changes nothing, so it waits and goes again whether it arrived or not.
             SourceTrouble.Offline, SourceTrouble.Unreachable -> Outcome.NotSent
@@ -160,11 +186,12 @@ class RatingSaver(
         }
     }
 
-    private fun settled(entry: OutboxEntry<Rating>, outcome: Outcome) {
+    private fun settled(box: Outbox<Rating>, entry: OutboxEntry<Rating>, outcome: Outcome) {
         val id = MediaId.decode(entry.target) ?: return
-        val (onTrouble, trouble) = synchronized(live) { live.remove(entry.seq) to why.remove(entry.seq) }
+        val key = box.identity to entry.seq
+        val (onTrouble, trouble) = synchronized(live) { live.remove(key) to why.remove(key) }
         // A newer rating of the song set since says how it went itself.
-        val newer = synchronized(latest) { id in latest } || outboxes?.all?.value?.values?.any { list -> list.any { it.target == entry.target && it.seq > entry.seq } } == true
+        val newer = synchronized(latest) { id in latest } || outboxes?.all?.value?.get(box.identity)?.any { it.target == entry.target && it.seq > entry.seq } == true
         when (outcome) {
             Outcome.Sent -> _notice.update { it?.takeUnless { notice -> notice.id == id } }
             // Not sent with no trouble heard: its account is someone else now, and it says nothing.
@@ -217,4 +244,8 @@ class RatingSaver(
     }
 
     private fun isLatest(id: MediaId, mine: Int) = synchronized(latest) { latest[id] == mine }
+
+    private companion object {
+        const val NOT_KEPT = "not saved: this phone could not keep it"
+    }
 }

@@ -6,6 +6,7 @@ import io.github.xerootg.gemstone.sources.CONNECT_SECONDS
 import io.github.xerootg.gemstone.sources.READ_SECONDS
 import io.github.xerootg.gemstone.sources.ServerException
 import io.github.xerootg.gemstone.sources.fetch
+import io.github.xerootg.gemstone.sources.signInStaysHome
 import io.github.xerootg.gemstone.sources.sourceHttpClient
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -218,4 +219,18 @@ class GateTest {
         assertEquals("offline · showing what was saved moments ago", savedWords(SourceTrouble.Offline, "vikunja", 0, 0))
         assertEquals("vikunja unreachable · showing what was saved 2 h ago", savedWords(SourceTrouble.Unreachable, "vikunja", 0, 2 * 60 * 60_000))
     }
+
+    @Test
+    fun everyRedirectHopPassesTheGate() {
+        val elsewhere = server.url("/there").newBuilder().host("127.0.0.1").build()
+        server.enqueue(MockResponse().setResponseCode(302).setHeader("Location", elsewhere.toString()))
+        server.enqueue(MockResponse().setBody("there"))
+        val client = sourceHttpClient(gate).signInStaysHome()
+        // The host it is sent on to has just failed: that hop is refused before it goes.
+        gate.failed("127.0.0.1", ConnectException("refused"))
+        val refused = failure { get(client, server.url("/").newBuilder().host("localhost").build().toString()) }
+        assertTrue(refused is Resting)
+        assertEquals(1, server.requestCount)
+    }
+
 }

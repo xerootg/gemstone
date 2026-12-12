@@ -165,8 +165,9 @@ class ListenQueue(private val blobs: Blobs, private val account: () -> ScrobbleA
     companion object {
         /**
          * The listens waiting in [blobs] as one file named [OLD_NAME], in the form an earlier
-         * version kept them, for the settings export; one written back there (an import) is moved
-         * into the outbox of the account signed in the next time the queue is used.
+         * version kept them, for the settings export; one written back there (an import) replaces
+         * every outbox of listens and is moved into the outbox of the account signed in the next
+         * time the queue is used.
          */
         fun asOneFile(blobs: Blobs): Blobs = object : Blobs {
             override fun read(name: String): String? {
@@ -179,7 +180,11 @@ class ListenQueue(private val blobs: Blobs, private val account: () -> ScrobbleA
 
             override fun has(name: String) = if (name == OLD_NAME) read(name) != null else blobs.has(name)
 
-            override fun write(name: String, text: String?) = blobs.write(name, text)
+            // The listens written back replace every listen waiting, in whichever account's outbox.
+            override fun write(name: String, text: String?) {
+                if (name == OLD_NAME) Outboxes(blobs, LANE, Listen.serializer()).let { boxes -> boxes.stored().forEach { boxes.drop(it.identity) } }
+                blobs.write(name, text)
+            }
 
             override fun names() = blobs.names()
         }

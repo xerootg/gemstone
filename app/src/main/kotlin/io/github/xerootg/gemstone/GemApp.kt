@@ -413,11 +413,16 @@ class GemApp : Application() {
         // Before the sources, whose lists fall back on what it keeps; it reads the library only as things load.
         offline = Offline(this, { sources.library }, accounts.accounts.map { list -> list.mapTo(HashSet()) { it.id } }, http, network.reach)
         val ratingOutboxes = Outboxes(waiting, "ratings", Rating.serializer())
+        val savedCovers = SavedAnswers(HashedFiles(File(cacheDir, "covers"), COVERS_LIMIT_BYTES))
         sources = Sources(
             localMedia, feeds, accounts, http, JellyfinClientInfo(version, Build.MODEL), ytMusic.catalogues,
             Outboxes(waiting, "places", WaitingPlace.serializer()), File(noBackupFilesDir, StoredFiles.ANSWERS_DIR),
-            // Ratings set as an account signed in again as someone else go with it, before its new source is built.
-            identityGone = ratingOutboxes::retire,
+            // Ratings set as an account signed in again as someone else go with it, and so do the
+            // saved covers, before its new source is built.
+            identityGone = {
+                ratingOutboxes.retire(it)
+                savedCovers.clear()
+            },
             forgive = gate::forgive,
         ) {
             KeptFallback(it, offline.kept, offline.online)
@@ -439,7 +444,8 @@ class GemApp : Application() {
             identityOf = ::ratingIdentity,
         )
         keepRatingOutboxes(ratingOutboxes)
-        artwork = Artwork(this, sources.coversChanged, sources.coversReplaced, library::cover, http, SavedAnswers(HashedFiles(File(cacheDir, "covers"), COVERS_LIMIT_BYTES)))
+        artwork = Artwork(this, sources.coversChanged, sources.coversReplaced, library::cover, http, savedCovers)
+        forgetCoversOfGoneIdentities(savedCovers)
         pictures = Pictures(sources, CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate))
         fullPictures = FullPictures(http)
         pictureShare = PictureShare(this).also { share -> CoroutineScope(Dispatchers.IO).launch { share.cleanUp() } }
@@ -553,6 +559,19 @@ class GemApp : Application() {
                 if (state is YtMusicAccount.State.Opening) return@collect
                 val signed = (state as? YtMusicAccount.State.SignedIn)?.let { Identity(YT_MUSIC_SERVER, it.name, YtMusicSource.NAME) }
                 outboxes.keepOnly(setOfNotNull(signed)) { it.account == YtMusicSource.NAME }
+            }
+        }
+    }
+
+    // Saved covers are named by the source's id and the item's, not by who the account is: when
+    // an identity goes (signed out, or signed in again as someone else) every saved cover goes,
+    // so none is ever shown for another server or user. A cover still on its way is not saved.
+    private fun forgetCoversOfGoneIdentities(saved: SavedAnswers) {
+        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+            var before = emptySet<Identity>()
+            sources.identities.collect { now ->
+                if ((before - now).isNotEmpty()) saved.clear()
+                before = now
             }
         }
     }

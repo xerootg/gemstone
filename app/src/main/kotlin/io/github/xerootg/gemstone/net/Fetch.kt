@@ -164,6 +164,8 @@ class Gate(
         admit(host, needsInternet)
         acquire(chain.call())
         try {
+            // Asked again with the turn in hand: the network or the server may have gone while it waited.
+            admit(host, needsInternet)
             val response = chain.proceed(chain.request())
             answered(host)
             return response
@@ -196,6 +198,7 @@ class Gate(
         admit(host, needsInternet)
         runInterruptible(Dispatchers.IO) { permits.acquire() }
         try {
+            admit(host, needsInternet)
             return block().also { answered(host) }
         } catch (e: CancellationException) {
             throw e
@@ -217,7 +220,10 @@ class Gate(
     }
 
     companion object {
-        /** Requests on their way at once, across the whole app. */
+        /**
+         * Requests on their way at once, across the whole app, until their answer begins: a turn
+         * ends as the headers come, so a long body (a stream, a cover) does not hold one.
+         */
         const val LIMIT = 8
 
         /** How long a server that did not answer rests. */

@@ -149,12 +149,17 @@ fun OkHttpClient.sameServerOnly(): OkHttpClient = withRedirects(SignedRedirects.
  */
 fun OkHttpClient.signInStaysHome(): OkHttpClient = withRedirects(SignedRedirects.SignInStaysHome)
 
-// A client has one rule for redirects: the last one set replaces any it had.
+// A client has one rule for redirects: the last one set replaces any it had. It goes first, so
+// every hop it follows passes the interceptors after it, the gate among them, as the first
+// request did. None of those may add a sign-in: one added after this rule would go along to
+// another host.
 private fun OkHttpClient.withRedirects(rule: SignedRedirects): OkHttpClient = newBuilder()
     .followRedirects(false)
     .followSslRedirects(false)
-    .apply { interceptors().removeAll { it is SignedRedirects } }
-    .addInterceptor(rule)
+    .apply {
+        interceptors().removeAll { it is SignedRedirects }
+        interceptors().add(0, rule)
+    }
     .build()
 
 /**

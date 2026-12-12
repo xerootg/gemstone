@@ -90,6 +90,20 @@ class ListenQueueTest {
     }
 
     @Test
+    fun anImportReplacesEveryListenWaitingRatherThanAddingToThem() {
+        val blobs = MemoryBlobs()
+        val queue = listenQueue(blobs)
+        (1..3).forEach { queue.add(listen(it)) }
+        val exported = ListenQueue.asOneFile(blobs).read(ListenQueue.OLD_NAME)!!
+        // An import at the next start: the listens are cleared, then written back from the file.
+        ListenQueue.asOneFile(blobs).write(ListenQueue.OLD_NAME, null)
+        ListenQueue.asOneFile(blobs).write(ListenQueue.OLD_NAME, exported)
+        val again = listenQueue(blobs)
+        again.load()
+        assertEquals((1..3).map(::listen), again.oldest(10))
+    }
+
+    @Test
     fun aBatchLeftOutByAnEarlierRunIsDroppedNotSentAgain() {
         val blobs = MemoryBlobs()
         val queue = listenQueue(blobs)

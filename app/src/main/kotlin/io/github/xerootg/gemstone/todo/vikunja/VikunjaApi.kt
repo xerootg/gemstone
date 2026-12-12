@@ -116,6 +116,21 @@ class VikunjaApi(private val http: OkHttpClient, private val once: OkHttpClient)
         return tasks.filter { !it.done }.distinctBy { it.id }
     }
 
+    /**
+     * The tasks made last, newest first, done or not: one page, enough to find a task this phone
+     * made moments ago, even one ticked done elsewhere since.
+     */
+    internal suspend fun recentTasks(server: HttpUrl, jwt: String): List<VikunjaTask> {
+        val query = mapOf("sort_by" to "created", "order_by" to "desc")
+        val tasks = try {
+            pages(server, jwt, listOf("tasks"), query, VikunjaTask.serializer(), most = 1)
+        } catch (e: VikunjaException) {
+            if (e.kind != VikunjaException.Kind.Missing) throw e
+            pages(server, jwt, listOf("tasks", "all"), query, VikunjaTask.serializer(), most = 1)
+        }
+        return tasks.distinctBy { it.id }
+    }
+
     /** One task whole, as the server keeps it. */
     suspend fun task(server: HttpUrl, jwt: String, id: Long): JsonObject = call(get(api(server, "tasks", id.toString()), jwt), JsonObject.serializer())
 
@@ -130,9 +145,10 @@ class VikunjaApi(private val http: OkHttpClient, private val once: OkHttpClient)
     // Pages of [perPage] until one comes back short or the server says it was the last; capped,
     // so a server that never says stops being asked. Reaching the cap first fails the read, so a
     // part of the tasks never stands in for all of them.
-    private suspend fun <T> pages(server: HttpUrl, jwt: String, path: List<String>, query: Map<String, String>, item: KSerializer<T>): List<T> {
+    // Every page, or the first [most] of them when fewer are wanted.
+    private suspend fun <T> pages(server: HttpUrl, jwt: String, path: List<String>, query: Map<String, String>, item: KSerializer<T>, most: Int = MOST_PAGES): List<T> {
         val all = ArrayList<T>()
-        for (page in 1..MOST_PAGES) {
+        for (page in 1..most) {
             val url = api(server, *path.toTypedArray()).newBuilder().apply {
                 query.forEach { (key, value) -> addQueryParameter(key, value) }
                 addQueryParameter("page", page.toString())
@@ -147,7 +163,7 @@ class VikunjaApi(private val http: OkHttpClient, private val once: OkHttpClient)
                 items to (items.isEmpty() || if (total != null) page >= total else items.size < PER_PAGE)
             }
             all += items
-            if (last) return all
+            if (last || most < MOST_PAGES && page == most) return all
         }
         throw VikunjaException(VikunjaException.Kind.Failed)
     }

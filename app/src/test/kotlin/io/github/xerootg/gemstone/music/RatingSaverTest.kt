@@ -290,6 +290,51 @@ class RatingSaverTest {
         assertEquals(3, source.asked.size)
     }
 
+    @Test
+    fun aTapSettlingWhileItsAccountIsSignedInAsSomeoneElseIsNeverSaved() = runBlocking {
+        val source = Slow()
+        val blobs = MapBlobs()
+        var who: Identity? = ID
+        val outboxes = Outboxes(blobs, "ratings", Rating.serializer())
+        val life = CoroutineScope(coroutineContext + Job())
+        val saver = RatingSaver(source, life, holdMs = 200, settleMs = 50, outboxes = outboxes, identityOf = { who }, io = Dispatchers.Unconfined)
+        saver.set(song, Rating.Liked)
+        val someone = Identity("https://music.example/", "someone", "local")
+        who = someone
+        delay(100)
+        settle()
+        assertEquals(0, source.asked.size)
+        assertEquals(emptyList<Pair<String, Rating>>(), waiting(blobs, someone))
+        assertEquals(Rating.Neutral, saver.shown(song, source.ratings.value))
+        life.coroutineContext[Job]!!.cancel()
+    }
+
+    @Test
+    fun aRatingThePhoneCannotKeepIsNotSentAheadOfOneStillWaiting() = runBlocking {
+        val source = Slow()
+        var full = false
+        val inner = MapBlobs()
+        val blobs = object : io.github.xerootg.gemstone.sources.feeds.Blobs by inner {
+            override fun write(name: String, text: String?) = if (full) throw java.io.IOException("full") else inner.write(name, text)
+        }
+        val outboxes = Outboxes(blobs, "ratings", Rating.serializer())
+        val life = CoroutineScope(coroutineContext + Job())
+        val saver = RatingSaver(source, life, holdMs = 200, settleMs = 0, outboxes = outboxes, identityOf = { ID }, io = Dispatchers.Unconfined)
+        saver.set(song, Rating.Liked)
+        source.asked.single().second.complete(SourceTrouble.Offline)
+        settle()
+        full = true
+        var told: SourceTrouble? = null
+        saver.set(song, Rating.Disliked) { told = it }
+        settle()
+        // Not sent around the outbox: the like still waiting there would land after it.
+        assertEquals(1, source.asked.size)
+        assertEquals("not saved: this phone could not keep it", saver.notice.value?.line)
+        assertEquals(SourceTrouble.Failed, told)
+        assertEquals(Rating.Liked, saver.shown(song, source.ratings.value))
+        life.coroutineContext[Job]!!.cancel()
+    }
+
     private companion object {
         val ID = Identity("https://music.example/", "owner", "local")
     }

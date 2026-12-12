@@ -272,7 +272,12 @@ class ServerCalls(
             } else {
                 // A refused sign-in, an untrusted certificate or a bad answer is not covered by
                 // what was saved: the source says what it is, and the screens ask again, to be
-                // told that rather than go on showing the saved list.
+                // told that rather than go on showing the saved list. Every answer kept in memory
+                // goes too, so no other list is given one from before without asking.
+                synchronized(recent) {
+                    recent.clear()
+                    sideRecent.clear()
+                }
                 synchronized(failing) {
                     failing += key
                     this.failure = failure

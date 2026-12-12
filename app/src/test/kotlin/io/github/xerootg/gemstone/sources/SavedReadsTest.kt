@@ -236,6 +236,26 @@ class SavedReadsTest {
     }
 
     @Test
+    fun aRefreshTurnedDownStopsEveryOtherListBeingShownFromWhatWasSaved() = runBlocking {
+        answer(Canned.artists)
+        answer(Canned.genres)
+        source().artists()
+        source().genres()
+        val restarted = source()
+        // The genres show from what was saved and the server agrees.
+        answer(Canned.genres)
+        assertEquals(2, restarted.genres().size)
+        waitFor { server.requestCount == 3 }
+        // Then the artists' refresh is turned down.
+        server.enqueue(MockResponse().setResponseCode(401))
+        assertEquals(2, restarted.artists().size)
+        assertEquals(SourceTrouble.WrongSignIn, troubled(restarted.access).trouble)
+        // The genres are not given from what was kept in memory before the refusal.
+        server.enqueue(MockResponse().setResponseCode(401))
+        assertTrue(restarted.genres().isEmpty())
+    }
+
+    @Test
     fun aRefreshWhoseAnswerCannotBeReadIsNamedAsSuch() = runBlocking {
         answer(Canned.artists)
         source().artists()

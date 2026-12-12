@@ -208,7 +208,10 @@ class Sources(
             is AbsSignInResult.Done -> {
                 // The sign-in this one replaces, still holding its own tokens.
                 val replaced = id?.let { _servers.value[it] }
-                save(id, Account.AUDIOBOOKSHELF, result.address, user, result.label) {
+                // A key says nothing of whose it is, so the account is named by who the server says
+                // it belongs to; when it does not say, a key signed in again may be another user's,
+                // and what waited for the account before is let go.
+                save(id, Account.AUDIOBOOKSHELF, result.address, result.user ?: user, result.label, unsureWho = useKey && result.user == null) {
                     AbsClient.json.encodeToString(AbsAuth.serializer(), result.auth)
                 }.also { refused ->
                     // Its refresh token would otherwise stay live on the server until it runs out.
@@ -248,7 +251,7 @@ class Sources(
     }
 
     // Saves a proven sign-in as the account [id] (or a new one) and builds its source again.
-    private suspend fun save(id: String?, kind: String, address: HttpUrl, user: String, named: String, device: String = "", secret: () -> String): String? =
+    private suspend fun save(id: String?, kind: String, address: HttpUrl, user: String, named: String, device: String = "", unsureWho: Boolean = false, secret: () -> String): String? =
         withContext(Dispatchers.IO) {
             val accountId = id ?: newId(kind)
             // Two servers that call themselves the same need telling apart.
@@ -271,7 +274,7 @@ class Sources(
             // the same one keeps it. Another identity's outboxes are let go before the sources are
             // built again, each once nothing of it is on its way: the old source is closed above,
             // and the new one is only built after.
-            if (before != null && identityOf(before) != identityOf(account)) {
+            if (before != null && (unsureWho || identityOf(before) != identityOf(account))) {
                 val gone = identityOf(before)
                 placeOutboxes?.retire(gone)
                 identityGone(gone)

@@ -237,7 +237,8 @@ class Artwork(
             keep.cacheFirst(
                 key,
                 fetch = { fetchBytes(artwork, size) ?: throw NoCover() },
-                parse = { it },
+                // Only a picture is saved: an answer that is not one never replaces a good copy.
+                parse = { bytes -> bytes.takeIf(::isPicture) ?: throw NoCover() },
                 refreshLater = { _, refresh -> askLater(artwork, key, refresh) },
             ).value
         } catch (e: NoCover) {
@@ -268,9 +269,16 @@ class Artwork(
     // The source has no cover to give for what was asked.
     private class NoCover : Exception("no cover")
 
+    // Whether [bytes] read as a picture at all, from their header alone.
+    private fun boundsOf(bytes: ByteArray) = BitmapFactory.Options().apply {
+        inJustDecodeBounds = true
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, this)
+    }
+
+    private fun isPicture(bytes: ByteArray) = boundsOf(bytes).let { it.outWidth > 0 && it.outHeight > 0 }
+
     private fun decodeBytes(bytes: ByteArray, size: Int): Bitmap? {
-        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+        val bounds = boundsOf(bytes)
         if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
         val options = BitmapFactory.Options().apply { inSampleSize = sampleSize(bounds.outWidth, bounds.outHeight, size) }
         return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
