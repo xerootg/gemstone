@@ -150,7 +150,7 @@ class Outbox<T> internal constructor(
     /**
      * Writes [value] down for [target], after everything waiting; [coalesce] lets it replace what
      * still waits for the same target. The entry as stored, or null when it could not be written
-     * (storage full), and then nothing was kept.
+     * (storage full, or what is already kept cannot be read just now), and then nothing was kept.
      */
     fun put(target: String, value: T, coalesce: Boolean): OutboxEntry<T>? = synchronized(lock) {
         ensure()
@@ -316,13 +316,21 @@ class Outbox<T> internal constructor(
     }
 
     // Under [lock]: what is stored, read once.
+    // Storage that cannot be read now (not a file that cannot be understood) leaves the outbox
+    // unread: nothing is written over the file, nothing is sent, and it is read again next time,
+    // so changes already kept there are never lost to a moment's trouble with storage.
     private fun ensure(): List<OutboxEntry<T>> {
         if (loaded) return held
+        val text = try {
+            blobs.read(name)
+        } catch (e: Exception) {
+            return held
+        }
         loaded = true
         val stored = try {
-            blobs.read(name)?.let { json.decodeFromString(format, it) }
+            text?.let { json.decodeFromString(format, it) }
         } catch (e: Exception) {
-            // A file this version cannot read holds nothing that can still be sent.
+            // A file this version cannot understand holds nothing that can still be sent.
             null
         }?.takeIf { it.identity == identity }
         if (stored != null) {
@@ -343,7 +351,8 @@ class Outbox<T> internal constructor(
 
     // Under [lock]: keeps [all], on the phone first; false, changing nothing, when it cannot be written.
     private fun store(nextSeq: Long, all: List<OutboxEntry<T>>): Boolean {
-        if (dropped) return false
+        // Never written over before what is there could be read: it would be lost.
+        if (dropped || !loaded) return false
         try {
             blobs.write(name, if (all.isEmpty()) null else json.encodeToString(format, Stored(identity, nextSeq, all)))
         } catch (e: Exception) {

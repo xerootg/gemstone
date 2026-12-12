@@ -55,6 +55,24 @@ class OutboxTest {
     }
 
     @Test
+    fun storageThatCannotBeReadForAMomentNeverLosesWhatWasAlreadyKept() {
+        outboxes().of(me).put("song-1", "liked", coalesce = true)
+        var unreadable = true
+        val flaky = object : Blobs by blobs {
+            override fun read(name: String): String? = if (unreadable) throw IOException("busy") else blobs.read(name)
+        }
+        val box = outboxes(flaky).of(me)
+        // Nothing can be kept, or sent, over what cannot be read.
+        assertNull(box.put("song-2", "disliked", coalesce = true))
+        assertTrue(box.waiting().isEmpty())
+        unreadable = false
+        // Once it can be read, what was kept is there, and the new change joins it.
+        assertEquals(listOf("liked"), box.waiting().map { it.value })
+        box.put("song-2", "disliked", coalesce = true)
+        assertEquals(listOf("liked", "disliked"), outboxes().of(me).waiting().map { it.value })
+    }
+
+    @Test
     fun storageRefusingKeepsNothingAndSaysSo() {
         val full = object : Blobs by blobs {
             override fun write(name: String, text: String?) = throw IOException("full")
