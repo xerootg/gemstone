@@ -3,6 +3,7 @@ package io.github.xerootg.gemstone.automation.webhooks
 import io.github.xerootg.gemstone.automation.ActionException
 import io.github.xerootg.gemstone.automation.ActionProvider
 import io.github.xerootg.gemstone.automation.ActionSource
+import io.github.xerootg.gemstone.automation.ActionTime
 import io.github.xerootg.gemstone.automation.Deadline
 import io.github.xerootg.gemstone.automation.Failure
 import io.github.xerootg.gemstone.automation.FireRequest
@@ -41,8 +42,8 @@ private class Answer(val status: Int, val location: String?)
  * http, is not followed and the row says so, so a hook's headers never travel anywhere it was
  * not pointed at.
  *
- * A firing ends within [limitMillis], redirects and all, with a result either way; with no
- * network at all it is not tried, and says so at once. A hook to an address on a private
+ * A firing ends within [limitMillis] on [time], redirects and all, with a result either way;
+ * with no network at all it is not tried, and says so at once. A hook to an address on a private
  * network goes through the joined Wi-Fi network, so it still works while the home's internet is down.
  *
  * It is also the web hooks' [ActionSource]: one section while there are hooks to use, and
@@ -51,6 +52,7 @@ private class Answer(val status: Int, val location: String?)
 class WebHookActions(
     private val store: WebHookStore,
     private val send: OkHttpClient,
+    private val time: ActionTime,
     private val networks: Networks = Networks.Unknown,
     private val limitMillis: Long = LIMIT_MS,
 ) : ActionProvider, ActionSource {
@@ -89,7 +91,7 @@ class WebHookActions(
         }
         val net = networks.now()
         if (!net.any) return Fired.Failed(NO_NETWORK)
-        val deadline = Deadline(limitMillis)
+        val deadline = Deadline(limitMillis, time)
         var next = first
         repeat(MAX_HOPS + 1) {
             // Out of time before a redirect is followed: the first request went, this one does not.

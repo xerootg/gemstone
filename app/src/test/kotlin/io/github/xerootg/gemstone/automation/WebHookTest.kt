@@ -48,7 +48,7 @@ class WebHookTest {
     private val http = ActionHttp(OkHttpClient.Builder().callTimeout(3, TimeUnit.SECONDS).build())
     private val values = MapValues()
     private val store = WebHookStore(values, FakeBox())
-    private val hooks = WebHookActions(store, http.send)
+    private val hooks = WebHookActions(store, http.send, http.time)
 
     @Before
     fun start() {
@@ -81,7 +81,7 @@ class WebHookTest {
 
     @Test
     fun withNoNetworkAHookIsNotTried() {
-        val offline = WebHookActions(store, http.send, { NetNow(any = false, wifi = null, key = "none") })
+        val offline = WebHookActions(store, http.send, http.time, { NetNow(any = false, wifi = null, key = "none") })
         assertEquals(Fired.Failed(NO_NETWORK), fireWith(offline, WebHook("", "lights", server.url("/a").toString())))
         assertEquals(0, server.requestCount)
     }
@@ -89,7 +89,7 @@ class WebHookTest {
     @Test
     fun aHookThatGetsNoAnswerEndsWithinItsLimitAndIsSentOnce() {
         server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.NO_RESPONSE))
-        val bounded = WebHookActions(store, http.send, limitMillis = 700)
+        val bounded = WebHookActions(store, http.send, http.time, limitMillis = 700)
         val started = System.nanoTime()
         val result = fireWith(bounded, WebHook("", "lights", server.url("/a").toString())) as Fired.Failed
         val took = (System.nanoTime() - started) / 1_000_000

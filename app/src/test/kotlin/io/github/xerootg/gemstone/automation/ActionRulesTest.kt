@@ -163,11 +163,11 @@ class ActionRulesTest {
             store.load()
             hooks.forEach { store.add(it) }
         }
-        return listOf(HaSource(ha, choices), WebHookActions(store, OkHttpClient()))
+        return listOf(HaSource(ha, choices), WebHookActions(store, OkHttpClient(), ActionTime.System))
     }
 
     private fun signedIn(): StateFlow<HomeAssistantActions?> =
-        MutableStateFlow(HomeAssistantActions("ha-1", "http://home.example/", HaClient(OkHttpClient(), OkHttpClient(), "http://127.0.0.1:9/".toHttpUrl(), "t")))
+        MutableStateFlow(HomeAssistantActions("ha-1", "http://home.example/", HaClient(OkHttpClient(), OkHttpClient(), "http://127.0.0.1:9/".toHttpUrl(), "t", ActionTime.System)))
 
     @Test
     fun aPinNeverFiresAGuardedAction() {
@@ -204,7 +204,7 @@ class ActionRulesTest {
     fun aPinIsKeptWhileTheHookListCannotBeRead() {
         val values = MapValues().apply { put(WebHookStore.KEY, "cannot be opened") }
         val store = WebHookStore(values, PlainBox).apply { load() }
-        val what = pinned(Pin.Action("hook:1", "lights"), listOf(WebHookActions(store, OkHttpClient())))
+        val what = pinned(Pin.Action("hook:1", "lights"), listOf(WebHookActions(store, OkHttpClient(), ActionTime.System)))
         assertEquals(Pinned.Unavailable("lights", WebHookStore.UNREADABLE), what)
     }
 
@@ -231,7 +231,7 @@ class ActionRulesTest {
         // Unreadable hooks show no section, and the page says so instead of claiming none was chosen.
         val values = MapValues().apply { put(WebHookStore.KEY, "cannot be opened") }
         val store = WebHookStore(values, PlainBox).apply { load() }
-        assertEquals(emptyList<Section>(), pageSections(listOf(WebHookActions(store, OkHttpClient())), null))
+        assertEquals(emptyList<Section>(), pageSections(listOf(WebHookActions(store, OkHttpClient(), ActionTime.System)), null))
         assertEquals("the saved web hooks could not be read: tap for what to do in settings", nothingShownLine("web hooks".takeIf { store.unreadable.value }, haFailed = false, haSignedOutWithChoices = false))
         assertEquals("home assistant cannot be used right now: tap to see why in settings", nothingShownLine(null, haFailed = true, haSignedOutWithChoices = false))
         assertEquals("home assistant is signed out: tap to sign in again in settings", nothingShownLine(null, haFailed = false, haSignedOutWithChoices = true))

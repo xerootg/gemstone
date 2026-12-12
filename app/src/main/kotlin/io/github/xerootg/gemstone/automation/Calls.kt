@@ -4,11 +4,13 @@ import io.github.xerootg.gemstone.media.SourceTrouble
 import io.github.xerootg.gemstone.net.classify
 import okhttp3.Call
 import okhttp3.ConnectionPool
+import okhttp3.Dns
 import okhttp3.Interceptor
 import okhttp3.OkHttpClient
 import okhttp3.Response
 import java.io.IOException
 import java.io.InterruptedIOException
+import java.net.InetAddress
 import java.util.Collections
 import java.util.WeakHashMap
 import java.util.concurrent.TimeUnit
@@ -120,14 +122,23 @@ private val STATUS_WORDS = mapOf(
  * when it is next written to, and OkHttp checks a kept connection before a request only when the
  * request is not a GET; without a retry, a web hook tapped a minute later would then fail once
  * without being sent. Each action goes out on a fresh connection instead.
+ *
+ * Without OkHttp's own retry, [send] would also never try a name's second address; it does so
+ * itself instead, only while nothing has been written (see [NextAddress]).
+ *
+ * Every time limit on these calls runs on [time] (see [Deadline]).
  */
-class ActionHttp(base: OkHttpClient) {
+class ActionHttp(base: OkHttpClient, val time: ActionTime = ActionTime.System) {
     val read: OkHttpClient = base.newBuilder().followRedirects(false).followSslRedirects(false).build()
-    val send: OkHttpClient = read.newBuilder()
-        .connectionPool(ConnectionPool(0, 1, TimeUnit.MILLISECONDS))
-        .retryOnConnectionFailure(false)
-        .addNetworkInterceptor(OnceOnly())
-        .build()
+    val send: OkHttpClient = OnceOnly().let { once ->
+        read.newBuilder()
+            .connectionPool(ConnectionPool(0, 1, TimeUnit.MILLISECONDS))
+            .retryOnConnectionFailure(false)
+            .dns(OneAddress(base.dns))
+            .addInterceptor(NextAddress(once))
+            .addNetworkInterceptor(once)
+            .build()
+    }
 }
 
 /** A second attempt at the same action, stopped before it went out. */
@@ -142,8 +153,11 @@ private class OnTheWay(cause: IOException) : IOException("an action failed after
  * anything is written. It runs only once the connection is made, so a failure inside it is
  * marked as [OnTheWay].
  */
-private class OnceOnly : Interceptor {
+internal class OnceOnly : Interceptor {
     private val attempted: MutableMap<Call, Boolean> = Collections.synchronizedMap(WeakHashMap())
+
+    /** Whether [call] has reached the network: once it has, something may have been written. */
+    fun reached(call: Call): Boolean = attempted.containsKey(call)
 
     override fun intercept(chain: Interceptor.Chain): Response {
         if (attempted.put(chain.call(), true) != null) throw SentOnce()
@@ -155,3 +169,77 @@ private class OnceOnly : Interceptor {
         return if (response.header("Retry-After") != null) response.newBuilder().removeHeader("Retry-After").build() else response
     }
 }
+
+
+/**
+ * Tries a send at each of a name's addresses in turn, while it could not connect: an action to a
+ * name whose first address cannot be reached on this network (an IPv6 address, say) still goes
+ * over the next, as a read does through OkHttp's own retry. Only a failure from before anything
+ * was written is tried again, so never once [once] has let the call reach the network, nor a call
+ * that was cancelled (its time ran out) or a certificate the phone refused.
+ *
+ * Each try is given one address, by [OneAddress], in the order the name gives them, so which
+ * address a try goes to never depends on what OkHttp remembers of earlier calls, such as an
+ * address it put last because a race's loser was cancelled there.
+ */
+internal class NextAddress(private val once: OnceOnly) : Interceptor {
+    override fun intercept(chain: Interceptor.Chain): Response {
+        val host = chain.request().url.host
+        val failures = ArrayList<IOException>()
+        var index = 0
+        // The name is looked up once, on the first try, and every later try keeps that list, so a
+        // lookup answering differently in between can neither skip an address nor run past the end.
+        var addresses: List<InetAddress>? = null
+        while (true) {
+            val tried = Try(host, index, addresses)
+            try {
+                return tried.during { chain.proceed(chain.request()) }
+            } catch (e: IOException) {
+                failures += e
+                addresses = tried.addresses
+                val call = chain.call()
+                val again = !once.reached(call) && !call.isCanceled() && classify(e) != SourceTrouble.Untrusted &&
+                    index + 1 < (addresses?.size ?: 0)
+                if (!again) throw e.apply { failures.dropLast(1).forEach(::addSuppressed) }
+                index++
+            }
+        }
+    }
+}
+
+/**
+ * Looks names up with [dns], giving a try made by [NextAddress] only the one address it is at.
+ * The lookup runs on the thread the call runs on, as OkHttp runs a call's whole chain on one
+ * thread, which is how the try in progress is found.
+ */
+internal class OneAddress(private val dns: Dns) : Dns {
+    override fun lookup(hostname: String): List<InetAddress> {
+        val tried = Try.current.get()?.takeIf { it.host == hostname } ?: return dns.lookup(hostname)
+        val all = tried.addresses ?: dns.lookup(hostname).also { tried.addresses = it }
+        return listOf(all[tried.index])
+    }
+}
+
+// One try at [host]'s address [index]; [addresses] is the name's whole list, once looked up.
+private class Try(val host: String, val index: Int, var addresses: List<InetAddress>?) {
+
+    fun <T> during(block: () -> T): T {
+        current.set(this)
+        try {
+            return block()
+        } finally {
+            current.remove()
+        }
+    }
+
+    companion object {
+        val current = ThreadLocal<Try>()
+    }
+}
+
+/**
+ * [client] as it sends after a [Binding] gave it another network's resolver: a send client still
+ * tries one address at a time, with that resolver.
+ */
+internal fun keepsTryingAddresses(client: OkHttpClient): OkHttpClient =
+    if (client.dns !is OneAddress && client.interceptors.any { it is NextAddress }) client.newBuilder().dns(OneAddress(client.dns)).build() else client
