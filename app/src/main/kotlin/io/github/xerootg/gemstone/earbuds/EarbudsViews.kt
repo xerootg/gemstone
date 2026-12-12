@@ -180,7 +180,8 @@ fun EarbudsNoiseToggle(earbuds: Earbuds, toggle: NoiseToggle?, modifier: Modifie
         RoundSpec.Control,
         modifier
             .graphicsLayer { alpha = presence }
-            .then(if (toggle == null) Modifier.takesEveryTouch() else Modifier)
+            // On its way out it is neither pressed nor offered to a screen reader.
+            .then(if (toggle == null) Modifier.takesEveryTouch().clearAndSetSemantics {} else Modifier)
             .semantics { stateDescription = noiseToggleState(shown, changing) },
         enabled = drawn.blocked == null,
         ringAlpha = 0.6f,

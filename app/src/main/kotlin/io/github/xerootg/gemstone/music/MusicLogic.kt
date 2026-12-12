@@ -5,6 +5,7 @@ import io.github.xerootg.gemstone.media.ArtistNames
 import io.github.xerootg.gemstone.media.Playable
 import io.github.xerootg.gemstone.media.RepeatMode
 import io.github.xerootg.gemstone.media.SourceTrouble
+import io.github.xerootg.gemstone.media.Track
 import io.github.xerootg.gemstone.media.Unratable
 import io.github.xerootg.gemstone.net.reachWords
 import java.util.Locale
@@ -74,13 +75,15 @@ fun unratableLine(why: Unratable): String = when (why) {
 }
 
 /**
- * The artist of [song] among [artists], for the artist page now playing opens: the one of its own
- * source by that name, when exactly one is. Null for a book or an episode, a name standing for no
- * one in particular, or a name no artist, or more than one, goes by.
+ * The artist of [song] among [artists], for the artist page now playing opens: the one its source
+ * links the song to, where it does, and otherwise the one of its own source by that name, when
+ * exactly one is. Null for a book or an episode, a name standing for no one in particular, or,
+ * with no link, a name no artist, or more than one, goes by.
  */
 fun artistFor(song: Playable, artists: List<Artist>): Artist? {
     val name = song.subtitle
     if (song.spoken || ArtistNames.placeholder(name)) return null
+    (song as? Track)?.artistId?.let { linked -> artists.firstOrNull { it.id == linked }?.let { return it } }
     return ArtistNames.pick(name, artists.filter { it.id.source == song.id.source }) { it.name }
 }
 
@@ -213,8 +216,8 @@ private const val UpNextFoot = 15f
  * How many of [count] up-next lines stand clear of the reason line over the controls, whose
  * tallest marks are [reasonTop] units below the song title's top, or all of them with no reason.
  * A reason of one line always clears them.
- * A reason that has grown upward on a screen with no height to spare reaches the last of them;
- * those it reaches step aside while it shows, and the lines above them stay.
+ * A reason that has grown upward on a screen with no height to spare can reach the lowest of
+ * them; those it reaches step aside while it shows, and the lines above them stay.
  */
 fun upNextClearOf(count: Int, reasonTop: Float?): Int {
     if (reasonTop == null) return count

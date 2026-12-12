@@ -32,7 +32,7 @@ import org.robolectric.android.controller.ActivityController
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
-/** The reason over a fixed layout's buttons: it hangs from the left, grows upward and is never shrunk. */
+/** The reason over a fixed layout's buttons: it hangs from the left, grows upward to two lines and is never shrunk. */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = Application::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -60,6 +60,20 @@ class ReasonLineTest {
         val lastMore = more.bounds.top + more.layout.getLineBaseline(more.layout.lineCount - 1)
         assertEquals(lastOne, lastMore, 0.5f)
         assertTrue(more.bounds.top < one.bounds.top)
+    }
+
+    @Test
+    fun aReasonPastTwoLinesIsCutAtTheEndNotLetRunUpward() {
+        val name = "a name that goes on and on, well past anything two lines could ever hold, and further still"
+        val words = "cannot be played right now: $name"
+        compose {
+            Box(Modifier.offset(gemUnits(16f), gemUnits(300f)).width(gemUnits(200f))) { ReasonLine(words, baseline = 13f) }
+        }
+        val laid = line(words)
+        assertEquals(ReasonLines, laid.layout.lineCount)
+        assertTrue("its end gives way to an ellipsis", laid.layout.isLineEllipsized(ReasonLines - 1))
+        // The fixed words come first, so they are all on the first line, whole.
+        assertTrue(laid.layout.getLineEnd(0) >= "cannot be played right now:".length)
     }
 
     private class Laid(val bounds: Rect, val layout: TextLayoutResult)

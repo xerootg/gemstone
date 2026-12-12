@@ -14,6 +14,7 @@ import androidx.compose.ui.layout.FirstBaseline
 import androidx.compose.ui.layout.LastBaseline
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.heading
@@ -151,9 +152,12 @@ fun Explain(text: CharSequence, modifier: Modifier = Modifier, form: Boolean = f
 /**
  * An explanation standing over a fixed layout's buttons, such as why one of them is greyed: the
  * explanation's voice, dimmed, at a small line's size, so a sentence fits in the strip above the
- * buttons. It hangs from the left of where it is placed and wraps within its width as often as it
- * needs, its last line's baseline [baseline] units down, so a longer reason grows upward, away from
- * the buttons, rather than being shrunk or cut. It takes no room of its own.
+ * buttons. It hangs from the left of where it is placed and wraps within its width onto a second
+ * line, its last line's baseline [baseline] units down, so a longer reason grows upward, away from
+ * the buttons, rather than being shrunk. It never takes more than [ReasonLines] lines, so what
+ * stands above it can keep clear: a reason that would run longer ends in an ellipsis, so one that
+ * carries a name puts its fixed words first and only the name is cut. A screen reader hears it
+ * whole. It takes no room of its own.
  */
 @Composable
 fun ReasonLine(text: CharSequence, baseline: Float, modifier: Modifier = Modifier) {
@@ -170,9 +174,13 @@ fun ReasonLine(text: CharSequence, baseline: Float, modifier: Modifier = Modifie
             }
             .then(line.spoken),
         color = LocalPalette.current.text.copy(alpha = Dimmed),
-        maxLines = AllLines,
+        maxLines = ReasonLines,
+        overflow = TextOverflow.Ellipsis,
     )
 }
+
+/** The most lines a [ReasonLine] takes. */
+const val ReasonLines = 2
 
 /**
  * How far a [ReasonLine] of [text], [width] units wide, reaches above its last baseline, in units:
@@ -190,7 +198,7 @@ fun reasonReach(text: CharSequence, width: Float): Float {
     val em = with(density) { ReasonType.fontSize.toPx() }
     return remember(measurer, text, style, room, unit, em) {
         val words = text as? AnnotatedString ?: AnnotatedString(text.toString())
-        val layout = measurer.measure(words, style, constraints = Constraints(maxWidth = room))
+        val layout = measurer.measure(words, style, overflow = TextOverflow.Ellipsis, maxLines = ReasonLines, constraints = Constraints(maxWidth = room))
         (layout.lastBaseline - layout.firstBaseline + ReasonMarks * em) / unit
     }
 }

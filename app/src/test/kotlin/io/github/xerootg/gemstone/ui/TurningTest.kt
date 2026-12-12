@@ -63,6 +63,14 @@ class TurningTest {
         val first = late.next(Surface.ROTATION_90, upright = false, still = false)
         assertEquals(-90f, first.degrees)
         assertSame(first, late.next(Surface.ROTATION_90, upright = false, still = false))
+        // The configuration first, but read while the display still gives its old rotation:
+        // nothing yet, and the turn when the display's notice comes.
+        val stale = TurnMemory(Surface.ROTATION_0, upright = true)
+        val waiting = stale.turn
+        assertSame(waiting, stale.next(Surface.ROTATION_0, upright = false, still = false))
+        val told = stale.next(Surface.ROTATION_90, upright = false, still = false)
+        assertEquals(-90f, told.degrees)
+        assertSame(told, stale.next(Surface.ROTATION_90, upright = false, still = false))
         // Back upright, the controls hold; a half turn needs no new configuration.
         assertTrue(late.next(Surface.ROTATION_0, upright = true, still = false).holding)
         assertEquals(180f, late.next(Surface.ROTATION_180, upright = true, still = false).degrees)

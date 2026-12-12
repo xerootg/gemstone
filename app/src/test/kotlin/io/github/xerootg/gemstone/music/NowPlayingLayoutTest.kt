@@ -19,8 +19,18 @@ import androidx.compose.ui.platform.ViewRootForTest
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.text.TextLayoutResult
+import io.github.xerootg.gemstone.earbuds.CONNECTING
+import io.github.xerootg.gemstone.earbuds.EarbudsAccess
+import io.github.xerootg.gemstone.earbuds.LinkFailure
+import io.github.xerootg.gemstone.earbuds.accessLine
+import io.github.xerootg.gemstone.earbuds.failureLine
 import io.github.xerootg.gemstone.media.MediaId
 import io.github.xerootg.gemstone.media.Playable
+import io.github.xerootg.gemstone.media.SourceTrouble
+import io.github.xerootg.gemstone.media.Unratable
+import io.github.xerootg.gemstone.ui.ReasonLine
+import io.github.xerootg.gemstone.ui.RoundSpec
 import io.github.xerootg.gemstone.ui.WrapLines
 import io.github.xerootg.gemstone.ui.gemUnits
 import io.github.xerootg.gemstone.ui.reasonReach
@@ -85,21 +95,24 @@ class NowPlayingLayoutTest {
      */
     @Test
     fun aTwoLineReasonTakesTheLastUpNextLinesPlaceAndStaysClearOfTheRest() {
-        val controlsTop = nowPlayingPlaces(0f, transportShown = false).controlsTop
+        val places = nowPlayingPlaces(0f, transportShown = false)
         var reach = 0f
         compose {
             reach = reasonReach(SpokenOrderLine, ReasonLineEnd - 16f)
-            NowPlayingReason(SpokenOrderLine, controlsTop)
+            NowPlayingReason(SpokenOrderLine, places)
         }
         val reasonTop = painted().minOf { it.second }
         // The measured reach is where the reason is drawn, never below its marks.
-        assertEquals(controlsTop + ReasonBaseline - reach, reasonTop / px(1f), 1f)
-        assertTrue(controlsTop + ReasonBaseline - reach <= reasonTop / px(1f))
+        val baseline = reasonBaselineOf(places)
+        assertEquals(baseline - reach, reasonTop / px(1f), 1f)
+        assertTrue(baseline - reach <= reasonTop / px(1f))
+        // Its last baseline a unit above shuffle and repeat's rings.
+        assertEquals(places.controlsTop + (RoundSpec.Control.cellHeight - RoundSpec.Control.ring) / 2 - 1f, baseline, 0.01f)
         close()
         val next = listOf("Chapter two: quietly", "Chapter three: going gently", "Chapter four: by and by").map(::song)
         var clear = -1
         compose {
-            clear = upNextClear(next.size, SpokenOrderLine, controlsTop, blockShift = 0f)
+            clear = upNextClear(next.size, SpokenOrderLine, places)
             TitleBlock(song("Chapter one: the beginning"), next, rememberPlace(), Modifier.offset(gemUnits(16f), gemUnits(350f)), clear = clear, onHold = {}, onOpen = {})
         }
         assertEquals("only the last line steps aside", 2, clear)
@@ -108,7 +121,7 @@ class NowPlayingLayoutTest {
     }
 
     @Composable
-    private fun clearFor(reason: String?) = upNextClear(3, reason, nowPlayingPlaces(0f, transportShown = false).controlsTop, blockShift = 0f)
+    private fun clearFor(reason: String?) = upNextClear(3, reason, nowPlayingPlaces(0f, transportShown = false))
 
     @Test
     fun aOneLineReasonOrATallerScreenLeavesEveryUpNextLine() {
@@ -118,11 +131,73 @@ class NowPlayingLayoutTest {
         compose {
             short = clearFor("its source keeps no ratings")
             none = clearFor(null)
-            taller = upNextClear(3, SpokenOrderLine, nowPlayingPlaces(120f, transportShown = false).controlsTop, nowPlayingPlaces(120f, transportShown = false).blockShift)
+            taller = upNextClear(3, SpokenOrderLine, nowPlayingPlaces(120f, transportShown = false))
         }
         assertEquals(3, short)
         assertEquals(3, none)
         assertEquals(3, taller)
+    }
+
+    /**
+     * With the always-shown row, the reason stands over it rather than between it and shuffle
+     * and repeat, so neither a two-line reason nor a long passed-over title reaches its rings.
+     */
+    @Test
+    fun overTheAlwaysShownRowTheReasonKeepsClearOfItsRings() {
+        val places = nowPlayingPlaces(0f, transportShown = true)
+        val rowTop = places.transportTop!!
+        // The tallest ring on the row is play's, centred in its cell.
+        val play = RoundSpec.NowPlayingPlay
+        val ringTop = rowTop + (play.cellHeight - play.ring * play.look.ringAt) / 2f
+        val longTitle = passedOverLine("A Song Whose Title Goes On And On Well Past Any Line It Could Have Fitted On")
+        var spokenReach = 0f
+        var titleReach = 0f
+        compose {
+            spokenReach = reasonReach(SpokenOrderLine, ReasonLineEnd - 16f)
+            titleReach = reasonReach(longTitle, ReasonLineEnd - 16f)
+        }
+        close()
+        // The longest fixed reason takes two lines, and a title that would run on is cut to the same two.
+        assertEquals(spokenReach, titleReach, 0.5f)
+        for ((line, reach) in listOf(SpokenOrderLine to spokenReach, longTitle to titleReach)) {
+            compose { NowPlayingReason(line, places) }
+            val marks = painted()
+            val unit = px(1f)
+            assertTrue("'$line' is drawn", marks.isNotEmpty())
+            assertTrue("'$line' ends above the row's rings", marks.maxOf { it.second } / unit < ringTop)
+            assertEquals("'$line' reaches as measured", reasonBaselineOf(places) - reach, marks.minOf { it.second } / unit, 1f)
+            close()
+        }
+    }
+
+    /** Every reason the line can give that carries no name fits its two lines whole, never cut. */
+    @Test
+    fun everyFixedReasonFitsTwoLinesWhole() {
+        val fixed = buildList {
+            add(SpokenOrderLine)
+            add(NoArtistPageLine)
+            add(passedOverLine(""))
+            add(CONNECTING)
+            Unratable.entries.forEach { add(unratableLine(it)) }
+            SourceTrouble.entries.forEach { add(notSavedLine(it)) }
+            LinkFailure.entries.forEach { add(failureLine(it)) }
+            listOf(28, 35).forEach { sdk -> EarbudsAccess.entries.forEach { accessLine(it, sdk)?.let(::add) } }
+            add("connect the earbuds to change noise control.")
+            add("put the headphones on to change noise control.")
+            add("put an earbud in to change noise control.")
+        }
+        compose {
+            Box(Modifier.width(gemUnits(ReasonLineEnd - 16f))) { fixed.forEach { ReasonLine(it, baseline = 300f) } }
+        }
+        fun walk(node: SemanticsNode): List<SemanticsNode> = listOf(node) + node.children.flatMap(::walk)
+        val nodes = walk(root().semanticsOwner.unmergedRootSemanticsNode)
+        for (line in fixed) {
+            val node = nodes.first { n -> n.config.getOrElse(SemanticsProperties.Text) { emptyList() }.any { it.text == line } }
+            val results = mutableListOf<TextLayoutResult>()
+            node.config[SemanticsActions.GetTextLayoutResult].action!!.invoke(results)
+            val layout = results.single()
+            assertTrue("'$line' fits whole", !layout.hasVisualOverflow && (0 until layout.lineCount).none(layout::isLineEllipsized))
+        }
     }
 
     private fun song(title: String) = object : Playable {

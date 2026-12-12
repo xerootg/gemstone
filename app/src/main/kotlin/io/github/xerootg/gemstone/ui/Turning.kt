@@ -96,8 +96,9 @@ class DisplayTurn internal constructor(val degrees: Float, private val uprightNo
 /**
  * The display's last rotation and the way up the page last laid out, so each new rotation is told
  * once, as a turn from the last. The display's notice of a quarter turn and the configuration that
- * lays the page out the new way come in either order; the turn waits for both, so it starts on the
- * frame laid out the new way and the second of them does not cut it short with a turn of nothing.
+ * lays the page out the new way come in either order, and the configuration may even be read while
+ * the display still gives its old rotation; the turn waits for both, so it starts on the frame laid
+ * out the new way and neither the first nor the second of them cuts it short with a turn of nothing.
  */
 internal class TurnMemory(private var rotation: Int, private var upright: Boolean) {
     var turn = DisplayTurn(0f, upright, holds = false)
@@ -107,9 +108,10 @@ internal class TurnMemory(private var rotation: Int, private var upright: Boolea
     fun next(rotation: Int, upright: Boolean, still: Boolean): DisplayTurn {
         val degrees = turnBack(this.rotation, rotation)
         val quarter = abs(degrees) == 90f
-        // A quarter turn always changes the way up, so one heard with the old way up is early,
-        // and nothing turned with the old way up is nothing to tell.
-        if (upright == this.upright && (quarter || degrees == 0f)) return turn
+        // Nothing turned is nothing to tell, even with a new way up: that is a configuration read
+        // before the display gave its new rotation, and the turn comes when it does. A quarter
+        // turn always changes the way up, so one heard with the old way up is early too.
+        if (degrees == 0f || (quarter && upright == this.upright)) return turn
         this.rotation = rotation
         this.upright = upright
         turn = DisplayTurn(degrees, upright, holds = upright && quarter && !still)

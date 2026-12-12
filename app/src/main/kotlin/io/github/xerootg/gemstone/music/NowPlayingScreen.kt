@@ -161,8 +161,8 @@ private val ToggleMoves = Moves(
 // Why shuffle and repeat are greyed over a queue of books or episodes, and how to have them back.
 internal const val SpokenOrderLine = "books and podcasts play in order; queue songs to shuffle or repeat"
 
-// The fixed words first, so a long title is what the one line cuts short.
-private fun passedOverLine(title: String) = if (title.isBlank()) "a song cannot be played right now" else "cannot be played right now: $title"
+// The fixed words first, so a long title is what the reason's two lines cut short.
+internal fun passedOverLine(title: String) = if (title.isBlank()) "a song cannot be played right now" else "cannot be played right now: $title"
 
 /**
  * Now playing: artist and album at the top, the cover with the progress line under it, the
@@ -383,9 +383,9 @@ private fun NowPlayingPage(
         // Greyed noise control says why while it is greyed, and a song that cannot be rated says
         // why for as long as it plays. A book or episode shows the speed in the heart's cell, so
         // it has no rating to explain; over a queue of them the line says instead why shuffle and
-        // repeat are greyed. It hangs from the left above the rings, its last baseline a unit
-        // above them, ending above the heart's ring; a longer reason wraps upward rather than
-        // shrinking ([NowPlayingReason]).
+        // repeat are greyed. It hangs from the left over the group of controls, its last
+        // baseline a unit above their topmost rings, ending above the heart's ring; a longer
+        // reason wraps upward onto a second line rather than shrinking ([NowPlayingReason]).
         val why = when {
             spokenQueue -> SpokenOrderLine
             item.spoken -> null
@@ -398,10 +398,10 @@ private fun NowPlayingPage(
             upNext,
             title,
             Modifier.offset(x = gemUnits(16f), y = gemUnits(TitleTop + top)).gemMotion(TitleMoves),
-            clear = upNextClear(upNext.size, reason, places.controlsTop, top),
+            clear = upNextClear(upNext.size, reason, places),
             onHold = { actions.songMenu(item) },
         ) { open(Screen.NowPlayingList, HeroOrigin("now-playing-title", title.rect)) }
-        reason?.let { NowPlayingReason(it, places.controlsTop, Modifier.gemMotion(TextMoves)) }
+        reason?.let { NowPlayingReason(it, places, Modifier.gemMotion(TextMoves)) }
         // It moves with shuffle and repeat, as one group with them.
         places.transportTop?.let { TransportRow(playback, Modifier.offset(x = gemUnits(TransportRowLeft), y = gemUnits(it)).gemMotion(TextMoves)) }
         // Shuffle, repeat and the rating stand on the three columns ([ControlColumns]). A book
@@ -448,34 +448,41 @@ private fun NowPlayingPage(
 }
 
 /**
- * The reason line over shuffle, repeat and the heart, whose row starts [controlsTop] units down:
- * hung from the left, its last baseline a unit above the rings, and ending above the heart's ring.
- * A screen reader says it as it appears, since focus stays where it was.
+ * The reason line over the group of controls laid out at [places]: hung from the left, its last
+ * baseline a unit above the group's topmost rings ([reasonBaselineOf]), and ending above the
+ * heart's ring. A screen reader says it as it appears, since focus stays where it was.
  */
 @Composable
-internal fun NowPlayingReason(line: String, controlsTop: Float, modifier: Modifier = Modifier) {
+internal fun NowPlayingReason(line: String, places: NowPlayingPlaces, modifier: Modifier = Modifier) {
     ReasonLine(
         line,
-        baseline = ReasonBaseline,
-        modifier = Modifier.offset(x = gemUnits(16f), y = gemUnits(controlsTop))
+        baseline = 0f,
+        modifier = Modifier.offset(x = gemUnits(16f), y = gemUnits(reasonBaselineOf(places)))
             .width(gemUnits(ReasonLineEnd - 16f)).then(modifier)
             .semantics { liveRegion = LiveRegionMode.Polite },
     )
 }
 
 /**
- * How many of [count] up-next lines stand clear of [reason] over the controls, whose row starts
- * [controlsTop] units down, with the block moved down [blockShift]: those the reason's tallest
- * marks would reach step aside ([upNextClearOf]).
+ * How many of [count] up-next lines stand clear of [reason] over the controls laid out at
+ * [places]: those the reason's tallest marks would reach step aside ([upNextClearOf]).
  */
 @Composable
-internal fun upNextClear(count: Int, reason: String?, controlsTop: Float, blockShift: Float): Int {
-    val reasonTop = reason?.let { controlsTop + ReasonBaseline - reasonReach(it, ReasonLineEnd - 16f) - TitleTop - blockShift }
+internal fun upNextClear(count: Int, reason: String?, places: NowPlayingPlaces): Int {
+    val reasonTop = reason?.let { reasonBaselineOf(places) - reasonReach(it, ReasonLineEnd - 16f) - TitleTop - places.blockShift }
     return upNextClearOf(count, reasonTop)
 }
 
-/** Where the reason's last baseline stands below the top of the controls' row: a unit above the rings. */
-internal val ReasonBaseline = (RoundSpec.Control.cellHeight - RoundSpec.Control.ring) / 2 - 1f
+/**
+ * Where the reason's last baseline stands on the canvas: a unit above the rings of the topmost
+ * row of controls, so it sits over the always-shown row of previous, play and next when there is
+ * one, and over shuffle and repeat otherwise. Between the two rows there is no room for it.
+ */
+internal fun reasonBaselineOf(places: NowPlayingPlaces): Float =
+    places.transportTop?.let { it + aUnitAboveRing(RoundSpec.NowPlayingPlay) } ?: (places.controlsTop + aUnitAboveRing(RoundSpec.Control))
+
+/** How far below the top of a row of [spec] buttons a line stands a unit above their rings. */
+internal fun aUnitAboveRing(spec: RoundSpec) = (spec.cellHeight - spec.ring) / 2 - 1f
 
 // Where the song title's block starts, in units from the canvas top, before the spare height moves it.
 private const val TitleTop = 350f

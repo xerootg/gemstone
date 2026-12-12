@@ -7,6 +7,8 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
@@ -16,9 +18,15 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.onLongClick
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import io.github.xerootg.gemstone.motion.GemMotion
 import io.github.xerootg.gemstone.motion.HoldTiming
@@ -73,7 +81,8 @@ fun PressText(
 /**
  * An area that lights [glow] on a press, acts on a tap and opens a menu when held. The menu waits
  * for the second stage of a row's hold rather than the system's own long press, so the press reads
- * as one before the menu comes. With no [onTap] a tap does nothing and only the hold acts.
+ * as one before the menu comes. With no [onTap] a tap does nothing and only the hold acts, and a
+ * screen reader is offered only the hold, not a tap that would do nothing.
  * [tapLabel] and [holdLabel] tell a screen reader what each does, which the words do not say.
  * Several areas may share one glow, so words whose drawn lines one box cannot cover still light
  * as one wherever they are touched.
@@ -90,16 +99,43 @@ fun PressHold(
     content: @Composable BoxScope.() -> Unit = {},
 ) {
     HoldTiming {
-        Box(
+        val touch = if (onTap != null) {
             modifier.combinedClickable(
                 glow.source,
                 indication = null,
-                onClickLabel = tapLabel.takeIf { onTap != null },
+                onClickLabel = tapLabel,
                 onLongClickLabel = holdLabel,
                 onLongClick = onHold,
-                onClick = onTap ?: {},
-            ),
-            content = content,
-        )
+                onClick = onTap,
+            )
+        } else {
+            modifier.holdOnly(glow, holdLabel, onHold)
+        }
+        Box(touch, content = content)
     }
+}
+
+/**
+ * Takes a press and a hold but no tap: the press lights [glow] as a clickable's would, and the
+ * hold, at the long press time in force, buzzes as one does and calls [onHold]. A screen reader
+ * hears the words as one node with the hold as its only action.
+ */
+@Composable
+private fun Modifier.holdOnly(glow: PressGlow, holdLabel: String, onHold: () -> Unit): Modifier {
+    val hold by rememberUpdatedState(onHold)
+    val haptics = LocalHapticFeedback.current
+    return semantics(mergeDescendants = true) { onLongClick(holdLabel) { hold(); true } }
+        .pointerInput(glow) {
+            detectTapGestures(
+                onPress = { at ->
+                    val press = PressInteraction.Press(at)
+                    glow.source.emit(press)
+                    glow.source.emit(if (tryAwaitRelease()) PressInteraction.Release(press) else PressInteraction.Cancel(press))
+                },
+                onLongPress = {
+                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                    hold()
+                },
+            )
+        }
 }

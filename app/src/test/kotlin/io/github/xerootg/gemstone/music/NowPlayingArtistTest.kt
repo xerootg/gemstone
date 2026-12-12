@@ -3,6 +3,7 @@ package io.github.xerootg.gemstone.music
 import io.github.xerootg.gemstone.media.Artist
 import io.github.xerootg.gemstone.media.MediaId
 import io.github.xerootg.gemstone.media.Playable
+import io.github.xerootg.gemstone.media.Track
 import io.github.xerootg.gemstone.motion.Away
 import io.github.xerootg.gemstone.motion.Settle
 import org.junit.Assert.assertEquals
@@ -39,6 +40,23 @@ class NowPlayingArtistTest {
         assertNull(artistFor(song("Various Artists"), listOf(artist("Various Artists"))))
         assertNull(artistFor(song("A Reader", spoken = true), listOf(artist("A Reader"))))
         assertNull(artistFor(song("Someone"), emptyList()))
+    }
+
+    @Test
+    fun anArtistTheSourceLinksIsFoundWhateverItsName() {
+        fun track(artist: String, linked: String?) = Track(
+            MediaId("local", MediaId.Kind.Track, "1"), "song", artist, linked?.let { MediaId("local", MediaId.Kind.Artist, it) },
+            "album", null, null, null, 0L, null, "",
+        )
+        val first = artist("Nirvana", key = "a")
+        val second = artist("Nirvana", key = "b")
+        // Two of one name: the link tells them apart.
+        assertEquals(second, artistFor(track("Nirvana", linked = "b"), listOf(first, second)))
+        // A credit that names more than the artist still finds the linked one.
+        val queen = artist("Queen")
+        assertEquals(queen, artistFor(track("Queen feat. David Bowie", linked = "Queen"), listOf(queen)))
+        // A link to no artist in the list falls back to the name.
+        assertEquals(queen, artistFor(track("Queen", linked = "gone"), listOf(queen)))
     }
 
     /** No line on now playing, the reason line and noise control included, steps its type down to fit. */

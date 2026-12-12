@@ -18,7 +18,6 @@ import io.github.xerootg.gemstone.TestFinger
 import io.github.xerootg.gemstone.TestRecomposer
 import io.github.xerootg.gemstone.motion.GemMotion
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -127,7 +126,9 @@ class PressGlowTest {
 
     @Test
     fun withNoTapOnlyTheHoldActsAndNoTapIsOffered() = area(tappable = false) {
-        assertNull(node().config[SemanticsActions.OnClick].label)
+        val heard = node().config
+        assertTrue("no tap is offered", SemanticsActions.OnClick !in heard)
+        assertEquals("menu", heard[SemanticsActions.OnLongClick].label)
         press()
         pass(16)
         assertEquals("still lights, so the hold reads as a press", 1f, glow.level, 0f)
@@ -137,5 +138,10 @@ class PressGlowTest {
         finger.hold(GemMotion.HoldMenu + 50L)
         assertEquals(1, holds)
         finger.up()
+        repeat(12) { pass(16) }
+        assertEquals("let go, it goes out", 0f, glow.level, 0f)
+        assertEquals("a tap still does nothing", 0, taps)
+        heard[SemanticsActions.OnLongClick].action!!()
+        assertEquals("a screen reader's hold opens the menu", 2, holds)
     }
 }
