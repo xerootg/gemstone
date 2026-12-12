@@ -32,7 +32,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import io.github.xerootg.gemstone.GemApp
 import io.github.xerootg.gemstone.motion.LocalBack
-import io.github.xerootg.gemstone.motion.gemItem
 import io.github.xerootg.gemstone.sources.Account
 import io.github.xerootg.gemstone.sources.ServerAddress
 import io.github.xerootg.gemstone.ui.EntryKind
@@ -101,13 +100,6 @@ fun AccountScreen(app: GemApp, id: String?, kind: String) {
         else -> null
     }
     val ready = !busy && missing == null
-    // The rows after the device name's box, or Home Assistant's home network rows, arrive that
-    // many steps later where they are shown.
-    val extra = when {
-        gpodder -> 1
-        homeAssistant -> 5
-        else -> 0
-    }
 
     // Opened from the media sources, it starts where every settings page does.
     GemScreen(existing?.label ?: "add a server", contentTop = SettingsTop) {
@@ -127,11 +119,10 @@ fun AccountScreen(app: GemApp, id: String?, kind: String) {
                         immich -> "an immich server, for your albums and timeline on the pictures page"
                         else -> "a server with the subsonic api, such as navidrome"
                     },
-                    Modifier.gemItem(0),
                 )
             }
             item(key = "address") {
-                GemTextBox(address, { address = it; problem = null }, "server address", Modifier.gemItem(1), kind = EntryKind.Address)
+                GemTextBox(address, { address = it; problem = null }, "server address", kind = EntryKind.Address)
             }
             item(key = "plain") {
                 // Always present, so the boxes below do not jump as the address is typed.
@@ -142,7 +133,6 @@ fun AccountScreen(app: GemApp, id: String?, kind: String) {
                         immich -> "not https: the key and your pictures cross the network unencrypted"
                         else -> "not https: the sign-in and what you play cross the network unencrypted"
                     },
-                    Modifier.gemItem(2),
                 )
             }
             if (!homeAssistant && !immich) item(key = "user") {
@@ -150,7 +140,6 @@ fun AccountScreen(app: GemApp, id: String?, kind: String) {
                     user,
                     { user = it; problem = null },
                     if (useKey) "user name, only to show beside the server" else "user name",
-                    Modifier.gemItem(3),
                     kind = EntryKind.Name,
                 )
             }
@@ -170,7 +159,6 @@ fun AccountScreen(app: GemApp, id: String?, kind: String) {
                 val fixed = jellyfin || gpodder || homeAssistant || immich
                 SettingRow(
                     "sign in with",
-                    Modifier.gemItem(4),
                     detail = way.takeUnless { fixed },
                     blocked = way.takeIf { fixed },
                 ) { useKey = !useKey; problem = null }
@@ -183,32 +171,31 @@ fun AccountScreen(app: GemApp, id: String?, kind: String) {
                         immich -> "make one in immich under account settings, api keys, and paste it below"
                         else -> "the gpodder api signs every call with it and has no lasting token"
                     },
-                    Modifier.gemItem(4),
                 )
             }
             item(key = "secret") {
                 val label = if (homeAssistant && existing != null) "$secretName (empty keeps the current one)" else secretName
-                GemTextBox(secret, { secret = it; problem = null }, label, Modifier.gemItem(5), kind = EntryKind.Secret)
+                GemTextBox(secret, { secret = it; problem = null }, label, kind = EntryKind.Secret)
             }
             if (gpodder) {
                 item(key = "device") {
-                    GemTextBox(device, { device = it; problem = null }, "device name, as this phone shows on the server", Modifier.gemItem(6), kind = EntryKind.Name)
+                    GemTextBox(device, { device = it; problem = null }, "device name, as this phone shows on the server", kind = EntryKind.Name)
                 }
             }
             if (homeAssistant) {
                 item(key = "home") {
-                    GemTextBox(home, { home = it; problem = null }, "home network address (optional)", Modifier.gemItem(6), kind = EntryKind.Address)
+                    GemTextBox(home, { home = it; problem = null }, "home network address (optional)", kind = EntryKind.Address)
                 }
                 item(key = "homeNote") {
                     // Always present, so the boxes below do not jump as the address is typed.
-                    FormNote(homeNote(home, homeWifi), Modifier.gemItem(7))
+                    FormNote(homeNote(home, homeWifi))
                 }
                 item(key = "homeWifi") {
-                    GemTextBox(homeWifi, { homeWifi = it; problem = null }, "home wi-fi names, between commas (optional)", Modifier.gemItem(8), kind = EntryKind.Exact)
+                    GemTextBox(homeWifi, { homeWifi = it; problem = null }, "home wi-fi names, between commas (optional)", kind = EntryKind.Exact)
                 }
-                item(key = "wifiAccess") { WifiNameAccessRow(app, named = wifiNames(homeWifi).isNotEmpty(), Modifier.gemItem(9)) }
+                item(key = "wifiAccess") { WifiNameAccessRow(app, named = wifiNames(homeWifi).isNotEmpty()) }
                 item(key = "thisWifi") {
-                    ThisWifiRow(app, wifiNames(homeWifi), Modifier.gemItem(10)) { name ->
+                    ThisWifiRow(app, wifiNames(homeWifi)) { name ->
                         homeWifi = wifiNames((wifiNames(homeWifi) + name).joinToString(",")).joinToString(", ")
                         problem = null
                     }
@@ -217,11 +204,11 @@ fun AccountScreen(app: GemApp, id: String?, kind: String) {
             item(key = "status") {
                 // Above the button, where it stays in sight with the keyboard up: why signing in
                 // failed, or what it still needs. Always present, so the button does not jump.
-                FormNote(problem ?: missing.takeUnless { busy }.orEmpty(), Modifier.gemItem(6 + extra))
+                FormNote(problem ?: missing.takeUnless { busy }.orEmpty())
             }
             item(key = "go") {
                 Spacer(Modifier.height(gemUnits(8f)))
-                GemWideButton(GemIcon.Add, if (busy) "signing in…" else "sign in", Modifier.gemItem(7 + extra), enabled = ready) {
+                GemWideButton(GemIcon.Add, if (busy) "signing in…" else "sign in", enabled = ready) {
                     busy = true
                     problem = null
                     scope.launch {
@@ -243,7 +230,7 @@ fun AccountScreen(app: GemApp, id: String?, kind: String) {
             }
             if (existing != null) {
                 item(key = "out") {
-                    SettingRow("sign out", Modifier.gemItem(8 + extra), detail = "forgets this server and its sign-in on this phone") {
+                    SettingRow("sign out", detail = "forgets this server and its sign-in on this phone") {
                         app.sources.remove(existing.id)
                         back()
                     }
@@ -273,7 +260,7 @@ private fun homeNote(home: String, homeWifi: String): String = when {
  * settings instead.
  */
 @Composable
-private fun WifiNameAccessRow(app: GemApp, named: Boolean, modifier: Modifier) {
+private fun WifiNameAccessRow(app: GemApp, named: Boolean, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val activity = LocalActivity.current
     val allowed = readOnResume { PhoneNetworks.canReadNames(context) }
@@ -317,7 +304,7 @@ private fun WifiNameAccessRow(app: GemApp, named: Boolean, modifier: Modifier) {
  * names are kept and compared (see [sameWifi]), so the name added still matches the network.
  */
 @Composable
-private fun ThisWifiRow(app: GemApp, named: List<String>, modifier: Modifier, add: (String) -> Unit) {
+private fun ThisWifiRow(app: GemApp, named: List<String>, modifier: Modifier = Modifier, add: (String) -> Unit) {
     val context = LocalContext.current
     // Read again now and then: the phone may join another network, and a name just allowed comes a moment later.
     val now by produceState<String?>(null) {

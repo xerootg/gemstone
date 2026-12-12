@@ -19,9 +19,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.GraphicsLayerScope
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.util.lerp
 import kotlin.math.pow
 
 /**
@@ -77,16 +75,6 @@ object GemMotion {
     const val ViewingDistance = 1000f
 
     fun depthScale(z: Float): Float = ViewingDistance / (ViewingDistance + z)
-
-    /**
-     * The depth that draws a part at [scale]: the inverse of [depthScale]. A depth move eases
-     * its scale, so this is where the part is at each point of the move.
-     */
-    fun depthOf(scale: Float): Float = ViewingDistance / scale - ViewingDistance
-
-    /** Delay between consecutive rows fading in, as a share of the arrival. */
-    const val Stagger = 0.035f
-    const val MaxSlot = 10
 }
 
 /** Fast start, long settle. [strength] runs 0..100; the device uses 50 to 60 almost everywhere. */
@@ -150,6 +138,14 @@ class TransitionScope(
      * the parts are told to hold still, and a screen may still need to know it is going.
      */
     val departing: Boolean = false,
+    /**
+     * The whole transition's clock, 0..1, and how long it runs. They differ from this screen's
+     * own [progress] and [phaseMillis] only on a return that keeps the screen hidden at first.
+     */
+    val runProgress: () -> Float = progress,
+    val runMillis: Int = phaseMillis,
+    /** On a return that fades up late, this screen's own part has not started yet. */
+    val waiting: () -> Boolean = { false },
 )
 
 val LocalTransition = compositionLocalOf { TransitionScope(Phase.Idle, { 1f }) }
@@ -159,89 +155,6 @@ val LocalTransition = compositionLocalOf { TransitionScope(Phase.Idle, { 1f }) }
  * which that setting does not slow, such as a long line scrolling sideways, stays still then.
  */
 val LocalAnimationsRemoved = compositionLocalOf { false }
-
-/**
- * The block of content under a header. It arrives from behind and below, leaves toward the
- * viewer, and on the way back does the reverse: every move is in depth, never sideways.
- * [rise] is how far below its place it starts, in units; the messaging page rises further.
- * While [stillLeavingForward] says so (read as the block is drawn, so it may follow the section
- * in view), the block holds still as the user goes deeper.
- */
-fun Modifier.gemContent(rise: Float = 65f, stillLeavingForward: () -> Boolean = { false }): Modifier = composed {
-    val transition = LocalTransition.current
-    val tilt = LocalTilt.current
-    graphicsLayer {
-        val p = transition.progress()
-        val width = transition.screenWidthPx
-        // The scale the block is drawn at, which says how far behind the glass it is.
-        val drawn = when (transition.phase) {
-            Phase.Idle -> 1f
-            Phase.EnterForward -> {
-                val e = Settle.Standard.transform(p)
-                val scale = lerp(GemMotion.depthScale(300f), 1f, e)
-                scaleX = scale
-                scaleY = scale
-                translationY = units(rise, width) * (1f - e)
-                alpha = e
-                scale
-            }
-            Phase.ExitForward -> if (stillLeavingForward()) 1f else {
-                val e = Settle.Soft.transform(p)
-                val scale = lerp(1f, GemMotion.depthScale(-300f), e)
-                scaleX = scale
-                scaleY = scale
-                alpha = 1f - e
-                scale
-            }
-            Phase.EnterBack -> {
-                val e = Settle.Soft.transform(p)
-                val scale = lerp(GemMotion.depthScale(-200f), 1f, e)
-                scaleX = scale
-                scaleY = scale
-                alpha = e
-                scale
-            }
-            Phase.ExitBack -> {
-                val e = Settle.Standard.transform(p)
-                val scale = lerp(1f, GemMotion.depthScale(200f), e)
-                scaleX = scale
-                scaleY = scale
-                translationY = units(65f, width) * e
-                alpha = 1f - e
-                scale
-            }
-        }
-        turnInDepth(tilt, GemMotion.depthOf(drawn), width)
-    }
-}
-
-/**
- * Home's menu and quick list. They leave and first appear like any content, but when the user
- * comes back they only fade up, late, once the header word has landed in its place.
- */
-fun Modifier.gemHomeContent(): Modifier = composed {
-    val transition = LocalTransition.current
-    if (transition.phase != Phase.EnterBack) return@composed gemContent()
-    graphicsLayer {
-        val p = transition.progress()
-        alpha = if (p <= 0f) 0f else lerp(0.4f, 1f, p)
-    }
-}
-
-/**
- * Rows fade in one after another as their screen arrives. [slot] is the row's visual order
- * from the top; it is read during drawing, so it may depend on scroll position.
- */
-fun Modifier.gemItem(slot: () -> Int): Modifier = composed {
-    val transition = LocalTransition.current
-    graphicsLayer {
-        if (transition.phase != Phase.EnterForward) return@graphicsLayer
-        val start = slot().coerceIn(0, GemMotion.MaxSlot) * GemMotion.Stagger
-        alpha = ((transition.progress() - start) / (1f - GemMotion.MaxSlot * GemMotion.Stagger)).coerceIn(0f, 1f)
-    }
-}
-
-fun Modifier.gemItem(slot: Int): Modifier = gemItem { slot }
 
 /**
  * Tap and long-press with the Zune press response: a highlight lights up behind the element

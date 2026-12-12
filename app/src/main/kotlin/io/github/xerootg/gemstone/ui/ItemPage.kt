@@ -34,33 +34,12 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.util.lerp
-import io.github.xerootg.gemstone.motion.Away
 import io.github.xerootg.gemstone.motion.LocalTransition
-import io.github.xerootg.gemstone.motion.Move
-import io.github.xerootg.gemstone.motion.Moves
 import io.github.xerootg.gemstone.motion.Phase
 import io.github.xerootg.gemstone.motion.Settle
 import io.github.xerootg.gemstone.motion.units
-import io.github.xerootg.gemstone.motion.gemMotion
-
-// An item page's parts arrive together from small, low and to the right, deep in the screen.
-// Going back they shrink a little and drop away fast; coming back to the page the list settles
-// from in front while the title waits for the end.
-private val ItemExitBack = Move(Away(x = 20f, y = 10f, z = 50f, scale = 0.9f), Settle.Hard, frames = 10)
-
-private val TitleMoves = Moves(
-    enterForward = Move(Away(x = 192f, y = 220f, z = 600f, scale = 0.4f), Settle.Standard),
-    exitForward = Move.Vanish,
-    enterBack = Move.AtEnd,
-    exitBack = ItemExitBack,
-)
-
-private val BodyMoves = Moves(
-    enterForward = Move(Away(x = 192f, y = 120f, z = 600f, scale = 0.4f), Settle.Standard),
-    exitForward = Move(Away(z = -300f), Settle.Soft),
-    enterBack = Move(Away(z = -200f), Settle.Soft),
-    exitBack = ItemExitBack,
-)
+import io.github.xerootg.gemstone.motion.gemContent
+import io.github.xerootg.gemstone.motion.gemHeader
 
 /**
  * How an item page sets its title: [Standard] in bold on one line with room for a second line
@@ -103,7 +82,8 @@ fun listFoot(): Dp {
  * faint picture behind the top of the page. [look] sets how the title stands; only a
  * [ItemTitle.Standard] title has a second line, and only it is cut at the screen's edge when too
  * long; [titleStyle] lets a page set its standard title a size smaller. The title and second line
- * start 8 units in and run to the edge.
+ * start 8 units in and run to the edge. The title lines and the list move as the screen's kind
+ * declares (an item page, or a genre's calmer page).
  */
 @Composable
 fun GemItemPage(
@@ -122,10 +102,10 @@ fun GemItemPage(
         if (picture != null) HeaderPicture(content = picture)
         PageHeader(header)
         if (look == ItemTitle.Standard) {
-            GemText(title, titleStyle, inset.hangFrom(look.top, titleStyle).gemMotion(TitleMoves))
+            GemText(title, titleStyle, inset.hangFrom(look.top, titleStyle).gemHeader())
         } else {
             // Measured in the width it is drawn in, whatever side inset the page has.
-            BoxWithConstraints(inset.gemMotion(TitleMoves)) {
+            BoxWithConstraints(inset.gemHeader()) {
                 val lines = rememberWrapLines(title, LongTitle, maxWidth, maxLines = 2)
                 val first = baselineBelow(look.top, LongTitle)
                 WrapScrollText(lines, title, LongTitle, palette.text, first, LongTitlePitch)
@@ -135,13 +115,13 @@ fun GemItemPage(
             GemText(
                 subtitle,
                 GemType.Second,
-                inset.hangFrom(SecondTop, GemType.Second).gemMotion(TitleMoves),
+                inset.hangFrom(SecondTop, GemType.Second).gemHeader(),
                 color = palette.text.copy(alpha = 0.6f),
             )
         }
         val list = rememberLazyListState()
         LazyColumn(
-            Modifier.fillMaxSize().padding(top = gemUnits(look.listTop)).gemMotion(BodyMoves).scrollBar(list),
+            Modifier.fillMaxSize().padding(top = gemUnits(look.listTop)).gemContent().scrollBar(list),
             list,
             contentPadding = PaddingValues(top = gemUnits(16f), bottom = bottom + gemUnits(RunOut)),
             content = content,

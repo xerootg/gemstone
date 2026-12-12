@@ -46,32 +46,12 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.util.lerp
-import io.github.xerootg.gemstone.motion.Away
 import io.github.xerootg.gemstone.motion.GemMotion
 import io.github.xerootg.gemstone.motion.GemRelease
-import io.github.xerootg.gemstone.motion.Move
-import io.github.xerootg.gemstone.motion.Moves
-import io.github.xerootg.gemstone.motion.Settle
-import io.github.xerootg.gemstone.motion.gemMotion
+import io.github.xerootg.gemstone.motion.gemStrip
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.roundToInt
-
-/** The strip waits while the page comes in, then grows into place from below and to the right. */
-private val StripMoves = Moves(
-    enterForward = Move(Away(x = 100f, y = 95f, scale = 0.2f), Settle.Standard, delay = 13, frames = 16),
-    exitBack = Move(Away(y = 10f, z = 400f), Settle(70), frames = 11),
-)
-
-/**
- * The messaging page's strip: it starts much further down and takes longer to grow into place,
- * and coming back to the page it simply appears once the return is over.
- */
-val SocialStripMoves = Moves(
-    enterForward = Move(Away(x = 87f, y = 175f, scale = 0.2f), Settle.Standard, delay = 13, frames = 26),
-    enterBack = Move.AtEnd,
-    exitBack = Move(Away(y = 10f, z = 400f), Settle(70), frames = 11),
-)
 
 /**
  * Twist navigation: a strip of section names above swipeable pages. The current name sits at
@@ -82,13 +62,13 @@ val SocialStripMoves = Moves(
  * the shortest way round. Changing section does not slide whole pages: the old content moves a
  * short way toward the side it leaves by and fades while the new content comes in the same
  * short way from the other side. [page] is given the section to show, counted from 0. A page
- * that moves to a section by itself (after a choice in another) passes its own [pivot].
+ * that moves to a section by itself (after a choice in another) passes its own [pivot]. The strip
+ * moves as its screen's kind declares (see [gemStrip]).
  */
 @Composable
 fun GemPivot(
     tabs: List<String>,
     modifier: Modifier = Modifier,
-    stripMoves: Moves = StripMoves,
     caption: String? = null,
     pivot: PivotState = rememberPivotState { tabs.size },
     page: @Composable (Int) -> Unit,
@@ -96,22 +76,28 @@ fun GemPivot(
     val pager = pivot.pager
     val slideUnits = GemMotion.SectionSlide
     val names = rememberUpdatedState(tabs)
+    // Before the pages are first laid out, so they start on the section and not the saved page.
+    DisposableEffect(pivot) {
+        pivot.comeBack(names.value)
+        onDispose { }
+    }
     LaunchedEffect(pivot) { pivot.holdSection { names.value } }
     // A field has no business keeping the keyboard up for a section being left, so moving
     // between sections takes focus away first.
     val focus = LocalFocusManager.current
     LaunchedEffect(pager) { snapshotFlow { pager.isScrollInProgress }.collect { if (it) focus.clearFocus() } }
     // What each section holds (where its list was scrolled) is kept by section, not by page, so
-    // it is the same whichever lap the section is reached on. Only one page shows a section at
-    // a time; [holders] says which, by section.
+    // it is the same whichever lap the section is reached on, and by the section's name, so it
+    // stays with that section when others come or go before it. Only one page shows a section
+    // at a time; [holders] says which, by the same name.
     val saved = rememberSaveableStateHolder()
-    val holders = remember(pivot) { mutableStateMapOf<Int, Int>() }
+    val holders = remember(pivot) { mutableStateMapOf<String, Int>() }
     Column(modifier.fillMaxSize()) {
         // One motion layer for the strip and its caption, so they move as one piece. Both stand
         // a little in front of the page, so they show slightly larger and further out than the
         // content plane would put them; the numbers here are where they show. The caption is
         // placed by its baseline below the strip's foot, so it adds nothing to the strip's height.
-        Box(Modifier.height(gemUnits(45f)).padding(start = gemUnits(StripLeft)).gemMotion(stripMoves)) {
+        Box(Modifier.height(gemUnits(45f)).padding(start = gemUnits(StripLeft)).gemStrip()) {
             PivotStrip(tabs, pivot, Modifier.fillMaxHeight())
             if (caption != null) {
                 GemText(caption, GemType.Heading, Modifier.padding(start = gemUnits(1f)).baselineAt(CaptionBaseline))
@@ -120,7 +106,7 @@ fun GemPivot(
         HorizontalPager(
             pager,
             Modifier.weight(1f).padding(top = gemUnits(6f)),
-            key = { PivotPageKey(it, pivot.sectionOf(it)) },
+            key = { PivotPageKey(it, PivotLoop.keepKey(names.value, pivot.sectionOf(it))) },
         ) { index ->
             Box(
                 Modifier.fillMaxSize().graphicsLayer {
@@ -129,33 +115,34 @@ fun GemPivot(
                     translationX = -away * size.width + away.coerceIn(-1f, 1f) * size.width * slideUnits / 272f
                     alpha = 1f - abs(away).coerceIn(0f, 1f)
                 },
-            ) { PivotPage(index, pivot, saved, holders, page) }
+            ) { PivotPage(index, pivot, names.value, saved, holders, page) }
         }
     }
 }
 
 /**
- * A page's key in the row. It is the page's own, as the pager needs, but it hashes as its
- * section: what a page's content saves is filed under keys made from the hashes of the keys
- * around it, so with this a section's content files the same keys on every lap and finds what
- * it saved on another.
+ * A page's key in the row. It is the page's own, as the pager needs, but it hashes as the
+ * section it shows, by what that section's content is kept under ([PivotLoop.keepKey]): what a
+ * page's content saves is filed under keys made from the hashes of the keys around it, so with
+ * this a section's content files the same keys on every lap, and wherever the section has moved
+ * to in the list, and finds what it saved there.
  */
-internal class PivotPageKey(val page: Int, val section: Int) : Parcelable {
-    override fun equals(other: Any?): Boolean = other is PivotPageKey && other.page == page && other.section == section
+internal class PivotPageKey(val page: Int, val keep: String) : Parcelable {
+    override fun equals(other: Any?): Boolean = other is PivotPageKey && other.page == page && other.keep == keep
 
-    override fun hashCode(): Int = section
+    override fun hashCode(): Int = keep.hashCode()
 
-    override fun toString(): String = "PivotPageKey(page=$page, section=$section)"
+    override fun toString(): String = "PivotPageKey(page=$page, keep=$keep)"
 
     override fun describeContents(): Int = 0
 
     override fun writeToParcel(dest: Parcel, flags: Int) {
         dest.writeInt(page)
-        dest.writeInt(section)
+        dest.writeString(keep)
     }
 
     companion object CREATOR : Parcelable.Creator<PivotPageKey> {
-        override fun createFromParcel(source: Parcel): PivotPageKey = PivotPageKey(source.readInt(), source.readInt())
+        override fun createFromParcel(source: Parcel): PivotPageKey = PivotPageKey(source.readInt(), source.readString().orEmpty())
 
         override fun newArray(size: Int): Array<PivotPageKey?> = arrayOfNulls(size)
     }
@@ -171,22 +158,24 @@ internal class PivotPageKey(val page: Int, val section: Int) : Parcelable {
 private fun PivotPage(
     index: Int,
     pivot: PivotState,
+    tabs: List<String>,
     saved: SaveableStateHolder,
-    holders: SnapshotStateMap<Int, Int>,
+    holders: SnapshotStateMap<String, Int>,
     page: @Composable (Int) -> Unit,
 ) {
     val pager = pivot.pager
     val section = pivot.sectionOf(index)
+    val keep = PivotLoop.keepKey(tabs, section)
     val wanted by remember(pivot, index) {
         derivedStateOf { PivotLoop.holds(index, pager.currentPage + pager.currentPageOffsetFraction, pivot.sections) }
     }
-    val holder = holders[section]
+    val holder = holders[keep]
     if (wanted && (holder == null || holder == index)) {
-        key(section) {
-            saved.SaveableStateProvider(section) { page(section) }
+        key(keep) {
+            saved.SaveableStateProvider(keep) { page(section) }
             DisposableEffect(Unit) {
-                holders[section] = index
-                onDispose { if (holders[section] == index) holders.remove(section) }
+                holders[keep] = index
+                onDispose { if (holders[keep] == index) holders.remove(keep) }
             }
         }
     }

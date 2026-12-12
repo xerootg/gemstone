@@ -74,6 +74,7 @@ import io.github.xerootg.gemstone.motion.Settle
 import io.github.xerootg.gemstone.motion.rememberArrival
 import io.github.xerootg.gemstone.motion.turnInDepth
 import io.github.xerootg.gemstone.motion.units
+import io.github.xerootg.gemstone.motion.Moves
 import io.github.xerootg.gemstone.motion.gemContent
 import io.github.xerootg.gemstone.motion.HoldTiming
 import io.github.xerootg.gemstone.motion.rememberHold
@@ -188,16 +189,15 @@ const val StripTop = 65f
  * is the back button. Transparent; the host owns the background. Content starts [contentTop]
  * units down. A plain list page starts its list at [ListTop], clear of the header's lower
  * strokes, and may put one line in the [titleSlot] above it at [TitleSlotTop] (the apps page's
- * search box); twist pages pass 65 to put their section strip there instead. [contentRise] is
- * how far below its place the content starts when the page arrives; a page whose content
- * moves some other way passes its own [contentMotion].
+ * search box); twist pages pass 65 to put their section strip there instead. The content moves
+ * as the screen's kind declares (see [gemContent]); a page whose content moves differently for
+ * the section in view passes [adjustContent], which is read as the content is drawn.
  */
 @Composable
 fun GemScreen(
     title: String,
     contentTop: Float = ListTop,
-    contentRise: Float = 65f,
-    contentMotion: Modifier.() -> Modifier = { gemContent(contentRise) },
+    adjustContent: (Moves) -> Moves = { it },
     titleSlot: (@Composable () -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
@@ -205,7 +205,7 @@ fun GemScreen(
         PageHeader(title)
         // The slot rides in the same column as the content, so both rise in together.
         val top = if (titleSlot != null) minOf(TitleSlotTop, contentTop) else contentTop
-        Column(Modifier.fillMaxSize().padding(top = gemUnits(top)).contentMotion()) {
+        Column(Modifier.fillMaxSize().padding(top = gemUnits(top)).gemContent(adjustContent)) {
             if (titleSlot != null) Box(Modifier.fillMaxWidth().height(gemUnits(contentTop - top))) { titleSlot() }
             content()
         }

@@ -4,7 +4,6 @@ import io.github.xerootg.gemstone.offline.keepButton
 import io.github.xerootg.gemstone.ui.scrollBar
 import androidx.compose.foundation.lazy.rememberLazyListState
 import io.github.xerootg.gemstone.ui.hangFrom
-import androidx.compose.animation.core.Easing
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
@@ -33,12 +32,9 @@ import io.github.xerootg.gemstone.GemApp
 import io.github.xerootg.gemstone.media.MarketAlbum
 import io.github.xerootg.gemstone.media.MarketResult
 import io.github.xerootg.gemstone.media.MarketSong
-import io.github.xerootg.gemstone.motion.Away
 import io.github.xerootg.gemstone.motion.HeroOrigin
-import io.github.xerootg.gemstone.motion.Move
-import io.github.xerootg.gemstone.motion.Moves
-import io.github.xerootg.gemstone.motion.Settle
-import io.github.xerootg.gemstone.motion.gemMotion
+import io.github.xerootg.gemstone.motion.gemContent
+import io.github.xerootg.gemstone.motion.gemHeader
 import io.github.xerootg.gemstone.music.AlbumArt
 import io.github.xerootg.gemstone.music.EmptyLine
 import io.github.xerootg.gemstone.music.LoadingLine
@@ -56,28 +52,6 @@ import io.github.xerootg.gemstone.ui.GemText
 import io.github.xerootg.gemstone.ui.GemToolbar
 import io.github.xerootg.gemstone.ui.GemType
 import io.github.xerootg.gemstone.ui.gemUnits
-
-/**
- * An item page's title: in from behind as the page arrives, still while the page goes deeper,
- * dropping away on the way back, and simply there once a return is over. [easing] is how it
- * settles, coming and going.
- */
-private fun titleMoves(easing: Easing) = Moves(
-    enterForward = Move(Away(z = 300f), easing),
-    enterBack = Move.AtEnd,
-    exitBack = Move(Away(z = 200f), easing),
-)
-
-private val AlbumTitleMoves = titleMoves(Settle.Standard)
-
-/** The song page settles more softly throughout than the album page. */
-private val SongTitleMoves = titleMoves(Settle.Soft)
-private val SongAreaMoves = Moves(
-    enterForward = Move(Away(z = 300f), Settle.Soft),
-    exitForward = Move(Away(z = -300f), Settle.Soft),
-    enterBack = Move(Away(z = -200f), Settle.Soft),
-    exitBack = Move(Away(z = 200f), Settle.Soft),
-)
 
 /** Where an item page's scrolling area starts, in units down the screen. */
 private const val AreaTop = 116f
@@ -113,15 +87,15 @@ fun MarketAlbumPage(app: GemApp, providerId: String, opened: MarketAlbum, open: 
         GemText(
             album.title,
             GemType.Title,
-            Modifier.padding(horizontal = gemUnits(8f)).hangFrom(AlbumTitleTop, GemType.Title).gemMotion(AlbumTitleMoves),
+            Modifier.padding(horizontal = gemUnits(8f)).hangFrom(AlbumTitleTop, GemType.Title).gemHeader(),
         )
         GemText(
             listOfNotNull(album.artist.ifBlank { null }, album.year?.toString()).joinToString(" · "),
             GemType.Second,
-            Modifier.padding(horizontal = gemUnits(8f)).hangFrom(AlbumArtistTop, GemType.Second).gemMotion(Moves.Content),
+            Modifier.padding(horizontal = gemUnits(8f)).hangFrom(AlbumArtistTop, GemType.Second).gemContent(),
             color = LocalPalette.current.text.copy(alpha = 0.6f),
         )
-        Area(AreaTop, Moves.Content) {
+        Area(AreaTop) {
             item {
                 GemToolbar(
                     listOf(
@@ -172,10 +146,10 @@ fun MarketSongPage(app: GemApp, providerId: String, opened: MarketSong, open: (S
         GemText(
             song.title,
             titleStyle,
-            Modifier.padding(horizontal = gemUnits(8f)).hangFrom(SongTitleTop, titleStyle).gemMotion(SongTitleMoves),
+            Modifier.padding(horizontal = gemUnits(8f)).hangFrom(SongTitleTop, titleStyle).gemHeader(),
             maxLines = 2,
         )
-        Area(maxOf(AreaTop, SongTitleTop + titleUnits), SongAreaMoves) {
+        Area(maxOf(AreaTop, SongTitleTop + titleUnits)) {
             item {
                 val one = listOf(song)
                 GemToolbar(
@@ -233,11 +207,11 @@ private val SongAlbum = GemType.Second.copy(fontWeight = FontWeight.SemiBold)
 
 /** The scrolling part of an item page, from [top] units down, moving in depth as one block. */
 @Composable
-private fun Area(top: Float, moves: Moves, content: LazyListScope.() -> Unit) {
+private fun Area(top: Float, content: LazyListScope.() -> Unit) {
     val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val list = rememberLazyListState()
     LazyColumn(
-        Modifier.fillMaxSize().padding(top = gemUnits(top)).gemMotion(moves).scrollBar(list),
+        Modifier.fillMaxSize().padding(top = gemUnits(top)).gemContent().scrollBar(list),
         list,
         contentPadding = PaddingValues(top = gemUnits(16f), bottom = bottom + gemUnits(RunOut)),
         content = content,

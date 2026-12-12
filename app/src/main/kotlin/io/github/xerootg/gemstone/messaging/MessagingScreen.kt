@@ -11,7 +11,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -25,11 +25,9 @@ import io.github.xerootg.gemstone.data.NotificationService
 import io.github.xerootg.gemstone.motion.HeroOrigin
 import io.github.xerootg.gemstone.motion.HoldTiming
 import io.github.xerootg.gemstone.motion.GemMotion
-import io.github.xerootg.gemstone.motion.gemItem
 import io.github.xerootg.gemstone.music.EmptyLine
 import io.github.xerootg.gemstone.music.rememberPlace
 import io.github.xerootg.gemstone.ui.LocalOverlay
-import io.github.xerootg.gemstone.ui.SocialStripMoves
 import io.github.xerootg.gemstone.ui.GemPivot
 import io.github.xerootg.gemstone.ui.GemRow
 import io.github.xerootg.gemstone.ui.GemScreen
@@ -45,8 +43,8 @@ private const val NothingNew = "nothing new. a conversation shows here only whil
 @Composable
 fun MessagingScreen(app: GemApp, open: (Screen, HeroOrigin?) -> Unit) {
     val inbox = rememberInbox(app)
-    GemScreen("messaging", contentTop = 65f, contentRise = 84f) {
-        GemPivot(listOf("new", "apps"), stripMoves = SocialStripMoves) { page ->
+    GemScreen("messaging", contentTop = 65f) {
+        GemPivot(listOf("new", "apps")) { page ->
             if (page == 0) NewSection(app, inbox, open) else AppsSection(app, inbox, open)
         }
     }
@@ -65,7 +63,7 @@ private fun NewSection(app: GemApp, inbox: Inbox, open: (Screen, HeroOrigin?) ->
                 !inbox.access -> item {
                     GemRow(
                         title = "allow notification access",
-                        modifier = Modifier.padding(top = gemUnits(16f)).gemItem(1),
+                        modifier = Modifier.padding(top = gemUnits(16f)),
                         detail = "then new conversations from your chosen apps show here, with replies where an app offers them",
                         detailLines = AllLines,
                         onClick = { openNotificationAccess(context) },
@@ -74,7 +72,7 @@ private fun NewSection(app: GemApp, inbox: Inbox, open: (Screen, HeroOrigin?) ->
                 !inbox.connected -> item {
                     GemRow(
                         title = "waiting for the system",
-                        modifier = Modifier.padding(top = gemUnits(16f)).gemItem(1),
+                        modifier = Modifier.padding(top = gemUnits(16f)),
                         detail = "access is allowed, but the system has not started reading notifications yet. tap to ask it again",
                         detailLines = AllLines,
                         onClick = { requestListenerRebind(context) },
@@ -85,7 +83,7 @@ private fun NewSection(app: GemApp, inbox: Inbox, open: (Screen, HeroOrigin?) ->
                 inbox.conversations.isEmpty() -> item { EmptyLine(NothingNew, Modifier.padding(top = gemUnits(16f))) }
                 else -> {
                     item { Spacer(Modifier.height(gemUnits(16f))) }
-                    itemsIndexed(inbox.conversations, key = { _, it -> it.id }) { index, conversation ->
+                    items(inbox.conversations, key = { it.id }) { conversation ->
                         val entry = inbox.app(conversation.owner)
                         val name = rememberPlace()
                         InboxRow(
@@ -93,7 +91,6 @@ private fun NewSection(app: GemApp, inbox: Inbox, open: (Screen, HeroOrigin?) ->
                             conversation = conversation,
                             entry = entry,
                             name = name,
-                            modifier = Modifier.gemItem { index - state.firstVisibleItemIndex + 1 },
                             onLongClick = { showConversationMenu(app, overlay, conversation, entry) },
                             onClick = {
                                 open(
@@ -122,13 +119,12 @@ private fun AppsSection(app: GemApp, inbox: Inbox, open: (Screen, HeroOrigin?) -
         item {
             GemRow(
                 title = "choose apps",
-                modifier = Modifier.gemItem(1),
                 detail = chooserLine(inbox.saved, chosen.map { it.label }),
                 onClick = { open(Screen.MessagingApps, null) },
             )
         }
-        itemsIndexed(chosen, key = { _, it -> it.owner }) { index, entry ->
-            AppListRow(app, entry, notes[entry.owner], Modifier.gemItem(index + 2), opensNotification = false, largeIcon = true)
+        items(chosen, key = { it.owner }) { entry ->
+            AppListRow(app, entry, notes[entry.owner], opensNotification = false, largeIcon = true)
         }
     }
 }

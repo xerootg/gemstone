@@ -1,11 +1,6 @@
 package io.github.xerootg.gemstone.ui
 
 import android.app.Application
-import android.graphics.Bitmap
-import android.graphics.Canvas
-import android.os.Looper
-import android.view.View
-import android.view.ViewGroup
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.MutatePriority
@@ -17,18 +12,14 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.platform.ViewRootForTest
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
-import androidx.compose.ui.text.AnnotatedString
 import io.github.xerootg.gemstone.TestRecomposer
 import kotlinx.coroutines.awaitCancellation
 import org.junit.Assert.assertEquals
@@ -38,10 +29,8 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
-import org.robolectric.Shadows.shadowOf
 import org.robolectric.android.controller.ActivityController
 import org.robolectric.annotation.Config
-import java.time.Duration
 
 /**
  * A looping twist composed for real: a page that moves it by itself lands on the section it
@@ -64,16 +53,9 @@ class GemPivotTest {
         // the same mark each time it is composed again.
         val marks = mutableMapOf<Int, MutableList<Int>>()
         var nextMark = 0
-    }
 
-    private fun settle(controller: ActivityController<ComponentActivity>) {
-        repeat(3) {
-            Snapshot.sendApplyNotifications()
-            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(500))
-            val view = controller.get().window.decorView
-            view.draw(Canvas(Bitmap.createBitmap(view.width.coerceAtLeast(1), view.height.coerceAtLeast(1), Bitmap.Config.ARGB_8888)))
-        }
-        shadowOf(Looper.getMainLooper()).idle()
+        // The same marks by the section's name.
+        val named = mutableMapOf<String, MutableList<Int>>()
     }
 
     private fun compose(tabs: List<String>, field: Boolean = false): Pair<ActivityController<ComponentActivity>, Seen> {
@@ -87,6 +69,8 @@ class GemPivotTest {
                     val mark = rememberSaveable { seen.nextMark++ }
                     val marks = seen.marks.getOrPut(section) { mutableListOf() }
                     if (marks.lastOrNull() != mark) marks += mark
+                    val named = seen.named.getOrPut(seen.tabs.value[section]) { mutableListOf() }
+                    if (named.lastOrNull() != mark) named += mark
                     if (field && section == 0) {
                         val text = rememberSaveable { mutableStateOf("") }
                         BasicTextField(
@@ -98,13 +82,13 @@ class GemPivotTest {
                 }
             }
         }
-        settle(controller)
+        settleScreen(controller)
         return controller to seen
     }
 
     private fun move(controller: ActivityController<ComponentActivity>, seen: Seen, to: suspend PivotState.() -> Unit) {
         screen.launch { seen.pivot.to() }
-        settle(controller)
+        settleScreen(controller)
     }
 
     @Test
@@ -183,7 +167,7 @@ class GemPivotTest {
             assertEquals(0, seen.pivot.pager.currentPage)
             assertEquals(0, seen.pivot.section)
             // Its one name is a selected tab, with no way on or back offered.
-            val tab = tabs(controller).single()
+            val tab = tabNodes(controller).single()
             assertEquals(true, tab.config.getOrNull(SemanticsProperties.Selected))
             assertEquals(null, tab.config.getOrNull(SemanticsActions.CustomActions))
         } finally {
@@ -196,17 +180,17 @@ class GemPivotTest {
         val (controller, seen) = compose(listOf("artists", "albums", "songs"))
         try {
             move(controller, seen) { scrollTo(2) }
-            val tabs = tabs(controller)
-            assertEquals(listOf("songs", "artists", "albums"), tabs.map { it.text() })
+            val tabs = tabNodes(controller)
+            assertEquals(listOf("songs", "artists", "albums"), tabs.map { it.tabText() })
             assertEquals(listOf(true, false, false), tabs.map { it.config.getOrNull(SemanticsProperties.Selected) })
             val actions = tabs.first().config.getOrNull(SemanticsActions.CustomActions).orEmpty()
             assertEquals(listOf("next section", "previous section"), actions.map { it.label })
             // On from the last section is the first.
             actions.first().action()
-            settle(controller)
+            settleScreen(controller)
             assertEquals(0, seen.pivot.section)
-            tabs(controller).last().config.getOrNull(SemanticsActions.CustomActions).orEmpty().last().action()
-            settle(controller)
+            tabNodes(controller).last().config.getOrNull(SemanticsActions.CustomActions).orEmpty().last().action()
+            settleScreen(controller)
             assertEquals(2, seen.pivot.section)
         } finally {
             controller.pause().stop().destroy()
@@ -219,12 +203,12 @@ class GemPivotTest {
         try {
             val first = seen.marks.getValue(0).single()
             seen.focus.requestFocus()
-            settle(controller)
+            settleScreen(controller)
             assertTrue(seen.focused)
             // The twist sat on its one page, at the very start of the row; with more sections it
             // moves to the middle lap, while the field's page is still laid out where it was.
             seen.tabs.value = listOf("all", "new", "more")
-            settle(controller)
+            settleScreen(controller)
             assertEquals(0, seen.pivot.section)
             assertTrue(PivotLoop.nearMiddle(seen.pivot.pager.currentPage, 3))
             assertEquals(listOf(first), seen.marks.getValue(0))
@@ -250,29 +234,52 @@ class GemPivotTest {
             assertEquals(1, seen.pivot.section)
             // A section added at the end.
             seen.tabs.value = listOf("albums", "artists", "songs", "apps")
-            settle(controller)
+            settleScreen(controller)
             assertEquals(1, seen.pivot.section)
             assertEquals(1, seen.pivot.settledSection)
             // And taken away again, from further round.
             move(controller, seen) { animateTo(2) }
             assertEquals(2, seen.pivot.section)
             seen.tabs.value = listOf("albums", "artists", "songs")
-            settle(controller)
+            settleScreen(controller)
             assertEquals(2, seen.pivot.section)
             // A section that goes while in view leaves the twist on the last one there is.
             seen.tabs.value = listOf("albums", "artists")
-            settle(controller)
+            settleScreen(controller)
             assertEquals(1, seen.pivot.section)
             assertTrue(PivotLoop.nearMiddle(seen.pivot.pager.currentPage, 2))
             // Growing back keeps the one it was left on.
             seen.tabs.value = listOf("albums", "artists", "songs")
-            settle(controller)
+            settleScreen(controller)
             assertEquals(1, seen.pivot.section)
             // A section added before the one in view moves it along with it.
             seen.tabs.value = listOf("albums", "playlists", "artists", "songs")
-            settle(controller)
+            settleScreen(controller)
             assertEquals(2, seen.pivot.section)
             assertEquals(2, seen.pivot.settledSection)
+        } finally {
+            controller.pause().stop().destroy()
+        }
+    }
+
+    @Test
+    fun whatASectionHeldStaysWithItWhenAnotherComesBeforeIt() {
+        val (controller, seen) = compose(listOf("albums", "artists", "songs"))
+        try {
+            val albums = seen.named.getValue("albums").single()
+            move(controller, seen) { scrollTo(1) }
+            val artists = seen.named.getValue("artists").single()
+            // A section added before it: the same section, now one further on, with what it held.
+            seen.tabs.value = listOf("playlists", "albums", "artists", "songs")
+            settleScreen(controller)
+            assertEquals(2, seen.pivot.section)
+            assertEquals(listOf(artists), seen.named.getValue("artists"))
+            // The new first section starts afresh rather than taking what the old first held,
+            // and that one still has its own.
+            move(controller, seen) { scrollTo(0) }
+            assertTrue(albums !in seen.named.getValue("playlists"))
+            move(controller, seen) { scrollTo(1) }
+            assertEquals(listOf(albums), seen.named.getValue("albums"))
         } finally {
             controller.pause().stop().destroy()
         }
@@ -289,17 +296,17 @@ class GemPivotTest {
             val drag = screen.launch {
                 seen.pivot.pager.scroll(MutatePriority.UserInput) { awaitCancellation() }
             }
-            settle(controller)
+            settleScreen(controller)
             seen.tabs.value = listOf("albums", "artists", "songs", "apps")
-            settle(controller)
+            settleScreen(controller)
             assertEquals(start + 4, seen.pivot.pager.currentPage)
             val shown = seen.pivot.section
             drag.cancel()
-            settle(controller)
+            settleScreen(controller)
             // Once it lets go, the next change is held by what is shown.
             val names = listOf("albums", "artists", "songs", "apps")
             seen.tabs.value = listOf("new") + names
-            settle(controller)
+            settleScreen(controller)
             assertEquals(shown + 1, seen.pivot.section)
             assertEquals(shown + 1, seen.pivot.settledSection)
         } finally {
@@ -317,9 +324,9 @@ class GemPivotTest {
             controller.get().setContent(screen.recomposer) {
                 HorizontalPager(pivot.pager, Modifier.fillMaxSize()) { Box(Modifier.fillMaxSize()) }
             }
-            settle(controller)
+            settleScreen(controller)
             screen.launch { pivot.scrollTo(2) }
-            settle(controller)
+            settleScreen(controller)
             assertEquals(2, pivot.section)
             assertTrue(PivotLoop.nearMiddle(pivot.pager.currentPage, 3))
         } finally {
@@ -332,31 +339,9 @@ class GemPivotTest {
         val (controller, seen) = compose(emptyList())
         try {
             assertEquals(0, seen.pivot.pager.pageCount)
-            assertEquals(emptyList<SemanticsNode>(), tabs(controller))
+            assertEquals(emptyList<SemanticsNode>(), tabNodes(controller))
         } finally {
             controller.pause().stop().destroy()
         }
-    }
-
-    private fun SemanticsNode.text(): String =
-        (config.getOrNull(SemanticsProperties.Text).orEmpty() + children.flatMap { it.config.getOrNull(SemanticsProperties.Text).orEmpty() })
-            .joinToString("", transform = AnnotatedString::text)
-
-    /** The strip's tabs, in the order screen readers come to them. */
-    private fun tabs(controller: ActivityController<ComponentActivity>): List<SemanticsNode> {
-        val root = (findRoot(controller.get().window.decorView) as ViewRootForTest).semanticsOwner.unmergedRootSemanticsNode
-        val found = mutableListOf<SemanticsNode>()
-        fun walk(node: SemanticsNode) {
-            if (node.config.getOrNull(SemanticsProperties.Role) == Role.Tab) found += node
-            node.children.forEach(::walk)
-        }
-        walk(root)
-        return found
-    }
-
-    private fun findRoot(view: View): View? = when {
-        view is ViewRootForTest -> view
-        view is ViewGroup -> (0 until view.childCount).firstNotNullOfOrNull { findRoot(view.getChildAt(it)) }
-        else -> null
     }
 }

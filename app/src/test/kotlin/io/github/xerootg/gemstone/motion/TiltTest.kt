@@ -242,13 +242,6 @@ class TiltTest {
     }
 
     @Test
-    fun depthAndScaleAreInverse() {
-        assertEquals(300f, GemMotion.depthOf(GemMotion.depthScale(300f)), 0.01f)
-        assertEquals(-300f, GemMotion.depthOf(GemMotion.depthScale(-300f)), 0.01f)
-        assertEquals(0f, GemMotion.depthOf(1f), 0f)
-    }
-
-    @Test
     fun drawnShifts() {
         // The page header, 64 units in front of the content: about 6 units, the other way.
         assertEquals(-5.98f, Card.drawnShift(-64f, capDegrees), 0.01f)
@@ -263,6 +256,6 @@ class TiltTest {
     @Test
     fun theCameraSitsAtTheViewingDistance() {
         // On a screen 1088 pixels wide a unit is 4 pixels: 1000 units is 4000 pixels.
-        assertEquals(4000f / 72f, Card.cameraDistance(1088f), 0.001f)
+        assertEquals(4000f / 72f, Perspective.cameraDistance(1088f), 0.001f)
     }
 }

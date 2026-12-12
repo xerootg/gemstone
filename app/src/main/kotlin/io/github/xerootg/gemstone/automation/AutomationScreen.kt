@@ -22,7 +22,6 @@ import io.github.xerootg.gemstone.GemApp
 import io.github.xerootg.gemstone.automation.homeassistant.HA_PROVIDER
 import io.github.xerootg.gemstone.automation.webhooks.HOOK_PROVIDER
 import io.github.xerootg.gemstone.motion.HoldTiming
-import io.github.xerootg.gemstone.motion.gemItem
 import io.github.xerootg.gemstone.music.LoadingLine
 import io.github.xerootg.gemstone.settings.SettingPage
 import io.github.xerootg.gemstone.ui.GemHoldSheet
@@ -103,7 +102,7 @@ private fun NothingChosen(app: GemApp, haStatus: Automation.HaStatus, updates: L
     val line = remember(haStatus, updates) {
         nothingShownLine(app.automation.unreadableList(), haStatus.cannotUse, app.automation.signedOutWithChoices())
     }
-    GemRow("choose what shows here", Modifier.gemItem(0), detail = line) { open(Screen.Setting(SettingPage.Automation)) }
+    GemRow("choose what shows here", detail = line) { open(Screen.Setting(SettingPage.Automation)) }
 }
 
 /**

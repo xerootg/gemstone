@@ -17,7 +17,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import io.github.xerootg.gemstone.R
-import io.github.xerootg.gemstone.motion.gemMotion
 import io.github.xerootg.gemstone.ui.LocalPalette
 import io.github.xerootg.gemstone.ui.GemScreen
 import io.github.xerootg.gemstone.ui.GemText
@@ -39,7 +38,7 @@ fun AboutPage() {
     val context = LocalContext.current
     val palette = LocalPalette.current
     val version = remember { context.packageManager.getPackageInfo(context.packageName, 0).versionName }
-    GemScreen(SettingPage.About.title, contentMotion = { gemMotion(SettingPageMoves) }) {
+    GemScreen(SettingPage.About.title) {
         val scroll = rememberScrollState()
         Column(
             Modifier

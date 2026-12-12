@@ -27,7 +27,6 @@ import io.github.xerootg.gemstone.media.marketCall
 import io.github.xerootg.gemstone.motion.HeroOrigin
 import io.github.xerootg.gemstone.motion.HoldTiming
 import io.github.xerootg.gemstone.motion.LocalEntryKeep
-import io.github.xerootg.gemstone.motion.gemContent
 import io.github.xerootg.gemstone.motion.gemPress
 import io.github.xerootg.gemstone.music.EmptyLine
 import io.github.xerootg.gemstone.music.ListGap
@@ -93,13 +92,13 @@ fun MarketAppsScreen(app: GemApp, open: (Screen, HeroOrigin?) -> Unit) {
     Box(Modifier.fillMaxSize()) {
         MarketBackdrop(rememberBackdropPicture(rememberProviders(app)))
         // The lists hold still as an app's page arrives.
-        GemScreen("apps", contentTop = StripTop, contentMotion = { gemContent(0f, stillLeavingForward = { true }) }) {
+        GemScreen("apps", contentTop = StripTop) {
             when {
                 withApps.isEmpty() -> StripPageLine { if (ready) EmptyLine(NoAppCatalogue) else LoadingLine() }
                 all == null -> StripPageLine { LoadingLine() }
                 else -> HoldTiming {
                     val names = all.flatMap { it.lists.map(MarketAppList::name) }.distinct() + Categories + Updates
-                    GemPivot(names, stripMoves = ChartStripMoves) { page ->
+                    GemPivot(names) { page ->
                         Column(Modifier.fillMaxSize().nestedScroll(pull)) {
                             CatalogueLines(withApps)
                             TroubleLines(all, retry, recovery.signIn)
@@ -208,7 +207,7 @@ fun MarketAppCategoryPage(app: GemApp, providerId: String, list: MarketAppList, 
     val pull = rememberPullDown { provider?.apps?.freshen(force = true) }
     Box(Modifier.fillMaxSize()) {
         MarketBackdrop(rememberBackdropPicture(rememberProviders(app)))
-        GemScreen(list.name.lowercase(), contentMotion = { gemContent(65f, stillLeavingForward = { true }) }) {
+        GemScreen(list.name.lowercase()) {
             // A plain list page: its content already starts at the list's top.
             if (provider == null) return@GemScreen if (ready) EmptyLine(NoLongerSetUp, Modifier.padding(top = gemUnits(ListGap))) else LoadingLine(Modifier.padding(top = gemUnits(ListGap)))
             Column(Modifier.fillMaxSize().nestedScroll(pull)) {

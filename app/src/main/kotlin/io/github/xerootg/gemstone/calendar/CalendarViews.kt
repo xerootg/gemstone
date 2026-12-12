@@ -138,10 +138,9 @@ private const val MarkHeight = 44f
  * colour as a slim mark before both. A tap opens it in the calendar app.
  */
 @Composable
-internal fun EventRow(day: DayEvent, setting: TimeSetting, modifier: Modifier = Modifier, onClick: () -> Unit) {
+internal fun EventRow(day: DayEvent, setting: TimeSetting, onClick: () -> Unit) {
     GemRow(
         title = day.event.title.ifBlank { "(no title)" },
-        modifier = modifier,
         detail = CalendarDays.detail(day, setting),
         leading = { ColourMark(day.event.color) },
         onClick = onClick,

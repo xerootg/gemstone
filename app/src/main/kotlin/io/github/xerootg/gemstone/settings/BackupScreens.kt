@@ -37,7 +37,6 @@ import io.github.xerootg.gemstone.backup.removeDocument
 import io.github.xerootg.gemstone.backup.restartLauncher
 import io.github.xerootg.gemstone.backup.writeDocument
 import io.github.xerootg.gemstone.data.Pin
-import io.github.xerootg.gemstone.motion.gemItem
 import io.github.xerootg.gemstone.ui.EntryKind
 import io.github.xerootg.gemstone.ui.GemIcon
 import io.github.xerootg.gemstone.ui.GemScreen
@@ -131,23 +130,23 @@ fun ExportScreen(app: GemApp) {
     GemScreen("export", contentTop = SettingsTop) {
         FormList {
             item(key = "about") {
-                FormNote("choose a passphrase to seal the file with. the file cannot be opened without it, and it cannot be recovered.", Modifier.gemItem(0))
+                FormNote("choose a passphrase to seal the file with. the file cannot be opened without it, and it cannot be recovered.")
             }
             item(key = "typed") {
-                GemTextBox(typed, { typed = it; said = null }, "passphrase", Modifier.gemItem(1), kind = EntryKind.Secret)
+                GemTextBox(typed, { typed = it; said = null }, "passphrase", kind = EntryKind.Secret)
             }
             item(key = "again") {
-                GemTextBox(again, { again = it; said = null }, "the passphrase again", Modifier.gemItem(2), kind = EntryKind.Secret)
+                GemTextBox(again, { again = it; said = null }, "the passphrase again", kind = EntryKind.Secret)
             }
-            item(key = "hint") { FormNote(Passphrase.hint(typed), Modifier.gemItem(3)) }
+            item(key = "hint") { FormNote(Passphrase.hint(typed)) }
             item(key = "status") {
                 // Always present, so the button stays put as the lines change; what the hint
                 // already says about the passphrase is not said again here.
-                StatusNote(said ?: problem.takeUnless { busy || Passphrase.weak(typed) }.orEmpty(), Modifier.gemItem(4))
+                StatusNote(said ?: problem.takeUnless { busy || Passphrase.weak(typed) }.orEmpty())
             }
             item(key = "go") {
                 Spacer(Modifier.height(gemUnits(8f)))
-                GemWideButton(GemIcon.Remove, if (busy) "sealing…" else "save to a file", Modifier.gemItem(5), enabled = !busy && problem == null) {
+                GemWideButton(GemIcon.Remove, if (busy) "sealing…" else "save to a file", enabled = !busy && problem == null) {
                     busy = true
                     said = null
                     val passphrase = typed.toCharArray()
@@ -217,25 +216,25 @@ fun ImportScreen(app: GemApp) {
             when (val now = step) {
                 ImportStep.Pick -> {
                     item(key = "about") {
-                        FormNote("choose a file exported from this launcher, on this phone or another, by this build or another.", Modifier.gemItem(0))
+                        FormNote("choose a file exported from this launcher, on this phone or another, by this build or another.")
                     }
-                    item(key = "status") { StatusNote(said.orEmpty(), Modifier.gemItem(1)) }
+                    item(key = "status") { StatusNote(said.orEmpty()) }
                     item(key = "go") {
                         Spacer(Modifier.height(gemUnits(8f)))
-                        GemWideButton(GemIcon.Install, if (busy) "reading…" else "choose the file", Modifier.gemItem(2), enabled = !busy) {
+                        GemWideButton(GemIcon.Install, if (busy) "reading…" else "choose the file", enabled = !busy) {
                             pick.launch(arrayOf(ANY_TYPE))
                         }
                     }
                 }
                 is ImportStep.Locked -> {
-                    item(key = "about") { FormNote("type the passphrase the file was sealed with.", Modifier.gemItem(0)) }
+                    item(key = "about") { FormNote("type the passphrase the file was sealed with.") }
                     item(key = "typed") {
-                        GemTextBox(typed, { typed = it; said = null }, "passphrase", Modifier.gemItem(1), kind = EntryKind.Secret)
+                        GemTextBox(typed, { typed = it; said = null }, "passphrase", kind = EntryKind.Secret)
                     }
-                    item(key = "status") { StatusNote(said.orEmpty(), Modifier.gemItem(2)) }
+                    item(key = "status") { StatusNote(said.orEmpty()) }
                     item(key = "go") {
                         Spacer(Modifier.height(gemUnits(8f)))
-                        GemWideButton(GemIcon.Open, if (busy) "opening…" else "open", Modifier.gemItem(3), enabled = !busy && typed.isNotEmpty()) {
+                        GemWideButton(GemIcon.Open, if (busy) "opening…" else "open", enabled = !busy && typed.isNotEmpty()) {
                             busy = true
                             said = null
                             val passphrase = typed.toCharArray()
@@ -275,7 +274,7 @@ fun ImportScreen(app: GemApp) {
                         }
                     }
                     item(key = "other") {
-                        SettingRow("choose another file", Modifier.gemItem(4), blocked = if (busy) "waits for the file to open" else null) {
+                        SettingRow("choose another file", blocked = if (busy) "waits for the file to open" else null) {
                             typed = ""
                             said = null
                             step = ImportStep.Pick
@@ -318,11 +317,10 @@ private fun preview(snapshot: Snapshot) = ImportStep.Open(
  * strength above the button.
  */
 private fun LazyListScope.confirm(open: ImportStep.Open, busy: Boolean, said: String?, replace: () -> Unit) {
-    item(key = "about") { FormNote("the file holds:", Modifier.gemItem(0)) }
-    itemsIndexed(open.lines, key = { index, _ -> "line$index" }) { index, line ->
-        SettingHint(line, Modifier.gemItem(1 + index), top = 4f)
+    item(key = "about") { FormNote("the file holds:") }
+    itemsIndexed(open.lines, key = { index, _ -> "line$index" }) { _, line ->
+        SettingHint(line, top = 4f)
     }
-    val after = 1 + open.lines.size
     item(key = "replace") {
         Spacer(Modifier.height(gemUnits(8f)))
         FormNote(
@@ -332,13 +330,12 @@ private fun LazyListScope.confirm(open: ImportStep.Open, busy: Boolean, said: St
                 ShortcutsPinnedAgain.takeIf { open.shortcuts },
                 "the launcher restarts to finish.",
             ).joinToString(" "),
-            Modifier.gemItem(after),
         )
     }
-    item(key = "status") { StatusNote(said.orEmpty(), Modifier.gemItem(after + 1)) }
+    item(key = "status") { StatusNote(said.orEmpty()) }
     item(key = "go") {
         Spacer(Modifier.height(gemUnits(8f)))
-        GemWideButton(GemIcon.Install, if (busy) "replacing…" else "replace and restart", Modifier.gemItem(after + 2), enabled = !busy, onClick = replace)
+        GemWideButton(GemIcon.Install, if (busy) "replacing…" else "replace and restart", enabled = !busy, onClick = replace)
     }
 }
 
@@ -351,8 +348,8 @@ private const val ShortcutsPinnedAgain = "a shortcut an app pinned to home itsel
 
 /** A form note whose changes are read out, so a screen reader hears each result as it comes. */
 @Composable
-private fun StatusNote(text: String, modifier: Modifier = Modifier) {
-    FormNote(text, modifier.semantics { liveRegion = LiveRegionMode.Polite })
+private fun StatusNote(text: String) {
+    FormNote(text, Modifier.semantics { liveRegion = LiveRegionMode.Polite })
 }
 
 /** A form's scrolling list, clear of the keyboard, starting where every settings page does. */

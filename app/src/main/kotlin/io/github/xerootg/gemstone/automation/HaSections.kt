@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
@@ -29,7 +30,6 @@ import io.github.xerootg.gemstone.automation.homeassistant.HaSource
 import io.github.xerootg.gemstone.automation.homeassistant.Way
 import io.github.xerootg.gemstone.automation.homeassistant.HomeAssistantActions
 import io.github.xerootg.gemstone.automation.homeassistant.haActionId
-import io.github.xerootg.gemstone.motion.gemItem
 import io.github.xerootg.gemstone.motion.gemPress
 import io.github.xerootg.gemstone.music.EmptyLine
 import io.github.xerootg.gemstone.music.LoadingLine
@@ -143,14 +143,13 @@ private fun HaSection(app: GemApp, ha: HomeAssistantActions, domain: String, foc
         if (list.isEmpty() && visitingAction == null && pinnedHere && view.problem == null) {
             item(key = "pinned") { if (view.read) EmptyLine(HomeAssistantActions.GONE) else LoadingLine() }
         }
-        val first = if (visitingAction != null) 1 else 0
         if (visitingAction != null) {
             item(key = "visiting") {
                 val action = visitingAction
-                ActionRow(app, action, Modifier.gemItem(0), action.state ?: action.kind, menuOf(action), onConfirm)
+                ActionRow(app, action, action.state ?: action.kind, menuOf(action), onConfirm)
             }
         }
-        itemsIndexed(list, key = { _, it -> it.id }) { index, picked ->
+        items(list, key = { it.id }) { picked ->
             val action = actions[picked.id]
             if (action == null) {
                 // Not reported: not read yet, the server out of reach, or gone from it. With
@@ -162,7 +161,6 @@ private fun HaSection(app: GemApp, ha: HomeAssistantActions, domain: String, foc
                 }
                 GemRow(
                     picked.name,
-                    Modifier.gemItem(first + index),
                     detail = line,
                     titleColor = palette.faint,
                     onLongClick = { overlay.show(picked.name, listOfNotNull(toSettings, appEntry.takeIf { domain == HaDomain.LOCK })) },
@@ -170,7 +168,7 @@ private fun HaSection(app: GemApp, ha: HomeAssistantActions, domain: String, foc
             } else {
                 // Every row keeps a line under it, so a short "done" coming and going moves nothing
                 // below; only a failure too long for one line makes the row taller.
-                ActionRow(app, action, Modifier.gemItem(first + index), action.state ?: action.kind, menuOf(action), onConfirm)
+                ActionRow(app, action, action.state ?: action.kind, menuOf(action), onConfirm)
             }
         }
     }
@@ -311,7 +309,6 @@ private fun EntityPicker(app: GemApp, ha: HomeAssistantActions, domain: String) 
             val gone = view.read && entity.id !in byId
             GemRow(
                 entity.name,
-                Modifier.gemItem(index),
                 detail = (if (on) "on" else "off") + if (gone) " · ${HomeAssistantActions.GONE}" else "",
                 titleColor = if (on) palette.accent else Color.Unspecified,
                 onLongClick = if (on) {

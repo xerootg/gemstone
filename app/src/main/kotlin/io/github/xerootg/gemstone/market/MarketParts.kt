@@ -38,12 +38,9 @@ import io.github.xerootg.gemstone.media.ShelfPart
 import io.github.xerootg.gemstone.media.marketCall
 import io.github.xerootg.gemstone.media.retryable
 import io.github.xerootg.gemstone.motion.Accel
-import io.github.xerootg.gemstone.motion.Away
 import io.github.xerootg.gemstone.motion.HeroOrigin
 import io.github.xerootg.gemstone.motion.LocalEntryKeep
 import io.github.xerootg.gemstone.motion.LocalTransition
-import io.github.xerootg.gemstone.motion.Move
-import io.github.xerootg.gemstone.motion.Moves
 import io.github.xerootg.gemstone.motion.Settle
 import io.github.xerootg.gemstone.motion.gemPress
 import io.github.xerootg.gemstone.music.ArtistBackdrop
@@ -70,21 +67,6 @@ import kotlinx.coroutines.withContext
 
 /** Why a page about something from a catalogue that has since gone shows nothing. */
 internal const val NoLongerSetUp = "this catalogue is no longer set up"
-
-// The strip leaving on back, as on every strip page: back and down a little, gone quickly.
-private val StripExitBack = Move(Away(y = 10f, z = 400f), Settle(70), frames = 11)
-
-/** The marketplace's strip pages: the strip waits, then grows in from small, right of centre and below. */
-internal val StoreStripMoves = Moves(
-    enterForward = Move(Away(x = 87f, y = 95f, scale = 0.2f), Settle.Standard, delay = 13, frames = 16),
-    exitBack = StripExitBack,
-)
-
-/** The charts and the app list grow their strip in from a nearer start, near the left. */
-internal val ChartStripMoves = Moves(
-    enterForward = Move(Away(x = 27f, y = 95f, scale = 0.4f), Settle.Standard, delay = 13, frames = 16),
-    exitBack = StripExitBack,
-)
 
 /** The catalogues the marketplace shows, following accounts being added and removed. */
 @Composable

@@ -1,5 +1,6 @@
 package io.github.xerootg.gemstone.podcasts
 
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import io.github.xerootg.gemstone.ui.AllLines
 import io.github.xerootg.gemstone.ui.scrollBar
@@ -11,7 +12,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -22,7 +22,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import io.github.xerootg.gemstone.Screen
 import io.github.xerootg.gemstone.GemApp
-import io.github.xerootg.gemstone.motion.gemItem
 import io.github.xerootg.gemstone.music.ListHeading
 import io.github.xerootg.gemstone.music.countOf
 import io.github.xerootg.gemstone.music.rememberMedia
@@ -70,10 +69,10 @@ fun FeedsScreen(app: GemApp, open: (Screen) -> Unit) {
         val list = rememberLazyListState()
         LazyColumn(Modifier.fillMaxSize().imePadding().scrollBar(list), list, contentPadding = WindowInsets.navigationBars.asPaddingValues()) {
             item(key = "about") {
-                FormNote("paste the address of a podcast's feed, or of its web page where the page names its feed", Modifier.gemItem(0))
+                FormNote("paste the address of a podcast's feed, or of its web page where the page names its feed")
             }
             item(key = "address") {
-                GemTextBox(address, { address = it; problem = null }, "feed address", Modifier.gemItem(1), kind = EntryKind.Address)
+                GemTextBox(address, { address = it; problem = null }, "feed address", kind = EntryKind.Address)
             }
             item(key = "status") {
                 // Always present, so the button does not jump: why subscribing failed, a warning
@@ -84,11 +83,11 @@ fun FeedsScreen(app: GemApp, open: (Screen) -> Unit) {
                     ServerAddress.isPlain(address) -> "not https: what you listen to crosses the network unencrypted"
                     else -> ""
                 }
-                FormNote(line, Modifier.gemItem(2))
+                FormNote(line)
             }
             item(key = "go") {
                 Spacer(Modifier.height(gemUnits(8f)))
-                GemWideButton(GemIcon.Add, if (busy) "subscribing…" else "subscribe", Modifier.gemItem(3), enabled = !busy && address.isNotBlank()) {
+                GemWideButton(GemIcon.Add, if (busy) "subscribing…" else "subscribe", enabled = !busy && address.isNotBlank()) {
                     busy = true
                     problem = null
                     scope.launch {
@@ -101,7 +100,6 @@ fun FeedsScreen(app: GemApp, open: (Screen) -> Unit) {
             item(key = "sync") {
                 GemRow(
                     sync?.label ?: "sync",
-                    Modifier.gemItem(4),
                     detail = sync?.summary(syncTrouble)
                         ?: "keep subscriptions and places in step with a gpodder sync server; tap to add one",
                         detailLines = AllLines,
@@ -109,15 +107,14 @@ fun FeedsScreen(app: GemApp, open: (Screen) -> Unit) {
             }
             when {
                 loaded == null -> Unit
-                loaded.shows == null -> item(key = "unread") { FormNote(FeedSource.NOT_READ, Modifier.gemItem(5)) }
+                loaded.shows == null -> item(key = "unread") { FormNote(FeedSource.NOT_READ) }
                 else -> item(key = "heading") { ListHeading(countOf(subscribed.size, "subscription", "subscriptions")) }
             }
-            itemsIndexed(subscribed, key = { _, it -> it.url }) { index, feed ->
+            items(subscribed, key = { it.url }) { feed ->
                 val host = feed.url.toHttpUrlOrNull()?.host ?: feed.url
                 val menu = { overlay.show(feed.title, listOf(MenuAction("unsubscribe") { scope.launch { problem = feeds.unsubscribe(feed.url) } })) }
                 GemRow(
                     feed.title,
-                    Modifier.gemItem(index + 5),
                     detail = troubles[feed.url]?.let { "$host · ${FeedSource.lineFor(it)}" } ?: host,
                     onLongClick = menu,
                     onClick = menu,

@@ -58,7 +58,6 @@ fun actionLine(action: AutomationAction, feedback: Feedback?, line: String?): St
 fun ActionRow(
     app: GemApp,
     action: AutomationAction,
-    modifier: Modifier,
     line: String?,
     menu: List<MenuAction>,
     onConfirm: (Confirmation) -> Unit,
@@ -69,7 +68,6 @@ fun ActionRow(
     val detail = actionLine(action, feedback, action.blocked ?: line)
     GemRow(
         action.name,
-        modifier,
         detail = detail,
         titleColor = if (action.blocked != null) palette.faint else Color.Unspecified,
         onLongClick = { overlay.show(action.name, menu) },
@@ -89,10 +87,10 @@ fun ActionRow(
  * [guarded], rather than a button whose name happens to change.
  */
 @Composable
-fun GuardedRow(guarded: Boolean, modifier: Modifier = Modifier, onSwitch: () -> Unit) {
+fun GuardedRow(guarded: Boolean, onSwitch: () -> Unit) {
     GemRow(
         if (guarded) "guarded" else "plain",
-        modifier.semantics {
+        Modifier.semantics {
             role = Role.Switch
             toggleableState = ToggleableState(guarded)
         },
