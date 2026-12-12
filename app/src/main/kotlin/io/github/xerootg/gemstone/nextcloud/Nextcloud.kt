@@ -192,6 +192,9 @@ class Nextcloud(
     private val held = HashMap<String, NextcloudLogin>()
     private val revoking = HashSet<String>()
 
+    // Cleanup entries whose app password the key store has been asked to seal, once each.
+    private val sealing = HashSet<String>()
+
     private val _state = MutableStateFlow(Snapshot(phaseOf(SignIn.None)))
     val state: StateFlow<Snapshot> = _state
 
@@ -279,10 +282,18 @@ class Nextcloud(
     // A wait that cannot be picked up: it may have been granted with no one to collect the app
     // password, stopped or not, so the page says where to remove one.
     private fun lost(id: String, server: String?, draining: Boolean) {
+        if (draining && server != null) {
+            // A sign-in stopped or replaced: a line on the cleanup list names the server and stays until dismissed.
+            remind(server)
+        } else {
+            if (!draining) lastServer = server ?: lastServer
+            ended = LOST
+        }
         saved.clear(id)
-        if (!draining) lastServer = server ?: lastServer
-        ended = LOST
     }
+
+    // An app password that may exist at [server] with no copy here: only removing it by hand is left.
+    private fun remind(server: String) = write(owed + NextcloudCleanup.Entry("${wall()}-${++waits}", server, "", failed = true))
 
     private fun handle(event: Event) {
         when (event) {
@@ -317,7 +328,7 @@ class Nextcloud(
                 // One whose ask once went unanswered may have had its app password handed over and
                 // lost on the way, so the page keeps a line saying where to remove it by hand.
                 drains.remove(event.wait)?.let { drain ->
-                    if (event.wait in unsure) write(owed + NextcloudCleanup.Entry("${wall()}-${++waits}", drain.server.toString(), "", failed = true))
+                    if (event.wait in unsure) remind(drain.server.toString())
                     saved.clear(drain.id)
                 }
                 unsure.remove(event.wait)
@@ -332,8 +343,11 @@ class Nextcloud(
                         held.remove(entry.id)
                     }
                 }
-                // Sealed on the list, or the key store cannot seal it: either way the wait is done.
+                // Sealed on the list, or the key store cannot seal it: either way the wait is done,
+                // and only now is the server asked to delete it.
                 clearing.remove(event.id)?.let(saved::clear)
+                revoking.remove(event.id)
+                owed.find { it.id == event.id }?.let(::revoke)
             }
             is Event.Revoked -> revoked(event)
         }
@@ -548,8 +562,12 @@ class Nextcloud(
     private fun revoke(entry: NextcloudCleanup.Entry) {
         if (!revoking.add(entry.id)) return
         val plain = held[entry.id]
+        // Sealed onto the list first, so the launcher closing while the server is asked can still ask it again.
+        if (plain != null && entry.appPassword == null && sealing.add(entry.id)) {
+            scope.launch { post(Event.CleanupSealed(entry.id, cleanup.seal(plain.appPassword))) }
+            return
+        }
         scope.launch {
-            if (plain != null && entry.appPassword == null) post(Event.CleanupSealed(entry.id, cleanup.seal(plain.appPassword)))
             val login = plain ?: run {
                 val url = entry.server.toHttpUrlOrNull()
                 val password = entry.appPassword?.let(cleanup::open)
@@ -580,6 +598,7 @@ class Nextcloud(
 
     private fun drop(id: String) {
         held.remove(id)
+        sealing.remove(id)
         write(owed.filterNot { it.id == id })
     }
 

@@ -509,6 +509,48 @@ class NextcloudSignInTest {
     }
 
     @Test
+    fun aStoppedWaitLostWhileClosedLeavesALineToRemoveItByHand(): TestResult = play {
+        val kept = NextcloudWaiting(values, box)
+        kept.save(Started(home, "page", "poll-token"), WALL - 1, id = "a")
+        kept.drain("a")
+        val nextcloud = rig()
+        advanceUntilIdle()
+        assertNull(values.map[NextcloudWaiting.KEY])
+        assertNull(nextcloud.state.value.ended)
+        val line = nextcloud.state.value.cleanups.single()
+        assertEquals("https://cloud.example/", line.server)
+        assertFalse(line.canRetry)
+        // It stays across a restart, until dismissed.
+        val reopened = rig()
+        advanceUntilIdle()
+        assertEquals(1, reopened.state.value.cleanups.size)
+        assertTrue(fake.polls.isEmpty())
+    }
+
+    @Test
+    fun aCleanupIsSealedOnDiskBeforeTheServerIsAskedToDeleteIt(): TestResult = play {
+        val asked = CompletableDeferred<Unit>()
+        fake.onDelete = { asked.await() }
+        var granted = false
+        fake.onPoll = { if (granted) Poll.Granted(grant) else Poll.Pending }
+        val nextcloud = rig()
+        start(nextcloud)
+        nextcloud.stopSignIn()
+        runCurrent()
+        granted = true
+        testScheduler.advanceTimeBy(NextcloudLoginFlow.EVERY_MS + 1)
+        // The server is being asked; the app password is already sealed on the list, so a close now loses nothing.
+        assertEquals(listOf(grant), fake.deletes)
+        val list = NextcloudCleanup(values, box)
+        assertEquals("app-pass-123", list.read().single().appPassword?.let(list::open))
+        assertNull(values.map[NextcloudWaiting.KEY])
+        asked.complete(Unit)
+        advanceUntilIdle()
+        assertNull(values.map[NextcloudCleanup.KEY])
+        assertTrue(nextcloud.state.value.cleanups.isEmpty())
+    }
+
+    @Test
     fun aWaitWhoseTimeRanOutWhileClosedSaysItWasLost(): TestResult = play {
         NextcloudWaiting(values, box).save(Started(home, "page", "poll-token"), WALL - 1)
         val nextcloud = rig()
