@@ -17,8 +17,11 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import java.util.concurrent.atomic.AtomicLong
 
 /**
  * What a Home Assistant server last said: its scenes and locks, null until it first answers (or
@@ -71,6 +74,11 @@ class HomeAssistantActions internal constructor(
     // What was last written to the cache, so an unchanged list is not written every poll.
     private var saved: Pair<List<HaEntity>, Long>? = null
 
+    // Full reads by number, so overlapping ones are written in the order they were read.
+    private val fullReads = AtomicLong()
+    private var savedRead = 0L
+    private val saving = Mutex()
+
     // The state each lock is shown in while an action on it is under way, by entity id.
     private val pending = MutableStateFlow<Map<String, String>>(emptyMap())
 
@@ -86,8 +94,9 @@ class HomeAssistantActions internal constructor(
     suspend fun refresh() {
         try {
             val offered = client.states().filter { it.domain == HaDomain.SCENE || it.domain == HaDomain.LOCK }
-            _view.value = HaView(offered, null, clock())
-            keepCopy()
+            val view = HaView(offered, null, clock())
+            _view.value = view
+            keepCopy(view, fullReads.incrementAndGet())
         } catch (e: ActionException) {
             _view.update { it.copy(problem = readLine(e)) }
         }
@@ -118,9 +127,11 @@ class HomeAssistantActions internal constructor(
                     keep(client.state(entityId, deadline))
                 } catch (e: ActionException) {
                     if (e.failure != Failure.Gone) {
-                        // Out of time: that lock is read first next time. Any other failure is
-                        // its own, and the next poll starts after it.
-                        pollFrom = (start + i + if (e.failure == Failure.TimedOut) 0 else 1) % entityIds.size
+                        // Cut off by time after other reads: that lock is read first next time.
+                        // A failure of its own, or a lock that had the whole time to itself, and
+                        // the next poll starts after it.
+                        val cutOff = e.failure == Failure.TimedOut && i > 0
+                        pollFrom = (start + i + if (cutOff) 0 else 1) % entityIds.size
                         throw e
                     }
                     _view.update { view -> view.copy(entities = view.entities?.filter { it.entityId != entityId }) }
@@ -134,17 +145,21 @@ class HomeAssistantActions internal constructor(
         }
     }
 
-    // Writes the view to the cache when what it holds changed, or now and then so its age stays
-    // close; off the main thread, where the screens' reads end.
-    private suspend fun keepCopy() {
+    // Writes full read number [read], [view], to the cache when what it holds changed, or now and
+    // then so its age stays close; off the main thread, where the screens' reads end. One write at
+    // a time, and never one older than the last written.
+    private suspend fun keepCopy(view: HaView, read: Long) {
         val cache = cache ?: return
-        val view = _view.value
         val entities = view.entities ?: return
         val at = view.readAt ?: return
-        val before = saved
-        if (before != null && before.first == entities && at - before.second < SAVE_EVERY_MS) return
-        saved = entities to at
-        withContext(Dispatchers.IO) { cache.save(entities, at) }
+        saving.withLock {
+            if (read < savedRead) return
+            val before = saved
+            if (before != null && before.first == entities && at - before.second < SAVE_EVERY_MS) return
+            saved = entities to at
+            savedRead = read
+            withContext(Dispatchers.IO) { cache.save(entities, at) }
+        }
     }
 
     /**

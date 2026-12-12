@@ -68,7 +68,9 @@ internal class Reached internal constructor(val attempt: Attempt, internal val n
 fun attemptsOn(addresses: HaAddresses, net: NetNow): List<Attempt> {
     if (!net.any) return emptyList()
     val outside = Attempt(Way.OUTSIDE, addresses.outside, throughWifi = false)
-    val home = addresses.home?.takeIf { it != addresses.outside && homeAllowed(addresses.homeWifi, net) }
+    // The same address as outside is still asked through the Wi-Fi when there is one: the
+    // phone's default may be a tunnel or mobile data that cannot reach it.
+    val home = addresses.home?.takeIf { (it != addresses.outside || net.wifi != null) && homeAllowed(addresses.homeWifi, net) }
         ?.let { Attempt(Way.HOME, it, throughWifi = net.wifi != null) }
     return listOfNotNull(home, outside)
 }

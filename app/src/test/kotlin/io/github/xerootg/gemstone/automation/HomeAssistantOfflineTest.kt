@@ -122,6 +122,34 @@ class HomeAssistantOfflineTest {
     }
 
     @Test
+    fun anOutsideAddressAlsoGivenAsHomeIsStillAskedThroughTheWifi() {
+        val same = HaAddresses(homeUrl, homeUrl)
+        // On Wi-Fi: once through it, and once the phone's default way, which may not reach it.
+        assertEquals(listOf(true, false), attemptsOn(same, net).map(Attempt::throughWifi))
+        // With no Wi-Fi both would go the same way, so it is asked once.
+        assertEquals(listOf(Way.OUTSIDE), attemptsOn(same, NetNow(any = true, wifi = null, key = "mobile")).map(Attempt::way))
+    }
+
+    @Test
+    fun aConfigWithoutTheHomesNameDoesNotWin() {
+        // Outside, a proxy answers the config at once with some other JSON object; home is slower.
+        outside.server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse = when (request.path) {
+                "/api/" -> MockResponse().setBody("""{"message":"API running."}""")
+                else -> MockResponse().setBody("""{"error":"bad gateway"}""")
+            }
+        }
+        slowHa(home, 300)
+        home.server.dispatcher.let { slow ->
+            home.server.dispatcher = object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest): MockResponse =
+                    if (request.path == "/api/config") MockResponse().setBody("""{"location_name":"Home"}""").setHeadersDelay(300, TimeUnit.MILLISECONDS) else slow.dispatch(request)
+            }
+        }
+        assertEquals("Home", runBlocking { client(route()).check() })
+    }
+
+    @Test
     fun withNoNetworkAtAllNothingIsTried() {
         assertTrue(attemptsOn(HaAddresses(outsideUrl, homeUrl), NetNow(any = false, wifi = null, key = "none")).isEmpty())
     }

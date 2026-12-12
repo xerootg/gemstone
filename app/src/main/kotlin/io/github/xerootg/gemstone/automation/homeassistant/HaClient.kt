@@ -47,7 +47,9 @@ internal class HaClient(
     suspend fun check(deadline: Deadline = Deadline(READ_MS)): String? {
         get("api/", deadline, parse = ::running)
         return try {
-            get("api/config", deadline) { json.decodeFromString(HaConfig.serializer(), it) }.locationName
+            // Only a body that names the home is Home Assistant's: any other object (a proxy's
+            // error in JSON, say) must not win over the address that really answers.
+            get("api/config", deadline) { json.decodeFromString(HaConfig.serializer(), it).takeIf { config -> config.locationName != null } }?.locationName
         } catch (e: ActionException) {
             // The name is only a label; the server already answered as itself.
             null
