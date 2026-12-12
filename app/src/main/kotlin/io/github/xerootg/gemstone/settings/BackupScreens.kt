@@ -1,5 +1,7 @@
 package io.github.xerootg.gemstone.settings
 
+import io.github.xerootg.gemstone.ui.Question
+import io.github.xerootg.gemstone.ui.LocalOverlay
 import io.github.xerootg.gemstone.ui.GemList
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -191,6 +193,7 @@ private sealed interface ImportStep {
 @Composable
 fun ImportScreen(app: GemApp) {
     val context = LocalContext.current
+    val overlay = LocalOverlay.current
     val scope = rememberCoroutineScope()
     var step by remember { mutableStateOf<ImportStep>(ImportStep.Pick) }
     var typed by remember { mutableStateOf("") }
@@ -279,20 +282,22 @@ fun ImportScreen(app: GemApp) {
                     }
                 }
                 is ImportStep.Open -> confirm(now, busy, said) {
-                    busy = true
-                    said = null
-                    // Finished even if the page goes meanwhile: an import kept but not restarted
-                    // into would otherwise wait for whenever the launcher next starts.
-                    scope.launch(NonCancellable) {
-                        val kept = withContext(Dispatchers.IO) { runCatching { app.backup.stage(now.snapshot) }.isSuccess }
-                        if (!kept) {
-                            busy = false
-                            said = "this phone could not store the sign-ins safely: nothing was changed"
-                            return@launch
+                    overlay.ask(Question("replace this phone's settings?", "replace and restart", "what is set up here now is gone, and the launcher restarts.") {
+                        busy = true
+                        said = null
+                        // Finished even if the page goes meanwhile: an import kept but not restarted
+                        // into would otherwise wait for whenever the launcher next starts.
+                        scope.launch(NonCancellable) {
+                            val kept = withContext(Dispatchers.IO) { runCatching { app.backup.stage(now.snapshot) }.isSuccess }
+                            if (!kept) {
+                                busy = false
+                                said = "this phone could not store the sign-ins safely: nothing was changed"
+                                return@launch
+                            }
+                            app.playback.pause()
+                            restartLauncher(context.applicationContext)
                         }
-                        app.playback.pause()
-                        restartLauncher(context.applicationContext)
-                    }
+                    })
                 }
             }
         }
@@ -308,7 +313,8 @@ private fun preview(snapshot: Snapshot) = ImportStep.Open(
 )
 
 /**
- * The confirm step: what the file holds, what replacing means, and the one button that does it.
+ * The confirm step: what the file holds, what replacing means, and the one button that does it,
+ * once it is asked again in a sheet.
  * The counts are a list of short sentences that wrap, so they take the paragraph type, dimmed,
  * like every other line on a form page, and the note on replacing stays the one line at full
  * strength above the button.

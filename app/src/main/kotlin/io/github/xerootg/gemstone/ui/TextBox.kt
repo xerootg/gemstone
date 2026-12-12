@@ -96,7 +96,8 @@ enum class EntryKind(val options: KeyboardOptions, val oneLine: Boolean) {
  * are one line, for a form; a [EntryKind.Search] box hands what was typed to [onSearch] when the
  * keyboard's search key is pressed, and a box whose key is done hands it to [onDone] where given,
  * so the keyboard's key does what the form's button beside it does. In a [GemList] form, a tap on
- * the box keeps the keyboard where a tap anywhere else in the form takes it away.
+ * the box keeps the keyboard where a tap anywhere else in the form takes it away. Not [enabled],
+ * it looks the same but takes no touch, focus or typing, for a box on something that is leaving.
  */
 @Composable
 fun GemTextBox(
@@ -111,6 +112,7 @@ fun GemTextBox(
     onSearch: () -> Unit = {},
     onDone: (() -> Unit)? = null,
     readOnly: Boolean = false,
+    enabled: Boolean = true,
 ) {
     val lines = if (kind.oneLine) 1 else minLines
     val secret = kind == EntryKind.Secret
@@ -132,6 +134,7 @@ fun GemTextBox(
         value = value,
         onValueChange = onValueChange,
         readOnly = readOnly,
+        enabled = enabled,
         textStyle = shown.forField(),
         cursorBrush = SolidColor(palette.accent),
         minLines = lines,

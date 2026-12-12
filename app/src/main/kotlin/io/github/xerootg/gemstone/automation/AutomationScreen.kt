@@ -1,8 +1,6 @@
 package io.github.xerootg.gemstone.automation
 
 import io.github.xerootg.gemstone.ui.GemList
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -11,7 +9,6 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
 import androidx.lifecycle.Lifecycle
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.combine
@@ -25,6 +22,8 @@ import io.github.xerootg.gemstone.automation.webhooks.HOOK_PROVIDER
 import io.github.xerootg.gemstone.motion.HoldTiming
 import io.github.xerootg.gemstone.settings.SettingPage
 import io.github.xerootg.gemstone.ui.GemHoldSheet
+import io.github.xerootg.gemstone.ui.GemOverlayHost
+import io.github.xerootg.gemstone.ui.OverlayKind
 import io.github.xerootg.gemstone.ui.GemPivot
 import io.github.xerootg.gemstone.ui.rememberPivotState
 import io.github.xerootg.gemstone.ui.GemRow
@@ -56,39 +55,44 @@ fun AutomationScreen(app: GemApp, focus: String?, open: (Screen) -> Unit) {
     // A confirmation is never left waiting on screen for when the phone comes out again.
     LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { confirming = null }
     FailurePrompts(app, onConfirm)
-    Box(Modifier.fillMaxSize()) {
-        GemScreen("automation", contentTop = 65f) {
-            HoldTiming {
-                // While a saved server is still being made, or a kept list still being opened (just
-                // after the launcher starts), its sections are not known yet; waiting for them keeps the twist from starting
-                // without them and then starting over, swipe and all, when they arrive.
-                if (haStatus == Automation.HaStatus.BUILDING || app.automation.listsLoading()) return@HoldTiming GemList(loading = true)
-                if (sections.isEmpty()) return@HoldTiming NothingChosen(app, haStatus, updates, open)
-                // A fresh twist when the sections change, so it starts on the right one.
-                key(sections) {
-                    val pivot = rememberPivotState(app.automation.sectionIndex(focus, sections)) { sections.size }
-                    GemPivot(sections.map { it.title }, pivot = pivot) { page ->
-                        SectionPage(app, sections[page], focus, open, onConfirm)
+    GemOverlayHost(
+        confirming,
+        OverlayKind.Sheet,
+        page = {
+            GemScreen("automation", contentTop = 65f) {
+                HoldTiming {
+                    // While a saved server is still being made, or a kept list still being opened (just
+                    // after the launcher starts), its sections are not known yet; waiting for them keeps the twist from starting
+                    // without them and then starting over, swipe and all, when they arrive.
+                    if (haStatus == Automation.HaStatus.BUILDING || app.automation.listsLoading()) return@HoldTiming GemList(loading = true)
+                    if (sections.isEmpty()) return@HoldTiming NothingChosen(app, haStatus, updates, open)
+                    // A fresh twist when the sections change, so it starts on the right one.
+                    key(sections) {
+                        val pivot = rememberPivotState(app.automation.sectionIndex(focus, sections)) { sections.size }
+                        GemPivot(sections.map { it.title }, pivot = pivot) { page ->
+                            SectionPage(app, sections[page], focus, open, onConfirm)
+                        }
                     }
                 }
             }
-        }
-        confirming?.let { confirm ->
-            val action = confirm.action
-            // A fresh sheet for each confirmation, so a code typed for one door is never there for another.
-            key(confirm) {
-                GemHoldSheet(
-                    title = "${action.verb} ${action.name.lowercase()}?",
-                    holdLabel = "hold to ${action.verb}",
-                    note = "press and hold until it fills; letting go sooner does nothing",
-                    askCode = action.needsCode,
-                    onConfirmed = { code ->
-                        confirming = null
-                        app.automation.firer.fire(afterHold(confirm, code))
-                    },
-                    onCancel = { confirming = null },
-                )
-            }
+        },
+    ) { confirm, phase, progress ->
+        val action = confirm.action
+        // A fresh sheet for each confirmation, so a code typed for one door is never there for another.
+        key(confirm) {
+            GemHoldSheet(
+                phase,
+                progress,
+                title = "${action.verb} ${action.name.lowercase()}?",
+                holdLabel = "hold to ${action.verb}",
+                note = "press and hold for a second; letting go sooner does nothing",
+                askCode = action.needsCode,
+                onConfirmed = { code ->
+                    confirming = null
+                    app.automation.firer.fire(afterHold(confirm, code))
+                },
+                onCancel = { confirming = null },
+            )
         }
     }
 }

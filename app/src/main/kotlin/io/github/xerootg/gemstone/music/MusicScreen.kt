@@ -41,7 +41,8 @@ import io.github.xerootg.gemstone.ui.AllLines
 import io.github.xerootg.gemstone.ui.LetterIndex
 import io.github.xerootg.gemstone.ui.Seek
 import io.github.xerootg.gemstone.ui.LetterRow
-import io.github.xerootg.gemstone.ui.LetterMarker
+import io.github.xerootg.gemstone.ui.JumpMarker
+import io.github.xerootg.gemstone.ui.rememberLetterJump
 import io.github.xerootg.gemstone.ui.MarkerShape
 import io.github.xerootg.gemstone.ui.LocalPalette
 import io.github.xerootg.gemstone.ui.Lettered
@@ -242,6 +243,7 @@ private fun AlbumGrid(list: Lettered<Album>?, empty: String, actions: MusicActio
     val state = rememberLazyGridState()
     val rows = list?.rows.orEmpty()
     NearEnd({ state.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0 }, rows.size, onNearEnd)
+    val jump = rememberLetterJump(list ?: Lettered(emptyList()), onSeek, state::requestScrollToItem)
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val tile = (maxWidth - scrubberWidth()) / 3
         GemGrid(
@@ -258,7 +260,7 @@ private fun AlbumGrid(list: Lettered<Album>?, empty: String, actions: MusicActio
             ) { row ->
                 when (row) {
                     // A marker takes one tile, its square where a cover would be.
-                    is LetterRow.Header -> LetterMarker(row.letter, MarkerShape.Grid, unit = tile / 91f)
+                    is LetterRow.Header -> JumpMarker(row.letter, MarkerShape.Grid, jump, unit = tile / 91f)
                     is LetterRow.Item -> {
                         val album = row.item
                         val cover = rememberPlace()
@@ -274,6 +276,6 @@ private fun AlbumGrid(list: Lettered<Album>?, empty: String, actions: MusicActio
                 }
             }
         }
-        if (list != null) LetterIndex(list, onSeek, Modifier.align(Alignment.CenterEnd).padding(bottom = listFoot()), state::requestScrollToItem)
+        if (list != null) LetterIndex(jump, Modifier.align(Alignment.CenterEnd).padding(bottom = listFoot()))
     }
 }
