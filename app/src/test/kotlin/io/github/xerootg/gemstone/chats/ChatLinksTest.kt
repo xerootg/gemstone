@@ -134,6 +134,15 @@ class ChatLinksTest {
     }
 
     @Test
+    fun aPinOpensInThePackageItsLinkWasAddedFromWhileThatOneIsOn() {
+        val chat = ChatLink("w1", "ana", "whatsapp", "https://wa.me/15555550100", pkg = "com.whatsapp.w4b")
+        val both = chatPinState(chatPin(chat), listOf(chat), false) { AppPresence.Ready }
+        assertEquals("com.whatsapp.w4b", (both as ChatPinState.Ready).pkg)
+        val onlyPersonal = chatPinState(chatPin(chat), listOf(chat), false) { if (it == "com.whatsapp") AppPresence.Ready else AppPresence.Missing }
+        assertEquals("com.whatsapp", (onlyPersonal as ChatPinState.Ready).pkg)
+    }
+
+    @Test
     fun aPinThatCannotOpenSaysWhy() {
         val missing = { _: String -> AppPresence.Missing }
         assertEquals(ChatPinState.Reading, chatPinState(pin, null, false, missing))

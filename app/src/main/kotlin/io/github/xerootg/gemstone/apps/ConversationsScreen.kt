@@ -1,6 +1,7 @@
 package io.github.xerootg.gemstone.apps
 
 import android.content.pm.ShortcutInfo
+import android.os.Process
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
@@ -48,7 +49,8 @@ fun ConversationsScreen(app: GemApp, appKey: String) {
     val changed by app.shortcuts.changed.collectAsState()
     val returns = rememberReturns()
     val entry = apps.firstOrNull { it.key == appKey }
-    val chatApp = entry?.let { ChatApp.byPackage(it.component.packageName) }
+    // Links open and pin in the owner's own profile, so a work profile's copy of the app lists none.
+    val chatApp = entry?.takeIf { it.user == Process.myUserHandle() }?.let { ChatApp.byPackage(it.component.packageName) }
     // Followed so a link saved, edited or removed elsewhere shows here at once.
     val saved by app.chatLinks.store.items.collectAsState()
     val unreadable by app.chatLinks.store.unreadable.collectAsState()
@@ -85,7 +87,7 @@ fun ConversationsScreen(app: GemApp, appKey: String) {
             if (note != null) item(key = "note") { EmptyLine(note, Modifier.gemItem(after)) }
             if (chatApp != null) {
                 item(key = "add") {
-                    GemRow(ADD, Modifier.gemItem(after + 1), detail = ADD_DETAIL) { open(Screen.ChatLinkForm(null, app = chatApp.id)) }
+                    GemRow(ADD, Modifier.gemItem(after + 1), detail = ADD_DETAIL) { open(Screen.ChatLinkForm(null, pkg = entry.component.packageName)) }
                 }
             }
         }

@@ -258,10 +258,10 @@ sealed interface Screen {
 
     /**
      * A conversation link's form by id, or adding one when [id] is null: starting from a link
-     * [shared] from another app ([sharedText] when what was shared held none), its box's prompt
-     * shaped for the chat [app] it was opened from.
+     * [shared] from another app ([sharedText] when what was shared held none), opened from the
+     * chat app installed as [pkg] when it was opened from one.
      */
-    data class ChatLinkForm(val id: String?, val shared: String = "", val sharedText: Boolean = false, val app: String? = null) : Form
+    data class ChatLinkForm(val id: String?, val shared: String = "", val sharedText: Boolean = false, val pkg: String? = null) : Form
 
     /** Every shortcut the apps offer, to pick one to add to the automation page. */
     data object ShortcutPicker : Screen
@@ -676,7 +676,7 @@ private fun GemRoot(
                             if (navigator.top.screen == screen) navigator.pop(if (screen.pick != null) 2 else 1)
                         }
                         Screen.ShortcutPicker -> ShortcutPickerScreen(app) { navigator.push(it) }
-                        is Screen.ChatLinkForm -> ChatLinkFormScreen(app, screen.id, screen.shared, screen.sharedText, screen.app) {
+                        is Screen.ChatLinkForm -> ChatLinkFormScreen(app, screen.id, screen.shared, screen.sharedText, screen.pkg) {
                             if (navigator.top.screen == screen) navigator.pop()
                         }
                         Screen.Marketplace -> MarketScreen(app, open)

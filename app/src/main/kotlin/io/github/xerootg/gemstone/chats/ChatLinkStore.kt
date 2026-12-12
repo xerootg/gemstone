@@ -11,11 +11,13 @@ import kotlinx.serialization.Serializable
 
 /**
  * A conversation the owner pinned by its link: their [name] for it, the [app] (a [ChatApp] id)
- * and the link as it opens ([address], see [ChatTarget]). A link names a person or a server, so it
- * is only ever kept sealed and prints nothing of itself.
+ * and the link as it opens ([address], see [ChatTarget]). [pkg] is the installed package it was
+ * added from, for an app installed as two (WhatsApp and WhatsApp Business), so its pin opens in
+ * the same one as its row on that app's page; null when it was added from nowhere in particular.
+ * A link names a person or a server, so it is only ever kept sealed and prints nothing of itself.
  */
 @Serializable
-data class ChatLink(val id: String, val name: String, val app: String, val address: String) {
+data class ChatLink(val id: String, val name: String, val app: String, val address: String, val pkg: String? = null) {
     override fun toString() = "ChatLink($id)"
 
     /** What the link names, read again from it: null for one that is no longer a link this version takes. */
@@ -85,15 +87,17 @@ sealed interface ChatPinState {
 /**
  * Where [pin] stands among the saved [links] (null until read; [unreadable] when they cannot be),
  * with its app's packages as [presence] finds them. The list is asked before the app, as a link
- * that is gone needs no app. An app installed under any of its packages and on is the one opened;
- * one only turned off is told apart from one that is gone, as it opens once turned on again.
+ * that is gone needs no app. An app installed under any of its packages and on is the one opened,
+ * the package the link was added from first; one only turned off is told apart from one that is
+ * gone, as it opens once turned on again.
  */
 fun chatPinState(pin: Pin.ChatLink, links: List<ChatLink>?, unreadable: Boolean, presence: (String) -> AppPresence): ChatPinState {
     if (unreadable) return ChatPinState.Unreadable
     links ?: return ChatPinState.Reading
     val link = links.firstOrNull { it.id == pin.id } ?: return ChatPinState.Gone
     val target = link.target ?: return ChatPinState.Gone
-    val found = target.app.packages.map { it to presence(it) }
+    val packages = (listOfNotNull(link.pkg).filter { it in target.app.packages } + target.app.packages).distinct()
+    val found = packages.map { it to presence(it) }
     found.firstOrNull { it.second == AppPresence.Ready }?.let { return ChatPinState.Ready(link, target, it.first) }
     return if (found.any { it.second == AppPresence.Off }) ChatPinState.AppOff else ChatPinState.AppGone
 }

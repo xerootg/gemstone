@@ -1,6 +1,7 @@
 package io.github.xerootg.gemstone.apps
 
 import android.content.pm.ShortcutInfo
+import android.os.Process
 import android.os.SystemClock
 import io.github.xerootg.gemstone.Screen
 import io.github.xerootg.gemstone.GemApp
@@ -65,12 +66,12 @@ suspend fun showAppMenu(app: GemApp, overlay: OverlayState, open: (Screen) -> Un
         ) { startShortcut(app, overlay, pin) }
     }
     // A chat app whose conversations can be pinned by their links lists the saved ones there
-    // too, and offers to add one.
-    val chatApp = ChatApp.byPackage(entry.component.packageName)
+    // too, and offers to add one. Only in the owner's own profile, as links open and pin there.
+    val chatApp = ChatApp.byPackage(entry.component.packageName)?.takeIf { entry.user == Process.myUserHandle() }
     if (talks || chatApp != null && app.chatLinks.of(chatApp).isNotEmpty()) {
         actions += MenuAction("conversations") { open(Screen.AppConversations(entry.key)) }
     }
-    if (chatApp != null) actions += MenuAction(ADD) { open(Screen.ChatLinkForm(null, app = chatApp.id)) }
+    if (chatApp != null) actions += MenuAction(ADD) { open(Screen.ChatLinkForm(null, pkg = entry.component.packageName)) }
     if (notes.isNotEmpty()) {
         actions += MenuAction("open app") { launchApp(app, entry) }
         actions += MenuAction("clear notifications") { NotificationService.clear(notes) }

@@ -25,6 +25,7 @@ import io.github.xerootg.gemstone.automation.UnreadableList
 import io.github.xerootg.gemstone.automation.moveEntries
 import io.github.xerootg.gemstone.contacts.entryOf
 import io.github.xerootg.gemstone.data.Pin
+import io.github.xerootg.gemstone.motion.LocalEntryKeep
 import io.github.xerootg.gemstone.motion.gemItem
 import io.github.xerootg.gemstone.music.EmptyLine
 import io.github.xerootg.gemstone.music.LoadingLine
@@ -92,13 +93,14 @@ fun ChatLinkSettings(app: GemApp, open: (Screen) -> Unit) {
  * Adding a conversation link when [id] is null, otherwise changing the saved one: a name, which
  * is required, and the link, read as it is typed to say which app will open it or why it is not
  * one. [shared] is a link handed over from another app's share sheet to start from; [sharedText]
- * is set when something was shared that held none. [chatApp] (an app's id) only shapes the box's
- * prompt, for a form opened from that app. A new link is pinned to home as it is saved; an edited
+ * is set when something was shared that held none. [pkg] is the chat app's package for a form
+ * opened from that app: it shapes the box's prompt, and a link of that app is kept with it, so it
+ * opens there. A new link is pinned to home as it is saved; an edited
  * one renames its pin. Kept only sealed, saved off the main thread; what is typed lives only in
  * this page's memory until then, typed on a keyboard that learns nothing from the link.
  */
 @Composable
-fun ChatLinkFormScreen(app: GemApp, id: String?, shared: String, sharedText: Boolean, chatApp: String?, close: () -> Unit) {
+fun ChatLinkFormScreen(app: GemApp, id: String?, shared: String, sharedText: Boolean, pkg: String?, close: () -> Unit) {
     val links by app.chatLinks.store.items.collectAsState()
     val unreadable by app.chatLinks.store.unreadable.collectAsState()
     LaunchedEffect(Unit) { app.chatLinks.load() }
@@ -107,14 +109,18 @@ fun ChatLinkFormScreen(app: GemApp, id: String?, shared: String, sharedText: Boo
     if (unreadable) return GemScreen(title) { EmptyLine(ChatLinks.UNREADABLE) }
     val existing = remember(id) { list.firstOrNull { it.id == id } }
     if (id != null && existing == null) return GemScreen(title) { EmptyLine("this link is no longer saved") }
-    ChatLinkForm(app, existing, shared, sharedText, ChatApp.byId(chatApp.orEmpty()), close)
+    ChatLinkForm(app, existing, shared, sharedText, pkg, close)
 }
 
 @Composable
-private fun ChatLinkForm(app: GemApp, existing: ChatLink?, shared: String, sharedText: Boolean, hinted: ChatApp?, close: () -> Unit) {
+private fun ChatLinkForm(app: GemApp, existing: ChatLink?, shared: String, sharedText: Boolean, pkg: String?, close: () -> Unit) {
     val apps by app.apps.apps.collectAsState()
-    var name by remember { mutableStateOf(existing?.name.orEmpty()) }
-    var address by remember { mutableStateOf(existing?.address ?: shared) }
+    val hinted = pkg?.let(ChatApp::byPackage)
+    // Kept with the page's place on the back stack, so a share opening another form over this one
+    // leaves what was typed here when the owner comes back; never in saved state, as the link is private.
+    val keep = LocalEntryKeep.current
+    var name by keep.keep("chat-link-name", listOf(existing?.id)) { mutableStateOf(existing?.name.orEmpty()) }
+    var address by keep.keep("chat-link-address", listOf(existing?.id)) { mutableStateOf(existing?.address ?: shared) }
     var failed by remember(name, address) { mutableStateOf<String?>(null) }
     var saving by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
@@ -145,7 +151,9 @@ private fun ChatLinkForm(app: GemApp, existing: ChatLink?, shared: String, share
                     val read = target ?: return@GemWideButton
                     saving = true
                     scope.launch {
-                        val made = ChatLink(existing?.id.orEmpty(), name.trim(), read.app.id, read.address)
+                        // The app it was added from, or kept from before while it is still that app's link.
+                        val from = pkg?.takeIf { hinted == read.app } ?: existing?.pkg?.takeIf { existing.app == read.app.id }
+                        val made = ChatLink(existing?.id.orEmpty(), name.trim(), read.app.id, read.address, from)
                         val kept = app.chatLinks.save(made, adding = existing == null)
                         if (kept == null) {
                             failed = CANNOT_SEAL
