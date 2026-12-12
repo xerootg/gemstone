@@ -619,19 +619,19 @@ private fun GemRoot(
                         Screen.Calendar -> CalendarScreen(app, requestCalendar) { navigator.push(Screen.KeepAccount) }
                         is Screen.Conversation -> ConversationScreen(app, screen)
                         Screen.Settings -> SettingsScreen(app, requestContacts, open)
-                        is Screen.Setting -> SettingPageScreen(app, screen.page, requestEarbuds) { navigator.push(it) }
-                        Screen.YtMusicWarning -> YtMusicWarningScreen(app) { navigator.push(it) }
+                        is Screen.Setting -> SettingPageScreen(app, screen.page, requestEarbuds, open)
+                        Screen.YtMusicWarning -> YtMusicWarningScreen(app, open)
                         // Done, it returns past the warning to the settings page it began on.
                         // Only from the top: a sign-in finishing as the owner backs out must not pop twice more.
                         Screen.YtMusicSignIn -> YtMusicSignInScreen(app) { if (navigator.top.screen == Screen.YtMusicSignIn) navigator.pop(2) }
-                        Screen.KeepAccount -> KeepAccountScreen(app) { navigator.push(it) }
+                        Screen.KeepAccount -> KeepAccountScreen(app, open)
                         // Done, it returns to the Google Keep page, only from the top as above.
                         Screen.KeepSignIn -> KeepSignInScreen(app) { if (navigator.top.screen == Screen.KeepSignIn) navigator.pop() }
                         is Screen.MarketLibrary -> MarketLibraryScreen(app, screen.shelf, open)
-                        Screen.Sources -> SourcesScreen(app, requestMusic) { navigator.push(it) }
+                        Screen.Sources -> SourcesScreen(app, requestMusic, open)
                         is Screen.Account -> AccountScreen(app, screen.id, screen.kind)
                         Screen.ScrobbleAccount -> ScrobbleAccountScreen(app)
-                        Screen.VikunjaAccount -> VikunjaAccountScreen(app) { navigator.push(it) }
+                        Screen.VikunjaAccount -> VikunjaAccountScreen(app, open)
                         // Done, each returns to Vikunja's page, only from the top: one finishing as the owner backs out must not pop again.
                         is Screen.VikunjaSignIn -> VikunjaSignInScreen(app, screen.found, screen.provider) { if (navigator.top.screen == screen) navigator.pop() }
                         is Screen.VikunjaPassword -> VikunjaPasswordScreen(app, screen.found) { if (navigator.top.screen == screen) navigator.pop() }

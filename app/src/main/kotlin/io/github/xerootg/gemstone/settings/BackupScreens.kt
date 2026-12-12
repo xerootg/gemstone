@@ -24,6 +24,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import io.github.xerootg.gemstone.motion.HeroOrigin
 import io.github.xerootg.gemstone.Screen
 import io.github.xerootg.gemstone.GemApp
 import io.github.xerootg.gemstone.backup.Applied
@@ -53,7 +54,7 @@ import kotlinx.coroutines.withContext
 
 /** The backup page: how an import just ended, if one did, what an export is, then the two ways through it. */
 @Composable
-internal fun ColumnScope.BackupSettings(app: GemApp, open: (Screen) -> Unit) {
+internal fun ColumnScope.BackupSettings(app: GemApp, open: (Screen, HeroOrigin?) -> Unit) {
     when (app.imported) {
         Applied.Done -> {
             val chosen by app.automation.appShortcuts.store.items.collectAsState()
@@ -73,8 +74,8 @@ internal fun ColumnScope.BackupSettings(app: GemApp, open: (Screen) -> Unit) {
     if (app.imported != null) Spacer(Modifier.height(gemUnits(8f)))
     SettingHint("an export holds every setting, server sign-in and automation action, sealed with a passphrase you choose. it goes only where you save it.")
     Spacer(Modifier.height(gemUnits(8f)))
-    SettingRow("export settings", detail = "to a file, sealed with a passphrase") { open(Screen.BackupExport) }
-    SettingRow("import settings", detail = "from an exported file, replacing what is set up here") { open(Screen.BackupImport) }
+    SettingLink("export settings", detail = "to a file, sealed with a passphrase") { open(Screen.BackupExport, it) }
+    SettingLink("import settings", detail = "from an exported file, replacing what is set up here") { open(Screen.BackupImport, it) }
 }
 
 /**

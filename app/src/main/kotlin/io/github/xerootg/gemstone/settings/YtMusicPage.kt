@@ -31,6 +31,7 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import io.github.xerootg.gemstone.motion.HeroOrigin
 import io.github.xerootg.gemstone.Screen
 import io.github.xerootg.gemstone.GemApp
 import io.github.xerootg.gemstone.motion.LocalTransition
@@ -65,7 +66,7 @@ internal const val NoWebView = "this phone's web view cannot be used right now: 
  * ratings the phone holds of the catalogue's songs to the account.
  */
 @Composable
-internal fun YtMusicSettings(app: GemApp, open: (Screen) -> Unit) {
+internal fun YtMusicSettings(app: GemApp, open: (Screen, HeroOrigin?) -> Unit) {
     val prefs = app.prefs
     val account = app.ytMusicAccount
     val on by prefs.ytMusic.collectAsState()
@@ -99,7 +100,7 @@ internal fun YtMusicSettings(app: GemApp, open: (Screen) -> Unit) {
         }
         is YtMusicAccount.State.SignedOut -> {
             now.line?.let { SettingHint(it, Modifier.announced()) }
-            SettingRow("sign in", blocked = if (on) null else SwitchOnFirst) { open(Screen.YtMusicWarning) }
+            SettingLink("sign in", blocked = if (on) null else SwitchOnFirst) { open(Screen.YtMusicWarning, it) }
         }
     }
 }
@@ -125,12 +126,12 @@ internal fun Modifier.announced() = semantics { liveRegion = LiveRegionMode.Poli
 
 /** What signing in means, in a few sentences; only "continue" goes on to the browser view. */
 @Composable
-fun YtMusicWarningScreen(app: GemApp, open: (Screen) -> Unit) {
+fun YtMusicWarningScreen(app: GemApp, open: (Screen, HeroOrigin?) -> Unit) {
     val on by app.prefs.ytMusic.collectAsState()
     SettingPageFrame("sign in") {
         SettingHint(SignInWarning)
         Spacer(Modifier.height(gemUnits(16f)))
-        SettingRow("continue", blocked = if (on) null else SwitchOnFirst) { open(Screen.YtMusicSignIn) }
+        SettingLink("continue", blocked = if (on) null else SwitchOnFirst) { open(Screen.YtMusicSignIn, it) }
     }
 }
 

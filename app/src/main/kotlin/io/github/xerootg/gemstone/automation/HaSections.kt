@@ -20,6 +20,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import io.github.xerootg.gemstone.settings.SettingLink
+import io.github.xerootg.gemstone.motion.HeroOrigin
 import io.github.xerootg.gemstone.Screen
 import io.github.xerootg.gemstone.GemApp
 import io.github.xerootg.gemstone.automation.homeassistant.HA_PROVIDER
@@ -33,7 +35,6 @@ import io.github.xerootg.gemstone.automation.homeassistant.haActionId
 import io.github.xerootg.gemstone.motion.gemPress
 import io.github.xerootg.gemstone.music.EmptyLine
 import io.github.xerootg.gemstone.music.LoadingLine
-import io.github.xerootg.gemstone.settings.SettingRow
 import io.github.xerootg.gemstone.sources.Account
 import io.github.xerootg.gemstone.ui.LocalOverlay
 import io.github.xerootg.gemstone.ui.LocalPalette
@@ -181,7 +182,7 @@ private fun HaSection(app: GemApp, ha: HomeAssistantActions, domain: String, foc
  * sources page lists too, so there is only ever one of it.
  */
 @Composable
-fun HomeAssistantSettings(app: GemApp, open: (Screen) -> Unit) {
+fun HomeAssistantSettings(app: GemApp, open: (Screen, HeroOrigin?) -> Unit) {
     val ha by app.automation.homeAssistant.collectAsState()
     val status by app.automation.homeAssistantStatus.collectAsState()
     val accounts by app.sources.accounts.collectAsState()
@@ -194,8 +195,8 @@ fun HomeAssistantSettings(app: GemApp, open: (Screen) -> Unit) {
     LaunchedEffect(server) { server?.refresh() }
     val saved = accounts.firstOrNull { it.kind == Account.HOME_ASSISTANT }
     if (saved == null) {
-        SettingRow("sign in to a server", detail = "for its scenes and door locks on the automation page") {
-            open(Screen.Account(null, Account.HOME_ASSISTANT))
+        SettingLink("sign in to a server", detail = "for its scenes and door locks on the automation page") {
+            open(Screen.Account(null, Account.HOME_ASSISTANT), it)
         }
     } else {
         val state = when {
@@ -212,16 +213,16 @@ fun HomeAssistantSettings(app: GemApp, open: (Screen) -> Unit) {
                 null -> "signed in"
             }
         }
-        SettingRow(
+        SettingLink(
             saved.label,
             detail = "${saved.summary(null)} · $state",
             onLongClick = { overlay.show(saved.label, listOf(MenuAction("sign out") { app.sources.remove(saved.id) })) },
             holdLabel = "sign out",
-        ) { open(Screen.Account(saved.id, Account.HOME_ASSISTANT)) }
+        ) { open(Screen.Account(saved.id, Account.HOME_ASSISTANT), it) }
     }
     for (domain in listOf(HaDomain.SCENE, HaDomain.LOCK)) {
         val count = server?.let { app.automation.choices.chosen(it.server, domain).orEmpty().size } ?: 0
-        SettingRow(
+        SettingLink(
             "choose ${plural(domain)}",
             detail = when {
                 server == null -> null
@@ -234,7 +235,7 @@ fun HomeAssistantSettings(app: GemApp, open: (Screen) -> Unit) {
                 saved != null -> "home assistant cannot be used right now: see the server above"
                 else -> "sign in to a home assistant server first"
             },
-        ) { open(Screen.AutomationChoose(domain)) }
+        ) { open(Screen.AutomationChoose(domain), it) }
     }
 }
 

@@ -1,5 +1,6 @@
 package io.github.xerootg.gemstone.settings
 
+import io.github.xerootg.gemstone.motion.HeroOrigin
 import io.github.xerootg.gemstone.ui.scrollBar
 import android.os.Process
 import androidx.compose.foundation.background
@@ -46,7 +47,7 @@ fun SettingPageScreen(
     app: GemApp,
     page: SettingPage,
     requestEarbuds: () -> Unit,
-    open: (Screen) -> Unit,
+    open: (Screen, HeroOrigin?) -> Unit,
 ) {
     if (page == SettingPage.About) return AboutPage()
     if (page == SettingPage.Automation) return AutomationPage(app, open)

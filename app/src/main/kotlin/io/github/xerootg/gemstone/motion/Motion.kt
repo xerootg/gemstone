@@ -61,6 +61,13 @@ object GemMotion {
     val HoldSelect = frames(28)
     val HoldMenu = frames(59)
 
+    /**
+     * The giant header is the page's back button: held this long it lights to full, and let go
+     * it dims back over [HeaderSettle] frames, evenly.
+     */
+    val HeaderHold = frames(18)
+    const val HeaderSettle = 15
+
     /** A held letter marker lights up after this long. */
     val MarkerHold = frames(23)
 

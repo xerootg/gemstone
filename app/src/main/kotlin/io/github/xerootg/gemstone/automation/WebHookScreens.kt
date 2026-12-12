@@ -19,6 +19,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import io.github.xerootg.gemstone.settings.SettingLink
+import io.github.xerootg.gemstone.motion.HeroOrigin
 import io.github.xerootg.gemstone.Screen
 import io.github.xerootg.gemstone.GemApp
 import io.github.xerootg.gemstone.automation.webhooks.WebHook
@@ -32,7 +34,6 @@ import io.github.xerootg.gemstone.music.EmptyLine
 import io.github.xerootg.gemstone.music.LoadingLine
 import io.github.xerootg.gemstone.settings.FormNote
 import io.github.xerootg.gemstone.settings.SettingHint
-import io.github.xerootg.gemstone.settings.SettingRow
 import io.github.xerootg.gemstone.ui.EntryKind
 import io.github.xerootg.gemstone.ui.LocalOverlay
 import io.github.xerootg.gemstone.ui.MenuAction
@@ -74,7 +75,7 @@ private fun hookLine(hook: WebHook) = shownAddress(hook.address) + if (hook.guar
  * plain or guarded is chosen too), holding one offering move and remove; then a row to add one.
  */
 @Composable
-fun WebHookSettings(app: GemApp, open: (Screen) -> Unit) {
+fun WebHookSettings(app: GemApp, open: (Screen, HeroOrigin?) -> Unit) {
     val hooks = app.automation.hooks.hooks.collectAsState().value
     val unreadable by app.automation.hooks.unreadable.collectAsState()
     val overlay = LocalOverlay.current
@@ -95,12 +96,12 @@ fun WebHookSettings(app: GemApp, open: (Screen) -> Unit) {
                         overlay.show("remove ${hook.name}?", listOf(MenuAction("remove it: its address, headers and body are lost") { app.automation.remove(hook.id) }))
                     }
                 key(hook.id) {
-                    SettingRow(hook.name, detail = shownAddress(hook.address) + if (hook.guarded) " · guarded" else " · plain", onLongClick = { overlay.show(hook.name, menu) }, holdLabel = "move or remove") {
-                        open(Screen.WebHookForm(hook.id))
+                    SettingLink(hook.name, detail = shownAddress(hook.address) + if (hook.guarded) " · guarded" else " · plain", onLongClick = { overlay.show(hook.name, menu) }, holdLabel = "move or remove") {
+                        open(Screen.WebHookForm(hook.id), it)
                     }
                 }
             }
-            SettingRow("add a web hook", detail = "a request to an address of your own, sent when you tap it") { open(Screen.WebHookForm(null)) }
+            SettingLink("add a web hook", detail = "a request to an address of your own, sent when you tap it") { open(Screen.WebHookForm(null), it) }
         }
     }
 }
