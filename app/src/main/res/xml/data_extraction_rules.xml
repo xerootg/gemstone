@@ -7,6 +7,7 @@
      The Vikunja session is sealed in sources.xml too; the tasks read with it live in the no-backup folder.
      Podcast feed addresses can be private ones that work as passwords: they go phone to phone, never to a cloud backup.
      The ids the mail apps gave their accounts name the apps as set up on this phone alone: left out.
+     How permission questions were answered holds for this install, as the permissions do: left out.
      Earbuds' keys are sealed the same way as the sign-ins, and are secrets of their own: left out of both.
      Audio kept for offline listening and its index live in the app's no-backup folder; the downloads' list
      (exoplayer_internal.db) names what was kept and played: left out of both. -->
@@ -17,6 +18,7 @@
         <exclude domain="root" path="app_webview" />
         <exclude domain="sharedpref" path="earbuds_keys.xml" />
         <exclude domain="sharedpref" path="mail_ids.xml" />
+        <exclude domain="sharedpref" path="permission_answers.xml" />
         <exclude domain="file" path="feeds" />
         <exclude domain="database" path="exoplayer_internal.db" />
     </cloud-backup>
@@ -26,6 +28,7 @@
         <exclude domain="root" path="app_webview" />
         <exclude domain="sharedpref" path="earbuds_keys.xml" />
         <exclude domain="sharedpref" path="mail_ids.xml" />
+        <exclude domain="sharedpref" path="permission_answers.xml" />
         <exclude domain="database" path="exoplayer_internal.db" />
     </device-transfer>
 </data-extraction-rules>
