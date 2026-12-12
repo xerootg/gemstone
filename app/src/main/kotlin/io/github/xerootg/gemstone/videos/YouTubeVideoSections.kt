@@ -32,6 +32,7 @@ import io.github.xerootg.gemstone.music.PictureRow
 import io.github.xerootg.gemstone.music.rememberPlace
 import io.github.xerootg.gemstone.sources.youtube.YouTubeChannel
 import io.github.xerootg.gemstone.sources.youtube.YouTubeInterface
+import io.github.xerootg.gemstone.sources.youtube.YouTubePlaylist
 import io.github.xerootg.gemstone.sources.youtube.YouTubeResult
 import io.github.xerootg.gemstone.sources.youtube.YouTubeTrouble
 import io.github.xerootg.gemstone.sources.youtube.YouTubeVideo
@@ -220,6 +221,64 @@ internal fun YouTubeSubscriptionsSection(
         key = YouTubeVideo::videoId,
     ) { video, failed ->
         YouTubeVideoRow(video = video, detail = video.feedDetail, open = open, onOpenFailed = failed)
+    }
+}
+
+/**
+ * The owner's YouTube home recommendations, read only once the section is in view and refreshed
+ * when pulled down. Without a sign-in it shows one row leading to sign-in.
+ */
+@Composable
+internal fun YouTubeRecommendedSection(
+    app: GemApp,
+    shown: Boolean,
+    open: (Screen, HeroOrigin?) -> Unit,
+) {
+    val yt = app.youTubeVideos
+    val revision by yt.revision.collectAsState()
+    val scope = rememberCoroutineScope()
+    val feed = remember(yt, revision) {
+        YouTubeFeedState(scope, YouTubeVideo::videoId) { token, fresh -> yt.recommended(token, fresh) }
+    }
+    SignedInFeed(
+        app,
+        feed,
+        shown,
+        signedOut = "your youtube recommendations show here once you sign in",
+        empty = "no youtube recommendations right now",
+        open = open,
+        key = YouTubeVideo::videoId,
+    ) { video, failed ->
+        YouTubeVideoRow(video = video, detail = video.feedDetail, open = open, onOpenFailed = failed)
+    }
+}
+
+/**
+ * The owner's YouTube playlists (Watch Later, Liked, created and saved); tapping a playlist opens
+ * a Metro page of its videos. Read only once in view and refreshed when pulled down.
+ */
+@Composable
+internal fun YouTubePlaylistsSection(
+    app: GemApp,
+    shown: Boolean,
+    open: (Screen, HeroOrigin?) -> Unit,
+) {
+    val yt = app.youTubeVideos
+    val revision by yt.revision.collectAsState()
+    val scope = rememberCoroutineScope()
+    val feed = remember(yt, revision) {
+        YouTubeFeedState(scope, YouTubePlaylist::playlistId) { token, fresh -> yt.playlists(token, fresh) }
+    }
+    SignedInFeed(
+        app,
+        feed,
+        shown,
+        signedOut = "your youtube playlists show here once you sign in",
+        empty = "no youtube playlists yet",
+        open = open,
+        key = YouTubePlaylist::playlistId,
+    ) { playlist, failed ->
+        YouTubePlaylistRow(playlist = playlist, open = open, onOpenFailed = failed)
     }
 }
 
@@ -421,12 +480,13 @@ internal fun YouTubeVideoRow(
     detail: String,
     open: (Screen, HeroOrigin?) -> Unit,
     showGoToChannel: Boolean = true,
+    playlistId: String? = null,
     onOpenFailed: () -> Unit,
 ) {
     val context = LocalContext.current
     val overlay = LocalOverlay.current
     val openVideo = {
-        if (!openYouTubeUrl(context, YouTubeInterface.watchUrl(video.videoId))) onOpenFailed()
+        if (!openYouTubeUrl(context, YouTubeInterface.watchUrl(video.videoId, playlistId))) onOpenFailed()
     }
     PictureRow(
         title = video.title,
@@ -467,6 +527,42 @@ internal fun YouTubeVideoRow(
             overlay.show(video.title, actions)
         },
         onClick = openVideo,
+    )
+}
+
+/** One YouTube playlist row; tapping opens its videos page inside gemstone. */
+@Composable
+private fun YouTubePlaylistRow(
+    playlist: YouTubePlaylist,
+    open: (Screen, HeroOrigin?) -> Unit,
+    onOpenFailed: () -> Unit,
+) {
+    val context = LocalContext.current
+    val overlay = LocalOverlay.current
+    val name = rememberPlace()
+    val cover = rememberPlace()
+    val openPage = {
+        open(Screen.YouTubePlaylist(playlist), HeroOrigin("yt-playlist-${playlist.playlistId}", name.rect, cover.rect))
+    }
+    PictureRow(
+        title = playlist.title,
+        detail = playlist.line,
+        artwork = playlist.thumbnailUrl,
+        modifier = Modifier,
+        name = name,
+        cover = cover,
+        onLongClick = {
+            overlay.show(
+                playlist.title,
+                listOf(
+                    MenuAction("open playlist") { openPage() },
+                    MenuAction("open in youtube") {
+                        if (!openYouTubeUrl(context, YouTubeInterface.playlistUrl(playlist.playlistId))) onOpenFailed()
+                    },
+                ),
+            )
+        },
+        onClick = openPage,
     )
 }
 

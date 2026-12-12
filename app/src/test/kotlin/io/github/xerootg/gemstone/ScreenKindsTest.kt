@@ -51,6 +51,10 @@ class ScreenKindsTest {
             ScreenMotion.ItemPage,
             Screen.YouTubeChannel(io.github.xerootg.gemstone.sources.youtube.YouTubeChannel("UC123", "Test", "@test", "", null)).motion,
         )
+        assertEquals(
+            ScreenMotion.ItemPage,
+            Screen.YouTubePlaylist(io.github.xerootg.gemstone.sources.youtube.YouTubePlaylist("PL123", "Saved", "Owner", "12 videos", null)).motion,
+        )
     }
 
     @Test

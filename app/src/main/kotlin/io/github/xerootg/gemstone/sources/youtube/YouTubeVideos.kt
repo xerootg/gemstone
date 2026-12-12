@@ -30,6 +30,15 @@ class YouTubeVideos internal constructor(
     suspend fun subscriptions(token: String? = null, fresh: Boolean = false): YouTubeResult<YouTubeVideo> =
         guard { client.subscriptions(token, fresh, YouTubeParser::subscriptions) }
 
+    suspend fun recommended(token: String? = null, fresh: Boolean = false): YouTubeResult<YouTubeVideo> =
+        guard { client.recommended(token, fresh, YouTubeParser::recommended) }
+
+    suspend fun playlists(token: String? = null, fresh: Boolean = false): YouTubeResult<YouTubePlaylist> =
+        guard { client.playlists(token, fresh, YouTubeParser::playlists) }
+
+    suspend fun playlistVideos(playlist: YouTubePlaylist, token: String? = null, fresh: Boolean = false): YouTubeResult<YouTubeVideo> =
+        guard { client.playlistVideos(playlist.playlistId, token, fresh, YouTubeParser::playlistVideos) }
+
     suspend fun channels(token: String? = null, fresh: Boolean = false): YouTubeResult<YouTubeChannel> =
         guard { client.channels(token, fresh, YouTubeParser::channels) }
 

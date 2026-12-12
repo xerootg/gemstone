@@ -43,6 +43,22 @@ data class YouTubeChannel(
             .joinToString(" · ")
 }
 
+/** One YouTube playlist (Watch Later, Liked, created or saved); tapping opens its videos. */
+data class YouTubePlaylist(
+    val playlistId: String,
+    val title: String,
+    val author: String,
+    val countText: String,
+    val thumbnailUrl: String?,
+) {
+    /** Subtitle line on a playlist row or page header. */
+    val line: String
+        get() = listOf(countText, author)
+            .filter { it.isNotEmpty() }
+            .distinct()
+            .joinToString(" · ")
+}
+
 /** One page of YouTube items, plus the continuation token for the next page when more exist. */
 data class YouTubePage<T>(val items: List<T>, val continuation: String?)
 

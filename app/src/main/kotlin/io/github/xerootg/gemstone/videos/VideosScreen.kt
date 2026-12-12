@@ -59,6 +59,8 @@ internal fun videoSections(hasServerVideos: Boolean, hasYouTubeVideos: Boolean):
         add("phone")
         if (hasYouTubeVideos) {
             add("subscriptions")
+            add("recommended")
+            add("playlists")
             add("channels")
             add("search")
         }
@@ -114,6 +116,8 @@ fun VideosScreen(app: GemApp, requestAccess: () -> Unit, open: (Screen, HeroOrig
                             "television" -> Shows(app, open, troubled = listed.isNotEmpty())
                             "phone" -> Column { PhoneVideos(app, actions, requestAccess) }
                             "subscriptions" -> YouTubeSubscriptionsSection(app, shown = pivot.settledSection == page, open = open)
+                            "recommended" -> YouTubeRecommendedSection(app, shown = pivot.settledSection == page, open = open)
+                            "playlists" -> YouTubePlaylistsSection(app, shown = pivot.settledSection == page, open = open)
                             "channels" -> YouTubeChannelsSection(app, shown = pivot.settledSection == page, open = open)
                             else -> YouTubeSearchSection(app, open = open)
                         }

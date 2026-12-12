@@ -134,6 +134,114 @@ class YouTubeClientTest {
     }
 
     @Test
+    fun signedRecommendedPlaylistsAndPlaylistVideosSendBrowseIdsAndRejectInvalidPlaylistId() = runBlocking {
+        val playlistsJson = """
+            {
+              "contents": {
+                "twoColumnBrowseResultsRenderer": {
+                  "tabs": [{
+                    "tabRenderer": {
+                      "selected": true,
+                      "content": {
+                        "richGridRenderer": {
+                          "contents": [{
+                            "richItemRenderer": {
+                              "content": {
+                                "playlistRenderer": {
+                                  "playlistId": "PL_abc-123",
+                                  "title": {"simpleText": "Saved"},
+                                  "videoCountText": {"simpleText": "3 videos"}
+                                }
+                              }
+                            }
+                          }]
+                        }
+                      }
+                    }
+                  }]
+                }
+              }
+            }
+        """.trimIndent()
+        val playlistVideosJson = """
+            {
+              "contents": {
+                "twoColumnBrowseResultsRenderer": {
+                  "tabs": [{
+                    "tabRenderer": {
+                      "selected": true,
+                      "content": {
+                        "sectionListRenderer": {
+                          "contents": [{
+                            "itemSectionRenderer": {
+                              "contents": [{
+                                "playlistVideoListRenderer": {
+                                  "contents": [{
+                                    "playlistVideoRenderer": {
+                                      "videoId": "pv1",
+                                      "isPlayable": true,
+                                      "title": {"simpleText": "In Playlist"},
+                                      "shortBylineText": {"simpleText": "Creator"}
+                                    }
+                                  }]
+                                }
+                              }]
+                            }
+                          }]
+                        }
+                      }
+                    }
+                  }]
+                }
+              }
+            }
+        """.trimIndent()
+
+        server.enqueue(MockResponse().setResponseCode(200).setBody(subsJson))
+        server.enqueue(MockResponse().setResponseCode(200).setBody(playlistsJson))
+        server.enqueue(MockResponse().setResponseCode(200).setBody(playlistVideosJson))
+        val holder = FakeHolder(session)
+        val client = YouTubeClient(
+            http = http,
+            base = server.url("/youtubei/v1/"),
+            locale = Locale.US,
+            holder = holder,
+            signs = { true },
+            clock = { now },
+        )
+
+        val rec = client.recommended(read = YouTubeParser::recommended)
+        assertEquals(listOf("abc123"), rec.items.map { it.videoId })
+        val recReq = server.takeRequest()
+        assertEquals(session.cookieHeader, recReq.getHeader("Cookie"))
+        assertEquals(session.authorization(now / 1000, YouTubeInterface.ORIGIN), recReq.getHeader("Authorization"))
+        assertTrue(recReq.body.readUtf8().contains("\"browseId\":\"FEwhat_to_watch\""))
+
+        val lists = client.playlists(read = YouTubeParser::playlists)
+        assertEquals(listOf("PL_abc-123"), lists.items.map { it.playlistId })
+        val listsReq = server.takeRequest()
+        assertEquals(session.cookieHeader, listsReq.getHeader("Cookie"))
+        assertEquals(session.authorization(now / 1000, YouTubeInterface.ORIGIN), listsReq.getHeader("Authorization"))
+        assertTrue(listsReq.body.readUtf8().contains("\"browseId\":\"FEplaylist_aggregation\""))
+
+        val videos = client.playlistVideos("PL_abc-123", read = YouTubeParser::playlistVideos)
+        assertEquals(listOf("pv1"), videos.items.map { it.videoId })
+        val videosReq = server.takeRequest()
+        assertEquals(session.cookieHeader, videosReq.getHeader("Cookie"))
+        assertEquals(session.authorization(now / 1000, YouTubeInterface.ORIGIN), videosReq.getHeader("Authorization"))
+        assertTrue(videosReq.body.readUtf8().contains("\"browseId\":\"VLPL_abc-123\""))
+
+        var kind: YouTubeException.Kind? = null
+        try {
+            client.playlistVideos("../bad", read = YouTubeParser::playlistVideos)
+        } catch (e: YouTubeException) {
+            kind = e.kind
+        }
+        assertEquals(YouTubeException.Kind.Changed, kind)
+        assertEquals(3, server.requestCount)
+    }
+
+    @Test
     fun signedCallsDoNotFollowRedirects() = runBlocking {
         server.enqueue(MockResponse().setResponseCode(302).addHeader("Location", "https://other.example/steal"))
         val holder = FakeHolder(session)

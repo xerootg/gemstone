@@ -158,6 +158,7 @@ import io.github.xerootg.gemstone.videos.VideoPage
 import io.github.xerootg.gemstone.videos.VideoPlayerScreen
 import io.github.xerootg.gemstone.videos.VideosScreen
 import io.github.xerootg.gemstone.videos.YouTubeChannelPage
+import io.github.xerootg.gemstone.videos.YouTubePlaylistPage
 import kotlinx.coroutines.launch
 
 sealed interface Screen {
@@ -239,6 +240,7 @@ sealed interface Screen {
     /** A film's or an episode's page; an episode carries its [season], which plays on from it. */
     data class VideoDetail(val video: Video, val season: Series? = null) : Screen
     data class YouTubeChannel(val channel: io.github.xerootg.gemstone.sources.youtube.YouTubeChannel) : Screen
+    data class YouTubePlaylist(val playlist: io.github.xerootg.gemstone.sources.youtube.YouTubePlaylist) : Screen
     data object VideoPlayer : Screen
     /** The pictures page, one album's or month's pictures, and the viewer over them from [start], its slideshow playing when [slideshow]. */
     data object Pictures : Screen
@@ -682,6 +684,7 @@ private fun GemRoot(
                             is Screen.VideoSeason -> SeasonPage(app, screen.season, screen.show, open)
                             is Screen.VideoDetail -> VideoPage(app, screen.video, screen.season, open)
                             is Screen.YouTubeChannel -> YouTubeChannelPage(app, screen.channel, open)
+                            is Screen.YouTubePlaylist -> YouTubePlaylistPage(app, screen.playlist, open)
                             Screen.VideoPlayer -> VideoPlayerScreen(app)
                             Screen.Pictures -> PicturesScreen(app, open)
                             is Screen.PictureFolder -> PictureFolderScreen(app, screen.folder, open)

@@ -60,7 +60,7 @@ private const val YtHint = "youtube music and youtube videos use the service's u
 
 private const val YtMusicDetail = "youtube music: in the marketplace, for mixes, and asked about each artist whose page you open and the song on now playing."
 
-private const val YtVideosDetail = "youtube videos: subscriptions, channels and search in videos; tapping a video opens it in youtube."
+private const val YtVideosDetail = "youtube videos: subscriptions, recommended, playlists, channels and search in videos; tapping a video opens it in youtube."
 
 /** What signing in means, said before the browser view opens. */
 private const val SignInWarning = "this is not an official sign-in. it keeps a session for your google account on this phone, " +
@@ -125,8 +125,8 @@ internal fun YtMusicSettings(app: GemApp, open: (Screen, HeroOrigin?) -> Unit) {
         YtMusicAccount.State.Opening -> Unit
         is YtMusicAccount.State.SignedIn -> {
             val scopeNote = when {
-                musicOn && videosOn -> "used for youtube music ratings, library and picks, and youtube video subscriptions and channels."
-                videosOn -> "used for your youtube subscriptions and channels in videos."
+                musicOn && videosOn -> "used for youtube music ratings, library and picks, and youtube subscriptions, recommendations, playlists and channels."
+                videosOn -> "used for your youtube subscriptions, recommendations, playlists and channels in videos."
                 else -> "likes and dislikes go to your account, and your library and picks show in the marketplace."
             }
             Explain("signed in as ${now.name}. $scopeNote")
