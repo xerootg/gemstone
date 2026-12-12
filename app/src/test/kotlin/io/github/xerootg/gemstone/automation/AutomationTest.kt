@@ -16,6 +16,10 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import okhttp3.OkHttpClient
+import okhttp3.mockwebserver.Dispatcher
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.RecordedRequest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -186,5 +190,31 @@ class AutomationTest {
             withTimeout(60_000) { while (dropped.size == before) delay(10) }
         }
         assertEquals(listOf(emptyList<String>() to false), dropped.drop(before))
+    }
+
+    @Test
+    fun aHomeAddressIsAddedWithoutTypingTheTokenAgain() {
+        // A local mock server answers as Home Assistant to the saved token only.
+        val home = MockWebServer().apply {
+            dispatcher = object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest) = when {
+                    request.getHeader("Authorization") != "Bearer token" -> MockResponse().setResponseCode(401)
+                    request.path == "/api/" -> MockResponse().setBody("""{"message":"API running."}""")
+                    else -> MockResponse().setResponseCode(404)
+                }
+            }
+            start()
+        }
+        try {
+            signIn("ha-1", "http://outside.invalid/")
+            start()
+            val homeUrl = home.url("/").toString()
+            assertNull(runBlocking { automation.signIn("ha-1", "http://outside.invalid/", "", homeUrl) })
+            assertEquals(homeUrl, accounts.accounts.value.single().homeAddress)
+            assertEquals("token", accounts.secret("ha-1"))
+            assertTrue(home.requestCount > 0)
+        } finally {
+            home.shutdown()
+        }
     }
 }

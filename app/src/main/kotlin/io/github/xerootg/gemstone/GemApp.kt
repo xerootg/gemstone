@@ -12,6 +12,8 @@ import io.github.xerootg.gemstone.contacts.ContactApps
 import io.github.xerootg.gemstone.data.AppShortcuts
 import io.github.xerootg.gemstone.automation.ActionHttp
 import io.github.xerootg.gemstone.automation.Automation
+import io.github.xerootg.gemstone.automation.PhoneNetworks
+import io.github.xerootg.gemstone.automation.homeassistant.PhoneHaApp
 import io.github.xerootg.gemstone.automation.commands.LinkOpener
 import io.github.xerootg.gemstone.automation.commands.Openers
 import io.github.xerootg.gemstone.automation.commands.PhoneShortcuts
@@ -317,7 +319,17 @@ class GemApp : Application() {
         val accounts = AccountStore(sealedPrefs, secrets)
         // Beside the sign-ins, so the backup rules leave the sealed web hooks and commands out with them.
         val openers = Openers(TaskerOpener(this), ShortcutOpener(PhoneShortcuts(shortcuts)), LinkOpener(this))
-        automation = Automation(accounts, sealedPrefs, secrets, ActionHttp(http), openers) { matches ->
+        automation = Automation(
+            accounts,
+            sealedPrefs,
+            secrets,
+            ActionHttp(http),
+            openers,
+            PhoneNetworks(this),
+            // The last scenes and locks read, outside backups: they only repeat what the server says.
+            FileBlobs(File(noBackupFilesDir, "automation")),
+            PhoneHaApp(this),
+        ) { matches ->
             // The pins are screen state, changed on the main thread only.
             withContext(Dispatchers.Main) {
                 prefs.pins.filter { it is Pin.Action && matches(it.id) }.forEach(prefs::unpin)

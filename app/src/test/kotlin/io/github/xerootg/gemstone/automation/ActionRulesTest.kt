@@ -93,24 +93,34 @@ class ActionRulesTest {
     }
 
     @Test
-    fun aLockStateIsShownOnlyWhileItsReadIsFresh() {
-        assertNull(HomeAssistantActions.lockStale(null, readAt = 1_000, now = 1_000 + HomeAssistantActions.FRESH_MILLIS))
-        assertEquals(HomeAssistantActions.READING, HomeAssistantActions.lockStale(null, readAt = 1_000, now = 1_001 + HomeAssistantActions.FRESH_MILLIS))
-        assertEquals(HomeAssistantActions.READING, HomeAssistantActions.lockStale(null, readAt = null, now = 0))
-        assertEquals("cannot be reached", HomeAssistantActions.lockStale("cannot be reached", readAt = 1_000, now = 1_000))
-        // A failed read hides even a lock under way.
-        assertNull(lockAction(lock("locked"), pending = "unlocking", stale = "cannot be reached").state)
-        // An old read gives a lock with no state that a tap does nothing with.
-        val old = lockAction(lock("locked"), stale = HomeAssistantActions.lockStale(null, readAt = 0, now = 60_000))
-        assertNull(old.state)
-        assertTrue(tap(old) is Tap.Wait)
+    fun aLockStateIsMarkedLastKnownOnceItsReadIsOld() {
+        assertNull(HomeAssistantActions.lastKnown(null, readAt = 1_000, now = 1_000 + HomeAssistantActions.FRESH_MILLIS))
+        assertEquals("last known just now", HomeAssistantActions.lastKnown(null, readAt = 1_000, now = 1_001 + HomeAssistantActions.FRESH_MILLIS))
+        assertEquals("not read yet", HomeAssistantActions.lastKnown(null, readAt = null, now = 0))
+        // A failed read marks even a fresh one.
+        assertEquals("last known just now", HomeAssistantActions.lastKnown("cannot be reached", readAt = 1_000, now = 1_000))
+        assertEquals("last known 5 min ago", HomeAssistantActions.lastKnown(null, readAt = 0, now = 5 * 60_000 + 1))
+        assertEquals("last known 3 h ago", HomeAssistantActions.lastKnown(null, readAt = 0, now = 3 * 3_600_000L))
+        assertEquals("last known 4 days ago", HomeAssistantActions.lastKnown(null, readAt = 0, now = 4 * 86_400_000L))
     }
 
     @Test
-    fun aLockWhoseStateCannotBeReadShowsNoStateAndCannotBeUsed() {
-        val stale = lockAction(lock("locked"), stale = "cannot be reached")
-        assertNull(stale.state)
-        assertEquals("state not known: cannot be reached", (tap(stale) as Tap.Wait).line)
+    fun aLockLastKnownShowsItsStateAndCanStillBeUsed() {
+        // The action reads the lock before it is sent, so acting on the state last read is safe.
+        val locked = lockAction(lock("locked"), lastKnown = "last known 5 min ago")
+        assertEquals("locked · last known 5 min ago", locked.state)
+        assertTrue(tap(locked) is Confirmation)
+        assertEquals(HaVerb.UNLOCK, locked.verb)
+        val unlocked = lockAction(lock("unlocked"), lastKnown = "last known 5 min ago")
+        assertTrue(tap(unlocked) is Tap.Fire)
+        // Last seen moving, or not known: locking is offered, the safe way.
+        for (state in listOf("unlocking", "unavailable", "weird")) {
+            val action = lockAction(lock(state), lastKnown = "last known 1 h ago")
+            assertNull(action.blocked)
+            assertEquals(HaVerb.LOCK, action.verb)
+        }
+        // An action under way still waits for it, read or not.
+        assertTrue(tap(lockAction(lock("locked"), pending = "unlocking", lastKnown = "last known just now")) is Tap.Wait)
     }
 
     @Test
