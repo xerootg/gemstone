@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
@@ -111,7 +112,28 @@ class HomeSwitchTest {
         settle()
     }
 
-    private fun home(state: HomeState, transition: TransitionScope, taps: Taps, check: (android.view.View) -> Unit) {
+    // A stand-in play button: a plain cell that takes a tap anywhere in it.
+    private fun cellButton(taps: Taps): @Composable (bringForward: (() -> Unit)?) -> Unit = { bringForward ->
+        Box(
+            Modifier
+                .offset { IntOffset(0, playTop) }
+                .size(CellWidth.dp, CellHeight.dp)
+                .clickable { bringForward?.invoke() ?: taps.play++ },
+        )
+    }
+
+    // The strip's own play button, its cell's top at [playTop].
+    private fun stripButton(taps: Taps): @Composable (bringForward: (() -> Unit)?) -> Unit = { bringForward ->
+        StripPlay(StripState(true, "play"), Modifier.offset { IntOffset(0, playTop) }, bringForward) { taps.play++ }
+    }
+
+    private fun home(
+        state: HomeState,
+        transition: TransitionScope,
+        taps: Taps,
+        playButton: @Composable (bringForward: (() -> Unit)?) -> Unit = cellButton(taps),
+        check: (android.view.View) -> Unit,
+    ) {
         val controller = Robolectric.buildActivity(ComponentActivity::class.java).setup()
         try {
             controller.get().setContent(screen.recomposer) {
@@ -145,14 +167,7 @@ class HomeSwitchTest {
                                     repeat(14) { Box(Modifier.fillMaxWidth().height(64.dp).clickable { taps.words++ }) }
                                 }
                             },
-                            playButton = { bringForward ->
-                                Box(
-                                    Modifier
-                                        .offset { IntOffset(0, playTop) }
-                                        .size(CellWidth.dp, CellHeight.dp)
-                                        .clickable { bringForward?.invoke() ?: taps.play++ },
-                                )
-                            },
+                            playButton = playButton,
                         )
                     }
                 }
@@ -289,6 +304,34 @@ class HomeSwitchTest {
             assertEquals("a tap on a heading's chevron folds the part", 1, taps.folds)
             assertEquals("and leaves the quick list in front", 1f, state.reveal.targetValue)
             assertEquals("no menu word opens", 0, taps.words)
+        }
+    }
+
+    @Test
+    fun theStripsPlayButtonAtTheBackTakesTapsOnlyOnItsRing() {
+        val state = HomeState()
+        runBlocking { state.reveal.snapTo(1f) }
+        val taps = Taps()
+        home(state, TransitionScope(Phase.Idle, { 1f }), taps, stripButton(taps)) { view ->
+            val unitPx = canvasPx(1f, w())
+            val middle = playTop + 32f * unitPx
+            // About 186 units across, level with the button's middle: inside its cell, left of its
+            // ring, over the ends of the quick list's rows.
+            val beside = Offset(canvasPx(186f, w()), inMenuLayer(1f, 0f, middle).y)
+            val cellLeft = inMenuLayer(1f, 0f, middle).x
+            val ringLeft = inMenuLayer(1f, 10f * unitPx, middle).x
+            assertTrue("the point is inside the button's cell", beside.x > cellLeft)
+            assertTrue("the point is left of its ring", beside.x < ringLeft)
+            assertTrue("the point is over the quick list", onQuickList(1f, beside))
+            tap(view, beside.x, beside.y)
+            assertEquals("a tap there opens the row under it", 1, taps.rows)
+            assertEquals("and leaves the quick list in front", 1f, state.reveal.targetValue)
+            // The ring's middle, 30 units into the cell.
+            val ring = inMenuLayer(1f, 30f * unitPx, middle)
+            tap(view, ring.x, ring.y)
+            assertEquals("a tap on the ring brings the menu forward", 0f, state.reveal.targetValue)
+            assertEquals("the button does not play", 0, taps.play)
+            assertEquals("no further row opens", 1, taps.rows)
         }
     }
 }

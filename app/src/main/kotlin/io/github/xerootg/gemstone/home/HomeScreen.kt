@@ -452,7 +452,7 @@ private const val StripShuffle = 5000
  * greyed or not, as a tap on the menu's words there does.
  */
 @Composable
-private fun StripPlay(strip: StripState, modifier: Modifier, bringForward: (() -> Unit)?, onClick: () -> Unit) {
+internal fun StripPlay(strip: StripState, modifier: Modifier, bringForward: (() -> Unit)?, onClick: () -> Unit) {
     RoundButton(
         if (strip.pauses) GemIcon.Pause else GemIcon.Play,
         RoundSpec.Strip,

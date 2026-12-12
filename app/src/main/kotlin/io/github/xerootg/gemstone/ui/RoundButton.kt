@@ -13,12 +13,14 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
@@ -156,8 +158,9 @@ class RoundSpec(
  * or, with no [icon], alone: the seconds a jump covers, or the speed spoken word plays at. [iconOffset] moves the drawn button off the
  * middle of its cell, for a button that rests partly off the screen while its cell stays whole.
  * With [backTap] the button's layer is at the back: it is drawn exactly as it would be, whatever
- * [enabled] says, and a tap in its cell calls [backTap] instead of [onClick], with no halo and
- * nothing for a screen reader, as a tap anywhere else on a layer at the back would.
+ * [enabled] says, and a tap on its ring (or, with none, its icon's box) calls [backTap] instead of
+ * [onClick], with no halo and nothing for a screen reader, as a tap anywhere else drawn on a layer
+ * at the back would; a tap on the rest of its cell, where nothing is drawn, passes to what is under it.
  */
 @Composable
 fun RoundButton(
@@ -201,14 +204,25 @@ fun RoundButton(
                         .clickable(source, indication = null, enabled = enabled, onClick = onClick)
                         .semantics { if (description != null) contentDescription = description }
                 } else {
-                    // Cleared first, so the tap it takes is not offered as the button's own.
-                    Modifier.clearAndSetSemantics {}.clickable(backSource, indication = null, onClick = backTap)
+                    // Nothing for a screen reader; the tap is taken by the drawn button below.
+                    Modifier.clearAndSetSemantics {}
                 },
             ),
     ) {
         val iconSize = gemUnits(spec.icon)
         Box(Modifier.align(iconAlignment).padding(iconPadding).offset(iconOffset.x, iconOffset.y).size(iconSize), contentAlignment = Alignment.Center) {
             RoundGlyph(icon, spec, palette.text, { glow.value }, iconAlpha * dim, ringAlpha * dim)
+            if (backTap != null) {
+                // At the back only what is drawn takes the tap: the ring, or the icon's box for a
+                // button without one. The rest of the cell is empty there, so a tap on it reaches
+                // whatever lies drawn under it.
+                Box(
+                    Modifier
+                        .size(gemUnits(if (spec.ring > 0f) minOf(spec.ring, spec.icon) else spec.icon))
+                        .clip(CircleShape)
+                        .clickable(backSource, indication = null, onClick = backTap),
+                )
+            }
             if (badge != null) {
                 // Repeat-one's small "1", on the ring line at the icon's upper left.
                 GemText(
