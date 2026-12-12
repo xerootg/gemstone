@@ -143,4 +143,13 @@ class PivotLoopTest {
         // The page in view always holds its section.
         assertTrue(PivotLoop.holds(100, 100f, 3))
     }
+
+    @Test
+    fun aSectionIsKeptByItsNameWithRepeatsAndUnnamedOnesApart() {
+        val tabs = listOf("all", "new", "all")
+        assertEquals(PivotLoop.keepKey(listOf("new", "all"), 1), PivotLoop.keepKey(tabs, 0))
+        assertTrue(PivotLoop.keepKey(tabs, 0) != PivotLoop.keepKey(tabs, 2))
+        // A section past the names, and one named like a place, never meet.
+        assertTrue(PivotLoop.keepKey(listOf("#1"), 0) != PivotLoop.keepKey(emptyList(), 1))
+    }
 }

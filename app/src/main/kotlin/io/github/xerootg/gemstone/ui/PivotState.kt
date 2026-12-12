@@ -7,6 +7,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.snapshotFlow
 import io.github.xerootg.gemstone.motion.GemMotion
 import io.github.xerootg.gemstone.motion.Settle
@@ -116,6 +119,17 @@ internal object PivotLoop {
 
     /** Whether the name at [distance] pages on is the one place its section is offered to touch and screen readers. */
     fun isOffered(distance: Int, sections: Int): Boolean = distance in 0 until sections
+
+    /**
+     * What [section]'s content is kept under: its name in [tabs], with how many sections before
+     * it share that name, so two of the same name never share one keeping. A section with no
+     * name (the twist's sections counted apart from its names) is kept by its place.
+     */
+    fun keepKey(tabs: List<String>, section: Int): String {
+        val name = tabs.getOrNull(section) ?: return "#$section"
+        val before = (0 until section).count { tabs[it] == name }
+        return if (before == 0) "=$name" else "=$name\n$before"
+    }
 }
 
 /**
@@ -124,7 +138,11 @@ internal object PivotLoop {
  * Sections are counted from 0 in the order the twist names them.
  */
 @Stable
-class PivotState internal constructor(internal val pager: PagerState, private val count: () -> Int) {
+class PivotState internal constructor(
+    internal val pager: PagerState,
+    private val held: HeldSection = HeldSection(),
+    private val count: () -> Int,
+) {
     val sections: Int get() = count()
 
     /** The section in view, or the one mostly in view during a swipe. */
@@ -150,6 +168,19 @@ class PivotState internal constructor(internal val pager: PagerState, private va
     }
 
     /**
+     * Puts a twist that comes back with a section it held before (from saved state, or a kept
+     * twist shown again) on that section by its name in [names], before the pages are next laid
+     * out, so the saved page is never shown first as whatever section it reads as now.
+     */
+    internal fun comeBack(names: List<String>) {
+        val name = held.name ?: return
+        val sections = count()
+        val section = (names.indexOf(name).takeIf { it >= 0 } ?: held.section).coerceIn(0, (sections - 1).coerceAtLeast(0))
+        val target = PivotLoop.target(pager.currentPage, section, sections)
+        if (target != pager.currentPage) pager.requestScrollToPage(target)
+    }
+
+    /**
      * Keeps the twist on the section in view while its sections change, for as long as it runs.
      * The section is held by its name in [names]: one added or taken away before it moves it
      * along with it. A section whose name has gone leaves the twist on the same place in the
@@ -157,6 +188,10 @@ class PivotState internal constructor(internal val pager: PagerState, private va
      * count, so the twist moves to the held section's nearest page, or to its page in the middle
      * lap when the change left it near an end (from one section, which has only the one page).
      * A finger already moving the twist wins over the move, and the sections are still held after.
+     *
+     * The held section is kept with the twist's saved state, so a twist brought back after the
+     * screen was away (or the launcher was closed and opened again) comes back on it by name in
+     * the same way, rather than on the saved page, which may read as another section by then.
      */
     internal suspend fun holdSection(names: () -> List<String>) {
         var before: Held? = null
@@ -164,14 +199,18 @@ class PivotState internal constructor(internal val pager: PagerState, private va
             val was = before
             val sections = now.sections
             if (was != null && was.names == now.names && was.sections == sections) {
-                before = now.copy(section = PivotLoop.sectionOf(now.page, sections))
+                val shown = PivotLoop.sectionOf(now.page, sections)
+                before = now.copy(section = shown)
+                held.keep(now.names, shown)
                 return@collect
             }
-            val section = when (was) {
-                null -> PivotLoop.sectionOf(now.page, sections)
-                else -> now.names.indexOf(was.names.getOrNull(was.section)).takeIf { it >= 0 } ?: was.section
+            val section = when {
+                was != null -> now.names.indexOf(was.names.getOrNull(was.section)).takeIf { it >= 0 } ?: was.section
+                held.name != null -> now.names.indexOf(held.name).takeIf { it >= 0 } ?: held.section
+                else -> PivotLoop.sectionOf(now.page, sections)
             }.coerceIn(0, (sections - 1).coerceAtLeast(0))
             before = now.copy(section = section)
+            held.keep(now.names, section)
             val target = PivotLoop.target(now.page, section, sections)
             if (target != now.page) {
                 try {
@@ -180,7 +219,9 @@ class PivotState internal constructor(internal val pager: PagerState, private va
                     // A drag holds the pager: let it decide, unless this itself is ending, and
                     // hold what it shows from here.
                     currentCoroutineContext().ensureActive()
-                    before = now.copy(section = PivotLoop.sectionOf(now.page, sections))
+                    val shown = PivotLoop.sectionOf(now.page, sections)
+                    before = now.copy(section = shown)
+                    held.keep(now.names, shown)
                 }
             }
         }
@@ -190,11 +231,37 @@ class PivotState internal constructor(internal val pager: PagerState, private va
     private data class Held(val names: List<String>, val sections: Int, val page: Int, val section: Int = 0)
 }
 
+/**
+ * The section a twist last held, by name and place in the list, as saved with the twist. Before
+ * the twist has held anything (it has never been shown) there is no name, and the page it
+ * starts on says the section. The place in the list is for a name that has gone meanwhile, as
+ * the same place is what a twist on screen keeps then.
+ */
+internal class HeldSection(name: String? = null, section: Int = 0) {
+    var name: String? = name
+        private set
+    var section: Int = section
+        private set
+
+    fun keep(names: List<String>, section: Int) {
+        names.getOrNull(section)?.let { name = it }
+        this.section = section
+    }
+
+    companion object {
+        val Saver: Saver<HeldSection, Any> = listSaver(
+            save = { listOfNotNull(it.section, it.name) },
+            restore = { HeldSection(it.getOrNull(1) as String?, it[0] as Int) },
+        )
+    }
+}
+
 /** A [PivotState] that starts on [initialSection] of [sections], which may change while it is kept. */
 @Composable
 fun rememberPivotState(initialSection: Int = 0, sections: () -> Int): PivotState {
     // The count is read afresh each time, as a caller's list of sections may be rebuilt.
     val latest = rememberUpdatedState(sections)
     val pager = rememberPagerState(PivotLoop.start(initialSection, sections())) { PivotLoop.pageCount(latest.value()) }
-    return remember(pager) { PivotState(pager) { latest.value() } }
+    val held = rememberSaveable(saver = HeldSection.Saver) { HeldSection() }
+    return remember(pager, held) { PivotState(pager, held) { latest.value() } }
 }
