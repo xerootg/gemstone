@@ -23,6 +23,7 @@ import androidx.compose.ui.semantics.toggleableState
 import androidx.compose.ui.state.ToggleableState
 import io.github.xerootg.gemstone.motion.rememberHold
 import io.github.xerootg.gemstone.motion.gemHold
+import io.github.xerootg.gemstone.ui.heardWords
 import io.github.xerootg.gemstone.ui.LocalPalette
 import io.github.xerootg.gemstone.ui.RowText
 import io.github.xerootg.gemstone.ui.GemType
@@ -102,8 +103,8 @@ fun SettingRow(
                 }
                 if (blocked != null) disabled()
                 if (spoken != null) contentDescription = spoken
-                // Said after the state, so the state is still heard first.
-                val unseen = blocked?.takeUnless { showReason }
+                // Said after the state, so the state is still heard first; a waiting reason by its words.
+                val unseen = blocked?.takeUnless { showReason }?.let(::heardWords)
                 if (context != null || unseen != null) {
                     val state = when {
                         selected == null -> null

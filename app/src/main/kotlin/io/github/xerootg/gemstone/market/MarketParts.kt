@@ -57,7 +57,7 @@ import io.github.xerootg.gemstone.ui.gemUnits
 import io.github.xerootg.gemstone.ui.Heading
 import io.github.xerootg.gemstone.ui.Status
 import io.github.xerootg.gemstone.ui.waiting
-import io.github.xerootg.gemstone.ui.waitingStem
+import io.github.xerootg.gemstone.ui.heardWords
 import androidx.compose.ui.Alignment
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -251,7 +251,7 @@ internal fun TroubleLine(
  * [waiting] line is read by its words alone, without its dots.
  */
 internal fun Modifier.spokenAsStage(line: CharSequence): Modifier {
-    val spoken = (waitingStem(line) ?: line.toString()).replace(Percent, "")
+    val spoken = heardWords(line).replace(Percent, "")
     return clearAndSetSemantics {
         contentDescription = spoken
         liveRegion = LiveRegionMode.Polite

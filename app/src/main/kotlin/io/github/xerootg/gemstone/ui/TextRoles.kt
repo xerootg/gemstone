@@ -228,6 +228,9 @@ internal fun dotSteps(holdBack: Int, still: Boolean = false): Sequence<Pair<Int,
 @Composable
 fun rememberDotted(stem: String): AnnotatedString = dotted(stem, rememberCountingDots())
 
+/** The words of [text] as heard: a waiting line's words without its dots, any other text as written. */
+fun heardWords(text: CharSequence): String = waitingStem(text) ?: text.toString()
+
 /** What a screen reader hears of [text]: for a waiting line its words alone, so a line counting its dots is not announced again and again. */
 fun Modifier.heardAsWords(text: CharSequence): Modifier =
     waitingStem(text)?.let { stem -> clearAndSetSemantics { this.text = AnnotatedString(stem) } } ?: this

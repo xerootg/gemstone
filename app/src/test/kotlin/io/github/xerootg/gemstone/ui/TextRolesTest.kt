@@ -15,6 +15,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.text.AnnotatedString
 import io.github.xerootg.gemstone.automation.commands.shownLink
 import io.github.xerootg.gemstone.market.spokenAsStage
+import io.github.xerootg.gemstone.settings.SettingRow
 import org.junit.Assert.assertTrue
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Column
@@ -136,6 +137,13 @@ class TextRolesTest {
         assertEquals(listOf("saving"), button().config.getOrElse(SemanticsProperties.Text) { emptyList() }.map { it.text })
         frame()
         assertEquals(listOf("saving"), button().config.getOrElse(SemanticsProperties.Text) { emptyList() }.map { it.text })
+    }
+
+    @Test
+    fun aHiddenWaitingReasonIsHeardByItsWords() {
+        compose { SettingRow("noise control", blocked = waiting("connecting…"), showReason = false) {} }
+        val states = merged().filter { SemanticsProperties.StateDescription in it.config }.map { it.config[SemanticsProperties.StateDescription] }
+        assertEquals(listOf("connecting"), states)
     }
 
     @Test
