@@ -334,6 +334,62 @@ class PivotPullTest {
         }
     }
 
+    /**
+     * A name tapped while a finger holds the content past the break, then the finger lifted
+     * without moving again: the twist goes to the tapped section and no further, and the pull
+     * left on the old section eases out from where it stood.
+     */
+    @Test
+    fun aStillFingerLetGoAfterANameIsTappedLandsOnThatSection() {
+        val (controller, seen) = compose()
+        try {
+            val start = seen.pivot.pager.currentPage
+            drag(controller, dx = -20f, steps = 12, stepMillis = 100, lift = false)
+            frame(controller)
+            val pulled = seen.pivot.held
+            assertTrue("pulled: $pulled", pulled < 0f)
+            assertEquals(start, seen.pivot.heldPage)
+            screen.launch { seen.pivot.toPage(start + 1) }
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(32))
+            frame(controller)
+            // Nothing has moved the pull yet: it still stands on the section being left.
+            assertEquals(start, seen.pivot.heldPage)
+            assertEquals(pulled, seen.pivot.held, 0.01f)
+            // The finger lifts where it last was, well after its last move.
+            val view = controller.get().window.decorView
+            view.dispatchTouchEvent(MotionEvent.obtain(lastDown, lastTouch + 400, MotionEvent.ACTION_UP, 300f - 20f * 12, 500f, 0))
+            frame(controller)
+            assertEquals("the pull is on the arriving section", start + 1, seen.pivot.heldPage)
+            assertEquals("which nothing has pulled", 0f, seen.pivot.held, 0f)
+            // The old pull eases out from exactly where the finger left it, so nothing jumps.
+            val easing = seen.pivot.leaving(start)
+            assertTrue("eases out from $easing, held at $pulled", easing < 0f && abs(easing) <= abs(pulled) + 0.01f && abs(easing) >= abs(pulled) * 0.9f)
+            settle(controller)
+            assertEquals(1, seen.pivot.settledSection)
+            assertEquals(start + 1, seen.pivot.pager.settledPage)
+            assertEquals(0f, seen.pivot.held, 0f)
+            assertFalse(seen.pivot.anyLeaving)
+        } finally {
+            controller.pause().stop().destroy()
+        }
+    }
+
+    /** Two steps asked for while the first change still runs go two sections, as two flicks do. */
+    @Test
+    fun aSecondStepDuringAChangeGoesOneFurther() {
+        val (controller, seen) = compose()
+        try {
+            screen.launch { seen.pivot.stepBy(1) }
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(32))
+            frame(controller)
+            screen.launch { seen.pivot.stepBy(1) }
+            settle(controller)
+            assertEquals(2, seen.pivot.settledSection)
+        } finally {
+            controller.pause().stop().destroy()
+        }
+    }
+
     @Test
     fun aLongPullFlickedBackIsCalledOff() {
         val (controller, seen) = compose()

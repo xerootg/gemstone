@@ -1,6 +1,5 @@
 package io.github.xerootg.gemstone.ui
 
-import androidx.compose.animation.core.AnimationSpec
 import androidx.compose.animation.core.animate
 import androidx.compose.foundation.MutatePriority
 import androidx.compose.foundation.MutatorMutex
@@ -267,9 +266,13 @@ class PivotState internal constructor(
 
     /**
      * Eases out every page's leftover pull over a section change, each from when it was sent
-     * away. It runs for as long as the twist is shown; leftovers wait while it is not.
+     * away. It runs for as long as the twist is shown; leftovers wait while it is not, and go on
+     * from where they stood when it is shown again.
      */
     internal suspend fun easeLeaves() {
+        // Leftovers that waited while the twist was not shown go on from where they stand, on a
+        // fresh clock, so none ends at once on the time that passed meanwhile.
+        for (page in leaveRuns.keys.toList()) leaveRuns[page] = Leave(leaving(page))
         while (true) {
             snapshotFlow { leaves.isNotEmpty() }.first { it }
             while (leaveRuns.isNotEmpty()) {
@@ -330,32 +333,51 @@ class PivotState internal constructor(
     }
 
     /**
+     * A move of [delta] pixels from outside a drag (an accessibility service, say): it pulls only
+     * while nothing else holds the pull, so it never writes over a settle or a finger's drag.
+     */
+    internal fun pullOutside(delta: Float, reach: Float) {
+        pull.tryMutate { pullBy(delta, reach) }
+    }
+
+    /**
      * The finger let go, moving at [velocity] pixels a second: on to the next or back to the one
      * before with the timed change when the pull reached [breakPx] or the release was a flick
      * past [fling], otherwise back into place. With one section there is nowhere to go. The step
      * is taken from the section in view or already arriving, so flicks quicker than a change each
      * go one further. A change already running is not stopped by a pull: the pull rides on the
      * section arriving, and only a let-go that steps again retargets the change from where it is.
+     *
+     * The pull is first put on that section, as a finger put down meanwhile would: if the twist
+     * set off for another section since the finger last moved (a name tapped), the pull left on
+     * the section it is leaving eases out, and the step comes from the arriving section's pull,
+     * which is none yet, so the twist goes where it was sent and no further.
      */
     internal suspend fun letGo(velocity: Float, breakPx: Float, fling: Float) {
-        val step = if (count() > 1) SectionPull.step(held, velocity, breakPx, fling) else 0
-        if (step == 0) return settlePull(GemRelease.settle())
-        val target = pager.targetPage + step
-        // The pull goes with the section it sends away and eases out as it leaves, on top of any
-        // pull still easing out of a section sent away before, so the hand-over from finger to
-        // change is unbroken for every section in view and the next finger starts clean.
+        var target: Int? = null
         pull.mutate(MutatePriority.Default) {
+            anchor()
+            val step = if (count() > 1) SectionPull.step(held, velocity, breakPx, fling) else 0
+            if (step == 0) {
+                animate(held, 0f, animationSpec = GemRelease.settle()) { value, _ -> held = value }
+                return@mutate
+            }
+            val to = pager.targetPage + step
+            // The pull goes with the section it sends away and eases out as it leaves, on top of
+            // any pull still easing out of a section sent away before, so the hand-over from
+            // finger to change is unbroken for every section in view and the next finger starts
+            // clean.
             leave(heldPage, held)
             held = 0f
-            heldPage = target
+            heldPage = to
+            target = to
         }
-        toPage(target)
+        target?.let { toPage(it) }
     }
 
-    private suspend fun settlePull(spec: AnimationSpec<Float>) {
-        pulling(MutatePriority.Default) {
-            animate(held, 0f, animationSpec = spec) { value, _ -> held = value }
-        }
+    /** To the section [by] sections on from the one in view or arriving, with the timed change. */
+    internal suspend fun stepBy(by: Int) {
+        if (count() > 1) toPage(pager.targetPage + by)
     }
 
     /**

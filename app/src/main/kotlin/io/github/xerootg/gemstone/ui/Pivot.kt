@@ -233,7 +233,7 @@ private class SectionPullDrag(private val pivot: PivotState, private val reach: 
         override fun dragBy(pixels: Float) = pivot.pullBy(pixels, reach())
     }
 
-    override fun dispatchRawDelta(delta: Float) = pivot.pullBy(delta, reach())
+    override fun dispatchRawDelta(delta: Float) = pivot.pullOutside(delta, reach())
 
     override suspend fun drag(dragPriority: MutatePriority, block: suspend DragScope.() -> Unit) {
         pivot.pulling(dragPriority) { scope.block() }
@@ -282,8 +282,8 @@ private fun PivotStrip(tabs: List<String>, pivot: PivotState, modifier: Modifier
     val fling = gemFlingSpeed()
     val moves = if (sections > 1) {
         listOf(
-            CustomAccessibilityAction("next section") { scope.launch { pivot.toPage(pager.currentPage + 1) }; true },
-            CustomAccessibilityAction("previous section") { scope.launch { pivot.toPage(pager.currentPage - 1) }; true },
+            CustomAccessibilityAction("next section") { scope.launch { pivot.stepBy(1) }; true },
+            CustomAccessibilityAction("previous section") { scope.launch { pivot.stepBy(-1) }; true },
         )
     } else {
         emptyList()
