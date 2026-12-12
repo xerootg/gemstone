@@ -456,7 +456,11 @@ class HomeAssistantOfflineTest {
         outside.seen.clear()
         net = NetNow(any = false, wifi = null, key = "none")
         assertEquals(Fired.Failed(NO_NETWORK), runBlocking { ha.fire(request) })
-        assertTrue(home.seen.isEmpty() && outside.seen.isEmpty())
+        // The read before it asked both addresses and kept the first answer, so the other's
+        // request may still land late; what the action itself would ask (the lock's own state,
+        // then the call) must not be there.
+        val asked = (home.seen + outside.seen).map { it.path.orEmpty() }
+        assertTrue(asked.toString(), asked.none { it.startsWith("/api/states/") || it.startsWith("/api/services/") })
     }
 
     @Test
@@ -474,7 +478,8 @@ class HomeAssistantOfflineTest {
         outside.policy = null
         outside.seen.clear()
         runBlocking { client(route()).states() }
-        assertNull(outside.seen.single().getHeader("X-Through"))
+        // The stalled request from the first read may land late; it went the default way too.
+        assertTrue(outside.seen.isNotEmpty() && outside.seen.all { it.getHeader("X-Through") == null })
     }
 
     @Test
@@ -482,6 +487,8 @@ class HomeAssistantOfflineTest {
         val blobs = MapBlobs()
         var now = 1_000_000L
         val first = ha(cache = HaCache(blobs, "https://outside.example/"), now = { now })
+        // Outside stalls, so home answers this read and no late request of it reaches home after.
+        outside.policy = SocketPolicy.NO_RESPONSE
         runBlocking { first.refresh() }
         // Only what a row needs is kept.
         assertTrue(blobs.map.values.single().contains("friendly_name"))
