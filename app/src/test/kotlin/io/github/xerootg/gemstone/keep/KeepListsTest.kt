@@ -228,9 +228,38 @@ class KeepListsTest {
         google.write = { "{}" }
         lists.setChecked("eggs", true)
         settle()
-        assertEquals(false, items()["eggs"])
-        assertEquals(KeepLists.CHANGE_FAILED, lists.view.value.line)
         assertEquals(listOf(false, true, false), notesCalls().drop(1).map { it.sentNodes().isNotEmpty() })
+        // It may have gone, and the read after it does not show it: it stays, shown as made,
+        // marked to be checked, not undone as refused.
+        assertEquals(true, items()["eggs"])
+        assertEquals(KeepLists.CHANGE_UNSURE, lists.view.value.line)
+        assertTrue(waiting.map.isNotEmpty())
+        // The next round reads first; still not there, it goes again, and this time is answered.
+        google.write = { node -> changes("v2", node.toString()) }
+        lists.sendWaiting()
+        settle()
+        assertEquals(listOf(false, true, false, false, true), notesCalls().drop(1).map { it.sentNodes().isNotEmpty() })
+        assertTrue(waiting.map.isEmpty())
+    }
+
+    @Test
+    fun `a tick answered unreadably that the next read shows taken counts as gone`() {
+        signIn()
+        google.reads[null] = first
+        lists.refresh()
+        settle()
+        // Google takes it but its answer cannot be read; the read after it shows the line ticked.
+        google.reads["v1"] = changes("v1")
+        google.write = {
+            google.reads["v1"] = changes("v2", node("eggs", KeepTree.LIST_ITEM, parent = "list-1", sort = 20, text = "eggs", checked = true, version = "2"))
+            "{}"
+        }
+        lists.setChecked("eggs", true)
+        settle()
+        assertEquals(true, items()["eggs"])
+        assertTrue(waiting.map.isEmpty())
+        // Sent once only.
+        assertEquals(1, notesCalls().count { it.sentNodes().isNotEmpty() })
     }
 
     @Test

@@ -91,6 +91,9 @@ class KeepLists(
     // null when it did; under [lock].
     private var unreached: SourceTrouble? = null
 
+    // Whether the last tick sent was answered in a way that could not be read, leaving it unsure; under [lock].
+    @Volatile private var unsure = false
+
     private val _view = MutableStateFlow(View())
     val view: StateFlow<View> = _view
 
@@ -203,6 +206,12 @@ class KeepLists(
     }
 
     private fun settled(entry: OutboxEntry<Boolean>, outcome: Outcome) {
+        // One left unsure by an answer that could not be read keeps the line saying so.
+        if (outcome == Outcome.Unknown && unsure) {
+            unsure = false
+            publish()
+            return
+        }
         when (outcome) {
             Outcome.NotSent, Outcome.Unknown -> say(if (unreached == SourceTrouble.Offline) WAITING else WAITING_UNREACHABLE)
             // Refused, it goes from the outbox and the line already says why.
@@ -247,6 +256,16 @@ class KeepLists(
                 val line = troubleWords(SourceTrouble.Untrusted, KeepAccount.SERVICE)
                 say(line)
                 return Outcome.Refused(line)
+            }
+            if (e.kind == KeepApi.Failure.Kind.Changed) {
+                // Google said it took the tick but its answer could not be read: it may have
+                // gone. What it holds is read now; already as asked, it went. Otherwise, or when
+                // that read cannot be made, it stays marked as maybe arrived, and the read before
+                // it goes again settles it.
+                say(CHANGE_UNSURE)
+                if (read(keepLine = true) && tree.checked(itemId) == checked) return Outcome.Sent
+                unsure = true
+                return Outcome.Unknown
             }
             // The service refused it: what it holds is read again, never assumed.
             say(CHANGE_FAILED)
@@ -448,6 +467,7 @@ class KeepLists(
         private const val MOST_PAGES = 50
 
         const val CHANGE_FAILED = "that change did not go through: try it again"
+        const val CHANGE_UNSURE = "google keep's answer could not be read: the tick is checked before it goes again"
         const val WAITING = "offline: the tick is sent once back online"
         const val WAITING_UNREACHABLE = "google keep unreachable: the tick is sent once it answers"
         const val OFFLINE_UNREAD = "offline"
