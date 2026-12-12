@@ -15,7 +15,7 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
  * kept in plain preferences, and the sign-in itself only sealed, beside it (see [AccountStore]).
  * [id] is also the source name in every media id from this account, so it never changes.
  * [device] is the name this phone goes by on a sync server, for the kinds that ask for one.
- * A Home Assistant server may also have a [homeAddress] on the home network, tried first, and
+ * A Home Assistant server may also have a [homeAddress] on the home network, asked along with [address], and
  * the [homeWifi] networks that address is tried on (none named means any).
  */
 @Serializable
