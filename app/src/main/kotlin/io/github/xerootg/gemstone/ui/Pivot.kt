@@ -37,6 +37,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ColorProducer
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
@@ -46,9 +47,13 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.util.lerp
-import io.github.xerootg.gemstone.motion.GemMotion
 import io.github.xerootg.gemstone.motion.GemRelease
+import io.github.xerootg.gemstone.motion.SectionMoves
+import io.github.xerootg.gemstone.motion.SectionPull
+import io.github.xerootg.gemstone.motion.canvasPx
+import io.github.xerootg.gemstone.motion.gemContentTaken
 import io.github.xerootg.gemstone.motion.gemStrip
+import io.github.xerootg.gemstone.motion.gemStripLine
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -61,9 +66,14 @@ import kotlin.math.roundToInt
  * first comes to the last. The names can be dragged sideways too, and a tapped name is reached
  * the shortest way round. Changing section does not slide whole pages: the old content moves a
  * short way toward the side it leaves by and fades while the new content comes in the same
- * short way from the other side. [page] is given the section to show, counted from 0. A page
- * that moves to a section by itself (after a choice in another) passes its own [pivot]. The strip
- * moves as its screen's kind declares (see [gemStrip]).
+ * short way from the other side, the same timed move however the change started (see
+ * [SectionMoves]); [sectionMoves] lets a section arrive from the right on its own curve. Dragging
+ * the content pulls only the section in view, which gives way like the end of a list; let go far
+ * or fast enough it changes section, otherwise it settles back (see [SectionPull]). [page] is
+ * given the section to show, counted from 0. A page that moves to a section by itself (after a
+ * choice in another) passes its own [pivot]. The strip moves on its own as its screen's kind
+ * declares (see [gemStrip]), and the sections take the move of the content block they sit in
+ * (see [gemContentTaken]), so the strip is never carried by the content's move.
  */
 @Composable
 fun GemPivot(
@@ -71,11 +81,12 @@ fun GemPivot(
     modifier: Modifier = Modifier,
     caption: String? = null,
     pivot: PivotState = rememberPivotState { tabs.size },
+    sectionMoves: (Int) -> SectionMoves = { SectionMoves.Standard },
     page: @Composable (Int) -> Unit,
 ) {
     val pager = pivot.pager
-    val slideUnits = GemMotion.SectionSlide
     val names = rememberUpdatedState(tabs)
+    val movesOf = rememberUpdatedState(sectionMoves)
     // Before the pages are first laid out, so they start on the section and not the saved page.
     DisposableEffect(pivot) {
         pivot.comeBack(names.value)
@@ -83,9 +94,15 @@ fun GemPivot(
     }
     LaunchedEffect(pivot) { pivot.holdSection { names.value } }
     // A field has no business keeping the keyboard up for a section being left, so moving
-    // between sections takes focus away first.
+    // between sections takes focus away first, and so does a pull on the content.
     val focus = LocalFocusManager.current
     LaunchedEffect(pager) { snapshotFlow { pager.isScrollInProgress }.collect { if (it) focus.clearFocus() } }
+    val density = LocalDensity.current
+    val reach = with(density) { gemUnits(SectionPull.Reach).toPx() }
+    val breakAt = with(density) { gemUnits(SectionPull.Break).toPx() }
+    val fling = gemFlingSpeed()
+    val latestReach = rememberUpdatedState(reach)
+    val pull = remember(pivot) { SectionPullDrag(pivot) { latestReach.value } }
     // What each section holds (where its list was scrolled) is kept by section, not by page, so
     // it is the same whichever lap the section is reached on, and by the section's name, so it
     // stays with that section when others come or go before it. Only one page shows a section
@@ -93,27 +110,40 @@ fun GemPivot(
     val saved = rememberSaveableStateHolder()
     val holders = remember(pivot) { mutableStateMapOf<String, Int>() }
     Column(modifier.fillMaxSize()) {
-        // One motion layer for the strip and its caption, so they move as one piece. Both stand
-        // a little in front of the page, so they show slightly larger and further out than the
-        // content plane would put them; the numbers here are where they show. The caption is
-        // placed by its baseline below the strip's foot, so it adds nothing to the strip's height.
-        Box(Modifier.height(gemUnits(45f)).padding(start = gemUnits(StripLeft)).gemStrip()) {
-            PivotStrip(tabs, pivot, Modifier.fillMaxHeight())
+        // The strip and its caption stand a little in front of the page, so they show slightly
+        // larger and further out than the content plane would put them; the numbers here are
+        // where they show. The caption is placed by its baseline below the strip's foot, so it
+        // adds nothing to the strip's height. Each moves on its own, outside the sections' move.
+        Box(Modifier.height(gemUnits(45f)).padding(start = gemUnits(StripLeft))) {
+            PivotStrip(tabs, pivot, Modifier.fillMaxHeight().gemStrip())
             if (caption != null) {
-                GemText(caption, GemType.Heading, Modifier.padding(start = gemUnits(1f)).baselineAt(CaptionBaseline))
+                GemText(caption, GemType.Heading, Modifier.padding(start = gemUnits(1f)).baselineAt(CaptionBaseline).gemStripLine())
             }
         }
+        // The pages never follow a finger themselves: only the timed change and the strip move them.
         HorizontalPager(
             pager,
-            Modifier.weight(1f).padding(top = gemUnits(6f)),
+            Modifier.weight(1f).padding(top = gemUnits(6f))
+                .draggable(
+                    pull,
+                    Orientation.Horizontal,
+                    enabled = tabs.isNotEmpty(),
+                    onDragStarted = { focus.clearFocus() },
+                    onDragStopped = { velocity -> pivot.letGo(velocity, breakAt, fling) },
+                )
+                .gemContentTaken(),
+            userScrollEnabled = false,
             key = { PivotPageKey(it, PivotLoop.keepKey(names.value, pivot.sectionOf(it))) },
         ) { index ->
             Box(
                 Modifier.fillMaxSize().graphicsLayer {
-                    // Where this page sits, in pages from the one in view.
+                    // Where this page sits, in pages from the one in view; the pager's own place
+                    // for it is taken back out, so only the section change and a pull move it.
                     val away = index - pager.currentPage - pager.currentPageOffsetFraction
-                    translationX = -away * size.width + away.coerceIn(-1f, 1f) * size.width * slideUnits / 272f
-                    alpha = 1f - abs(away).coerceIn(0f, 1f)
+                    val at = movesOf.value(pivot.sectionOf(index)).at(away, entering = index == pivot.arriving)
+                    val held = if (index == pivot.heldPage) pivot.held else 0f
+                    translationX = -away * size.width + canvasPx(at.x, size.width) + held
+                    alpha = at.alpha
                 },
             ) { PivotPage(index, pivot, names.value, saved, holders, page) }
         }
@@ -192,6 +222,19 @@ private class StripSteps {
     var widths = IntArray(0)
 
     fun of(page: Int): Int = widths.getOrElse(page - first) { 0 }
+}
+
+/** A finger on the content pulls the section in view, giving way toward [reach] pixels. */
+private class SectionPullDrag(private val pivot: PivotState, private val reach: () -> Float) : DraggableState {
+    private val scope = object : DragScope {
+        override fun dragBy(pixels: Float) = pivot.pullBy(pixels, reach())
+    }
+
+    override fun dispatchRawDelta(delta: Float) = pivot.pullBy(delta, reach())
+
+    override suspend fun drag(dragPriority: MutatePriority, block: suspend DragScope.() -> Unit) {
+        pivot.pulling(dragPriority) { scope.block() }
+    }
 }
 
 /**

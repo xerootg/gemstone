@@ -801,16 +801,25 @@ toward you), not sideways.
   the page and cropped by the screen. It flies from the word's place and back, and grows on
   and fades out when you go a level deeper.
 - `Modifier.gemContent()`, `gemHeader()`, `gemStrip()`: the page body, an item page's title
-  lines and a twist page's strip, each moving as its screen's kind declares. The body arrives
+  lines and a twist page's strip, each moving as its screen's kind declares. The strip holds
+  still while you go deeper and fades up in place when you come back. The body arrives
   as one block; rows never fade in one by one.
 - `GemPivot`: the twist strip of section names over swipeable pages. The sections loop: the
   current name sits at the left and every other follows it in order, round past the last to
   the first, so a swipe either way always reaches the next one, and a tapped name is reached
-  the shortest way round. The names can be dragged as well as the pages. The section in view is
-  held by its name: when sections come or go, on screen or while the twist was away, it stays on
-  (or comes back to) that section, which keeps what it held. A page that moves the twist itself
-  keeps a `PivotState`. The messaging page arrives more slowly, its strip growing from further
-  down.
+  the shortest way round. The names can be dragged as well as the content. The section in view
+  is held by its name: when sections come or go, on screen or while the twist was away, it stays
+  on (or comes back to) that section, which keeps what it held. `PivotState` owns every change of
+  section: tapping a name, flinging the names and letting go of the content all end in the same
+  14-frame timed move
+  (`SectionMoves`: the old section slides 80 units toward its side and fades as the new one
+  comes in from the other side; a section may start slowly as it arrives from the right).
+  Dragging the content pulls only the section in view on the edge curve (`SectionPull`); let
+  go past 20 units or at flick speed it changes section, otherwise it settles back. The strip
+  moves on its own, never inside the sections' move: the twist takes its page's content move
+  onto the sections alone (`gemContentTaken`), and library twist pages are a `SectionList`,
+  whose sections move only in depth. A page that moves the twist itself keeps a `PivotState`.
+  The messaging page arrives more slowly, its strip growing from further down.
 - `Modifier.gemMotion(Moves)`: one part's own move in depth for each kind of transition, with
   its delay and length in frames; the kinds' tables are built from it, and now playing moves
   its many parts with it directly. Every move is drawn by `Depth.at`: the distance is what is

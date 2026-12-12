@@ -1,19 +1,31 @@
 package io.github.xerootg.gemstone.ui
 
-import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.AnimationSpec
+import androidx.compose.animation.core.animate
+import androidx.compose.foundation.MutatePriority
+import androidx.compose.foundation.MutatorMutex
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
-import io.github.xerootg.gemstone.motion.GemMotion
-import io.github.xerootg.gemstone.motion.Settle
+import io.github.xerootg.gemstone.motion.GemRelease
+import io.github.xerootg.gemstone.motion.RubberBand
+import io.github.xerootg.gemstone.motion.SectionMoves
+import io.github.xerootg.gemstone.motion.SectionPull
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlin.math.abs
@@ -158,11 +170,15 @@ internal object PivotLoop {
  * Which section of a [GemPivot] is in view, and the way to move it. A page that moves to a
  * section by itself (after a choice in another) keeps one of these and passes it to the twist.
  * Sections are counted from 0 in the order the twist names them.
+ *
+ * It is the one owner of section changes: every change, however it started, is the timed move
+ * of [toPage] (see [SectionMoves]), and a finger on the content only pulls the section in view
+ * until it is let go (see [SectionPull]).
  */
 @Stable
 class PivotState internal constructor(
     internal val pager: PagerState,
-    private val held: HeldSection = HeldSection(),
+    private val kept: HeldSection = HeldSection(),
     private val count: () -> Int,
 ) {
     val sections: Int get() = count()
@@ -185,8 +201,66 @@ class PivotState internal constructor(
         toPage(PivotLoop.target(pager.currentPage, section, count()))
     }
 
+    /**
+     * The page a timed change moving on is bringing in from the right, while it runs, so that
+     * section can arrive on its own curve.
+     */
+    internal var arriving by mutableStateOf<Int?>(null)
+        private set
+
+    /** The one timed change of section, to [page]. */
     internal suspend fun toPage(page: Int) {
-        pager.animateScrollToPage(page, animationSpec = tween(GemMotion.SectionChange, easing = Settle.Soft))
+        arriving = page.takeIf { it > pager.currentPage + pager.currentPageOffsetFraction }
+        try {
+            pager.animateScrollToPage(page, animationSpec = SectionMoves.change())
+        } finally {
+            if (arriving == page) arriving = null
+        }
+    }
+
+    /** How far a finger holds the content of [heldPage] off its place, in pixels, negative to the left. */
+    internal var held by mutableFloatStateOf(0f)
+        private set
+
+    internal var heldPage by mutableIntStateOf(0)
+        private set
+
+    // A finger takes the pull from a settle still running, and a settle waits for no finger.
+    private val pull = MutatorMutex()
+
+    /** Runs [block] while it holds the pull, with [priority] against what holds it already. */
+    internal suspend fun pulling(priority: MutatePriority, block: suspend () -> Unit) {
+        pull.mutate(priority) { block() }
+    }
+
+    /**
+     * A finger moving [delta] pixels along the content: the section in view gives way on the
+     * edge's curve toward [reach] pixels. A pull caught on its way back goes on from where it is.
+     */
+    internal fun pullBy(delta: Float, reach: Float) {
+        if (held == 0f) heldPage = pager.currentPage
+        held = RubberBand.offset(RubberBand.pull(held, reach) + delta, reach)
+    }
+
+    /**
+     * The finger let go, moving at [velocity] pixels a second: on to the next or back to the one
+     * before with the timed change when the pull reached [breakPx] or the release was a flick
+     * past [fling], otherwise back into place. With one section there is nowhere to go.
+     */
+    internal suspend fun letGo(velocity: Float, breakPx: Float, fling: Float) {
+        val step = if (count() > 1) SectionPull.step(held, velocity, breakPx, fling) else 0
+        if (step == 0) return settlePull(GemRelease.settle())
+        coroutineScope {
+            // The pull eases out as the section leaves, so the hand-over from finger to change is unbroken.
+            launch { settlePull(SectionMoves.change()) }
+            toPage(heldPage + step)
+        }
+    }
+
+    private suspend fun settlePull(spec: AnimationSpec<Float>) {
+        pulling(MutatePriority.Default) {
+            animate(held, 0f, animationSpec = spec) { value, _ -> held = value }
+        }
     }
 
     /**
@@ -195,9 +269,9 @@ class PivotState internal constructor(
      * out, so the saved page is never shown first as whatever section it reads as now.
      */
     internal fun comeBack(names: List<String>) {
-        if (!held.ever) return
+        if (!kept.ever) return
         val sections = count()
-        val section = (PivotLoop.find(names, held.name, held.occurrence) ?: held.section).coerceIn(0, (sections - 1).coerceAtLeast(0))
+        val section = (PivotLoop.find(names, kept.name, kept.occurrence) ?: kept.section).coerceIn(0, (sections - 1).coerceAtLeast(0))
         val target = PivotLoop.target(pager.currentPage, section, sections)
         if (target != pager.currentPage) pager.requestScrollToPage(target)
     }
@@ -223,17 +297,17 @@ class PivotState internal constructor(
             if (was != null && was.names == now.names && was.sections == sections) {
                 val shown = PivotLoop.sectionOf(now.page, sections)
                 before = now.copy(section = shown)
-                held.keep(now.names, shown)
+                kept.keep(now.names, shown)
                 return@collect
             }
             val section = when {
                 was != null -> PivotLoop.find(now.names, was.names.getOrNull(was.section), PivotLoop.occurrence(was.names, was.section))
                     ?: was.section
-                held.ever -> PivotLoop.find(now.names, held.name, held.occurrence) ?: held.section
+                kept.ever -> PivotLoop.find(now.names, kept.name, kept.occurrence) ?: kept.section
                 else -> PivotLoop.sectionOf(now.page, sections)
             }.coerceIn(0, (sections - 1).coerceAtLeast(0))
             before = now.copy(section = section)
-            held.keep(now.names, section)
+            kept.keep(now.names, section)
             val target = PivotLoop.target(now.page, section, sections)
             if (target != now.page) {
                 try {
@@ -244,7 +318,7 @@ class PivotState internal constructor(
                     currentCoroutineContext().ensureActive()
                     val shown = PivotLoop.sectionOf(now.page, sections)
                     before = now.copy(section = shown)
-                    held.keep(now.names, shown)
+                    kept.keep(now.names, shown)
                 }
             }
         }
