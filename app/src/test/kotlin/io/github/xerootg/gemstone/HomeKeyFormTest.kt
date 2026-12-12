@@ -169,7 +169,8 @@ class HomeKeyFormTest {
         walk(root.semanticsOwner.unmergedRootSemanticsNode)
         // A page still leaving may be in the tree too; only the arriving page takes input.
         val shown = boxes.sortedBy { it.positionInRoot.y }
-        assertEquals("text boxes on the page", 2, shown.size)
+        // The address and the token, then the optional home network address and home Wi-Fi names.
+        assertEquals("text boxes on the page", 4, shown.size)
         return shown[0] to shown[1]
     }
 

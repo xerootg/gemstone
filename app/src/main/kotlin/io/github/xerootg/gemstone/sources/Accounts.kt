@@ -15,9 +15,20 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
  * kept in plain preferences, and the sign-in itself only sealed, beside it (see [AccountStore]).
  * [id] is also the source name in every media id from this account, so it never changes.
  * [device] is the name this phone goes by on a sync server, for the kinds that ask for one.
+ * A Home Assistant server may also have a [homeAddress] on the home network, asked along with [address], and
+ * the [homeWifi] networks that address is tried on (none named means any).
  */
 @Serializable
-data class Account(val id: String, val kind: String, val address: String, val user: String, val label: String, val device: String = "") {
+data class Account(
+    val id: String,
+    val kind: String,
+    val address: String,
+    val user: String,
+    val label: String,
+    val device: String = "",
+    val homeAddress: String = "",
+    val homeWifi: List<String> = emptyList(),
+) {
     /** One line about the account for a list: who on which server, and any trouble. */
     fun summary(trouble: SourceTrouble?): String {
         // An account signed in with a key may have no user name.

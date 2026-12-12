@@ -69,21 +69,23 @@ internal fun sceneAction(entity: HaEntity) =
  * sent is still under way. A locked lock's tap unlocks it, which is guarded. Any other settled
  * state's tap locks it, which is plain: an unlocked or open door, and a jammed one, where
  * locking is the safe way to try. While it moves, or while the server cannot say, a tap does
- * nothing and the row says why. [stale], the line for a read that failed or one too old to show,
- * means the state last read may no longer be true: the action then carries no state and cannot
- * be used, even while an action on it is under way.
+ * nothing and the row says why.
+ *
+ * [lastKnown], the mark for a state that may no longer be true (a read that failed, or one too
+ * old to be the state now), is shown after the state, and the tap is decided on that state all
+ * the same, except that a lock last seen moving or not known is offered locking, the safe way:
+ * the action reads the lock before it is sent and goes only if the lock still stands as shown.
  */
-internal fun lockAction(entity: HaEntity, pending: String? = null, stale: String? = null): AutomationAction {
-    if (stale != null) {
-        return AutomationAction(haActionId(entity.entityId), entity.name, "lock", Risk.Plain, HaVerb.LOCK, blocked = "state not known: $stale", needsCode = entity.needsCode)
-    }
+internal fun lockAction(entity: HaEntity, pending: String? = null, lastKnown: String? = null): AutomationAction {
     val state = pending ?: entity.state
-    val base = AutomationAction(haActionId(entity.entityId), entity.name, "lock", Risk.Plain, HaVerb.LOCK, lockWords(state), needsCode = entity.needsCode)
-    return when (state) {
-        "locked" -> base.copy(risk = Risk.Guarded, verb = HaVerb.UNLOCK)
-        "unlocked", "open", "jammed" -> base
-        "locking", "unlocking", "opening" -> base.copy(blocked = "$state: wait for it to finish")
-        "unavailable" -> base.copy(blocked = "the server reports it unavailable")
+    val words = lockWords(state) + (lastKnown?.let { " · $it" } ?: "")
+    val base = AutomationAction(haActionId(entity.entityId), entity.name, "lock", Risk.Plain, HaVerb.LOCK, words, needsCode = entity.needsCode)
+    return when {
+        state == "locked" -> base.copy(risk = Risk.Guarded, verb = HaVerb.UNLOCK)
+        state == "unlocked" || state == "open" || state == "jammed" -> base
+        lastKnown != null && pending == null -> base
+        state == "locking" || state == "unlocking" || state == "opening" -> base.copy(blocked = "$state: wait for it to finish")
+        state == "unavailable" -> base.copy(blocked = "the server reports it unavailable")
         else -> base.copy(blocked = "the server does not know its state")
     }
 }
