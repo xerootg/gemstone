@@ -422,6 +422,9 @@ class AudiobookshelfSource internal constructor(
     // there is one: a report that lands lets go of any place still waiting for the item, and one
     // the server could not be reached for waits in its place as [place], stamped when reported.
     private suspend fun sync(id: MediaId, play: Play, body: JsonObject, stopped: Boolean, place: WaitingPlace, path: String?, turn: Outbox<WaitingPlace>.Turn?): Boolean {
+        // Its turn came after the account's outbox was let go (signed in again as someone else,
+        // or out): the report belongs to an identity that is going, and nothing of it is sent.
+        if (turn != null && !turn.open) return false
         try {
             client.post<Unit>("api/session/${play.session}/${if (stopped) "close" else "sync"}", body, null)
             if (path != null) turn?.forget(path)

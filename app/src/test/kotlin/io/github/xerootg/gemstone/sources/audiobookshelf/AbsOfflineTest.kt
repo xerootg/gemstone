@@ -129,7 +129,7 @@ class AbsOfflineTest {
         network.reach.value = Reach.Internet
         val patching = kotlinx.coroutines.CompletableDeferred<Unit>()
         val release = java.util.concurrent.CountDownLatch(1)
-        val written = java.util.Collections.synchronizedList(ArrayList<Double>())
+        val written = java.util.concurrent.CopyOnWriteArrayList<Double>()
         val noted = java.util.concurrent.atomic.AtomicLong()
         val gets = java.util.concurrent.atomic.AtomicInteger()
         server.dispatcher = object : okhttp3.mockwebserver.Dispatcher() {
@@ -166,7 +166,7 @@ class AbsOfflineTest {
 
     @Test
     fun aNewerPlaceStillGoesAfterAnOlderWriteWhoseAnswerWasLostAndARestart() = runBlocking {
-        val written = java.util.Collections.synchronizedList(ArrayList<Double>())
+        val written = java.util.concurrent.CopyOnWriteArrayList<Double>()
         val noted = java.util.concurrent.atomic.AtomicLong()
         val restartedYet = java.util.concurrent.atomic.AtomicBoolean(false)
         server.dispatcher = object : okhttp3.mockwebserver.Dispatcher() {
@@ -298,7 +298,7 @@ class AbsOfflineTest {
 
     @Test
     fun aPlaceReportedWhilePlayingIsNeverWrittenOverByAnOlderOneWaiting() = runBlocking {
-        val requests = java.util.Collections.synchronizedList(ArrayList<String>())
+        val requests = java.util.concurrent.CopyOnWriteArrayList<String>()
         val release = java.util.concurrent.CountDownLatch(1)
         server.dispatcher = object : okhttp3.mockwebserver.Dispatcher() {
             override fun dispatch(request: okhttp3.mockwebserver.RecordedRequest): MockResponse {
@@ -338,6 +338,45 @@ class AbsOfflineTest {
         val writes = requests.filter { it.startsWith("PATCH") || it.contains("/sync") }
         assertEquals(listOf("PATCH /api/me/progress/li-p0/ep-2 700", "POST /api/session/play-2/sync 800"), writes.takeLast(2))
         assertTrue(places.waiting().isEmpty())
+    }
+
+    @Test
+    fun aLiveReportWhoseTurnComesAfterItsAccountsOutboxWasLetGoSendsNothing() = runBlocking {
+        val requests = java.util.concurrent.CopyOnWriteArrayList<String>()
+        val release = java.util.concurrent.CountDownLatch(1)
+        server.dispatcher = object : okhttp3.mockwebserver.Dispatcher() {
+            override fun dispatch(request: okhttp3.mockwebserver.RecordedRequest): MockResponse {
+                val path = request.requestUrl!!.encodedPath
+                requests += "${request.method} $path"
+                return when {
+                    path.endsWith("/play/ep-2") -> MockResponse().setBody(AbsCanned.episodeSession).setHeader("Content-Type", "application/json")
+                    request.method == "GET" -> {
+                        release.await(5, TimeUnit.SECONDS)
+                        MockResponse().setResponseCode(404)
+                    }
+                    else -> MockResponse().setBody("{}")
+                }
+            }
+        }
+        val source = source()
+        source.stream(episode)
+        source.report(episode, PlayReport(PlayReport.Stage.Started, 0, paused = false))
+        network.reach.value = Reach.None
+        source.report(episode, PlayReport(PlayReport.Stage.Progress, 700_000, paused = true))
+        network.reach.value = Reach.Internet
+        // A replay holds the turn; a live report waits for it, and meanwhile the account is
+        // signed in again as someone else, so its outbox is being let go.
+        val replay = source.sendPlaces()!!
+        waitUntil { requests.any { it.startsWith("GET") } }
+        val live = launch(Dispatchers.IO) { source.report(episode, PlayReport(PlayReport.Stage.Progress, 800_000, paused = false)) }
+        delay(200)
+        val retiring = launch(Dispatchers.IO) { places.retire() }
+        delay(200)
+        release.countDown()
+        replay.join()
+        live.join()
+        retiring.join()
+        assertTrue(requests.none { it.contains("/sync") })
     }
 
     @Test

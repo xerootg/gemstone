@@ -58,8 +58,10 @@ class FileBlobs(private val dir: File) : Blobs {
         }
     }
 
-    // A file being written whole leaves a backup or a new copy beside it for a moment: only the names themselves count.
-    override fun names(): List<String> = dir.list()?.filter { !it.endsWith(".bak") && !it.endsWith(".new") }.orEmpty()
+    // A file being written whole leaves a backup or a new copy beside it for a moment. A backup
+    // can be all that is left of a write cut short (the old text, which a read brings back), so
+    // it counts under its file's own name; a new copy never finished does not count.
+    override fun names(): List<String> = dir.list()?.filter { !it.endsWith(".new") }?.map { it.removeSuffix(".bak") }?.distinct().orEmpty()
 
     private fun <T> locked(name: String, use: (AtomicFile) -> T): T {
         val file = File(dir, name)
