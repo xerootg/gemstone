@@ -302,4 +302,18 @@ class NextcloudTest {
         server.takeRequest()
         assertEquals("DELETE", server.takeRequest().method)
     }
+
+    @Test
+    fun aSignOutThatFailsAfterANewSignInLeavesNoLineOnIt() {
+        account.save(NextcloudLogin(server.url("/"), "sam", "old-pass"))
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                // A new sign-in finishes while the old app password's deletion is still on its way.
+                account.save(NextcloudLogin(server.url("/"), "sam", "new-pass"))
+                return MockResponse().setResponseCode(503)
+            }
+        }
+        runBlocking { nextcloud.signOut() }
+        assertNull(nextcloud.trouble.value)
+    }
 }

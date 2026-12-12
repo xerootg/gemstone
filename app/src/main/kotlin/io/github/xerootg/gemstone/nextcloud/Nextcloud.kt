@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * The owner's Nextcloud: signing in through the login flow, reading who signed in and the
@@ -67,12 +68,16 @@ class Nextcloud(
     // sign-in stopped in between is never kept.
     private val turn = Any()
 
+    // Counts sign-ins started, so a sign-out's late answer says nothing once another has begun.
+    private val attempts = AtomicInteger()
+
     /**
      * Starts a sign-in on the server the owner typed and waits, in [scope], for access to be
      * granted. A sign-in already waiting is stopped first. Call on the main thread.
      */
     suspend fun startSignIn(typed: String): Start {
         stopSignIn()
+        attempts.incrementAndGet()
         val server = NextcloudLoginFlow.server(typed) ?: return Start.Problem(ServerAddress.BAD_ADDRESS)
         val started = try {
             withContext(Dispatchers.IO) { flow.start(server) }
@@ -209,6 +214,7 @@ class Nextcloud(
      */
     suspend fun signOut() = withContext(Dispatchers.IO + NonCancellable) {
         stopSignIn()
+        val attempt = attempts.get()
         val login = account.login()
         account.forget()
         _trouble.value = null
@@ -216,8 +222,10 @@ class Nextcloud(
         try {
             client.deleteAppPassword(login)
         } catch (e: NextcloudException) {
-            // Already gone at the server is as good as deleted.
-            if (e.kind != NextcloudException.Kind.SignedOut) _trouble.value = NOT_DELETED
+            // Already gone at the server is as good as deleted. The deletion can take a while to
+            // fail; by then a new sign-in may be under way or done, and the line is not about it.
+            val stillSignedOut = attempts.get() == attempt && account.login() == null
+            if (e.kind != NextcloudException.Kind.SignedOut && stillSignedOut) _trouble.value = NOT_DELETED
         }
     }
 

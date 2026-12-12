@@ -106,11 +106,13 @@ private fun SignedOut(nextcloud: Nextcloud, state: NextcloudAccount.State.Signed
         "type the address of your nextcloud server, then sign in on its own page in your browser. this phone gets an app password of its own, listed as gemstone under devices & sessions in nextcloud's security settings.",
         Modifier.gemItem(slot++),
     )
-    // A new address lets go of any line about the last try, so none stays under one it was not about.
+    // A new address lets go of any line about the last try, and stops a sign-in waiting on the
+    // old one, so neither the lines nor the plain-http warning speak of an address no longer shown.
     val edit = { typed: String ->
         address = typed
         said = null
         nextcloud.dismissEnded()
+        if (nextcloud.signIn.value is Nextcloud.SignIn.Waiting) nextcloud.stopSignIn()
     }
     GemTextBox(address, edit, "server address", Modifier.gemItem(slot++), kind = EntryKind.Address)
     // Always present, so what is below does not jump as the address is typed.
@@ -122,13 +124,17 @@ private fun SignedOut(nextcloud: Nextcloud, state: NextcloudAccount.State.Signed
         GemWideButton(GemIcon.Forward, if (busy) "asking the server…" else "sign in in the browser", Modifier.gemItem(slot), enabled = !busy && address.isNotBlank()) {
             busy = true
             said = null
+            val asked = address
             scope.launch {
-                when (val start = nextcloud.startSignIn(address)) {
-                    is Nextcloud.Start.Open -> if (!openPage(context, start.page)) {
+                val start = nextcloud.startSignIn(asked)
+                when {
+                    // The address was changed while the server was asked: that sign-in is not for it.
+                    address != asked -> nextcloud.stopSignIn()
+                    start is Nextcloud.Start.Open -> if (!openPage(context, start.page)) {
                         nextcloud.stopSignIn()
                         said = noBrowser
                     }
-                    is Nextcloud.Start.Problem -> said = start.line
+                    start is Nextcloud.Start.Problem -> said = start.line
                 }
                 busy = false
             }
