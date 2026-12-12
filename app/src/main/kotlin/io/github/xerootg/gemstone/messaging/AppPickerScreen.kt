@@ -13,7 +13,6 @@ import io.github.xerootg.gemstone.ui.GemScreen
 import io.github.xerootg.gemstone.ui.lettered
 import io.github.xerootg.gemstone.ui.gemUnits
 import io.github.xerootg.gemstone.ui.Explain
-import io.github.xerootg.gemstone.ui.chosen
 import io.github.xerootg.gemstone.ui.onOffLine
 
 /**
@@ -37,7 +36,7 @@ fun AppPickerScreen(app: GemApp) {
             val on = entry.owner in inbox.chosen
             GemRow(
                 title = entry.label,
-                modifier = Modifier.chosen(on),
+                checked = on,
                 detail = onOffLine(on, "suggested".takeIf { entry.owner in inbox.suggested }),
                 leading = if (app.prefs.showIcons) ({ AppIcon(app.apps, entry, gemUnits(RowPictureLarge)) }) else null,
                 pictureRow = true,

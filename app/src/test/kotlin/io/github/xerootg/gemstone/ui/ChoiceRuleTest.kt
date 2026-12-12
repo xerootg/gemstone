@@ -84,27 +84,26 @@ class ChoiceRuleTest {
             "automation/HaSections.kt",
             "messaging/AppPickerScreen.kt",
             "navigation/NavigationAppsScreen.kt",
+            "settings/EarbudsPage.kt",
         )
         for (page in several) {
             val text = sources.getValue(page)
-            assertTrue(page, "Modifier.chosen(" in text && "onOffLine(" in text)
+            assertTrue(page, Regex("""\bchecked\s*=""").containsMatchIn(text) && "onOffLine(" in text)
         }
-        // A settings row of several at once says so through its own parameter, which keeps the
-        // state words first for a screen reader.
-        val earbuds = sources.getValue("settings/EarbudsPage.kt")
-        assertTrue(Regex("""\bchecked\s*=""").containsMatchIn(earbuds) && "onOffLine(" in earbuds)
         // Rows that keep a look of their own (a genre among the catalogue's, the song playing in the
         // queue, a settings row) dim by the same brightness.
-        for (row in listOf("market/MarketRows.kt", "music/MusicRows.kt", "ui/SettingRow.kt")) assertTrue(row, "chosenAlpha" in sources.getValue(row))
+        for (row in listOf("market/MarketRows.kt", "music/MusicRows.kt", "ui/Components.kt", "ui/SettingRow.kt")) assertTrue(row, "chosenAlpha" in sources.getValue(row))
     }
 
-    /** A settings row takes [chosen] through its `checked`, so its state words are not lost. */
+    /**
+     * Pages mark a row of several at once through the row's `checked`, never [chosen] on their
+     * own, so the name alone dims and a settings row keeps its state words first.
+     */
     @Test
-    fun aSettingsRowIsMarkedThroughItsOwnParameter() {
-        val found = sources.filterKeys { it != "ui/SettingRow.kt" }.flatMap { (path, text) ->
-            calls(text, "SettingRow").filter { "Modifier.chosen(" in it }.map { "$path: $it" }
-        }
-        assertEquals(emptyList<String>(), found)
+    fun rowsOfSeveralAreMarkedThroughTheRowsOwnParameter() {
+        val rows = setOf("ui/Choice.kt", "ui/Components.kt", "ui/SettingRow.kt")
+        val found = sources.filterKeys { it !in rows }.filterValues { "Modifier.chosen(" in it }.keys
+        assertEquals(emptySet<String>(), found)
     }
 
     /**

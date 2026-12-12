@@ -42,8 +42,8 @@ const val SettingsTail = 64f
  * [clickLabel] tells a screen reader what a tap does where the name alone does not. Where the
  * name alone does not say what the row is for (an "on" among several), [spoken] is what a
  * screen reader says for it instead. A row that is one of several that may be on at once says so
- * through [checked] instead of [selected]: it takes [chosen], and a screen reader hears "checked"
- * or "not checked" ahead of the [context]. A row whose reason is already
+ * through [checked] instead of [selected]: its name dims while off as a choice's does, and a
+ * screen reader hears "checked" or "not checked" ahead of the [context]. A row whose reason is already
  * said once above it, for all its neighbours, keeps it off the page ([showReason] false) and only
  * greys; a screen reader still hears it. [context] names what the row belongs to, for a screen
  * reader moving from control to control past rows whose names alone ("on", "off") say nothing.
@@ -75,6 +75,7 @@ fun SettingRow(
     val color = when {
         blocked != null -> palette.faint
         selected != null -> palette.text.copy(alpha = chosenAlpha(selected))
+        checked != null -> palette.text.copy(alpha = chosenAlpha(checked))
         else -> palette.text
     }
     Column(

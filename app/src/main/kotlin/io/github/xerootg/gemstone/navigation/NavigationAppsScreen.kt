@@ -16,7 +16,6 @@ import io.github.xerootg.gemstone.ui.GemScreen
 import io.github.xerootg.gemstone.ui.lettered
 import io.github.xerootg.gemstone.ui.gemUnits
 import io.github.xerootg.gemstone.ui.Explain
-import io.github.xerootg.gemstone.ui.chosen
 import io.github.xerootg.gemstone.ui.onOffLine
 
 /**
@@ -47,7 +46,7 @@ fun NavigationAppsScreen(app: GemApp, open: (Screen) -> Unit) {
             val chosen = pkg in on
             GemRow(
                 title = entry.label,
-                modifier = Modifier.chosen(chosen),
+                checked = chosen,
                 detail = onOffLine(chosen, "default maps app".takeIf { pkg in nav.standIn }, modesFor(pkg, pkg in nav.takesGeo).joinToString(", ") { it.key }),
                 leading = if (app.prefs.showIcons) ({ AppIcon(app.apps, entry, gemUnits(RowPictureLarge)) }) else null,
                 pictureRow = true,

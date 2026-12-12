@@ -3,7 +3,6 @@ package io.github.xerootg.gemstone.ui
 import androidx.compose.foundation.layout.Column
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selectableGroup
@@ -23,10 +22,11 @@ import androidx.compose.ui.state.ToggleableState
  * Two shapes cover every picker:
  * - one value of several: a [ChoiceGroup], plain name rows one under another, the chosen one
  *   bright. An either-or value is two such rows, never one row that flips.
- * - several at once: each row carries [chosen], which dims it when off, and says "on" or "off"
- *   first in its line ([onOffLine]), so the state is in words as well as brightness. A settings
- *   row takes it through its own `checked`, which also keeps the state words first for a screen
- *   reader. Neither shape flips one row's name in place, nor is heard as a switch.
+ * - several at once: each row is given `checked`, a parameter of both [GemRow] and [SettingRow],
+ *   which dims its name while off and marks it [chosen] for a screen reader, and says "on" or
+ *   "off" first in its line ([onOffLine]), so the state is in words as well as brightness.
+ * Either way only the name dims: the line under it is already dimmer, and dimmed again it would
+ * be hard to read. Neither shape flips one row's name in place, nor is heard as a switch.
  */
 
 /** How bright an unchosen option is, against a chosen one at full. */
@@ -36,15 +36,15 @@ const val UnchosenAlpha = 0.6f
 fun chosenAlpha(isChosen: Boolean): Float = if (isChosen) 1f else UnchosenAlpha
 
 /**
- * Marks a row of a picker where several may be on at once: dimmed while off, and heard as a check
- * box that is checked or not. Applied as the row's own modifier, so the state it gives a screen
- * reader stands over the row's plain button role. The row's line says the same through [onOffLine].
+ * What a screen reader hears for a row of a picker where several may be on at once: a check box,
+ * checked or not. The rows apply it outside their own semantics, so it stands over their plain
+ * button role; pages give the rows `checked` rather than using it themselves.
  */
 fun Modifier.chosen(isChosen: Boolean): Modifier =
     semantics {
         toggleableState = ToggleableState(isChosen)
         role = Role.Checkbox
-    }.graphicsLayer { alpha = chosenAlpha(isChosen) }
+    }
 
 /** The line under a row of a several-at-once picker: "on" or "off" first, then [more], between dots. */
 fun onOffLine(isChosen: Boolean, vararg more: String?): String =

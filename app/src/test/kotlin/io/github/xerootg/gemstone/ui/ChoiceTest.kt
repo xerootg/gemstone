@@ -14,7 +14,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.ViewRootForTest
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
@@ -105,8 +104,8 @@ class ChoiceTest {
     @Test
     fun aRowOfSeveralAtOnceIsHeardAsCheckedOrNot() {
         compose {
-            GemRow("signal", Modifier.chosen(true), detail = onOffLine(true)) {}
-            GemRow("molly", Modifier.chosen(false), detail = onOffLine(false)) {}
+            GemRow("signal", checked = true, detail = onOffLine(true)) {}
+            GemRow("molly", checked = false, detail = onOffLine(false)) {}
         }
         val rows = merged().filter { SemanticsProperties.ToggleableState in it.config }
         assertEquals(listOf(ToggleableState.On, ToggleableState.Off), rows.map { it.config[SemanticsProperties.ToggleableState] })

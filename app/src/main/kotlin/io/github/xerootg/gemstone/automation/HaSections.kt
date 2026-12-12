@@ -44,7 +44,6 @@ import io.github.xerootg.gemstone.ui.Status
 import io.github.xerootg.gemstone.ui.Explain
 import io.github.xerootg.gemstone.ui.waiting
 import io.github.xerootg.gemstone.ui.TitleTone
-import io.github.xerootg.gemstone.ui.chosen
 import io.github.xerootg.gemstone.ui.onOffLine
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -318,7 +317,7 @@ private fun EntityPicker(app: GemApp, ha: HomeAssistantActions, domain: String) 
             val gone = view.read && entity.id !in byId
             GemRow(
                 entity.name,
-                Modifier.chosen(on),
+                checked = on,
                 detail = onOffLine(on, HomeAssistantActions.GONE.takeIf { gone }),
                 onLongClick = if (on) {
                     { overlay.show(entity.name, moveEntries(index, chosen.size) { app.automation.choices.move(ha.server, domain, entity.id, it) }) }

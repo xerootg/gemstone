@@ -290,7 +290,8 @@ const val RowPictureLarge = 60f
  * glows and the detail brightens, then the menu opens. Rows of people and messages pass [quick]
  * and answer sooner. A row that cannot be used is greyed and takes no touch. [clickLabel] tells
  * a screen reader what a tap does where the title alone does not. [tone] dims or greys the title;
- * it never takes the accent. [description], where given, is
+ * it never takes the accent. A row of a picker where several may be on at once passes [checked]:
+ * its title dims while off and a screen reader hears a check box. [description], where given, is
  * what a screen reader says for the whole row in place of its text, for a row whose text reads
  * badly aloud; the tap and the hold stay as they are.
  */
@@ -302,6 +303,7 @@ fun GemRow(
     detailLines: Int = 2,
     enabled: Boolean = true,
     tone: TitleTone = TitleTone.Full,
+    checked: Boolean? = null,
     onLongClick: (() -> Unit)? = null,
     leading: (@Composable () -> Unit)? = null,
     pictureRow: Boolean = false,
@@ -321,6 +323,7 @@ fun GemRow(
     HoldTiming(if (quick) GemMotion.SocialHoldMenu else GemMotion.HoldMenu) {
         Row(
             modifier
+                .then(if (checked != null) Modifier.chosen(checked) else Modifier)
                 .fillMaxWidth()
                 .heightIn(min = gemUnits(if (detail == null && !big) 48f else 64f))
                 .then(description?.let { said(it, clickLabel, onClick, onLongClick, enabled) } ?: Modifier)
@@ -341,7 +344,7 @@ fun GemRow(
                     when {
                         !enabled -> palette.faint
                         else -> when (tone) {
-                            TitleTone.Full -> palette.text
+                            TitleTone.Full -> palette.text.copy(alpha = checked?.let(::chosenAlpha) ?: 1f)
                             TitleTone.Dim -> palette.dim
                             TitleTone.Greyed -> palette.faint
                         }
