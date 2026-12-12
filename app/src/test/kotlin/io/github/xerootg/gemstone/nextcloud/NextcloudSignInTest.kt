@@ -4,6 +4,7 @@ import io.github.xerootg.gemstone.backup.InstallBox
 import io.github.xerootg.gemstone.backup.MapFile
 import io.github.xerootg.gemstone.nextcloud.NextcloudLoginFlow.Poll
 import io.github.xerootg.gemstone.nextcloud.NextcloudLoginFlow.Started
+import io.github.xerootg.gemstone.sources.KeyValues
 import io.github.xerootg.gemstone.sources.SecretBox
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -402,6 +403,46 @@ class NextcloudSignInTest {
         advanceUntilIdle()
         assertNull(nextcloud.state.value.trouble)
         assertEquals(Nextcloud.Phase.SignedOut("https://cloud.example/"), nextcloud.state.value.phase)
+    }
+
+    @Test
+    fun aReadOfTheOldAccountEndingAfterANewSignInReadsTheNewOne(): TestResult = play {
+        NextcloudAccount(values, box).save(NextcloudLogin(home, "old", "old-pass"))
+        val old = CompletableDeferred<Pair<NextcloudUser, NextcloudCapabilities>>()
+        fake.onDescribe = { if (it.loginName == "old") old.await() else NextcloudUser("sam", "Sam Example") to NextcloudCapabilities("31.0.4") }
+        fake.onPoll = { Poll.Granted(grant) }
+        val nextcloud = rig()
+        nextcloud.refresh()
+        runCurrent()
+        // The new account is kept while the old one's read is still on its way.
+        start(nextcloud)
+        advanceUntilIdle()
+        old.complete(NextcloudUser("old", "Old Name") to NextcloudCapabilities("30.0.0"))
+        advanceUntilIdle()
+        assertEquals(Nextcloud.Phase.SignedIn("https://cloud.example/", "sam@example.org", "Sam Example", "31.0.4"), nextcloud.state.value.phase)
+    }
+
+    @Test
+    fun theWaitIsKeptOnDiskUntilTheGrantIsKept(): TestResult = play {
+        val order = mutableListOf<String>()
+        val file = object : KeyValues {
+            override fun get(key: String) = values.get(key)
+
+            override fun put(key: String, value: String?) {
+                order += key + if (value == null) " cleared" else ""
+                values.put(key, value)
+            }
+        }
+        fake.onPoll = { Poll.Granted(grant) }
+        val nextcloud = Nextcloud(
+            NextcloudAccount(file, box), NextcloudWaiting(file, box), NextcloudCleanup(file, box),
+            NextcloudClient(NextcloudCalls(OkHttpClient())), root,
+            { testScheduler.currentTime }, { WALL + testScheduler.currentTime }, fake,
+        )
+        start(nextcloud)
+        advanceUntilIdle()
+        assertEquals(grant, nextcloud.account.login())
+        assertTrue(order.indexOf(NextcloudAccount.KEY) < order.indexOf(NextcloudWaiting.KEY + " cleared"))
     }
 
     @Test

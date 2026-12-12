@@ -376,11 +376,7 @@ class Nextcloud(
         val now = signIn
         val current = now is SignIn.Finishing && now.wait == event.wait
         val sealed = event.sealed
-        if (current) {
-            signIn = SignIn.None
-            // Its token has been used, so picking the wait up again could only run out.
-            saved.clear()
-        }
+        if (current) signIn = SignIn.None
         when {
             current && sealed != null -> {
                 // One somehow still kept would be held by no one once replaced, so it is deleted.
@@ -396,6 +392,9 @@ class Nextcloud(
             }
             else -> oblige(event.login.server.toString(), event.login.loginName, sealed?.appPassword, event.login.takeIf { sealed == null })
         }
+        // Its token has been used, so picking the wait up again could only run out. Cleared only
+        // once the grant is kept, so the launcher closing in between still finds the wait.
+        if (current) saved.clear()
     }
 
     private fun stop() {
@@ -428,7 +427,11 @@ class Nextcloud(
     private fun described(event: Event.Read) {
         reading = false
         // A read that ends after a sign-out or a new sign-in says nothing over what that left.
-        if (!account.isKept(event.kept)) return
+        if (!account.isKept(event.kept)) {
+            // The account kept now was skipped while this read ran, so it is read in its turn.
+            read()
+            return
+        }
         trouble = event.answer.fold(
             onSuccess = { (user, capabilities) ->
                 account.described(event.kept, user, capabilities)
