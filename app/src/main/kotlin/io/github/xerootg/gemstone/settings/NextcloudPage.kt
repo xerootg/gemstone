@@ -79,7 +79,7 @@ private fun SignedIn(nextcloud: Nextcloud, state: NextcloudAccount.State.SignedI
     var slot = 0
     FormNote("signed in as $who at $host.", Modifier.gemItem(slot++))
     FormNote(if (state.version.isBlank()) "reading the server's version…" else "nextcloud ${state.version}", Modifier.gemItem(slot++))
-    FormNote(trouble.orEmpty(), Modifier.gemItem(slot++).announced())
+    trouble?.let { FormNote(it, Modifier.gemItem(slot++).announced()) }
     Spacer(Modifier.height(gemUnits(16f)))
     SettingRow("sign out", Modifier.gemItem(slot), detail = "deletes this phone's app password at the server and here") {
         // Started even if the page goes in the same instant; signing out turns this page into the signed-out form.

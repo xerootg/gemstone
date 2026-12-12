@@ -7,6 +7,7 @@ import io.github.xerootg.gemstone.data.StoredFiles
 import io.github.xerootg.gemstone.earbuds.EarbudsKeys
 import io.github.xerootg.gemstone.keep.KeepAccount
 import io.github.xerootg.gemstone.nextcloud.NextcloudAccount
+import io.github.xerootg.gemstone.nextcloud.NextcloudWaiting
 import io.github.xerootg.gemstone.scrobbling.ScrobbleSettings
 import io.github.xerootg.gemstone.sources.AccountStore
 import io.github.xerootg.gemstone.sources.ytmusic.MAY_HOLD_DATA
@@ -33,7 +34,8 @@ internal class SettingArea(
  * Left out: whether each permission was asked for (the new install has asked nothing yet, and
  * taking the old answers would stop it asking), the mark that the sign-in browser may hold data
  * (it names this install's browser storage), Google Keep's access token (it runs out within the
- * hour and is made again from the master token, which does go), and the release check's file,
+ * hour and is made again from the master token, which does go), a Nextcloud sign-in waiting for
+ * access to be granted (its token is for that one sign-in on this phone), and the release check's file,
  * which is only what the newest release was when last asked. The Google Keep notes and the
  * Vikunja tasks last read are kept in folders of their own that no area names, so they never go
  * either.
@@ -42,7 +44,7 @@ internal val SettingAreas = listOf(
     SettingArea(StoredFiles.SETTINGS, leftOut = { it.startsWith(Prefs.ASKED) }),
     SettingArea(
         StoredFiles.SIGN_INS,
-        leftOut = { it == MAY_HOLD_DATA || it == KeepAccount.ACCESS },
+        leftOut = { it == MAY_HOLD_DATA || it == KeepAccount.ACCESS || it == NextcloudWaiting.KEY },
         sealed = {
             it.startsWith(AccountStore.SECRET) || it == WebHookStore.KEY || it.startsWith(Automation.COMMANDS) ||
                 it == YtMusicAccount.KEY || it == ScrobbleSettings.OLD_TOKEN || it == KeepAccount.KEY

@@ -22,7 +22,7 @@ import okhttp3.RequestBody.Companion.toRequestBody
 class NextcloudLoginFlow(private val calls: NextcloudCalls) {
     /**
      * A sign-in started: [login] is the page to open in the browser, [token] what the server is
-     * asked with, held only in memory. Never printed whole.
+     * asked with, kept on disk only sealed (see NextcloudWaiting). Never printed whole.
      */
     class Started(val server: HttpUrl, val login: String, val token: String) {
         override fun toString() = "Started(${server.host})"
@@ -35,6 +35,13 @@ class NextcloudLoginFlow(private val calls: NextcloudCalls) {
      */
     class NamedElsewhere(val host: String) : Exception("nextcloud: sign-in page on another host")
 
+    /**
+     * The address was typed with plain http, and the server sends that to https on the same
+     * host. The start is a POST, which is never sent again after a redirect, so the owner is
+     * told to type the https address instead of being told the server is not Nextcloud.
+     */
+    class HttpsOnly : Exception("nextcloud: answers only over https")
+
     /** What one ask gave: not granted yet, or granted with the sign-in. */
     sealed interface Poll {
         data object Pending : Poll
@@ -46,7 +53,11 @@ class NextcloudLoginFlow(private val calls: NextcloudCalls) {
     suspend fun start(server: HttpUrl): Started {
         val url = server.newBuilder().addPathSegment("index.php").addPathSegment("login").addPathSegment("v2").build()
         val request = Request.Builder().url(url).post(ByteArray(0).toRequestBody()).header("Accept", "application/json").build()
-        val answer = send(calls.send, request) { check(it); parse(body(it), StartAnswer.serializer()) }
+        val answer = send(calls.send, request) {
+            if (it.isRedirect && movedToHttps(server, it.header("Location")?.let(url::resolve))) throw HttpsOnly()
+            check(it)
+            parse(body(it), StartAnswer.serializer())
+        }
         val named = answer.login.toHttpUrlOrNull()
         if (named != null && named.host != server.host) throw NamedElsewhere(named.host)
         val login = pageToOpen(server, answer.login) ?: throw NextcloudException(NextcloudException.Kind.Failed)
@@ -105,6 +116,9 @@ class NextcloudLoginFlow(private val calls: NextcloudCalls) {
             val cut = segments.indexOfFirst { it == "index.php" || it == "apps" || it == "login" || it == "remote.php" || it == "ocs" }
             if (cut >= 0) segments.take(cut) else segments
         }
+
+        // Whether a redirect from plain-http [server] goes to https on the same host.
+        private fun movedToHttps(server: HttpUrl, to: HttpUrl?) = !server.isHttps && to != null && to.isHttps && to.host == server.host
 
         /**
          * The page the answer names, if it is a web page on the same host as [server]; over https

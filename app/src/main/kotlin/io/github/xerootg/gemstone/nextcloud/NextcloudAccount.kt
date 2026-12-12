@@ -58,9 +58,18 @@ class NextcloudAccount(private val values: KeyValues, private val box: SecretBox
     /** The id the user's files are kept under: the server's own once read, until then the name signed in with. */
     fun userId(): String? = stored?.let { it.userId.ifBlank { it.loginName } }
 
+    /** A sign-in with its app password sealed, ready for [save]; opaque, so nothing but this class reads it. */
+    class Sealed internal constructor(internal val server: String, internal val loginName: String, internal val appPassword: String)
+
+    /** Seals [login]'s app password: the slow part of keeping a sign-in, done apart so no lock waits on it. */
+    fun seal(login: NextcloudLogin) = Sealed(login.server.toString(), login.loginName, box.seal(login.appPassword))
+
     /** Keeps a new sign-in, sealed, in place of anything kept before. */
+    fun save(login: NextcloudLogin) = save(seal(login))
+
+    /** Keeps a sign-in already sealed, in place of anything kept before. */
     @Synchronized
-    fun save(login: NextcloudLogin) = write(StoredAccount(login.server.toString(), login.loginName, box.seal(login.appPassword)))
+    fun save(sealed: Sealed) = write(StoredAccount(sealed.server, sealed.loginName, sealed.appPassword))
 
     /** Keeps what the server said of [login]'s user and itself, while [login] is still the sign-in kept. */
     @Synchronized

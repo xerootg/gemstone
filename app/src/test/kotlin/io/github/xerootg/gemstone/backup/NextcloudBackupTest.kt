@@ -3,6 +3,8 @@ package io.github.xerootg.gemstone.backup
 import io.github.xerootg.gemstone.data.StoredFiles
 import io.github.xerootg.gemstone.nextcloud.NextcloudAccount
 import io.github.xerootg.gemstone.nextcloud.NextcloudLogin
+import io.github.xerootg.gemstone.nextcloud.NextcloudLoginFlow
+import io.github.xerootg.gemstone.nextcloud.NextcloudWaiting
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -74,5 +76,21 @@ class NextcloudBackupTest {
             FastKdf,
         )
         assertEquals(Restore.WrongOrDamaged, Install("b").backup.open(file, passphrase))
+    }
+
+    @Test
+    fun aSignInWaitingIsNeitherExportedNorReplacedOnImport() {
+        val started = NextcloudLoginFlow.Started("https://cloud.example/".toHttpUrl(), "https://cloud.example/login/v2/flow/x", "poll-token")
+        val old = Install("a")
+        NextcloudWaiting(old.signIns, old.box).save(started, 1_000L)
+        val restore = Install("b").backup.open(old.backup.export(passphrase, FastKdf).bytes, passphrase) as Restore.Ready
+        assertNull(restore.snapshot.settings[StoredFiles.SIGN_INS]!![NextcloudWaiting.KEY])
+
+        // One waiting on the install being restored onto stays, for the launcher to pick up.
+        val new = Install("c")
+        NextcloudWaiting(new.signIns, new.box).save(started, 1_000L)
+        new.backup.stage(restore.snapshot)
+        assertEquals(Applied.Done, new.backup.applyStaged())
+        assertTrue(NextcloudWaiting(new.signIns, new.box).read() is NextcloudWaiting.Found.Resumable)
     }
 }

@@ -6,6 +6,7 @@ import io.github.xerootg.gemstone.sources.SecretBox
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
@@ -42,8 +43,17 @@ class NextcloudTest {
         server = MockWebServer().apply { start() }
         account = NextcloudAccount(values, box)
         val http = OkHttpClient.Builder().callTimeout(5, TimeUnit.SECONDS).build()
-        // The pause moves the clock instead of waiting, so twenty minutes pass at once.
-        nextcloud = Nextcloud(account, NextcloudClient(NextcloudCalls(http)), CoroutineScope(SupervisorJob() + Dispatchers.IO), { now }, { now += it })
+        nextcloud = rig(account, http)
+    }
+
+    // The pause moves the clock instead of waiting, so twenty minutes pass at once; the wall
+    // clock is the same one, as only the difference between them and the deadline matters.
+    private fun rig(account: NextcloudAccount, http: OkHttpClient = OkHttpClient(), waiting: NextcloudWaiting = NextcloudWaiting(values, box)) =
+        Nextcloud(account, waiting, NextcloudClient(NextcloudCalls(http)), CoroutineScope(SupervisorJob() + Dispatchers.IO), { now }, { now }, { now += it })
+
+    private fun until(done: () -> Boolean) {
+        val until = System.currentTimeMillis() + 5_000
+        while (!done() && System.currentTimeMillis() < until) Thread.sleep(10)
     }
 
     @After
@@ -232,7 +242,7 @@ class NextcloudTest {
         account.save(NextcloudLogin(server.url("/"), "sam", "pass"))
         // The same stored account, under a key store that was made again.
         val reset = NextcloudAccount(values, InstallBox())
-        val rig = Nextcloud(reset, NextcloudClient(NextcloudCalls(OkHttpClient())), CoroutineScope(SupervisorJob() + Dispatchers.IO), { now })
+        val rig = rig(reset)
         runBlocking { rig.refresh() }
         assertEquals(NextcloudAccount.State.SignedOut(address(), NextcloudAccount.KEYS_RESET), reset.state.value)
         assertEquals(0, server.requestCount)
@@ -263,9 +273,9 @@ class NextcloudTest {
                 if (request.requestUrl!!.encodedPath == "/index.php/login/v2") startAnswer() else MockResponse().setResponseCode(404)
         }
         runBlocking { nextcloud.startSignIn(address()) }
-        val until = System.currentTimeMillis() + 5_000
-        while (nextcloud.signIn.value !is Nextcloud.SignIn.Ended && System.currentTimeMillis() < until) Thread.sleep(10)
+        until { nextcloud.signIn.value is Nextcloud.SignIn.Ended }
         assertEquals(Nextcloud.SignIn.Ended(Nextcloud.RAN_OUT), nextcloud.signIn.value)
+        assertNull(values.map[NextcloudWaiting.KEY])
         nextcloud.dismissEnded()
         assertEquals(Nextcloud.SignIn.Idle, nextcloud.signIn.value)
     }
@@ -293,7 +303,7 @@ class NextcloudTest {
 
             override fun open(sealed: String): String? = null
         }
-        val rig = Nextcloud(NextcloudAccount(MapFile(), broken), NextcloudClient(NextcloudCalls(OkHttpClient())), CoroutineScope(SupervisorJob() + Dispatchers.IO), { now }, { now += it })
+        val rig = rig(NextcloudAccount(MapFile(), broken))
         val started = started()
         server.takeRequest()
         server.enqueue(json(granted))
@@ -315,5 +325,100 @@ class NextcloudTest {
         }
         runBlocking { nextcloud.signOut() }
         assertNull(nextcloud.trouble.value)
+    }
+
+    @Test
+    fun aSignInWaitingWhenTheLauncherIsClosedIsPickedUpAgainAndSignsIn() {
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse =
+                if (request.requestUrl!!.encodedPath == "/index.php/login/v2") startAnswer() else MockResponse().setResponseCode(404)
+        }
+        val held = MapFile()
+        // The pause waits for real here, so the wait is still under way when the phone closes the
+        // launcher, which ends its scope without anything else running.
+        val process = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val closing = Nextcloud(
+            NextcloudAccount(held, box), NextcloudWaiting(held, box), NextcloudClient(NextcloudCalls(OkHttpClient())),
+            process, { now }, { now }, { Thread.sleep(50) },
+        )
+        runBlocking { closing.startSignIn(address()) }
+        process.cancel()
+        // Kept on disk with the token sealed.
+        assertFalse("poll-token" in held.map[NextcloudWaiting.KEY] as String)
+
+        // A new launcher on the same files, ten minutes on; the owner has granted access meanwhile.
+        now += 10 * 60_000L
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse = when (request.requestUrl!!.encodedPath) {
+                "/index.php/login/v2/poll" -> json(granted)
+                "/ocs/v2.php/cloud/user" -> json(user)
+                "/ocs/v2.php/cloud/capabilities" -> json(capabilities)
+                else -> MockResponse().setResponseCode(404)
+            }
+        }
+        val again = NextcloudAccount(held, box)
+        val reopened = rig(again, waiting = NextcloudWaiting(held, box))
+        reopened.resume()
+        until { again.state.value is NextcloudAccount.State.SignedIn && reopened.signIn.value is Nextcloud.SignIn.Idle }
+        assertEquals("app-pass-123", again.login()?.appPassword)
+        assertNull(held.map[NextcloudWaiting.KEY])
+    }
+
+    @Test
+    fun aSignInWaitingWhoseTimeRanOutWhileClosedSaysItWasLostAndWhereToRemoveIt() {
+        NextcloudWaiting(values, box).save(started(), now - 1)
+        nextcloud.resume()
+        until { nextcloud.signIn.value is Nextcloud.SignIn.Ended }
+        assertEquals(Nextcloud.SignIn.Ended(Nextcloud.LOST), nextcloud.signIn.value)
+        assertNull(values.map[NextcloudWaiting.KEY])
+        // Only the start was ever sent.
+        assertEquals(1, server.requestCount)
+    }
+
+    @Test
+    fun aSignInWaitingThatTheKeyStoreCanNoLongerOpenSaysItWasLost() {
+        NextcloudWaiting(values, InstallBox()).save(started(), now + 60_000L)
+        nextcloud.resume()
+        until { nextcloud.signIn.value is Nextcloud.SignIn.Ended }
+        assertEquals(Nextcloud.SignIn.Ended(Nextcloud.LOST), nextcloud.signIn.value)
+    }
+
+    @Test
+    fun stoppingASignInForgetsItOnDisk() {
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse =
+                if (request.requestUrl!!.encodedPath == "/index.php/login/v2") startAnswer() else MockResponse().setResponseCode(404)
+        }
+        val slow = Nextcloud(
+            account, NextcloudWaiting(values, box), NextcloudClient(NextcloudCalls(OkHttpClient())),
+            CoroutineScope(SupervisorJob() + Dispatchers.IO), { now }, { now }, { Thread.sleep(50) },
+        )
+        runBlocking { slow.startSignIn(address()) }
+        assertTrue(values.map[NextcloudWaiting.KEY] != null)
+        slow.stopSignIn()
+        assertNull(values.map[NextcloudWaiting.KEY])
+        assertEquals(Nextcloud.SignIn.Idle, slow.signIn.value)
+    }
+
+    @Test
+    fun aPlainHttpAddressTheServerSendsToHttpsSaysToTypeHttps() {
+        server.enqueue(MockResponse().setResponseCode(301).setHeader("Location", server.url("/index.php/login/v2").newBuilder().scheme("https").build()))
+        val start = runBlocking { nextcloud.startSignIn(address()) }
+        assertTrue(start is Nextcloud.Start.Problem && "https://" in start.line)
+        assertNull(values.map[NextcloudWaiting.KEY])
+    }
+
+    @Test
+    fun aSignOutTheServerDoesNotHearStillSaysSoAfterANewSignInFailsToStart() {
+        account.save(NextcloudLogin(server.url("/"), "sam", "pass"))
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                // The owner tries a new sign-in, which does not start, while the deletion is on its way.
+                runBlocking { nextcloud.startSignIn("bad address with spaces") }
+                return MockResponse().setResponseCode(503)
+            }
+        }
+        runBlocking { nextcloud.signOut() }
+        assertEquals(Nextcloud.NOT_DELETED, nextcloud.trouble.value)
     }
 }
