@@ -37,6 +37,7 @@ import io.github.xerootg.gemstone.sources.Account
 import io.github.xerootg.gemstone.sources.troubleLine
 import io.github.xerootg.gemstone.ui.AllLines
 import io.github.xerootg.gemstone.ui.LetterIndex
+import io.github.xerootg.gemstone.ui.Seek
 import io.github.xerootg.gemstone.ui.LetterRow
 import io.github.xerootg.gemstone.ui.LetterMarker
 import io.github.xerootg.gemstone.ui.MarkerShape
@@ -237,7 +238,7 @@ private const val QUEUE_LIMIT = 5000
  * one grows its cover into the album page's header picture.
  */
 @Composable
-private fun AlbumGrid(list: Lettered<Album>, actions: MusicActions, onNearEnd: () -> Unit, onSeek: (String) -> Unit) {
+private fun AlbumGrid(list: Lettered<Album>, actions: MusicActions, onNearEnd: () -> Unit, onSeek: suspend (String) -> Seek) {
     val state = rememberLazyGridState()
     NearEnd({ state.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0 }, list.rows.size, onNearEnd)
     BoxWithConstraints(Modifier.fillMaxSize()) {

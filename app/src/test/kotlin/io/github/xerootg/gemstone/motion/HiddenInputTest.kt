@@ -25,6 +25,7 @@ import androidx.compose.ui.focus.FocusManager
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.unit.dp
 import org.junit.Assert.assertFalse
@@ -176,5 +177,12 @@ class HiddenInputTest {
         } finally {
             controller.pause().stop().destroy()
         }
+    }
+
+    @Test
+    fun aPageThatMustNotActSwallowsOnlyKeysThatPress() {
+        for (key in listOf(Key.Enter, Key.NumPadEnter, Key.DirectionCenter, Key.Spacebar)) assertTrue(pressesSomething(key))
+        // Back cancels the transition; volume and media keys belong to the phone.
+        for (key in listOf(Key.Back, Key.VolumeUp, Key.VolumeDown, Key.MediaPlayPause, Key.MediaNext, Key.HeadsetHook)) assertFalse(pressesSomething(key))
     }
 }

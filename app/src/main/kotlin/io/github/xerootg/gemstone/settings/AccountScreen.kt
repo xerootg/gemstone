@@ -272,9 +272,12 @@ private fun WifiNameAccessRow(app: GemApp, named: Boolean, modifier: Modifier = 
     val context = LocalContext.current
     val activity = LocalActivity.current
     val allowed = readOnResume { PhoneNetworks.canReadNames(context) }
-    // The answer is read on coming back, as the question's own screen closes.
-    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {}
     val permission = Manifest.permission.ACCESS_FINE_LOCATION
+    // Whether access came is read on coming back, as the question's own screen closes; the answer
+    // is kept here, and whether it counts as a refusal (see refusedOnce).
+    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { answers ->
+        app.prefs.noteAnswer(permission, answers[permission] == true, activity?.shouldShowRequestPermissionRationale(permission) == true)
+    }
     SettingRow(
         "read the wi-fi name",
         modifier,
@@ -289,9 +292,8 @@ private fun WifiNameAccessRow(app: GemApp, named: Boolean, modifier: Modifier = 
             else -> null
         },
     ) {
-        val canAsk = !app.prefs.hasAsked(permission) || activity?.shouldShowRequestPermissionRationale(permission) == true
+        val canAsk = !app.prefs.hasRefused(permission) || activity?.shouldShowRequestPermissionRationale(permission) == true
         if (canAsk) {
-            app.prefs.noteAsked(permission)
             // Android asks for precise location only together with approximate.
             ask.launch(arrayOf(permission, Manifest.permission.ACCESS_COARSE_LOCATION))
         } else {

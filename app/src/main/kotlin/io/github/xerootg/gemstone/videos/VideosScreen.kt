@@ -37,6 +37,7 @@ import io.github.xerootg.gemstone.ui.GemScreen
 import io.github.xerootg.gemstone.ui.groupLetter
 import io.github.xerootg.gemstone.ui.lettered
 import io.github.xerootg.gemstone.ui.gemUnits
+import io.github.xerootg.gemstone.ui.Seek
 import io.github.xerootg.gemstone.ui.Status
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -196,7 +197,7 @@ private fun <T> VideoList(
     list: Lettered<T>,
     modifier: Modifier = Modifier,
     onNearEnd: () -> Unit,
-    onSeek: (String) -> Unit,
+    onSeek: suspend (String) -> Seek,
     row: @Composable (item: T) -> Unit,
 ) {
     LetteredList(list, modifier, MarkerShape.Picture, ListGap, onNearEnd, onSeek, row)

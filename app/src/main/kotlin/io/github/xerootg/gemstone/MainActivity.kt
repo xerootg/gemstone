@@ -4,6 +4,7 @@ import android.Manifest
 import android.annotation.SuppressLint
 import android.content.ActivityNotFoundException
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.drawable.ColorDrawable
 import android.net.Uri
 import android.os.Bundle
@@ -136,7 +137,10 @@ import io.github.xerootg.gemstone.settings.SettingsScreen
 import io.github.xerootg.gemstone.settings.SourcesScreen
 import io.github.xerootg.gemstone.settings.YtMusicSignInScreen
 import io.github.xerootg.gemstone.settings.YtMusicWarningScreen
+import io.github.xerootg.gemstone.settings.PermissionStanding
+import io.github.xerootg.gemstone.settings.answersFor
 import io.github.xerootg.gemstone.settings.contactsTap
+import io.github.xerootg.gemstone.settings.permissionsTap
 import io.github.xerootg.gemstone.ui.LocalOverlay
 import io.github.xerootg.gemstone.ui.LocalPalette
 import io.github.xerootg.gemstone.ui.LocalGemFace
@@ -324,24 +328,32 @@ class MainActivity : ComponentActivity() {
     // A pause alone (the shade pulled down, a dialog over it) still leaves it in front.
     private var inFront = false
 
-    private val contactsPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) {
+    // Each answer is kept, and whether it counts as a refusal; see refusedOnce.
+    private val contactsPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        markAnswer(Manifest.permission.READ_CONTACTS, granted)
         app.contacts.refresh()
     }
 
-    private val calendarPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) {
+    private val calendarPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        markAnswer(Manifest.permission.READ_CALENDAR, granted)
         app.calendar.refresh()
     }
 
-    private val musicPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) {
+    private val musicPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        markAnswer(app.localMedia.audioPermission, granted)
         app.localMedia.refresh()
     }
 
     // Forced: picking a different few videos changes what can be read but not the permissions.
-    private val videoPermission = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+    // Sharing only some videos is an answer too, not a refusal.
+    private val videoPermission = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { answers ->
+        markAnswer(app.localMedia.videoPermissions.first(), answers.values.any { it })
         app.localMedia.refresh(force = true)
     }
 
-    private val earbudsPermissions = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+    private val earbudsPermissions = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { answers ->
+        // Every permission the earbuds need is kept, so a later tap can tell any one refused for good.
+        answersFor(app.earbuds.permissions, answers, ::grantedNow).forEach { (permission, granted) -> markAnswer(permission, granted) }
         app.earbuds.refresh()
     }
 
@@ -431,31 +443,31 @@ class MainActivity : ComponentActivity() {
         super.onStop()
     }
 
+    private fun markAnswer(permission: String, granted: Boolean) {
+        app.prefs.noteAnswer(permission, granted, shouldShowRequestPermissionRationale(permission))
+    }
+
     // Asked from contacts and from the settings list. Once allowed, or refused for good, the
     // switch is on this app's page in system settings.
     private fun requestContacts() {
         val permission = Manifest.permission.READ_CONTACTS
         val tap = contactsTap(
             granted = app.contacts.granted.value,
-            asked = app.prefs.hasAsked(permission),
+            refused = app.prefs.hasRefused(permission),
             rationale = shouldShowRequestPermissionRationale(permission),
         )
         when (tap) {
             ContactsTap.AppSettings -> openAppSettings()
-            ContactsTap.Ask -> {
-                app.prefs.noteAsked(permission)
-                contactsPermission.launch(permission)
-            }
+            ContactsTap.Ask -> contactsPermission.launch(permission)
         }
     }
 
     // Asked from the calendar page. Refused for good, the switch is on this app's page in system settings.
     private fun requestCalendar() {
         val permission = Manifest.permission.READ_CALENDAR
-        if (app.prefs.hasAsked(permission) && !shouldShowRequestPermissionRationale(permission)) {
+        if (app.prefs.hasRefused(permission) && !shouldShowRequestPermissionRationale(permission)) {
             openAppSettings()
         } else {
-            app.prefs.noteAsked(permission)
             calendarPermission.launch(permission)
         }
     }
@@ -463,12 +475,11 @@ class MainActivity : ComponentActivity() {
     // Music asks for audio only; video is a separate question for the video screens.
     private fun requestMusic() {
         val permission = app.localMedia.audioPermission
-        if (app.prefs.hasAsked(permission) && !shouldShowRequestPermissionRationale(permission)) {
+        if (app.prefs.hasRefused(permission) && !shouldShowRequestPermissionRationale(permission)) {
             // Refused for good: the system no longer shows the question, so asking would do
             // nothing. The switch is on this app's page in system settings.
             openAppSettings()
         } else {
-            app.prefs.noteAsked(permission)
             musicPermission.launch(permission)
         }
     }
@@ -479,26 +490,28 @@ class MainActivity : ComponentActivity() {
         val main = permissions.first()
         // With only some videos shared the system always shows its question again, to pick others.
         val limited = app.localMedia.access.value.videoLimited
-        if (!limited && app.prefs.hasAsked(main) && !shouldShowRequestPermissionRationale(main)) {
+        if (!limited && app.prefs.hasRefused(main) && !shouldShowRequestPermissionRationale(main)) {
             openAppSettings()
         } else {
-            app.prefs.noteAsked(main)
             videoPermission.launch(permissions.toTypedArray())
         }
     }
 
-    // Asked only from the earbuds page. Refused for good, as with music, the switches are on this
-    // app's page in system settings.
+    // Asked only from the earbuds page. With any of its permissions refused for good, as with
+    // music, the switches are on this app's page in system settings.
     private fun requestEarbuds() {
         val permissions = app.earbuds.permissions
-        val main = permissions.first()
-        if (app.prefs.hasAsked(main) && !shouldShowRequestPermissionRationale(main)) {
-            openAppSettings()
-        } else {
-            app.prefs.noteAsked(main)
-            earbudsPermissions.launch(permissions.toTypedArray())
+        val standings = permissions.map {
+            PermissionStanding(grantedNow(it), app.prefs.hasRefused(it), shouldShowRequestPermissionRationale(it))
+        }
+        when (permissionsTap(standings)) {
+            ContactsTap.AppSettings -> openAppSettings()
+            ContactsTap.Ask -> earbudsPermissions.launch(permissions.toTypedArray())
         }
     }
+
+    private fun grantedNow(permission: String) =
+        ContextCompat.checkSelfPermission(this, permission) == PackageManager.PERMISSION_GRANTED
 
     private fun openAppSettings() {
         try {
