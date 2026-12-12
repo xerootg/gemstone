@@ -1,5 +1,6 @@
 package io.github.xerootg.gemstone.ui
 
+import androidx.compose.runtime.saveable.SaverScope
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -142,5 +143,47 @@ class PivotLoopTest {
         assertTrue(PivotLoop.holds(99, 99.9f, 2))
         // The page in view always holds its section.
         assertTrue(PivotLoop.holds(100, 100f, 3))
+    }
+
+    @Test
+    fun aSectionIsKeptByItsNameWithRepeatsAndUnnamedOnesApart() {
+        val tabs = listOf("all", "new", "all")
+        assertEquals(PivotLoop.keepKey(listOf("new", "all"), 1), PivotLoop.keepKey(tabs, 0))
+        assertTrue(PivotLoop.keepKey(tabs, 0) != PivotLoop.keepKey(tabs, 2))
+        // A section past the names, and one named like a place, never meet.
+        assertTrue(PivotLoop.keepKey(listOf("#1"), 0) != PivotLoop.keepKey(emptyList(), 1))
+        // A name that looks like a repeat's key still keeps apart from the repeat.
+        val tricky = listOf("all", "all", "all\n1", "1:all")
+        assertEquals(tricky.size, tricky.indices.map { PivotLoop.keepKey(tricky, it) }.toSet().size)
+    }
+
+    @Test
+    fun aHeldSectionIsFoundAgainAmongOthersOfItsName() {
+        val tabs = listOf("all", "new", "all")
+        assertEquals(1, PivotLoop.occurrence(tabs, 2))
+        assertEquals(2, PivotLoop.find(tabs, "all", PivotLoop.occurrence(tabs, 2)))
+        assertEquals(0, PivotLoop.find(tabs, "all", 0))
+        // A section moved along by one added before it is still found by name and repeat.
+        assertEquals(3, PivotLoop.find(listOf("top", "all", "new", "all"), "all", 1))
+        // One whose repeat has gone is not mistaken for the first of its name.
+        assertEquals(null, PivotLoop.find(listOf("all", "new"), "all", 1))
+        assertEquals(null, PivotLoop.find(tabs, null, 0))
+    }
+
+    @Test
+    fun aSectionWithNoNameIsHeldByItsPlaceAlone() {
+        val held = HeldSection()
+        held.keep(listOf("all", "new"), 0)
+        held.keep(listOf("all", "new"), 2)
+        assertEquals(null, held.name)
+        assertEquals(2, held.section)
+        // Saved and brought back, it is still a section held, with no name to be found by.
+        val saved = with(HeldSection.Saver) { SaverScope { true }.save(held) }!!
+        val back = HeldSection.Saver.restore(saved)!!
+        assertTrue(back.ever)
+        assertEquals(null, back.name)
+        assertEquals(2, back.section)
+        // One never held saves nothing.
+        assertEquals(null, with(HeldSection.Saver) { SaverScope { true }.save(HeldSection()) })
     }
 }
