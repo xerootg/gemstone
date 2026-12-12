@@ -16,8 +16,6 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
-import okhttp3.Call
-import okhttp3.EventListener
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
@@ -36,7 +34,6 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.Timeout
-import java.io.IOException
 import java.net.InetAddress
 import java.util.Collections
 import java.util.concurrent.CopyOnWriteArrayList
@@ -96,7 +93,7 @@ class HomeAssistantOfflineTest {
 
         @Volatile var answer: (RecordedRequest) -> MockResponse = ::homeAssistant
 
-        private val arrivals = CopyOnWriteArrayList<Pair<(RecordedRequest) -> Boolean, Gate>>()
+        private val arrivals = CopyOnWriteArrayList<Pair<(RecordedRequest) -> Boolean, () -> Unit>>()
         private val holds = CopyOnWriteArrayList<Pair<(RecordedRequest) -> Boolean, Gate>>()
 
         init {
@@ -104,7 +101,7 @@ class HomeAssistantOfflineTest {
             server.dispatcher = object : Dispatcher() {
                 override fun dispatch(request: RecordedRequest): MockResponse {
                     seen += request
-                    arrivals.forEach { (which, gate) -> if (which(request)) gate.open() }
+                    arrivals.forEach { (which, then) -> if (which(request)) then() }
                     holds.forEach { (which, gate) -> if (which(request)) gate.pass() }
                     policy?.let { return MockResponse().setSocketPolicy(it) }
                     return answer(request)
@@ -120,7 +117,12 @@ class HomeAssistantOfflineTest {
         fun url(path: String): HttpUrl = server.url(path).newBuilder().host(LOOPBACK.hostAddress!!).build()
 
         /** A gate that opens once a request [which] matches arrives here. */
-        fun arrives(which: (RecordedRequest) -> Boolean = { true }): Gate = gate().also { arrivals += which to it }
+        fun arrives(which: (RecordedRequest) -> Boolean = { true }): Gate = gate().also { onArrival(which, it::open) }
+
+        /** Runs [then] as each request [which] matches arrives, before it is answered. */
+        fun onArrival(which: (RecordedRequest) -> Boolean, then: () -> Unit) {
+            arrivals += which to then
+        }
 
         /** Holds each request [which] matches until [gate] opens. */
         fun holdUntil(gate: Gate, which: (RecordedRequest) -> Boolean = { true }) {
@@ -137,12 +139,8 @@ class HomeAssistantOfflineTest {
     // What the phone does with each answer's headers as they arrive, for a test to wait on.
     @Volatile private var onHeaders: (Response) -> Unit = {}
 
-    // Gates that open once a call [which] matches has ended at the phone, its answer read or failed.
-    private val endings = CopyOnWriteArrayList<Pair<(Call) -> Boolean, Gate>>()
-
-    private fun ended(which: (Call) -> Boolean): Gate = gate().also { endings += which to it }
-
-    private fun callEnded(call: Call) = endings.forEach { (which, gate) -> if (which(call)) gate.open() }
+    // Gates that open once the race running has turned down an outside attempt.
+    private val outsideTurnedDown = CopyOnWriteArrayList<Gate>()
 
     // No limit of OkHttp's own: every limit runs on [time].
     private val http = ActionHttp(
@@ -151,11 +149,6 @@ class HomeAssistantOfflineTest {
             .readTimeout(0, TimeUnit.MILLISECONDS)
             .writeTimeout(0, TimeUnit.MILLISECONDS)
             .addNetworkInterceptor { chain -> chain.proceed(chain.request()).also { onHeaders(it) } }
-            .eventListener(object : EventListener() {
-                override fun callEnd(call: Call) = callEnded(call)
-
-                override fun callFailed(call: Call, ioe: IOException) = callEnded(call)
-            })
             .build(),
         time,
     )
@@ -177,7 +170,9 @@ class HomeAssistantOfflineTest {
 
     private fun addresses() = HaAddresses(outside.url("/"), home.url("/"))
 
-    private fun route() = HaRouter(addresses(), { net }, time)
+    private fun route() = HaRouter(addresses(), { net }, time, turnedDown = { way ->
+        if (way == Way.OUTSIDE) outsideTurnedDown.toList().forEach { outsideTurnedDown.remove(it); it.open() }
+    })
 
     private fun client(route: HaRouter) = HaClient(http.read, http.send, route, "token")
 
@@ -285,12 +280,15 @@ class HomeAssistantOfflineTest {
 
     // Against servers.
 
-    // Home answers each of [paths] only once the phone has read the outside's whole answer to it:
-    // that answer is in hand, with only its judging left, before home's is even written.
+    // Home answers each of [paths] only once the race has turned down the outside's answer to it,
+    // so the outside's answer is always judged first. The outside's request for a path arrives
+    // only in that path's race, and before its answer can be turned down, so the gate waits for
+    // that race's turning down and no earlier one.
     private fun homeAfterOutside(vararg paths: String) {
         for (path in paths) {
-            val outsideDone = ended { it.request().url.port == outside.server.port && it.request().url.encodedPath == path }
-            home.holdUntil(outsideDone) { it.path == path }
+            val turnedDown = gate()
+            outside.onArrival({ it.path == path }) { outsideTurnedDown += turnedDown }
+            home.holdUntil(turnedDown) { it.path == path }
         }
     }
 

@@ -5,9 +5,13 @@ import okhttp3.Callback
 import okhttp3.Dns
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
+import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.RecordedRequest
+import okhttp3.mockwebserver.SocketPolicy
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -27,9 +31,10 @@ import java.util.concurrent.CountDownLatch
 import javax.net.SocketFactory
 
 /**
- * What [timed] limits, and how. A name with two addresses, the first of which never answers,
- * fails there as its socket's connect limit running out, at once, so nothing waits on the
- * machine's clock; the deadline runs on a clock that moves only when a test moves it.
+ * What [timed] limits, and how, and how the send client moves on to a name's next address. A name
+ * with two addresses, the first of which never answers, fails there as its socket's connect limit
+ * running out, at once, so nothing waits on the machine's clock; the deadline runs on a clock that
+ * moves only when a test moves it.
  */
 class LimitsTest {
     // Only stops a test that hangs.
@@ -38,6 +43,10 @@ class LimitsTest {
 
     private val silent = InetAddress.getByAddress("two.test", byteArrayOf(127, 0, 0, 2))
     private val answering = InetAddress.getByAddress("two.test", byteArrayOf(127, 0, 0, 1))
+    private val alsoSilent = InetAddress.getByAddress("two.test", byteArrayOf(127, 0, 0, 3))
+
+    // The addresses "two.test" has, in the order it gives them.
+    @Volatile private var twoTest = listOf(silent, answering)
 
     private val server = MockWebServer().apply {
         enqueue(MockResponse().setBody("hello"))
@@ -52,7 +61,7 @@ class LimitsTest {
             override fun connect(endpoint: SocketAddress, timeout: Int) {
                 val address = (endpoint as InetSocketAddress).address
                 connects += address to timeout
-                if (address == silent) throw SocketTimeoutException("connect timed out")
+                if (address == silent || address == alsoSilent) throw SocketTimeoutException("connect timed out")
                 super.connect(endpoint, timeout)
             }
         }
@@ -68,13 +77,13 @@ class LimitsTest {
         private fun unused(): Nothing = throw UnsupportedOperationException("OkHttp connects an unconnected socket")
     }
 
+    private val dns = object : Dns {
+        override fun lookup(hostname: String) = if (hostname == "two.test") twoTest else Dns.SYSTEM.lookup(hostname)
+    }
+
     private val http = ActionHttp(
         OkHttpClient.Builder()
-            .dns(
-                object : Dns {
-                    override fun lookup(hostname: String) = if (hostname == "two.test") listOf(silent, answering) else Dns.SYSTEM.lookup(hostname)
-                },
-            )
+            .dns(dns)
             .socketFactory(sockets)
             .build(),
         HandTime(),
@@ -85,10 +94,14 @@ class LimitsTest {
         server.shutdown()
     }
 
-    private fun read(deadline: Deadline, connect: Long): String {
-        val url = server.url("/").newBuilder().host("two.test").build()
-        return timed(http.read, deadline, connect).newCall(Request.Builder().url(url).build()).execute().use { it.body!!.string() }
-    }
+    private val twoTestUrl get() = server.url("/").newBuilder().host("two.test").build()
+
+    private fun read(deadline: Deadline, connect: Long): String =
+        timed(http.read, deadline, connect).newCall(Request.Builder().url(twoTestUrl).build()).execute().use { it.body!!.string() }
+
+    // An action as the send client makes it: a POST.
+    private fun send(client: OkHttpClient = http.send): String =
+        client.newCall(Request.Builder().url(twoTestUrl).post("{}".toRequestBody()).build()).execute().use { it.body!!.string() }
 
     @Test
     fun aReadReachesTheNextAddressWhenTheFirstNeverConnects() {
@@ -128,5 +141,80 @@ class LimitsTest {
         waiting.await()
         time.advance(5000)
         assertTrue(failure.get() is InterruptedIOException)
+    }
+
+    @Test
+    fun anActionReachesTheNextAddressWhenTheFirstNeverConnects() {
+        assertEquals("hello", send())
+        assertEquals(listOf(silent, answering), connects.map { it.first })
+        assertEquals(1, server.requestCount)
+    }
+
+    @Test
+    fun anActionIsTriedAtEachAddressOnceAndNoMore() {
+        twoTest = listOf(silent, alsoSilent)
+        val failure = runCatching { send() }.exceptionOrNull()
+        assertEquals(Failure.Unreachable, failureOf(failure!!, sent = true))
+        assertEquals(listOf(silent, alsoSilent), connects.map { it.first })
+    }
+
+    @Test
+    fun anActionThatFailedOnItsWayIsNotTriedAtTheNextAddress() {
+        twoTest = listOf(answering, silent)
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest) = MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST)
+        }
+        val failure = runCatching { send() }.exceptionOrNull()
+        assertEquals(Failure.Dropped, failureOf(failure!!, sent = true))
+        assertEquals(listOf(answering), connects.map { it.first })
+        assertEquals(1, server.requestCount)
+    }
+
+    @Test
+    fun anActionStillGoesToTheAddressARacesLoserWasCancelledAt() {
+        // A read reaches the address that works and is cancelled while it waits for the answer,
+        // as a race's loser is; OkHttp then puts that address after the other.
+        twoTest = listOf(answering, silent)
+        val arrived = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                if (request.method == "GET") {
+                    arrived.countDown()
+                    release.await()
+                }
+                return MockResponse().setBody("hello")
+            }
+        }
+        val loser = http.read.newCall(Request.Builder().url(twoTestUrl).build())
+        val lost = CompletableFuture<IOException>()
+        loser.enqueue(object : Callback {
+            override fun onFailure(call: Call, e: IOException) {
+                lost.complete(e)
+            }
+
+            override fun onResponse(call: Call, response: Response) {
+                response.close()
+            }
+        })
+        arrived.await()
+        loser.cancel()
+        lost.get()
+        release.countDown()
+        connects.clear()
+        assertEquals("hello", send())
+        assertEquals(listOf(answering), connects.map { it.first })
+    }
+
+    @Test
+    fun aBoundActionTriesEachAddressTheBoundNetworkGives() {
+        // The phone's own resolver knows only the silent address; the network bound to knows both.
+        twoTest = listOf(silent)
+        val both = object : Dns {
+            override fun lookup(hostname: String) = if (hostname == "two.test") listOf(silent, answering) else Dns.SYSTEM.lookup(hostname)
+        }
+        val bound = Binding { builder -> builder.dns(both) }
+        assertEquals("hello", send(timed(http.send, Deadline(10_000, http.time), connect = 3000, binding = bound)))
+        assertEquals(listOf(silent, answering), connects.map { it.first })
     }
 }

@@ -89,10 +89,13 @@ fun timed(base: OkHttpClient, deadline: Deadline, connect: Long = Long.MAX_VALUE
         val body = response.body ?: return@Interceptor response.also { watch.close() }
         response.newBuilder().body(WatchedBody(body, watch)).build()
     })
-    return (binding?.bind(builder) ?: builder).build()
+    // A binding gives the client its network's resolver, which a send client keeps using one address per try.
+    return keepsTryingAddresses((binding?.bind(builder) ?: builder).build())
 }
 
-// One call's limit: what is left of the deadline.
+// One call's limit: what is left of the deadline. It ends when the body is closed or the call
+// fails; a body never closed keeps the call until the deadline, which then cancels a call that
+// is already over, and does nothing.
 private class Watch(call: Call, deadline: Deadline) : AutoCloseable {
     @Volatile private var ended = false
     private val whole = deadline.time.after(deadline.left()) { end(call) }

@@ -104,6 +104,8 @@ internal class HaRouter(
     /** The clock every limit on calls to this server runs on. */
     val time: ActionTime,
     private val connectMs: Long = CONNECT_MS,
+    /** Told the way of each attempt a race has turned down while it still runs, so a test can hold an answer until then. */
+    private val turnedDown: (Way) -> Unit = {},
 ) {
     private val way = MutableStateFlow<LastWay?>(null)
 
@@ -183,6 +185,7 @@ internal class HaRouter(
                 }
                 val error = result.exceptionOrNull()
                 failures += attempt to (error as? ActionException ?: ActionException(Failure.Unexpected))
+                turnedDown(attempt.way)
             }
             val (failedAt, error) = reported(failures)
             way.value = LastWay(failedAt, net.key, failed = true)
