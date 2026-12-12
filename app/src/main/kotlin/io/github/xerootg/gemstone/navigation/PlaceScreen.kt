@@ -1,14 +1,9 @@
 package io.github.xerootg.gemstone.navigation
 
+import io.github.xerootg.gemstone.ui.GemList
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.asPaddingValues
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -58,7 +53,7 @@ fun PlaceScreen(app: GemApp, id: String?, suggested: String) {
     }
 
     GemScreen(existing?.name ?: "add a place") {
-        LazyColumn(Modifier.fillMaxSize().imePadding(), contentPadding = WindowInsets.navigationBars.asPaddingValues()) {
+        GemList(form = true) {
             item(key = "about") {
                 Explain("kept on this phone and handed as typed to the app you go with when you tap the place", form = true)
             }

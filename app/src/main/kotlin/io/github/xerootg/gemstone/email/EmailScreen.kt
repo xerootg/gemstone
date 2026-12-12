@@ -1,15 +1,11 @@
 package io.github.xerootg.gemstone.email
 
+import io.github.xerootg.gemstone.ui.GemList
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import android.accounts.AccountManager
 import android.content.Context
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.asPaddingValues
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.navigationBars
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
@@ -23,7 +19,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import io.github.xerootg.gemstone.GemApp
@@ -39,7 +34,6 @@ import io.github.xerootg.gemstone.ui.GemScreen
 import io.github.xerootg.gemstone.ui.LocalOverlay
 import io.github.xerootg.gemstone.ui.MenuAction
 import io.github.xerootg.gemstone.ui.OverlayState
-import io.github.xerootg.gemstone.ui.scrollBar
 import io.github.xerootg.gemstone.ui.TitleTone
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -93,7 +87,7 @@ fun EmailScreen(app: GemApp, open: (Screen) -> Unit) {
 
     GemScreen("email") {
         val list = rememberLazyListState()
-        LazyColumn(Modifier.fillMaxSize().scrollBar(list), list, contentPadding = WindowInsets.navigationBars.asPaddingValues()) {
+        GemList(state = list) {
             // Without the notifications there is nothing to count; the accounts still open.
             val access = when {
                 !view.access -> Triple("allow notification access", "the counts here come from mail notifications; without access every account shows no count") {

@@ -1,10 +1,8 @@
 package io.github.xerootg.gemstone.ui
 
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -60,43 +58,50 @@ fun <T> lettered(items: List<T>, name: (T) -> String, complete: Boolean = true, 
     )
 }
 
+/** Whether [list] is still on its way: not read yet, or read a page at a time with nothing yet but more to come. */
+fun stillComing(list: Lettered<*>?): Boolean = list == null || (list.rows.isEmpty() && !list.complete)
+
+/** [line] once [list] has turned out to hold nothing, otherwise none. */
+fun emptyLine(list: Lettered<*>?, line: String?): String? = line.takeIf { list != null && list.complete && list.rows.isEmpty() }
+
 /**
  * An alphabetical list with letter markers between the groups and the index down the right
- * edge. A list read a page at a time passes [onNearEnd], which is called whenever the last
+ * edge, in the list frame ([GemList]). [list] is null while it is being read, and a list read a
+ * page at a time that has nothing yet but more to come is still loading too: the loading line
+ * stands in, and the rows fade in as they arrive. [empty] is the line when there turns out to be
+ * nothing. A list read a page at a time passes [onNearEnd], which is called whenever the last
  * rows come into view, to read the next page, and [onSeek], which is asked to read on to a
  * letter the index was touched at but the list has not reached; see [LetterIndex]. [marker] is
- * the markers' shape, as tall as the list's rows; [topGap] is blank units above the first row.
- * After the last row the list runs on [RunOut] units, so it can scroll up clear of the edge.
+ * the markers' shape, as tall as the list's rows.
  */
 @Composable
 fun <T> LetteredList(
-    list: Lettered<T>,
+    list: Lettered<T>?,
     modifier: Modifier = Modifier,
     marker: MarkerShape = MarkerShape.Row,
-    topGap: Float = 0f,
+    empty: String? = null,
     onNearEnd: (() -> Unit)? = null,
     onSeek: (suspend (String) -> Seek)? = null,
     row: @Composable (item: T) -> Unit,
 ) {
     val state = rememberLazyListState()
-    if (onNearEnd != null) NearEnd(state::lastVisibleIndex, list.rows.size, onNearEnd)
+    val rows = list?.rows.orEmpty()
+    if (onNearEnd != null) NearEnd(state::lastVisibleIndex, rows.size, onNearEnd)
     Box(modifier.fillMaxSize()) {
-        LazyColumn(
+        GemList(
             state = state,
-            modifier = Modifier.fillMaxSize().padding(end = scrubberWidth()),
-            contentPadding = PaddingValues(
-                top = gemUnits(topGap),
-                bottom = listFoot() + gemUnits(RunOut),
-            ),
+            loading = stillComing(list),
+            empty = emptyLine(list, empty),
+            index = true,
         ) {
-            items(list.rows, key = { it.key }) { entry ->
+            items(rows, key = { it.key }) { entry ->
                 when (entry) {
                     is LetterRow.Header -> LetterMarker(entry.letter, marker)
                     is LetterRow.Item -> row(entry.item)
                 }
             }
         }
-        LetterIndex(list, onSeek, Modifier.align(Alignment.CenterEnd).padding(bottom = listFoot()), state::requestScrollToItem)
+        if (list != null) LetterIndex(list, onSeek, Modifier.align(Alignment.CenterEnd).padding(bottom = listFoot()), state::requestScrollToItem)
     }
 }
 

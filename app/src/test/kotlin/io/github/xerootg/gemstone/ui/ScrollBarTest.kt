@@ -121,4 +121,27 @@ class ScrollBarTest {
     fun nothingButEmptySlotsInViewGivesNoPlace() {
         assertEquals(null, hiddenItems(listOf(ListSpan(3, 10, 0)), 8, 0, 100, setOf(3)))
     }
+
+    @Test
+    fun aGridsBarMovesEvenlyAsARowLeavesTheTop() {
+        // Three tiles a row, 100 tall, 30 tiles; a 250-tall view scrolled by [y].
+        fun fraction(y: Int): Float {
+            val shown = (0 until 30).map { ListSpan(it, (it / 3) * 100 - y, 100) }.filter { it.offset + it.size > 0 && it.offset < 250 }
+            val (above, below) = hiddenTiles(shown, 30, 0, 250)!!
+            return listScrollFraction(above, below)
+        }
+        // Each pixel of scroll moves the bar by about the same step, across a row leaving the top.
+        val steps = (95..105).map { fraction(it + 1) - fraction(it) }
+        for (step in steps) assertEquals(steps.first(), step, 0.0005f)
+        assertTrue(fraction(101) > fraction(99))
+    }
+
+    @Test
+    fun aGridsCutRowsCountForEveryTileInThem() {
+        // The top row half gone and the row at the foot half shown, three tiles each.
+        val shown = (3 until 12).map { ListSpan(it, (it / 3 - 1) * 100 - 50, 100) }
+        val (above, below) = hiddenTiles(shown, 30, 0, 200)!!
+        assertEquals(3f + 1.5f, above, 0.001f)
+        assertEquals(18f + 1.5f, below, 0.001f)
+    }
 }

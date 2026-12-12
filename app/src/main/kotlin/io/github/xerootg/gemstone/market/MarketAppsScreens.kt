@@ -1,9 +1,9 @@
 package io.github.xerootg.gemstone.market
 
+import io.github.xerootg.gemstone.ui.GemList
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
@@ -28,14 +28,12 @@ import io.github.xerootg.gemstone.motion.HeroOrigin
 import io.github.xerootg.gemstone.motion.HoldTiming
 import io.github.xerootg.gemstone.motion.LocalEntryKeep
 import io.github.xerootg.gemstone.motion.gemPress
-import io.github.xerootg.gemstone.music.ListGap
 import io.github.xerootg.gemstone.music.PictureRow
 import io.github.xerootg.gemstone.music.rememberPlace
 import io.github.xerootg.gemstone.ui.LocalPalette
 import io.github.xerootg.gemstone.ui.GemPivot
 import io.github.xerootg.gemstone.ui.GemScreen
 import io.github.xerootg.gemstone.ui.StripTop
-import io.github.xerootg.gemstone.ui.gemUnits
 import io.github.xerootg.gemstone.ui.rememberPullDown
 import io.github.xerootg.gemstone.ui.Status
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -169,7 +167,7 @@ private fun AppList(app: GemApp, all: List<Lists>, name: String, revision: List<
         list?.let { provider.apps?.apps(it, page) }
     }
     val recovery = rememberRecovery(app, open)
-    Listing {
+    GemList(loading = shelf.parts == null) {
         shelfParts(shelf, empty = "no apps on this list", none = NoAppCatalogue, recovery = recovery, pullable = true) { part -> appRows(part, open) }
     }
 }
@@ -179,7 +177,7 @@ private fun AppList(app: GemApp, all: List<Lists>, name: String, revision: List<
 private fun CategoryList(app: GemApp, providers: List<MarketProvider>, revision: List<Int>, open: (Screen, HeroOrigin?) -> Unit) {
     val shelf = rememberShelf(Categories, providers, copy = revision) { provider, page -> provider.apps?.categories(page) }
     val recovery = rememberRecovery(app, open)
-    Listing {
+    GemList(loading = shelf.parts == null) {
         shelfParts(shelf, empty = "no categories", none = NoAppCatalogue, recovery = recovery, pullable = true) { part ->
             items(part.items) { list ->
                 val place = rememberPlace()
@@ -207,18 +205,42 @@ fun MarketAppCategoryPage(app: GemApp, providerId: String, list: MarketAppList, 
     Box(Modifier.fillMaxSize()) {
         MarketBackdrop(rememberBackdropPicture(rememberProviders(app)))
         GemScreen(list.name.lowercase()) {
-            // A plain list page: its content already starts at the list's top.
-            if (provider == null) return@GemScreen if (ready) Status(NoLongerSetUp, Modifier.padding(top = gemUnits(ListGap))) else Status("loading", Modifier.padding(top = gemUnits(ListGap)), busy = true)
+            // A plain list page: its content already starts at the list's top. One list through
+            // every state, waiting on the sources and then on the shelf, so its apps fade in once.
+            val keeper = catalogueKeeper(provider != null, ready)
             Column(Modifier.fillMaxSize().nestedScroll(pull)) {
                 CatalogueLines(providers)
                 HoldTiming {
-                    Listing {
-                        shelfParts(shelf, empty = "no apps in this category", none = NoAppCatalogue, recovery = recovery, pullable = true) { part -> appRows(part, open) }
+                    GemList(
+                        loading = keeper == Keeper.Awaited || (keeper == Keeper.Here && shelf.parts == null),
+                        empty = NoLongerSetUp.takeIf { keeper == Keeper.Gone },
+                    ) {
+                        // A shelf read with no catalogue yet comes back empty: only the keeper's own is shown.
+                        if (keeper == Keeper.Here) shelfParts(shelf, empty = "no apps in this category", none = NoAppCatalogue, recovery = recovery, pullable = true) { part -> appRows(part, open) }
                     }
                 }
             }
         }
     }
+}
+
+/** Where the catalogue that keeps a page's things stands. */
+internal enum class Keeper {
+    /** Still on its way: the sources are being built. */
+    Awaited,
+
+    /** Built and here. */
+    Here,
+
+    /** The sources are built and it is not among them. */
+    Gone,
+}
+
+/** Where the keeping catalogue stands: [present] once found, gone only once the sources are [ready] without it. */
+internal fun catalogueKeeper(present: Boolean, ready: Boolean): Keeper = when {
+    present -> Keeper.Here
+    ready -> Keeper.Gone
+    else -> Keeper.Awaited
 }
 
 /** A part's apps as rows of icon, name and publisher, each opening the app's page. */

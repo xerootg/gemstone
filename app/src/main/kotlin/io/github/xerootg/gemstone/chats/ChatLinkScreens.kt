@@ -1,13 +1,8 @@
 package io.github.xerootg.gemstone.chats
 
+import io.github.xerootg.gemstone.ui.GemList
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.asPaddingValues
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBars
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -28,7 +23,6 @@ import io.github.xerootg.gemstone.automation.moveEntries
 import io.github.xerootg.gemstone.contacts.entryOf
 import io.github.xerootg.gemstone.motion.LocalEntryKeep
 import io.github.xerootg.gemstone.motion.LocalInFront
-import io.github.xerootg.gemstone.ui.SettingRow
 import io.github.xerootg.gemstone.ui.EntryKind
 import io.github.xerootg.gemstone.ui.GemIcon
 import io.github.xerootg.gemstone.ui.Explain
@@ -112,10 +106,10 @@ fun ChatLinkFormScreen(app: GemApp, id: String?, shared: String, sharedText: Boo
     val unreadable by app.chatLinks.store.unreadable.collectAsState()
     LaunchedEffect(Unit) { app.chatLinks.load() }
     val title = if (id == null) ADD else "conversation link"
-    val list = links ?: return GemScreen(title) { Status("loading", busy = true) }
-    if (unreadable) return GemScreen(title) { Status(ChatLinks.UNREADABLE) }
+    val list = links ?: return GemScreen(title) { GemList(loading = true) }
+    if (unreadable) return GemScreen(title) { GemList(empty = ChatLinks.UNREADABLE) }
     val existing = remember(id) { list.firstOrNull { it.id == id } }
-    if (id != null && existing == null) return GemScreen(title) { Status(GONE) }
+    if (id != null && existing == null) return GemScreen(title) { GemList(empty = GONE) }
     ChatLinkForm(app, existing, shared, sharedText, pkg, close)
 }
 
@@ -157,7 +151,7 @@ private fun ChatLinkForm(app: GemApp, existing: ChatLink?, shared: String, share
         else -> "a ${target.app.id} ${target.kind}, but ${target.app.id} is not installed: its pin stays greyed until it is"
     }
     GemScreen(existing?.name ?: ADD) {
-        LazyColumn(Modifier.fillMaxSize().imePadding(), contentPadding = WindowInsets.navigationBars.asPaddingValues()) {
+        GemList(form = true) {
             item(key = "about") { Explain("opens straight into the conversation in its app; kept sealed on this phone", form = true) }
             item(key = "name") { GemTextBox(name, { name = it }, "name", kind = EntryKind.Line) }
             item(key = "link") {

@@ -1,26 +1,19 @@
 package io.github.xerootg.gemstone.messaging
 
+import io.github.xerootg.gemstone.ui.GemList
+import io.github.xerootg.gemstone.ui.formField
 import io.github.xerootg.gemstone.ui.AllLines
 import io.github.xerootg.gemstone.ui.hangFrom
 import androidx.compose.foundation.lazy.rememberLazyListState
-import io.github.xerootg.gemstone.ui.scrollBar
 import android.text.format.DateUtils
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.exclude
-import androidx.compose.foundation.layout.ime
-import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -59,6 +52,9 @@ import io.github.xerootg.gemstone.motion.gemContent
 import io.github.xerootg.gemstone.ui.Status
 import io.github.xerootg.gemstone.ui.Explain
 
+/** Where a conversation's messages start, under who it is with, in units. */
+private const val ConversationTop = 140f
+
 /**
  * One conversation: who it is with and in which app, then the messages its notification
  * carries, oldest first. Under them, a box to reply in when the app put a reply action on the
@@ -92,13 +88,9 @@ fun ConversationScreen(app: GemApp, screen: Screen.Conversation) {
         // the zone and 12/24-hour choice, so changing either in the system's settings shows at once.
         val now = rememberNow()
         val clock = rememberTimeSetting(now)
-        // The keyboard's room already covers the navigation bar, so the bar's room is left out
-        // while the keyboard is up rather than added under it.
-        LazyColumn(
-            Modifier.fillMaxSize().padding(top = gemUnits(140f)).imePadding().gemContent().scrollBar(list),
-            list,
-            contentPadding = PaddingValues(top = gemUnits(16f), bottom = WindowInsets.navigationBars.exclude(WindowInsets.ime).asPaddingValues().calculateBottomPadding()),
-        ) {
+        // A form: the list keeps its foot above the keyboard, and the navigation bar's room is left
+        // out while the keyboard covers it; see [GemList].
+        GemList(Modifier.gemContent(), list, top = ConversationTop, form = true) {
             if (live == null) {
                 item(key = "gone") { Status("the notification has gone: nothing newer shows here and replies have stopped") }
                 item(key = "openApp") {
@@ -112,7 +104,7 @@ fun ConversationScreen(app: GemApp, screen: Screen.Conversation) {
                     )
                 }
             }
-            val conversation = shown ?: return@LazyColumn
+            val conversation = shown ?: return@GemList
             val keys = messageKeys(conversation.messages)
             itemsIndexed(conversation.messages, key = { index, _ -> keys[index] }, contentType = { _, _ -> "message" }) { index, message ->
                 MessageBlock(message, conversation.group, now, clock, faded = live == null, gapBelow = index < conversation.messages.lastIndex)
@@ -122,7 +114,7 @@ fun ConversationScreen(app: GemApp, screen: Screen.Conversation) {
                 // The box went with the notification; what was typed stays readable and can be
                 // copied into the app, but there is nothing to send it with here.
                 if (draft.isNotBlank()) item(key = "draft") { UnsentDraft(draft, name) }
-                return@LazyColumn
+                return@GemList
             }
             item(key = "reply") {
                 val key = live.replyKey
@@ -225,7 +217,8 @@ private const val DateSlot = 18f
 /** The reply box and the send control under it. Send stays dim and does nothing while the box is empty. */
 @Composable
 private fun Reply(draft: String, onDraft: (String) -> Unit, appName: String, problem: String?, onSend: () -> Unit) {
-    Column {
+    // The whole reply is one field of the form: tapping send keeps the keyboard up for the next line.
+    Column(Modifier.formField()) {
         GemTextBox(draft, onDraft, prompt = "reply in $appName")
         if (problem != null) Explain(problem, form = true)
         Spacer(Modifier.height(gemUnits(8f)))

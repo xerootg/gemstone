@@ -1,12 +1,10 @@
 package io.github.xerootg.gemstone.calendar
 
+import io.github.xerootg.gemstone.ui.GemList
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
@@ -40,12 +38,9 @@ import io.github.xerootg.gemstone.ui.GemToolbar
 import io.github.xerootg.gemstone.ui.GemType
 import io.github.xerootg.gemstone.ui.LocalPalette
 import io.github.xerootg.gemstone.ui.RowText
-import io.github.xerootg.gemstone.ui.RunOut
 import io.github.xerootg.gemstone.ui.ToolbarAction
 import io.github.xerootg.gemstone.ui.gemUnits
 import io.github.xerootg.gemstone.ui.hangFrom
-import io.github.xerootg.gemstone.ui.listFoot
-import io.github.xerootg.gemstone.ui.scrollBar
 import io.github.xerootg.gemstone.ui.Heading
 import io.github.xerootg.gemstone.ui.Status
 import java.time.LocalDate
@@ -66,12 +61,16 @@ fun CalendarScreen(app: GemApp, requestAccess: () -> Unit, openKeep: () -> Unit)
     val granted by app.calendar.granted.collectAsState()
     GemScreen("calendar", contentTop = 65f) {
         if (!granted) {
-            GemRow(
-                title = "allow calendar access",
-                detail = "needed to show your events here. google calendar's events come through the phone's own calendar, so nothing is signed in to",
-                detailLines = AllLines,
-                onClick = requestAccess,
-            )
+            GemList {
+                item {
+                    GemRow(
+                        title = "allow calendar access",
+                        detail = "needed to show your events here. google calendar's events come through the phone's own calendar, so nothing is signed in to",
+                        detailLines = AllLines,
+                        onClick = requestAccess,
+                    )
+                }
+            }
             return@GemScreen
         }
         val now = rememberNow()
@@ -92,19 +91,12 @@ fun CalendarScreen(app: GemApp, requestAccess: () -> Unit, openKeep: () -> Unit)
 }
 
 /**
- * Every section's list: a scroll bar, and room at the foot to scroll clear of the bottom edge.
- * [modifier] can add to it, such as a pull down past its top.
+ * Every section's list, in the list frame. [modifier] can add to it, such as a pull down past its
+ * top; a section that holds a text box is a [form].
  */
 @Composable
-internal fun SectionList(top: Float, modifier: Modifier = Modifier, content: LazyListScope.() -> Unit) {
-    val state = rememberLazyListState()
-    LazyColumn(
-        modifier.fillMaxSize().scrollBar(state),
-        state,
-        contentPadding = PaddingValues(top = gemUnits(top), bottom = listFoot() + gemUnits(RunOut)),
-        content = content,
-    )
-}
+internal fun SectionList(modifier: Modifier = Modifier, form: Boolean = false, content: LazyListScope.() -> Unit) =
+    GemList(modifier, form = form, content = content)
 
 // The date heading's block, and where its date and the line under it hang in it, in units: the
 // title and second line of an item page, so the toolbar under them stands as far below as it
@@ -137,7 +129,7 @@ private fun DaySection(app: GemApp, setting: TimeSetting, now: Long, todoSource:
     val due = remember(todo, day, today, setting.zone, ticked.items) {
         ticked.keep(Todos.dueOn(todo, day, today, setting.zone), todo.flatMap { it.items })
     }
-    SectionList(top = 0f) {
+    SectionList {
         item(key = "date") { DateHeading(day, today, setting) { picked = null } }
         item(key = "toolbar") {
             GemToolbar(
@@ -216,11 +208,7 @@ private fun AgendaSection(app: GemApp, setting: TimeSetting, now: Long) {
     LaunchedEffect(nearEnd, complete, weeks) {
         if (nearEnd && complete && weeks < AgendaMostWeeks) weeks = minOf(weeks + AgendaWeeks, AgendaMostWeeks)
     }
-    LazyColumn(
-        Modifier.fillMaxSize().scrollBar(state),
-        state,
-        contentPadding = PaddingValues(bottom = listFoot() + gemUnits(RunOut)),
-    ) {
+    GemList(state = state) {
         for (plan in days.orEmpty()) {
             item(key = "day" + plan.date) {
                 Heading(CalendarDays.heading(plan.date, today, setting.locale))

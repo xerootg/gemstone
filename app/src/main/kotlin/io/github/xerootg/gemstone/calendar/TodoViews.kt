@@ -1,5 +1,6 @@
 package io.github.xerootg.gemstone.calendar
 
+import io.github.xerootg.gemstone.ui.GemList
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
@@ -103,10 +104,7 @@ internal fun rememberTicked(vararg keys: Any?): Ticked = remember(*keys) { Ticke
  */
 @Composable
 internal fun TodoSection(todo: TodoSource?, setting: TimeSetting, now: Long) {
-    if (todo == null) {
-        Status(NoTodoSource)
-        return
-    }
+    if (todo == null) return GemList(empty = NoTodoSource)
     val scope = rememberCoroutineScope()
     val lists by todo.lists.collectAsState()
     val line by todo.line.collectAsState()
@@ -120,7 +118,7 @@ internal fun TodoSection(todo: TodoSource?, setting: TimeSetting, now: Long) {
         Todos.grouped(ticked.keep(all.filter { !it.checked }, all), today, setting.zone)
     }
     val pull = rememberPullDown { scope.launch { todo.refresh(manual = true) } }
-    SectionList(top = 0f, modifier = Modifier.nestedScroll(pull)) {
+    SectionList(Modifier.nestedScroll(pull), form = true) {
         line?.let { text ->
             item(key = "line") { Status(text) }
         }
@@ -189,13 +187,11 @@ private class Adding(text: String, dueToday: Boolean) {
 @Composable
 private fun QuickAdd(todo: TodoSource, adding: Adding, scope: CoroutineScope, line: String?) {
     val blocked by todo.addBlocked.collectAsState()
-    GemTextBox(adding.text, { adding.text = it; adding.said = null }, "new task", kind = EntryKind.Label)
+    val ready = !adding.busy && blocked == null && adding.text.isNotBlank()
+    // The keyboard's done key adds the task as the button does, and only when the button would.
+    GemTextBox(adding.text, { adding.text = it; adding.said = null }, "new task", kind = EntryKind.Label, onDone = { if (ready) adding.add(todo, scope) })
     ChoiceGroup(listOf(ChoiceOption(true, "due today"), ChoiceOption(false, "no date")), adding.dueToday, context = "new task") { adding.dueToday = it }
-    GemWideButton(
-        GemIcon.Add,
-        if (adding.busy) busyLabel("adding") else "add",
-        enabled = !adding.busy && blocked == null && adding.text.isNotBlank(),
-    ) { adding.add(todo, scope) }
+    GemWideButton(GemIcon.Add, if (adding.busy) busyLabel("adding") else "add", enabled = ready) { adding.add(todo, scope) }
     (blocked?.takeIf { it != line } ?: adding.said)?.let { Status(it) }
     Spacer(Modifier.height(gemUnits(16f)))
 }
