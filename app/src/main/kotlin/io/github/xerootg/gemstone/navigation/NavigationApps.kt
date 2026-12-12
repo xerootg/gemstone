@@ -7,6 +7,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import io.github.xerootg.gemstone.GemApp
+import io.github.xerootg.gemstone.contacts.AppPresence
 import io.github.xerootg.gemstone.data.AppEntry
 import io.github.xerootg.gemstone.data.Pin
 
@@ -49,11 +50,11 @@ class Navigation(
     fun blocked(place: Place): String? = if (known) (tap(place) as? PlaceTap.Blocked)?.reason else null
 
     /**
-     * Where [pin] stands among the saved [places], which may be [unreadable], its app being turned
-     * off as [off] says when it is not among the installed apps (null until asked).
+     * Where [pin] stands among the saved [places], which may be [unreadable], its app being on the
+     * phone as [presence] says when it is not among the installed apps (null until asked).
      */
-    fun state(pin: Pin.PlaceWay, places: List<Place>, unreadable: Boolean, off: Boolean?): WayPinState =
-        wayPinState(pin, places, unreadable, known, byPkg.keys, takesGeo, off)
+    fun state(pin: Pin.PlaceWay, places: List<Place>, unreadable: Boolean, presence: AppPresence?): WayPinState =
+        wayPinState(pin, places, unreadable, known, byPkg.keys, takesGeo, presence)
 
     /** Takes [way] to [place]; a way whose app has gone does nothing. */
     fun go(app: GemApp, context: Context, place: Place, way: Way) {
