@@ -152,6 +152,8 @@ fun Modifier.gemMotion(moves: () -> Moves, inner: Modifier = Modifier): Modifier
             translationX = units(at.x, across)
             translationY = units(at.y, across)
             alpha = at.alpha
+            // The turn is the whole screen's, seen from a camera set by the screen's width, so the
+            // shift it gives a part in depth is in the screen's units, not the fitted canvas's.
             turnInDepth(tilt, at.z, transition.screenWidthPx)
             val rect = bounds.rect
             if (rect.width > 0f && rect.height > 0f) {

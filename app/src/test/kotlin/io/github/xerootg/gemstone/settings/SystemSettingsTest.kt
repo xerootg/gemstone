@@ -34,15 +34,31 @@ class SystemSettingsTest {
     }
 
     @Test
-    fun onlyARefusalTheSystemOffersReasonsForCounts() {
+    fun aRefusalCountsAndOneUnansweredQuestionIsForgiven() {
         // Refused: the system has reasons to offer, so the refusal is kept.
-        assertTrue(refusedOnce(granted = false, rationale = true))
-        // Dismissed without an answer: no reasons, so the next tap asks again.
-        assertFalse(refusedOnce(granted = false, rationale = false))
-        // Allowed: nothing to keep.
-        assertFalse(refusedOnce(granted = true, rationale = false))
-        // A dismissal leaves contacts asking, where a kept refusal and the system's silence would not.
-        assertEquals(ContactsTap.Ask, contactsTap(granted = false, refused = refusedOnce(granted = false, rationale = false), rationale = false))
+        assertTrue(refusedOnce(granted = false, rationale = true, askedBefore = false))
+        // Allowed: nothing to keep, however often it was asked.
+        assertFalse(refusedOnce(granted = true, rationale = false, askedBefore = true))
+    }
+
+    @Test
+    fun aFirstDismissalAsksAgainAndASecondGoesToSettings() {
+        // Dismissed the first time: no reasons and never asked before, so the next tap asks again.
+        val first = refusedOnce(granted = false, rationale = false, askedBefore = false)
+        assertFalse(first)
+        assertEquals(ContactsTap.Ask, contactsTap(granted = false, refused = first, rationale = false))
+        // Unanswered again (dismissed, or refused by the system without a question): settings.
+        val second = refusedOnce(granted = false, rationale = false, askedBefore = true)
+        assertTrue(second)
+        assertEquals(ContactsTap.AppSettings, contactsTap(granted = false, refused = second, rationale = false))
+    }
+
+    @Test
+    fun anInstallThatOnlyKeptAskingMarksAsksOnceBeforeSettings() {
+        // Kept from before refusals were kept apart: asked, but nothing refused, so the tap asks.
+        assertEquals(ContactsTap.Ask, contactsTap(granted = false, refused = false, rationale = false))
+        // That ask comes back unanswered: it was asked before, so it now counts.
+        assertTrue(refusedOnce(granted = false, rationale = false, askedBefore = true))
     }
 
     @Test

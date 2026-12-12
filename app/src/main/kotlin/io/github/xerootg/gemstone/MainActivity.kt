@@ -116,7 +116,6 @@ import io.github.xerootg.gemstone.podcasts.PodcastPage
 import io.github.xerootg.gemstone.podcasts.PodcastsScreen
 import io.github.xerootg.gemstone.settings.AccountScreen
 import io.github.xerootg.gemstone.settings.ContactsTap
-import io.github.xerootg.gemstone.settings.refusedOnce
 import io.github.xerootg.gemstone.settings.ScrobbleAccountScreen
 import io.github.xerootg.gemstone.settings.VikunjaAccountScreen
 import io.github.xerootg.gemstone.settings.VikunjaPasswordScreen
@@ -314,7 +313,7 @@ class MainActivity : ComponentActivity() {
     // A pause alone (the shade pulled down, a dialog over it) still leaves it in front.
     private var inFront = false
 
-    // Each answer is kept only when it was a real refusal; see refusedOnce.
+    // Each answer is kept, and whether it counts as a refusal; see refusedOnce.
     private val contactsPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         markAnswer(Manifest.permission.READ_CONTACTS, granted)
         app.contacts.refresh()
@@ -331,9 +330,9 @@ class MainActivity : ComponentActivity() {
     }
 
     // Forced: picking a different few videos changes what can be read but not the permissions.
+    // Sharing only some videos is an answer too, not a refusal.
     private val videoPermission = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { answers ->
-        val main = app.localMedia.videoPermissions.first()
-        markAnswer(main, answers[main] == true)
+        markAnswer(app.localMedia.videoPermissions.first(), answers.values.any { it })
         app.localMedia.refresh(force = true)
     }
 
@@ -430,7 +429,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun markAnswer(permission: String, granted: Boolean) {
-        if (refusedOnce(granted, shouldShowRequestPermissionRationale(permission))) app.prefs.markRefused(permission)
+        app.prefs.noteAnswer(permission, granted, shouldShowRequestPermissionRationale(permission))
     }
 
     // Asked from contacts and from the settings list. Once allowed, or refused for good, the

@@ -58,12 +58,14 @@ fun contactsTap(granted: Boolean, refused: Boolean, rationale: Boolean): Contact
     if (granted || (refused && !rationale)) ContactsTap.AppSettings else ContactsTap.Ask
 
 /**
- * Whether the answer to a permission question was a real refusal, read just after it: the
- * system then offers its reasons ([rationale] true). A question dismissed without an answer
- * leaves no reasons and is not a refusal, so the next tap asks again rather than sending the
- * owner to system settings; only a refusal followed by the system's silence is for good.
+ * Whether the answer to a permission question counts as a refusal, read just after it. A real
+ * refusal has the system offer its reasons ([rationale] true). A question dismissed without an
+ * answer leaves no reasons, which is the same silence as a refusal the system gives without
+ * showing anything; so the first such answer is not counted and the next tap asks again, but
+ * one coming back unanswered after an earlier ask ([askedBefore]) is, and the tap after it opens
+ * system settings rather than a question that may never show.
  */
-fun refusedOnce(granted: Boolean, rationale: Boolean): Boolean = !granted && rationale
+fun refusedOnce(granted: Boolean, rationale: Boolean, askedBefore: Boolean): Boolean = !granted && (rationale || askedBefore)
 
 /** Whether this launcher is the home app: the home role from Android 10, before it whichever app answers home. */
 internal fun isDefaultHome(context: Context): Boolean =

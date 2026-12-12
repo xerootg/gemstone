@@ -74,6 +74,7 @@ class SettingsBackupTest {
                 AppChoices.KEY_NAMES to "org.example/.Main#0|mail",
                 AppChoices.KEY_HIDDEN to "org.example/.Games#0",
                 "${Prefs.ASKED}android.permission.READ_CONTACTS" to true,
+                "${Prefs.REFUSED}android.permission.READ_CONTACTS" to true,
                 "aLong" to 7L,
                 "aSet" to setOf("one", "two"),
             ),
@@ -89,6 +90,7 @@ class SettingsBackupTest {
         AccountStore(signIns, box).save(Account("old-1", Account.SUBSONIC, "https://old.example", "me", "old"), "old-password")
         settings.map[SettingValues.KEY_THEME] = SettingValues.THEME_LIGHT
         settings.map["${Prefs.ASKED}android.permission.POST_NOTIFICATIONS"] = true
+        settings.map["${Prefs.REFUSED}android.permission.POST_NOTIFICATIONS"] = true
         signIns.map[MAY_HOLD_DATA] = true
         setText(FileAreas.LISTENS, """{"listens":[{"title":"other"}],"out":0}""")
     }
@@ -156,8 +158,9 @@ class SettingsBackupTest {
         assertNull("replaced, not merged", new.text(FileAreas.LISTENS))
 
         // Every plain setting comes across with its type; this install's own marks stay its own.
-        val expected = settings.filterKeys { !it.startsWith(Prefs.ASKED) } +
-            ("${Prefs.ASKED}android.permission.POST_NOTIFICATIONS" to true)
+        val expected = settings.filterKeys { !it.startsWith(Prefs.ASKED) && !it.startsWith(Prefs.REFUSED) } +
+            ("${Prefs.ASKED}android.permission.POST_NOTIFICATIONS" to true) +
+            ("${Prefs.REFUSED}android.permission.POST_NOTIFICATIONS" to true)
         assertEquals(expected, new.settings.map)
         assertEquals(true, new.signIns.map[MAY_HOLD_DATA])
         assertFalse(new.backup.hasStaged())

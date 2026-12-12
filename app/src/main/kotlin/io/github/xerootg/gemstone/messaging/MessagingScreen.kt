@@ -2,6 +2,8 @@ package io.github.xerootg.gemstone.messaging
 
 import io.github.xerootg.gemstone.ui.AllLines
 import io.github.xerootg.gemstone.ui.scrollBar
+import android.os.Process
+import android.os.SystemClock
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -64,10 +66,12 @@ private fun NewSection(app: GemApp, inbox: Inbox, open: (Screen, HeroOrigin?) ->
     val overlay = LocalOverlay.current
     val state = rememberLazyListState()
     // Just after the launcher starts the system takes a moment to connect the listener, so for
-    // the first second without it nothing shows rather than a line that flashes and goes.
-    var patient by remember { mutableStateOf(false) }
+    // the first second of the process nothing shows rather than a line that flashes and goes.
+    // Counted from the process start, so a later visit with the listener down says so at once.
+    val left = GemMotion.frames(ListenerGrace).toLong() - (SystemClock.uptimeMillis() - Process.getStartUptimeMillis())
+    var patient by remember { mutableStateOf(left <= 0) }
     LaunchedEffect(Unit) {
-        delay(GemMotion.frames(ListenerGrace).toLong())
+        if (left > 0) delay(left)
         patient = true
     }
     // Inbox rows answer a hold sooner than library rows; the app rows under "apps" keep the

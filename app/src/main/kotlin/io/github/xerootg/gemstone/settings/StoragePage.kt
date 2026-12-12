@@ -122,10 +122,11 @@ private fun NotificationRow(app: GemApp) {
     val activity = LocalActivity.current
     val allowed = readOnResume { downloadNotificationShown(NotificationManagerCompat.from(context)) }
     // The answer is read on coming back, as the question's own screen closes.
-    // Kept only when it was a real refusal; see refusedOnce.
+    // Kept, and whether it counts as a refusal; see refusedOnce.
     val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (Build.VERSION.SDK_INT >= 33 && refusedOnce(granted, activity?.shouldShowRequestPermissionRationale(Manifest.permission.POST_NOTIFICATIONS) == true)) {
-            app.prefs.markRefused(Manifest.permission.POST_NOTIFICATIONS)
+        if (Build.VERSION.SDK_INT >= 33) {
+            val permission = Manifest.permission.POST_NOTIFICATIONS
+            app.prefs.noteAnswer(permission, granted, activity?.shouldShowRequestPermissionRationale(permission) == true)
         }
     }
     SettingRow("show download progress", blocked = if (allowed) "already shown in a notification." else null) {

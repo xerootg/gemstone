@@ -255,6 +255,19 @@ class SubsonicRatingsTest {
     }
 
     @Test
+    fun aServerErrorReadingAPlaylistFailsWithoutLookingAgain() = runBlocking {
+        val source = source()
+        source.rate(song("s-1"), Rating.Liked)
+        fake.refuse = { it == "getPlaylist" }
+        val before = fake.calls.size
+        assertEquals(SourceTrouble.Failed, source.rate(song("s-2"), Rating.Liked))
+        // One read refused and given up on: the list of playlists is not asked for again by name.
+        assertEquals(1, fake.calls.drop(before).count { it == "getPlaylist" })
+        assertTrue("getPlaylists" !in fake.calls.drop(before))
+        assertEquals(listOf("s-1"), fake.own("Liked").single().songs)
+    }
+
+    @Test
     fun aPlaylistRenamedElsewhereIsLeftAndLikedMadeAgain() = runBlocking {
         val source = source()
         source.rate(song("s-1"), Rating.Liked)

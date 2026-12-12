@@ -30,7 +30,7 @@ internal class SettingArea(
  * here would be carried still sealed and could not be opened by another install, so every new
  * sealed value is added here.
  *
- * Left out: whether each permission was asked for (the new install has asked nothing yet, and
+ * Left out: whether each permission was asked for or refused (the new install has asked nothing yet, and
  * taking the old answers would stop it asking), the mark that the sign-in browser may hold data
  * (it names this install's browser storage), Google Keep's access token (it runs out within the
  * hour and is made again from the master token, which does go), and the release check's file,
@@ -39,7 +39,7 @@ internal class SettingArea(
  * either.
  */
 internal val SettingAreas = listOf(
-    SettingArea(StoredFiles.SETTINGS, leftOut = { it.startsWith(Prefs.ASKED) }),
+    SettingArea(StoredFiles.SETTINGS, leftOut = { it.startsWith(Prefs.ASKED) || it.startsWith(Prefs.REFUSED) }),
     SettingArea(
         StoredFiles.SIGN_INS,
         leftOut = { it == MAY_HOLD_DATA || it == KeepAccount.ACCESS },

@@ -1,5 +1,6 @@
 package io.github.xerootg.gemstone.data
 
+import io.github.xerootg.gemstone.settings.refusedOnce
 import android.content.Context
 import android.content.SharedPreferences
 import androidx.compose.runtime.getValue
@@ -369,10 +370,22 @@ class Prefs(context: Context) {
      * Whether the owner has refused [permission] before (see refusedOnce). Android only says
      * "refused for good" by not showing its question, which looks the same as "never asked".
      */
-    fun hasRefused(permission: String) = store.getBoolean("$ASKED$permission", false)
+    fun hasRefused(permission: String) = store.getBoolean("$REFUSED$permission", false)
 
-    fun markRefused(permission: String) {
-        store.edit { putBoolean("$ASKED$permission", true) }
+    /**
+     * Keeps how a question about [permission] just came back, [rationale] read straight after
+     * it: that it was asked, and whether that was a refusal (see refusedOnce). An allow clears
+     * an old refusal, so access taken back later in system settings is asked for afresh.
+     */
+    fun noteAnswer(permission: String, granted: Boolean, rationale: Boolean) {
+        val askedBefore = store.getBoolean("$ASKED$permission", false)
+        store.edit {
+            putBoolean("$ASKED$permission", true)
+            when {
+                granted -> remove("$REFUSED$permission")
+                refusedOnce(granted, rationale, askedBefore) -> putBoolean("$REFUSED$permission", true)
+            }
+        }
     }
 
     private fun readList(name: String): List<String> = listIn(store, name)
@@ -387,6 +400,9 @@ class Prefs(context: Context) {
 
         /** Whether a permission was asked for is kept under this and its name. */
         const val ASKED = "asked:"
+
+        /** Whether the owner refused a permission is kept under this and its name. */
+        const val REFUSED = "refused:"
 
         /** The apps of the shortcuts pinned on home in [store], read without making a whole [Prefs]. */
         fun shortcutApps(store: SharedPreferences): List<String> =

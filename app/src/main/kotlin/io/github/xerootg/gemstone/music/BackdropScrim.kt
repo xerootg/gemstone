@@ -54,8 +54,12 @@ class Tones(val darkest: Float, val brightest: Float) {
          * is copied into memory first.
          */
         fun of(image: ImageBitmap): Tones {
-            val bitmap = image.asAndroidBitmap().let { if (it.config == Bitmap.Config.HARDWARE) it.copy(Bitmap.Config.ARGB_8888, false) else it }
+            val source = image.asAndroidBitmap()
+            val bitmap = if (source.config == Bitmap.Config.HARDWARE) source.copy(Bitmap.Config.ARGB_8888, false) else source
             val small = bitmap.scale(SAMPLE, SAMPLE)
+            // The copy is freed at once rather than left for the collector; scaling hands back
+            // the same bitmap when it is already the sample's size, which is still needed.
+            if (bitmap !== source && bitmap !== small) bitmap.recycle()
             val pixels = IntArray(SAMPLE * SAMPLE)
             small.getPixels(pixels, 0, SAMPLE, 0, 0, SAMPLE, SAMPLE)
             return of(pixels)

@@ -56,7 +56,6 @@ import io.github.xerootg.gemstone.music.LoadingLine
 import io.github.xerootg.gemstone.settings.FormNote
 import io.github.xerootg.gemstone.settings.SettingHint
 import io.github.xerootg.gemstone.settings.SettingRow
-import io.github.xerootg.gemstone.settings.refusedOnce
 import io.github.xerootg.gemstone.ui.EntryKind
 import io.github.xerootg.gemstone.ui.LocalOverlay
 import io.github.xerootg.gemstone.ui.MenuAction
@@ -187,8 +186,8 @@ private fun TaskerAccess(app: GemApp, line: String?) {
     val context = LocalContext.current
     val activity = LocalActivity.current
     val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        // Kept only when it was a real refusal; see refusedOnce.
-        if (refusedOnce(granted, activity?.shouldShowRequestPermissionRationale(Tasker.PERMISSION) == true)) app.prefs.markRefused(Tasker.PERMISSION)
+        // Kept, and whether it counts as a refusal; see refusedOnce.
+        app.prefs.noteAnswer(Tasker.PERMISSION, granted, activity?.shouldShowRequestPermissionRationale(Tasker.PERMISSION) == true)
         app.automation.refreshLater(app.automation.tasker, always = true)
     }
     var unopened by remember { mutableStateOf(false) }
