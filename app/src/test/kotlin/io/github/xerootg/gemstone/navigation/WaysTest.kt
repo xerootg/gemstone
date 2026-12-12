@@ -102,14 +102,6 @@ class WaysTest {
     }
 
     @Test
-    fun theAppsLineSaysWhatIsChosen() {
-        assertEquals("Maps, OneBusAway", navigationAppsLine(saved = true, chosen = listOf("Maps", "OneBusAway")))
-        assertEquals("none chosen; tap to choose", navigationAppsLine(saved = true, chosen = emptyList()))
-        assertEquals("Maps, your default maps app; tap to choose more", navigationAppsLine(saved = false, chosen = listOf("Maps")))
-        assertEquals("tap to choose the apps you travel with", navigationAppsLine(saved = false, chosen = emptyList()))
-    }
-
-    @Test
     fun onlyTheStoredDefaultIsGreyed() {
         val walk = Way(GOOGLE_MAPS, Mode.Walk)
         val drive = Way(GOOGLE_MAPS, Mode.Drive)

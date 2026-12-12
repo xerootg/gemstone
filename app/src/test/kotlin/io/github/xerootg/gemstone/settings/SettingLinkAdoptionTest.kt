@@ -98,7 +98,7 @@ class SettingLinkAdoptionTest {
         // A server's account page is headed by the server's label.
         "account.label" to listOf("settings/AccountScreen.kt" to "GemScreen(existing?.label ?: AddServer"),
         "saved.label" to listOf("settings/AccountScreen.kt" to "GemScreen(existing?.label ?: AddServer"),
-        "FeedSource.LABEL" to listOf("podcasts/FeedsScreen.kt" to "GemScreen(FeedSource.LABEL)"),
+        "FeedSource.LABEL" to listOf("podcasts/FeedsScreen.kt" to "GemScreen(FeedSource.LABEL,"),
         // Checked against each page's title by the test of the settings list below.
         "entry.name" to emptyList(),
     )
@@ -122,10 +122,15 @@ class SettingLinkAdoptionTest {
     fun theSettingsListNamesEachPageByItsHeaderWord() {
         for (entry in SettingsEntries.filterIsInstance<SettingsEntry.Opens>()) {
             val screen = entry.screen
-            val title = if (screen is Screen.Setting) screen.page.title else "media sources"
+            val title = when (screen) {
+                is Screen.Setting -> screen.page.title
+                Screen.NavigationApps -> "navigation apps"
+                else -> "media sources"
+            }
             assertEquals(title, entry.name)
         }
         assertTrue("media sources" in headerWords())
+        assertTrue("navigation apps" in headerWords())
     }
 
     /** Every header word written out where a page is put up, and every settings page's. */

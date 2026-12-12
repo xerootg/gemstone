@@ -5,14 +5,12 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.text.format.DateFormat
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
@@ -27,6 +25,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LifecycleResumeEffect
@@ -132,29 +131,35 @@ internal fun rememberEvents(calendar: CalendarRepo, from: Long, to: Long): Event
 internal fun readSpan(first: LocalDate, last: LocalDate, zone: ZoneId): Pair<Long, Long> =
     CalendarDays.bounds(first.minusDays(1), zone).first to CalendarDays.bounds(last, zone).second
 
-// The slim mark of an event's calendar colour before its row, in units.
-private const val MarkWidth = 4f
-private const val MarkHeight = 44f
+// The thin stripe of an event's calendar colour at the screen's edge, outside the margin its
+// text hangs from, in units: how wide, and how tall, centred on the row.
+private const val StripeWidth = 3f
+private const val StripeHeight = 44f
 
 /**
- * One event as a row: its title, and under it when it happens and where, with its calendar's
- * colour as a slim mark before both. A tap opens it in the calendar app.
+ * One event as a row: its title, and under it when it happens and where, hanging from the same
+ * margin as every other list, with its calendar's colour as a thin stripe at the screen's edge
+ * beside them. A tap opens it in the calendar app.
  */
 @Composable
 internal fun EventRow(day: DayEvent, setting: TimeSetting, onClick: () -> Unit) {
     GemRow(
         title = day.event.title.ifBlank { "(no title)" },
+        modifier = Modifier.edgeStripe(stripeColour(day.event.color), gemUnits(1f)),
         detail = CalendarDays.detail(day, setting),
-        leading = { ColourMark(day.event.color) },
         onClick = onClick,
     )
 }
 
 /** An event's calendar colour; a calendar with none takes the accent. The colour is the owner's own choice for that calendar, shown as it is. */
 @Composable
-private fun ColourMark(color: Int) {
-    val shown = if (color == 0) LocalPalette.current.accent else Color(color).copy(alpha = 1f)
-    Box(Modifier.size(gemUnits(MarkWidth), gemUnits(MarkHeight)).background(shown))
+private fun stripeColour(color: Int): Color = if (color == 0) LocalPalette.current.accent else Color(color).copy(alpha = 1f)
+
+/** A thin stripe of [colour] at the left edge of what it is put on, centred top to bottom; [unit] is one canvas unit. */
+private fun Modifier.edgeStripe(colour: Color, unit: Dp): Modifier = drawBehind {
+    val px = unit.toPx()
+    val height = minOf(StripeHeight * px, size.height)
+    drawRect(colour, Offset(0f, (size.height - height) / 2f), Size(StripeWidth * px, height))
 }
 
 // The "now" line's height, where its word hangs in it, and how far its rule stands from the

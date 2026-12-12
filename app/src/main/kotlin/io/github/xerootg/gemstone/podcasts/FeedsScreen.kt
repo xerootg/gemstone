@@ -38,10 +38,11 @@ import kotlinx.coroutines.launch
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 /**
- * The podcasts subscribed to by feed address: a box to paste a new one into, the sync account
- * that keeps them in step with other apps, and every subscription with whether its feed could be
- * read last time. Holding or tapping a subscription offers to unsubscribe. Subscribing reads the
- * feed once first, and says in one line why when it is not one.
+ * The podcasts subscribed to by feed address: a box to paste a new one into in the title's place,
+ * what to paste there under it, the sync account that keeps them in step with other apps, and
+ * every subscription with whether its feed could be read last time. Tapping a subscription opens
+ * its episodes; holding it offers to unsubscribe. Subscribing reads the feed once first, and says
+ * in one line why when it is not one.
  */
 @Composable
 fun FeedsScreen(app: GemApp, open: (Screen) -> Unit) {
@@ -60,14 +61,13 @@ fun FeedsScreen(app: GemApp, open: (Screen) -> Unit) {
     val sync = accounts.firstOrNull { it.kind == Account.GPODDER }
     val syncTrouble = sync?.let { servers[it.id] }?.access?.collectAsState()?.value?.trouble
 
-    GemScreen(FeedSource.LABEL) {
+    GemScreen(FeedSource.LABEL, titleSlot = {
+        GemTextBox(address, { address = it; problem = null }, "feed address", kind = EntryKind.Address)
+    }) {
         val list = rememberLazyListState()
         GemList(state = list, form = true) {
             item(key = "about") {
-                Explain("paste the address of a podcast's feed, or of its web page where the page names its feed", form = true)
-            }
-            item(key = "address") {
-                GemTextBox(address, { address = it; problem = null }, "feed address", kind = EntryKind.Address)
+                Explain("paste the address of a podcast's feed, or of its web page where the page names its feed")
             }
             item(key = "status") {
                 // Always present, so the button does not jump: why subscribing failed, a warning
@@ -107,13 +107,11 @@ fun FeedsScreen(app: GemApp, open: (Screen) -> Unit) {
             }
             items(subscribed, key = { it.url }) { feed ->
                 val host = feed.url.toHttpUrlOrNull()?.host ?: feed.url
-                val menu = { overlay.show(feed.title, listOf(MenuAction("unsubscribe") { scope.launch { problem = feeds.unsubscribe(feed.url) } })) }
                 GemRow(
                     feed.title,
                     detail = troubles[feed.url]?.let { "$host · ${FeedSource.lineFor(it)}" } ?: host,
-                    onLongClick = menu,
-                    onClick = menu,
-                )
+                    onLongClick = { overlay.show(feed.title, listOf(MenuAction("unsubscribe") { scope.launch { problem = feeds.unsubscribe(feed.url) } })) },
+                ) { open(Screen.PodcastShow(feed.podcast)) }
             }
         }
     }

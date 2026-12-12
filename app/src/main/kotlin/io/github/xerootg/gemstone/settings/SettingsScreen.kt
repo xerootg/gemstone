@@ -22,7 +22,7 @@ internal sealed class SettingsEntry(val name: String) {
 
 private fun page(page: SettingPage) = SettingsEntry.Opens(page.title, Screen.Setting(page))
 
-/** The settings list from top to bottom: the settings, media sources, other accounts, backup, updates, then about. */
+/** The settings list from top to bottom: the settings (navigation apps among them), media sources, other accounts, backup, updates, then about. */
 internal val SettingsEntries: List<SettingsEntry> = listOf(
     SettingsEntry.Acts(SystemSetting.HomeScreen),
     page(SettingPage.Theme),
@@ -41,6 +41,7 @@ internal val SettingsEntries: List<SettingsEntry> = listOf(
     page(SettingPage.Storage),
     page(SettingPage.Automation),
     page(SettingPage.Conversations),
+    SettingsEntry.Opens("navigation apps", Screen.NavigationApps),
     SettingsEntry.Opens("media sources", Screen.Sources),
     page(SettingPage.Accounts),
     page(SettingPage.Backup),

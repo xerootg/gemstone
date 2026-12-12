@@ -49,13 +49,14 @@ class SettingChoicesTest {
         assertEquals(
             listOf(
                 "home screen", "theme", "accent", "typeface", "app icons", "hidden apps", "home sections", "now playing controls", "tilt",
-                "contacts access", "notifications", "earbuds", "youtube", "scrobbling", "storage", "automation", "conversations", "media sources", "accounts",
+                "contacts access", "notifications", "earbuds", "youtube", "scrobbling", "storage", "automation", "conversations", "navigation apps", "media sources", "accounts",
                 "backup", "updates", "about",
             ),
             SettingsEntries.map { it.name },
         )
         val opens = SettingsEntries.filterIsInstance<SettingsEntry.Opens>()
         assertEquals(Screen.Sources, opens.single { it.name == "media sources" }.screen)
+        assertEquals(Screen.NavigationApps, opens.single { it.name == "navigation apps" }.screen)
         for (page in SettingPage.entries) {
             assertEquals(Screen.Setting(page), opens.single { it.name == page.title }.screen)
         }

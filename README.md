@@ -67,8 +67,9 @@ with Jetpack Compose. Licensed under the GNU GPL v3.
   by app instead: under "new" each app shows once with how many notifications it has, its row
   opening the app, and the chevron beside it opens out all of them, newest first, each opening
   its notification. What is opened out folds again once the app's notifications are cleared.
-- **Contacts**: all and favorites as a twist list. A contact opens to call, text and email
-  rows. Calling opens the dialer with the number filled in; it never dials by itself. Under
+- **Contacts**: all and favorites as a twist list, each person with their own picture or, without
+  one, their initial. A contact opens to their picture, name and first number or address, a
+  toolbar to pin them to home and open their contact card, then call, text and email rows. Calling opens the dialer with the number filled in; it never dials by itself. Under
   them come the ways messaging apps reach the person: each chat or call an installed app (Signal,
   WhatsApp, Telegram and the like) added to the contact, in the app's own words with its icon,
   opening in that app on a tap as the phone's contacts app would, and, where an app tied one of
@@ -113,11 +114,12 @@ with Jetpack Compose. Licensed under the GNU GPL v3.
 - **Internet**: opens the phone's default web browser where it was left. Change the default in
   the phone's settings and the launcher follows it the next time it comes to the front. With no
   browser installed the entry stays, greyed, and says so.
-- **Navigation**: "open maps" opens the phone's default maps app where it was left (with several
-  and no default, the system's chooser). "navigation apps" chooses the apps the places offer:
-  every installed app that takes a map address, switched on or off, plus any other app added
-  from "add an app" there; until the first change the default maps app is the one on. Below
-  it, your saved places, each with its name and address. Each chosen app offers its own ways:
+- **Navigation**: the toolbar's open maps button opens the phone's default maps app where it was
+  left (with several and no default, the system's chooser), and its add button adds a place.
+  Settings, navigation apps, chooses the apps the places offer: every installed app that takes a
+  map address, switched on or off, plus any other app added from "add an app" there; until the
+  first change the default maps app is the one on. Under the toolbar, the ways added to the page
+  and then your saved places, each group under its heading, each place with its name and address. Each chosen app offers its own ways:
   Google Maps walks, takes transit or drives (walking and driving start guidance at once,
   transit opens the plan), Waze drives, any other app that takes a map address shows the place,
   and an app that cannot be handed a place just opens. A tap on a place takes its default way;
@@ -130,7 +132,7 @@ with Jetpack Compose. Licensed under the GNU GPL v3.
   shown as "work · transit" or "home · onebusaway" with the app's icon on the place's initial,
   it opens straight into that app and mode. Each place and way is its own pin. A pin whose place
   is removed or whose app is uninstalled stays, greyed, saying which, until removed; a way added
-  to the navigation page goes with its place. "add a place"
+  to the navigation page goes with its place. A new place
   takes a name and an address or a latitude and longitude, kept as typed: nothing is looked up.
   On an empty list "home" and "work" are offered as names. Places are kept with the launcher's
   other settings on the phone, and go wherever the phone's backup takes those; the launcher asks
@@ -259,8 +261,8 @@ with Jetpack Compose. Licensed under the GNU GPL v3.
   text-message app and any app seen posting a message are suggested, and only their message
   notifications are listed. Home says under "messaging", in words, how
   many conversations are new. A conversation shows the recent messages its notification
-  carries, opens in its app, offers mark as read when the app does, and, only when the app put
-  a reply action on its notification, a box to reply in. Send hands the typed words to that
+  carries under a toolbar that opens it in its app and marks it as read when the app offers that,
+  and, only when the app put a reply action on its notification, a box to reply in after them. Send hands the typed words to that
   action once, on your tap and never otherwise; what you see after that is whatever the app's
   own notification shows. Nothing about messages is written to storage or to the log.
 - **Email**: after messaging on home, one row for each mail account across the owner's mail apps,
@@ -287,8 +289,8 @@ with Jetpack Compose. Licensed under the GNU GPL v3.
 - **Calendar**: after email on home. The phone's own calendar, so every account the phone
   syncs (Google Calendar's included) shows here without signing in to anything; only calendars
   set to show in the calendar app are read, each event marked with its calendar's colour. A twist
-  of four sections. "day" shows one day: its date (a tap goes back to today), previous day, new
-  event and next day buttons, the all-day events, then the timed ones in order with a "now" line
+  of four sections. "day" shows one day: its date and how far it is from today on the line under
+  the section names (a tap there goes back to today), previous day, new event and next day buttons, the all-day events, then the timed ones in order with a "now" line
   among today's, and the tasks due that day under them (today's include the overdue ones).
   "agenda" lists what is still to come, day by day, reading further ahead as it scrolls, up to a
   year. "to-do" lists your open Vikunja tasks from every project that is not archived, grouped
@@ -348,7 +350,7 @@ with Jetpack Compose. Licensed under the GNU GPL v3.
   single row that leads to signing in. The podcasts start with an "add a podcast" row: paste a
   feed's address (or the address of a podcast's web page that names its feed) and the feed is
   read once to prove it is one; the same page lists every subscription, says which feeds could
-  not be read last time and why, and offers unsubscribe on a tap or hold. Feeds are read again
+  not be read last time and why, opens a podcast's episodes on a tap and offers unsubscribe on a hold. Feeds are read again
   when the page opens (those not read in the last quarter hour) and when a list is pulled down
   past its top (all of them), never on a timer; a feed that cannot be read keeps the episodes it
   had. Episodes play straight from the feed's files and carry on from where they were left. A
@@ -636,7 +638,7 @@ with Jetpack Compose. Licensed under the GNU GPL v3.
   (follows the system, dark, light), accent colour (follows the system's wallpaper accent on
   Android 12 and later, or one of six fixed colours), typeface, app icons, hidden apps, now playing
   controls (always shown, or on touch), tilt (on or off), contacts access, notifications,
-  earbuds, youtube (youtube music and youtube videos, on or off, with one shared optional sign-in), scrobbling, storage, automation, media sources, accounts
+  earbuds, youtube (youtube music and youtube videos, on or off, with one shared optional sign-in), scrobbling, storage, automation, navigation apps, media sources, accounts
   (vikunja, nextcloud, google keep), backup, updates and about. A page of choices
   marks the current one by showing it at full brightness and the others dimmed; picking one
   applies it at once. Every picker in the launcher marks its choice the same way, never by colour:

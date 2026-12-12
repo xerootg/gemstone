@@ -64,7 +64,7 @@ class GemListRuleTest {
     fun aListThatHoldsATextBoxIsAForm() {
         val boxes = Regex("""\bGemTextBox\(""")
         // The arguments may run over several lines, up to the list's content.
-        val forms = Regex("""\b(GemList|SectionList)\([^{]*?\bform = true|\bForm \{""")
+        val forms = Regex("""\b(GemList|SectionList|IdentityPage)\([^{]*?\bform = true|\bForm \{""")
         // The confirmation sheet's code box stands alone on its sheet, with nothing to tap or
         // scroll around it; the other two are where text boxes and forms are made.
         val outside = setOf("ui/HoldSheet.kt", "ui/TextBox.kt", "ui/GemList.kt")
