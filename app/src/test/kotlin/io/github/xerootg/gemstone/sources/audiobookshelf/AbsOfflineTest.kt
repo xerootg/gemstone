@@ -165,6 +165,45 @@ class AbsOfflineTest {
     }
 
     @Test
+    fun aNewerPlaceStillGoesAfterAnOlderWriteWhoseAnswerWasLostAndARestart() = runBlocking {
+        val written = java.util.Collections.synchronizedList(ArrayList<Double>())
+        val noted = java.util.concurrent.atomic.AtomicLong()
+        server.dispatcher = object : okhttp3.mockwebserver.Dispatcher() {
+            override fun dispatch(request: okhttp3.mockwebserver.RecordedRequest): MockResponse = when (request.method) {
+                "PATCH" -> {
+                    val place = Json.parseToJsonElement(request.body.readUtf8()).jsonObject["currentTime"]!!.jsonPrimitive.double
+                    written += place
+                    // The first place is taken, and noted, but no answer to it ever comes back,
+                    // however often it is sent.
+                    if (place == 100.0) {
+                        if (noted.get() == 0L) noted.set(now)
+                        MockResponse().setSocketPolicy(okhttp3.mockwebserver.SocketPolicy.DISCONNECT_AFTER_REQUEST)
+                    } else {
+                        MockResponse().setBody("{}")
+                    }
+                }
+                else -> if (written.isEmpty()) MockResponse().setResponseCode(404) else MockResponse().setBody("""{"lastUpdate":${noted.get() + 60_000},"currentTime":${written.first()}}""")
+            }
+        }
+        val source = source()
+        network.reach.value = Reach.None
+        source.report(episode, PlayReport(PlayReport.Stage.Progress, 100_000, paused = true))
+        network.reach.value = Reach.Internet
+        source.sendPlaces()?.join()
+        assertEquals(100.0, written.first(), 0.001)
+        // A newer place is reported offline, then the app starts again.
+        now += 5_000
+        network.reach.value = Reach.None
+        source.report(episode, PlayReport(PlayReport.Stage.Progress, 200_000, paused = true))
+        network.reach.value = Reach.Internet
+        val restarted = Outboxes(blobs, "places", WaitingPlace.serializer()).of(Identity("https://books.example/", "owner", "abs-1"))
+        source(box = restarted).sendPlaces()?.join()
+        // The server's later note is that older write, not a place heard elsewhere: the newer one goes.
+        assertEquals(200.0, written.last(), 0.001)
+        assertTrue(restarted.waiting().isEmpty())
+    }
+
+    @Test
     fun aLaterPlaceTheServerHeardElsewhereIsNotWrittenOver() = runBlocking {
         val source = source()
         network.reach.value = Reach.None

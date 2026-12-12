@@ -199,6 +199,45 @@ class ArtworkOfflineTest {
     }
 
     @Test
+    fun aRefreshStillOnItsWayWhenTheCoverIsTurnedDownSavesNothing() = runBlocking {
+        files.write(cover, step, png(Color.RED))
+        val release = java.util.concurrent.CountDownLatch(1)
+        val asked = java.util.concurrent.atomic.AtomicInteger()
+        server.dispatcher = object : okhttp3.mockwebserver.Dispatcher() {
+            override fun dispatch(request: okhttp3.mockwebserver.RecordedRequest): MockResponse =
+                if (asked.incrementAndGet() == 1) {
+                    // The refresh of the saved copy, held until the cover has been turned down.
+                    release.await(5, TimeUnit.SECONDS)
+                    picture(png(Color.BLUE))
+                } else {
+                    MockResponse().setResponseCode(401)
+                }
+        }
+        val art = artwork()
+        assertEquals(Color.RED, art.load(cover, 64)!!.asAndroidBitmap().getPixel(10, 10))
+        withTimeout(5_000) { while (asked.get() < 1) delay(10) }
+        // Asked at another size meanwhile, the server turns it down: every saved copy goes.
+        assertNull(art.load(cover, 512))
+        release.countDown()
+        delay(500)
+        // The refresh that was on its way does not bring a copy back.
+        assertNull(files.read(cover, step))
+    }
+
+    @Test
+    fun aPictureOnTheInternetIsNotAskedForOverALocalNetworkOnlyButOneAtHomeIs() = runBlocking {
+        val network = FakeNetwork(Reach.Local)
+        val passed = java.util.concurrent.atomic.AtomicInteger()
+        val http = gatedClient(network, Gate(network)).newBuilder().addInterceptor { chain -> passed.incrementAndGet(); chain.proceed(chain.request()) }.build()
+        fun art(onInternet: Boolean) = Artwork(RuntimeEnvironment.getApplication(), emptyFlow(), emptyFlow(), { _, _ -> null }, http, files, { "" }, { onInternet })
+        assertNull(art(onInternet = true).load("https://icons.example.org/app.png", 64))
+        assertEquals(0, passed.get())
+        // On the owner's own server, it goes over the local network.
+        art(onInternet = false).load("https://nas.example.org/app.png", 64)
+        assertEquals(1, passed.get())
+    }
+
+    @Test
     fun aCoverNeverKeptThatCannotBeFetchedIsFetchedAgainOnceTheNetworkIsBack() = runBlocking {
         val port = server.port
         server.shutdown()

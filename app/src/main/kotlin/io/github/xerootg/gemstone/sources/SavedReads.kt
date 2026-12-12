@@ -52,6 +52,15 @@ class KeptWatch(
     }
 }
 
+/**
+ * Carried by reads that decide a write (whether a rating is already as asked, say): they are
+ * always asked of the server, never answered from what was saved, so a write is never skipped
+ * on the strength of an old answer. Out of reach, they fail, and the write waits.
+ */
+object AskServer : AbstractCoroutineContextElement(AskServer.Key) {
+    object Key : CoroutineContext.Key<AskServer>
+}
+
 /** Fails at once, without asking the server, while calls to it fail at once; for calls whose answers are never saved. */
 suspend fun failFast() {
     currentCoroutineContext()[KeptWatch]?.keptOnly?.let { throw it }
@@ -73,7 +82,10 @@ suspend fun <T> SavedAnswers?.through(key: String?, fetch: suspend () -> String,
     val keptOnly = watch?.keptOnly
     // A refused sign-in, an untrusted certificate or an error answer is no reason to show what was saved.
     if (keptOnly != null && (this == null || key == null || !outOfReach(keptOnly.trouble))) throw keptOnly
-    if (this == null || key == null) return parse(fetch())
+    if (this == null || key == null || currentCoroutineContext()[AskServer.Key] != null) {
+        if (keptOnly != null) throw keptOnly
+        return parse(fetch())
+    }
     val answer = try {
         cacheFirst(
             key,

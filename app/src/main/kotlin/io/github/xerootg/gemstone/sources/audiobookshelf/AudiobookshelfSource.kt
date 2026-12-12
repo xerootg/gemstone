@@ -45,9 +45,19 @@ import kotlinx.serialization.json.putJsonObject
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
-/** Where a book or episode was left while the server could not be told: the place, the item's length (0 when not known), and when. */
+/**
+ * Where a book or episode was left while the server could not be told: the place, the item's
+ * length (0 when not known), and when. [before] are the older places for the same item this
+ * one replaced in the outbox, newest last: any may have reached the server with no answer
+ * coming back, or the app may have stopped since, so the server's note of one of them is told
+ * apart from a place heard elsewhere, and never stops this newer one going.
+ */
 @Serializable
-data class WaitingPlace(val positionMs: Long, val durationMs: Long, val at: Long)
+data class WaitingPlace(val positionMs: Long, val durationMs: Long, val at: Long, val before: List<PlaceTried> = emptyList())
+
+/** An older place this phone may have written to the server: where, and when it was reported. */
+@Serializable
+data class PlaceTried(val positionMs: Long, val at: Long)
 
 /** What "who am I" says that the lists need, as kept on the phone: where the owner is in each item, and how titles sort. */
 @Serializable
@@ -55,7 +65,7 @@ internal class KeptWho(val places: List<Progress>, val ignorePrefix: Boolean)
 
 /** When the server last heard where the owner is in an item, in milliseconds. */
 @Serializable
-internal class HeardPlace(val lastUpdate: Long = 0)
+internal class HeardPlace(val lastUpdate: Long = 0, val currentTime: Double? = null)
 
 /** How this app names itself and the phone in the server's list of listening sessions. */
 class AbsDevice(val version: String, val model: String)
@@ -170,6 +180,9 @@ class AudiobookshelfSource internal constructor(
     // How far the server's note of a write and the phone's clock may be apart: the clocks are set
     // against each other only to the second.
     private val clockSlackMs = 2_000L
+
+    // How many older places a waiting place names, of those it replaced.
+    private val triedKept = 4
     private val wrote = HashMap<String, Wrote>()
 
     // One place waiting, read again under the outbox's turn just before it goes.
@@ -183,7 +196,7 @@ class AudiobookshelfSource internal constructor(
             // leaves nothing to write, unless that later note is this actor's own write of an
             // older place, made while this newer one was being reported.
             val ahead = client.serverAheadMs ?: 0
-            if (heard.lastUpdate > place.at + ahead && !ownWrite(path, place, heard.lastUpdate - ahead)) return Outcome.Sent
+            if (heard.lastUpdate > place.at + ahead && !ownWrite(path, place, heard.lastUpdate - ahead) && !triedHere(place, heard)) return Outcome.Sent
         } catch (e: AbsException) {
             // None kept there yet is no later place; anything else says how this attempt went.
             if (e.status != 404) return placeOutcome(e)
@@ -195,6 +208,15 @@ class AudiobookshelfSource internal constructor(
         } catch (e: AbsException) {
             placeOutcome(e)
         }
+    }
+
+    // Whether the server's place is one of the older ones [place] replaced here
+    // ([WaitingPlace.before]), to the second it is kept to: this phone's own write, not a place
+    // heard elsewhere. Known from what the outbox kept, so it holds after a lost answer or a
+    // restart.
+    private fun triedHere(place: WaitingPlace, heard: HeardPlace): Boolean {
+        val there = heard.currentTime ?: return false
+        return place.before.any { tried -> tried.at < place.at && kotlin.math.abs(there * 1000 - tried.positionMs) < 1_000 }
     }
 
     // Whether the server's latest note for [path], at [noted] on the phone's clock, is this
@@ -421,7 +443,15 @@ class AudiobookshelfSource internal constructor(
         val path = progressPath(id) ?: return
         val box = places
         if (box != null) {
-            if (withContext(Dispatchers.IO) { box.put(path, WaitingPlace(positionMs, durationMs, reportedAt), coalesce = true) } == null) {
+            val kept = withContext(Dispatchers.IO) {
+                // The older places for it this one replaces are named in it (a few, newest last),
+                // as any may have reached the server already: its note of one is known for this
+                // phone's own write.
+                val older = box.entries.value.lastOrNull { it.target == path }?.value
+                val before = older?.let { (it.before + PlaceTried(it.positionMs, it.at)).takeLast(triedKept) }.orEmpty()
+                box.put(path, WaitingPlace(positionMs, durationMs, reportedAt, before), coalesce = true)
+            }
+            if (kept == null) {
                 warn("could not keep the place: this phone could not write it down")
                 return
             }

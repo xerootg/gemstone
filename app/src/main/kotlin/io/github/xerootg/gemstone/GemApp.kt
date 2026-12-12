@@ -554,7 +554,10 @@ class GemApp : Application() {
             identityOf = ::ratingIdentity,
         )
         keepRatingOutboxes(ratingOutboxes)
-        artwork = Artwork(this, sources.coversChanged, sources.coversReplaced, library::cover, http, savedCovers, ::coverOwner)
+        artwork = Artwork(this, sources.coversChanged, sources.coversReplaced, library::cover, http, savedCovers, ::coverOwner) { url ->
+            // A picture at a plain address is on the internet unless it is on one of the owner's own servers.
+            url.toHttpUrlOrNull()?.host?.lowercase()?.let { it !in homeServers.hosts() } ?: true
+        }
         forgetCoversOfGoneIdentities(savedCovers)
         pictures = Pictures(sources, CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate))
         fullPictures = FullPictures(http)

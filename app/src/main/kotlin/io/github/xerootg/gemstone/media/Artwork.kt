@@ -82,6 +82,12 @@ class Artwork(
      * in again as someone else, by the owner or by restored settings, never shows another's.
      */
     private val ownerOf: (artwork: String) -> String? = { "" },
+    /**
+     * Whether a picture at a plain https address (a catalogue's icon, say) lives only on the
+     * internet: it then fails at once over a local network only, as the catalogue itself does,
+     * while one on the owner's own server still goes over the local network.
+     */
+    private val onInternet: (url: String) -> Boolean = { false },
 ) {
     // Covers wait their turn in a queue of their own: a fling asks for hundreds, and in the
     // shared client's queue they would hold up the next page of the list behind them. The
@@ -129,6 +135,10 @@ class Artwork(
     // dropped, or is being asked for now; a cover shown from what is saved is asked for once.
     // Guarded by [inFlight].
     private val asked = HashSet<String>()
+
+    // How many times each cover's saved copies were let go or made stale (dropped, replaced,
+    // refused); a fetch begun before that keeps nothing it brings. Guarded by [inFlight].
+    private val savedRevision = HashMap<String, Int>()
 
     // The background asks, called off when everything is dropped.
     private val asking = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -270,6 +280,7 @@ class Artwork(
         val owner = ownerOf(artwork)
         val keep = saved?.takeIf { owner != null } ?: return fetchBytes(artwork, size)?.let { decodeBytes(it, size) }
         val key = key(artwork, size)
+        val revision = synchronized(inFlight) { savedRevision[artwork] ?: 0 }
         val bytes = try {
             keep.cacheFirst(
                 savedKey(artwork, size, owner.orEmpty()),
@@ -277,6 +288,8 @@ class Artwork(
                 // Only a picture is saved: an answer that is not one never replaces a good copy.
                 parse = { bytes -> bytes.takeIf(::isPicture) ?: throw NoCover() },
                 refreshLater = { _, refresh -> askLater(artwork, key, refresh) },
+                // Saved only while nothing let this cover's saved copies go since it was asked for.
+                current = { synchronized(inFlight) { (savedRevision[artwork] ?: 0) == revision } },
             ).value
         } catch (e: NoCover) {
             return null
@@ -322,8 +335,10 @@ class Artwork(
         }
     }
 
-    // Under [inFlight]. Drops [artwork] from memory at every size, and whether it was missing.
+    // Under [inFlight]. Drops [artwork] from memory at every size, and whether it was missing;
+    // a fetch of it still on its way saves nothing.
     private fun evict(artwork: String) {
+        savedRevision[artwork] = (savedRevision[artwork] ?: 0) + 1
         var step = step(0)
         while (true) {
             cache.remove(key(artwork, step))
@@ -335,6 +350,7 @@ class Artwork(
 
     // Lets the saved copies of [artwork] go, at every size.
     private fun unsave(artwork: String) {
+        synchronized(inFlight) { savedRevision[artwork] = (savedRevision[artwork] ?: 0) + 1 }
         val keep = saved ?: return
         val owner = ownerOf(artwork) ?: return
         var step = step(0)
@@ -370,7 +386,8 @@ class Artwork(
     private suspend fun fetchBytes(artwork: String, size: Int): ByteArray? = streamOf(artwork, size)?.let { fetchFrom(it) }
 
     // Where the cover is fetched from, or null when its source has none to give.
-    private suspend fun streamOf(artwork: String, size: Int): Stream? = if (isOpenPicture(artwork)) Stream(artwork) else resolve(artwork, size)
+    private suspend fun streamOf(artwork: String, size: Int): Stream? =
+        if (isOpenPicture(artwork)) Stream(artwork, needsInternet = onInternet(artwork)) else resolve(artwork, size)
 
     private suspend fun fetchFrom(stream: Stream): ByteArray? {
         val request = Request.Builder().url(stream.uri).apply {
