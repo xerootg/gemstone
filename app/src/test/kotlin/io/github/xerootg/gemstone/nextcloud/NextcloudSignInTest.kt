@@ -428,6 +428,20 @@ class NextcloudSignInTest {
     }
 
     @Test
+    fun aSecondCurrentWaitFoundAtStartIsMarkedStoppedOnDiskToo(): TestResult = play {
+        val kept = NextcloudWaiting(values, box)
+        kept.save(Started(home, "https://cloud.example/page-a", "token-a"), WALL + 60_000L, id = "a")
+        kept.save(Started("https://other.example/".toHttpUrl(), "https://other.example/page-b", "token-b"), WALL + 60_000L, id = "b")
+        val nextcloud = rig()
+        runCurrent()
+        assertEquals(Nextcloud.Phase.Waiting("https://cloud.example/", "https://cloud.example/page-a"), nextcloud.state.value.phase)
+        assertEquals(mapOf("a" to false, "b" to true), waits().associate { it.id to it.draining })
+        nextcloud.stopSignIn()
+        advanceUntilIdle()
+        assertNull(values.map[NextcloudWaiting.KEY])
+    }
+
+    @Test
     fun aWaitWhoseTimeRanOutWhileClosedSaysItWasLost(): TestResult = play {
         NextcloudWaiting(values, box).save(Started(home, "page", "poll-token"), WALL - 1)
         val nextcloud = rig()

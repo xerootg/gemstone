@@ -255,7 +255,11 @@ class Nextcloud(
                     when {
                         left <= 0 -> lost(found.id, found.started.server.toString(), found.draining)
                         // Only one wait is ever current; any other found so is asked as stopped.
-                        found.draining || signIn != SignIn.None -> drain(found.id, found.started, asked)
+                        found.draining -> drain(found.id, found.started, asked)
+                        signIn != SignIn.None -> {
+                            saved.drain(found.id)
+                            drain(found.id, found.started, asked)
+                        }
                         else -> follow(found.id, found.started, asked)
                     }
                 }
