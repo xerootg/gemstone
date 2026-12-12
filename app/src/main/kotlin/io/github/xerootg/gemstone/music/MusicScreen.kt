@@ -54,6 +54,7 @@ import io.github.xerootg.gemstone.ui.groupLetter
 import io.github.xerootg.gemstone.ui.lettered
 import io.github.xerootg.gemstone.ui.rememberPullDown
 import io.github.xerootg.gemstone.ui.rememberPivotState
+import io.github.xerootg.gemstone.ui.Status
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -105,7 +106,7 @@ fun MusicScreen(app: GemApp, requestAccess: () -> Unit, open: (Screen, HeroOrigi
                     // app to come back.
                     for (problem in troubles) {
                         if (Shelf.Music !in problem.shelves) continue
-                        EmptyLine(
+                        Status(
                             "${problem.label}: ${troubleLine(problem.trouble)}",
                             Modifier.gemPress(highlight = palette.text, onClick = app.sources::retry),
                         )
@@ -136,8 +137,8 @@ private val AfterGap: Modifier @Composable get() = Modifier.padding(top = gemUni
 
 @Composable
 private fun Artists(actions: MusicActions, empty: String) {
-    val list = rememberMedia(actions.source) { lettered(artists(), Artist::name) { it.id.encoded } } ?: return LoadingLine(AfterGap)
-    if (list.ordered.isEmpty()) return EmptyLine(empty, AfterGap)
+    val list = rememberMedia(actions.source) { lettered(artists(), Artist::name) { it.id.encoded } } ?: return Status("loading", AfterGap, busy = true)
+    if (list.ordered.isEmpty()) return Status(empty, AfterGap)
     LetteredList(list, topGap = ListGap) { artist ->
         val covers = rememberMedia(actions.source, artist.id) { albums(artist.id, COVERS).map(Album::artwork) }.orEmpty()
         val name = rememberPlace()
@@ -156,8 +157,8 @@ private fun Artists(actions: MusicActions, empty: String) {
 @Composable
 private fun Songs(actions: MusicActions, empty: String) {
     val pages = rememberPages(actions.source) { from, count -> trackPage(from, count) }
-    val list = letteredPages(pages, { it.title }) { it.id.encoded } ?: return LoadingLine(AfterGap)
-    if (list.ordered.isEmpty()) return if (pages.done) EmptyLine(empty, AfterGap) else LoadingLine(AfterGap)
+    val list = letteredPages(pages, { it.title }) { it.id.encoded } ?: return Status("loading", AfterGap, busy = true)
+    if (list.ordered.isEmpty()) return if (pages.done) Status(empty, AfterGap) else Status("loading", AfterGap, busy = true)
     val scope = rememberCoroutineScope()
     // Gathering the queue can take a while on a big server library; taps meanwhile are dropped
     // so a second one does not start a second play.
@@ -196,8 +197,8 @@ private fun Genres(actions: MusicActions, empty: String) {
     val (list, anyMusic) = rememberMedia(actions.source) {
         val genres = genres()
         lettered(genres, Genre::name) { it.id.encoded } to (genres.isNotEmpty() || trackPage(0, 1).isNotEmpty())
-    } ?: return LoadingLine(AfterGap)
-    if (list.ordered.isEmpty()) return EmptyLine(if (anyMusic) "none of your music is tagged with a genre" else empty, AfterGap)
+    } ?: return Status("loading", AfterGap, busy = true)
+    if (list.ordered.isEmpty()) return Status(if (anyMusic) "none of your music is tagged with a genre" else empty, AfterGap)
     LetteredList(list, topGap = ListGap) { genre ->
         val covers = rememberMedia(actions.source, genre.id) { albums(genre.id, COVERS).map(Album::artwork) }.orEmpty()
         val name = rememberPlace()
@@ -216,8 +217,8 @@ private fun Genres(actions: MusicActions, empty: String) {
 @Composable
 private fun Albums(actions: MusicActions, empty: String) {
     val pages = rememberPages(actions.source) { from, count -> albumPage(from, count) }
-    val list = letteredPages(pages, Album::title) { it.id.encoded } ?: return LoadingLine(AfterGap)
-    if (list.ordered.isEmpty()) return if (pages.done) EmptyLine(empty, AfterGap) else LoadingLine(AfterGap)
+    val list = letteredPages(pages, Album::title) { it.id.encoded } ?: return Status("loading", AfterGap, busy = true)
+    if (list.ordered.isEmpty()) return if (pages.done) Status(empty, AfterGap) else Status("loading", AfterGap, busy = true)
     AlbumGrid(list, actions, pages::more) { letter -> pages.seek(letter) { groupLetter(it.title) } }
 }
 

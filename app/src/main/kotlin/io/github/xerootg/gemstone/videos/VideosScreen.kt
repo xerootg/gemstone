@@ -21,8 +21,6 @@ import io.github.xerootg.gemstone.media.Video
 import io.github.xerootg.gemstone.motion.HeroOrigin
 import io.github.xerootg.gemstone.motion.HoldTiming
 import io.github.xerootg.gemstone.motion.gemPress
-import io.github.xerootg.gemstone.music.EmptyLine
-import io.github.xerootg.gemstone.music.LoadingLine
 import io.github.xerootg.gemstone.music.letteredPages
 import io.github.xerootg.gemstone.music.rememberPages
 import io.github.xerootg.gemstone.music.rememberPlace
@@ -38,6 +36,7 @@ import io.github.xerootg.gemstone.ui.GemScreen
 import io.github.xerootg.gemstone.ui.groupLetter
 import io.github.xerootg.gemstone.ui.lettered
 import io.github.xerootg.gemstone.ui.gemUnits
+import io.github.xerootg.gemstone.ui.Status
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -74,7 +73,7 @@ fun VideosScreen(app: GemApp, requestAccess: () -> Unit, open: (Screen, HeroOrig
                     if (page < 2) {
                         // Tapping a server's line asks it again at once.
                         for (problem in listed) {
-                            EmptyLine(
+                            Status(
                                 "${problem.label}: ${troubleLine(problem.trouble)}",
                                 Modifier.gemPress(highlight = palette.text, onClick = app.sources::retry),
                             )
@@ -201,13 +200,13 @@ private fun <T> VideoList(
 /** The empty line of a list of videos, standing in the gap above where the first row would be. */
 @Composable
 private fun VideoEmptyLine(text: String) {
-    EmptyLine(text, Modifier.padding(top = gemUnits(ListGap)))
+    Status(text, Modifier.padding(top = gemUnits(ListGap)))
 }
 
 /** The loading line in the empty line's place, so the line does not jump when a list comes back empty. */
 @Composable
 private fun VideoLoadingLine() {
-    LoadingLine(Modifier.padding(top = gemUnits(ListGap)))
+    Status("loading", Modifier.padding(top = gemUnits(ListGap)), busy = true)
 }
 
 /** The most videos playing from the phone's list queues. */

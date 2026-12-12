@@ -16,14 +16,13 @@ import io.github.xerootg.gemstone.media.MarketProvider
 import io.github.xerootg.gemstone.media.ShelfAsk
 import io.github.xerootg.gemstone.motion.HeroOrigin
 import io.github.xerootg.gemstone.motion.HoldTiming
-import io.github.xerootg.gemstone.music.EmptyLine
 import io.github.xerootg.gemstone.music.ListGap
-import io.github.xerootg.gemstone.music.LoadingLine
 import io.github.xerootg.gemstone.music.rememberPlace
 import io.github.xerootg.gemstone.ui.GemPivot
 import io.github.xerootg.gemstone.ui.GemRow
 import io.github.xerootg.gemstone.ui.GemScreen
 import io.github.xerootg.gemstone.ui.gemUnits
+import io.github.xerootg.gemstone.ui.Status
 import io.github.xerootg.gemstone.ui.rememberPivotState
 
 /** The music section's line while no catalogue offers music, over the row that leads to adding one. */
@@ -54,9 +53,9 @@ fun MarketMusicScreen(app: GemApp, open: (Screen, HeroOrigin?) -> Unit) {
         GemScreen("music", contentTop = 65f) {
             if (withMusic.isEmpty()) {
                 StripPageLine {
-                    if (!ready) return@StripPageLine LoadingLine()
+                    if (!ready) return@StripPageLine Status("loading", busy = true)
                     Column {
-                        EmptyLine(NoMusicCatalogue)
+                        Status(NoMusicCatalogue)
                         GemRow(title = "add a music server", detail = "settings, under media sources") {
                             open(Screen.Sources, null)
                         }

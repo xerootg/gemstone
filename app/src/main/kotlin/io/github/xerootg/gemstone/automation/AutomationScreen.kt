@@ -22,7 +22,6 @@ import io.github.xerootg.gemstone.GemApp
 import io.github.xerootg.gemstone.automation.homeassistant.HA_PROVIDER
 import io.github.xerootg.gemstone.automation.webhooks.HOOK_PROVIDER
 import io.github.xerootg.gemstone.motion.HoldTiming
-import io.github.xerootg.gemstone.music.LoadingLine
 import io.github.xerootg.gemstone.settings.SettingPage
 import io.github.xerootg.gemstone.ui.GemHoldSheet
 import io.github.xerootg.gemstone.ui.GemPivot
@@ -31,6 +30,7 @@ import io.github.xerootg.gemstone.ui.GemRow
 import io.github.xerootg.gemstone.ui.GemScreen
 import io.github.xerootg.gemstone.ui.LocalOverlay
 import io.github.xerootg.gemstone.ui.MenuAction
+import io.github.xerootg.gemstone.ui.Status
 
 /**
  * The automation page: the actions the owner chose, ready to use, as a twist with one section
@@ -62,7 +62,7 @@ fun AutomationScreen(app: GemApp, focus: String?, open: (Screen) -> Unit) {
                 // While a saved server is still being made, or a kept list still being opened (just
                 // after the launcher starts), its sections are not known yet; waiting for them keeps the twist from starting
                 // without them and then starting over, swipe and all, when they arrive.
-                if (haStatus == Automation.HaStatus.BUILDING || app.automation.listsLoading()) return@HoldTiming LoadingLine()
+                if (haStatus == Automation.HaStatus.BUILDING || app.automation.listsLoading()) return@HoldTiming Status("loading", busy = true)
                 if (sections.isEmpty()) return@HoldTiming NothingChosen(app, haStatus, updates, open)
                 // A fresh twist when the sections change, so it starts on the right one.
                 key(sections) {

@@ -105,6 +105,7 @@ import io.github.xerootg.gemstone.ui.rememberWrapLines
 import io.github.xerootg.gemstone.ui.gemFlingSpeed
 import io.github.xerootg.gemstone.ui.gemUnits
 import io.github.xerootg.gemstone.ui.onCanvas
+import io.github.xerootg.gemstone.ui.Status
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -294,7 +295,7 @@ private fun NowPlayingPage(
         if (item == null) {
             // Just after a play command the player has not reported its item yet: say nothing.
             // The line's own box starts 16 below where it is put, and 9 in.
-            if (!starting) EmptyLine("nothing is playing", Modifier.offset(x = gemUnits(7f), y = gemUnits(72f + top)).gemMotion(TextMoves))
+            if (!starting) Status("nothing is playing", Modifier.offset(x = gemUnits(7f), y = gemUnits(72f + top)).gemMotion(TextMoves))
             return@GemCanvas
         }
         // The artist's name wraps to a second line and then scrolls; the album's line keeps its

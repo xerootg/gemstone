@@ -3,7 +3,6 @@ package io.github.xerootg.gemstone.market
 import androidx.compose.foundation.lazy.rememberLazyListState
 import io.github.xerootg.gemstone.ui.scrollBar
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.fillMaxSize
@@ -44,10 +43,7 @@ import io.github.xerootg.gemstone.motion.LocalTransition
 import io.github.xerootg.gemstone.motion.Settle
 import io.github.xerootg.gemstone.motion.gemPress
 import io.github.xerootg.gemstone.music.ArtistBackdrop
-import io.github.xerootg.gemstone.music.EmptyLine
 import io.github.xerootg.gemstone.music.ListGap
-import io.github.xerootg.gemstone.music.ListHeading
-import io.github.xerootg.gemstone.music.LoadingLine
 import io.github.xerootg.gemstone.music.arrived
 import io.github.xerootg.gemstone.ui.LocalPalette
 import io.github.xerootg.gemstone.ui.RoundButton
@@ -58,6 +54,10 @@ import io.github.xerootg.gemstone.ui.RunOut
 import io.github.xerootg.gemstone.ui.StripTop
 import io.github.xerootg.gemstone.ui.listFoot
 import io.github.xerootg.gemstone.ui.gemUnits
+import io.github.xerootg.gemstone.ui.Heading
+import io.github.xerootg.gemstone.ui.Status
+import io.github.xerootg.gemstone.ui.waiting
+import io.github.xerootg.gemstone.ui.waitingStem
 import androidx.compose.ui.Alignment
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -152,8 +152,8 @@ internal fun <T> LazyListScope.shelfParts(
     lead: Float = ListGap,
     body: LazyListScope.(ShelfPart<T>) -> Unit,
 ) {
-    val parts = shelf.parts ?: return item { LoadingLine(Modifier.padding(top = gemUnits(lead))) }
-    if (parts.isEmpty()) return item { EmptyLine(none, Modifier.padding(top = gemUnits(lead))) }
+    val parts = shelf.parts ?: return item { Status("loading", Modifier.padding(top = gemUnits(lead)), busy = true) }
+    if (parts.isEmpty()) return item { Status(none, Modifier.padding(top = gemUnits(lead))) }
     for (part in parts) {
         val freshen = part.provider.apps?.takeIf { pullable }?.let { shelves -> { shelves.freshen(force = true) } }
         item(key = "heading-${part.provider.id}") { PartHeading(part.provider.name, freshen) }
@@ -170,14 +170,13 @@ internal fun <T> LazyListScope.shelfParts(
  */
 @Composable
 internal fun PartHeading(name: String, freshen: (() -> Unit)? = null, room: Float = 38f) {
-    Column(
+    Heading(
+        name,
         Modifier.semantics {
-            heading()
             if (freshen != null) customActions = listOf(CustomAccessibilityAction("bring $name up to date") { freshen(); true })
         },
-    ) {
-        ListHeading(name, room)
-    }
+        room = room,
+    )
 }
 
 // Where the middle of the expand button's icon stands in its cell, in units.
@@ -188,9 +187,9 @@ private const val ExpandY = 32f
 private fun PartEnd(part: ShelfPart<*>, empty: String, recovery: Recovery, retry: () -> Unit, more: () -> Unit) {
     val trouble = part.trouble
     when {
-        part.loading -> LoadingLine()
+        part.loading -> Status("loading", busy = true)
         trouble != null -> TroubleLine(trouble, retry, recovery.signIn, signedOut = recovery.signedOut)
-        part.items.isEmpty() && !part.more -> EmptyLine(empty)
+        part.items.isEmpty() && !part.more -> Status(empty)
         // The icon a little left of and above its cell's middle, as an expand button's stands.
         part.more -> RoundButton(
             GemIcon.More,
@@ -239,7 +238,7 @@ internal fun TroubleLine(
         trouble == MarketTrouble.SignedOut -> signIn
         else -> null
     }
-    EmptyLine(
+    Status(
         listOfNotNull(label, signedOut?.takeIf { trouble == MarketTrouble.SignedOut } ?: trouble.line).joinToString(": "),
         if (tap != null) Modifier.gemPress(highlight = palette.text, role = Role.Button, onClick = tap) else Modifier,
     )
@@ -248,10 +247,11 @@ internal fun TroubleLine(
 /**
  * A line that is read out when it changes, as a read's or an install's progress and failure are
  * otherwise only seen. Only its stage is spoken: a running percentage shows but is left out of
- * what is read, so a download is announced as it starts and ends, not at every step between.
+ * what is read, so a download is announced as it starts and ends, not at every step between. A
+ * [waiting] line is read by its words alone, without its dots.
  */
-internal fun Modifier.spokenAsStage(line: String): Modifier {
-    val spoken = line.replace(Percent, "")
+internal fun Modifier.spokenAsStage(line: CharSequence): Modifier {
+    val spoken = (waitingStem(line) ?: line.toString()).replace(Percent, "")
     return clearAndSetSemantics {
         contentDescription = spoken
         liveRegion = LiveRegionMode.Polite

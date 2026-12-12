@@ -10,6 +10,9 @@ import androidx.compose.ui.semantics.semantics
 import io.github.xerootg.gemstone.automation.moveEntries
 import io.github.xerootg.gemstone.data.Prefs
 import io.github.xerootg.gemstone.ui.LocalOverlay
+import io.github.xerootg.gemstone.ui.Explain
+import io.github.xerootg.gemstone.ui.GroupGap
+import io.github.xerootg.gemstone.ui.Heading
 
 /**
  * The parts of home's quick list in their order, each folded or open, and how the "new" part
@@ -20,7 +23,7 @@ import io.github.xerootg.gemstone.ui.LocalOverlay
 @Composable
 internal fun HomeSectionsSettings(prefs: Prefs) {
     val overlay = LocalOverlay.current
-    SettingHint(
+    Explain(
         "the parts of home's quick list, top to bottom. earbuds, now playing, new, history and today show only when they hold something; today needs calendar access. " +
             "tap a part to fold it to its heading or open it again, as its heading on home does; hold it to move it.",
     )
@@ -39,7 +42,7 @@ internal fun HomeSectionsSettings(prefs: Prefs) {
             holdLabel = "move",
         ) { prefs.toggleHomeFolded(section) }
     }
-    SettingHint("notifications under new", Modifier.semantics { heading() }, top = 24f)
-    SettingHint("each app with its newest notification, or each app once with how many it has, opening out to all of them.", top = 4f)
+    Heading("notifications under new", gap = GroupGap)
+    Explain("each app with its newest notification, or each app once with how many it has, opening out to all of them.", top = 4f)
     Choices(NotesViewChoices, prefs.notesView, prefs::chooseNotesView, spoken = "notifications on home")
 }

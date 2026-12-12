@@ -25,13 +25,14 @@ import io.github.xerootg.gemstone.media.marketCall
 import io.github.xerootg.gemstone.media.updatableCount
 import io.github.xerootg.gemstone.messaging.countWord
 import io.github.xerootg.gemstone.motion.HeroOrigin
-import io.github.xerootg.gemstone.music.EmptyLine
 import io.github.xerootg.gemstone.music.PictureRow
 import io.github.xerootg.gemstone.music.rememberPlace
 import io.github.xerootg.gemstone.ui.LocalPalette
 import io.github.xerootg.gemstone.ui.GemIcon
 import io.github.xerootg.gemstone.ui.GemWideButton
 import io.github.xerootg.gemstone.ui.gemUnits
+import io.github.xerootg.gemstone.ui.Status
+import io.github.xerootg.gemstone.ui.waiting
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOf
@@ -103,8 +104,8 @@ internal fun UpdatesList(providers: List<MarketProvider>, open: (Screen, HeroOri
                 if (allowed()) all.forEach { (provider, _) -> provider.apps?.updateAll() }
             }
         }
-        why?.let { item { EmptyLine(it, color = palette.text.copy(alpha = 0.6f)) } }
-        if (askedToAllow) item { EmptyLine("allow this launcher to install apps on the screen that opened, then tap update again") }
+        why?.let { item { Status(it, color = palette.text.copy(alpha = 0.6f)) } }
+        if (askedToAllow) item { Status("allow this launcher to install apps on the screen that opened, then tap update again") }
         for ((provider, updates) in all) {
             if (updates.isNullOrEmpty()) continue
             item(key = "heading-${provider.id}") { PartHeading(provider.name) }
@@ -154,5 +155,8 @@ private fun UpdateRow(provider: MarketProvider, update: MarketUpdate, refused: M
     val line = update.blocked ?: stepWords(step, installed = true)
     if (update.blocked == null && refused != null) {
         TroubleLine(refused, install, label = provider.name)
-    } else if (line != null) EmptyLine(line, Modifier.padding(bottom = gemUnits(8f)).spokenAsStage(line), color = if (update.blocked != null) palette.text.copy(alpha = 0.6f) else palette.text)
+    } else if (line != null) {
+        val shown = if (update.blocked == null && step == InstallStep.Checking) waiting(line) else line
+        Status(shown, Modifier.padding(bottom = gemUnits(8f)).spokenAsStage(shown), color = if (update.blocked != null) palette.text.copy(alpha = 0.6f) else palette.text)
+    }
 }
