@@ -175,11 +175,20 @@ fun GemTextBox(
 private const val BoxCorner = 3f
 private const val BoxClear = 4f
 
-/** A faint line across the page, 256 units long, 2 thick and 8 in, feathered at both ends. */
+/** A faint line across the page, 256 units long, [HairlineThickness] thick and 8 in, feathered at both ends. */
 @Composable
 fun Hairline(modifier: Modifier = Modifier) {
     val color = LocalPalette.current.text
-    Canvas(modifier.padding(start = gemUnits(8f)).width(gemUnits(256f)).height(gemUnits(2f))) {
-        drawRect(Brush.horizontalGradient(listOf(Color.Transparent, color.copy(alpha = 0.4f), color.copy(alpha = 0.4f), Color.Transparent)))
+    Canvas(modifier.padding(start = gemUnits(8f)).width(gemUnits(256f)).height(gemUnits(HairlineThickness))) {
+        drawRect(hairlineBrush(color))
     }
 }
+
+/** How thick a hairline is, in units. */
+const val HairlineThickness = 2f
+
+/** A hairline's paint: [color] at 0.4, fading out at both ends. */
+fun hairlineBrush(color: Color): Brush =
+    Brush.horizontalGradient(listOf(Color.Transparent, color.copy(alpha = HairlineAlpha), color.copy(alpha = HairlineAlpha), Color.Transparent))
+
+private const val HairlineAlpha = 0.4f

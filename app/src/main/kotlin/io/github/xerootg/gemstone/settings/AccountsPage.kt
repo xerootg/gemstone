@@ -6,6 +6,8 @@ import androidx.compose.runtime.getValue
 import io.github.xerootg.gemstone.motion.HeroOrigin
 import io.github.xerootg.gemstone.GemApp
 import io.github.xerootg.gemstone.Screen
+import io.github.xerootg.gemstone.ui.SettingRow
+import io.github.xerootg.gemstone.ui.SettingLink
 
 /** The accounts page: every account the launcher signs in to that is not a media source. */
 @Composable

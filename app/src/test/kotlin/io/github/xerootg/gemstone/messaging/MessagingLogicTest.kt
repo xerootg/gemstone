@@ -134,12 +134,6 @@ class MessagingLogicTest {
     }
 
     @Test
-    fun pickerLine() {
-        assertEquals("on · suggested", pickerLine(on = true, suggested = true))
-        assertEquals("off", pickerLine(on = false, suggested = false))
-    }
-
-    @Test
     fun equalTimesKeepAFixedOrder() {
         // Two conversations with the same time: by id, the same way on every update.
         val result = conversationsOf(listOf(note("b"), note("a")), chat)

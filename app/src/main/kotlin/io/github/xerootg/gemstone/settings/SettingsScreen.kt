@@ -18,6 +18,11 @@ import io.github.xerootg.gemstone.GemApp
 import io.github.xerootg.gemstone.motion.HeroOrigin
 import io.github.xerootg.gemstone.ui.GemScreen
 import io.github.xerootg.gemstone.ui.gemUnits
+import io.github.xerootg.gemstone.ui.SettingRow
+import io.github.xerootg.gemstone.ui.SettingLink
+import io.github.xerootg.gemstone.ui.SettingsTop
+import io.github.xerootg.gemstone.ui.SettingsLead
+import io.github.xerootg.gemstone.ui.SettingsTail
 
 /** One entry of the settings list: a page it opens, or a system setting it acts on at once. */
 internal sealed class SettingsEntry(val name: String) {

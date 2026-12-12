@@ -293,11 +293,11 @@ with Jetpack Compose. Licensed under the GNU GPL v3.
   "agenda" lists what is still to come, day by day, reading further ahead as it scrolls, up to a
   year. "to-do" lists your open Vikunja tasks from every project that is not archived, grouped
   overdue, today, each later day, then no due date; each row shows the task's title, its project,
-  when it is due, a high priority in the accent colour, and its labels. A tap ticks a task done at
+  when it is due, a high priority in words, and its labels. A tap ticks a task done at
   once; if Vikunja does not take it, the tick is undone and one line says so. A ticked task stays,
   dimmed, until you leave the page, so a second tap takes the tick back. Holding a task opens its
-  Vikunja page in the browser. Above the list, a box and add (with "due today" to give it today's
-  date, at 23:59) add a task to your default project in Vikunja, or the project picked in settings;
+  Vikunja page in the browser. Above the list, a box, a choice of "due today" (today's date, at
+  23:59) or "no date", and add add a task to your default project in Vikunja, or the project picked in settings;
   with neither, add is greyed and says where to pick one. Pull the list down to read it again.
   Tasks are read only while the calendar or home's today part is shown, at most every two minutes
   unless pulled, never in the background; the last ones read are kept in no-backup storage, so
@@ -639,7 +639,9 @@ with Jetpack Compose. Licensed under the GNU GPL v3.
   earbuds, youtube (youtube music and youtube videos, on or off, with one shared optional sign-in), scrobbling, storage, automation, media sources, accounts
   (vikunja, nextcloud, google keep), backup, updates and about. A page of choices
   marks the current one by showing it at full brightness and the others dimmed; picking one
-  applies it at once. Home screen, contacts access and notifications have no page: one tap on
+  applies it at once. Every picker in the launcher marks its choice the same way, never by colour:
+  an either-or value is two plain rows, and a list where several may be on at once (messaging
+  apps, navigation apps, scenes and locks) dims those that are off and says on or off under each. Home screen, contacts access and notifications have no page: one tap on
   the row opens the system's choice of home app, asks for contacts (or, once allowed or refused
   for good, opens this app's page in system settings) or opens notification access, and a line
   under each name says how it stands now, read again on coming back.

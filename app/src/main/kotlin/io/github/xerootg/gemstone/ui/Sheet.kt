@@ -126,7 +126,7 @@ private fun SheetPanel(
                 .swallowTaps()
                 .navigationBarsPadding(),
         ) {
-            CompositionLocalProvider(LocalPalette provides gemPalette(!outer.isDark, outer.accentOnText, outer.accent)) {
+            CompositionLocalProvider(LocalPalette provides gemPalette(!outer.isDark, outer.panelLine, outer.accent)) {
                 Column(Modifier.fillMaxWidth().heightIn(min = minOf(gemUnits(SheetHeight), tallest)), verticalArrangement = Arrangement.SpaceBetween) {
                     // Measured after the foot, the head gets what is left and scrolls inside it.
                     Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState(), enabled = open), content = top)

@@ -22,8 +22,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.semantics.selectableGroup
-import androidx.compose.ui.semantics.semantics
 import io.github.xerootg.gemstone.Screen
 import io.github.xerootg.gemstone.GemApp
 import io.github.xerootg.gemstone.apps.AppIcon
@@ -37,6 +35,12 @@ import io.github.xerootg.gemstone.ui.hasSystemAccent
 import io.github.xerootg.gemstone.ui.systemAccent
 import io.github.xerootg.gemstone.ui.gemUnits
 import io.github.xerootg.gemstone.ui.Explain
+import io.github.xerootg.gemstone.ui.SettingRow
+import io.github.xerootg.gemstone.ui.ChoiceGroup
+import io.github.xerootg.gemstone.ui.ChoiceOption
+import io.github.xerootg.gemstone.ui.SettingsTop
+import io.github.xerootg.gemstone.ui.SettingsLead
+import io.github.xerootg.gemstone.ui.SettingsTail
 
 /**
  * One setting's own page. A setting with a few values lists them as rows, and picking one
@@ -103,18 +107,8 @@ internal fun SettingPageFrame(title: String, content: @Composable ColumnScope.()
 
 /** One setting's choices; [spoken] names the setting to a screen reader when a page holds several. */
 @Composable
-internal fun <T> Choices(choices: List<Choice<T>>, current: T, choose: (T) -> Unit, spoken: String? = null) {
-    ChoiceGroup {
-        for (choice in choices) {
-            SettingRow(choice.label, selected = choice.value == current, spoken = spoken?.let { "$it, ${choice.heard}" }) { choose(choice.value) }
-        }
-    }
-}
-
-/** Holds one setting's choices, so a screen reader hears them as one group of which one is picked. */
-@Composable
-internal fun ChoiceGroup(content: @Composable ColumnScope.() -> Unit) {
-    Column(Modifier.semantics { selectableGroup() }, content = content)
+internal fun <T : Any> Choices(choices: List<Choice<T>>, current: T, choose: (T) -> Unit, spoken: String? = null) {
+    ChoiceGroup(choices.map { ChoiceOption(it.value, it.label, spoken = spoken?.let { s -> "$s, ${it.heard}" }) }, current, onChoose = choose)
 }
 
 /**
@@ -151,20 +145,19 @@ private fun AccentChoices(prefs: Prefs) {
     val system = remember(LocalConfiguration.current) { systemAccent(context) }
     val current = prefs.accent.pick(GemAccents.size, hasSystemAccent)
     val choices = remember { accentChoices(GemAccents.map { it.first }) }
-    ChoiceGroup {
-        for (choice in choices) {
-            val colour = when (val pick = choice.value) {
-                is AccentPick.Fixed -> GemAccents[pick.index].second
-                AccentPick.System -> system?.let { if (palette.isDark) it.onDark else it.onLight }
-            }
-            SettingRow(
-                choice.label,
-                selected = choice.value == current,
-                blocked = if (colour == null) "needs android 12 or later." else null,
-                leading = { Swatch(colour ?: palette.faint) },
-            ) { prefs.chooseAccent(choice.value) }
+    val options = choices.map { choice ->
+        val colour = when (val pick = choice.value) {
+            is AccentPick.Fixed -> GemAccents[pick.index].second
+            AccentPick.System -> system?.let { if (palette.isDark) it.onDark else it.onLight }
         }
+        ChoiceOption(
+            choice.value,
+            choice.label,
+            blocked = if (colour == null) "needs android 12 or later." else null,
+            leading = { Swatch(colour ?: palette.faint) },
+        )
     }
+    ChoiceGroup(options, current, onChoose = prefs::chooseAccent)
 }
 
 /** A square of a colour, as tall as a row's name. */

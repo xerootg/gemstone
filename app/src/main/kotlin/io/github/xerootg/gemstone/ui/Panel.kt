@@ -25,7 +25,7 @@ fun Modifier.lightPanel(palette: GemPalette): Modifier = background(palette.text
         size = size.copy(height = minOf(size.height, PanelShade * unit)),
     )
     drawRect(
-        Brush.horizontalGradient(listOf(Color.Transparent, palette.accentOnText, palette.accentOnText, Color.Transparent)),
+        Brush.horizontalGradient(listOf(Color.Transparent, palette.panelLine, palette.panelLine, Color.Transparent)),
         size = size.copy(height = PanelLine * unit),
     )
 }

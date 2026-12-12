@@ -141,9 +141,6 @@ fun newConversationsLine(count: Int): String? = when {
     else -> "${countWord(count)} new conversations"
 }
 
-/** An app's line in the picker: whether it is on, and whether it is one of the suggestions. */
-fun pickerLine(on: Boolean, suggested: Boolean): String = (if (on) "on" else "off") + if (suggested) " · suggested" else ""
-
 /** The line under "choose apps": what is chosen, or what is suggested until the owner chooses. */
 fun chooserLine(saved: Boolean, chosen: List<String>): String = when {
     saved && chosen.isEmpty() -> "none chosen; tap to choose"

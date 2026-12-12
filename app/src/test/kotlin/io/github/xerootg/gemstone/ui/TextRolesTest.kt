@@ -15,7 +15,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.text.AnnotatedString
 import io.github.xerootg.gemstone.automation.commands.shownLink
 import io.github.xerootg.gemstone.market.spokenAsStage
-import io.github.xerootg.gemstone.settings.SettingRow
+import io.github.xerootg.gemstone.ui.SettingRow
 import org.junit.Assert.assertTrue
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Column

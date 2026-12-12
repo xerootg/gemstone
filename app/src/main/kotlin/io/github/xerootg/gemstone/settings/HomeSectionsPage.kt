@@ -13,6 +13,7 @@ import io.github.xerootg.gemstone.ui.LocalOverlay
 import io.github.xerootg.gemstone.ui.Explain
 import io.github.xerootg.gemstone.ui.GroupGap
 import io.github.xerootg.gemstone.ui.Heading
+import io.github.xerootg.gemstone.ui.SettingRow
 
 /**
  * The parts of home's quick list in their order, each folded or open, and how the "new" part

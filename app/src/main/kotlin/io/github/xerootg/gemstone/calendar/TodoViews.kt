@@ -20,7 +20,6 @@ import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.CustomAccessibilityAction
@@ -30,23 +29,20 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.toggleableState
 import androidx.compose.ui.state.ToggleableState
-import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.withStyle
 import androidx.core.net.toUri
 import androidx.lifecycle.compose.LifecycleResumeEffect
-import io.github.xerootg.gemstone.settings.SettingRow
 import io.github.xerootg.gemstone.todo.TodoItem
 import io.github.xerootg.gemstone.todo.TodoSource
 import io.github.xerootg.gemstone.todo.TodoWhen
 import io.github.xerootg.gemstone.todo.Todos
 import io.github.xerootg.gemstone.ui.EntryKind
 import io.github.xerootg.gemstone.ui.GemIcon
+import io.github.xerootg.gemstone.ui.ChoiceGroup
+import io.github.xerootg.gemstone.ui.ChoiceOption
 import io.github.xerootg.gemstone.ui.GemRow
+import io.github.xerootg.gemstone.ui.TitleTone
 import io.github.xerootg.gemstone.ui.GemTextBox
 import io.github.xerootg.gemstone.ui.GemWideButton
-import io.github.xerootg.gemstone.ui.LocalPalette
 import io.github.xerootg.gemstone.ui.gemUnits
 import io.github.xerootg.gemstone.ui.rememberPullDown
 import io.github.xerootg.gemstone.ui.Heading
@@ -186,7 +182,7 @@ private class Adding(text: String, dueToday: Boolean) {
 }
 
 /**
- * Adding a task: its words, whether it is due today, and add, sent from [scope]. The button stays
+ * Adding a task: its words, whether it is due today or has no date, and add, sent from [scope]. The button stays
  * in place, greyed, with the reason under it while the source cannot take one, unless the section
  * already says the same in its [line].
  */
@@ -194,7 +190,7 @@ private class Adding(text: String, dueToday: Boolean) {
 private fun QuickAdd(todo: TodoSource, adding: Adding, scope: CoroutineScope, line: String?) {
     val blocked by todo.addBlocked.collectAsState()
     GemTextBox(adding.text, { adding.text = it; adding.said = null }, "new task", kind = EntryKind.Label)
-    SettingRow("due today", selected = adding.dueToday, checkbox = true) { adding.dueToday = !adding.dueToday }
+    ChoiceGroup(listOf(ChoiceOption(true, "due today"), ChoiceOption(false, "no date")), adding.dueToday, context = "new task") { adding.dueToday = it }
     GemWideButton(
         GemIcon.Add,
         if (adding.busy) busyLabel("adding") else "add",
@@ -210,11 +206,10 @@ private fun QuickAdd(todo: TodoSource, adding: Adding, scope: CoroutineScope, li
  * as nothing here draws boxes or ticks, and a screen reader hears it as a check box. Held, or
  * through a screen reader's actions, it opens the task's own page in the browser. Under its
  * title: its list, when it is due (the day too when it is not [day]'s), how pressing it is when
- * that is high, in the accent, and its labels.
+ * that is high, and its labels.
  */
 @Composable
 internal fun TaskRow(todo: TodoSource, item: TodoItem, setting: TimeSetting, day: LocalDate?, today: LocalDate, ticked: Ticked, scope: CoroutineScope) {
-    val palette = LocalPalette.current
     val context = LocalContext.current
     val page = todo.pageOf(item)
     val open = page?.let { { openPage(context, it) } }
@@ -225,8 +220,8 @@ internal fun TaskRow(todo: TodoSource, item: TodoItem, setting: TimeSetting, day
             toggleableState = ToggleableState(item.checked)
             if (open != null) customActions = listOf(CustomAccessibilityAction("open in ${todo.name}") { open(); true })
         },
-        detail = if (item.checked) "done" else taskDetail(item, setting, day, today, palette.accent),
-        titleColor = if (item.checked) palette.dim else palette.text,
+        detail = if (item.checked) "done" else taskDetail(item, setting, day, today),
+        tone = if (item.checked) TitleTone.Dim else TitleTone.Full,
         onLongClick = open,
     ) {
         val checked = !item.checked
@@ -236,22 +231,14 @@ internal fun TaskRow(todo: TodoSource, item: TodoItem, setting: TimeSetting, day
 }
 
 /** What a task row says under its title; see [TaskRow]. */
-internal fun taskDetail(item: TodoItem, setting: TimeSetting, day: LocalDate?, today: LocalDate, accent: Color): AnnotatedString = buildAnnotatedString {
+internal fun taskDetail(item: TodoItem, setting: TimeSetting, day: LocalDate?, today: LocalDate): String {
     val due = item.dueMillis?.let { millis ->
         val date = Todos.dateOf(item, setting.zone)!!
         val time = CalendarDays.clock(millis, setting)
         if (date == day) time else "${CalendarDays.relative(date, today)}, $time"
     }
-    val parts = listOfNotNull(item.listName.takeIf { it.isNotBlank() }, due)
-    append(parts.joinToString(" · "))
-    priorityWord(item.priority)?.let { word ->
-        if (parts.isNotEmpty()) append(" · ")
-        withStyle(SpanStyle(color = accent)) { append(word) }
-    }
-    if (item.labels.isNotEmpty()) {
-        if (length > 0) append(" · ")
-        append(item.labels.joinToString(", "))
-    }
+    val labels = item.labels.takeIf { it.isNotEmpty() }?.joinToString(", ")
+    return listOfNotNull(item.listName.takeIf { it.isNotBlank() }, due, priorityWord(item.priority), labels).joinToString(" · ")
 }
 
 /** The word for a high priority; the lower ones are not shown, so the row stays quiet. */
@@ -287,7 +274,7 @@ internal fun rememberTodayTasks(todo: TodoSource?, now: Long, setting: TimeSetti
 internal fun TodayTaskRow(item: TodoItem, setting: TimeSetting, today: LocalDate, onClick: () -> Unit) {
     GemRow(
         title = item.text.ifBlank { "(no title)" },
-        detail = taskDetail(item, setting, today, today, LocalPalette.current.accent),
+        detail = taskDetail(item, setting, today, today),
         clickLabel = "open the calendar",
         onClick = onClick,
     )

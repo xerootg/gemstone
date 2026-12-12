@@ -38,6 +38,10 @@ import io.github.xerootg.gemstone.ui.listFoot
 import io.github.xerootg.gemstone.ui.scrollBar
 import kotlinx.coroutines.launch
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import io.github.xerootg.gemstone.ui.SettingRow
+import io.github.xerootg.gemstone.ui.SettingsTop
+import io.github.xerootg.gemstone.ui.SettingsLead
+import io.github.xerootg.gemstone.ui.SettingsTail
 
 /** How the Nextcloud account stands, in one line. */
 internal fun nextcloudLine(phase: Nextcloud.Phase): String = when (phase) {

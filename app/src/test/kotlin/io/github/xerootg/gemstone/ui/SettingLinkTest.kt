@@ -1,4 +1,4 @@
-package io.github.xerootg.gemstone.settings
+package io.github.xerootg.gemstone.ui
 
 import android.app.Application
 import android.os.Looper

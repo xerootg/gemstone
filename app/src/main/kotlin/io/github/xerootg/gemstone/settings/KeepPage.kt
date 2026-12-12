@@ -46,6 +46,10 @@ import io.github.xerootg.gemstone.ui.waiting
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import io.github.xerootg.gemstone.ui.SettingRow
+import io.github.xerootg.gemstone.ui.SettingLink
+import io.github.xerootg.gemstone.ui.SettingsTop
+import io.github.xerootg.gemstone.ui.SettingsLead
 
 /** What signing in to Google Keep this way means, in plain sentences, with how to cut it off. */
 private const val KeepWarning = "google keep offers no way in for other apps, so this uses an unofficial method that some " +

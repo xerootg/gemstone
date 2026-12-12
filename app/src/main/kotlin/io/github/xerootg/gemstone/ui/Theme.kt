@@ -32,16 +32,23 @@ data class GemPalette(
     val text: Color,
     val dim: Color,
     val faint: Color,
+    /**
+     * The accent, for edge lines, fills and the press highlight. Never for the words of a list: chosen
+     * state shows by brightness (see Choice.kt), and a row's title takes only a [TitleTone].
+     */
     val accent: Color,
     val isDark: Boolean,
-    /** The accent for marks on a panel in the text colour, such as a menu's title. */
-    val accentOnText: Color = accent,
+    /**
+     * The accent as it reads on the text colour, for the one mark it makes there: the top-edge line
+     * of a light panel. Never for words: the panel's text is in its own ink, the background colour.
+     */
+    val panelLine: Color = accent,
 )
 
-fun gemPalette(dark: Boolean, accent: Color, accentOnText: Color = accent) = if (dark) {
-    GemPalette(Color.Black, Color.White, Color(0xFF9A9A9A), Color(0xFF3A3A3A), accent, true, accentOnText)
+fun gemPalette(dark: Boolean, accent: Color, panelLine: Color = accent) = if (dark) {
+    GemPalette(Color.Black, Color.White, Color(0xFF9A9A9A), Color(0xFF3A3A3A), accent, true, panelLine)
 } else {
-    GemPalette(Color.White, Color.Black, Color(0xFF6A6A6A), Color(0xFFD0D0D0), accent, false, accentOnText)
+    GemPalette(Color.White, Color.Black, Color(0xFF6A6A6A), Color(0xFFD0D0D0), accent, false, panelLine)
 }
 
 val GemAccents = listOf(
