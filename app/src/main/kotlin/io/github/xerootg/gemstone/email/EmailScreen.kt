@@ -24,7 +24,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import io.github.xerootg.gemstone.GemApp
@@ -38,10 +37,10 @@ import io.github.xerootg.gemstone.ui.AllLines
 import io.github.xerootg.gemstone.ui.GemRow
 import io.github.xerootg.gemstone.ui.GemScreen
 import io.github.xerootg.gemstone.ui.LocalOverlay
-import io.github.xerootg.gemstone.ui.LocalPalette
 import io.github.xerootg.gemstone.ui.MenuAction
 import io.github.xerootg.gemstone.ui.OverlayState
 import io.github.xerootg.gemstone.ui.scrollBar
+import io.github.xerootg.gemstone.ui.TitleTone
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -120,7 +119,7 @@ fun EmailScreen(app: GemApp, open: (Screen) -> Unit) {
                             account.name,
                             detail = "hidden from this page and home's count · ${view.label(account.pkg)}",
                             detailLines = AllLines,
-                            titleColor = LocalPalette.current.faint,
+                            tone = TitleTone.Greyed,
                             onLongClick = { overlay.show(account.name, hiddenMenu(app, view, account)) },
                         ) { overlay.show(account.name, hiddenMenu(app, view, account)) }
                     }
@@ -152,7 +151,7 @@ fun EmailScreen(app: GemApp, open: (Screen) -> Unit) {
                     GemRow(
                         "add from $label",
                         enabled = why == null,
-                        titleColor = if (why != null) LocalPalette.current.faint else Color.Unspecified,
+                        tone = if (why != null) TitleTone.Greyed else TitleTone.Full,
                         detail = why ?: "pick an account in $label's shortcut list; it then opens that account and writes from it",
                         detailLines = AllLines,
                     ) {
@@ -220,7 +219,7 @@ private fun LazyListScope.appGroup(
                 account.name,
                 detail = listOfNotNull(missing ?: newSinceClearedLine(view.count(account)), view.limit(account).takeIf { missing == null }).joinToString(" · "),
                 detailLines = AllLines,
-                titleColor = if (missing != null) LocalPalette.current.faint else Color.Unspecified,
+                tone = if (missing != null) TitleTone.Greyed else TitleTone.Full,
                 onLongClick = menu,
             ) { if (missing != null) menu() else openInbox(app, context, view, account) }
         }

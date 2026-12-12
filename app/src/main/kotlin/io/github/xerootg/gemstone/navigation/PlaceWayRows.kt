@@ -9,7 +9,6 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import io.github.xerootg.gemstone.GemApp
 import io.github.xerootg.gemstone.apps.AppIcon
@@ -28,6 +27,7 @@ import io.github.xerootg.gemstone.ui.OverlayState
 import io.github.xerootg.gemstone.ui.RowPicture
 import io.github.xerootg.gemstone.ui.gemUnits
 import io.github.xerootg.gemstone.ui.rememberReturns
+import io.github.xerootg.gemstone.ui.TitleTone
 
 /**
  * A place taken one chosen way, on home or the navigation page: the place and the mode ("work ·
@@ -72,7 +72,7 @@ fun PlaceWayRow(app: GemApp, pin: Pin.PlaceWay, nav: Navigation, actions: List<M
         modifier = modifier,
         detail = line,
         detailLines = if (blocked != null) AllLines else 2,
-        titleColor = if (blocked != null) palette.faint else Color.Unspecified,
+        tone = if (blocked != null) TitleTone.Greyed else TitleTone.Full,
         leading = {
             Badged(RowPicture, { InitialTile(placeName) }, entry?.takeIf { app.prefs.showIcons }?.let { { AppIcon(app.apps, it, gemUnits(RowPicture * BadgeShare)) } })
         },

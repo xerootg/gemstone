@@ -112,7 +112,7 @@ fun GemHoldSheet(
                 .verticalScroll(rememberScrollState()),
         ) {
             // On the panel the palette turns over: dark type on light, or light on dark.
-            CompositionLocalProvider(LocalPalette provides gemPalette(!outer.isDark, outer.accentOnText, outer.accent)) {
+            CompositionLocalProvider(LocalPalette provides gemPalette(!outer.isDark, outer.panelLine, outer.accent)) {
                 val palette = LocalPalette.current
                 // The panel stands 321 units tall, its two controls at its foot, and grows when it must.
                 Column(Modifier.fillMaxWidth().heightIn(min = gemUnits(321f)), verticalArrangement = Arrangement.SpaceBetween) {

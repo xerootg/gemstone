@@ -65,6 +65,13 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import io.github.xerootg.gemstone.ui.SettingRow
+import io.github.xerootg.gemstone.ui.SettingLink
+import io.github.xerootg.gemstone.ui.ChoiceGroup
+import io.github.xerootg.gemstone.ui.ChoiceOption
+import io.github.xerootg.gemstone.ui.SettingsTop
+import io.github.xerootg.gemstone.ui.SettingsLead
+import io.github.xerootg.gemstone.ui.SettingsTail
 
 /** How the Vikunja account stands, in one line. */
 internal fun vikunjaLine(state: VikunjaAccount.State): String = when (state) {
@@ -110,22 +117,16 @@ private fun SignedIn(vikunja: Vikunja, state: VikunjaAccount.State.SignedIn) {
     Explain("signed in as ${state.user} through ${state.via}, at $host. your open tasks show under to-do on the calendar page, and those due today in home's today.", form = true)
     Explain("new tasks go to", top = 8f)
     Spacer(Modifier.height(gemUnits(8f)))
-    ChoiceGroup {
-        // Blocked only once vikunja has said none is set, not while that is still being read.
-        SettingRow(
-            "your default project",
-            selected = state.project == 0L,
-            blocked = if (default == 0L) "none is set in vikunja's own settings; pick a project below" else null,
-            detail = if (default == null) "read from vikunja with your tasks" else projects.firstOrNull { it.id == default }?.title,
-        ) {
-            // Off the main thread: the account's lock is also held while a renewal seals its session.
-            scope.launch(Dispatchers.IO) { vikunja.account.chooseProject(0) }
-        }
-        for (project in projects) {
-            SettingRow(VikunjaTodo.pathOf(project, projects), selected = state.project == project.id) {
-                scope.launch(Dispatchers.IO) { vikunja.account.chooseProject(project.id) }
-            }
-        }
+    // Blocked only once vikunja has said none is set, not while that is still being read.
+    val usual = ChoiceOption(
+        0L,
+        "your default project",
+        blocked = if (default == 0L) "none is set in vikunja's own settings; pick a project below" else null,
+        detail = if (default == null) "read from vikunja with your tasks" else projects.firstOrNull { it.id == default }?.title,
+    )
+    ChoiceGroup(listOf(usual) + projects.map { ChoiceOption(it.id, VikunjaTodo.pathOf(it, projects)) }, state.project) { id ->
+        // Off the main thread: the account's lock is also held while a renewal seals its session.
+        scope.launch(Dispatchers.IO) { vikunja.account.chooseProject(id) }
     }
     if (projects.isEmpty()) Explain("your projects show here once they have been read.")
     Spacer(Modifier.height(gemUnits(16f)))

@@ -15,7 +15,6 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import io.github.xerootg.gemstone.Screen
@@ -28,6 +27,7 @@ import io.github.xerootg.gemstone.ui.LocalPalette
 import io.github.xerootg.gemstone.ui.MenuAction
 import io.github.xerootg.gemstone.ui.GemRow
 import io.github.xerootg.gemstone.ui.GemScreen
+import io.github.xerootg.gemstone.ui.TitleTone
 
 /** Said wherever directions cannot start because no app opens map addresses. */
 const val NO_MAPS = "no maps app is installed"
@@ -150,7 +150,7 @@ fun NavigationScreen(app: GemApp, open: (Screen) -> Unit) {
                     // The reason alone, as on the home pin: under an address it would be cut off.
                     detail = blocked ?: place.address,
                     detailLines = if (blocked != null) AllLines else 2,
-                    titleColor = if (blocked != null) palette.faint else Color.Unspecified,
+                    tone = if (blocked != null) TitleTone.Greyed else TitleTone.Full,
                     onLongClick = menu,
                 ) {
                     if (blocked != null) menu() else nav.go(app, context, place)

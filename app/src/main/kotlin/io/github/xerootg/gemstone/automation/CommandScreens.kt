@@ -31,7 +31,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.LifecycleResumeEffect
-import io.github.xerootg.gemstone.settings.SettingLink
+import io.github.xerootg.gemstone.ui.SettingLink
 import io.github.xerootg.gemstone.motion.HeroOrigin
 import io.github.xerootg.gemstone.Screen
 import io.github.xerootg.gemstone.GemApp
@@ -53,7 +53,7 @@ import io.github.xerootg.gemstone.automation.commands.linkProblem
 import io.github.xerootg.gemstone.automation.commands.shownLink
 import io.github.xerootg.gemstone.automation.commands.taskerLine
 import io.github.xerootg.gemstone.data.AppEntry
-import io.github.xerootg.gemstone.settings.SettingRow
+import io.github.xerootg.gemstone.ui.SettingRow
 import io.github.xerootg.gemstone.ui.EntryKind
 import io.github.xerootg.gemstone.ui.LocalOverlay
 import io.github.xerootg.gemstone.ui.MenuAction
@@ -412,9 +412,9 @@ private fun <T : Command> CommandFormFrame(
         LazyColumn(Modifier.fillMaxSize().imePadding(), contentPadding = WindowInsets.navigationBars.asPaddingValues()) {
             item(key = "about") { Explain(about, form = true) }
             fields.forEachIndexed { index, field -> item(key = "field$index") { field() } }
-            item(key = "risk") { GuardedRow(guarded) { onGuarded(!guarded) } }
+            item(key = "risk") { GuardedChoice(guarded, onGuarded) }
             item(key = "riskNote") {
-                Explain("tap to change; guarded is for anything that should not fire by accident", form = true)
+                Explain("guarded is for anything that should not fire by accident", form = true)
             }
             item(key = "status") { Explain(problem ?: missing.orEmpty(), form = true) }
             item(key = "go") {

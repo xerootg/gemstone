@@ -37,7 +37,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorProducer
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.clipRect
@@ -290,7 +289,9 @@ const val RowPictureLarge = 60f
  * Nothing changes at the first touch, so scrolling past a row does not flash it; held, the name
  * glows and the detail brightens, then the menu opens. Rows of people and messages pass [quick]
  * and answer sooner. A row that cannot be used is greyed and takes no touch. [clickLabel] tells
- * a screen reader what a tap does where the title alone does not. [description], where given, is
+ * a screen reader what a tap does where the title alone does not. [tone] dims or greys the title;
+ * it never takes the accent. A row of a picker where several may be on at once passes [checked]:
+ * its title dims while off and a screen reader hears a check box. [description], where given, is
  * what a screen reader says for the whole row in place of its text, for a row whose text reads
  * badly aloud; the tap and the hold stay as they are.
  */
@@ -301,7 +302,8 @@ fun GemRow(
     detail: CharSequence? = null,
     detailLines: Int = 2,
     enabled: Boolean = true,
-    titleColor: Color = Color.Unspecified,
+    tone: TitleTone = TitleTone.Full,
+    checked: Boolean? = null,
     onLongClick: (() -> Unit)? = null,
     leading: (@Composable () -> Unit)? = null,
     pictureRow: Boolean = false,
@@ -321,6 +323,7 @@ fun GemRow(
     HoldTiming(if (quick) GemMotion.SocialHoldMenu else GemMotion.HoldMenu) {
         Row(
             modifier
+                .then(if (checked != null) Modifier.chosen(checked) else Modifier)
                 .fillMaxWidth()
                 .heightIn(min = gemUnits(if (detail == null && !big) 48f else 64f))
                 .then(description?.let { said(it, clickLabel, onClick, onLongClick, enabled) } ?: Modifier)
@@ -340,8 +343,11 @@ fun GemRow(
                     GemType.Item,
                     when {
                         !enabled -> palette.faint
-                        titleColor != Color.Unspecified -> titleColor
-                        else -> palette.text
+                        else -> when (tone) {
+                            TitleTone.Full -> palette.text.copy(alpha = checked?.let(::chosenAlpha) ?: 1f)
+                            TitleTone.Dim -> palette.dim
+                            TitleTone.Greyed -> palette.faint
+                        }
                     },
                     Modifier.hangFrom(nameTop, GemType.Item),
                     glow = hold::level,
@@ -501,7 +507,7 @@ private fun MenuPanel(state: OverlayState, actions: List<MenuAction>) {
                 state.title,
                 GemType.MenuTitle,
                 Modifier.padding(horizontal = gemUnits(8f)).hangFrom(MenuTitleTop, GemType.MenuTitle),
-                color = palette.accentOnText,
+                color = palette.background,
             )
         }
         for (action in actions) MenuEntry(action, palette) { state.dismiss() }

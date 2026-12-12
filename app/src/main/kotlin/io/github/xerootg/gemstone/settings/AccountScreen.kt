@@ -28,6 +28,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import io.github.xerootg.gemstone.GemApp
 import io.github.xerootg.gemstone.motion.LocalFinish
@@ -46,6 +47,12 @@ import io.github.xerootg.gemstone.ui.Explain
 import io.github.xerootg.gemstone.ui.busyLabel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import io.github.xerootg.gemstone.ui.SettingRow
+import io.github.xerootg.gemstone.ui.ChoiceGroup
+import io.github.xerootg.gemstone.ui.ChoiceOption
+import io.github.xerootg.gemstone.ui.SettingsTop
+import io.github.xerootg.gemstone.ui.SettingsLead
+import io.github.xerootg.gemstone.ui.SettingsTail
 
 
 /** The header word of the page that adds a server, whichever kind the row that opened it named. */
@@ -87,7 +94,8 @@ fun AccountScreen(app: GemApp, id: String?, kind: String) {
     val immich = kind == Account.IMMICH
     // Named after the phone until the owner names it otherwise.
     var device by remember { mutableStateOf(existing?.device?.takeIf { it.isNotEmpty() } ?: Build.MODEL.lowercase()) }
-    var useKey by remember { mutableStateOf(false) }
+    // Kept when the phone turns, so a chosen api key does not fall back to the password.
+    var useKey by rememberSaveable { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var problem by remember { mutableStateOf<String?>(null) }
     val secretName = when {
@@ -151,24 +159,39 @@ fun AccountScreen(app: GemApp, id: String?, kind: String) {
                 )
             }
             item(key = "way") {
-                // Jellyfin and gpodder servers have no key a user can make for themselves: the
-                // choice stays in its place, greyed, saying so.
-                val way = when {
-                    homeAssistant -> "a long-lived access token"
-                    immich -> "an api key, kept sealed on this phone"
-                    jellyfin -> "a password, exchanged for a token and then forgotten; jellyfin signs in no other way here"
-                    gpodder -> "a password, kept sealed on this phone"
-                    audiobookshelf && useKey -> "an api key made on the server under settings, api keys; tap for a password"
-                    audiobookshelf -> "a password, exchanged for a token and then forgotten; tap for an api key"
-                    useKey -> "an api key made on the server, for servers that offer them; tap for a password"
-                    else -> "a password, exchanged for a token where the server allows it; tap for an api key"
+                // A hint over two plain rows, password and key. Jellyfin and gpodder servers have
+                // no key a user can make for themselves, and Home Assistant and Immich take nothing
+                // but theirs: the way they cannot use stays in its place, greyed, saying so.
+                val keyName = if (homeAssistant) "access token" else "api key"
+                val hint = when {
+                    homeAssistant -> "sign in with a long-lived access token"
+                    immich -> "sign in with an api key, kept sealed on this phone"
+                    jellyfin -> "sign in with a password, exchanged for a token and then forgotten"
+                    gpodder -> "sign in with a password, kept sealed on this phone"
+                    audiobookshelf && useKey -> "sign in with an api key made on the server under settings, api keys"
+                    audiobookshelf -> "sign in with a password, exchanged for a token and then forgotten"
+                    useKey -> "sign in with an api key made on the server, for servers that offer them"
+                    else -> "sign in with a password, exchanged for a token where the server allows it"
                 }
-                val fixed = jellyfin || gpodder || homeAssistant || immich
-                SettingRow(
-                    "sign in with",
-                    detail = way.takeUnless { fixed },
-                    blocked = way.takeIf { fixed },
-                ) { useKey = !useKey; problem = null }
+                val noPassword = when {
+                    homeAssistant -> "home assistant signs in only with a token"
+                    immich -> "immich signs in only with an api key"
+                    else -> null
+                }
+                val noKey = when {
+                    jellyfin -> "jellyfin signs in no other way here"
+                    gpodder -> "gpodder servers make no api keys"
+                    else -> null
+                }
+                Explain(hint, form = true)
+                ChoiceGroup(
+                    listOf(ChoiceOption(false, "password", blocked = noPassword), ChoiceOption(true, keyName, blocked = noKey)),
+                    chosen = useKey || homeAssistant || immich,
+                    context = "sign in with",
+                ) {
+                    if (noPassword == null && noKey == null) useKey = it
+                    problem = null
+                }
             }
             // The longer explanations go in a note, which has room for three lines.
             if (homeAssistant || gpodder || immich) item(key = "wayNote") {

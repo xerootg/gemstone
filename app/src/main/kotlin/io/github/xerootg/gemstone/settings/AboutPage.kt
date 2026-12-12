@@ -22,6 +22,7 @@ import io.github.xerootg.gemstone.ui.GemScreen
 import io.github.xerootg.gemstone.ui.GemText
 import io.github.xerootg.gemstone.ui.GemType
 import io.github.xerootg.gemstone.ui.gemUnits
+import io.github.xerootg.gemstone.ui.SettingsTail
 
 /**
  * An information page: plain lines of text that cannot be tapped. The main fact is large and

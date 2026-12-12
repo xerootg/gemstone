@@ -1,8 +1,6 @@
 package io.github.xerootg.gemstone.settings
 
 import android.os.Build
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -50,6 +48,10 @@ import io.github.xerootg.gemstone.ui.GroupGap
 import io.github.xerootg.gemstone.ui.Heading
 import io.github.xerootg.gemstone.ui.waiting
 import kotlinx.coroutines.delay
+import io.github.xerootg.gemstone.ui.SettingRow
+import io.github.xerootg.gemstone.ui.ChoiceGroup
+import io.github.xerootg.gemstone.ui.ChoiceOption
+import io.github.xerootg.gemstone.ui.onOffLine
 
 /** How long a tapped noise control mode waits for the set to report it before the page says it did not. */
 private const val ModeAnswerMs = 5_000L
@@ -159,23 +161,17 @@ internal fun EarbudsPage(app: GemApp, requestAccess: () -> Unit) {
         delay(ModeAnswerMs)
         if (asked != null) unanswered = true
     }
-    ChoiceGroup {
-        for (row in rows) {
-            // Until the set says its mode none is marked, so none looks chosen; a tapped mode is
-            // marked at once, so the tap is seen while the set changes, and once the set has not
-            // taken it in time the mode it reports is marked again.
-            val selected = when {
-                asked != null && !unanswered -> row.mode == asked
-                reported != null -> row.current
-                else -> null
-            }
-            SettingRow(row.label, selected = selected, blocked = shownReason(row.blocked)) {
-                asked = row.mode
-                unanswered = false
-                taps++
-                earbuds.setMode(row.mode)
-            }
-        }
+    // Until the set says its mode none is marked, so none looks chosen; a tapped mode is marked at
+    // once, so the tap is seen while the set changes, and once the set has not taken it in time the
+    // mode it reports is marked again.
+    ChoiceGroup(
+        rows.map { ChoiceOption(it.mode, it.label, blocked = shownReason(it.blocked)) },
+        chosen = if (asked != null && !unanswered) asked else reported,
+    ) { mode ->
+        asked = mode
+        unanswered = false
+        taps++
+        earbuds.setMode(mode)
     }
     asked?.let { mode ->
         Explain(
@@ -187,11 +183,7 @@ internal fun EarbudsPage(app: GemApp, requestAccess: () -> Unit) {
     Heading("pause when an earbud comes out", gap = GroupGap)
     Explain("this launcher's music pauses, and plays again when the earbud goes back in.", top = 4f)
     val pauseBlocked = earPauseRowBlocked(model, access, sdk)
-    ChoiceGroup {
-        for (choice in EarPauseChoices) {
-            SettingRow(choice.label, selected = choice.value == app.prefs.earbudsPause, blocked = pauseBlocked) { app.prefs.chooseEarbudsPause(choice.value) }
-        }
-    }
+    ChoiceGroup(EarPauseChoices.map { ChoiceOption(it.value, it.label, blocked = pauseBlocked) }, app.prefs.earbudsPause, onChoose = app.prefs::chooseEarbudsPause)
     if (pauseBlocked == null && model == null) {
         Explain("until these earbuds have been recognised, nothing can tell when one comes out.")
     }
@@ -220,25 +212,31 @@ private fun BudSettings(earbuds: Earbuds, line: String?, groups: List<SettingGro
         Heading(name, gap = GroupGap)
         Explain(group.about, top = 4f)
         group.note?.let { Explain(it, top = 4f) }
-        // The mode cycle's rows may be on together, so they are not one choice among many.
-        val multiple = group.setting == BudSetting.ModeCycle
-        val rows: @Composable ColumnScope.() -> Unit = {
+        if (group.setting == BudSetting.ModeCycle) {
+            // The mode cycle's rows may be on together, so they are not one choice among many:
+            // each says whether it is on, and a tap adds it or takes it out.
             for (row in group.rows) {
-                // Choice names such as "one press hangs up, two mute" wrap rather than being cut short.
                 SettingRow(
                     row.label,
-                    selected = row.current,
+                    checked = row.current,
                     blocked = shownReason(row.blocked),
                     nameLines = AllLines,
-                    checkbox = multiple,
                     showReason = !row.saidAbove,
                     context = name,
-                ) {
-                    if (multiple || row.current != true) earbuds.set(group.setting, row.value)
-                }
+                    detail = row.current?.let { onOffLine(it) },
+                ) { earbuds.set(group.setting, row.value) }
             }
+        } else {
+            // Choice names such as "one press hangs up, two mute" wrap rather than being cut short.
+            // The set's own report marks the choice, so a value set elsewhere between two marks none.
+            val current = reported[group.setting]
+            ChoiceGroup(
+                group.rows.map { ChoiceOption(it.value, it.label, blocked = shownReason(it.blocked), showReason = !it.saidAbove) },
+                chosen = current,
+                context = name,
+                nameLines = AllLines,
+            ) { value -> if (value != current) earbuds.set(group.setting, value) }
         }
-        if (multiple) Column(content = rows) else ChoiceGroup(rows)
         betweenLine(group, reported[group.setting])?.let { Explain(it) }
     }
 }
