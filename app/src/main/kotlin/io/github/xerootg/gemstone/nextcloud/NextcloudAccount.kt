@@ -64,6 +64,9 @@ class NextcloudAccount(private val values: KeyValues, private val box: SecretBox
     /** Seals [login]'s app password: the slow part of keeping a sign-in, done apart so no lock waits on it. */
     fun seal(login: NextcloudLogin) = Sealed(login.server.toString(), login.loginName, box.seal(login.appPassword))
 
+    /** The sign-in kept, its app password still sealed; null when signed out or the app password is gone. */
+    fun sealed(): Sealed? = stored?.let { now -> now.appPassword?.let { Sealed(now.server, now.loginName, it) } }
+
     /** Keeps a new sign-in, sealed, in place of anything kept before. */
     fun save(login: NextcloudLogin) = save(seal(login))
 
@@ -71,11 +74,11 @@ class NextcloudAccount(private val values: KeyValues, private val box: SecretBox
     @Synchronized
     fun save(sealed: Sealed) = write(StoredAccount(sealed.server, sealed.loginName, sealed.appPassword))
 
-    /** Keeps what the server said of [login]'s user and itself, while [login] is still the sign-in kept. */
+    /** Keeps what the server said of [read]'s user and itself, while [read] is still the sign-in kept. */
     @Synchronized
-    fun described(login: NextcloudLogin, user: NextcloudUser, capabilities: NextcloudCapabilities) {
+    fun described(read: Sealed, user: NextcloudUser, capabilities: NextcloudCapabilities) {
         val now = stored ?: return
-        if (login() == login) write(now.copy(userId = user.id, displayName = user.displayName, version = capabilities.version))
+        if (isKept(read)) write(now.copy(userId = user.id, displayName = user.displayName, version = capabilities.version))
     }
 
     /**
@@ -83,19 +86,29 @@ class NextcloudAccount(private val values: KeyValues, private val box: SecretBox
      * sign-in. One saved meanwhile stays. True when [ended] was the sign-in kept.
      */
     @Synchronized
-    fun expire(ended: NextcloudLogin): Boolean {
+    fun expire(ended: Sealed): Boolean {
         val now = stored ?: return false
-        if (login() != ended) return false
+        if (!isKept(ended)) return false
         write(now.copy(appPassword = null))
         return true
     }
 
-    /** An app password kept that can no longer be opened (the key store was reset) goes, so the page says to sign in again. */
+    /** The same, for a sign-in in hand. */
     @Synchronized
-    fun dropUnopenable() {
+    fun expire(ended: NextcloudLogin): Boolean = login() == ended && sealed()?.let(::expire) == true
+
+    /**
+     * [kept]'s app password, found unopenable (the key store was reset), goes while it is still
+     * the one kept, so the page says to sign in again.
+     */
+    @Synchronized
+    fun dropUnopenable(kept: Sealed) {
         val now = stored ?: return
-        if (now.appPassword != null && login() == null) write(now.copy(appPassword = null, keysReset = true))
+        if (isKept(kept)) write(now.copy(appPassword = null, keysReset = true))
     }
+
+    /** Whether [sealed] is the sign-in kept: the same sealed app password, so no key store work. */
+    fun isKept(sealed: Sealed): Boolean = stored?.appPassword != null && stored?.appPassword == sealed.appPassword
 
     /** Forgets the account and its app password. */
     @Synchronized

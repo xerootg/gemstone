@@ -604,9 +604,12 @@ with Jetpack Compose. Licensed under the GNU GPL v3.
   devices & sessions in Nextcloud's security settings; it is kept sealed with the Android Keystore
   and never logged or shown. Signed in, the page shows your display name, the server and its
   Nextcloud version, read again each time it opens, and sign out, which deletes the app password
-  at the server and on the phone (if the server does not answer, one line says to remove gemstone
-  there by hand). A server that no longer takes the app password leaves one line asking to sign in
-  again.
+  at the server and on the phone. An app password the server has not yet heard deleted (signed out
+  offline, or granted for a sign-in you stopped) stays listed on the page, survives the launcher
+  being closed, and is asked again each time the page opens, with ask the server again and removed
+  by hand. A sign-in waiting when the phone closes the launcher is picked up again, showing the
+  server it is asking. A server that no longer takes the app password leaves one line asking to
+  sign in again.
 - **Backup**: settings, backup, exports every setting to one file and imports it again, on this
   phone or another, into this build or one with another application id. Export asks for a
   passphrase twice (at least 12 characters, with a line on how hard it is to guess), seals the

@@ -1,0 +1,442 @@
+package io.github.xerootg.gemstone.nextcloud
+
+import io.github.xerootg.gemstone.backup.InstallBox
+import io.github.xerootg.gemstone.backup.MapFile
+import io.github.xerootg.gemstone.nextcloud.NextcloudLoginFlow.Poll
+import io.github.xerootg.gemstone.nextcloud.NextcloudLoginFlow.Started
+import io.github.xerootg.gemstone.sources.SecretBox
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestResult
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.OkHttpClient
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * The sign-in's state machine, one event at a time: every call to the server is answered when the
+ * test says, on one thread with virtual time, so each order of events is played out exactly.
+ */
+class NextcloudSignInTest {
+    private val values = MapFile()
+    private val box = InstallBox()
+    private val home = "https://cloud.example/".toHttpUrl()
+    private val grant = NextcloudLogin(home, "sam@example.org", "app-pass-123")
+
+    /** A server whose every answer is chosen by the test; each call is recorded. */
+    private class FakeServer : NextcloudServer {
+        val starts = mutableListOf<HttpUrl>()
+        val polls = mutableListOf<Started>()
+        val deletes = mutableListOf<NextcloudLogin>()
+        val reads = mutableListOf<NextcloudLogin>()
+        var onStart: suspend (HttpUrl) -> Started = { Started(it, it.resolve("login/v2/flow/abc").toString(), "poll-token-${it.host}") }
+        var onPoll: suspend (Started) -> Poll = { Poll.Pending }
+        var onDescribe: suspend (NextcloudLogin) -> Pair<NextcloudUser, NextcloudCapabilities> = { NextcloudUser("sam", "Sam Example") to NextcloudCapabilities("31.0.4") }
+        var onDelete: suspend (NextcloudLogin) -> Unit = {}
+
+        override suspend fun start(server: HttpUrl): Started = onStart(server.also { starts += it })
+
+        override suspend fun poll(started: Started): Poll = onPoll(started.also { polls += it })
+
+        override suspend fun describe(login: NextcloudLogin) = onDescribe(login.also { reads += it })
+
+        override suspend fun deleteAppPassword(login: NextcloudLogin) = onDelete(login.also { deletes += it })
+    }
+
+    private val fake = FakeServer()
+
+    // Where the launcher's work runs: on the test's one thread, and counted as work still to do,
+    // so advancing until idle plays every answer and every pause out.
+    private lateinit var root: CoroutineScope
+
+    private fun play(body: suspend TestScope.() -> Unit): TestResult = runTest {
+        root = CoroutineScope(SupervisorJob() + StandardTestDispatcher(testScheduler))
+        try {
+            body()
+        } finally {
+            root.cancel()
+        }
+    }
+
+    private fun TestScope.rig(
+        scope: CoroutineScope = root,
+        keys: SecretBox = box,
+        file: MapFile = values,
+    ) = Nextcloud(
+        NextcloudAccount(file, keys), NextcloudWaiting(file, keys), NextcloudCleanup(file, keys),
+        NextcloudClient(NextcloudCalls(OkHttpClient())), scope,
+        { testScheduler.currentTime }, { WALL + testScheduler.currentTime }, fake,
+    )
+
+    // A process of its own, to be closed by the phone with nothing else running.
+    private fun process() = CoroutineScope(root.coroutineContext + Job(root.coroutineContext[Job]))
+
+    private fun TestScope.start(nextcloud: Nextcloud, typed: String = "cloud.example"): Nextcloud.Start {
+        val answer = async { nextcloud.startSignIn(typed) }
+        runCurrent()
+        return answer.getCompleted()
+    }
+
+    private fun offline(): Nothing = throw NextcloudException(NextcloudException.Kind.Offline)
+
+    @Test
+    fun startingOpensTheServersPageAndShowsTheServerBeingAsked(): TestResult = play {
+        val nextcloud = rig()
+        assertEquals(Nextcloud.Start.Open("https://cloud.example/login/v2/flow/abc"), start(nextcloud))
+        assertEquals(Nextcloud.Phase.Waiting("https://cloud.example/", "https://cloud.example/login/v2/flow/abc"), nextcloud.state.value.phase)
+        assertFalse((nextcloud.state.value.phase as Nextcloud.Phase.Waiting).plainHttp)
+        // Kept on disk with the token sealed.
+        assertFalse("poll-token" in values.map[NextcloudWaiting.KEY] as String)
+        nextcloud.stopSignIn()
+    }
+
+    @Test
+    fun aGrantIsKeptSealedAndTheServerIsRead(): TestResult = play {
+        var asked = 0
+        fake.onPoll = { if (++asked < 3) Poll.Pending else Poll.Granted(grant) }
+        val nextcloud = rig()
+        start(nextcloud)
+        advanceUntilIdle()
+        assertEquals(3, fake.polls.size)
+        assertEquals(Nextcloud.Phase.SignedIn("https://cloud.example/", "sam@example.org", "Sam Example", "31.0.4"), nextcloud.state.value.phase)
+        assertEquals(grant, nextcloud.account.login())
+        assertEquals("sam", nextcloud.account.userId())
+        assertNull(values.map[NextcloudWaiting.KEY])
+        assertTrue(fake.deletes.isEmpty())
+    }
+
+    @Test
+    fun aSignInNeverGrantedRunsOutAfterTwentyMinutesAndKeepsTheAddress(): TestResult = play {
+        fake.onPoll = { if (fake.polls.size % 2 == 0) offline() else Poll.Pending }
+        val nextcloud = rig()
+        start(nextcloud)
+        advanceUntilIdle()
+        assertEquals((NextcloudLoginFlow.LIFETIME_MS / NextcloudLoginFlow.EVERY_MS).toInt(), fake.polls.size)
+        assertEquals(Nextcloud.Snapshot(Nextcloud.Phase.SignedOut("https://cloud.example/"), ended = Nextcloud.RAN_OUT), nextcloud.state.value)
+        assertNull(values.map[NextcloudWaiting.KEY])
+        nextcloud.dismissEnded()
+        runCurrent()
+        assertNull(nextcloud.state.value.ended)
+    }
+
+    @Test
+    fun stoppingAWaitLetsTheAskOnItsWayFinishAndDeletesWhatItGranted(): TestResult = play {
+        val answer = CompletableDeferred<Poll>()
+        fake.onPoll = { answer.await() }
+        val nextcloud = rig()
+        start(nextcloud)
+        assertEquals(1, fake.polls.size)
+        // Stopped while the server is handing over the app password.
+        nextcloud.stopSignIn()
+        runCurrent()
+        assertEquals(Nextcloud.Phase.SignedOut("https://cloud.example/"), nextcloud.state.value.phase)
+        assertNull(values.map[NextcloudWaiting.KEY])
+        answer.complete(Poll.Granted(grant))
+        advanceUntilIdle()
+        assertEquals(listOf(grant), fake.deletes)
+        assertNull(nextcloud.account.login())
+        assertEquals(Nextcloud.Phase.SignedOut("https://cloud.example/"), nextcloud.state.value.phase)
+        assertTrue(nextcloud.state.value.cleanups.isEmpty())
+        assertNull(values.map[NextcloudCleanup.KEY])
+        // Nothing asked after the stop.
+        assertEquals(1, fake.polls.size)
+    }
+
+    @Test
+    fun replacingAWaitDeletesWhatTheOldOneGrantedAndKeepsTheNewOneWaiting(): TestResult = play {
+        val old = CompletableDeferred<Poll>()
+        fake.onPoll = { if (it.server == home) old.await() else Poll.Pending }
+        val nextcloud = rig()
+        start(nextcloud)
+        start(nextcloud, "other.example")
+        old.complete(Poll.Granted(grant))
+        runCurrent()
+        assertEquals(listOf(grant), fake.deletes)
+        assertEquals("https://other.example/", (nextcloud.state.value.phase as Nextcloud.Phase.Waiting).server)
+        assertNull(nextcloud.account.login())
+        nextcloud.stopSignIn()
+    }
+
+    @Test
+    fun aGrantForAWaitStoppedWhileItWasBeingKeptIsDeletedAndAFailedDeletionStaysOnThePage(): TestResult = play {
+        lateinit var nextcloud: Nextcloud
+        // The owner stops the sign-in while the key store is sealing the app password.
+        val slow = object : SecretBox {
+            override fun seal(plain: String): String {
+                if (plain == grant.appPassword) nextcloud.stopSignIn()
+                return box.seal(plain)
+            }
+
+            override fun open(sealed: String) = box.open(sealed)
+        }
+        fake.onPoll = { Poll.Granted(grant) }
+        fake.onDelete = { offline() }
+        nextcloud = rig(keys = slow)
+        start(nextcloud)
+        advanceUntilIdle()
+        assertNull(nextcloud.account.login())
+        assertEquals(listOf(grant), fake.deletes)
+        val owed = nextcloud.state.value.cleanups.single()
+        assertEquals(Nextcloud.Cleanup(owed.id, "https://cloud.example/", canRetry = true), owed)
+        assertFalse("app-pass-123" in values.map[NextcloudCleanup.KEY] as String)
+
+        // Asked again when the page opens; once the server hears it, it goes.
+        fake.onDelete = {}
+        nextcloud.refresh()
+        advanceUntilIdle()
+        assertTrue(nextcloud.state.value.cleanups.isEmpty())
+        assertEquals(2, fake.deletes.size)
+    }
+
+    @Test
+    fun aSignOutTheServerDoesNotHearStaysOnThePageThroughNewSignInsAndARestart(): TestResult = play {
+        NextcloudAccount(values, box).save(NextcloudLogin(home, "sam", "old-pass"))
+        fake.onDelete = { offline() }
+        val first = process()
+        val nextcloud = rig(first)
+        nextcloud.signOut()
+        advanceUntilIdle()
+        assertNull(nextcloud.account.login())
+        assertEquals(Nextcloud.Phase.SignedOut("https://cloud.example/"), nextcloud.state.value.phase)
+        val owed = nextcloud.state.value.cleanups.single()
+        assertTrue(owed.canRetry)
+
+        // A new sign-in started, stopped, and run out leaves it shown throughout.
+        start(nextcloud)
+        assertEquals(listOf(owed), nextcloud.state.value.cleanups)
+        nextcloud.stopSignIn()
+        runCurrent()
+        assertEquals(listOf(owed), nextcloud.state.value.cleanups)
+        start(nextcloud)
+        advanceUntilIdle()
+        assertEquals(Nextcloud.RAN_OUT, nextcloud.state.value.ended)
+        assertEquals(listOf(owed), nextcloud.state.value.cleanups)
+
+        // The phone closes the launcher; the next one still owes it, and asks again as it starts.
+        first.cancel()
+        val tries = fake.deletes.size
+        val again = rig()
+        advanceUntilIdle()
+        assertEquals(listOf(owed), again.state.value.cleanups)
+        assertEquals(tries + 1, fake.deletes.size)
+        assertEquals(NextcloudLogin(home, "sam", "old-pass"), fake.deletes.last())
+
+        // Let go of by the owner, it is asked no more.
+        again.dismissCleanup(owed.id)
+        runCurrent()
+        assertTrue(again.state.value.cleanups.isEmpty())
+        assertNull(values.map[NextcloudCleanup.KEY])
+    }
+
+    @Test
+    fun aSignOutCutOffBeforeTheAccountWasForgottenIsFinishedAtTheNextStart(): TestResult = play {
+        val account = NextcloudAccount(values, box)
+        account.save(NextcloudLogin(home, "sam", "old-pass"))
+        val kept = account.sealed()!!
+        NextcloudCleanup(values, box).write(listOf(NextcloudCleanup.Entry("1", kept.server, kept.loginName, kept.appPassword)))
+        val nextcloud = rig()
+        advanceUntilIdle()
+        assertEquals(Nextcloud.Phase.SignedOut("https://cloud.example/"), nextcloud.state.value.phase)
+        assertEquals(listOf(NextcloudLogin(home, "sam", "old-pass")), fake.deletes)
+        assertNull(values.map[NextcloudCleanup.KEY])
+    }
+
+    @Test
+    fun aWaitPickedUpAfterTheLauncherWasClosedShowsItsServerAndSignsIn(): TestResult = play {
+        val first = process()
+        val closing = rig(first)
+        start(closing, "http://cloud.example")
+        first.cancel()
+
+        // A new launcher on the same files, ten minutes on; the owner has granted access meanwhile.
+        testScheduler.advanceTimeBy(10 * 60_000L)
+        val gate = CompletableDeferred<Poll>()
+        fake.onPoll = { gate.await() }
+        val reopened = rig()
+        runCurrent()
+        val waiting = reopened.state.value.phase as Nextcloud.Phase.Waiting
+        assertEquals("http://cloud.example/", waiting.server)
+        assertTrue(waiting.plainHttp)
+        gate.complete(Poll.Granted(NextcloudLogin("http://cloud.example/".toHttpUrl(), "sam", "app-pass-123")))
+        advanceUntilIdle()
+        assertTrue(reopened.state.value.phase is Nextcloud.Phase.SignedIn)
+        assertEquals("app-pass-123", reopened.account.login()?.appPassword)
+        assertNull(values.map[NextcloudWaiting.KEY])
+    }
+
+    @Test
+    fun stoppingAWaitPickedUpLeavesItsAddressToSignInAgain(): TestResult = play {
+        val first = process()
+        start(rig(first))
+        first.cancel()
+        val reopened = rig()
+        runCurrent()
+        assertTrue(reopened.state.value.phase is Nextcloud.Phase.Waiting)
+        reopened.stopSignIn()
+        runCurrent()
+        assertEquals(Nextcloud.Phase.SignedOut("https://cloud.example/"), reopened.state.value.phase)
+        assertNull(values.map[NextcloudWaiting.KEY])
+    }
+
+    @Test
+    fun aWaitWhoseTimeRanOutWhileClosedSaysItWasLost(): TestResult = play {
+        NextcloudWaiting(values, box).save(Started(home, "page", "poll-token"), WALL - 1)
+        val nextcloud = rig()
+        runCurrent()
+        assertEquals(Nextcloud.Snapshot(Nextcloud.Phase.SignedOut("https://cloud.example/"), ended = Nextcloud.LOST), nextcloud.state.value)
+        assertNull(values.map[NextcloudWaiting.KEY])
+        assertTrue(fake.polls.isEmpty())
+    }
+
+    @Test
+    fun aWaitWhoseTokenTheKeyStoreCanNoLongerOpenSaysItWasLost(): TestResult = play {
+        NextcloudWaiting(values, InstallBox()).save(Started(home, "page", "poll-token"), WALL + 60_000L)
+        val nextcloud = rig()
+        runCurrent()
+        assertEquals(Nextcloud.Snapshot(Nextcloud.Phase.SignedOut("https://cloud.example/"), ended = Nextcloud.LOST), nextcloud.state.value)
+    }
+
+    @Test
+    fun aStartAnsweredAfterItWasStoppedIsDroppedAndNothingIsKept(): TestResult = play {
+        val answer = CompletableDeferred<Started>()
+        fake.onStart = { answer.await() }
+        val nextcloud = rig()
+        val start = async { nextcloud.startSignIn("cloud.example") }
+        runCurrent()
+        assertEquals(Nextcloud.Phase.Starting("https://cloud.example/"), nextcloud.state.value.phase)
+        nextcloud.stopSignIn()
+        runCurrent()
+        assertEquals(Nextcloud.Start.Dropped, start.getCompleted())
+        answer.complete(Started(home, "https://cloud.example/page", "poll-token"))
+        advanceUntilIdle()
+        assertEquals(Nextcloud.Phase.SignedOut("https://cloud.example/"), nextcloud.state.value.phase)
+        assertNull(values.map[NextcloudWaiting.KEY])
+        assertTrue(fake.polls.isEmpty())
+    }
+
+    @Test
+    fun aStartThatFailsSaysWhy(): TestResult = play {
+        val nextcloud = rig()
+        assertTrue(start(nextcloud, "bad address with spaces") is Nextcloud.Start.Problem)
+        fake.onStart = { throw NextcloudLoginFlow.HttpsOnly() }
+        assertTrue("https://" in (start(nextcloud, "http://cloud.example") as Nextcloud.Start.Problem).line)
+        fake.onStart = { throw NextcloudLoginFlow.NamedElsewhere("alias.example") }
+        assertTrue("alias.example" in (start(nextcloud) as Nextcloud.Start.Problem).line)
+        fake.onStart = { offline() }
+        assertEquals(Nextcloud.Start.Problem(io.github.xerootg.gemstone.sources.ServerAddress.NO_HTTPS), start(nextcloud))
+        assertNull(values.map[NextcloudWaiting.KEY])
+    }
+
+    @Test
+    fun aGrantTheKeyStoreCannotSealIsDeletedAndSaysSo(): TestResult = play {
+        val broken = object : SecretBox {
+            override fun seal(plain: String): String = if (plain.startsWith("poll-token")) box.seal(plain) else throw IllegalStateException("key store unavailable")
+
+            override fun open(sealed: String) = box.open(sealed)
+        }
+        fake.onPoll = { Poll.Granted(grant) }
+        val nextcloud = rig(keys = broken)
+        start(nextcloud)
+        advanceUntilIdle()
+        assertEquals(Nextcloud.NOT_SEALED, nextcloud.state.value.ended)
+        assertEquals(listOf(grant), fake.deletes)
+        assertNull(nextcloud.account.login())
+        assertTrue(nextcloud.state.value.cleanups.isEmpty())
+    }
+
+    @Test
+    fun anAppPasswordThatCanNoLongerBeOpenedCanOnlyBeRemovedByHand(): TestResult = play {
+        val old = InstallBox()
+        NextcloudCleanup(values, old).write(listOf(NextcloudCleanup.Entry("1", "https://cloud.example/", "sam", old.seal("old-pass"))))
+        val nextcloud = rig()
+        advanceUntilIdle()
+        assertEquals(listOf(Nextcloud.Cleanup("1", "https://cloud.example/", canRetry = false)), nextcloud.state.value.cleanups)
+        assertTrue(fake.deletes.isEmpty())
+    }
+
+    @Test
+    fun anAppPasswordTurnedDownWhenReadSignsOutAndKeepsTheAddress(): TestResult = play {
+        NextcloudAccount(values, box).save(NextcloudLogin(home, "sam", "old-pass"))
+        fake.onDescribe = { throw NextcloudException(NextcloudException.Kind.SignedOut, 401) }
+        val nextcloud = rig()
+        nextcloud.refresh()
+        advanceUntilIdle()
+        assertEquals(Nextcloud.Snapshot(Nextcloud.Phase.SignedOut("https://cloud.example/", NextcloudAccount.SIGN_IN_AGAIN)), nextcloud.state.value)
+    }
+
+    @Test
+    fun aFailedReadLeavesOneLineAndWhatWasKept(): TestResult = play {
+        NextcloudAccount(values, box).save(NextcloudLogin(home, "sam", "pass"))
+        fake.onDescribe = { throw NextcloudException(NextcloudException.Kind.Failed, 500) }
+        val nextcloud = rig()
+        nextcloud.refresh()
+        advanceUntilIdle()
+        assertTrue(nextcloud.state.value.phase is Nextcloud.Phase.SignedIn)
+        assertEquals("nextcloud answered with an error; what is shown was read before", nextcloud.state.value.trouble)
+    }
+
+    @Test
+    fun aReadThatEndsAfterASignOutLeavesNoLine(): TestResult = play {
+        NextcloudAccount(values, box).save(NextcloudLogin(home, "sam", "pass"))
+        val answer = CompletableDeferred<Pair<NextcloudUser, NextcloudCapabilities>>()
+        fake.onDescribe = { answer.await() }
+        val nextcloud = rig()
+        nextcloud.refresh()
+        runCurrent()
+        nextcloud.signOut()
+        runCurrent()
+        answer.completeExceptionally(NextcloudException(NextcloudException.Kind.Offline))
+        advanceUntilIdle()
+        assertNull(nextcloud.state.value.trouble)
+        assertEquals(Nextcloud.Phase.SignedOut("https://cloud.example/"), nextcloud.state.value.phase)
+    }
+
+    @Test
+    fun anAppPasswordTheKeyStoreCanNoLongerOpenSaysTheKeyStoreWasReset(): TestResult = play {
+        NextcloudAccount(values, InstallBox()).save(NextcloudLogin(home, "sam", "pass"))
+        val nextcloud = rig()
+        nextcloud.refresh()
+        advanceUntilIdle()
+        assertEquals(Nextcloud.Phase.SignedOut("https://cloud.example/", NextcloudAccount.KEYS_RESET), nextcloud.state.value.phase)
+        assertTrue(fake.reads.isEmpty())
+    }
+
+    @Test
+    fun signingOutDeletesTheAppPasswordAtTheServerAndHere(): TestResult = play {
+        NextcloudAccount(values, box).save(NextcloudLogin(home, "sam", "pass-to-delete"))
+        val nextcloud = rig()
+        nextcloud.signOut()
+        advanceUntilIdle()
+        assertEquals(listOf(NextcloudLogin(home, "sam", "pass-to-delete")), fake.deletes)
+        assertEquals(Nextcloud.Snapshot(Nextcloud.Phase.SignedOut("https://cloud.example/")), nextcloud.state.value)
+        assertNull(values.map[NextcloudAccount.KEY])
+        assertNull(values.map[NextcloudCleanup.KEY])
+    }
+
+    @Test
+    fun anAppPasswordAlreadyGoneAtTheServerCountsAsDeleted(): TestResult = play {
+        NextcloudAccount(values, box).save(NextcloudLogin(home, "sam", "pass"))
+        fake.onDelete = { throw NextcloudException(NextcloudException.Kind.SignedOut, 401) }
+        val nextcloud = rig()
+        nextcloud.signOut()
+        advanceUntilIdle()
+        assertTrue(nextcloud.state.value.cleanups.isEmpty())
+    }
+
+    private companion object {
+        const val WALL = 1_800_000_000_000L
+    }
+}

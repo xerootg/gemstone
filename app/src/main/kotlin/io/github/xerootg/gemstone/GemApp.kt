@@ -85,6 +85,7 @@ import io.github.xerootg.gemstone.todo.TodoSource
 import io.github.xerootg.gemstone.nextcloud.Nextcloud
 import io.github.xerootg.gemstone.nextcloud.NextcloudAccount
 import io.github.xerootg.gemstone.nextcloud.NextcloudCalls
+import io.github.xerootg.gemstone.nextcloud.NextcloudCleanup
 import io.github.xerootg.gemstone.nextcloud.NextcloudClient
 import io.github.xerootg.gemstone.nextcloud.NextcloudWaiting
 import io.github.xerootg.gemstone.todo.vikunja.Vikunja
@@ -373,16 +374,18 @@ class GemApp : Application() {
         // Its app password is sealed beside the servers' sign-ins, so the backup rules leave it out
         // too; it never follows a redirect to another host, and the sign-in's answer is asked once.
         // A sign-in waiting is kept there as well, so one the phone cut off by closing the
-        // launcher while the owner was in the browser is picked up again here.
+        // launcher while the owner was in the browser is picked up again as it starts, and so is
+        // the list of app passwords still to be deleted at a server.
         nextcloud = Nextcloud(
             NextcloudAccount(sealedPrefs, secrets),
             NextcloudWaiting(sealedPrefs, secrets),
+            NextcloudCleanup(sealedPrefs, secrets),
             NextcloudClient(NextcloudCalls(http)),
             CoroutineScope(SupervisorJob() + Dispatchers.IO),
             // Time since boot, so changing the phone's clock neither stretches nor cuts the sign-in's wait.
             SystemClock::elapsedRealtime,
             System::currentTimeMillis,
-        ).also { it.resume() }
+        )
         // Made only while switched on in settings, so while off nothing is ever asked of the service.
         val switches = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         val ytMusic = CatalogueSwitch(prefs.ytMusic, switches) { ytMusicCatalogue(http, ytMusicAccount) }

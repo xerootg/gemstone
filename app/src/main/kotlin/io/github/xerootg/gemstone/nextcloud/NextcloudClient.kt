@@ -2,6 +2,7 @@ package io.github.xerootg.gemstone.nextcloud
 
 import io.github.xerootg.gemstone.automation.ActionHttp
 import io.github.xerootg.gemstone.sources.fetch
+import io.github.xerootg.gemstone.sources.followsNoRedirects
 import io.github.xerootg.gemstone.sources.sameServerOnly
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
@@ -50,10 +51,13 @@ class NextcloudLogin(val server: HttpUrl, val loginName: String, val appPassword
 /**
  * The two HTTP clients every Nextcloud call goes through, each naming the launcher as its user
  * agent, so the app password made at sign-in is listed as "gemstone" in Nextcloud's devices and
- * sessions and the server's logs say who asked. Neither follows a redirect to another host, as
- * calls carry the app password. [read] may retry; [send] reaches the network at most once per call
- * (see ActionHttp), for answers the server gives only once (a sign-in's app password) and for
- * changes. Every call is held to [CALL_SECONDS], so a dead server ends it with an error.
+ * sessions and the server's logs say who asked. [read] may retry, and follows a redirect only on
+ * the same server, as calls carry the app password. [send] reaches the network at most once per
+ * call (see ActionHttp), for answers the server gives only once (a sign-in's app password) and for
+ * changes, and follows no redirect at all: following one would be a second request, which it
+ * never makes, so the redirect comes back as the answer for the caller to read (a plain-http
+ * address moved to https says to type https). Every call is held to [CALL_SECONDS], so a dead
+ * server ends it with an error.
  */
 class NextcloudCalls(base: OkHttpClient) {
     private val named = base.newBuilder()
@@ -61,9 +65,8 @@ class NextcloudCalls(base: OkHttpClient) {
         .callTimeout(CALL_SECONDS, TimeUnit.SECONDS)
         .addInterceptor(Interceptor { it.proceed(it.request().newBuilder().header("User-Agent", USER_AGENT).build()) })
         .build()
-    private val calls = ActionHttp(named.sameServerOnly())
-    val read: OkHttpClient = calls.read
-    val send: OkHttpClient = calls.send
+    val read: OkHttpClient = ActionHttp(named.sameServerOnly()).read
+    val send: OkHttpClient = ActionHttp(named.followsNoRedirects()).send
 
     companion object {
         /** The name the launcher goes by; Nextcloud shows it as the app password's name. */

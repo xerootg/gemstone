@@ -2,6 +2,7 @@ package io.github.xerootg.gemstone.backup
 
 import io.github.xerootg.gemstone.data.StoredFiles
 import io.github.xerootg.gemstone.nextcloud.NextcloudAccount
+import io.github.xerootg.gemstone.nextcloud.NextcloudCleanup
 import io.github.xerootg.gemstone.nextcloud.NextcloudLogin
 import io.github.xerootg.gemstone.nextcloud.NextcloudLoginFlow
 import io.github.xerootg.gemstone.nextcloud.NextcloudWaiting
@@ -92,5 +93,21 @@ class NextcloudBackupTest {
         new.backup.stage(restore.snapshot)
         assertEquals(Applied.Done, new.backup.applyStaged())
         assertTrue(NextcloudWaiting(new.signIns, new.box).read() is NextcloudWaiting.Found.Resumable)
+    }
+
+    @Test
+    fun theAppPasswordsStillToDeleteAreNeitherExportedNorReplacedOnImport() {
+        val old = Install("a")
+        val entry = { box: io.github.xerootg.gemstone.sources.SecretBox -> NextcloudCleanup.Entry("1", "https://cloud.example/", "sam", box.seal("old-pass"), failed = true) }
+        NextcloudCleanup(old.signIns, old.box).write(listOf(entry(old.box)))
+        val restore = Install("b").backup.open(old.backup.export(passphrase, FastKdf).bytes, passphrase) as Restore.Ready
+        assertNull(restore.snapshot.settings[StoredFiles.SIGN_INS]!![NextcloudCleanup.KEY])
+
+        // Those this install owes stay: the import does not let them go unasked.
+        val new = Install("c")
+        NextcloudCleanup(new.signIns, new.box).write(listOf(entry(new.box)))
+        new.backup.stage(restore.snapshot)
+        assertEquals(Applied.Done, new.backup.applyStaged())
+        assertEquals(listOf("1"), NextcloudCleanup(new.signIns, new.box).read().map { it.id })
     }
 }
