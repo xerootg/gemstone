@@ -26,6 +26,7 @@ import androidx.compose.ui.semantics.semantics
 import io.github.xerootg.gemstone.Screen
 import io.github.xerootg.gemstone.GemApp
 import io.github.xerootg.gemstone.apps.AppIcon
+import io.github.xerootg.gemstone.chats.ChatLinkSettings
 import io.github.xerootg.gemstone.data.AccentPick
 import io.github.xerootg.gemstone.data.Prefs
 import io.github.xerootg.gemstone.motion.gemMotion
@@ -78,6 +79,7 @@ fun SettingPageScreen(
             SettingPage.Scrobbling -> ScrobblingSettings(app, open)
             SettingPage.Storage -> StorageSettings(app)
             SettingPage.Accounts -> AccountsSettings(app, open)
+            SettingPage.Conversations -> ChatLinkSettings(app, open)
             SettingPage.Backup -> BackupSettings(app, open)
             SettingPage.Updates -> UpdatesSettings(app)
             SettingPage.About, SettingPage.Automation -> Unit

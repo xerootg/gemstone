@@ -2,6 +2,7 @@ package io.github.xerootg.gemstone.backup
 
 import io.github.xerootg.gemstone.automation.Automation
 import io.github.xerootg.gemstone.automation.webhooks.WebHookStore
+import io.github.xerootg.gemstone.chats.ChatLinks
 import io.github.xerootg.gemstone.data.Prefs
 import io.github.xerootg.gemstone.data.StoredFiles
 import io.github.xerootg.gemstone.earbuds.EarbudsKeys
@@ -44,7 +45,7 @@ internal val SettingAreas = listOf(
         leftOut = { it == MAY_HOLD_DATA || it == KeepAccount.ACCESS },
         sealed = {
             it.startsWith(AccountStore.SECRET) || it == WebHookStore.KEY || it.startsWith(Automation.COMMANDS) ||
-                it == YtMusicAccount.KEY || it == ScrobbleSettings.OLD_TOKEN || it == KeepAccount.KEY
+                it == YtMusicAccount.KEY || it == ScrobbleSettings.OLD_TOKEN || it == KeepAccount.KEY || it == ChatLinks.KEY
         },
         sealedFields = mapOf(
             ScrobbleSettings.ACCOUNT to ScrobbleSettings.TOKEN_FIELD,

@@ -22,6 +22,8 @@ import io.github.xerootg.gemstone.backup.Applied
 import io.github.xerootg.gemstone.backup.SettingsBackup
 import io.github.xerootg.gemstone.backup.settingsBackup
 import io.github.xerootg.gemstone.calendar.CalendarRepo
+import io.github.xerootg.gemstone.chats.ChatLinks
+import io.github.xerootg.gemstone.chats.HomeChatPins
 import io.github.xerootg.gemstone.data.AppsRepo
 import io.github.xerootg.gemstone.data.ContactsRepo
 import io.github.xerootg.gemstone.data.OwnFonts
@@ -155,6 +157,10 @@ class GemApp : Application() {
 
     /** Actions: a Home Assistant server's scenes and locks, web hooks, Tasker tasks, app shortcuts and links. */
     lateinit var automation: Automation
+        private set
+
+    /** The conversations the owner pinned by their links, kept sealed. */
+    lateinit var chatLinks: ChatLinks
         private set
 
     /** The phone's music and videos and every signed-in server; see [library]. */
@@ -300,6 +306,11 @@ class GemApp : Application() {
                 prefs.pins.filter { it is Pin.Action && matches(it.id) }.forEach(prefs::unpin)
             }
         }
+        // Beside the sign-ins, sealed like the links above, as each names a person or a server.
+        // Saves and removals run in the application's scope, so a page closing never splits a link from its pin.
+        chatLinks = ChatLinks(sealedPrefs, secrets, CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate), HomeChatPins(prefs))
+        // Read once here, off the main thread, so home's pins and the apps' menus find them read.
+        CoroutineScope(Dispatchers.IO).launch { chatLinks.load() }
         // Chosen shortcuts are pinned like home's, so one keeps working after its app stops
         // listing it (saved sessions and conversations come and go); one no longer chosen is let go.
         CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate).launch {

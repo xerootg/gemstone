@@ -15,7 +15,7 @@ import java.net.URLEncoder
 
 /**
  * A pinned app, contact, way to reach a contact, saved place, saved place by one chosen way, app
- * shortcut or automation action on the home quick list.
+ * shortcut, conversation link or automation action on the home quick list.
  */
 sealed interface Pin {
     val encoded: String
@@ -72,6 +72,16 @@ sealed interface Pin {
     }
 
     /**
+     * A conversation link the owner saved, by its id (the link itself is kept sealed with the
+     * others, never here). [name] and [app] (a chat app's id) are kept to name the pin while the
+     * links cannot be read or once it is gone. The name is the owner's text, so every part is escaped.
+     */
+    data class ChatLink(val id: String, val name: String, val app: String) : Pin {
+        override val encoded get() = listOf("chatlink", id, name, app).joinToString("|") { escape(it) }
+        override val identity get() = "chatlink|${escape(id)}"
+    }
+
+    /**
      * An automation action by its id, with the name it had when pinned to show until its
      * provider has answered. Whether a tap fires it is decided afresh each time from the action
      * itself, never from the pin.
@@ -95,6 +105,7 @@ sealed interface Pin {
                 parts[0] == "action" && parts.size >= 3 -> Action(parts[1], text.substringAfter('|').substringAfter('|'))
                 parts[0] == "method" -> decodeMethod(text)
                 parts[0] == "placeway" -> decodePlaceWay(text)
+                parts[0] == "chatlink" -> decodeChatLink(text)
                 else -> null
             }
         }
@@ -113,6 +124,13 @@ sealed interface Pin {
             val read = runCatching { parts.map(::unescape) }.getOrNull() ?: return null
             val pin = PlaceWay(id = read[1], mode = read[2], pkg = read[3], placeName = read[4], appName = read[5])
             return pin.takeIf { it.id.isNotEmpty() && it.mode.isNotEmpty() && it.pkg.isNotEmpty() }
+        }
+
+        private fun decodeChatLink(text: String): ChatLink? {
+            val parts = text.split('|')
+            if (parts.size != 4) return null
+            val read = runCatching { parts.map(::unescape) }.getOrNull() ?: return null
+            return ChatLink(id = read[1], name = read[2], app = read[3]).takeIf { it.id.isNotEmpty() && it.app.isNotEmpty() }
         }
 
         private fun escape(text: String) = URLEncoder.encode(text, "UTF-8")
