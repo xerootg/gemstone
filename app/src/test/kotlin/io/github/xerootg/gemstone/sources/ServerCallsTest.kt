@@ -74,7 +74,39 @@ class ServerCallsTest {
         // The access says the sign-in was refused, not that a saved list is shown.
         assertEquals(SourceTrouble.WrongSignIn, keeping.access.value.trouble)
         assertNull(keeping.access.value.keptAt)
+        // And a list kept in memory from before is not given without asking.
+        try {
+            keeping.call("albums") { failFast(); asked++; "albums" }
+            fail("a list from before was given")
+        } catch (e: ServerException) {
+            assertEquals(SourceTrouble.WrongSignIn, e.trouble)
+        }
         assertEquals(1, asked)
+    }
+
+    @Test
+    fun aRefreshBegunBeforeAChangeThatFailsAfterwardsUndoesNothingNewer() = runTest {
+        val owedOn = StandardTestDispatcher(testScheduler)
+        val kept = SavedAnswers(HashedFiles(folder.newFolder("stale"), SavedAnswers.LIMIT_BYTES), owedOn) { now }
+        val keeping = ServerCalls(true, SourceAccess(audio = true, video = false), { now }, keeps = true, owedOn = owedOn)
+        keeping.call("progress") { kept.through("progress", { "before" }) { it } }
+        now += ServerCalls.RECENT_MS
+        val release = CompletableDeferred<Unit>()
+        keeping.call("progress") {
+            kept.through("progress", { release.await(); throw ServerException(SourceTrouble.WrongSignIn, aboutServer = true, "401") }) { it }
+        }
+        runCurrent()
+        now += 1
+        keeping.changed()
+        // A newer read after the change answers.
+        assertEquals("after", keeping.call("progress") { kept.through("progress", { "after" }) { it } })
+        release.complete(Unit)
+        advanceUntilIdle()
+        // The old refresh failing later neither puts the source in trouble nor drops the newer answer.
+        assertNull(keeping.access.value.trouble)
+        var askedAgain = false
+        assertEquals("after", keeping.call("progress") { askedAgain = true; "again" })
+        assertTrue(!askedAgain)
     }
 
     private var now = 1_000_000L

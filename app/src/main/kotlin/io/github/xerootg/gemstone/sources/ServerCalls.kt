@@ -204,8 +204,7 @@ class ServerCalls(
             // The failure already known, given again: nothing new was learned of the server.
             if (failingNow != null && e === failingNow) throw e
             if (side) synchronized(recent) { sideFailed[key] = clock() to e }
-            // Answers kept in memory from before still serve while calls fail at once.
-            if (e.aboutServer && !side) failedWith(key, e, forgetKept = false)
+            if (e.aboutServer && !side) failedWith(key, e)
             throw e
         }
         val savedAt = watch.savedAt
@@ -258,12 +257,12 @@ class ServerCalls(
     // The call [key] failed with [failure], saying the server cannot be used: the source is in
     // trouble. Out of reach, what was kept goes on standing in, saying how old it is. A refused
     // sign-in, an untrusted certificate or a bad answer is not covered by what was kept: the
-    // access no longer says anything was kept, and, when [forgetKept] (a refresh of an answer
-    // shown from what was saved), every answer kept in memory goes too, so no other list is given
-    // one from before without asking.
-    private fun failedWith(key: String, failure: ServerException, forgetKept: Boolean = true) {
+    // access no longer says anything was kept, and every answer kept in memory goes too, so no
+    // other list is given one from before without asking; only while the server is out of reach
+    // do answers kept from before still serve.
+    private fun failedWith(key: String, failure: ServerException) {
         val reach = outOfReach(failure.trouble)
-        if (!reach && forgetKept) synchronized(recent) {
+        if (!reach) synchronized(recent) {
             recent.clear()
             sideRecent.clear()
         }
@@ -291,6 +290,9 @@ class ServerCalls(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
+            // Begun before a change: its failure is about an ask already overtaken, and must not
+            // undo a newer read's answer or put the source back in trouble.
+            if (!current()) return@withPermit
             synchronized(recent) { (if (side) sideRecent else recent).remove(key) }
             // Named as a call made now would be: an answer that cannot be read is the server's fault too.
             val failure = e as? ServerException ?: ServerException(classify(e), aboutServer = true, "the answer could not be read")

@@ -155,6 +155,15 @@ class FdroidMarketTest {
     }
 
     @Test
+    fun aCertificateThePhoneDoesNotTrustIsNamedSoNotAsTheCatalogueOutOfReach() = runBlocking {
+        val market = market(http = okhttp3.OkHttpClient.Builder().callTimeout(5, java.util.concurrent.TimeUnit.SECONDS).addInterceptor { throw javax.net.ssl.SSLPeerUnverifiedException("not its certificate") }.build())
+        assertEquals(MarketResult.Refused(MarketTrouble.Preparing), market.app("org.example.notes"))
+        val failed = market.status.first { it?.failed == true }!!
+        assertEquals(MarketTrouble.Untrusted.line, failed.line)
+        assertEquals(MarketResult.Refused(MarketTrouble.Untrusted), market.app("org.example.notes"))
+    }
+
+    @Test
     fun onANetworkThatReachesOnlyHomeTheCatalogueIsNotAskedForAndTheShelfSaysOffline() = runBlocking {
         val market = market(http = http.internetOnly(Gate(FakeNetwork(Reach.Local))))
         assertEquals(MarketResult.Refused(MarketTrouble.Preparing), market.app("org.example.notes"))

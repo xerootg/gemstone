@@ -124,11 +124,14 @@ class KeepLists(
             }
             val box = putting.withLock {
                 withContext(Dispatchers.IO) {
-                    val box = if (at == generation) outbox() else null
-                    val kept = box?.put(itemId, checked, coalesce = true)
+                    val box = outbox(asOf = at)
+                    // Put only while the account is still the one tapped under, checked under the
+                    // monitor a sign-out lets every outbox go under: an account changed while the
+                    // outbox was found never gets the tap.
+                    val kept = box?.let { synchronized(this@KeepLists) { if (at == generation) it.put(itemId, checked, coalesce = true) else null } }
                     // Now in the outbox, it shows from there.
                     synchronized(this@KeepLists) { if (ticks[itemId]?.tap == tap) ticks = ticks - itemId }
-                    if (box != null && kept == null) say(CHANGE_FAILED)
+                    if (box != null && kept == null && at == generation) say(CHANGE_FAILED)
                     publish()
                     box?.takeIf { kept != null }
                 }
@@ -147,11 +150,14 @@ class KeepLists(
         }
     }
 
-    // The outbox of the account signed in, after what is kept for it was read; null while signed out.
-    private suspend fun outbox(): Outbox<Boolean>? {
+    // The outbox of the account signed in, after what is kept for it was read; null while signed
+    // out. Given [asOf], only that generation's account: the account is read together with the
+    // generation, under the monitor a sign-out raises it under, so an account signed out since
+    // (and another signed in) is never the one found.
+    private suspend fun outbox(asOf: Int? = null): Outbox<Boolean>? {
         val all = outboxes ?: return null
         account.open()
-        val email = account.email() ?: return null
+        val email = synchronized(this) { if (asOf != null && asOf != generation) null else account.email() } ?: return null
         return all.of(identity(email)).also { publish() }
     }
 

@@ -114,6 +114,23 @@ class ListenQueueTest {
     }
 
     @Test
+    fun anExportDuringAMoveStoppedPartWayHoldsEveryListenOnce() {
+        val blobs = MemoryBlobs()
+        blobs.write(ListenQueue.OLD_NAME, """{"listens":[{"track":"x","artist":"x","listenedAt":1},{"track":"a","artist":"x","listenedAt":2},{"track":"b","artist":"x","listenedAt":3},{"track":"c","artist":"x","listenedAt":4}],"out":1}""")
+        var room = 1
+        val filling = object : Blobs by blobs {
+            override fun write(name: String, text: String?) {
+                if (name != ListenQueue.OLD_NAME && room-- <= 0) throw IOException("no space")
+                blobs.write(name, text)
+            }
+        }
+        listenQueue(filling).load()
+        // "a" is in the outbox, "b" and "c" still in the earlier file; the one out was dropped.
+        val exported = ListenQueue.asOneFile(blobs).read(ListenQueue.OLD_NAME)!!
+        assertEquals(listOf("a", "b", "c"), Regex(""""track":"(\w)"""").findAll(exported).map { it.groupValues[1] }.toList())
+    }
+
+    @Test
     fun aMoveFromAnEarlierVersionStoppedBeforeItsFileWentDoesNotKeepAnyListenTwice() {
         val blobs = MemoryBlobs()
         blobs.write(ListenQueue.OLD_NAME, """{"listens":[{"track":"a","artist":"x","listenedAt":1},{"track":"b","artist":"x","listenedAt":2}]}""")

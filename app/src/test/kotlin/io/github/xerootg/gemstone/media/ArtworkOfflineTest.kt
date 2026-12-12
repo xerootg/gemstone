@@ -146,6 +146,20 @@ class ArtworkOfflineTest {
     }
 
     @Test
+    fun aCoverTurnedDownIsNotShownFromWhatWasKeptOnceTheServerIsOutOfReachEither() = runBlocking {
+        files.write(cover, step, png(Color.RED))
+        server.enqueue(MockResponse().setResponseCode(401))
+        val art = artwork()
+        assertEquals(Color.RED, art.load(cover, 64)!!.asAndroidBitmap().getPixel(10, 10))
+        withTimeout(5_000) { art.versions.first { (it[cover] ?: 0) >= 1 } }
+        // Then the server goes out of reach: the copy kept from before the refusal still does not stand in.
+        server.shutdown()
+        assertNull(art.load(cover, 64))
+        art.reconnected()
+        assertNull(art.load(cover, 64))
+    }
+
+    @Test
     fun aCoverNeverKeptThatCannotBeFetchedIsFetchedAgainOnceTheNetworkIsBack() = runBlocking {
         val port = server.port
         server.shutdown()

@@ -201,12 +201,23 @@ class ListenQueue(private val blobs: Blobs, private val account: () -> ScrobbleA
          * time the queue is used.
          */
         fun asOneFile(blobs: Blobs): Blobs = object : Blobs {
+            // Every listen waiting: those in the outboxes, then those an earlier version's file
+            // still holds (a move stopped part way), its batch that was out left behind as a
+            // move would leave it, and none counted twice.
             override fun read(name: String): String? {
                 if (name != OLD_NAME) return blobs.read(name)
                 val listens = Outboxes(blobs, LANE, Listen.serializer()).stored().flatMap { box ->
                     box.entries.value.filter { it.state == EntryState.Queued }.map { it.value }
                 }
-                return if (listens.isEmpty()) blobs.read(OLD_NAME) else json.encodeToString(OldHeld.serializer(), OldHeld(listens))
+                val old = try {
+                    blobs.read(OLD_NAME)?.let { json.decodeFromString(OldHeld.serializer(), it) }
+                } catch (e: Exception) {
+                    null
+                }
+                if (listens.isEmpty()) return blobs.read(OLD_NAME)
+                val there = listens.toHashSet()
+                val left = old?.let { it.listens.drop(it.out) }.orEmpty().filter { it !in there }
+                return json.encodeToString(OldHeld.serializer(), OldHeld(listens + left))
             }
 
             override fun has(name: String) = if (name == OLD_NAME) read(name) != null else blobs.has(name)

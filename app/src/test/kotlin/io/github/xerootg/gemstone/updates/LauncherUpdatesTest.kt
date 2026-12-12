@@ -98,6 +98,14 @@ class LauncherUpdatesTest {
     }
 
     @Test
+    fun aCertificateThePhoneDoesNotTrustIsNamedSoNotAsGithubOutOfReach() = runBlocking {
+        val updates = LauncherUpdates(okhttp3.OkHttpClient.Builder().callTimeout(5, java.util.concurrent.TimeUnit.SECONDS).addInterceptor { throw javax.net.ssl.SSLPeerUnverifiedException("not its certificate") }.build(), values, 90, "0.2.9", scope, { now }, server.url("/latest").toString())
+        updates.check()
+        val failed = withTimeout(5_000) { updates.state.first { it is ReleaseState.Failed } }
+        assertEquals(ReleaseState.Failed("github's certificate is not trusted by this phone"), failed)
+    }
+
+    @Test
     fun onANetworkThatReachesOnlyHomeGithubIsNotAskedAndTheDailyCheckStaysDue() = runBlocking {
         val network = FakeNetwork(Reach.Local)
         val updates = LauncherUpdates(http.internetOnly(Gate(network)), values, 90, "0.2.9", scope, { now }, server.url("/latest").toString())

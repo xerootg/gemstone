@@ -27,6 +27,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import io.github.xerootg.gemstone.net.Classified
 import io.github.xerootg.gemstone.net.SavedAnswers
 import io.github.xerootg.gemstone.net.cacheFirst
@@ -247,19 +248,26 @@ class Artwork(
     private suspend fun fetch(artwork: String, size: Int): Bitmap? {
         val keep = saved ?: return fetchBytes(artwork, size)?.let { decodeBytes(it, size) }
         val key = key(artwork, size)
-        val turnedDown = synchronized(inFlight) { key in refused }
+        if (synchronized(inFlight) { key in refused }) {
+            // Turned down last time: what was saved stands in for nothing, offline included,
+            // until the server gives the cover again; then it is saved and stands in as before.
+            val asked = keep.generation
+            val fresh = fetchBytes(artwork, size)?.takeIf(::isPicture) ?: return null
+            withContext(keep.io) { keep.write(key, fresh, asked) }
+            synchronized(inFlight) { refused -= key }
+            return decodeBytes(fresh, size)
+        }
         val bytes = try {
             keep.cacheFirst(
                 key,
                 fetch = { fetchBytes(artwork, size) ?: throw NoCover() },
                 // Only a picture is saved: an answer that is not one never replaces a good copy.
                 parse = { bytes -> bytes.takeIf(::isPicture) ?: throw NoCover() },
-                refreshLater = if (turnedDown) null else { _, refresh -> askLater(artwork, key, refresh) },
+                refreshLater = { _, refresh -> askLater(artwork, key, refresh) },
             ).value
         } catch (e: NoCover) {
             return null
         }
-        if (turnedDown) synchronized(inFlight) { refused -= key }
         return decodeBytes(bytes, size)
     }
 

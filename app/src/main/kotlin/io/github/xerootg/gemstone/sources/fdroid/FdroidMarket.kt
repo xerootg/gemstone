@@ -369,7 +369,12 @@ class FdroidMarket(
                 is CatalogueRefused -> MarketTrouble.Failed to if (kept != null) "the new catalogue failed its check, so the last good one stays; tap to try again" else "the catalogue failed its check and was not used; tap to try again"
                 is ServerRefused -> MarketTrouble.Failed to MarketTrouble.Failed.line
                 // Held back for want of the internet: nothing was sent, and the line says offline.
-                is IOException -> if (classify(e) == SourceTrouble.Offline) MarketTrouble.Offline to MarketTrouble.Offline.line else MarketTrouble.Unreachable to MarketTrouble.Unreachable.line
+                // A certificate the phone will not take is named as such, never as out of reach.
+                is IOException -> when (classify(e)) {
+                    SourceTrouble.Offline -> MarketTrouble.Offline to MarketTrouble.Offline.line
+                    SourceTrouble.Untrusted -> MarketTrouble.Untrusted to MarketTrouble.Untrusted.line
+                    else -> MarketTrouble.Unreachable to MarketTrouble.Unreachable.line
+                }
                 else -> MarketTrouble.Failed to "the catalogue could not be read; tap to try again"
             }
             lastTrouble = trouble

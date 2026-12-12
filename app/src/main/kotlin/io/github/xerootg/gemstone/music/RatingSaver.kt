@@ -126,7 +126,7 @@ class RatingSaver(
     /** Has every outbox send what waits in it, each rating once, for when the network is back. */
     fun sendWaiting() {
         val boxes = outboxes ?: return
-        scope.launch { for (box in boxes.loaded()) launch { deliver(box) } }
+        scope.launch { for (box in boxes.loaded()) launch(io) { deliver(box) } }
     }
 
     private suspend fun save(id: MediaId, rating: Rating, mine: Long, tappedAs: Identity?, onTrouble: (SourceTrouble) -> Unit) {
@@ -179,9 +179,10 @@ class RatingSaver(
         synchronized(live) { live[box.identity to entry.seq] = onTrouble }
         // Now on the phone, the outbox shows it; the tap does no longer, unless set again meanwhile.
         finish(id, mine)
-        deliver(box)
+        withContext(io) { deliver(box) }
     }
 
+    // Off the main thread: every step of a round writes the outbox to storage.
     private suspend fun deliver(box: Outbox<Rating>) = box.deliver({ send(box, it) }, { entry, outcome -> settled(box, entry, outcome) })
 
     // Ends tap [mine] of [id]: shown no longer as a tap, unless set again meanwhile.

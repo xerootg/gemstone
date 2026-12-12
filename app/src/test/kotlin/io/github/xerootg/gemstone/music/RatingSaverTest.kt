@@ -18,6 +18,7 @@ import io.github.xerootg.gemstone.net.Outboxes
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -26,6 +27,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.yield
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class RatingSaverTest {
@@ -366,6 +368,36 @@ class RatingSaverTest {
         assertEquals(null, saver.pending.value[song])
         assertNull(saver.notice.value)
         life.coroutineContext[Job]!!.cancel()
+    }
+
+    @Test
+    fun aRatingIsWrittenDownAndSentOffTheCallersThread() = runBlocking {
+        val blobs = MapBlobs()
+        val outboxes = Outboxes(blobs, "ratings", Rating.serializer())
+        val disk = java.util.concurrent.Executors.newSingleThreadExecutor { Thread(it, "disk") }
+        val io = disk.asCoroutineDispatcher()
+        var sentOn: String? = null
+        val source = object : MediaSource by Slow() {
+            override suspend fun rate(id: MediaId, rating: Rating): SourceTrouble? {
+                sentOn = Thread.currentThread().name
+                return null
+            }
+
+            override suspend fun rate(id: MediaId, rating: Rating, sentAs: Identity): SourceTrouble? = rate(id, rating)
+        }
+        val life = CoroutineScope(coroutineContext + Job())
+        val saver = RatingSaver(source, life, holdMs = 200, settleMs = 0, outboxes = outboxes, identityOf = { ID }, io = io)
+        saver.set(song, Rating.Liked)
+        kotlinx.coroutines.withTimeout(5_000) { while (sentOn == null) delay(10) }
+        assertTrue("$sentOn", sentOn!!.startsWith("disk"))
+        // A round started for what waits runs there too.
+        sentOn = null
+        outboxes.of(ID).put(song.encoded, Rating.Disliked, coalesce = true)
+        saver.sendWaiting()
+        kotlinx.coroutines.withTimeout(5_000) { while (sentOn == null) delay(10) }
+        assertTrue("$sentOn", sentOn!!.startsWith("disk"))
+        life.coroutineContext[Job]!!.cancel()
+        disk.shutdown()
     }
 
     @Test
