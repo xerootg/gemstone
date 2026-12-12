@@ -167,7 +167,10 @@ fun Status(text: CharSequence, modifier: Modifier = Modifier, busy: Boolean = fa
  * width as they do, and marked as waiting so the button is heard by the words alone.
  */
 @Composable
-fun busyLabel(stem: String): AnnotatedString = marked(dotted(stem, rememberCountingDots()), stem)
+fun busyLabel(stem: String): AnnotatedString = busyLabel(stem, rememberCountingDots())
+
+/** A busy label showing [dots] of its dots. */
+internal fun busyLabel(stem: String, dots: Int): AnnotatedString = marked(dotted(stem, dots), stem)
 
 /**
  * [line] marked as a waiting line, for every role and row that draws it to count its dots. Its

@@ -20,6 +20,7 @@ import org.junit.Assert.assertTrue
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Column
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -131,12 +132,15 @@ class TextRolesTest {
 
     @Test
     fun aBusyButtonIsHeardAsOneButtonWithItsWordsOnce() {
-        compose { GemWideButton(GemIcon.Add, busyLabel("saving")) {} }
+        val dots = mutableStateOf(0)
+        compose { GemWideButton(GemIcon.Add, busyLabel("saving", dots.value)) {} }
         fun button() = merged().single { SemanticsProperties.Role in it.config && it.config[SemanticsProperties.Role] == Role.Button }
-        // Its words alone, once, with the glow's copy unheard, and still so as the dots count.
-        assertEquals(listOf("saving"), button().config.getOrElse(SemanticsProperties.Text) { emptyList() }.map { it.text })
-        frame()
-        assertEquals(listOf("saving"), button().config.getOrElse(SemanticsProperties.Text) { emptyList() }.map { it.text })
+        // Its words alone, once, with the glow's copy unheard, at every count of its dots.
+        for (count in listOf(0, 1, 2, MostDots, 0)) {
+            dots.value = count
+            frame()
+            assertEquals("$count dots", listOf("saving"), button().config.getOrElse(SemanticsProperties.Text) { emptyList() }.map { it.text })
+        }
     }
 
     @Test
