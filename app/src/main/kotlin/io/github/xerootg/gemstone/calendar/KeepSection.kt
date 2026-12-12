@@ -25,7 +25,6 @@ import io.github.xerootg.gemstone.keep.KeepAccount
 import io.github.xerootg.gemstone.keep.KeepItem
 import io.github.xerootg.gemstone.keep.KeepLists
 import io.github.xerootg.gemstone.keep.KeepNote
-import io.github.xerootg.gemstone.motion.gemItem
 import io.github.xerootg.gemstone.music.EmptyLine
 import io.github.xerootg.gemstone.music.LoadingLine
 import io.github.xerootg.gemstone.ui.AllLines
@@ -58,7 +57,6 @@ internal fun KeepSection(app: GemApp, shown: Boolean, openKeep: () -> Unit) {
                 title = "sign in to google keep",
                 detail = now.line ?: "your long-term lists from google keep show here, to read and tick off",
                 detailLines = AllLines,
-                modifier = Modifier.gemItem(0),
                 onClick = openKeep,
             )
             return
@@ -81,10 +79,10 @@ internal fun KeepSection(app: GemApp, shown: Boolean, openKeep: () -> Unit) {
             notes.isNullOrEmpty() && view.reading -> item(key = "loading") { LoadingLine() }
             notes?.isEmpty() == true && view.line == null -> item(key = "empty") { EmptyLine("no notes or lists in google keep") }
         }
-        for ((index, note) in notes.orEmpty().withIndex()) {
+        for (note in notes.orEmpty()) {
             val open = note.id in opened
             item(key = "note/" + note.id) {
-                NoteRow(note, open, Modifier.gemItem(index + 1)) { opened = if (open) opened - note.id else opened + note.id }
+                NoteRow(note, open) { opened = if (open) opened - note.id else opened + note.id }
             }
             if (!open) continue
             if (note.isList) {
@@ -103,7 +101,7 @@ internal fun KeepSection(app: GemApp, shown: Boolean, openKeep: () -> Unit) {
  * is pinned. Screen readers hear it as something that opens and shuts.
  */
 @Composable
-private fun NoteRow(note: KeepNote, open: Boolean, modifier: Modifier, toggle: () -> Unit) {
+private fun NoteRow(note: KeepNote, open: Boolean, toggle: () -> Unit) {
     val left = note.items.count { !it.checked }
     val held = if (note.isList) {
         if (note.items.isEmpty()) "empty list" else "$left to do, ${note.items.size - left} done"
@@ -112,7 +110,7 @@ private fun NoteRow(note: KeepNote, open: Boolean, modifier: Modifier, toggle: (
     }
     GemRow(
         title = note.title.ifBlank { (note.items.firstOrNull()?.text ?: note.text).lineSequence().firstOrNull().orEmpty().ifBlank { "(no title)" } },
-        modifier = modifier.semantics {
+        modifier = Modifier.semantics {
             stateDescription = if (open) "open" else "shut"
             if (open) collapse { toggle(); true } else expand { toggle(); true }
         },

@@ -9,7 +9,7 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -19,7 +19,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import io.github.xerootg.gemstone.GemApp
 import io.github.xerootg.gemstone.motion.LocalBack
-import io.github.xerootg.gemstone.motion.gemItem
 import io.github.xerootg.gemstone.settings.FormNote
 import io.github.xerootg.gemstone.ui.EntryKind
 import io.github.xerootg.gemstone.ui.GemIcon
@@ -61,22 +60,22 @@ fun PlaceScreen(app: GemApp, id: String?, suggested: String) {
     GemScreen(existing?.name ?: "add a place") {
         LazyColumn(Modifier.fillMaxSize().imePadding(), contentPadding = WindowInsets.navigationBars.asPaddingValues()) {
             item(key = "about") {
-                FormNote("kept on this phone and handed as typed to the app you go with when you tap the place", Modifier.gemItem(0))
+                FormNote("kept on this phone and handed as typed to the app you go with when you tap the place")
             }
             item(key = "name") {
-                GemTextBox(name, { name = it }, "name", Modifier.gemItem(1), kind = EntryKind.Line)
+                GemTextBox(name, { name = it }, "name", kind = EntryKind.Line)
             }
             item(key = "gap") { Spacer(Modifier.height(gemUnits(8f))) }
             item(key = "address") {
-                GemTextBox(address, { address = it }, "address, or latitude, longitude", Modifier.gemItem(2), kind = EntryKind.Location)
+                GemTextBox(address, { address = it }, "address, or latitude, longitude", kind = EntryKind.Location)
             }
             item(key = "reading") {
                 // Always present, so the button does not jump as the address is typed.
-                FormNote(missing ?: reading, Modifier.gemItem(3))
+                FormNote(missing ?: reading)
             }
             item(key = "go") {
                 Spacer(Modifier.height(gemUnits(8f)))
-                GemWideButton(GemIcon.Add, "save", Modifier.gemItem(4), enabled = missing == null) {
+                GemWideButton(GemIcon.Add, "save", enabled = missing == null) {
                     if (existing == null) {
                         app.places.add(name, address)
                     } else {
@@ -87,14 +86,13 @@ fun PlaceScreen(app: GemApp, id: String?, suggested: String) {
             }
             if (existing != null && nav.ways.isNotEmpty()) {
                 item(key = "ways") {
-                    FormNote("pin a way to home, or add it to navigation", Modifier.gemItem(5).padding(top = gemUnits(16f)))
+                    FormNote("pin a way to home, or add it to navigation", Modifier.padding(top = gemUnits(16f)))
                 }
-                itemsIndexed(nav.ways, key = { _, it -> it.key }) { index, way ->
+                items(nav.ways, key = { it.key }) { way ->
                     val pin = wayPin(existing, way, nav.entry(way)?.label ?: way.pkg)
                     val added = quickWays.any { it.identity == pin.identity }
                     GemRow(
                         nav.label(way),
-                        Modifier.gemItem(index + 6),
                         detail = wayKeptLine(app.prefs.isPinned(pin), added),
                         clickLabel = "choose",
                     ) { showWayChoices(app, overlay, nav, existing, way, name.trim().ifEmpty { existing.name }) }

@@ -26,7 +26,6 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import io.github.xerootg.gemstone.GemApp
 import io.github.xerootg.gemstone.motion.gemHold
-import io.github.xerootg.gemstone.motion.gemItem
 import io.github.xerootg.gemstone.motion.rememberHold
 import io.github.xerootg.gemstone.music.EmptyLine
 import io.github.xerootg.gemstone.music.ListHeading
@@ -72,7 +71,6 @@ fun CalendarScreen(app: GemApp, requestAccess: () -> Unit, openKeep: () -> Unit)
                 title = "allow calendar access",
                 detail = "needed to show your events here. google calendar's events come through the phone's own calendar, so nothing is signed in to",
                 detailLines = AllLines,
-                modifier = Modifier.gemItem(0),
                 onClick = requestAccess,
             )
             return@GemScreen
@@ -141,7 +139,7 @@ private fun DaySection(app: GemApp, setting: TimeSetting, now: Long, todoSource:
         ticked.keep(Todos.dueOn(todo, day, today, setting.zone), todo.flatMap { it.items })
     }
     SectionList(top = 0f) {
-        item(key = "date") { DateHeading(day, today, setting, Modifier.gemItem(1)) { picked = null } }
+        item(key = "date") { DateHeading(day, today, setting) { picked = null } }
         item(key = "toolbar") {
             GemToolbar(
                 listOf(
@@ -149,20 +147,19 @@ private fun DaySection(app: GemApp, setting: TimeSetting, now: Long, todoSource:
                     ToolbarAction(GemIcon.Add, "new event", enabled = hasApp != false) { app.calendar.add(CalendarDays.newEventStart(day, now, setting.zone)) },
                     ToolbarAction(GemIcon.Forward, "next day") { step(1) },
                 ),
-                Modifier.gemItem(2),
             )
         }
         if (hasApp == false) item(key = "no app") { EmptyLine("no calendar app is installed, so events cannot be opened or added", Modifier.padding(bottom = gemUnits(16f))) }
         if (plan == null) return@SectionList
         if (plan.isEmpty) item(key = "empty") { EmptyLine(if (day == today) "nothing on your calendars today" else "nothing on your calendars this day") }
         for (event in plan.allDay) {
-            item(key = "band" + event.event.key) { EventRow(event, setting, Modifier.gemItem(3)) { app.calendar.open(event.event) } }
+            item(key = "band" + event.event.key) { EventRow(event, setting) { app.calendar.open(event.event) } }
         }
         // Today shows where now stands among the timed events, once the day has any.
         val nowAt = if (day == today && plan.timed.isNotEmpty()) CalendarDays.nowIndex(plan.timed, now) else -1
         for ((index, event) in plan.timed.withIndex()) {
             if (index == nowAt) item(key = "now") { NowLine(now, setting) }
-            item(key = event.event.key) { EventRow(event, setting, Modifier.gemItem(3)) { app.calendar.open(event.event) } }
+            item(key = event.event.key) { EventRow(event, setting) { app.calendar.open(event.event) } }
         }
         if (nowAt == plan.timed.size) item(key = "now") { NowLine(now, setting) }
         item(key = "todo heading") { Box(Modifier.semantics { heading() }) { ListHeading("to-do") } }
@@ -180,11 +177,11 @@ private fun DaySection(app: GemApp, setting: TimeSetting, now: Long, todoSource:
  * glows as a row's name does; a tap goes back to today.
  */
 @Composable
-private fun DateHeading(day: LocalDate, today: LocalDate, setting: TimeSetting, modifier: Modifier, onToday: () -> Unit) {
+private fun DateHeading(day: LocalDate, today: LocalDate, setting: TimeSetting, onToday: () -> Unit) {
     val palette = LocalPalette.current
     val hold = rememberHold()
     Box(
-        modifier.fillMaxWidth().height(gemUnits(DateBlock))
+        Modifier.fillMaxWidth().height(gemUnits(DateBlock))
             .gemHold(hold, null, onToday, onClickLabel = "go to today")
             .semantics(mergeDescendants = true) { heading() }
             .padding(horizontal = gemUnits(8f)),
@@ -225,15 +222,12 @@ private fun AgendaSection(app: GemApp, setting: TimeSetting, now: Long) {
         state,
         contentPadding = PaddingValues(bottom = listFoot() + gemUnits(RunOut)),
     ) {
-        var slot = 1
         for (plan in days.orEmpty()) {
-            val headingSlot = slot++
             item(key = "day" + plan.date) {
-                Box(Modifier.gemItem(headingSlot).semantics { heading() }) { ListHeading(CalendarDays.heading(plan.date, today, setting.locale)) }
+                Box(Modifier.semantics { heading() }) { ListHeading(CalendarDays.heading(plan.date, today, setting.locale)) }
             }
             for (event in plan.allDay + plan.timed) {
-                val rowSlot = slot++
-                item(key = "${plan.date}/${event.event.key}") { EventRow(event, setting, Modifier.gemItem(rowSlot)) { app.calendar.open(event.event) } }
+                item(key = "${plan.date}/${event.event.key}") { EventRow(event, setting) { app.calendar.open(event.event) } }
             }
         }
         when {

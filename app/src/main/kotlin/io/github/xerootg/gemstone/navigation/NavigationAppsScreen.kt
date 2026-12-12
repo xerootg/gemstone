@@ -49,12 +49,11 @@ fun NavigationAppsScreen(app: GemApp, open: (Screen) -> Unit) {
         // An added app that is switched off again leaves the list; it can be added once more.
         val shown = nav.installed.filter { it.component.packageName in nav.takesGeo || it.component.packageName in on }
         val list = remember(shown) { lettered(shown, AppEntry::label) { it.component.packageName } }
-        LetteredList(list, Modifier.weight(1f)) { entry, slot ->
+        LetteredList(list, Modifier.weight(1f)) { entry ->
             val pkg = entry.component.packageName
             val chosen = pkg in on
             GemRow(
                 title = entry.label,
-                modifier = slot,
                 detail = appLine(chosen, pkg in nav.standIn, modesFor(pkg, pkg in nav.takesGeo)),
                 titleColor = if (chosen) palette.accent else Color.Unspecified,
                 leading = if (app.prefs.showIcons) ({ AppIcon(app.apps, entry, gemUnits(RowPictureLarge)) }) else null,
@@ -93,10 +92,9 @@ fun NavigationAppAddScreen(app: GemApp) {
         )
         val rest = nav.installed.filter { it.component.packageName.let { pkg -> pkg != self && pkg !in nav.takesGeo && pkg !in on } }
         val list = remember(rest) { lettered(rest, AppEntry::label) { it.component.packageName } }
-        LetteredList(list, Modifier.weight(1f)) { entry, slot ->
+        LetteredList(list, Modifier.weight(1f)) { entry ->
             GemRow(
                 title = entry.label,
-                modifier = slot,
                 leading = if (app.prefs.showIcons) ({ AppIcon(app.apps, entry, gemUnits(RowPictureLarge)) }) else null,
                 pictureRow = true,
                 onClick = {

@@ -76,7 +76,7 @@ fun SeasonPage(app: GemApp, season: Series, show: Series, open: (Screen, HeroOri
             itemsIndexed(list, key = { _, it -> it.id.encoded }) { index, episode ->
                 val name = rememberPlace()
                 val cover = rememberPlace()
-                VideoRow(episode, Modifier, name, cover, onPlay = { actions.play(list, index) }, onLongClick = { actions.menu(list, index) }) {
+                VideoRow(episode, name, cover, onPlay = { actions.play(list, index) }, onLongClick = { actions.menu(list, index) }) {
                     open(Screen.VideoDetail(episode, season), HeroOrigin(episode.id.encoded, name.rect, cover.rect))
                 }
             }

@@ -20,7 +20,6 @@ import io.github.xerootg.gemstone.media.Podcast
 import io.github.xerootg.gemstone.media.Shelf
 import io.github.xerootg.gemstone.motion.HeroOrigin
 import io.github.xerootg.gemstone.motion.HoldTiming
-import io.github.xerootg.gemstone.motion.gemItem
 import io.github.xerootg.gemstone.motion.gemPress
 import io.github.xerootg.gemstone.music.EmptyLine
 import io.github.xerootg.gemstone.music.LoadingLine
@@ -86,7 +85,6 @@ fun PodcastsScreen(app: GemApp, open: (Screen, HeroOrigin?) -> Unit) {
                             else -> SongRow(
                                 "add an audiobookshelf server",
                                 "sign in to one for audiobooks",
-                                Modifier.gemItem(0),
                                 onLongClick = null,
                             ) { open(Screen.Account(null, Account.AUDIOBOOKSHELF), null) }
                         }
@@ -105,7 +103,7 @@ fun PodcastsScreen(app: GemApp, open: (Screen, HeroOrigin?) -> Unit) {
 private fun Podcasts(app: GemApp, open: (Screen, HeroOrigin?) -> Unit, troubled: Boolean) {
     Column(Modifier.fillMaxSize()) {
         // On the grid of a two-line list row, its detail kept to one line.
-        SongRow("add a podcast", "by feed address; your subscriptions", Modifier.gemItem(0), onLongClick = null) { open(Screen.Feeds, null) }
+        SongRow("add a podcast", "by feed address; your subscriptions", onLongClick = null) { open(Screen.Feeds, null) }
         Box(Modifier.weight(1f)) { PodcastList(app, open, troubled) }
     }
 }
@@ -118,11 +116,11 @@ private fun PodcastList(app: GemApp, open: (Screen, HeroOrigin?) -> Unit, troubl
         Unlisted { if (!pages.done) LoadingLine() else if (!troubled) EmptyLine("no podcasts yet: add one by its feed address") }
         return
     }
-    LetteredList(list, marker = MarkerShape.Picture, onNearEnd = pages::more, onSeek = { letter -> pages.seek(letter) { groupLetter(it.sortName) } }) { podcast, slot ->
+    LetteredList(list, marker = MarkerShape.Picture, onNearEnd = pages::more, onSeek = { letter -> pages.seek(letter) { groupLetter(it.sortName) } }) { podcast ->
         val name = rememberPlace()
         val cover = rememberPlace()
         val line = listOf(podcast.author, countOf(podcast.episodeCount, "episode", "episodes")).filter { it.isNotEmpty() }.joinToString(" · ")
-        PictureRow(podcast.title, line, podcast.artwork, slot, name, cover) {
+        PictureRow(podcast.title, line, podcast.artwork, Modifier, name, cover) {
             open(Screen.PodcastShow(podcast), HeroOrigin(podcast.id.encoded, name.rect, cover.rect))
         }
     }
@@ -138,11 +136,11 @@ private fun Books(app: GemApp, actions: SpokenActions, open: (Screen, HeroOrigin
         Unlisted { if (!pages.done) LoadingLine() else if (!troubled) EmptyLine("no audiobooks on your servers yet") }
         return
     }
-    LetteredList(list, marker = MarkerShape.Picture, onNearEnd = pages::more, onSeek = { letter -> pages.seek(letter) { groupLetter(it.sortName) } }) { book, slot ->
+    LetteredList(list, marker = MarkerShape.Picture, onNearEnd = pages::more, onSeek = { letter -> pages.seek(letter) { groupLetter(it.sortName) } }) { book ->
         val name = rememberPlace()
         val cover = rememberPlace()
         val one = listOf(book)
-        PictureRow(book.title, bookLine(book), book.artwork, slot, name, cover, onPhone = onPhone(book.id), onLongClick = { actions.menu(one, 0) }) {
+        PictureRow(book.title, bookLine(book), book.artwork, Modifier, name, cover, onPhone = onPhone(book.id), onLongClick = { actions.menu(one, 0) }) {
             open(Screen.Audiobook(book), HeroOrigin(book.id.encoded, name.rect, cover.rect))
         }
     }

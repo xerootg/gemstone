@@ -5,8 +5,8 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -18,7 +18,6 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import io.github.xerootg.gemstone.motion.gemItem
 import kotlinx.coroutines.flow.filter
 
 /** A row of an alphabetical list: the letter marker in front of a group, or one item. */
@@ -79,7 +78,7 @@ fun <T> LetteredList(
     topGap: Float = 0f,
     onNearEnd: (() -> Unit)? = null,
     onSeek: ((String) -> Unit)? = null,
-    row: @Composable (item: T, slot: Modifier) -> Unit,
+    row: @Composable (item: T) -> Unit,
 ) {
     val state = rememberLazyListState()
     if (onNearEnd != null) NearEnd(state::lastVisibleIndex, list.rows.size, onNearEnd)
@@ -92,11 +91,10 @@ fun <T> LetteredList(
                 bottom = listFoot() + gemUnits(RunOut),
             ),
         ) {
-            itemsIndexed(list.rows, key = { _, it -> it.key }) { index, entry ->
-                val slot = Modifier.gemItem { index - state.firstVisibleItemIndex + 1 }
+            items(list.rows, key = { it.key }) { entry ->
                 when (entry) {
-                    is LetterRow.Header -> LetterMarker(entry.letter, marker, slot)
-                    is LetterRow.Item -> row(entry.item, slot)
+                    is LetterRow.Header -> LetterMarker(entry.letter, marker)
+                    is LetterRow.Item -> row(entry.item)
                 }
             }
         }

@@ -29,7 +29,6 @@ import io.github.xerootg.gemstone.apps.AppIcon
 import io.github.xerootg.gemstone.chats.ChatLinkSettings
 import io.github.xerootg.gemstone.data.AccentPick
 import io.github.xerootg.gemstone.data.Prefs
-import io.github.xerootg.gemstone.motion.gemMotion
 import io.github.xerootg.gemstone.ui.LocalPalette
 import io.github.xerootg.gemstone.ui.GemAccents
 import io.github.xerootg.gemstone.ui.GemScreen
@@ -90,7 +89,7 @@ fun SettingPageScreen(
 /** The page under the header: a line saying what it does if it needs one, then its rows, scrolling if they run long. */
 @Composable
 internal fun SettingPageFrame(title: String, content: @Composable ColumnScope.() -> Unit) {
-    GemScreen(title, contentTop = SettingsTop, contentMotion = { gemMotion(SettingPageMoves) }) {
+    GemScreen(title, contentTop = SettingsTop) {
         val scroll = rememberScrollState()
         Column(Modifier.fillMaxSize().scrollBar(scroll).verticalScroll(scroll).navigationBarsPadding()) {
             Spacer(Modifier.height(gemUnits(SettingsLead)))

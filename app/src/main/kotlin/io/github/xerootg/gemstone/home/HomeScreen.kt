@@ -101,7 +101,8 @@ import io.github.xerootg.gemstone.motion.turnInDepth
 import io.github.xerootg.gemstone.motion.Phase
 import io.github.xerootg.gemstone.motion.Settle
 import io.github.xerootg.gemstone.motion.GemMotion
-import io.github.xerootg.gemstone.motion.gemHomeContent
+import io.github.xerootg.gemstone.motion.gemContent
+import io.github.xerootg.gemstone.motion.gemStrip
 import io.github.xerootg.gemstone.motion.edgeOffset
 import io.github.xerootg.gemstone.ui.LocalOverlay
 import io.github.xerootg.gemstone.ui.LocalPalette
@@ -302,7 +303,7 @@ fun HomeScreen(
                 Modifier
                     .fillMaxSize()
                     // Full size here, so the screen's own turn pivots where the menu's does.
-                    .gemHomeContent()
+                    .gemStrip()
                     .quickListWindow({ state.reveal.value }, widthPx),
             ) {
                 QuickList(
@@ -325,7 +326,7 @@ fun HomeScreen(
                 onOpen = onOpen,
                 expandNotifications = expandNotifications,
                 modifier = Modifier
-                    .gemHomeContent()
+                    .gemContent()
                     .graphicsLayer {
                         val r = state.reveal.value
                         transformOrigin = TransformOrigin(0f, 0.5f)
@@ -353,7 +354,7 @@ fun HomeScreen(
                 if (stripShown) {
                     StripPlay(
                         stripState(queuedKind(playing, queued) == Queued.Audio, ongoing, reach),
-                        Modifier.gemHomeContent()
+                        Modifier.gemContent()
                             .offset { IntOffset(0, menuTop() - menuScroll.value + menuEdge.edgeOffset().y.roundToInt()) }
                             .graphicsLayer { turnInDepth(tilt, menuDepth(state.reveal.value), widthPx) },
                         alpha = { 1f - state.reveal.value / StripFadeEnd },
