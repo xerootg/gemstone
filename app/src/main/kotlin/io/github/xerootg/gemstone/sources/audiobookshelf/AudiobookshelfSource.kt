@@ -163,6 +163,15 @@ class AudiobookshelfSource internal constructor(
         return sending.launch { box.deliver(::sendPlace) }
     }
 
+    // The places this outbox's actor last wrote, by progress path: the place's own time and when
+    // the write was answered, both on the phone's clock. Only touched in the outbox's turn.
+    private class Wrote(val placeAt: Long, val answeredAt: Long)
+
+    // How far the server's note of a write and the phone's clock may be apart: the clocks are set
+    // against each other only to the second.
+    private val clockSlackMs = 2_000L
+    private val wrote = HashMap<String, Wrote>()
+
     // One place waiting, read again under the outbox's turn just before it goes.
     private suspend fun sendPlace(entry: OutboxEntry<WaitingPlace>): Outcome {
         val path = entry.target
@@ -171,18 +180,29 @@ class AudiobookshelfSource internal constructor(
             val heard = client.get(path, emptyList(), HeardPlace.serializer())
             // The server notes on its own clock: the phone's time is put on it first, so clocks
             // set apart cannot let an older place win or a newer one go. A later place there
-            // leaves nothing to write.
-            if (heard.lastUpdate > place.at + (client.serverAheadMs ?: 0)) return Outcome.Sent
+            // leaves nothing to write, unless that later note is this actor's own write of an
+            // older place, made while this newer one was being reported.
+            val ahead = client.serverAheadMs ?: 0
+            if (heard.lastUpdate > place.at + ahead && !ownWrite(path, place, heard.lastUpdate - ahead)) return Outcome.Sent
         } catch (e: AbsException) {
             // None kept there yet is no later place; anything else says how this attempt went.
             if (e.status != 404) return placeOutcome(e)
         }
         return try {
             client.patch(path, placeBody(place.positionMs, place.durationMs))
+            wrote[path] = Wrote(place.at, clock())
             Outcome.Sent
         } catch (e: AbsException) {
             placeOutcome(e)
         }
+    }
+
+    // Whether the server's latest note for [path], at [noted] on the phone's clock, is this
+    // actor's own write of a place older than [place]: noted no later than that write was
+    // answered (give or take the clocks' rounding), so nothing from elsewhere came after it.
+    private fun ownWrite(path: String, place: WaitingPlace, noted: Long): Boolean {
+        val own = wrote[path] ?: return false
+        return own.placeAt < place.at && noted <= own.answeredAt + clockSlackMs
     }
 
     // Writing a place again changes nothing, and the server is asked first each time, so one the

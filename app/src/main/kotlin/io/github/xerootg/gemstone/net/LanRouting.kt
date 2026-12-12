@@ -105,7 +105,9 @@ class LanNames(
             // moments ago: it is not asked again here, so neither the trust rule nor the wait
             // after a local network that did not answer is ever got round this way.
             if (owners) throw e
-            ask(route, hostname)?.let { remembered(route, it) } ?: throw e
+            // Only an answer wholly at home is taken from the local network, for any name: one
+            // that points elsewhere would bind a connection to the Wi-Fi it does not belong on.
+            ask(route, hostname)?.takeIf { it.all(::onlyLocal) }?.let { remembered(route, it) } ?: throw e
         }
     }
 

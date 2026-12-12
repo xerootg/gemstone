@@ -257,10 +257,12 @@ class KeepListsTest {
         assertEquals(false, items()["eggs"])
         settle()
         assertEquals(false, items()["eggs"])
-        // The untick replaced the tick if it was still waiting; whatever went, the untick went last.
+        // The untick replaced the tick if it was still waiting (and the line already stood so on the
+        // server, so nothing at all needed sending); whatever went, the untick went last.
         val sent = notesCalls().filter { it.sentNodes().isNotEmpty() }.map { it.sentNodes().single().jsonObject["checked"] }
-        assertEquals(JsonPrimitive(false), sent.last())
-        assertTrue(sent.size in 1..2)
+        assertTrue(sent.isEmpty() || sent.last() == JsonPrimitive(false))
+        assertTrue(sent.size in 0..2)
+        assertTrue(waiting.map.isEmpty())
     }
 
     @Test
@@ -556,6 +558,38 @@ class KeepListsTest {
         settle()
         // Nothing was written to the new account: the tick was the old one's.
         assertTrue(notesCalls().none { it.sentNodes().isNotEmpty() })
+    }
+
+    @Test
+    fun `a tap is never kept waiting while an earlier tick is written down`() {
+        signIn()
+        google.reads[null] = first
+        lists.refresh()
+        settle()
+        online = false
+        val writing = java.util.concurrent.CountDownLatch(1)
+        val release = java.util.concurrent.CountDownLatch(1)
+        val slowDisk = object : io.github.xerootg.gemstone.sources.feeds.Blobs by waiting {
+            override fun write(name: String, text: String?) {
+                writing.countDown()
+                release.await(3, java.util.concurrent.TimeUnit.SECONDS)
+                waiting.write(name, text)
+            }
+        }
+        val slow = KeepLists(account, KeepApi(http, google.url("/notes/v1/"), clock = { now.toEpochMilli() }), cache, scope, Outboxes(slowDisk, "keep", Boolean.serializer())) { now }
+        runBlocking { slow.showKept() }
+        settle()
+        // Taps come from the screen's thread: neither waits on storage, the first's write included.
+        var began = System.nanoTime()
+        slow.setChecked("eggs", true)
+        assertTrue((System.nanoTime() - began) / 1_000_000 < 1_000)
+        assertTrue(writing.await(3, java.util.concurrent.TimeUnit.SECONDS))
+        // The first tick is on the disk; the next tap does not wait for it either.
+        began = System.nanoTime()
+        slow.setChecked("milk", false)
+        assertTrue((System.nanoTime() - began) / 1_000_000 < 1_000)
+        release.countDown()
+        settle()
     }
 
     @Test

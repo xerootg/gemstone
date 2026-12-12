@@ -12,7 +12,7 @@ import io.github.xerootg.gemstone.net.outOfReach
 import io.github.xerootg.gemstone.net.troubleWords
 import io.github.xerootg.gemstone.sources.feeds.Blobs
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -81,8 +81,11 @@ class KeepLists(
     private var ticks: Map<String, Pending> = emptyMap()
     private var taps = 0L
 
-    // Taps join the outbox one at a time, in the order made.
-    private val putting = Mutex()
+    // Taps join the outbox one at a time, in the order made: each waits in [tapLine] and one
+    // coroutine at a time works through it, started when a tap finds none at it ([draining]).
+    // Both guarded by [tapLine].
+    private val tapLine = ArrayDeque<suspend () -> Unit>()
+    private var draining = false
 
     // Why the last read could not reach Google (the phone offline, or Google not answering), or
     // null when it did; under [lock].
@@ -108,9 +111,9 @@ class KeepLists(
         val at = generation
         val tap = synchronized(this) { (++taps).also { ticks = ticks + (itemId to Pending(checked, it)) } }
         publish()
-        // Joins the line for the outbox at once, on the tapping thread, so taps are written in
-        // the order they were made; the work itself runs off that thread.
-        scope.launch(start = CoroutineStart.UNDISPATCHED) {
+        // Joins the line of taps at once, on the tapping thread, so taps are written in the order
+        // they were made; the work itself, storage included, runs in that line, off the thread.
+        inLine {
             if (outboxes == null) {
                 // No outbox to keep it in: sent at once, and undone when it does not go.
                 lock.withLock {
@@ -120,23 +123,47 @@ class KeepLists(
                         publish()
                     }
                 }
-                return@launch
+                return@inLine
             }
-            val box = putting.withLock {
-                withContext(Dispatchers.IO) {
-                    val box = outbox(asOf = at)
-                    // Put only while the account is still the one tapped under, checked under the
-                    // monitor a sign-out lets every outbox go under: an account changed while the
-                    // outbox was found never gets the tap.
-                    val kept = box?.let { synchronized(this@KeepLists) { if (at == generation) it.put(itemId, checked, coalesce = true) else null } }
-                    // Now in the outbox, it shows from there.
-                    synchronized(this@KeepLists) { if (ticks[itemId]?.tap == tap) ticks = ticks - itemId }
-                    if (box != null && kept == null && at == generation) say(CHANGE_FAILED)
-                    publish()
-                    box?.takeIf { kept != null }
+            val box = withContext(Dispatchers.IO) {
+                val box = outbox(asOf = at)
+                // The box is the account's tapped under ([outbox] read it with the generation).
+                // Put without the monitor taps take, so a tap never waits on storage: a
+                // sign-out since lets that box go, and a put after that keeps nothing; one
+                // that landed just before it is let go here.
+                val kept = box?.put(itemId, checked, coalesce = true)?.takeIf { entry ->
+                    (at == generation).also { current -> if (!current) box.dismiss(entry.seq) }
                 }
-            } ?: return@launch
-            box.deliver({ sendEntry(box, it) }, ::settled)
+                // Now in the outbox, it shows from there.
+                synchronized(this@KeepLists) { if (ticks[itemId]?.tap == tap) ticks = ticks - itemId }
+                if (box != null && kept == null && at == generation) say(CHANGE_FAILED)
+                publish()
+                box?.takeIf { kept != null }
+            } ?: return@inLine
+            // Sent in the outbox's own turn, so the next tap is written down without waiting for it.
+            scope.launch { box.deliver({ sendEntry(box, it) }, ::settled) }
+        }
+    }
+
+    // Puts [work] at the end of the line of taps, never waiting: run in turn, off the caller's thread.
+    private fun inLine(work: suspend () -> Unit) {
+        val start = synchronized(tapLine) {
+            tapLine.addLast(work)
+            !draining.also { draining = true }
+        }
+        if (!start) return
+        scope.launch {
+            while (true) {
+                val next = synchronized(tapLine) { tapLine.removeFirstOrNull() ?: null.also { draining = false } } ?: break
+                try {
+                    next()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    // Only the kind: a note's words never reach a log.
+                    say(CHANGE_FAILED)
+                }
+            }
         }
     }
 

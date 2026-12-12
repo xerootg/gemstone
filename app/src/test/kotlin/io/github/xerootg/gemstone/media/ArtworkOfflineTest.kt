@@ -187,6 +187,18 @@ class ArtworkOfflineTest {
     }
 
     @Test
+    fun aCoverTurnedDownWhenAskedAtAnotherSizeLetsEverySavedCopyGo() = runBlocking {
+        files.write(cover, step, png(Color.RED))
+        server.enqueue(MockResponse().setResponseCode(401))
+        val art = artwork()
+        // A size never saved goes to the server at once, which turns it down.
+        assertNull(art.load(cover, 512))
+        assertNull(files.read(cover, step))
+        server.shutdown()
+        assertNull(art.load(cover, 64))
+    }
+
+    @Test
     fun aCoverNeverKeptThatCannotBeFetchedIsFetchedAgainOnceTheNetworkIsBack() = runBlocking {
         val port = server.port
         server.shutdown()

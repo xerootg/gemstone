@@ -227,6 +227,11 @@ class VikunjaApi(
         client: OkHttpClient = http,
         unreadable: VikunjaException.Kind = VikunjaException.Kind.Failed,
     ): T = send(request, client) { response ->
+        // For a change, a gateway that gave up waiting (or lost the server mid-answer) says
+        // nothing of whether the server made it: checked for before it goes again.
+        if (unreadable == VikunjaException.Kind.Unconfirmed && response.code in GATEWAY_GAVE_UP) {
+            throw VikunjaException(VikunjaException.Kind.Unconfirmed, response.code)
+        }
         check(response)
         parse(response.body?.string().orEmpty(), serializer, unreadable)
     }
@@ -279,6 +284,9 @@ class VikunjaApi(
     private fun Request.Builder.bearer(jwt: String?) = apply { if (jwt != null) header("Authorization", "Bearer $jwt") }
 
     companion object {
+        // A gateway's answers that come whether or not the server behind it acted: bad gateway, gateway timeout.
+        private val GATEWAY_GAVE_UP = setOf(502, 504)
+
         /** The cookie newer servers carry the refresh token in. */
         const val REFRESH_COOKIE = "vikunja_refresh_token"
         private const val PER_PAGE = 50

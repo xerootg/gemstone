@@ -126,6 +126,20 @@ class LanRoutingTest {
     }
 
     @Test
+    fun aNameOnlyTheLocalNetworkKnowsIsNotTakenWhenItPointsAwayFromHome() {
+        val portal = InetAddress.getByAddress("portal", byteArrayOf(8, 8, 4, 4))
+        val lan = FakeLan(mapOf("printer.example.net" to listOf(portal)))
+        network.lan = lan
+        val names = LanNames(network, system = system)
+        try {
+            names.lookup("printer.example.net")
+            fail("an address not at home was taken from the local network")
+        } catch (e: UnknownHostException) {
+        }
+        assertFalse(names.fromLan(portal))
+    }
+
+    @Test
     fun aLocalNameServerThatNeverAnswersCostsTheBoundAndNoMore() {
         val lan = object : LanRoute {
             override fun bind(socket: java.net.Socket) = Unit

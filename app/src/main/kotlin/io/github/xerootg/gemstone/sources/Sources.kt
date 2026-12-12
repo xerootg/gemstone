@@ -158,6 +158,10 @@ class Sources(
     /** The covers that changed one by one, by artwork, so only those remembered are dropped: a podcast feed giving a show or an episode a new picture. */
     val coversReplaced: Flow<Set<String>> = feeds.pictureChanges
 
+    // One per account and identity, shared by every source made for it, by folder name. Made
+    // before the build below is launched, which may reach it at once on another thread.
+    private val answers = HashMap<String, SavedAnswers>()
+
     init {
         // Built once at the start, and again whenever a catalogue is switched on or off, so it
         // joins or leaves the library and the marketplace at once.
@@ -348,9 +352,6 @@ class Sources(
      * it, so nothing is ever written as the new identity through the old source.
      */
     fun identityOf(source: String): Identity? = library.identityOf(source)
-
-    // One per account and identity, shared by every source made for it, by folder name.
-    private val answers = HashMap<String, SavedAnswers>()
 
     // Kept in a folder named by the account and who it is ([answersFolder]), so an account whose
     // server or user changed, by the owner or by restored settings, never reads another's.

@@ -122,6 +122,49 @@ class AbsOfflineTest {
     }
 
     @Test
+    fun aNewerPlaceReportedWhileAnOlderOneIsWrittenIsStillWrittenAfterIt() = runBlocking {
+        val source = source()
+        network.reach.value = Reach.None
+        source.report(episode, PlayReport(PlayReport.Stage.Progress, 100_000, paused = true))
+        network.reach.value = Reach.Internet
+        val patching = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val release = java.util.concurrent.CountDownLatch(1)
+        val written = java.util.Collections.synchronizedList(ArrayList<Double>())
+        val noted = java.util.concurrent.atomic.AtomicLong()
+        val gets = java.util.concurrent.atomic.AtomicInteger()
+        server.dispatcher = object : okhttp3.mockwebserver.Dispatcher() {
+            override fun dispatch(request: okhttp3.mockwebserver.RecordedRequest): MockResponse = when (request.method) {
+                "PATCH" -> {
+                    written += Json.parseToJsonElement(request.body.readUtf8()).jsonObject["currentTime"]!!.jsonPrimitive.double
+                    if (written.size == 1) {
+                        patching.complete(Unit)
+                        release.await(5, TimeUnit.SECONDS)
+                        // The server notes this write as it takes it.
+                        noted.set(now)
+                    }
+                    MockResponse().setBody("{}")
+                }
+                // Nothing there at first; then the note of the write just made.
+                else -> if (gets.getAndIncrement() == 0) MockResponse().setResponseCode(404) else MockResponse().setBody("""{"lastUpdate":${noted.get()}}""")
+            }
+        }
+        val round = source.sendPlaces()!!
+        withTimeout(5_000) { patching.await() }
+        // While the older place is being written, a newer one is reported for the same episode.
+        now += 5_000
+        val reporting = launch(Dispatchers.IO) { source.report(episode, PlayReport(PlayReport.Stage.Progress, 200_000, paused = true)) }
+        withTimeout(5_000) { while (places.entries.value.none { it.value.positionMs == 200_000L }) delay(10) }
+        now += 1_000
+        release.countDown()
+        round.join()
+        reporting.join()
+        // The server's later note is this app's own write of the older place: the newer one still goes.
+        withTimeout(5_000) { while (written.size < 2) delay(10) }
+        assertEquals(listOf(100.0, 200.0), written.toList())
+        assertTrue(places.waiting().isEmpty())
+    }
+
+    @Test
     fun aLaterPlaceTheServerHeardElsewhereIsNotWrittenOver() = runBlocking {
         val source = source()
         network.reach.value = Reach.None

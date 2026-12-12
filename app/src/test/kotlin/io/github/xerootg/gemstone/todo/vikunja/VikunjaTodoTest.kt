@@ -73,6 +73,28 @@ class VikunjaTodoTest {
     }
 
     @Test
+    fun aGatewayGivingUpOnAChangeIsUnconfirmedButOnAReadIsAFailure() {
+        for (code in listOf(502, 504)) {
+            server.enqueue(json("gateway", code))
+            val made = try {
+                runBlocking { rig.api.create(server.url("/"), "jwt", 3, kotlinx.serialization.json.buildJsonObject { put("title", kotlinx.serialization.json.JsonPrimitive("Call back")) }) }
+                null
+            } catch (e: VikunjaException) {
+                e
+            }
+            assertEquals(VikunjaException.Kind.Unconfirmed, made?.kind)
+        }
+        server.enqueue(json("gateway", 504))
+        val read = try {
+            runBlocking { rig.api.user(server.url("/"), "jwt") }
+            null
+        } catch (e: VikunjaException) {
+            e
+        }
+        assertEquals(VikunjaException.Kind.Failed, read?.kind)
+    }
+
+    @Test
     fun aChangeTakenWithAnAnswerThatCannotBeReadIsUnconfirmedNotRefused() {
         server.enqueue(json(""))
         val made = try {

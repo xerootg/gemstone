@@ -251,15 +251,7 @@ class Artwork(
     // under way finds its version changed and keeps out of the cache.
     private fun forget(artworks: Set<String>) {
         synchronized(inFlight) {
-            for (artwork in artworks) {
-                var step = step(0)
-                while (true) {
-                    cache.remove(key(artwork, step))
-                    if (step >= MAX_STEP) break
-                    step *= 2
-                }
-                missing.remove(artwork)
-            }
+            for (artwork in artworks) evict(artwork)
             _versions.value = _versions.value.toMutableMap().apply { for (artwork in artworks) this[artwork] = (this[artwork] ?: 0) + 1 }
         }
     }
@@ -288,6 +280,17 @@ class Artwork(
             ).value
         } catch (e: NoCover) {
             return null
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // Turned down here too (a refused sign-in, a certificate, an error), not out of reach:
+            // every saved copy of it goes, and the sizes held in memory, so none stands in later.
+            // Nothing asks the screens to load it again: the failure itself shows nothing.
+            if (!outOfReach(classify(e))) {
+                withContext(keep.io) { unsave(artwork) }
+                synchronized(inFlight) { evict(artwork) }
+            }
+            throw e
         }
         return decodeBytes(bytes, size)
     }
@@ -317,6 +320,17 @@ class Artwork(
                 }
             }
         }
+    }
+
+    // Under [inFlight]. Drops [artwork] from memory at every size, and whether it was missing.
+    private fun evict(artwork: String) {
+        var step = step(0)
+        while (true) {
+            cache.remove(key(artwork, step))
+            if (step >= MAX_STEP) break
+            step *= 2
+        }
+        missing.remove(artwork)
     }
 
     // Lets the saved copies of [artwork] go, at every size.
