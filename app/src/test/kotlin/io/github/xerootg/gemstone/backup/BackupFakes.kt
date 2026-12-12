@@ -68,6 +68,9 @@ class InstallBox : SecretBox {
 class Install(val packageName: String) {
     val box = InstallBox()
     val files = SettingAreas.associate { it.file to MapFile() }
+
+    /** The mail apps' ids, in a file of their own that no area names. */
+    val mailIds = MapFile()
     val blobs = FileAreas.all.associateWith { MapBlobs() }
     val staged = MapBlobs()
     val texts = blobs.mapValues { (_, blobs) -> TextFile(blobs, FILE) }

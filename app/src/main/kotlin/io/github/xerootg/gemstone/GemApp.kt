@@ -4,6 +4,8 @@ import android.app.Application
 import android.os.Build
 import android.os.LocaleList
 import android.os.Process
+import android.os.SystemClock
+import android.os.UserManager
 import android.util.Log
 import android.util.Xml
 import io.github.xerootg.gemstone.data.AppChoices
@@ -19,6 +21,7 @@ import io.github.xerootg.gemstone.automation.commands.PhoneShortcuts
 import io.github.xerootg.gemstone.automation.commands.ShortcutOpener
 import io.github.xerootg.gemstone.automation.commands.TaskerOpener
 import io.github.xerootg.gemstone.backup.Applied
+import io.github.xerootg.gemstone.backup.PreferenceFile
 import io.github.xerootg.gemstone.backup.SettingsBackup
 import io.github.xerootg.gemstone.backup.settingsBackup
 import io.github.xerootg.gemstone.calendar.CalendarRepo
@@ -59,6 +62,10 @@ import io.github.xerootg.gemstone.net.SavedAnswers
 import io.github.xerootg.gemstone.net.internetOnly
 import io.github.xerootg.gemstone.net.sendWaitingNowAndThen
 import io.github.xerootg.gemstone.net.whenBack
+import io.github.xerootg.gemstone.email.MailAccounts
+import io.github.xerootg.gemstone.email.MailApp
+import io.github.xerootg.gemstone.email.namedAccounts
+import io.github.xerootg.gemstone.data.NotificationService
 import io.github.xerootg.gemstone.offline.KeptFallback
 import io.github.xerootg.gemstone.offline.Offline
 import io.github.xerootg.gemstone.pictures.FullPictures
@@ -97,6 +104,12 @@ import io.github.xerootg.gemstone.sources.ytmusic.ytMusicAccount
 import io.github.xerootg.gemstone.sources.ytmusic.ytMusicCatalogue
 import io.github.xerootg.gemstone.todo.TodoSource
 import io.github.xerootg.gemstone.todo.vikunja.Held
+import io.github.xerootg.gemstone.nextcloud.Nextcloud
+import io.github.xerootg.gemstone.nextcloud.NextcloudAccount
+import io.github.xerootg.gemstone.nextcloud.NextcloudCalls
+import io.github.xerootg.gemstone.nextcloud.NextcloudCleanup
+import io.github.xerootg.gemstone.nextcloud.NextcloudClient
+import io.github.xerootg.gemstone.nextcloud.NextcloudWaiting
 import io.github.xerootg.gemstone.todo.vikunja.Vikunja
 import io.github.xerootg.gemstone.todo.vikunja.VikunjaAccount
 import io.github.xerootg.gemstone.todo.vikunja.VikunjaApi
@@ -162,8 +175,16 @@ class GemApp : Application() {
     lateinit var vikunja: Vikunja
         private set
 
+    /** The owner's Nextcloud account, and the client the Nextcloud features call with it. */
+    lateinit var nextcloud: Nextcloud
+        private set
+
     /** The places saved for directions. */
     lateinit var places: PlaceStore
+        private set
+
+    /** The mail accounts on the email page. */
+    lateinit var mail: MailAccounts
         private set
     lateinit var localMedia: LocalMediaSource
         private set
@@ -293,19 +314,38 @@ class GemApp : Application() {
             // ones' apps are told at every start anyway, when their list is first read.
             backup.applyStaged {
                 waitingToPin.addAllNow(Prefs.shortcutApps(getSharedPreferences(StoredFiles.SETTINGS, MODE_PRIVATE)))
+                // The mail apps' ids belong to this phone's accounts, not the imported ones, which
+                // may share their keys: kept, one would open, or write from, this phone's account
+                // under an imported row's name. Committed now, before the import is let go; one
+                // that cannot be written throws, so the import stays waiting for the next start.
+                PreferenceFile(getSharedPreferences(StoredFiles.MAIL_IDS, MODE_PRIVATE)).replace(emptyMap())
             }
         } catch (e: Exception) {
             Log.w("SettingsBackup", "an import waiting could not be written: ${e.javaClass.simpleName}")
             Applied.Retrying
         }
         prefs = Prefs(this)
-        apps = AppsRepo(this, prefs.appNames, prefs::forgetApp)
+        // An app uninstalled from the owner's own profile takes its accounts' ids with it too.
+        apps = AppsRepo(this, prefs.appNames) { pkg, serial ->
+            prefs.forgetApp(pkg, serial)
+            if (serial == getSystemService(UserManager::class.java).getSerialNumberForUser(Process.myUserHandle())) mail.forgetApp(pkg)
+        }
         shortcuts = AppShortcuts(this)
         contacts = ContactsRepo(this)
         contactApps = ContactApps(this)
         calendar = CalendarRepo(this).also { it.refresh() }
         // Beside the other settings, so the places go wherever the phone's backup takes those.
         places = PlaceStore(PreferenceValues(getSharedPreferences(StoredFiles.SETTINGS, MODE_PRIVATE)))
+        // Beside them too, and in plain: account names and addresses, never a password or any mail.
+        // The apps' ids for those accounts go in a file no backup takes.
+        mail = MailAccounts(
+            PreferenceValues(getSharedPreferences(StoredFiles.SETTINGS, MODE_PRIVATE)),
+            PreferenceValues(getSharedPreferences(StoredFiles.MAIL_IDS, MODE_PRIVATE)),
+        )
+        // The accounts the mail notifications name join the email page as they appear.
+        CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate).launch {
+            NotificationService.mail.collect { mail.discover(namedAccounts(it)) }
+        }
         localMedia = LocalMediaSource(this)
         network = PhoneNetwork(this)
         // Sign-ins are kept apart from the other settings, so the backup rules can leave them out.
@@ -417,6 +457,24 @@ class GemApp : Application() {
                 vikunja.todo.accountChanged()
             }
         }
+        // Its app password is sealed beside the servers' sign-ins, so the backup rules leave it out
+        // too; it never follows a redirect to another host, and the sign-in's answer is asked once.
+        // A sign-in waiting is kept there as well, so one the phone cut off by closing the
+        // launcher while the owner was in the browser is picked up again as it starts, and so is
+        // the list of app passwords still to be deleted at a server.
+        // Written durably: a grant collected is the server's only copy of that app password, and
+        // a sign-out offline must not come back after an abrupt close. The actor runs off the main thread.
+        val nextcloudPrefs = PreferenceValues(getSharedPreferences(StoredFiles.SIGN_INS, MODE_PRIVATE), durable = true)
+        nextcloud = Nextcloud(
+            NextcloudAccount(nextcloudPrefs, secrets),
+            NextcloudWaiting(nextcloudPrefs, secrets),
+            NextcloudCleanup(nextcloudPrefs, secrets),
+            NextcloudClient(NextcloudCalls(http)),
+            CoroutineScope(SupervisorJob() + Dispatchers.IO),
+            // Time since boot, so changing the phone's clock neither stretches nor cuts the sign-in's wait.
+            SystemClock::elapsedRealtime,
+            System::currentTimeMillis,
+        )
         // Made only while switched on in settings, so while off nothing is ever asked of the service.
         val switches = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         val ytMusic = CatalogueSwitch(prefs.ytMusic, switches) { ytMusicCatalogue(internet, ytMusicAccount) }
@@ -541,7 +599,16 @@ class GemApp : Application() {
 
     private fun tellPinned(appKey: String): Boolean {
         val chosen = automation.appShortcuts.store.items.value.orEmpty().map { it.appKey to it.shortcutId }
-        return shortcuts.keepPinned(appKey, AppChoices.keptShortcuts(appKey, prefs.pins.filterIsInstance<Pin.Shortcut>(), chosen))
+        return shortcuts.keepPinned(appKey, AppChoices.keptShortcuts(appKey, prefs.pins.filterIsInstance<Pin.Shortcut>(), chosen + mailShortcuts()))
+    }
+
+    // The account shortcuts the email page took from K-9's and Thunderbird's lists, as app keys of
+    // the owner's own profile, where the page lists them, to the account's shortcut id.
+    private fun mailShortcuts(): List<Pair<String, String>> {
+        val own = getSystemService(UserManager::class.java).getSerialNumberForUser(Process.myUserHandle())
+        return mail.accounts.value.mapNotNull { account ->
+            account.accountId?.takeIf { account.app.opensAccount == MailApp.Opening.ByAccountId }?.let { "${account.pkg}/#$own" to it }
+        }
     }
 
     // Who a rating of the source named [source] is sent as: the saved account it belongs to, or

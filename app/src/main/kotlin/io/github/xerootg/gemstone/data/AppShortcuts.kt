@@ -175,6 +175,27 @@ class AppShortcuts(context: Context) {
         }
     }
 
+    /**
+     * The ids of every shortcut [entry]'s app has now, in its profile: built in, added as it goes,
+     * and pinned here. A failure when they cannot be read: this launcher is not the home app, or
+     * the profile is paused or locked, which says nothing about which the app still has.
+     */
+    fun ids(entry: AppEntry): Result<Set<String>> {
+        if (!available) return Result.failure(IllegalStateException("not the home app"))
+        val query = ShortcutQuery()
+            .setPackage(entry.component.packageName)
+            .setQueryFlags(ShortcutQuery.FLAG_MATCH_MANIFEST or ShortcutQuery.FLAG_MATCH_DYNAMIC or ShortcutQuery.FLAG_MATCH_PINNED)
+        return try {
+            if (userManager.isQuietModeEnabled(entry.user) || !userManager.isUserUnlocked(entry.user)) {
+                return Result.failure(IllegalStateException("profile paused or locked"))
+            }
+            Result.success(launcherApps.getShortcuts(query, entry.user).orEmpty().filter { it.isEnabled }.mapTo(HashSet()) { it.id })
+        } catch (e: Exception) {
+            Log.w("AppShortcuts", "shortcuts unreadable (${e.javaClass.simpleName})")
+            Result.failure(e)
+        }
+    }
+
     /** Starts the shortcut [id] of the app [appKey]; false when it could not be started. */
     fun start(appKey: String, id: String): Boolean {
         val user = userOf(appKey) ?: return false
