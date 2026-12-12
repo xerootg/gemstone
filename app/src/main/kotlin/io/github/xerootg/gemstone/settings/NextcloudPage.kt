@@ -97,20 +97,27 @@ private fun SignedOut(nextcloud: Nextcloud, state: NextcloudAccount.State.Signed
     var said by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     val noBrowser = "no app on this phone opens web pages, so the server's sign-in page cannot be shown"
+    val waiting = signIn as? Nextcloud.SignIn.Waiting
     var slot = 0
-    // What a sign-out the server did not hear left, or why the server turned the account down.
-    (trouble ?: state.line)?.let { FormNote(it, Modifier.gemItem(slot++).announced()) }
+    // What a sign-out the server did not hear left, or why the account was signed out; not while
+    // a new sign-in is waiting, as that is already the answer to it.
+    (trouble ?: state.line)?.takeIf { waiting == null }?.let { FormNote(it, Modifier.gemItem(slot++).announced()) }
     FormNote(
         "type the address of your nextcloud server, then sign in on its own page in your browser. this phone gets an app password of its own, listed as gemstone under devices & sessions in nextcloud's security settings.",
         Modifier.gemItem(slot++),
     )
-    GemTextBox(address, { address = it; said = null }, "server address", Modifier.gemItem(slot++), kind = EntryKind.Address)
+    // A new address lets go of any line about the last try, so none stays under one it was not about.
+    val edit = { typed: String ->
+        address = typed
+        said = null
+        nextcloud.dismissEnded()
+    }
+    GemTextBox(address, edit, "server address", Modifier.gemItem(slot++), kind = EntryKind.Address)
     // Always present, so what is below does not jump as the address is typed.
     FormNote(if (address.isNotBlank() && ServerAddress.isPlain(address)) "not https: your app password crosses the network unencrypted" else "", Modifier.gemItem(slot++))
     val line = said ?: (signIn as? Nextcloud.SignIn.Ended)?.line
     FormNote(line.orEmpty(), Modifier.gemItem(slot++).announced())
     Spacer(Modifier.height(gemUnits(8f)))
-    val waiting = signIn as? Nextcloud.SignIn.Waiting
     if (waiting == null) {
         GemWideButton(GemIcon.Forward, if (busy) "asking the server…" else "sign in in the browser", Modifier.gemItem(slot), enabled = !busy && address.isNotBlank()) {
             busy = true
@@ -128,6 +135,7 @@ private fun SignedOut(nextcloud: Nextcloud, state: NextcloudAccount.State.Signed
         }
     } else {
         FormNote("waiting for you to grant access in the browser. this page signs in by itself once you have; the server keeps the sign-in open for twenty minutes.", Modifier.gemItem(slot++).announced())
+        Spacer(Modifier.height(gemUnits(16f)))
         SettingRow("open the sign-in page again", Modifier.gemItem(slot++)) { if (!openPage(context, waiting.page)) said = noBrowser }
         SettingRow("stop signing in", Modifier.gemItem(slot)) { nextcloud.stopSignIn() }
     }

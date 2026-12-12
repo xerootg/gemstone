@@ -110,7 +110,11 @@ class NextcloudClient(val calls: NextcloudCalls) {
         send(calls.send, ocsRequest(url, login).delete().build()) { check(it) }
     }
 
-    /** Where [user]'s files are reached over WebDAV, ending in a slash. */
+    /**
+     * Where [user]'s files are reached over WebDAV, ending in a slash. [user] must be the id the
+     * server gave in `cloud/user` (see [NextcloudAccount.userId] once the account has been read):
+     * the name signed in with may be an email address, which is not where the files are.
+     */
     fun webDav(server: HttpUrl, user: String): HttpUrl = server.newBuilder()
         .addPathSegment("remote.php").addPathSegment("dav").addPathSegment("files").addPathSegment(user).addPathSegment("")
         .build()

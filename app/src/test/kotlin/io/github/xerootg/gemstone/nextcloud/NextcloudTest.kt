@@ -217,4 +217,55 @@ class NextcloudTest {
         assertNull(NextcloudLoginFlow.pageToOpen(https, "https://other.example/login/v2/flow/x"))
         assertNull(NextcloudLoginFlow.pageToOpen(https, "intent://cloud.example"))
     }
+
+    @Test
+    fun aSignInPageOnAnotherHostIsNotOpenedAndTheLineNamesThatHost() {
+        server.enqueue(json("""{"poll":{"token":"poll-token","endpoint":""},"login":"https://alias.example/login/v2/flow/abc"}"""))
+        val start = runBlocking { nextcloud.startSignIn(address()) }
+        assertTrue(start is Nextcloud.Start.Problem && "alias.example" in start.line)
+        assertEquals(Nextcloud.SignIn.Idle, nextcloud.signIn.value)
+    }
+
+    @Test
+    fun anAppPasswordThisPhoneCanNoLongerOpenSaysTheKeyStoreWasResetNotTheServer() {
+        account.save(NextcloudLogin(server.url("/"), "sam", "pass"))
+        // The same stored account, under a key store that was made again.
+        val reset = NextcloudAccount(values, InstallBox())
+        val rig = Nextcloud(reset, NextcloudClient(NextcloudCalls(OkHttpClient())), CoroutineScope(SupervisorJob() + Dispatchers.IO), { now })
+        runBlocking { rig.refresh() }
+        assertEquals(NextcloudAccount.State.SignedOut(address(), NextcloudAccount.KEYS_RESET), reset.state.value)
+        assertEquals(0, server.requestCount)
+        // A new sign-in leaves the reset behind.
+        reset.save(NextcloudLogin(server.url("/"), "sam", "new-pass"))
+        reset.expire(reset.login()!!)
+        assertEquals(NextcloudAccount.State.SignedOut(address(), NextcloudAccount.SIGN_IN_AGAIN), reset.state.value)
+    }
+
+    @Test
+    fun aReadThatEndsAfterASignOutLeavesNoLine() {
+        account.save(NextcloudLogin(server.url("/"), "sam", "pass"))
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                // The owner signs out while the read is still on its way.
+                account.forget()
+                return MockResponse().setResponseCode(503)
+            }
+        }
+        runBlocking { nextcloud.refresh() }
+        assertNull(nextcloud.trouble.value)
+    }
+
+    @Test
+    fun whyASignInRanOutIsLetGoOfOnceTheOwnerMovesOn() {
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse =
+                if (request.requestUrl!!.encodedPath == "/index.php/login/v2") startAnswer() else MockResponse().setResponseCode(404)
+        }
+        runBlocking { nextcloud.startSignIn(address()) }
+        val until = System.currentTimeMillis() + 5_000
+        while (nextcloud.signIn.value !is Nextcloud.SignIn.Ended && System.currentTimeMillis() < until) Thread.sleep(10)
+        assertEquals(Nextcloud.SignIn.Ended(Nextcloud.RAN_OUT), nextcloud.signIn.value)
+        nextcloud.dismissEnded()
+        assertEquals(Nextcloud.SignIn.Idle, nextcloud.signIn.value)
+    }
 }

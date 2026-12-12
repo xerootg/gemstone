@@ -28,6 +28,13 @@ class NextcloudLoginFlow(private val calls: NextcloudCalls) {
         override fun toString() = "Started(${server.host})"
     }
 
+    /**
+     * The server answered as Nextcloud but put its sign-in page on another host ([host]), as one
+     * set up under a second name does. The page is not opened; the owner is told the name to type.
+     * The message leaves the host out, so it is safe to log.
+     */
+    class NamedElsewhere(val host: String) : Exception("nextcloud: sign-in page on another host")
+
     /** What one ask gave: not granted yet, or granted with the sign-in. */
     sealed interface Poll {
         data object Pending : Poll
@@ -40,6 +47,8 @@ class NextcloudLoginFlow(private val calls: NextcloudCalls) {
         val url = server.newBuilder().addPathSegment("index.php").addPathSegment("login").addPathSegment("v2").build()
         val request = Request.Builder().url(url).post(ByteArray(0).toRequestBody()).header("Accept", "application/json").build()
         val answer = send(calls.send, request) { check(it); parse(body(it), StartAnswer.serializer()) }
+        val named = answer.login.toHttpUrlOrNull()
+        if (named != null && named.host != server.host) throw NamedElsewhere(named.host)
         val login = pageToOpen(server, answer.login) ?: throw NextcloudException(NextcloudException.Kind.Failed)
         if (answer.poll.token.isBlank()) throw NextcloudException(NextcloudException.Kind.Failed)
         return Started(server, login, answer.poll.token)
@@ -84,8 +93,12 @@ class NextcloudLoginFlow(private val calls: NextcloudCalls) {
         /** How long the server keeps a sign-in open for the owner to grant. */
         const val LIFETIME_MS = 20 * 60_000L
 
-        /** How long between asks while waiting. */
-        const val EVERY_MS = 2_000L
+        /**
+         * How long between asks while waiting. Each ask is sent once on a fresh connection, so
+         * this stays long enough not to make hundreds of handshakes over the twenty minutes,
+         * and short enough that the page signs in soon after access is granted.
+         */
+        const val EVERY_MS = 5_000L
 
         /** The server's address as typed, made whole, with the paths its web pages add taken off if copied along. */
         fun server(typed: String): HttpUrl? = ServerAddress.of(typed) { segments ->

@@ -72,6 +72,8 @@ class Nextcloud(
         val server = NextcloudLoginFlow.server(typed) ?: return Start.Problem(ServerAddress.BAD_ADDRESS)
         val started = try {
             withContext(Dispatchers.IO) { flow.start(server) }
+        } catch (e: NextcloudLoginFlow.NamedElsewhere) {
+            return Start.Problem("the server named another address for its sign-in page, ${e.host}: type that address instead")
         } catch (e: NextcloudException) {
             return Start.Problem(
                 when (e.kind) {
@@ -105,6 +107,12 @@ class Nextcloud(
         _signIn.value = SignIn.Idle
     }
 
+    /** Lets go of why the last sign-in ended, once the owner has moved on (typing a new address). */
+    fun dismissEnded() {
+        val now = _signIn.value
+        if (now is SignIn.Ended) _signIn.compareAndSet(now, SignIn.Idle)
+    }
+
     /**
      * Asks every [NextcloudLoginFlow.EVERY_MS] whether [started] has been granted, until it is or
      * the server's [NextcloudLoginFlow.LIFETIME_MS] is up. No network or a server error for a
@@ -127,7 +135,7 @@ class Nextcloud(
             }
             pause(NextcloudLoginFlow.EVERY_MS)
         }
-        return Outcome.Problem("the sign-in ran out of time before access was granted. start again.")
+        return Outcome.Problem(RAN_OUT)
     }
 
     /**
@@ -141,7 +149,7 @@ class Nextcloud(
             account.dropUnopenable()
             return@withContext
         }
-        _trouble.value = try {
+        val line = try {
             val user = client.user(login)
             val capabilities = client.capabilities(login)
             account.described(login, user, capabilities)
@@ -149,13 +157,16 @@ class Nextcloud(
         } catch (e: NextcloudException) {
             when (e.kind) {
                 NextcloudException.Kind.SignedOut -> {
-                    account.expire(login)
+                    // The page then says to sign in again, with no line left from an earlier read.
+                    if (account.expire(login)) _trouble.value = null
                     null
                 }
                 NextcloudException.Kind.Offline -> "cannot reach nextcloud just now; what is shown was read before"
                 NextcloudException.Kind.Failed -> "nextcloud answered with an error; what is shown was read before"
             }
         }
+        // A read that ends after a sign-out or a new sign-in says nothing over what that left.
+        if (account.login() == login) _trouble.value = line
     }
 
     /**
@@ -178,6 +189,9 @@ class Nextcloud(
     }
 
     companion object {
+        // An ask cut off after the server granted access uses up the sign-in there and leaves an
+        // app password no one holds, so the line says where to remove it.
+        const val RAN_OUT = "the sign-in ran out of time before access was granted. start again; if gemstone already shows under devices & sessions in nextcloud's security settings, remove it there."
         const val NOT_DELETED = "signed out here, but nextcloud did not answer: remove gemstone under devices & sessions in its security settings"
     }
 }

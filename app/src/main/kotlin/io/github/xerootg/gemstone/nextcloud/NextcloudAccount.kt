@@ -11,7 +11,9 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 /**
  * The account as it is stored: one value, written in one go. [appPassword] is sealed by the key
  * store, and missing once the server has turned it down, while the address stays for signing in
- * again. [userId], [displayName] and [version] are what the server last said, blank until read.
+ * again; [keysReset] says it went because this phone's key store could no longer open it, not
+ * because of the server. [userId], [displayName] and [version] are what the server last said,
+ * blank until read.
  */
 @Serializable
 private data class StoredAccount(
@@ -21,6 +23,7 @@ private data class StoredAccount(
     val userId: String = "",
     val displayName: String = "",
     val version: String = "",
+    val keysReset: Boolean = false,
 )
 
 /**
@@ -66,18 +69,23 @@ class NextcloudAccount(private val values: KeyValues, private val box: SecretBox
         if (login() == login) write(now.copy(userId = user.id, displayName = user.displayName, version = capabilities.version))
     }
 
-    /** The server turned [ended] down: the app password goes and the account waits for a new sign-in. One saved meanwhile stays. */
+    /**
+     * The server turned [ended] down: the app password goes and the account waits for a new
+     * sign-in. One saved meanwhile stays. True when [ended] was the sign-in kept.
+     */
     @Synchronized
-    fun expire(ended: NextcloudLogin) {
-        val now = stored ?: return
-        if (login() == ended) write(now.copy(appPassword = null))
+    fun expire(ended: NextcloudLogin): Boolean {
+        val now = stored ?: return false
+        if (login() != ended) return false
+        write(now.copy(appPassword = null))
+        return true
     }
 
     /** An app password kept that can no longer be opened (the key store was reset) goes, so the page says to sign in again. */
     @Synchronized
     fun dropUnopenable() {
         val now = stored ?: return
-        if (now.appPassword != null && login() == null) write(now.copy(appPassword = null))
+        if (now.appPassword != null && login() == null) write(now.copy(appPassword = null, keysReset = true))
     }
 
     /** Forgets the account and its app password. */
@@ -100,7 +108,7 @@ class NextcloudAccount(private val values: KeyValues, private val box: SecretBox
 
     private fun stateOf(account: StoredAccount?): State = when {
         account == null -> State.SignedOut()
-        account.appPassword == null -> State.SignedOut(account.server, SIGN_IN_AGAIN)
+        account.appPassword == null -> State.SignedOut(account.server, if (account.keysReset) KEYS_RESET else SIGN_IN_AGAIN)
         else -> State.SignedIn(account.server, account.loginName, account.displayName, account.version)
     }
 
@@ -110,6 +118,7 @@ class NextcloudAccount(private val values: KeyValues, private val box: SecretBox
         const val PASSWORD_FIELD = "appPassword"
 
         const val SIGN_IN_AGAIN = "nextcloud no longer takes this phone's app password: sign in again"
+        const val KEYS_RESET = "this phone's key store was reset, so the app password kept here cannot be opened: sign in again"
         private val json = Json { ignoreUnknownKeys = true }
     }
 }
