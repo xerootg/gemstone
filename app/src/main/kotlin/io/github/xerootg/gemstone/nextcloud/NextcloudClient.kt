@@ -9,7 +9,9 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.Credentials
 import okhttp3.HttpUrl
 import okhttp3.Interceptor
@@ -107,10 +109,22 @@ class NextcloudClient(val calls: NextcloudCalls) {
     /** What the server says of itself: its version, among much a later feature may read. */
     suspend fun capabilities(login: NextcloudLogin): NextcloudCapabilities = NextcloudCapabilities.of(ocs(login, listOf("cloud", "capabilities")))
 
-    /** Deletes [login]'s app password at the server, so it can never be used again. Sent once. */
+    /**
+     * Deletes [login]'s app password at the server, so it can never be used again. Sent once.
+     * Counted as deleted only when the answer is Nextcloud's own OCS success: a page some proxy
+     * answers with in its place leaves the app password to be asked about again.
+     */
     suspend fun deleteAppPassword(login: NextcloudLogin) {
-        val url = login.server.newBuilder().addPathSegment("ocs").addPathSegment("v2.php").addPathSegment("core").addPathSegment("apppassword").build()
-        send(calls.send, ocsRequest(url, login).delete().build()) { check(it) }
+        val url = login.server.newBuilder().addPathSegment("ocs").addPathSegment("v2.php").addPathSegment("core").addPathSegment("apppassword")
+            .addQueryParameter("format", "json").build()
+        val text = send(calls.send, ocsRequest(url, login).delete().build()) { check(it); body(it) }
+        val ok = try {
+            val meta = NextcloudJson.parseToJsonElement(text).jsonObject.getValue("ocs").jsonObject.getValue("meta").jsonObject
+            meta["status"]?.jsonPrimitive?.contentOrNull == "ok"
+        } catch (e: Exception) {
+            false
+        }
+        if (!ok) throw NextcloudException(NextcloudException.Kind.Failed)
     }
 
     /**

@@ -144,6 +144,16 @@ class NextcloudTest {
     }
 
     @Test
+    fun aDeleteAnsweredWithAnythingButOcsSuccessIsNotCountedAsDone() {
+        server.enqueue(MockResponse().setResponseCode(200).setHeader("Content-Type", "text/html").setBody("<html>sign in</html>"))
+        server.enqueue(json("""{"ocs":{"meta":{"status":"failure","statuscode":997},"data":[]}}"""))
+        for (attempt in 1..2) {
+            val e = runCatching { runBlocking { client.deleteAppPassword(NextcloudLogin(server.url("/"), "sam", "pass")) } }.exceptionOrNull()
+            assertEquals(NextcloudException.Kind.Failed, (e as NextcloudException).kind)
+        }
+    }
+
+    @Test
     fun theAddressLosesPathsCopiedFromTheWebPagesAndTheSignInPageStaysOnTheServer() {
         assertEquals("https://cloud.example/", NextcloudLoginFlow.server("cloud.example/index.php/apps/files/")!!.toString())
         assertEquals("https://example.org/nextcloud", NextcloudLoginFlow.server("https://example.org/nextcloud/login")!!.toString())
