@@ -58,6 +58,20 @@ class MailViewTest {
     }
 
     @Test
+    fun mailTwoSameNameAccountsCouldTakeGoesToNeitherAndStillCounts() {
+        val k9 = "com.fsck.k9"
+        val a = "6f1d0c52-8a3e-4b7a-9c1e-2d4f5a6b7c8d"
+        // Neither row is tied to its id yet, and one is hidden: the mail is not guessed onto either.
+        val accounts = listOf(MailAccount("1", k9, "home", "personal", hidden = true), MailAccount("2", k9, "work", "personal"))
+        val counts = mapOf(k9 to AppMail(mapOf(a to 3), unnamed = 0, byName = mapOf("personal" to 1), names = mapOf(a to "personal")))
+        val page = view(accounts, counts)
+        assertEquals(0, page.count(accounts[0]))
+        assertEquals(0, page.count(accounts[1]))
+        assertEquals(4, page.unmatched(k9))
+        assertEquals(4, page.total)
+    }
+
+    @Test
     fun anAppsIdIsUsedOnlyWhileTheAppStillOffersIt() {
         val k9 = "com.fsck.k9"
         val a = "6f1d0c52-8a3e-4b7a-9c1e-2d4f5a6b7c8d"

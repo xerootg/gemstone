@@ -102,11 +102,11 @@ fun splitMail(own: List<MailAccount>, mail: AppMail?): MailSplit {
     val held = own.mapNotNull { account -> account.ref?.let { it to account } }.toMap()
     val loose = own.filter { it.ref == null }
     for ((ref, count) in mail.byAccount) {
-        val row = held[ref] ?: mail.names[ref]?.let { name -> loose.firstOrNull { it.key == name } }
+        val row = held[ref] ?: mail.names[ref]?.let { name -> loose.filter { it.key == name }.singleOrNull() }
         if (row != null) byRow.merge(row.id, count, Int::plus) else rest += count
     }
     for ((name, count) in mail.byName) {
-        val row = own.filter { it.key == name }.let { named -> named.firstOrNull { it.ref == null } ?: named.singleOrNull() }
+        val row = own.filter { it.key == name }.let { named -> named.filter { it.ref == null }.singleOrNull() ?: named.singleOrNull() }
         if (row != null) byRow.merge(row.id, count, Int::plus) else rest += count
     }
     return MailSplit(byRow, rest)
