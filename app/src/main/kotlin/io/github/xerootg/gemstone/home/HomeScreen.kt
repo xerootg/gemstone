@@ -59,6 +59,7 @@ import io.github.xerootg.gemstone.market.rememberUpdateCount
 import io.github.xerootg.gemstone.GemApp
 import io.github.xerootg.gemstone.apps.AppListRow
 import io.github.xerootg.gemstone.contacts.MethodPinRow
+import io.github.xerootg.gemstone.chats.ChatLinkPinRow
 import io.github.xerootg.gemstone.automation.PinTap
 import io.github.xerootg.gemstone.automation.Pinned
 import io.github.xerootg.gemstone.automation.actionLine
@@ -705,6 +706,7 @@ private fun PinRows(
             is Pin.Shortcut -> ShortcutPinRow(app, pin, byKey[pin.appKey], shortcuts)
             is Pin.Method -> MethodPinRow(app, pin, requestContacts)
             is Pin.PlaceWay -> PlaceWayRow(app, pin, nav, listOf(MenuAction("unpin from home") { app.prefs.unpin(pin) }))
+            is Pin.ChatLink -> ChatLinkPinRow(app, pin)
             is Pin.Contact -> {
                 val contact = Contact(pin.id, pin.lookup, pin.name, starred = false)
                 GemRow(

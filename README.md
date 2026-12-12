@@ -44,6 +44,23 @@ with Jetpack Compose. Licensed under the GNU GPL v3.
   any shortcut. Android hands a home app no person behind a conversation from Android 10 on, so
   a conversation shows on a contact's page only where the app tied it to the contact's own
   entry where a home app can read it; a name is never taken as a match.
+- **Conversation links**: a Discord DM or channel, a Signal, Telegram or WhatsApp chat pinned by
+  its link, for apps that do not reliably offer their conversations as shortcuts. Paste the link
+  and name it in settings, conversations, from "add a conversation link" in one of those apps'
+  hold menus or its conversations page, or share text holding the link to the launcher ("pin this
+  conversation" in the share sheet), which starts the form with it. The form takes Discord's
+  discord.com/channels/@me/… and discord.com/channels/<server>/<channel> links (canary, ptb and
+  discord:// forms too), signal.me/#p/+number and signal.me/#eu/ username links, t.me/username and
+  tg://resolve links and wa.me/number links, says which app will open it or why it is not one,
+  and needs a name. Saved, it goes on home as "ana · discord" with the app's icon on the name's
+  initial, and among that app's conversations, where a hold pins it again, edits or removes it.
+  A tap opens the conversation in the installed app itself, trying the app's own link forms
+  before handing the plain link to whichever app takes it. A pin whose app is uninstalled, or whose
+  link is no longer saved, stays greyed, saying which, until removed; one whose app is turned off
+  opens once it is on again. Links name people and servers, so they are kept sealed like the
+  automation links, and go in the settings export. To copy a Discord conversation's link, hold the
+  DM or channel and choose Copy Link (or, with Developer Mode on in Discord's advanced settings,
+  Copy Channel ID and put it after discord.com/channels/@me/ or the server's id).
 - **Notifications**: with notification access allowed, each app's row carries its own newest
   notification, and apps with something new are listed first on the quick list. Tapping
   opens the notification; long-press can clear them. Settings, home sections, can group them

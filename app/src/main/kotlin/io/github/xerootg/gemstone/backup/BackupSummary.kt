@@ -3,6 +3,7 @@ package io.github.xerootg.gemstone.backup
 import io.github.xerootg.gemstone.automation.Automation
 import io.github.xerootg.gemstone.automation.ChoiceStore
 import io.github.xerootg.gemstone.automation.webhooks.WebHookStore
+import io.github.xerootg.gemstone.chats.ChatLinks
 import io.github.xerootg.gemstone.data.AppChoices
 import io.github.xerootg.gemstone.data.Prefs
 import io.github.xerootg.gemstone.data.SettingValues
@@ -98,6 +99,8 @@ object BackupSummary {
             signIns[VikunjaAccount.KEY]?.let { "vikunja: " + if (it is Stored.SecretIn) "signed in" else "not signed in" },
             // The same for Nextcloud: signed in only when the app password came with it.
             signIns[NextcloudAccount.KEY]?.let { "nextcloud: " + if (it is Stored.SecretIn) "signed in" else "not signed in" },
+            // Said only when the file has some.
+            listSize(signIns, ChatLinks.KEY).takeIf { it > 0 }?.let { countOf(it, "conversation link", "conversation links") },
             "theme, accent and every other choice",
         )
     }

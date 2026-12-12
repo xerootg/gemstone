@@ -44,4 +44,15 @@ class PinTest {
         assertNull(Pin.decode("placeway|id|transit"))
         assertNull(Pin.decode("placeway||transit|pkg|work|Maps"))
     }
+
+    @Test
+    fun aConversationLinkPinReadsBackByItsIdAndCarriesNoLink() {
+        val pin = Pin.ChatLink("c1", "ana | b", "discord")
+        assertEquals(pin, Pin.decode(pin.encoded))
+        // The same link under another name is the same pin.
+        assertEquals(pin.identity, pin.copy(name = "ana").identity)
+        assertNotEquals(pin.identity, pin.copy(id = "c2").identity)
+        assertNull(Pin.decode("chatlink|c1|ana"))
+        assertNull(Pin.decode("chatlink||ana|discord"))
+    }
 }

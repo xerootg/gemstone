@@ -46,6 +46,9 @@ import io.github.xerootg.gemstone.automation.WebHookFormScreen
 import io.github.xerootg.gemstone.automation.CommandFormScreen
 import io.github.xerootg.gemstone.automation.ShortcutPickerScreen
 import io.github.xerootg.gemstone.calendar.CalendarScreen
+import io.github.xerootg.gemstone.chats.ChatLinkFormScreen
+import io.github.xerootg.gemstone.chats.Shared
+import io.github.xerootg.gemstone.chats.sharedLinkForm
 import io.github.xerootg.gemstone.automation.commands.PickedShortcut
 import io.github.xerootg.gemstone.contacts.ContactDetailScreen
 import io.github.xerootg.gemstone.contacts.ContactsScreen
@@ -257,6 +260,13 @@ sealed interface Screen {
      */
     data class CommandForm(val kind: String, val id: String?, val pick: PickedShortcut? = null) : Form
 
+    /**
+     * A conversation link's form by id, or adding one when [id] is null: starting from a link
+     * [shared] from another app ([sharedText] when what was shared held none), opened from the
+     * chat app installed as [pkg] when it was opened from one.
+     */
+    data class ChatLinkForm(val id: String?, val shared: String = "", val sharedText: Boolean = false, val pkg: String? = null) : Form
+
     /** Every shortcut the apps offer, to pick one to add to the automation page. */
     data object ShortcutPicker : Screen
 
@@ -299,6 +309,9 @@ class MainActivity : ComponentActivity() {
     // A new object for each press, so the root acts on every one, even two alike.
     private val homePress = mutableStateOf<HomeKeyPress?>(null)
 
+    // Text another app shared to pin a conversation from; the root opens the form with it once.
+    private val sharedLink = mutableStateOf<Shared?>(null)
+
     // From resumed until stopped: a home press in that time came while the launcher was in front.
     // A pause alone (the shade pulled down, a dialog over it) still leaves it in front.
     private var inFront = false
@@ -329,6 +342,8 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         // The earbuds scan follows the page being on show, which is from started, not resumed.
         lifecycle.addObserver(FrontObserver(app.earbuds::setInFront))
+        // Started from the share sheet: a restart for the same share does not open it again.
+        if (savedInstanceState == null) takeShared(intent)
         if (app.prefs.ownFonts) {
             // Read off the main thread from now, while the window comes up; the first frame
             // waits for them rather than flashing the bundled typeface and then swapping it.
@@ -339,6 +354,7 @@ class MainActivity : ComponentActivity() {
             GemRoot(
                 app = app,
                 homeKey = homePress.value,
+                shared = sharedLink.value,
                 requestContacts = ::requestContacts,
                 requestCalendar = ::requestCalendar,
                 requestMusic = ::requestMusic,
@@ -371,6 +387,12 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         // Coming back from another app, home arrives here before onResume, so [inFront] is still false.
         if (intent.hasCategory(Intent.CATEGORY_HOME)) homePress.value = HomeKeyPress(wasInFront = inFront)
+        takeShared(intent)
+    }
+
+    // Text shared to "pin this conversation" opens the form; see [sharedLinkForm].
+    private fun takeShared(intent: Intent) {
+        if (intent.action == Intent.ACTION_SEND) sharedLink.value = Shared(sharedLinkForm(intent.getCharSequenceExtra(Intent.EXTRA_TEXT)))
     }
 
     override fun onResume() {
@@ -502,6 +524,7 @@ class MainActivity : ComponentActivity() {
 private fun GemRoot(
     app: GemApp,
     homeKey: HomeKeyPress?,
+    shared: Shared?,
     requestContacts: () -> Unit,
     requestCalendar: () -> Unit,
     requestMusic: () -> Unit,
@@ -558,6 +581,9 @@ private fun GemRoot(
         val press = homeKey ?: return@LaunchedEffect
         applyHomePress(press, navigator, overlay, home, queuedKind(app.playback.current.value, app.playback.queue.value), scope)
     }
+
+    // A menu left open is closed first, so it never covers the form the share opens.
+    LaunchedEffect(shared) { shared?.let { overlay.dismiss(); navigator.push(it.form) } }
 
     BackHandler {
         if (overlay.dismiss()) return@BackHandler
@@ -656,6 +682,9 @@ private fun GemRoot(
                             if (navigator.top.screen == screen) navigator.pop(if (screen.pick != null) 2 else 1)
                         }
                         Screen.ShortcutPicker -> ShortcutPickerScreen(app) { navigator.push(it) }
+                        is Screen.ChatLinkForm -> ChatLinkFormScreen(app, screen.id, screen.shared, screen.sharedText, screen.pkg) {
+                            if (navigator.top.screen == screen) navigator.pop()
+                        }
                         Screen.Marketplace -> MarketScreen(app, open)
                         Screen.MarketMusic -> MarketMusicScreen(app, open)
                         Screen.MarketTopAlbums -> TopAlbumsScreen(app, open)
