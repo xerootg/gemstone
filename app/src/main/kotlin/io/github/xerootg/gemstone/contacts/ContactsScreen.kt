@@ -27,15 +27,16 @@ import io.github.xerootg.gemstone.email.writeFrom
 import io.github.xerootg.gemstone.ui.rememberReturns
 import androidx.compose.foundation.layout.Box
 import androidx.compose.ui.Alignment
+import io.github.xerootg.gemstone.ui.JumpMarker
 import io.github.xerootg.gemstone.ui.LetterIndex
 import io.github.xerootg.gemstone.ui.listFoot
 import io.github.xerootg.gemstone.ui.LetterRow
 import io.github.xerootg.gemstone.ui.Lettered
 import io.github.xerootg.gemstone.ui.lettered
+import io.github.xerootg.gemstone.ui.rememberLetterJump
 import io.github.xerootg.gemstone.data.Contact
 import io.github.xerootg.gemstone.data.ContactMethods
 import io.github.xerootg.gemstone.data.Pin
-import io.github.xerootg.gemstone.ui.LetterMarker
 import io.github.xerootg.gemstone.ui.MarkerShape
 import io.github.xerootg.gemstone.ui.LocalOverlay
 import io.github.xerootg.gemstone.ui.LocalPalette
@@ -98,11 +99,12 @@ private fun ContactList(app: GemApp, contacts: List<Contact>, grouped: Boolean, 
             Lettered(contacts.map { LetterRow.Item(it, "c${it.id}") })
         }
     }
+    val jump = rememberLetterJump(list, null, listState::requestScrollToItem)
     Box(Modifier.fillMaxSize()) {
         GemList(state = listState, empty = empty.takeIf { contacts.isEmpty() }, index = grouped) {
             items(list.rows, key = { it.key }) { row ->
                 when (row) {
-                    is LetterRow.Header -> LetterMarker(row.letter, MarkerShape.Row)
+                    is LetterRow.Header -> JumpMarker(row.letter, MarkerShape.Row, jump)
                     is LetterRow.Item -> {
                         val contact = row.item
                         GemRow(
@@ -116,7 +118,7 @@ private fun ContactList(app: GemApp, contacts: List<Contact>, grouped: Boolean, 
             }
         }
         // The same index the library lists use, kept clear of the bottom bar as they are.
-        if (grouped) LetterIndex(list, null, Modifier.align(Alignment.CenterEnd).padding(bottom = listFoot()), listState::requestScrollToItem)
+        if (grouped) LetterIndex(jump, Modifier.align(Alignment.CenterEnd).padding(bottom = listFoot()))
     }
 }
 

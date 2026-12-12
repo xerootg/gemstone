@@ -146,7 +146,7 @@ import io.github.xerootg.gemstone.ui.LocalPalette
 import io.github.xerootg.gemstone.ui.LocalGemFace
 import io.github.xerootg.gemstone.ui.OverlayState
 import io.github.xerootg.gemstone.ui.GemAccents
-import io.github.xerootg.gemstone.ui.GemMenuOverlay
+import io.github.xerootg.gemstone.ui.GemOverlays
 import io.github.xerootg.gemstone.ui.resolveAccent
 import io.github.xerootg.gemstone.ui.systemAccent
 import io.github.xerootg.gemstone.ui.gemPalette
@@ -594,10 +594,10 @@ private fun GemRoot(
     }
 
     // A menu left open is closed first, so it never covers the form the share opens.
-    LaunchedEffect(shared) { shared?.let { overlay.dismiss(); navigator.push(it.form) } }
+    LaunchedEffect(shared) { shared?.let { overlay.close(); navigator.push(it.form) } }
 
+    // An open overlay hears back first: see [GemOverlays].
     BackHandler {
-        if (overlay.dismiss()) return@BackHandler
         if (!navigator.pop()) scope.launch { home.close() }
     }
 
@@ -620,102 +620,105 @@ private fun GemRoot(
         // together as one card, the video player's included until a swing it starts on settles.
         Box(Modifier.fillMaxSize().background(palette.background)) {
             Box(Modifier.fillMaxSize().gemCard()) {
-                GemNavHost(navigator) { screen ->
-                    when (screen) {
-                        Screen.Home -> HomeScreen(
-                            app = app,
-                            state = home,
-                            onOpen = { target, hero -> navigator.push(target, hero) },
-                            onOpenContact = { navigator.push(Screen.ContactDetail(it)) },
-                            onOpenNowPlaying = { navigator.push(Screen.NowPlaying) },
-                            onOpenEarbuds = { navigator.push(Screen.Setting(SettingPage.Earbuds)) },
-                            expandNotifications = expandNotifications,
-                            requestContacts = requestContacts,
-                        )
-                        Screen.Apps -> AppsScreen(app)
-                        is Screen.RenameApp -> RenameAppScreen(app, screen.key)
-                        is Screen.AppConversations -> ConversationsScreen(app, screen.appKey)
-                        Screen.Contacts -> ContactsScreen(
-                            app = app,
-                            requestAccess = requestContacts,
-                            onOpen = { navigator.push(Screen.ContactDetail(it)) },
-                        )
-                        is Screen.ContactDetail -> ContactDetailScreen(app, screen.contact)
-                        Screen.Messaging -> MessagingScreen(app, open)
-                        Screen.MessagingApps -> AppPickerScreen(app)
-                        Screen.Email -> EmailScreen(app, openPlain)
-                        is Screen.MailAccountForm -> MailAccountFormScreen(app, screen.id)
-                        Screen.Calendar -> CalendarScreen(app, requestCalendar) { navigator.push(Screen.KeepAccount) }
-                        is Screen.Conversation -> ConversationScreen(app, screen)
-                        Screen.Settings -> SettingsScreen(app, requestContacts, open)
-                        is Screen.Setting -> SettingPageScreen(app, screen.page, requestEarbuds, open)
-                        Screen.YtMusicWarning -> YtMusicWarningScreen(app, open)
-                        // Done, it returns past the warning to the settings page it began on.
-                        // Only from the top: a sign-in finishing as the owner backs out must not pop twice more.
-                        // A sign-in that succeeded changes the page beneath, so the header goes back to its own place.
-                        Screen.YtMusicSignIn -> YtMusicSignInScreen(app) { if (navigator.top.screen == Screen.YtMusicSignIn) navigator.finish(2) }
-                        Screen.KeepAccount -> KeepAccountScreen(app, open)
-                        // Done, it returns to the Google Keep page, only from the top as above.
-                        Screen.KeepSignIn -> KeepSignInScreen(app) { if (navigator.top.screen == Screen.KeepSignIn) navigator.finish() }
-                        is Screen.MarketLibrary -> MarketLibraryScreen(app, screen.shelf, open)
-                        Screen.Sources -> SourcesScreen(app, requestMusic, open)
-                        is Screen.Account -> AccountScreen(app, screen.id, screen.kind)
-                        Screen.ScrobbleAccount -> ScrobbleAccountScreen(app)
-                        Screen.VikunjaAccount -> VikunjaAccountScreen(app, open)
-                        // Done, each returns to Vikunja's page, only from the top: one finishing as the owner backs out must not pop again.
-                        is Screen.VikunjaSignIn -> VikunjaSignInScreen(app, screen.found, screen.provider) { if (navigator.top.screen == screen) navigator.finish() }
-                        is Screen.VikunjaPassword -> VikunjaPasswordScreen(app, screen.found) { if (navigator.top.screen == screen) navigator.finish() }
-                        Screen.NextcloudAccount -> NextcloudAccountScreen(app)
-                        Screen.BackupExport -> ExportScreen(app)
-                        Screen.BackupImport -> ImportScreen(app)
-                        Screen.Music -> MusicScreen(app, requestMusic, open)
-                        is Screen.MusicArtist -> ArtistPage(app, screen.artist, open)
-                        is Screen.MusicAlbum -> AlbumPage(app, screen.album, open)
-                        is Screen.MusicGenre -> GenrePage(app, screen.genre, open)
-                        Screen.NowPlaying -> NowPlayingScreen(app, open)
-                        Screen.NowPlayingList -> NowPlayingListScreen(app)
-                        Screen.Videos -> VideosScreen(app, requestVideo, open)
-                        is Screen.VideoShow -> ShowPage(app, screen.show, open)
-                        is Screen.VideoSeason -> SeasonPage(app, screen.season, screen.show, open)
-                        is Screen.VideoDetail -> VideoPage(app, screen.video, screen.season, open)
-                        is Screen.YouTubeChannel -> YouTubeChannelPage(app, screen.channel, open)
-                        Screen.VideoPlayer -> VideoPlayerScreen(app)
-                        Screen.Pictures -> PicturesScreen(app, open)
-                        is Screen.PictureFolder -> PictureFolderScreen(app, screen.folder, open)
-                        is Screen.PictureViewer -> PictureViewer(app, screen.folder, screen.start, screen.slideshow, open)
-                        Screen.Podcasts -> PodcastsScreen(app, open)
-                        is Screen.PodcastShow -> PodcastPage(app, screen.podcast, open)
-                        is Screen.PodcastEpisode -> EpisodePage(app, screen.episode, screen.podcast, open)
-                        is Screen.Audiobook -> BookPage(app, screen.book, open)
-                        Screen.Feeds -> FeedsScreen(app) { navigator.push(it) }
-                        Screen.Navigation -> NavigationScreen(app) { navigator.push(it) }
-                        is Screen.PlaceForm -> PlaceScreen(app, screen.id, screen.suggested)
-                        Screen.NavigationApps -> NavigationAppsScreen(app) { navigator.push(it) }
-                        Screen.NavigationAppAdd -> NavigationAppAddScreen(app)
-                        is Screen.Automation -> AutomationScreen(app, screen.focus) { navigator.push(it) }
-                        is Screen.AutomationChoose -> HaChooseScreen(app, screen.domain)
-                        is Screen.WebHookForm -> WebHookFormScreen(app, screen.id)
-                        // Saving a picked shortcut goes back past the picker too, to where adding began.
-                        is Screen.CommandForm -> CommandFormScreen(app, screen.kind, screen.id, screen.pick) {
-                            if (navigator.top.screen == screen) navigator.finish(if (screen.pick != null) 2 else 1)
+                // While a menu, picker or question is open neither a screen reader nor the keyboard
+                // can reach the screen under it, so a question cannot be passed by a row behind it.
+                GemOverlays(overlay) {
+                    GemNavHost(navigator) { screen ->
+                        when (screen) {
+                            Screen.Home -> HomeScreen(
+                                app = app,
+                                state = home,
+                                onOpen = { target, hero -> navigator.push(target, hero) },
+                                onOpenContact = { navigator.push(Screen.ContactDetail(it)) },
+                                onOpenNowPlaying = { navigator.push(Screen.NowPlaying) },
+                                onOpenEarbuds = { navigator.push(Screen.Setting(SettingPage.Earbuds)) },
+                                expandNotifications = expandNotifications,
+                                requestContacts = requestContacts,
+                            )
+                            Screen.Apps -> AppsScreen(app)
+                            is Screen.RenameApp -> RenameAppScreen(app, screen.key)
+                            is Screen.AppConversations -> ConversationsScreen(app, screen.appKey)
+                            Screen.Contacts -> ContactsScreen(
+                                app = app,
+                                requestAccess = requestContacts,
+                                onOpen = { navigator.push(Screen.ContactDetail(it)) },
+                            )
+                            is Screen.ContactDetail -> ContactDetailScreen(app, screen.contact)
+                            Screen.Messaging -> MessagingScreen(app, open)
+                            Screen.MessagingApps -> AppPickerScreen(app)
+                            Screen.Email -> EmailScreen(app, openPlain)
+                            is Screen.MailAccountForm -> MailAccountFormScreen(app, screen.id)
+                            Screen.Calendar -> CalendarScreen(app, requestCalendar) { navigator.push(Screen.KeepAccount) }
+                            is Screen.Conversation -> ConversationScreen(app, screen)
+                            Screen.Settings -> SettingsScreen(app, requestContacts, open)
+                            is Screen.Setting -> SettingPageScreen(app, screen.page, requestEarbuds, open)
+                            Screen.YtMusicWarning -> YtMusicWarningScreen(app, open)
+                            // Done, it returns past the warning to the settings page it began on.
+                            // Only from the top: a sign-in finishing as the owner backs out must not pop twice more.
+                            // A sign-in that succeeded changes the page beneath, so the header goes back to its own place.
+                            Screen.YtMusicSignIn -> YtMusicSignInScreen(app) { if (navigator.top.screen == Screen.YtMusicSignIn) navigator.finish(2) }
+                            Screen.KeepAccount -> KeepAccountScreen(app, open)
+                            // Done, it returns to the Google Keep page, only from the top as above.
+                            Screen.KeepSignIn -> KeepSignInScreen(app) { if (navigator.top.screen == Screen.KeepSignIn) navigator.finish() }
+                            is Screen.MarketLibrary -> MarketLibraryScreen(app, screen.shelf, open)
+                            Screen.Sources -> SourcesScreen(app, requestMusic, open)
+                            is Screen.Account -> AccountScreen(app, screen.id, screen.kind)
+                            Screen.ScrobbleAccount -> ScrobbleAccountScreen(app)
+                            Screen.VikunjaAccount -> VikunjaAccountScreen(app, open)
+                            // Done, each returns to Vikunja's page, only from the top: one finishing as the owner backs out must not pop again.
+                            is Screen.VikunjaSignIn -> VikunjaSignInScreen(app, screen.found, screen.provider) { if (navigator.top.screen == screen) navigator.finish() }
+                            is Screen.VikunjaPassword -> VikunjaPasswordScreen(app, screen.found) { if (navigator.top.screen == screen) navigator.finish() }
+                            Screen.NextcloudAccount -> NextcloudAccountScreen(app)
+                            Screen.BackupExport -> ExportScreen(app)
+                            Screen.BackupImport -> ImportScreen(app)
+                            Screen.Music -> MusicScreen(app, requestMusic, open)
+                            is Screen.MusicArtist -> ArtistPage(app, screen.artist, open)
+                            is Screen.MusicAlbum -> AlbumPage(app, screen.album, open)
+                            is Screen.MusicGenre -> GenrePage(app, screen.genre, open)
+                            Screen.NowPlaying -> NowPlayingScreen(app, open)
+                            Screen.NowPlayingList -> NowPlayingListScreen(app)
+                            Screen.Videos -> VideosScreen(app, requestVideo, open)
+                            is Screen.VideoShow -> ShowPage(app, screen.show, open)
+                            is Screen.VideoSeason -> SeasonPage(app, screen.season, screen.show, open)
+                            is Screen.VideoDetail -> VideoPage(app, screen.video, screen.season, open)
+                            is Screen.YouTubeChannel -> YouTubeChannelPage(app, screen.channel, open)
+                            Screen.VideoPlayer -> VideoPlayerScreen(app)
+                            Screen.Pictures -> PicturesScreen(app, open)
+                            is Screen.PictureFolder -> PictureFolderScreen(app, screen.folder, open)
+                            is Screen.PictureViewer -> PictureViewer(app, screen.folder, screen.start, screen.slideshow, open)
+                            Screen.Podcasts -> PodcastsScreen(app, open)
+                            is Screen.PodcastShow -> PodcastPage(app, screen.podcast, open)
+                            is Screen.PodcastEpisode -> EpisodePage(app, screen.episode, screen.podcast, open)
+                            is Screen.Audiobook -> BookPage(app, screen.book, open)
+                            Screen.Feeds -> FeedsScreen(app) { navigator.push(it) }
+                            Screen.Navigation -> NavigationScreen(app) { navigator.push(it) }
+                            is Screen.PlaceForm -> PlaceScreen(app, screen.id, screen.suggested)
+                            Screen.NavigationApps -> NavigationAppsScreen(app) { navigator.push(it) }
+                            Screen.NavigationAppAdd -> NavigationAppAddScreen(app)
+                            is Screen.Automation -> AutomationScreen(app, screen.focus) { navigator.push(it) }
+                            is Screen.AutomationChoose -> HaChooseScreen(app, screen.domain)
+                            is Screen.WebHookForm -> WebHookFormScreen(app, screen.id)
+                            // Saving a picked shortcut goes back past the picker too, to where adding began.
+                            is Screen.CommandForm -> CommandFormScreen(app, screen.kind, screen.id, screen.pick) {
+                                if (navigator.top.screen == screen) navigator.finish(if (screen.pick != null) 2 else 1)
+                            }
+                            Screen.ShortcutPicker -> ShortcutPickerScreen(app) { navigator.push(it) }
+                            is Screen.ChatLinkForm -> ChatLinkFormScreen(app, screen.id, screen.shared, screen.sharedText, screen.pkg) {
+                                if (navigator.top.screen == screen) navigator.finish()
+                            }
+                            Screen.Marketplace -> MarketScreen(app, open)
+                            Screen.MarketMusic -> MarketMusicScreen(app, open)
+                            Screen.MarketTopAlbums -> TopAlbumsScreen(app, open)
+                            Screen.MarketTopSongs -> TopSongsScreen(app, open)
+                            is Screen.MarketAlbumPage -> MarketAlbumPage(app, screen.provider, screen.album, open)
+                            is Screen.MarketSongPage -> MarketSongPage(app, screen.provider, screen.song, open)
+                            is Screen.MarketSearch -> MarketSearchScreen(app, screen.query, open)
+                            Screen.MarketApps -> MarketAppsScreen(app, open)
+                            is Screen.MarketAppCategory -> MarketAppCategoryPage(app, screen.provider, screen.list, open)
+                            is Screen.MarketAppPage -> MarketAppPage(app, screen.provider, screen.app, open)
                         }
-                        Screen.ShortcutPicker -> ShortcutPickerScreen(app) { navigator.push(it) }
-                        is Screen.ChatLinkForm -> ChatLinkFormScreen(app, screen.id, screen.shared, screen.sharedText, screen.pkg) {
-                            if (navigator.top.screen == screen) navigator.finish()
-                        }
-                        Screen.Marketplace -> MarketScreen(app, open)
-                        Screen.MarketMusic -> MarketMusicScreen(app, open)
-                        Screen.MarketTopAlbums -> TopAlbumsScreen(app, open)
-                        Screen.MarketTopSongs -> TopSongsScreen(app, open)
-                        is Screen.MarketAlbumPage -> MarketAlbumPage(app, screen.provider, screen.album, open)
-                        is Screen.MarketSongPage -> MarketSongPage(app, screen.provider, screen.song, open)
-                        is Screen.MarketSearch -> MarketSearchScreen(app, screen.query, open)
-                        Screen.MarketApps -> MarketAppsScreen(app, open)
-                        is Screen.MarketAppCategory -> MarketAppCategoryPage(app, screen.provider, screen.list, open)
-                        is Screen.MarketAppPage -> MarketAppPage(app, screen.provider, screen.app, open)
                     }
                 }
-                GemMenuOverlay(overlay)
             }
         }
     }
