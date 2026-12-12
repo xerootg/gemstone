@@ -29,4 +29,5 @@ fun troubleLine(trouble: SourceTrouble): String = when (trouble) {
     SourceTrouble.Unreachable -> "cannot reach the server: check the address and that the phone is online"
     SourceTrouble.Untrusted -> "the server's certificate is not trusted by this phone"
     SourceTrouble.Failed -> "the server answered with an error, or is not a media server"
+    SourceTrouble.Missing -> "the server answered, but what this needs is not installed on it"
 }

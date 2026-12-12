@@ -360,6 +360,16 @@ with Jetpack Compose. Licensed under the GNU GPL v3.
   subscriptions and where each episode was left are kept in step with other podcast apps: when
   the page opens or is pulled, shortly after any change here, and when the app comes back after a
   while. Changes made while the server cannot be reached are kept and sent on the next try.
+  With the Nextcloud account signed in (see accounts) and the GPodder Sync app installed on that
+  Nextcloud, "sync with nextcloud" on the subscriptions page makes Nextcloud the sync account in
+  one tap, signed with the account's app password; the page first asks Nextcloud whether the app
+  is there and says so in one line when it is not, while a Nextcloud out of reach is chosen anyway
+  and synced with once it answers. One sync account is in use at a time: a gpodder account kept
+  beside it waits, saying so, and takes over again when the same row is tapped to stop using
+  Nextcloud or Nextcloud is signed out of. Moving from one to the other starts the new one's
+  record over: every subscription here is sent to it, and changes still waiting for the old one
+  are let go. Stopping Nextcloud with no gpodder account to take over keeps its waiting changes,
+  which go up if it is chosen again.
   Episodes and books can be kept on the phone (see offline listening); reading feeds in the
   background is not built.
 - **Marketplace**: a place to discover music and apps, fed by catalogues. Its front page has
@@ -741,7 +751,13 @@ their addresses, since a private feed's address is as good as a password. For th
 the subscriptions file (`feeds.json`, which holds those addresses in plain text) is left out of
 cloud backups; it does go along in a direct phone-to-phone transfer. A gpodder sync account
 (`sources/gpodder/`) lists nothing itself and keeps those subscriptions and places in step with
-the server (gpodder.net API version 2).
+the server (gpodder.net API version 2). The same sync rounds run against a Nextcloud's GPodder
+Sync app (`NextcloudGpodderClient`), which speaks the same subscriptions and episode actions at
+its own addresses, with no devices or sign-in of its own; `GpodderApi` is the one seam between
+the two, so the rules for what wins stay in `GpodderSync` alone. Uploads to Nextcloud go out at
+most once per call and follow no redirect; the app picks episode actions by when they were made,
+so each round asks from a week before the last word heard, to hear plays sent late by a phone
+that was offline.
 `CombinedSource` puts every source together as one `MediaSource`, merging
 the paged lists in name order and sending anything about one item to the source named in its
 id; the music screens and the player use it and never learn where an item came from.

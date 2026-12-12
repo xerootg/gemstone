@@ -197,12 +197,38 @@ class FeedSourceTest {
         source.report(newer.id, PlayReport(PlayReport.Stage.Stopped, 110_000, paused = false))
         assertTrue(source.episodes(show)[0].finished)
         assertEquals(0L, source.resumeMs(newer.id))
-        assertEquals(125L, store.pendingPlays().single().positionS)
+        assertEquals(125L, store.pendingPlays("gpodder-1/phone").single().positionS)
 
         // Played again, it keeps places as before.
         source.report(newer.id, PlayReport(PlayReport.Stage.Started, 0, paused = false))
         source.report(newer.id, PlayReport(PlayReport.Stage.Stopped, 40_000, paused = true))
         assertEquals(40_000L, source.resumeMs(newer.id))
+    }
+
+    @Test
+    fun aRoundStartingForAReplacedAccountLeavesTheNewOnesRecord() = runBlocking {
+        val show = subscribed()
+        val newer = source.episodes(show)[0]
+        val old = object : FeedSync {
+            override val key = "gpodder-1/phone"
+            override fun changed() {}
+        }
+        val replacement = object : FeedSync {
+            override val key = "nextcloud/phone"
+            override fun changed() {}
+        }
+        source.attach(old)
+        assertTrue(source.beginRound(old))
+        source.detach(old)
+        source.attach(replacement)
+        source.report(newer.id, PlayReport(PlayReport.Stage.Stopped, 30_000, paused = true))
+        val waiting = store.sync()
+        // The old account's loop got past its pause before it was stopped: its round must not start.
+        assertFalse(source.beginRound(old))
+        assertEquals(waiting, store.sync())
+        assertEquals("nextcloud/phone", store.sync().account)
+        assertTrue(source.beginRound(replacement))
+        assertEquals(waiting, store.sync())
     }
 
     @Test
@@ -222,7 +248,7 @@ class FeedSourceTest {
         assertEquals(setOf(url()), store.sync().added)
         source.report(newer.id, PlayReport(PlayReport.Stage.Started, 10_000, paused = false))
         source.report(newer.id, PlayReport(PlayReport.Stage.Stopped, 70_000, paused = true))
-        val play = store.pendingPlays().single()
+        val play = store.pendingPlays("gpodder-1/phone").single()
         assertEquals("https://cdn.example.com/2.mp3?token=secret", play.episode)
         assertEquals(url(), play.podcast)
         assertEquals(10L, play.startedS)
@@ -352,7 +378,8 @@ class FeedSourceTest {
         val first = "https://x.org/feed"
         val moved = "https://x.org/feed/"
         store.subscribe(first, Feed("moved"), null, null)
-        store.subscriptionsSent(emptySet(), emptySet(), mapOf(first to moved))
+        store.beginSync("gpodder-1/phone")
+        store.subscriptionsSent("gpodder-1/phone", emptySet(), emptySet(), mapOf(first to moved))
         // Subscribed again at the address the first show left.
         store.subscribe(first, Feed("again"), null, null)
         assertEquals(first, store.subscription(FeedStore.keyOf(first))?.url)
@@ -417,10 +444,10 @@ class FeedSourceTest {
         store.subscribe(old, Feed("old", episodes = listOf(episode)), null, null)
         store.beginSync("gpodder-1/phone")
         store.setPlay(old, episode, PlayState(10_000, 60_000, at = now), 0, save = true)
-        store.subscriptionsSent(emptySet(), emptySet(), mapOf(old to kept))
+        store.subscriptionsSent("gpodder-1/phone", emptySet(), emptySet(), mapOf(old to kept))
         assertEquals(listOf(kept), store.subscriptions().map { it.url })
         assertEquals(kept, store.subscription(FeedStore.keyOf(old))?.url)
-        assertEquals(kept, store.pendingPlays().single().podcast)
+        assertEquals(kept, store.pendingPlays("gpodder-1/phone").single().podcast)
     }
 
     @Test
@@ -428,7 +455,8 @@ class FeedSourceTest {
         val show = subscribed()
         val queued = source.episodes(show)[0].id
         val renamed = url("/feed.xml/")
-        store.subscriptionsSent(emptySet(), emptySet(), mapOf(url() to renamed))
+        store.beginSync("gpodder-1/phone")
+        store.subscriptionsSent("gpodder-1/phone", emptySet(), emptySet(), mapOf(url() to renamed))
         assertEquals(listOf(renamed), source.subscribed()!!.map { it.url })
         // The kept episode list moved with the show: nothing is read again to play it.
         assertTrue(store.hasList(renamed))

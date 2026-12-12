@@ -33,14 +33,18 @@ import kotlinx.coroutines.launch
  * (a subscription, an episode stopped or heard), when the app comes back after a while, and when
  * the owner taps the line saying the server is in trouble. Changes waiting to go up are stored
  * with the feeds, so a server out of reach loses nothing; they go up on the next round that works.
+ *
+ * Only one sync account is [active] at a time: an account kept while another keeps the feeds in
+ * step asks nothing and records nothing, so the two never pull the subscriptions two ways.
  */
 class GpodderSource internal constructor(
     override val name: String,
-    private val client: GpodderClient?,
+    private val client: GpodderApi?,
     private val feeds: FeedSource,
     caption: String,
     private val warn: (String) -> Unit,
     private val clock: () -> Long = System::currentTimeMillis,
+    private val active: Boolean = true,
 ) : ServerSource, FeedSync {
     override val shelves = setOf(Shelf.Podcasts)
     // The server and user name go in too, so an account edited to point elsewhere starts its record over.
@@ -52,7 +56,7 @@ class GpodderSource internal constructor(
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val wake = Channel<Unit>(Channel.CONFLATED)
-    private val sync = client?.let { GpodderSync(it, feeds.store, key, caption, feeds::readNew) }
+    private val sync = client?.takeIf { active }?.let { GpodderSync(it, feeds.store, key, caption, feeds::readNew, begin = { feeds.beginRound(this) }) }
 
     @Volatile
     private var syncedAt = 0L
@@ -102,7 +106,7 @@ class GpodderSource internal constructor(
     /** Ends the session on the server, and lets go of what was waiting to be sent to it. */
     override suspend fun signOut() {
         try {
-            client?.logout()
+            client?.leave()
         } catch (e: GpodderException) {
             warn("could not sign out on the server: ${e.message}")
         }

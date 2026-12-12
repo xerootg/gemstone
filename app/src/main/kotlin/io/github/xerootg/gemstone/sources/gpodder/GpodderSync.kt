@@ -1,6 +1,5 @@
 package io.github.xerootg.gemstone.sources.gpodder
 
-import io.github.xerootg.gemstone.media.SourceTrouble
 import io.github.xerootg.gemstone.sources.feeds.FeedDates
 import io.github.xerootg.gemstone.sources.feeds.FeedStore
 import io.github.xerootg.gemstone.sources.feeds.PendingPlay
@@ -22,43 +21,47 @@ import java.time.format.DateTimeFormatter
  * plays go up. Each step moves the server's timestamps on only once it has worked, so a round
  * cut short by a dead link is simply done again next time; nothing waiting is lost.
  *
- * The first round signs in and names the device; a server that has neither call (they came
- * late to the API) is used without them.
+ * The first round introduces this phone to the server, in whatever way it asks (see
+ * [GpodderApi.introduce]).
  */
 internal class GpodderSync(
-    private val client: GpodderClient,
+    private val client: GpodderApi,
     private val store: FeedStore,
     private val account: String,
     private val caption: String,
     private val readNew: (List<String>) -> Unit,
+    /** Makes the record this account's before a round; false once another account has replaced it. */
+    private val begin: () -> Boolean,
 ) {
     private var introduced = false
 
     suspend fun run() {
-        // Normally already so; but a full phone can have refused it when the account was added,
-        // and a round must never mix this account's server with another's record.
-        store.beginSync(account)
+        // A round must never mix this account's server with another's record.
+        if (!begin()) return
         if (!introduced) {
-            optional { client.login() }
-            optional { client.nameDevice(caption) }
+            client.introduce(caption)
             introduced = true
         }
         subscriptions()
         actions()
     }
 
+    // Every read below is of this account's record only: a round still finishing after its account
+    // was replaced stops there, so what waits for the new account never goes to the old server.
+
     private suspend fun subscriptions() {
-        val remote = client.subscriptions(store.sync().subscriptionsSince)
-        readNew(store.remoteSubscriptions(remote.add, remote.remove, remote.timestamp))
-        val pending = store.sync()
+        val remote = client.subscriptions((store.syncOf(account) ?: return).subscriptionsSince)
+        readNew(store.remoteSubscriptions(account, remote.add, remote.remove, remote.timestamp))
+        val pending = store.syncOf(account) ?: return
         if (pending.added.isEmpty() && pending.removed.isEmpty()) return
         val reply = client.sendSubscriptions(pending.added, pending.removed)
-        store.subscriptionsSent(pending.added, pending.removed, reply.rewrites())
+        store.subscriptionsSent(account, pending.added, pending.removed, reply.rewrites())
     }
 
     private suspend fun actions() {
-        val heard = client.actions(store.sync().actionsSince)
+        val heard = client.actions((store.syncOf(account) ?: return).actionsSince)
         store.remotePlays(
+            account,
             heard.actions.mapNotNull { action ->
                 if (action.episode.isBlank()) return@mapNotNull null
                 val at = FeedDates.dateMs(action.timestamp)
@@ -69,10 +72,10 @@ internal class GpodderSync(
                 }
             },
         )
-        store.actionsHeard(heard.timestamp)
-        for (batch in store.pendingPlays().chunked(BATCH)) {
+        store.actionsHeard(account, heard.timestamp)
+        for (batch in store.pendingPlays(account).chunked(BATCH)) {
             client.sendActions(batch.map(::actionOf))
-            store.playsSent(batch)
+            store.playsSent(account, batch)
         }
     }
 
@@ -90,16 +93,6 @@ internal class GpodderSync(
             position = play.positionS,
             total = play.totalS.takeIf { known },
         )
-    }
-
-    // Login and naming the device are courtesies some servers lack; only a refused password or
-    // a server out of reach is reason to stop.
-    private suspend fun optional(call: suspend () -> Unit) {
-        try {
-            call()
-        } catch (e: GpodderException) {
-            if (e.trouble != SourceTrouble.Failed) throw e
-        }
     }
 
     companion object {

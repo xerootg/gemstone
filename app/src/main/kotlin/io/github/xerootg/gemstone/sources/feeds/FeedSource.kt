@@ -90,6 +90,9 @@ class FeedSource internal constructor(
     @Volatile
     private var sync: FeedSync? = null
 
+    // Held while the account told of changes is set, and while a round starts for one.
+    private val attaching = Any()
+
     /** Where each episode playing now began being heard, by its id's key, for the sync server. */
     private val started = HashMap<String, Long>()
 
@@ -106,14 +109,28 @@ class FeedSource internal constructor(
      * the phone is too full to write that, it is told anyway: each round starts by trying again.
      */
     fun attach(sync: FeedSync) {
-        saving { store.beginSync(sync.key) }
-        this.sync = sync
+        synchronized(attaching) {
+            saving { store.beginSync(sync.key) }
+            this.sync = sync
+        }
         sync.changed()
     }
 
     /** Stops telling [sync] about changes, keeping what is waiting for it should it come back. */
     fun detach(sync: FeedSync) {
-        if (this.sync === sync) this.sync = null
+        synchronized(attaching) { if (this.sync === sync) this.sync = null }
+    }
+
+    /**
+     * Starts a round for [sync]: the record is made its own again (a full phone can have refused
+     * that at [attach]). False, and nothing touched, once another account has taken its place;
+     * checked and written as one step, so a round still starting as its account is replaced
+     * cannot start the record over for the old one.
+     */
+    internal fun beginRound(sync: FeedSync): Boolean = synchronized(attaching) {
+        if (this.sync !== sync) return false
+        store.beginSync(sync.key)
+        true
     }
 
     /** Forgets what was waiting for the account [key]: it was signed out of. */

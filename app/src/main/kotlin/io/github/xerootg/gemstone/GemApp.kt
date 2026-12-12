@@ -73,6 +73,7 @@ import io.github.xerootg.gemstone.sources.Sources
 import io.github.xerootg.gemstone.sources.feeds.FeedFetcher
 import io.github.xerootg.gemstone.sources.feeds.FeedParser
 import io.github.xerootg.gemstone.sources.feeds.FeedSource
+import io.github.xerootg.gemstone.sources.gpodder.NextcloudPodcasts
 import io.github.xerootg.gemstone.sources.feeds.FeedStore
 import io.github.xerootg.gemstone.sources.feeds.FileBlobs
 import io.github.xerootg.gemstone.sources.fdroid.ApkInstaller
@@ -448,7 +449,9 @@ class GemApp : Application() {
         switches.launch { prefs.ytMusic.collect { on -> if (!on) withContext(Dispatchers.IO) { ytMusicAccount.signOutIfSignedIn() } } }
         // Before the sources, whose lists fall back on what it keeps; it reads the library only as things load.
         offline = Offline(this, { sources.library }, accounts.accounts.map { list -> list.mapTo(HashSet()) { it.id } }, http)
-        sources = Sources(localMedia, feeds, accounts, http, JellyfinClientInfo(version, Build.MODEL), ytMusic.catalogues) {
+        // Whether podcasts sync through Nextcloud sits with the sign-ins, beside the account it uses.
+        val nextcloudPodcasts = NextcloudPodcasts(sealedPrefs, nextcloud.account, nextcloud.client.calls)
+        sources = Sources(localMedia, feeds, accounts, http, JellyfinClientInfo(version, Build.MODEL), ytMusic.catalogues, nextcloudPodcasts) {
             KeptFallback(it, offline.kept, offline.online)
         }
         // The ListenBrainz token sits with the servers' sign-ins, outside backups; the listens

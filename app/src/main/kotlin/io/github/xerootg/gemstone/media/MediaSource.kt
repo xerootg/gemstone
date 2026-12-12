@@ -278,6 +278,9 @@ enum class SourceTrouble {
 
     /** The server answered, but with an error or something that is not its API. */
     Failed,
+
+    /** The server answered, but the add-on this needs is not installed on it. */
+    Missing,
 }
 
 /** Anything the player can play, from any source. */

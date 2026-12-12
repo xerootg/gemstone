@@ -30,6 +30,7 @@ import io.github.xerootg.gemstone.sources.Account
 import io.github.xerootg.gemstone.sources.ServerAddress
 import io.github.xerootg.gemstone.sources.feeds.FeedSource
 import io.github.xerootg.gemstone.sources.feeds.Subscribed
+import io.github.xerootg.gemstone.sources.gpodder.NextcloudPodcasts
 import io.github.xerootg.gemstone.ui.EntryKind
 import io.github.xerootg.gemstone.ui.LocalOverlay
 import io.github.xerootg.gemstone.ui.MenuAction
@@ -44,7 +45,8 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 /**
  * The podcasts subscribed to by feed address: a box to paste a new one into, the sync account
- * that keeps them in step with other apps, and every subscription with whether its feed could be
+ * that keeps them in step with other apps (a gpodder server, or the Nextcloud account, chosen
+ * here with one tap), and every subscription with whether its feed could be
  * read last time. Holding or tapping a subscription offers to unsubscribe. Subscribing reads the
  * feed once first, and says in one line why when it is not one.
  */
@@ -64,6 +66,8 @@ fun FeedsScreen(app: GemApp, open: (Screen) -> Unit) {
     var problem by remember { mutableStateOf<String?>(null) }
     val sync = accounts.firstOrNull { it.kind == Account.GPODDER }
     val syncTrouble = sync?.let { servers[it.id] }?.access?.collectAsState()?.value?.trouble
+    // Whether Nextcloud keeps the podcasts in step now, so the gpodder account waits.
+    val nextcloudSyncing = NextcloudPodcasts.ID in servers
 
     GemScreen(FeedSource.LABEL) {
         val list = rememberLazyListState()
@@ -100,11 +104,15 @@ fun FeedsScreen(app: GemApp, open: (Screen) -> Unit) {
             item(key = "sync") {
                 GemRow(
                     sync?.label ?: "sync",
-                    detail = sync?.summary(syncTrouble)
-                        ?: "keep subscriptions and places in step with a gpodder sync server; tap to add one",
-                        detailLines = AllLines,
+                    detail = when {
+                        sync == null -> "keep subscriptions and places in step with a gpodder sync server; tap to add one"
+                        nextcloudSyncing -> "${sync.summary(null)} · ${NextcloudPodcasts.GPODDER_WAITS}"
+                        else -> sync.summary(syncTrouble)
+                    },
+                    detailLines = AllLines,
                 ) { open(Screen.Account(sync?.id, Account.GPODDER)) }
             }
+            item(key = "nextcloud") { NextcloudSyncRow(app, sync) }
             when {
                 loaded == null -> Unit
                 loaded.shows == null -> item(key = "unread") { FormNote(FeedSource.NOT_READ) }

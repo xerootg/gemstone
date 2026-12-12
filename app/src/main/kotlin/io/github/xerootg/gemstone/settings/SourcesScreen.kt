@@ -10,6 +10,7 @@ import io.github.xerootg.gemstone.motion.HoldTiming
 import io.github.xerootg.gemstone.sources.Account
 import io.github.xerootg.gemstone.sources.Sources
 import io.github.xerootg.gemstone.sources.feeds.FeedSource
+import io.github.xerootg.gemstone.sources.gpodder.NextcloudPodcasts
 import io.github.xerootg.gemstone.ui.LocalOverlay
 import io.github.xerootg.gemstone.ui.MenuAction
 
@@ -46,7 +47,11 @@ fun SourcesScreen(app: GemApp, requestMusic: () -> Unit, onOpen: (Screen) -> Uni
                 val access = servers[account.id]?.access?.collectAsState()?.value
                 SettingRow(
                     account.label,
-                    detail = account.summary(access?.trouble),
+                    detail = if (account.kind == Account.GPODDER && NextcloudPodcasts.ID in servers) {
+                        "${account.summary(null)} · ${NextcloudPodcasts.GPODDER_WAITS}"
+                    } else {
+                        account.summary(access?.trouble)
+                    },
                     onLongClick = {
                         overlay.show(account.label, listOf(MenuAction("sign out") { app.sources.remove(account.id) }))
                     },
