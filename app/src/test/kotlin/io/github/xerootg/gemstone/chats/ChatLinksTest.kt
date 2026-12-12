@@ -115,6 +115,32 @@ class ChatLinksTest {
     }
 
     @Test
+    fun aLinkIsFoundInSharedTextWhateverIsJoinedOnAroundIt() {
+        val cases = mapOf(
+            "chat:https://t.me/ana_b" to "https://t.me/ana_b",
+            "join us at https://t.me/ana_b!" to "https://t.me/ana_b",
+            "(see https://t.me/ana_b)" to "https://t.me/ana_b",
+            "here: https://t.me/ana_b)." to "https://t.me/ana_b",
+            "\"https://wa.me/15551234567\"" to "https://wa.me/15551234567",
+            "“https://wa.me/15551234567”," to "https://wa.me/15551234567",
+            "call wa.me/15551234567?" to "wa.me/15551234567",
+            "[dm](https://discord.com/channels/@me/123456789012345678)" to "https://discord.com/channels/@me/123456789012345678",
+            "server:discord.com/channels/1/2;" to "discord.com/channels/1/2",
+            "app link discord://-/channels/@me/123456789012345678]" to "discord://-/channels/@me/123456789012345678",
+            "text me https://signal.me/#p/+15555550100." to "https://signal.me/#p/+15555550100",
+            "user https://signal.me/#eu/abcdEFGH_-12345678!" to "https://signal.me/#eu/abcdEFGH_-12345678",
+            "open:tg://resolve?domain=ana_b}" to "tg://resolve?domain=ana_b",
+            "first https://example.com/x then t.me/ana_b" to "t.me/ana_b",
+            "line one\nhttps://t.me/ana_b\nline three" to "https://t.me/ana_b",
+        )
+        for ((text, link) in cases) assertEquals(text, link, findChatLink(text))
+        // A host inside a longer name is not that host.
+        assertNull(findChatLink("notwa.me/15551234567 and evilt.me/ana_b"))
+        assertNull(findChatLink("https://t.me/ana_b/extra"))
+        assertNull(findChatLink(""))
+    }
+
+    @Test
     fun aLinkPrintsNothingOfItsAddress() {
         val link = ChatLink("c1", "ana", "telegram", "https://t.me/ana_b")
         assertFalse(link.toString().contains("ana_b"))

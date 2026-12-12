@@ -81,9 +81,35 @@ fun readChatLink(text: String): ReadLink {
     }
 }
 
-/** The first conversation link in [text], as shared from another app with words around it, or null. */
-fun findChatLink(text: String): String? =
-    text.split(Regex("\\s+")).map { it.trim('<', '>', '(', ')', '"', '\'', ',', '.') }.firstOrNull { readChatLink(it).target != null }
+// Where a link can begin: a scheme these apps use, or one of their hosts written without one.
+private val LinkStarts = listOf("https://", "http://", "discord:", "tg:") + Hosts.map { "$it/" }
+
+// What ends a link in running text: a space, or a mark no conversation link holds.
+private fun endsLink(c: Char) = c.isWhitespace() || c in "<>\"'`()[]{}“”‘’«»"
+
+// Sentence marks that follow a link in text rather than belong to it.
+private const val TrailingMarks = ".,!?;:)]}\"'”’»"
+
+/**
+ * The first conversation link in [text], as shared from another app with words around it, or
+ * null. A link starts at a scheme or at one of the apps' hosts, whatever is joined on before it
+ * ("chat:https://…"), but not partway through a longer name; it runs to a space or a bracket or
+ * quote, and the sentence marks after it are left off.
+ */
+fun findChatLink(text: String): String? {
+    val lower = text.lowercase()
+    for (i in text.indices) {
+        // A host or scheme inside a longer word (notwa.me/…) starts nothing.
+        val before = text.getOrNull(i - 1)
+        if (before != null && (before.isLetterOrDigit() || before in ".-_@")) continue
+        if (LinkStarts.none { lower.startsWith(it, i) }) continue
+        var end = i
+        while (end < text.length && !endsLink(text[end])) end++
+        val candidate = text.substring(i, end).trimEnd { it in TrailingMarks }
+        if (readChatLink(candidate).target != null) return candidate
+    }
+    return null
+}
 
 /** What still keeps a conversation link from being saved, or null when it can be. */
 fun chatLinkProblem(name: String, link: String): String? = if (name.isBlank()) ChatLinkForm.NO_NAME else readChatLink(link).problem

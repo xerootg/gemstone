@@ -8,7 +8,6 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -35,7 +34,6 @@ import io.github.xerootg.gemstone.ui.RowPicture
 import io.github.xerootg.gemstone.ui.RowPictureLarge
 import io.github.xerootg.gemstone.ui.gemUnits
 import io.github.xerootg.gemstone.ui.rememberReturns
-import kotlinx.coroutines.launch
 
 /** The owner's name for a link on its initial, with [entry]'s icon on the corner while app icons are on. */
 @Composable
@@ -124,7 +122,8 @@ private fun openLink(app: GemApp, overlay: OverlayState, context: Context, ready
 /**
  * A saved conversation link among its app's conversations ([entry]'s), in the look of a person in
  * an inbox: the owner's name for it on its initial with the app's icon, and what it names under
- * it. A tap opens it in that app; holding offers pin to home, edit and remove. A link this version
+ * it. A tap opens it in that app; holding offers pin to home, edit and remove (done by the store,
+ * so the row going away mid-way never leaves a pin behind). A link this version
  * no longer reads stays, greyed, saying so.
  */
 @Composable
@@ -133,7 +132,6 @@ fun ChatLinkRow(app: GemApp, link: ChatLink, entry: AppEntry, modifier: Modifier
     val palette = LocalPalette.current
     val open = LocalOpen.current
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
     val pin = chatPin(link)
     val target = link.target
     val menu = {
@@ -143,7 +141,7 @@ fun ChatLinkRow(app: GemApp, link: ChatLink, entry: AppEntry, modifier: Modifier
                 pinAction(app, pin),
                 MenuAction("edit link") { open(Screen.ChatLinkForm(link.id)) },
                 MenuAction("remove") {
-                    overlay.show("remove ${link.name}?", listOf(MenuAction(REMOVED) { scope.launch { app.chatLinks.remove(link.id) } }))
+                    overlay.show("remove ${link.name}?", listOf(MenuAction(REMOVED) { app.chatLinks.remove(link.id) }))
                 },
             ),
         )

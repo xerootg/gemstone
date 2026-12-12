@@ -24,7 +24,6 @@ import io.github.xerootg.gemstone.automation.CANNOT_SEAL
 import io.github.xerootg.gemstone.automation.UnreadableList
 import io.github.xerootg.gemstone.automation.moveEntries
 import io.github.xerootg.gemstone.contacts.entryOf
-import io.github.xerootg.gemstone.data.Pin
 import io.github.xerootg.gemstone.motion.LocalEntryKeep
 import io.github.xerootg.gemstone.motion.gemItem
 import io.github.xerootg.gemstone.music.EmptyLine
@@ -41,6 +40,7 @@ import io.github.xerootg.gemstone.ui.LocalOverlay
 import io.github.xerootg.gemstone.ui.MenuAction
 import io.github.xerootg.gemstone.ui.gemUnits
 import kotlinx.coroutines.launch
+import java.util.UUID
 
 /** The words of the row that adds a link, wherever it stands, and the line under it. */
 const val ADD = "add a conversation link"
@@ -73,7 +73,7 @@ fun ChatLinkSettings(app: GemApp, open: (Screen) -> Unit) {
             list.forEachIndexed { index, link ->
                 val menu = moveEntries(index, list.size) { by -> scope.launch { app.chatLinks.move(link.id, by) } } +
                     MenuAction("remove") {
-                        overlay.show("remove ${link.name}?", listOf(MenuAction(REMOVED) { scope.launch { app.chatLinks.remove(link.id) } }))
+                        overlay.show("remove ${link.name}?", listOf(MenuAction(REMOVED) { app.chatLinks.remove(link.id) }))
                     }
                 key(link.id) {
                     SettingRow(
@@ -95,9 +95,11 @@ fun ChatLinkSettings(app: GemApp, open: (Screen) -> Unit) {
  * one. [shared] is a link handed over from another app's share sheet to start from; [sharedText]
  * is set when something was shared that held none. [pkg] is the chat app's package for a form
  * opened from that app: it shapes the box's prompt, and a link of that app is kept with it, so it
- * opens there. A new link is pinned to home as it is saved; an edited
- * one renames its pin. Kept only sealed, saved off the main thread; what is typed lives only in
- * this page's memory until then, typed on a keyboard that learns nothing from the link.
+ * opens there. A new link is pinned to home as it is saved; an edited one renames its pin. The
+ * save runs in the store, keyed by this form's draft, so it finishes with its pin whatever covers
+ * or closes the page, and saving the draft again changes that link rather than adding another;
+ * the page only waits for it. Kept only sealed, saved off the main thread; what is typed lives
+ * only in this page's memory until then, typed on a keyboard that learns nothing from the link.
  */
 @Composable
 fun ChatLinkFormScreen(app: GemApp, id: String?, shared: String, sharedText: Boolean, pkg: String?, close: () -> Unit) {
@@ -121,9 +123,18 @@ private fun ChatLinkForm(app: GemApp, existing: ChatLink?, shared: String, share
     val keep = LocalEntryKeep.current
     var name by keep.keep("chat-link-name", listOf(existing?.id)) { mutableStateOf(existing?.name.orEmpty()) }
     var address by keep.keep("chat-link-address", listOf(existing?.id)) { mutableStateOf(existing?.address ?: shared) }
+    // This form's draft, which its saves are kept by; with the page, so a save outlives it.
+    val draft = keep.keep("chat-link-draft", listOf(existing?.id)) { mutableStateOf(UUID.randomUUID().toString()) }.value
     var failed by remember(name, address) { mutableStateOf<String?>(null) }
-    var saving by remember { mutableStateOf(false) }
-    val scope = rememberCoroutineScope()
+    // The draft's save, running or done, found again when the page comes back over one.
+    var job by remember(draft) { mutableStateOf(app.chatLinks.saving(draft)) }
+    var saving by remember(job) { mutableStateOf(job?.isCompleted == false) }
+    LaunchedEffect(job) {
+        val running = job ?: return@LaunchedEffect
+        val kept = running.await()
+        saving = false
+        if (kept == null) failed = CANNOT_SEAL else close()
+    }
     val target = readChatLink(address).target
     val missing = chatLinkProblem(name, address)
     val installed = target?.app?.packages?.any { entryOf(apps, it) != null } == true
@@ -149,20 +160,10 @@ private fun ChatLinkForm(app: GemApp, existing: ChatLink?, shared: String, share
                 Spacer(Modifier.height(gemUnits(8f)))
                 GemWideButton(GemIcon.Add, if (saving) "saving…" else "save", Modifier.gemItem(5), enabled = missing == null && target != null && !saving) {
                     val read = target ?: return@GemWideButton
-                    saving = true
-                    scope.launch {
-                        // The app it was added from, or kept from before while it is still that app's link.
-                        val from = pkg?.takeIf { hinted == read.app } ?: existing?.pkg?.takeIf { existing.app == read.app.id }
-                        val made = ChatLink(existing?.id.orEmpty(), name.trim(), read.app.id, read.address, from)
-                        val kept = app.chatLinks.save(made, adding = existing == null)
-                        if (kept == null) {
-                            failed = CANNOT_SEAL
-                        } else {
-                            pinSaved(app, kept, adding = existing == null)
-                            close()
-                        }
-                        saving = false
-                    }
+                    // The app it was added from, or kept from before while it is still that app's link.
+                    val from = pkg?.takeIf { hinted == read.app } ?: existing?.pkg?.takeIf { existing.app == read.app.id }
+                    val made = ChatLink(existing?.id.orEmpty(), name.trim(), read.app.id, read.address, from)
+                    job = app.chatLinks.save(draft, made, adding = existing == null)
                 }
             }
         }
@@ -176,14 +177,4 @@ private fun promptFor(hinted: ChatApp?) = when (hinted) {
     ChatApp.Telegram -> "link, such as https://t.me/…"
     ChatApp.WhatsApp -> "link, such as https://wa.me/…"
     null -> "conversation link"
-}
-
-/** A new link goes on home as it is saved; an edited one renames its pin, so a pin whose link later goes names it as last saved. */
-private fun pinSaved(app: GemApp, link: ChatLink, adding: Boolean) {
-    val pin = chatPin(link)
-    if (adding) {
-        if (!app.prefs.isPinned(pin)) app.prefs.togglePin(pin)
-    } else {
-        app.prefs.updatePins { if (it is Pin.ChatLink && it.id == link.id) pin else it }
-    }
 }

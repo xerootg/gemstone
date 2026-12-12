@@ -21,6 +21,7 @@ import io.github.xerootg.gemstone.backup.SettingsBackup
 import io.github.xerootg.gemstone.backup.settingsBackup
 import io.github.xerootg.gemstone.calendar.CalendarRepo
 import io.github.xerootg.gemstone.chats.ChatLinks
+import io.github.xerootg.gemstone.chats.HomeChatPins
 import io.github.xerootg.gemstone.data.AppsRepo
 import io.github.xerootg.gemstone.data.ContactsRepo
 import io.github.xerootg.gemstone.data.OwnFonts
@@ -294,10 +295,8 @@ class GemApp : Application() {
             }
         }
         // Beside the sign-ins, sealed like the links above, as each names a person or a server.
-        chatLinks = ChatLinks(sealedPrefs, secrets) { id ->
-            // The pins are screen state, changed on the main thread only.
-            withContext(Dispatchers.Main) { prefs.pins.filter { it is Pin.ChatLink && it.id == id }.forEach(prefs::unpin) }
-        }
+        // Saves and removals run in the application's scope, so a page closing never splits a link from its pin.
+        chatLinks = ChatLinks(sealedPrefs, secrets, CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate), HomeChatPins(prefs))
         // Read once here, off the main thread, so home's pins and the apps' menus find them read.
         CoroutineScope(Dispatchers.IO).launch { chatLinks.load() }
         // Chosen shortcuts are pinned like home's, so one keeps working after its app stops

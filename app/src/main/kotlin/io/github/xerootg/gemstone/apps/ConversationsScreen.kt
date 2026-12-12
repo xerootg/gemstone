@@ -15,6 +15,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.ui.Modifier
+import io.github.xerootg.gemstone.contacts.entryOf
 import io.github.xerootg.gemstone.GemApp
 import io.github.xerootg.gemstone.LocalOpen
 import io.github.xerootg.gemstone.Screen
@@ -63,7 +64,8 @@ fun ConversationsScreen(app: GemApp, appKey: String) {
     GemScreen("conversations") {
         if (entry == null) return@GemScreen EmptyLine("this app is no longer on the phone")
         val found = read ?: return@GemScreen LoadingLine()
-        val links = if (chatApp == null || saved == null) emptyList() else app.chatLinks.of(chatApp)
+        // Each of an app's packages lists only its own links, so each opens where it shows.
+        val links = if (chatApp == null || saved == null) emptyList() else app.chatLinks.of(chatApp, entry.component.packageName) { entryOf(apps, it) != null }
         val offered = found.list.orEmpty()
         if (chatApp == null) {
             if (found.list == null) return@GemScreen EmptyLine(shortcutBlockedLine(ShortcutState.NotHome, null).orEmpty())

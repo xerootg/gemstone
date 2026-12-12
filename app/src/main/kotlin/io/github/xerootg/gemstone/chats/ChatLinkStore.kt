@@ -5,9 +5,18 @@ import io.github.xerootg.gemstone.contacts.AppPresence
 import io.github.xerootg.gemstone.data.Pin
 import io.github.xerootg.gemstone.sources.KeyValues
 import io.github.xerootg.gemstone.sources.SecretBox
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.async
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * A conversation the owner pinned by its link: their [name] for it, the [app] (a [ChatApp] id)
@@ -24,40 +33,95 @@ data class ChatLink(val id: String, val name: String, val app: String, val addre
     val target: ChatTarget? get() = readChatLink(address).target?.takeIf { it.app.id == app }
 }
 
+/** Home's pins for conversation links, which the links' store keeps in step with the links. */
+interface ChatPins {
+    /** Puts [link] on home when [adding]; otherwise renames its pin, if it has one, to [link]'s name. */
+    suspend fun pinned(link: ChatLink, adding: Boolean)
+
+    /** Takes the pin of the link [id] off home, returning once it is gone. */
+    suspend fun unpinned(id: String)
+}
+
 /**
  * The owner's conversation links, in their order, kept sealed under [KEY] beside the sign-ins
- * (see [SealedList]); every change and the first read go off the main thread. [unpin] takes a
- * removed link's pin off home, on the main thread, and returns once it is gone.
+ * (see [SealedList]); every change and the first read go off the main thread ([io]). Saving and
+ * removing each run whole in [scope], the application's, and cannot be cancelled: a link and its
+ * home pin ([pins]) change together, whatever happens to the page that asked.
  */
-class ChatLinks(values: KeyValues, box: SecretBox, private val unpin: suspend (String) -> Unit) {
+class ChatLinks(
+    values: KeyValues,
+    box: SecretBox,
+    private val scope: CoroutineScope,
+    private val pins: ChatPins,
+    private val io: CoroutineDispatcher = Dispatchers.IO,
+) {
     val store = SealedList(values, box, KEY, ChatLink.serializer(), ChatLink::id, { it, id -> it.copy(id = id) })
 
+    // One change at a time, so a save and a remove never interleave between a link and its pin.
+    private val changes = Mutex()
+
+    // Each form's draft, by its id: the id its link was kept under, and its latest save.
+    private val kept = ConcurrentHashMap<String, String>()
+    private val saves = ConcurrentHashMap<String, Deferred<ChatLink?>>()
+
     /** Reads the kept links if they are not read yet. */
-    suspend fun load() = withContext(Dispatchers.IO) { store.load() }
+    suspend fun load() = withContext(io) { store.load() }
 
     /**
-     * Keeps [link], as a new one when [adding] (under a new id) or in place of the saved one with
-     * its id; the link as kept, or null when it could not be sealed and nothing was kept.
+     * Keeps [link] for the form whose draft is [draft], as a new one when [adding] (under a new id)
+     * or in place of the saved one with its id, and puts a new one on home or renames an edited
+     * one's pin. A draft saved before is changed in place, not added again. The result is the link
+     * as kept, or null when it could not be sealed and nothing was kept; see [saving].
      */
-    suspend fun save(link: ChatLink, adding: Boolean): ChatLink? = withContext(Dispatchers.IO) {
-        runCatching { if (adding) store.add(link) else link.also(store::edit) }.getOrNull()
+    fun save(draft: String, link: ChatLink, adding: Boolean): Deferred<ChatLink?> =
+        scope.async(start = CoroutineStart.LAZY) { withContext(NonCancellable) { changes.withLock { keep(draft, link, adding) } } }
+            .also { saves[draft] = it; it.start() }
+
+    /** The latest save of the form whose draft is [draft], running or done, or null when it has none. */
+    fun saving(draft: String): Deferred<ChatLink?>? = saves[draft]
+
+    private suspend fun keep(draft: String, link: ChatLink, adding: Boolean): ChatLink? {
+        // The id to change: the one this draft was kept under, or the edited link's.
+        val id = kept[draft] ?: link.id.takeUnless { adding }
+        var added = false
+        val saved = withContext(io) {
+            runCatching {
+                store.holding {
+                    store.load()
+                    // A new link saved again is changed in place; one removed since is kept anew.
+                    added = adding && (id == null || store.items.value.orEmpty().none { it.id == id })
+                    if (added) store.add(link) else link.copy(id = id!!).also(store::edit)
+                }
+            }.getOrNull()
+        } ?: return null
+        kept[draft] = saved.id
+        pins.pinned(saved, adding = added)
+        return saved
     }
 
-    /** Forgets the link [id] and takes its pin off home; false when the list could not be written. */
-    suspend fun remove(id: String): Boolean {
-        val removed = withContext(Dispatchers.IO) { runCatching { store.remove(id) }.isSuccess }
-        if (removed) unpin(id)
-        return removed
+    /** Forgets the link [id] and takes its pin off home, both or neither; false when the list could not be written. */
+    fun remove(id: String): Deferred<Boolean> = scope.async {
+        withContext(NonCancellable) {
+            changes.withLock {
+                val removed = withContext(io) { runCatching { store.remove(id) }.isSuccess }
+                if (removed) pins.unpinned(id)
+                removed
+            }
+        }
     }
 
-    suspend fun move(id: String, by: Int) = withContext(Dispatchers.IO) { runCatching { store.move(id, by) } }
+    suspend fun move(id: String, by: Int) = withContext(io) { runCatching { store.move(id, by) } }
 
-    suspend fun reload() = withContext(Dispatchers.IO) { store.reload() }
+    suspend fun reload() = withContext(io) { store.reload() }
 
-    suspend fun startOver() = withContext(Dispatchers.IO) { runCatching { store.startOver() } }
+    suspend fun startOver() = withContext(io) { runCatching { store.startOver() } }
 
-    /** The saved links of [app], in the owner's order; none while the list is not read or cannot be. */
-    fun of(app: ChatApp): List<ChatLink> = if (store.unreadable.value) emptyList() else store.items.value.orEmpty().filter { it.app == app.id }
+    /**
+     * The saved links of [app] that show on its page for the package [pkg], in the owner's order;
+     * none while the list is not read or cannot be. See [linksFor].
+     */
+    fun of(app: ChatApp, pkg: String, installed: (String) -> Boolean): List<ChatLink> =
+        if (store.unreadable.value) emptyList() else linksFor(store.items.value.orEmpty(), app, pkg, installed)
 
     companion object {
         const val KEY = "conversationLinks"
@@ -65,6 +129,17 @@ class ChatLinks(values: KeyValues, box: SecretBox, private val unpin: suspend (S
         /** The line for a kept list that cannot be read. */
         const val UNREADABLE = "the saved conversation links could not be read on this phone"
     }
+}
+
+/**
+ * The [links] of [app] that belong on the page of its package [pkg]: those added from that
+ * package, and those kept with none of [app]'s packages (added from settings, or before links kept
+ * one) on the page of the app's everyday package, or of its first [installed] one while that one
+ * is not, so they show on one page only and open where they show.
+ */
+fun linksFor(links: List<ChatLink>, app: ChatApp, pkg: String, installed: (String) -> Boolean): List<ChatLink> {
+    val home = app.packages.firstOrNull(installed) ?: app.packages.first()
+    return links.filter { it.app == app.id && (it.pkg == pkg || it.pkg !in app.packages && pkg == home) }
 }
 
 /** The pin for [link]: its id, with its name and app kept to name the pin once the link cannot be read. */

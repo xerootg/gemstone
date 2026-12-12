@@ -3,6 +3,7 @@ package io.github.xerootg.gemstone.apps
 import android.content.pm.ShortcutInfo
 import android.os.Process
 import android.os.SystemClock
+import io.github.xerootg.gemstone.contacts.entryOf
 import io.github.xerootg.gemstone.Screen
 import io.github.xerootg.gemstone.GemApp
 import io.github.xerootg.gemstone.chats.ADD
@@ -68,7 +69,7 @@ suspend fun showAppMenu(app: GemApp, overlay: OverlayState, open: (Screen) -> Un
     // A chat app whose conversations can be pinned by their links lists the saved ones there
     // too, and offers to add one. Only in the owner's own profile, as links open and pin there.
     val chatApp = ChatApp.byPackage(entry.component.packageName)?.takeIf { entry.user == Process.myUserHandle() }
-    if (talks || chatApp != null && app.chatLinks.of(chatApp).isNotEmpty()) {
+    if (talks || chatApp != null && app.chatLinks.of(chatApp, entry.component.packageName) { entryOf(app.apps.apps.value, it) != null }.isNotEmpty()) {
         actions += MenuAction("conversations") { open(Screen.AppConversations(entry.key)) }
     }
     if (chatApp != null) actions += MenuAction(ADD) { open(Screen.ChatLinkForm(null, pkg = entry.component.packageName)) }
