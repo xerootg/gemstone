@@ -46,17 +46,20 @@ internal class GpodderSync(
         actions()
     }
 
+    // Every read below is of this account's record only: a round still finishing after its account
+    // was replaced stops there, so what waits for the new account never goes to the old server.
+
     private suspend fun subscriptions() {
-        val remote = client.subscriptions(store.sync().subscriptionsSince)
+        val remote = client.subscriptions((store.syncOf(account) ?: return).subscriptionsSince)
         readNew(store.remoteSubscriptions(account, remote.add, remote.remove, remote.timestamp))
-        val pending = store.sync()
+        val pending = store.syncOf(account) ?: return
         if (pending.added.isEmpty() && pending.removed.isEmpty()) return
         val reply = client.sendSubscriptions(pending.added, pending.removed)
         store.subscriptionsSent(account, pending.added, pending.removed, reply.rewrites())
     }
 
     private suspend fun actions() {
-        val heard = client.actions(store.sync().actionsSince)
+        val heard = client.actions((store.syncOf(account) ?: return).actionsSince)
         store.remotePlays(
             account,
             heard.actions.mapNotNull { action ->
@@ -70,7 +73,7 @@ internal class GpodderSync(
             },
         )
         store.actionsHeard(account, heard.timestamp)
-        for (batch in store.pendingPlays().chunked(BATCH)) {
+        for (batch in store.pendingPlays(account).chunked(BATCH)) {
             client.sendActions(batch.map(::actionOf))
             store.playsSent(account, batch)
         }

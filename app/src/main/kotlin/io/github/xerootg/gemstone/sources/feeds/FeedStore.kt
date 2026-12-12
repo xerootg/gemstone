@@ -277,6 +277,9 @@ internal class FeedStore(private val state: Blobs, private val lists: Blobs, pri
 
     fun sync(): SyncState = synchronized(lock) { now().sync }
 
+    /** The same, while it is [account]'s; null once another account's record has taken its place. */
+    fun syncOf(account: String): SyncState? = sync().takeIf { it.account == account }
+
     /**
      * Starts recording changes for [account]. A different account than last time starts over:
      * the server's timestamps mean nothing to it, and every subscription here is news to it.
@@ -353,7 +356,9 @@ internal class FeedStore(private val state: Blobs, private val lists: Blobs, pri
     }
 
     /** The plays waiting to be sent, oldest first. */
-    fun pendingPlays(): List<PendingPlay> = synchronized(lock) { now().sync.plays.values.sortedBy { it.at } }
+    fun pendingPlays(account: String): List<PendingPlay> = synchronized(lock) {
+        now().sync.takeIf { it.account == account }?.plays?.values?.sortedBy { it.at }.orEmpty()
+    }
 
     /** The server took [sent]; any of them played on since stays to be sent again. */
     fun playsSent(account: String, sent: List<PendingPlay>) = change(announce = false) { now ->

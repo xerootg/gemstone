@@ -146,13 +146,13 @@ class NextcloudGpodderTest {
         val failure = assertThrows(GpodderException::class.java) { runBlocking { sync().run() } }
         assertEquals(SourceTrouble.Unreachable, failure.trouble)
         assertEquals(3, server.requestCount)
-        assertEquals(1, store.pendingPlays().size)
+        assertEquals(1, store.pendingPlays("nextcloud/phone").size)
 
         answer("""{"add":[],"remove":[],"timestamp":6}""")
         answer("""{"actions":[],"timestamp":7}""")
         answer("""{"timestamp":8}""")
         runBlocking { sync().run() }
-        assertTrue(store.pendingPlays().isEmpty())
+        assertTrue(store.pendingPlays("nextcloud/phone").isEmpty())
     }
 
     @Test

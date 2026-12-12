@@ -101,7 +101,7 @@ class GpodderSyncTest {
     @Test
     fun playsFromOtherAppsAreTakenWhenNewerAndNewPutsAnEpisodeBack() = runBlocking {
         store.setPlay(showA, episode, PlayState(5_000, 200_000, false, now), startedMs = 0, save = true)
-        store.playsSent("gpodder-1/phone", store.pendingPlays())
+        store.playsSent("gpodder-1/phone", store.pendingPlays("gpodder-1/phone"))
         store.subscriptionsSent("gpodder-1/phone", store.sync().added, emptySet(), emptyMap())
         introductions()
         answer("""{"add":[],"remove":[],"timestamp":6}""")
@@ -198,7 +198,7 @@ class GpodderSyncTest {
         val failure = assertThrows(GpodderException::class.java) { runBlocking { sync().run() } }
         assertEquals(SourceTrouble.Unreachable, failure.trouble)
         assertEquals(setOf(showA), store.sync().added)
-        assertEquals(1, store.pendingPlays().size)
+        assertEquals(1, store.pendingPlays("gpodder-1/phone").size)
         assertEquals(0L, store.sync().subscriptionsSince)
     }
 
@@ -230,8 +230,12 @@ class GpodderSyncTest {
         store.remoteSubscriptions("gpodder-1/phone", listOf("https://c.example/feed"), listOf(showA), 9)
         store.subscriptionsSent("gpodder-1/phone", setOf(showA), emptySet(), emptyMap())
         store.actionsHeard("gpodder-1/phone", 9)
-        store.playsSent("gpodder-1/phone", store.pendingPlays())
+        store.playsSent("gpodder-1/phone", store.pendingPlays("gpodder-2/phone"))
         assertEquals(waiting, store.sync())
+        // Nor does it read what waits for the new account, so none of it goes to the old server.
+        assertNull(store.syncOf("gpodder-1/phone"))
+        assertTrue(store.pendingPlays("gpodder-1/phone").isEmpty())
+        assertEquals(1, store.pendingPlays("gpodder-2/phone").size)
         assertEquals(listOf(showA), store.subscriptions().map { it.url })
     }
 

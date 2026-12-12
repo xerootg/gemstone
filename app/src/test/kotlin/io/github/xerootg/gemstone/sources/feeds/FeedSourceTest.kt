@@ -197,7 +197,7 @@ class FeedSourceTest {
         source.report(newer.id, PlayReport(PlayReport.Stage.Stopped, 110_000, paused = false))
         assertTrue(source.episodes(show)[0].finished)
         assertEquals(0L, source.resumeMs(newer.id))
-        assertEquals(125L, store.pendingPlays().single().positionS)
+        assertEquals(125L, store.pendingPlays("gpodder-1/phone").single().positionS)
 
         // Played again, it keeps places as before.
         source.report(newer.id, PlayReport(PlayReport.Stage.Started, 0, paused = false))
@@ -248,7 +248,7 @@ class FeedSourceTest {
         assertEquals(setOf(url()), store.sync().added)
         source.report(newer.id, PlayReport(PlayReport.Stage.Started, 10_000, paused = false))
         source.report(newer.id, PlayReport(PlayReport.Stage.Stopped, 70_000, paused = true))
-        val play = store.pendingPlays().single()
+        val play = store.pendingPlays("gpodder-1/phone").single()
         assertEquals("https://cdn.example.com/2.mp3?token=secret", play.episode)
         assertEquals(url(), play.podcast)
         assertEquals(10L, play.startedS)
@@ -447,7 +447,7 @@ class FeedSourceTest {
         store.subscriptionsSent("gpodder-1/phone", emptySet(), emptySet(), mapOf(old to kept))
         assertEquals(listOf(kept), store.subscriptions().map { it.url })
         assertEquals(kept, store.subscription(FeedStore.keyOf(old))?.url)
-        assertEquals(kept, store.pendingPlays().single().podcast)
+        assertEquals(kept, store.pendingPlays("gpodder-1/phone").single().podcast)
     }
 
     @Test
