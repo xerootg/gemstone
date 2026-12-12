@@ -55,8 +55,11 @@ class NextcloudAccount(private val values: KeyValues, private val box: SecretBox
         return NextcloudLogin(server, now.loginName, password)
     }
 
-    /** The id the user's files are kept under: the server's own once read, until then the name signed in with. */
-    fun userId(): String? = stored?.let { it.userId.ifBlank { it.loginName } }
+    /**
+     * The id the user's files are kept under, as the server gave it; null until the account has
+     * been read, as the name signed in with may be an email address, which is not where the files are.
+     */
+    fun userId(): String? = stored?.userId?.ifBlank { null }
 
     /** A sign-in with its app password sealed, ready for [save]; opaque, so nothing but this class reads it. */
     class Sealed internal constructor(internal val server: String, internal val loginName: String, internal val appPassword: String)

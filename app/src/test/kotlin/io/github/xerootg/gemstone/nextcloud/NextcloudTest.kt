@@ -208,7 +208,8 @@ class NextcloudTest {
         assertFalse("app-pass-123" in stored)
         assertFalse("app-pass-123" in Json.parseToJsonElement(stored).jsonObject.filterKeys { it != NextcloudAccount.PASSWORD_FIELD }.toString())
         assertFalse("app-pass-123" in account.login().toString())
-        assertEquals("sam@example.org", account.userId())
+        // Not read yet: the name signed in with is not taken for the files' id.
+        assertNull(account.userId())
     }
 
     @Test
