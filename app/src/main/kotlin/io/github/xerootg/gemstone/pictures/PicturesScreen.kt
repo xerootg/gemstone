@@ -75,6 +75,9 @@ private sealed interface Folders {
     class Failed(val trouble: SourceTrouble) : Folders
 }
 
+/** What [read] holds if it was read from [source], the one now in use; otherwise none. */
+internal fun <S : Any, T> readFrom(read: Pair<S, T>?, source: S?): T? = read?.takeIf { source != null && it.first === source }?.second
+
 /** One section's grid of folders: the albums, or the months of the timeline; loading while there is no [source] yet. */
 @Composable
 private fun FolderSection(app: GemApp, source: ImmichSource?, albums: Boolean, open: (Screen, HeroOrigin?) -> Unit) {
@@ -82,9 +85,14 @@ private fun FolderSection(app: GemApp, source: ImmichSource?, albums: Boolean, o
     val overlay = LocalOverlay.current
     val revision = source?.revision?.collectAsState()?.value
     var attempt by remember { mutableIntStateOf(0) }
-    val folders by produceState<Folders>(Folders.Loading, source, revision, attempt) {
-        if (source == null) return@produceState
-        value = try {
+    // Each read is kept with the source it came from: a refresh keeps the folders on screen, but
+    // folders read from another source (or before the source went) are never shown for this one.
+    val read by produceState<Pair<ImmichSource, Folders>?>(null, source, revision, attempt) {
+        if (source == null) {
+            value = null
+            return@produceState
+        }
+        value = source to try {
             Folders.Shown(if (albums) source.albums() else source.months())
         } catch (e: CancellationException) {
             throw e
@@ -92,6 +100,7 @@ private fun FolderSection(app: GemApp, source: ImmichSource?, albums: Boolean, o
             Folders.Failed(e.trouble)
         }
     }
+    val folders = readFrom(read, source) ?: Folders.Loading
     val retry: () -> Unit = {
         app.sources.retry()
         attempt++

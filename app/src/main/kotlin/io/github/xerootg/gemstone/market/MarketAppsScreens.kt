@@ -207,17 +207,40 @@ fun MarketAppCategoryPage(app: GemApp, providerId: String, list: MarketAppList, 
         GemScreen(list.name.lowercase()) {
             // A plain list page: its content already starts at the list's top. One list through
             // every state, waiting on the sources and then on the shelf, so its apps fade in once.
-            val gone = provider == null && ready
+            val keeper = catalogueKeeper(provider != null, ready)
             Column(Modifier.fillMaxSize().nestedScroll(pull)) {
                 CatalogueLines(providers)
                 HoldTiming {
-                    GemList(loading = !gone && shelf.parts == null, empty = NoLongerSetUp.takeIf { gone }) {
-                        if (!gone) shelfParts(shelf, empty = "no apps in this category", none = NoAppCatalogue, recovery = recovery, pullable = true) { part -> appRows(part, open) }
+                    GemList(
+                        loading = keeper == Keeper.Awaited || (keeper == Keeper.Here && shelf.parts == null),
+                        empty = NoLongerSetUp.takeIf { keeper == Keeper.Gone },
+                    ) {
+                        // A shelf read with no catalogue yet comes back empty: only the keeper's own is shown.
+                        if (keeper == Keeper.Here) shelfParts(shelf, empty = "no apps in this category", none = NoAppCatalogue, recovery = recovery, pullable = true) { part -> appRows(part, open) }
                     }
                 }
             }
         }
     }
+}
+
+/** Where the catalogue that keeps a page's things stands. */
+internal enum class Keeper {
+    /** Still on its way: the sources are being built. */
+    Awaited,
+
+    /** Built and here. */
+    Here,
+
+    /** The sources are built and it is not among them. */
+    Gone,
+}
+
+/** Where the keeping catalogue stands: [present] once found, gone only once the sources are [ready] without it. */
+internal fun catalogueKeeper(present: Boolean, ready: Boolean): Keeper = when {
+    present -> Keeper.Here
+    ready -> Keeper.Gone
+    else -> Keeper.Awaited
 }
 
 /** A part's apps as rows of icon, name and publisher, each opening the app's page. */
