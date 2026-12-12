@@ -25,6 +25,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.xerootg.gemstone.R
+import io.github.xerootg.gemstone.motion.GemRelease
 
 data class GemPalette(
     val background: Color,
@@ -210,6 +211,10 @@ val LocalGemUnit = staticCompositionLocalOf<Dp?> { null }
 @Composable
 fun gemUnits(count: Float): Dp =
     LocalGemUnit.current?.let { it * count } ?: (LocalConfiguration.current.screenWidthDp * count / 272f).dp
+
+/** How fast a let-go drag must move to carry on to the next item, in pixels a second. */
+@Composable
+fun gemFlingSpeed(): Float = with(LocalDensity.current) { gemUnits(GemRelease.FlingUnits).toPx() }
 
 /**
  * One run of text in the launcher's look. Text that does not fit is cut at the edge of its

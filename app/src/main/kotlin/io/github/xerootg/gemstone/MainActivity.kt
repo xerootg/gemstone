@@ -17,6 +17,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.LocalOverscrollFactory
 import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
@@ -84,6 +85,7 @@ import io.github.xerootg.gemstone.messaging.AppPickerScreen
 import io.github.xerootg.gemstone.messaging.ConversationScreen
 import io.github.xerootg.gemstone.messaging.MessagingScreen
 import io.github.xerootg.gemstone.motion.HeroOrigin
+import io.github.xerootg.gemstone.motion.GemOverscrollFactory
 import io.github.xerootg.gemstone.motion.LocalBack
 import io.github.xerootg.gemstone.motion.LocalAnimationsRemoved
 import io.github.xerootg.gemstone.motion.LocalTilt
@@ -569,6 +571,8 @@ private fun GemRoot(
         LocalArtwork provides app.artwork,
         LocalTilt provides app.tilt.state,
         LocalAnimationsRemoved provides app.tilt.animationsRemoved,
+        // Every list, grid and pager slides past its ends as one sheet rather than stretching.
+        LocalOverscrollFactory provides GemOverscrollFactory(),
         // Type follows the canvas unit, not the system's font-size setting.
         LocalDensity provides gemTypeDensity(gemUnits(1f)),
     ) {

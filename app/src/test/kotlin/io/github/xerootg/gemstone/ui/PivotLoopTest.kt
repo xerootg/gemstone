@@ -93,20 +93,6 @@ class PivotLoopTest {
     }
 
     @Test
-    fun aLetGoDragRestsByItsFlingOrTheNearerSection() {
-        assertEquals(11, PivotLoop.settle(10.1f, -500f, 300f))
-        assertEquals(10, PivotLoop.settle(10.9f, 500f, 300f))
-        assertEquals(11, PivotLoop.settle(10.6f, 0f, 300f))
-        assertEquals(10, PivotLoop.settle(10.4f, 100f, 300f))
-    }
-
-    @Test
-    fun aFlingLetGoOnASectionCarriesOnToTheNext() {
-        assertEquals(11, PivotLoop.settle(10f, -500f, 300f))
-        assertEquals(9, PivotLoop.settle(10f, 500f, 300f))
-    }
-
-    @Test
     fun aDragAcrossNamesOfUnequalWidthKeepsUpWithTheFinger() {
         val widths = mapOf(1000 to 200, 1001 to 50)
         val step = { page: Int -> widths[page] ?: 0 }

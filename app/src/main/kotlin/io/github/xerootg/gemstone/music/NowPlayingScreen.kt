@@ -35,6 +35,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -51,6 +52,8 @@ import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.input.pointer.util.addPointerInputChange
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.contentDescription
@@ -85,6 +88,7 @@ import io.github.xerootg.gemstone.motion.Move
 import io.github.xerootg.gemstone.motion.Moves
 import io.github.xerootg.gemstone.motion.Settle
 import io.github.xerootg.gemstone.motion.GemMotion
+import io.github.xerootg.gemstone.motion.GemRelease
 import io.github.xerootg.gemstone.motion.watchHeld
 import io.github.xerootg.gemstone.motion.gemMotion
 import io.github.xerootg.gemstone.ui.LocalPalette
@@ -96,6 +100,7 @@ import io.github.xerootg.gemstone.ui.Shaded
 import io.github.xerootg.gemstone.ui.WrapScrollText
 import io.github.xerootg.gemstone.ui.GemType
 import io.github.xerootg.gemstone.ui.rememberWrapLines
+import io.github.xerootg.gemstone.ui.gemFlingSpeed
 import io.github.xerootg.gemstone.ui.gemUnits
 import io.github.xerootg.gemstone.ui.onCanvas
 import kotlinx.coroutines.delay
@@ -146,9 +151,6 @@ private val ToggleMoves = Moves(
     enterBack = BackMoves.enterBack,
     exitBack = BackMoves.exitBack,
 )
-
-/** How far the art must be dragged, as a share of the screen, before letting go skips. */
-private const val SkipDrag = 0.25f
 
 // Why shuffle and repeat are greyed over a queue of books or episodes, and how to have them back.
 private const val SpokenOrderLine = "books and podcasts play in order; queue songs to shuffle or repeat"
@@ -461,8 +463,10 @@ private fun PlayStateMark(state: PlayState, modifier: Modifier) {
  * The cover, with the previous and next covers a screen's width to either side. Tapping it
  * calls [onTap]. A change of song slides the strip one width, with the song that was showing
  * leaving to the side even when the new one was not its neighbour; dragging it and letting go
- * past a quarter of the screen skips, without changing whether music plays. The strip follows the song, not its
- * place in the queue, so reordering the queue around it does not slide it.
+ * past a quarter of the screen, or flicking it, skips without changing whether music plays, the
+ * strip running out the rest of the width at the pace of a song change. With no song beyond, it
+ * gives way a little and settles back. The strip follows the song, not its place in the queue,
+ * so reordering the queue around it does not slide it.
  */
 @Composable
 private fun ArtStrip(
@@ -486,8 +490,18 @@ private fun ArtStrip(
     var swipeTarget by remember { mutableStateOf<Int?>(null) }
     // Where a finger holds the strip; while set it is drawn here rather than from [slide].
     var held by remember { mutableStateOf<Float?>(null) }
+    // How far the finger has carried the strip, which toward no song is more than it shows.
+    var travel by remember { mutableFloatStateOf(0f) }
+    val tracker = remember { VelocityTracker() }
+    val fling by rememberUpdatedState(gemFlingSpeed())
     val scope = rememberCoroutineScope()
     val latest by rememberUpdatedState(Triple(index, queue.size, repeat))
+
+    // Whether there is a song to skip to toward [direction].
+    fun hasNeighbour(direction: Int): Boolean {
+        val (now, size, mode) = latest
+        return skipTarget(direction, now, size, mode) != null
+    }
 
     // [from] is where a released drag left the strip, handed over to [slide] before it moves.
     fun skip(direction: Int, animate: Boolean, from: Float? = null) {
@@ -500,10 +514,10 @@ private fun ArtStrip(
                 held = null
             }
             if (target == null) {
-                slide.animateTo(0f, tween(GemMotion.frames(19), easing = Settle.Soft))
+                slide.animateTo(0f, GemRelease.settle())
                 return@launch
             }
-            if (animate) slide.animateTo(-direction.toFloat(), tween(GemMotion.frames(10), easing = LinearEasing))
+            if (animate) slide.animateTo(-direction.toFloat(), GemRelease.finish(-direction - slide.value))
             // Recorded only now: a touch that interrupts the slide above ends this skip before
             // anything is asked of the player, and must not leave a direction behind.
             swiped = direction
@@ -514,7 +528,7 @@ private fun ArtStrip(
             if (swipeTarget == target && shownItem?.id == leavingId) {
                 swiped = 0
                 swipeTarget = null
-                slide.animateTo(0f, tween(GemMotion.frames(19), easing = Settle.Soft))
+                slide.animateTo(0f, GemRelease.settle())
             }
         }
     }
@@ -536,7 +550,7 @@ private fun ArtStrip(
             leaving = departing to -direction
             try {
                 slide.snapTo(direction.toFloat())
-                slide.animateTo(0f, tween(GemMotion.frames(19), easing = LinearEasing))
+                slide.animateTo(0f, GemRelease.finish(1f))
             } finally {
                 leaving = null
             }
@@ -562,28 +576,27 @@ private fun ArtStrip(
                     detectHorizontalDragGestures(
                         onDragStart = {
                             held = slide.value
+                            travel = stripTravel(slide.value, hasNeighbour(1), hasNeighbour(-1))
+                            tracker.resetTracking()
                             scope.launch { slide.stop() }
                         },
                         onDragEnd = {
                             val at = held ?: slide.value
-                            val direction = when {
-                                at < -SkipDrag -> 1
-                                at > SkipDrag -> -1
-                                else -> 0
-                            }
-                            skip(direction, animate = true, from = at)
+                            skip(stripRelease(at, tracker.calculateVelocity().x, fling), animate = true, from = at)
                         },
                         onDragCancel = {
                             val at = held ?: slide.value
                             scope.launch {
                                 slide.snapTo(at)
                                 held = null
-                                slide.animateTo(0f)
+                                slide.animateTo(0f, GemRelease.settle())
                             }
                         },
                     ) { change, delta ->
                         change.consume()
-                        held = ((held ?: slide.value) + delta / size.width).coerceIn(-1f, 1f)
+                        tracker.addPointerInputChange(change)
+                        travel = (travel + delta / size.width).coerceIn(-1f, 1f)
+                        held = stripDrag(travel, hasNeighbour(1), hasNeighbour(-1))
                     }
                 }
                 .clickable(remember { MutableInteractionSource() }, indication = null, onClickLabel = "show the controls", onClick = onTap)
