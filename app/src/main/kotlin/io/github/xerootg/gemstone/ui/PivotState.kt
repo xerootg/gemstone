@@ -220,18 +220,18 @@ class PivotState internal constructor(
      * the curves already in use and the new section comes in on the change's own. A change cut
      * short (the strip grabbed) leaves its section where it stood, handing it over to the
      * change's curve from there on, and the next change that comes to rest ends the arrival.
+     * Rest means exactly on a page with nothing moving: an arrival a hair short of its place is
+     * still drawn on its own curve, which can stand well apart from the change's there.
      */
     internal suspend fun toPage(page: Int) {
         val change = ++changes
-        if (atRest()) arrival = if (page > pager.currentPage) Arrival(page) else null
+        arrival = Arrival.starting(arrival, page, pager.currentPage, pager.currentPageOffsetFraction, pager.isScrollInProgress)
         try {
             pager.animateScrollToPage(page, animationSpec = SectionMoves.change())
         } finally {
-            if (change == changes) arrival = arrival?.let { if (atRest()) null else it.cut(placeOf(it.page)) }
+            if (change == changes) arrival = arrival?.let { it.cut(placeOf(it.page)) }
         }
     }
-
-    private fun atRest(): Boolean = abs(pager.currentPageOffsetFraction) < AtRest
 
     /** Where [page] stands, in pages from the place in view. */
     private fun placeOf(page: Int): Float = page - pager.currentPage - pager.currentPageOffsetFraction
@@ -424,24 +424,34 @@ class PivotState internal constructor(
         /**
          * This arrival once its change stops with the section [away] pages from view: it holds
          * the first place it was cut at, so its placement never moves when it is cut again. One
-         * no longer on its way in (in view, gone past, or not yet started) has nothing to hand
-         * over and ends.
+         * no longer on its way in (exactly in view, gone past, or not yet started), where every
+         * curve draws it alike, has nothing to hand over and ends.
          */
         fun cut(away: Float): Arrival? = when {
+            away <= 0f || away >= 1f -> null
             cutAt != null -> this
-            away > 0f && away < 1f -> copy(cutAt = away)
-            else -> null
+            else -> copy(cutAt = away)
+        }
+
+        companion object {
+            /**
+             * The arrival a change to [page] starts with, from [current] and its [fraction] while
+             * the pages are [moving] or not, given the one [now]. Only from rest, exactly on a
+             * page with nothing moving, does the section coming in from the right take its own
+             * curve; from anywhere else every section keeps the curve it is drawn on, an arrival
+             * a hair short of its place included.
+             */
+            fun starting(now: Arrival?, page: Int, current: Int, fraction: Float, moving: Boolean): Arrival? = when {
+                moving || fraction != 0f -> now
+                page > current -> Arrival(page)
+                else -> null
+            }
         }
     }
 
     /** A pull easing out from [from] pixels, from the first frame after it was sent away. */
     private class Leave(val from: Float) {
         var start = -1L
-    }
-
-    private companion object {
-        /** How near a whole page the pages must stand for a change to count as starting from rest. */
-        const val AtRest = 0.001f
     }
 
     /** The sections' names and count, the page in view, and the section held against them. */
