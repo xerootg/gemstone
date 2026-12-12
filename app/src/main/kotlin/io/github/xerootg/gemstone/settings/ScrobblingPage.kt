@@ -19,7 +19,6 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import io.github.xerootg.gemstone.ui.Explain
 import io.github.xerootg.gemstone.ui.GroupGap
 import io.github.xerootg.gemstone.ui.Heading
-import io.github.xerootg.gemstone.ui.SettingRow
 import io.github.xerootg.gemstone.ui.SettingLink
 
 /**

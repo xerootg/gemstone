@@ -1,14 +1,9 @@
 package io.github.xerootg.gemstone.automation
 
 import io.github.xerootg.gemstone.ui.Question
+import io.github.xerootg.gemstone.ui.GemList
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.asPaddingValues
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBars
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
@@ -31,7 +26,6 @@ import io.github.xerootg.gemstone.automation.webhooks.hookIsPlain
 import io.github.xerootg.gemstone.automation.webhooks.shownAddress
 import io.github.xerootg.gemstone.automation.webhooks.webHookActionId
 import io.github.xerootg.gemstone.motion.LocalFinish
-import io.github.xerootg.gemstone.ui.SettingRow
 import io.github.xerootg.gemstone.ui.EntryKind
 import io.github.xerootg.gemstone.ui.LocalOverlay
 import io.github.xerootg.gemstone.ui.MenuAction
@@ -54,13 +48,16 @@ import kotlinx.coroutines.launch
  */
 @Composable
 fun WebHookSection(app: GemApp, focus: String?, open: (Screen) -> Unit, onConfirm: (Confirmation) -> Unit) {
-    val hooks = app.automation.hooks.hooks.collectAsState().value ?: return Status("loading", busy = true)
+    val hooks = app.automation.hooks.hooks.collectAsState().value
     val unreadable by app.automation.hooks.unreadable.collectAsState()
-    // Only for the moment the section takes to go: what to do about it is in settings.
-    if (unreadable) return Status(WebHookStore.UNREADABLE)
-    val focused = hooks.indexOfFirst { webHookActionId(it.id) == focus }
-    val state = rememberLazyListState(initialFirstVisibleItemIndex = focused.coerceAtLeast(0))
-    LazyColumn(Modifier.fillMaxSize(), state, contentPadding = WindowInsets.navigationBars.asPaddingValues()) {
+    // Made afresh as the hooks arrive, so it opens at the focused one; the list itself stays,
+    // so what arrives fades in where the loading line stood.
+    val state = key(hooks == null) {
+        rememberLazyListState(initialFirstVisibleItemIndex = hooks?.indexOfFirst { webHookActionId(it.id) == focus }?.coerceAtLeast(0) ?: 0)
+    }
+    // The unreadable line only for the moment the section takes to go: what to do about it is in settings.
+    GemList(state = state, loading = hooks == null, empty = WebHookStore.UNREADABLE.takeIf { unreadable }) {
+        if (hooks == null || unreadable) return@GemList
         items(hooks, key = { it.id }) { hook ->
             val action = hook.action
             val menu = listOf(pinEntry(app, action), settingsEntry(open, Screen.WebHookForm(hook.id)))
@@ -131,7 +128,7 @@ fun WebHookFormScreen(app: GemApp, id: String?) {
     val missing = formProblem(name, address, headers)
 
     GemScreen(existing?.name ?: "add a web hook") {
-        LazyColumn(Modifier.fillMaxSize().imePadding(), contentPadding = WindowInsets.navigationBars.asPaddingValues()) {
+        GemList(form = true) {
             item(key = "about") {
                 Explain("sent once each time you fire it, exactly as written here; kept sealed on this phone", form = true)
             }

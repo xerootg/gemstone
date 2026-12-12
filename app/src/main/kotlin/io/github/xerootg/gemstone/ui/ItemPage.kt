@@ -3,20 +3,15 @@ package io.github.xerootg.gemstone.ui
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBars
-import androidx.compose.foundation.layout.tappableElement
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.wrapContentWidth
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -31,9 +26,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.util.lerp
 import io.github.xerootg.gemstone.motion.LocalTransition
 import io.github.xerootg.gemstone.motion.Phase
@@ -63,20 +56,6 @@ private const val SecondTop = 92f
 private val LongTitle = GemType.Big.copy(shadow = Shaded)
 private const val LongTitlePitch = 30f
 
-/** Blank units after a page's last line, so it can scroll up clear of the bottom edge. */
-const val RunOut = 64f
-
-/**
- * How far the foot of a list keeps clear of the bottom of the screen: the navigation bar's
- * height, or that of a taller bar the system reports only as tappable, whichever is more.
- */
-@Composable
-fun listFoot(): Dp {
-    val density = LocalDensity.current
-    val bottom = maxOf(WindowInsets.navigationBars.getBottom(density), WindowInsets.tappableElement.getBottom(density))
-    return with(density) { bottom.toDp() }
-}
-
 /**
  * A page about one thing (an album, a genre): the giant header, a bold title line and an
  * optional second line, then a list that may start with a toolbar. [picture] becomes a large
@@ -84,7 +63,10 @@ fun listFoot(): Dp {
  * [ItemTitle.Standard] title has a second line, and only it is cut at the screen's edge when too
  * long; [titleStyle] lets a page set its standard title a size smaller. The title and second line
  * start 8 units in and run to the edge. The title lines and the list move as the screen's kind
- * declares (an item page, or a genre's calmer page).
+ * declares (an item page, or a genre's calmer page). While [loading] the list shows its
+ * [placeholder] after what it already holds, and [empty] is its line when it turns out to hold
+ * nothing; see [GemList]. [listModifier] goes on the list (a
+ * pull-down to refresh, say) and [listState] is its place, for a page that watches its scroll.
  */
 @Composable
 fun GemItemPage(
@@ -94,12 +76,14 @@ fun GemItemPage(
     picture: (@Composable () -> Unit)? = null,
     look: ItemTitle = ItemTitle.Standard,
     titleStyle: TextStyle = GemType.Title,
+    loading: Boolean = false,
+    placeholder: LoadingLook = LoadingLook.Line,
+    empty: CharSequence? = null,
     listModifier: Modifier = Modifier,
     listState: LazyListState = rememberLazyListState(),
     content: LazyListScope.() -> Unit,
 ) {
     val palette = LocalPalette.current
-    val bottom = listFoot()
     val inset = Modifier.padding(start = gemUnits(8f))
     Box(Modifier.fillMaxSize()) {
         if (picture != null) HeaderPicture(content = picture)
@@ -122,10 +106,13 @@ fun GemItemPage(
                 color = palette.text.copy(alpha = 0.6f),
             )
         }
-        LazyColumn(
-            Modifier.fillMaxSize().padding(top = gemUnits(look.listTop)).gemContent().then(listModifier).scrollBar(listState),
+        GemList(
+            Modifier.gemContent().then(listModifier),
             listState,
-            contentPadding = PaddingValues(top = gemUnits(16f), bottom = bottom + gemUnits(RunOut)),
+            top = look.listTop,
+            loading = loading,
+            placeholder = placeholder,
+            empty = empty,
             content = content,
         )
     }

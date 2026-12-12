@@ -6,6 +6,7 @@ import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -89,6 +90,37 @@ fun Modifier.scrollBar(state: LazyListState): Modifier = composed {
             ?: return@scrollBar null
         listScrollFraction(above, below)
     }
+}
+
+/** The bar down the right edge of a lazy grid while it scrolls; see [scrollBar] and [hiddenTiles]. */
+fun Modifier.scrollBar(state: LazyGridState): Modifier = scrollBar({ state.isScrollInProgress }) {
+    val info = state.layoutInfo
+    if (!state.canScrollForward && !state.canScrollBackward) return@scrollBar null
+    if (!state.canScrollBackward) return@scrollBar 0f
+    if (!state.canScrollForward) return@scrollBar 1f
+    val shown = info.visibleItemsInfo.map { ListSpan(it.index, it.offset.y, it.size.height) }
+    val (above, below) = hiddenTiles(shown, info.totalItemsCount, info.viewportStartOffset, info.viewportEndOffset)
+        ?: return@scrollBar null
+    listScrollFraction(above, below)
+}
+
+/**
+ * How many tiles of a grid lie above and below its viewport, as [hiddenItems] counts a list's
+ * items. Every tile of the row cut at the top is cut alike (they share its top), so the cut-off
+ * part counts once for each of them, and likewise for the row cut at the foot; counting it for one
+ * tile would make the bar jump each time a row leaves.
+ */
+fun hiddenTiles(shown: List<ListSpan>, total: Int, viewStart: Int, viewEnd: Int): Pair<Float, Float>? {
+    val tiles = shown.filter { it.size > 0 }
+    val first = tiles.firstOrNull() ?: return null
+    val last = tiles.last()
+    val cutAbove = (viewStart - first.offset).coerceIn(0, first.size).toFloat() / first.size
+    val cutBelow = (last.offset + last.size - viewEnd).coerceIn(0, last.size).toFloat() / last.size
+    val firstRow = tiles.count { it.offset == first.offset }
+    val lastRow = tiles.count { it.offset == last.offset }
+    val above = first.index + cutAbove * firstRow
+    val below = (total - 1 - last.index) + cutBelow * lastRow
+    return above to below
 }
 
 /** The places of a list's items seen with no height, kept while its length stays the same. */

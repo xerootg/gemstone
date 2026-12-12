@@ -1,15 +1,11 @@
 package io.github.xerootg.gemstone.apps
 
-import io.github.xerootg.gemstone.ui.scrubberWidth
+import io.github.xerootg.gemstone.ui.GemList
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.BasicTextField
@@ -85,11 +81,9 @@ fun AppsScreen(app: GemApp) {
         )
     }) {
         Box(Modifier.fillMaxSize().imePadding()) {
-            LazyColumn(
-                state = listState,
-                modifier = Modifier.fillMaxSize().padding(end = scrubberWidth()),
-                contentPadding = WindowInsets.navigationBars.asPaddingValues(),
-            ) {
+            // A form: the search box above it holds the keyboard, which scrolling or a tap in the
+            // list takes away.
+            GemList(state = listState, form = true, index = true) {
                 items(list.rows, key = { row -> row.key }) { row ->
                     when (row) {
                         is LetterRow.Header -> JumpMarker(row.letter, MarkerShape.Row, jump)

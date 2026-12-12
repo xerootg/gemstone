@@ -2,6 +2,7 @@ package io.github.xerootg.gemstone.settings
 
 import io.github.xerootg.gemstone.ui.Question
 import io.github.xerootg.gemstone.ui.LocalOverlay
+import io.github.xerootg.gemstone.ui.GemList
 import android.Manifest
 import android.content.Intent
 import android.net.Uri
@@ -14,14 +15,9 @@ import androidx.compose.ui.platform.LocalContext
 import io.github.xerootg.gemstone.automation.PhoneNetworks
 import io.github.xerootg.gemstone.automation.sameWifi
 import io.github.xerootg.gemstone.automation.wifiNames
-import io.github.xerootg.gemstone.ui.scrollBar
 import android.os.Build
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.collectAsState
@@ -41,7 +37,6 @@ import io.github.xerootg.gemstone.ui.GemIcon
 import io.github.xerootg.gemstone.ui.GemScreen
 import io.github.xerootg.gemstone.ui.GemTextBox
 import io.github.xerootg.gemstone.ui.GemWideButton
-import io.github.xerootg.gemstone.ui.listFoot
 import io.github.xerootg.gemstone.ui.gemUnits
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -53,8 +48,6 @@ import io.github.xerootg.gemstone.ui.SettingRow
 import io.github.xerootg.gemstone.ui.ChoiceGroup
 import io.github.xerootg.gemstone.ui.ChoiceOption
 import io.github.xerootg.gemstone.ui.SettingsTop
-import io.github.xerootg.gemstone.ui.SettingsLead
-import io.github.xerootg.gemstone.ui.SettingsTail
 
 
 /** The header word of the page that adds a server, whichever kind the row that opened it named. */
@@ -120,11 +113,7 @@ fun AccountScreen(app: GemApp, id: String?, kind: String) {
     // Opened from the media sources, it starts where every settings page does.
     GemScreen(existing?.label ?: AddServer, contentTop = SettingsTop) {
         val list = rememberLazyListState()
-        LazyColumn(
-            Modifier.fillMaxSize().imePadding().scrollBar(list),
-            list,
-            contentPadding = PaddingValues(top = gemUnits(SettingsLead), bottom = listFoot() + gemUnits(SettingsTail)),
-        ) {
+        GemList(state = list, form = true) {
             item(key = "about") {
                 Explain(
                     when {

@@ -4,16 +4,7 @@ import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -47,17 +38,14 @@ import io.github.xerootg.gemstone.sources.youtube.YouTubeVideo
 import io.github.xerootg.gemstone.sources.ytmusic.YtMusicAccount
 import io.github.xerootg.gemstone.ui.AllLines
 import io.github.xerootg.gemstone.ui.EntryKind
+import io.github.xerootg.gemstone.ui.GemList
 import io.github.xerootg.gemstone.ui.GemRow
 import io.github.xerootg.gemstone.ui.GemTextBox
 import io.github.xerootg.gemstone.ui.LocalOverlay
 import io.github.xerootg.gemstone.ui.LocalPalette
 import io.github.xerootg.gemstone.ui.MenuAction
-import io.github.xerootg.gemstone.ui.RunOut
 import io.github.xerootg.gemstone.ui.Status
-import io.github.xerootg.gemstone.ui.gemUnits
-import io.github.xerootg.gemstone.ui.listFoot
 import io.github.xerootg.gemstone.ui.rememberPullDown
-import io.github.xerootg.gemstone.ui.scrollBar
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -110,6 +98,12 @@ internal class YouTubeFeedState<T>(
 
     private var job: Job? = null
     private var generation = 0
+
+    /** Whether nothing has come yet and the first page is on its way or yet to be asked for. */
+    val waiting: Boolean get() = items.isEmpty() && (loading || !loadedOnce)
+
+    /** [line] once the feed has been read and turned out to hold nothing, otherwise none. */
+    fun emptyLine(line: String): String? = line.takeIf { items.isEmpty() && loadedOnce && !loading && trouble == null }
 
     fun load(fresh: Boolean) {
         val turn = ++generation
@@ -211,84 +205,21 @@ internal fun YouTubeSubscriptionsSection(
     open: (Screen, HeroOrigin?) -> Unit,
 ) {
     val yt = app.youTubeVideos
-    val accountState by yt.accountState.collectAsState()
     val revision by yt.revision.collectAsState()
     val scope = rememberCoroutineScope()
     val feed = remember(yt, revision) {
         YouTubeFeedState(scope, YouTubeVideo::videoId) { token, fresh -> yt.subscriptions(token, fresh) }
     }
-    DisposableEffect(feed) { onDispose { feed.reset() } }
-    var linkError by remember { mutableStateOf<String?>(null) }
-
-    when (val state = accountState) {
-        YtMusicAccount.State.Opening -> return Status("loading", Modifier.padding(top = gemUnits(16f)), busy = true)
-        is YtMusicAccount.State.SignedOut -> {
-            SignInRow(
-                detail = state.line ?: "your youtube subscription feed shows here once you sign in",
-                onSignIn = { open(Screen.YtMusicWarning, null) },
-            )
-            return
-        }
-        is YtMusicAccount.State.SignedIn -> Unit
-    }
-
-    LaunchedEffect(shown, revision) {
-        if (shown && !feed.loadedOnce && !feed.loading) feed.load(fresh = false)
-    }
-
-    val listState = rememberLazyListState()
-    WatchNearEnd(listState, feed.items.size, feed.continuation, feed::loadMore)
-    val pull = rememberPullDown {
-        linkError = null
-        feed.load(fresh = true)
-    }
-    val palette = LocalPalette.current
-
-    LazyColumn(
-        Modifier.fillMaxSize().nestedScroll(pull).scrollBar(listState),
-        listState,
-        contentPadding = PaddingValues(top = gemUnits(16f), bottom = listFoot() + gemUnits(RunOut)),
-    ) {
-        linkError?.let { line ->
-            item(key = "link-error") { Status(line) }
-        }
-        feed.trouble?.let { problem ->
-            item(key = "trouble") {
-                if (problem == YouTubeTrouble.SignedOut) {
-                    SignInRow(yt.troubleLine(problem)) { open(Screen.YtMusicWarning, null) }
-                } else {
-                    Status(
-                        yt.troubleLine(problem),
-                        Modifier.gemPress(highlight = palette.text) { feed.load(fresh = true) },
-                    )
-                }
-            }
-        }
-        if (feed.items.isEmpty()) {
-            when {
-                feed.loading || !feed.loadedOnce -> item(key = "loading") { Status("loading", busy = true) }
-                feed.trouble == null -> item(key = "empty") { Status("no recent videos in your subscription feed") }
-            }
-        }
-        items(feed.items, key = { it.videoId }) { video ->
-            YouTubeVideoRow(
-                video = video,
-                detail = video.feedDetail,
-                open = open,
-                onOpenFailed = { linkError = NoLinkHandler },
-            )
-        }
-        if (feed.loadingMore) {
-            item(key = "loading-more") { Status("loading", busy = true) }
-        }
-        feed.moreTrouble?.let { problem ->
-            item(key = "more-trouble") {
-                Status(
-                    yt.troubleLine(problem),
-                    Modifier.gemPress(highlight = palette.text, onClick = feed::loadMore),
-                )
-            }
-        }
+    SignedInFeed(
+        app,
+        feed,
+        shown,
+        signedOut = "your youtube subscription feed shows here once you sign in",
+        empty = "no recent videos in your subscription feed",
+        open = open,
+        key = YouTubeVideo::videoId,
+    ) { video, failed ->
+        YouTubeVideoRow(video = video, detail = video.feedDetail, open = open, onOpenFailed = failed)
     }
 }
 
@@ -303,89 +234,77 @@ internal fun YouTubeChannelsSection(
     open: (Screen, HeroOrigin?) -> Unit,
 ) {
     val yt = app.youTubeVideos
-    val accountState by yt.accountState.collectAsState()
     val revision by yt.revision.collectAsState()
     val scope = rememberCoroutineScope()
     val feed = remember(yt, revision) {
         YouTubeFeedState(scope, YouTubeChannel::channelId) { token, fresh -> yt.channels(token, fresh) }
     }
+    SignedInFeed(
+        app,
+        feed,
+        shown,
+        signedOut = "your youtube subscriptions show here once you sign in",
+        empty = "no youtube subscriptions yet",
+        open = open,
+        key = YouTubeChannel::channelId,
+    ) { channel, failed ->
+        YouTubeChannelRow(channel = channel, open = open, onOpenFailed = failed)
+    }
+}
+
+/**
+ * A feed that needs the YouTube sign-in, in the list frame: the loading line while the sign-in is
+ * read and while the first page is, a row leading to sign-in without one, and otherwise the feed,
+ * read once the section is [shown] and again when pulled down.
+ */
+@Composable
+private fun <T> SignedInFeed(
+    app: GemApp,
+    feed: YouTubeFeedState<T>,
+    shown: Boolean,
+    signedOut: String,
+    empty: String,
+    open: (Screen, HeroOrigin?) -> Unit,
+    key: (T) -> Any,
+    row: @Composable (item: T, onOpenFailed: () -> Unit) -> Unit,
+) {
+    val yt = app.youTubeVideos
+    val account by yt.accountState.collectAsState()
+    val revision by yt.revision.collectAsState()
     DisposableEffect(feed) { onDispose { feed.reset() } }
     var linkError by remember { mutableStateOf<String?>(null) }
-
-    when (val state = accountState) {
-        YtMusicAccount.State.Opening -> return Status("loading", Modifier.padding(top = gemUnits(16f)), busy = true)
-        is YtMusicAccount.State.SignedOut -> {
-            SignInRow(
-                detail = state.line ?: "your youtube subscriptions show here once you sign in",
-                onSignIn = { open(Screen.YtMusicWarning, null) },
-            )
-            return
-        }
-        is YtMusicAccount.State.SignedIn -> Unit
+    val signedIn = account is YtMusicAccount.State.SignedIn
+    LaunchedEffect(shown, revision, signedIn) {
+        if (shown && signedIn && !feed.loadedOnce && !feed.loading) feed.load(fresh = false)
     }
-
-    LaunchedEffect(shown, revision) {
-        if (shown && !feed.loadedOnce && !feed.loading) feed.load(fresh = false)
-    }
-
     val listState = rememberLazyListState()
     WatchNearEnd(listState, feed.items.size, feed.continuation, feed::loadMore)
     val pull = rememberPullDown {
-        linkError = null
-        feed.load(fresh = true)
+        if (signedIn) {
+            linkError = null
+            feed.load(fresh = true)
+        }
     }
-    val palette = LocalPalette.current
-
-    LazyColumn(
-        Modifier.fillMaxSize().nestedScroll(pull).scrollBar(listState),
+    val signIn = { open(Screen.YtMusicWarning, null) }
+    GemList(
+        Modifier.nestedScroll(pull),
         listState,
-        contentPadding = PaddingValues(top = gemUnits(16f), bottom = listFoot() + gemUnits(RunOut)),
+        loading = account is YtMusicAccount.State.Opening || (signedIn && feed.waiting),
+        empty = feed.emptyLine(empty).takeIf { signedIn },
     ) {
-        linkError?.let { line ->
-            item(key = "link-error") { Status(line) }
-        }
-        feed.trouble?.let { problem ->
-            item(key = "trouble") {
-                if (problem == YouTubeTrouble.SignedOut) {
-                    SignInRow(yt.troubleLine(problem)) { open(Screen.YtMusicWarning, null) }
-                } else {
-                    Status(
-                        yt.troubleLine(problem),
-                        Modifier.gemPress(highlight = palette.text) { feed.load(fresh = true) },
-                    )
-                }
+        when (val state = account) {
+            is YtMusicAccount.State.SignedOut -> item(key = "sign-in") { SignInRow(state.line ?: signedOut, signIn) }
+            is YtMusicAccount.State.SignedIn -> feedRows(feed, yt::troubleLine, linkError, signIn, key) { item ->
+                row(item) { linkError = NoLinkHandler }
             }
-        }
-        if (feed.items.isEmpty()) {
-            when {
-                feed.loading || !feed.loadedOnce -> item(key = "loading") { Status("loading", busy = true) }
-                feed.trouble == null -> item(key = "empty") { Status("no youtube subscriptions yet") }
-            }
-        }
-        items(feed.items, key = { it.channelId }) { channel ->
-            YouTubeChannelRow(
-                channel = channel,
-                open = open,
-                onOpenFailed = { linkError = NoLinkHandler },
-            )
-        }
-        if (feed.loadingMore) {
-            item(key = "loading-more") { Status("loading", busy = true) }
-        }
-        feed.moreTrouble?.let { problem ->
-            item(key = "more-trouble") {
-                Status(
-                    yt.troubleLine(problem),
-                    Modifier.gemPress(highlight = palette.text, onClick = feed::loadMore),
-                )
-            }
+            YtMusicAccount.State.Opening -> Unit
         }
     }
 }
 
 /**
  * YouTube video search right inside the Videos twist: a search box at the top and paginated
- * thumbnail rows below it. Works whether signed in or signed out.
+ * thumbnail rows below it, all one form. Works whether signed in or signed out.
  */
 @Composable
 internal fun YouTubeSearchSection(
@@ -395,7 +314,6 @@ internal fun YouTubeSearchSection(
     val yt = app.youTubeVideos
     val scope = rememberCoroutineScope()
     val focus = LocalFocusManager.current
-    val palette = LocalPalette.current
     var draft by rememberSaveable { mutableStateOf("") }
     var submitted by rememberSaveable { mutableStateOf("") }
     var linkError by remember { mutableStateOf<String?>(null) }
@@ -411,88 +329,85 @@ internal fun YouTubeSearchSection(
     val listState = rememberLazyListState()
     WatchNearEnd(listState, feed.items.size, feed.continuation, feed::loadMore)
 
-    Column(Modifier.fillMaxSize().imePadding()) {
-        Spacer(Modifier.height(gemUnits(8f)))
-        GemTextBox(
-            value = draft,
-            onValueChange = { draft = it },
-            prompt = "search youtube",
-            kind = EntryKind.Search,
-            onSearch = {
-                val query = draft.trim()
-                focus.clearFocus()
-                linkError = null
-                if (query.isEmpty()) {
-                    submitted = ""
-                    feed.reset()
-                } else if (query == submitted) {
-                    feed.load(fresh = true)
-                } else {
-                    submitted = query
-                }
-            },
-        )
-        Box(Modifier.weight(1f).fillMaxWidth()) {
-            LazyColumn(
-                Modifier.fillMaxSize().scrollBar(listState),
-                listState,
-                contentPadding = PaddingValues(top = gemUnits(8f), bottom = listFoot() + gemUnits(RunOut)),
-            ) {
-                linkError?.let { line ->
-                    item(key = "link-error") { Status(line) }
-                }
-                if (submitted.isEmpty()) {
-                    item(key = "prompt") { Status("type words and tap search on the keyboard") }
-                    return@LazyColumn
-                }
-                feed.trouble?.let { problem ->
-                    item(key = "trouble") {
-                        Status(
-                            yt.troubleLine(problem),
-                            Modifier.gemPress(highlight = palette.text) { feed.load(fresh = true) },
-                        )
+    GemList(
+        state = listState,
+        form = true,
+        loading = submitted.isNotEmpty() && feed.waiting,
+        empty = if (submitted.isEmpty()) "type words and tap search on the keyboard" else feed.emptyLine("no youtube videos found for \"$submitted\""),
+    ) {
+        item(key = "search") {
+            GemTextBox(
+                value = draft,
+                onValueChange = { draft = it },
+                prompt = "search youtube",
+                kind = EntryKind.Search,
+                onSearch = {
+                    val query = draft.trim()
+                    focus.clearFocus()
+                    linkError = null
+                    if (query.isEmpty()) {
+                        submitted = ""
+                        feed.reset()
+                    } else if (query == submitted) {
+                        feed.load(fresh = true)
+                    } else {
+                        submitted = query
                     }
-                }
-                if (feed.items.isEmpty()) {
-                    when {
-                        feed.loading || !feed.loadedOnce -> item(key = "loading") { Status("loading", busy = true) }
-                        feed.trouble == null -> item(key = "empty") { Status("no youtube videos found for \"$submitted\"") }
-                    }
-                }
-                items(feed.items, key = { it.videoId }) { video ->
-                    YouTubeVideoRow(
-                        video = video,
-                        detail = video.feedDetail,
-                        open = open,
-                        onOpenFailed = { linkError = NoLinkHandler },
-                    )
-                }
-                if (feed.loadingMore) {
-                    item(key = "loading-more") { Status("loading", busy = true) }
-                }
-                feed.moreTrouble?.let { problem ->
-                    item(key = "more-trouble") {
-                        Status(
-                            yt.troubleLine(problem),
-                            Modifier.gemPress(highlight = palette.text, onClick = feed::loadMore),
-                        )
-                    }
-                }
+                },
+            )
+        }
+        if (submitted.isEmpty()) {
+            linkError?.let { line -> item(key = "link-error") { Status(line) } }
+            return@GemList
+        }
+        feedRows(feed, yt::troubleLine, linkError, signIn = null, key = YouTubeVideo::videoId) { video ->
+            YouTubeVideoRow(video = video, detail = video.feedDetail, open = open, onOpenFailed = { linkError = NoLinkHandler })
+        }
+    }
+}
+
+/**
+ * The rows of a YouTube feed in a list: the line when a link would not open, the trouble line (a
+ * tap reads again) or, given [signIn], a row leading to sign-in when signed out, the feed's [row]s,
+ * then the loading line while more are read and the trouble line when they could not be (a tap
+ * tries again). The loading line before the first page and the empty line are the frame's; see
+ * [YouTubeFeedState.waiting] and [YouTubeFeedState.emptyLine].
+ */
+internal fun <T> LazyListScope.feedRows(
+    feed: YouTubeFeedState<T>,
+    troubleLine: (YouTubeTrouble) -> String,
+    linkError: String?,
+    signIn: (() -> Unit)?,
+    key: (T) -> Any,
+    row: @Composable (T) -> Unit,
+) {
+    linkError?.let { line -> item(key = "link-error") { Status(line) } }
+    feed.trouble?.let { problem ->
+        item(key = "trouble") {
+            if (problem == YouTubeTrouble.SignedOut && signIn != null) {
+                SignInRow(troubleLine(problem), signIn)
+            } else {
+                Status(troubleLine(problem), Modifier.gemPress(highlight = LocalPalette.current.text) { feed.load(fresh = true) })
             }
+        }
+    }
+    items(feed.items, key = key) { row(it) }
+    if (feed.loadingMore) item(key = "loading-more") { Status("loading", busy = true) }
+    feed.moreTrouble?.let { problem ->
+        item(key = "more-trouble") {
+            Status(troubleLine(problem), Modifier.gemPress(highlight = LocalPalette.current.text, onClick = feed::loadMore))
         }
     }
 }
 
 @Composable
 private fun SignInRow(detail: String, onSignIn: () -> Unit) {
-    Column(Modifier.fillMaxSize().padding(top = gemUnits(8f))) {
-        GemRow(
-            title = "sign in to youtube",
-            detail = detail,
-            detailLines = AllLines,
-            onClick = onSignIn,
-        )
-    }
+    GemRow(
+        title = "sign in to youtube",
+        detail = detail,
+        detailLines = AllLines,
+        onClick = onSignIn,
+    )
 }
 
 /**

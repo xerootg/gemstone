@@ -2,18 +2,14 @@ package io.github.xerootg.gemstone.settings
 
 import io.github.xerootg.gemstone.ui.Question
 import io.github.xerootg.gemstone.ui.LocalOverlay
+import io.github.xerootg.gemstone.ui.GemList
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -42,8 +38,6 @@ import io.github.xerootg.gemstone.ui.GemIcon
 import io.github.xerootg.gemstone.ui.GemScreen
 import io.github.xerootg.gemstone.ui.GemTextBox
 import io.github.xerootg.gemstone.ui.GemWideButton
-import io.github.xerootg.gemstone.ui.listFoot
-import io.github.xerootg.gemstone.ui.scrollBar
 import io.github.xerootg.gemstone.ui.gemUnits
 import io.github.xerootg.gemstone.ui.Explain
 import io.github.xerootg.gemstone.ui.busyLabel
@@ -55,8 +49,6 @@ import kotlinx.coroutines.withContext
 import io.github.xerootg.gemstone.ui.SettingRow
 import io.github.xerootg.gemstone.ui.SettingLink
 import io.github.xerootg.gemstone.ui.SettingsTop
-import io.github.xerootg.gemstone.ui.SettingsLead
-import io.github.xerootg.gemstone.ui.SettingsTail
 
 /** The backup page: how an import just ended, if one did, what an export is, then the two ways through it. */
 @Composable
@@ -135,7 +127,7 @@ fun ExportScreen(app: GemApp) {
     }
 
     GemScreen("export", contentTop = SettingsTop) {
-        FormList {
+        GemList(form = true) {
             item(key = "about") {
                 Explain("choose a passphrase to seal the file with. the file cannot be opened without it, and it cannot be recovered.", form = true)
             }
@@ -220,7 +212,7 @@ fun ImportScreen(app: GemApp) {
     }
 
     GemScreen("import", contentTop = SettingsTop) {
-        FormList {
+        GemList(form = true) {
             when (val now = step) {
                 ImportStep.Pick -> {
                     item(key = "about") {
@@ -357,18 +349,6 @@ private const val NotOpened = "wrong passphrase, or the file is damaged: nothing
 // Said before an import and after it, when the file has the owner's fonts chosen or holds shortcuts.
 private const val FontsLeftOut = "your font files are not in the file: pick them again on the typeface page. until then selawik is in use."
 private const val ShortcutsPinnedAgain = "a shortcut an app pinned to home itself, such as a web page or a contact, has to be pinned again from that app."
-
-/** A form's scrolling list, clear of the keyboard, starting where every settings page does. */
-@Composable
-private fun FormList(content: LazyListScope.() -> Unit) {
-    val list = rememberLazyListState()
-    LazyColumn(
-        Modifier.fillMaxSize().imePadding().scrollBar(list),
-        list,
-        contentPadding = PaddingValues(top = gemUnits(SettingsLead), bottom = listFoot() + gemUnits(SettingsTail)),
-        content = content,
-    )
-}
 
 // What the file is offered as, and what the picker shows: any file, as a phone's file manager
 // may have given a copied export any type.

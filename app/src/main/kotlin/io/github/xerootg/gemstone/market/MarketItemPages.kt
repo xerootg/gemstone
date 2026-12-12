@@ -1,20 +1,14 @@
 package io.github.xerootg.gemstone.market
 
+import io.github.xerootg.gemstone.ui.GemList
 import io.github.xerootg.gemstone.offline.keepButton
-import io.github.xerootg.gemstone.ui.scrollBar
-import androidx.compose.foundation.lazy.rememberLazyListState
 import io.github.xerootg.gemstone.ui.hangFrom
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
@@ -43,7 +37,6 @@ import io.github.xerootg.gemstone.ui.HeaderPicture
 import io.github.xerootg.gemstone.ui.LocalPalette
 import io.github.xerootg.gemstone.ui.PressText
 import io.github.xerootg.gemstone.ui.PageHeader
-import io.github.xerootg.gemstone.ui.RunOut
 import io.github.xerootg.gemstone.ui.ToolbarAction
 import io.github.xerootg.gemstone.ui.GemIcon
 import io.github.xerootg.gemstone.ui.GemText
@@ -206,16 +199,7 @@ private val SongAlbum = GemType.Second.copy(fontWeight = FontWeight.SemiBold)
 
 /** The scrolling part of an item page, from [top] units down, moving in depth as one block. */
 @Composable
-private fun Area(top: Float, content: LazyListScope.() -> Unit) {
-    val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    val list = rememberLazyListState()
-    LazyColumn(
-        Modifier.fillMaxSize().padding(top = gemUnits(top)).gemContent().scrollBar(list),
-        list,
-        contentPadding = PaddingValues(top = gemUnits(16f), bottom = bottom + gemUnits(RunOut)),
-        content = content,
-    )
-}
+private fun Area(top: Float, content: LazyListScope.() -> Unit) = GemList(Modifier.gemContent(), top = top, content = content)
 
 /** The status line under the toolbar: which catalogue this is from. */
 @Composable

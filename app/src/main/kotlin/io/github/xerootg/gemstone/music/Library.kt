@@ -36,6 +36,7 @@ import io.github.xerootg.gemstone.offline.Offline
 import io.github.xerootg.gemstone.offline.groupEntries
 import io.github.xerootg.gemstone.offline.itemEntries
 import io.github.xerootg.gemstone.sources.troubleLine
+import io.github.xerootg.gemstone.ui.FaintSquare
 import io.github.xerootg.gemstone.ui.LocalOverlay
 import io.github.xerootg.gemstone.ui.LocalPalette
 import io.github.xerootg.gemstone.ui.MenuAction
@@ -132,16 +133,13 @@ fun CroppedArt(
             placeholder -> Box(
                 Modifier.size(width, height)
                     .padding(standIn?.inset ?: Dp(0f))
-                    .background(standIn?.colour ?: palette.text.copy(alpha = 0.2f)),
+                    .background(standIn?.colour ?: palette.text.copy(alpha = FaintSquare)),
             )
         }
         // Over the square, not inside it, so an inset square does not move what is written on it.
         if (image == null && placeholder && art.done) missing()
     }
 }
-
-/** The gap a list leaves above its first line, in units. */
-const val ListGap = 16f
 
 /**
  * What library rows can do: play, queue, start a mix, keep on the phone, and open deeper pages.

@@ -1,14 +1,13 @@
 package io.github.xerootg.gemstone.music
 
+import io.github.xerootg.gemstone.ui.GemList
+import io.github.xerootg.gemstone.ui.LoadingLook
 import io.github.xerootg.gemstone.ui.baselineAt
 import io.github.xerootg.gemstone.ui.hangFrom
 import io.github.xerootg.gemstone.ui.TypeText
-import androidx.compose.foundation.lazy.rememberLazyListState
-import io.github.xerootg.gemstone.ui.scrollBar
 import io.github.xerootg.gemstone.ui.RowText
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -17,7 +16,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -88,8 +86,6 @@ import io.github.xerootg.gemstone.ui.gemUnits
 import io.github.xerootg.gemstone.ui.AllLines
 import io.github.xerootg.gemstone.ui.Shaded
 import io.github.xerootg.gemstone.ui.GemText
-import io.github.xerootg.gemstone.ui.RunOut
-import io.github.xerootg.gemstone.ui.listFoot
 import io.github.xerootg.gemstone.ui.SongHeadingRoom
 import io.github.xerootg.gemstone.ui.Status
 import kotlinx.coroutines.Dispatchers
@@ -165,15 +161,23 @@ fun ArtistPage(app: GemApp, artist: Artist, open: (Screen, HeroOrigin?) -> Unit)
             HoldTiming {
                 GemPivot(Sections, caption = artist.name) { page ->
                     when (page) {
-                        0 -> Listing {
+                        // The owner's own albums and songs fade in under the toolbar as they arrive;
+                        // until then faint covers, or the loading line, stand where they will be:
+                        // the covers under the room of the heading that comes with the albums.
+                        0 -> GemList(loading = albums == null, placeholder = LoadingLook.Covers, standInLead = AlbumHeadingRoom) {
                             toolbar(actions, artist, mixBlocked)
-                            albums?.let { albumRows(actions, it) }
-                            storeAlbums(market, ArtistFill.albums(catalogue.side, albums), catalogue.retry)
+                            // The catalogue's part waits on the owner's own, which it leaves out.
+                            if (albums != null) {
+                                albumRows(actions, albums)
+                                storeAlbums(market, ArtistFill.albums(catalogue.side, albums), catalogue.retry)
+                            }
                         }
-                        1 -> Listing {
+                        1 -> GemList(loading = tracks == null) {
                             toolbar(actions, artist, mixBlocked)
-                            tracks?.let { songRows(actions, it, onPhone) }
-                            storeSongs(market, ArtistFill.songs(catalogue.side, tracks), catalogue.retry)
+                            if (tracks != null) {
+                                songRows(actions, tracks, onPhone)
+                                storeSongs(market, ArtistFill.songs(catalogue.side, tracks), catalogue.retry)
+                            }
                         }
                         2 -> Section(
                             ArtistFill.section(own, catalogue.side, "no biography", { it.biography.ifBlank { null } }, { it.description.ifBlank { null } }),
@@ -245,24 +249,13 @@ private fun LazyListScope.toolbar(actions: MusicActions, artist: Artist, mixBloc
         actions.mix.start(artist.name, MixSeed.Artist(artist.name))
     }
     item {
-        Column(Modifier.padding(top = gemUnits(16f))) {
+        Column {
             // The heading over the list follows the toolbar directly.
             GemToolbar(listOf(mix) + playAndQueue(actions, artist.id), gap = 0f)
             // The greyed button already speaks the reason; the line is for the eye only, not read twice.
             if (mixBlocked != null) Status(mixBlocked, Modifier.clearAndSetSemantics {}, color = LocalPalette.current.text.copy(alpha = 0.4f))
         }
     }
-}
-
-@Composable
-private fun Listing(content: LazyListScope.() -> Unit) {
-    val list = rememberLazyListState()
-    LazyColumn(
-        Modifier.fillMaxSize().scrollBar(list),
-        list,
-        contentPadding = PaddingValues(bottom = listFoot() + gemUnits(RunOut)),
-        content = content,
-    )
 }
 
 /**
@@ -287,7 +280,7 @@ private fun <T> Section(
     if (fill is Fill.Shown) return content(fill.value, fill.from)
     // In a list like the content's own, so on a short or turned screen the line and its retry
     // can still be scrolled to under a tall name.
-    Listing {
+    GemList {
         item {
             Column(Modifier.padding(top = gemUnits(lineTop))) {
                 if (above != null) {
@@ -388,7 +381,7 @@ private fun <T> LazyListScope.storeRows(
 /** The artist's name, very large over two lines at most, the catalogue it came [from] if any, and the biography. */
 @Composable
 private fun Biography(name: String, biography: String, from: String?) {
-    Listing {
+    GemList {
         item { ArtistName(name) }
         if (from != null) item { FromLine(from, top = 8f) }
         item {
@@ -449,7 +442,7 @@ private fun LeadIn(from: String?, partly: Boolean = false) {
 private fun Pictures(name: String, pictures: List<String>, from: String?, partly: Boolean) {
     val palette = LocalPalette.current
     val ink = palette.text.copy(alpha = 0.7f)
-    Listing {
+    GemList {
         item { LeadIn(from, partly) }
         itemsIndexed(pictures.chunked(2)) { row, pair ->
             Row {
@@ -489,7 +482,7 @@ private val RelatedCrop = BiasAlignment(0f, ArtistLayout.RelatedBias)
  */
 @Composable
 private fun Related(actions: MusicActions, related: List<RelatedArtist>, from: String?) {
-    Listing {
+    GemList {
         item { LeadIn(from) }
         items(related) { RelatedTile(actions, it) }
     }

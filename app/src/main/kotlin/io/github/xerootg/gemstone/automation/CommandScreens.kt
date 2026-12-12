@@ -1,6 +1,7 @@
 package io.github.xerootg.gemstone.automation
 
 import io.github.xerootg.gemstone.ui.Question
+import io.github.xerootg.gemstone.ui.GemList
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ShortcutInfo
@@ -10,13 +11,7 @@ import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.asPaddingValues
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBars
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
@@ -105,16 +100,19 @@ private fun LookWhileInFront(app: GemApp, kind: CommandActions<*>, always: Boole
  */
 @Composable
 fun <T : Command> CommandSection(app: GemApp, kind: CommandActions<T>, focus: String?, open: (Screen) -> Unit, onConfirm: (Confirmation) -> Unit) {
-    val items = kind.store.items.collectAsState().value ?: return Status("loading", busy = true)
+    val items = kind.store.items.collectAsState().value
     val unreadable by kind.store.unreadable.collectAsState()
     // Passed to each row, so a row greys or comes back as soon as a look says so.
     val look by kind.look.collectAsState()
-    LookWhileInFront(app, kind)
-    // Only for the moment the section takes to go: what to do about it is in settings.
-    if (unreadable) return Status(kind.unreadableLine)
-    val focused = items.indexOfFirst { "${kind.id}:${it.id}" == focus }
-    val state = rememberLazyListState(initialFirstVisibleItemIndex = focused.coerceAtLeast(0))
-    LazyColumn(Modifier.fillMaxSize(), state, contentPadding = WindowInsets.navigationBars.asPaddingValues()) {
+    if (items != null) LookWhileInFront(app, kind)
+    // Made afresh as the commands arrive, so it opens at the focused one; the list itself stays,
+    // so what arrives fades in where the loading line stood.
+    val state = key(items == null) {
+        rememberLazyListState(initialFirstVisibleItemIndex = items?.indexOfFirst { "${kind.id}:${it.id}" == focus }?.coerceAtLeast(0) ?: 0)
+    }
+    // The unreadable line only for the moment the section takes to go: what to do about it is in settings.
+    GemList(state = state, loading = items == null, empty = kind.unreadableLine.takeIf { unreadable }) {
+        if (items == null || unreadable) return@GemList
         items(items, key = { it.id }) { command ->
             val action = kind.action(command, look)
             val menu = listOf(pinEntry(app, action), settingsEntry(open, Screen.CommandForm(kind.id, command.id)))
@@ -276,10 +274,15 @@ fun ShortcutPickerScreen(app: GemApp, open: (Screen) -> Unit) {
         }
     }
     GemScreen("add an app shortcut") {
-        val read = offered ?: return@GemScreen Status("loading", busy = true)
-        val list = read.list ?: return@GemScreen Status(shortcutBlockedLine(ShortcutState.NotHome, null).orEmpty())
-        if (list.isEmpty()) return@GemScreen Status("no app on this phone offers a shortcut")
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = WindowInsets.navigationBars.asPaddingValues()) {
+        val list = offered?.list
+        val empty = when {
+            offered == null -> null
+            list == null -> shortcutBlockedLine(ShortcutState.NotHome, null).orEmpty()
+            list.isEmpty() -> "no app on this phone offers a shortcut"
+            else -> null
+        }
+        GemList(loading = offered == null, empty = empty) {
+            if (list == null) return@GemList
             items(list, key = { (entry, info) -> "${entry.key}|${info.id}" }) { (entry, info) ->
                 val label = info.shortLabel?.toString()?.takeIf { it.isNotBlank() } ?: info.id
                 GemRow(label, detail = entry.label) {
@@ -332,7 +335,7 @@ private fun ShortcutForm(app: GemApp, id: String?, pick: PickedShortcut?, close:
     val kind = app.automation.appShortcuts
     val existing = remember(id) { kind.store.items.value?.firstOrNull { it.id == id } }
     // Neither a pick nor a saved one (it was removed meanwhile): nothing to show.
-    val base = existing ?: pick?.let { ShortcutCommand("", it.label, it.appKey, it.appName, it.shortcutId) } ?: return GemScreen("app shortcut") { Status(CommandActions.GONE) }
+    val base = existing ?: pick?.let { ShortcutCommand("", it.label, it.appKey, it.appName, it.shortcutId) } ?: return GemScreen("app shortcut") { GemList(empty = CommandActions.GONE) }
     var name by remember { mutableStateOf(base.name) }
     var guarded by remember { mutableStateOf(base.guarded) }
     CommandFormFrame(
@@ -410,7 +413,7 @@ private fun <T : Command> CommandFormFrame(
     var saving by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     GemScreen(title) {
-        LazyColumn(Modifier.fillMaxSize().imePadding(), contentPadding = WindowInsets.navigationBars.asPaddingValues()) {
+        GemList(form = true) {
             item(key = "about") { Explain(about, form = true) }
             fields.forEachIndexed { index, field -> item(key = "field$index") { field() } }
             item(key = "risk") { GuardedChoice(guarded, onGuarded) }
