@@ -822,9 +822,11 @@ toward you), not sideways.
 - `GemPivot`: the twist strip of section names over swipeable pages. The sections loop: the
   current name sits at the left and every other follows it in order, round past the last to
   the first, so a swipe either way always reaches the next one, and a tapped name is reached
-  the shortest way round. The names can be dragged as well as the pages. A page that moves the
-  twist itself keeps a `PivotState`. The messaging page arrives more slowly, its strip
-  growing from further down.
+  the shortest way round. The names can be dragged as well as the pages. The section in view is
+  held by its name: when sections come or go, on screen or while the twist was away, it stays on
+  (or comes back to) that section, which keeps what it held. A page that moves the twist itself
+  keeps a `PivotState`. The messaging page arrives more slowly, its strip growing from further
+  down.
 - `Modifier.gemMotion(Moves)`: one part's own move in depth for each kind of transition, with
   its delay and length in frames; the kinds' tables are built from it, and now playing moves
   its many parts with it directly. Every move is drawn by `Depth.at`: the distance is what is
