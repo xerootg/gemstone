@@ -12,10 +12,12 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import io.github.xerootg.gemstone.media.MediaSource
 import io.github.xerootg.gemstone.ui.Lettered
+import io.github.xerootg.gemstone.ui.Seek
 import io.github.xerootg.gemstone.ui.lettered
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -67,15 +69,22 @@ class Pages<T> internal constructor(private val scope: CoroutineScope, private v
     /**
      * Reads on until something filed under [letter] is in, or the list ends, or the seek has
      * read [SEEK_BUDGET] more items, so the index can jump to a letter the pages read so far
-     * have not reached; says whether something filed under it is in. A letter's names need not
-     * sit together in the order the list is read (an accented title files under its plain letter
-     * but can sort after Z), so nothing short of finding one, or the end, settles that a letter
-     * has none. Each read is twice as long as the last, up to [LONGEST]: the far end of a long
-     * list is a handful of reads away, not hundreds. A seek cut short by the budget is taken up
-     * where it stopped by the next one, and once the list has ended every letter is known.
+     * have not reached. A letter's names need not sit together in the order the list is read
+     * (an accented title files under its plain letter but can sort after Z), so nothing short of
+     * finding one, or reading to the end, settles that a letter has none. Each read is twice as
+     * long as the last, up to [LONGEST]: the far end of a long list is a handful of reads away,
+     * not hundreds.
+     *
+     * Says [Seek.Found] once something filed under it is in, and [Seek.Absent] only when the
+     * list was read to its end without one. A seek cut short, by its budget or by a restart that
+     * dropped it, says [Seek.NotYet]: the letter may still be ahead, and the next seek takes up
+     * where this one stopped.
      */
-    suspend fun seek(letter: String, letterOf: (T) -> String): Boolean {
-        then {
+    suspend fun seek(letter: String, letterOf: (T) -> String): Seek {
+        // Once this list's scope has ended nothing more will ever be read.
+        if (!scope.isActive) return if (filedUnder(items.orEmpty(), 0, letter, letterOf)) Seek.Found else Seek.Absent
+        var settled = false
+        val reading = then {
             var count = PAGE
             var read = 0
             // Only what each read brought in is looked through again.
@@ -84,14 +93,22 @@ class Pages<T> internal constructor(private val scope: CoroutineScope, private v
                 val have = items ?: break
                 if (filedUnder(have, checked, letter, letterOf)) break
                 checked = have.size
-                if (done || read >= SEEK_BUDGET) break
+                if (done) break
+                if (read >= SEEK_BUDGET) return@then
                 grow(have, count)
                 read += count
                 count = (count * 2).coerceAtMost(LONGEST)
             }
-        }.join()
-        return filedUnder(items.orEmpty(), 0, letter, letterOf)
+            settled = true
+        }
+        reading.join()
+        return when {
+            filedUnder(items.orEmpty(), 0, letter, letterOf) -> Seek.Found
+            settled && done -> Seek.Absent
+            else -> Seek.NotYet
+        }
     }
+
     /** Reads on until at least [count] items are in or the list ends, then gives what is in. */
     suspend fun upTo(count: Int): List<T> {
         then {

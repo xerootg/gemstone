@@ -13,14 +13,12 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import kotlinx.coroutines.flow.filter
-import kotlinx.coroutines.launch
 
 /** A row of an alphabetical list: the letter marker in front of a group, or one item. */
 sealed interface LetterRow<out T> {
@@ -77,7 +75,7 @@ fun <T> LetteredList(
     marker: MarkerShape = MarkerShape.Row,
     topGap: Float = 0f,
     onNearEnd: (() -> Unit)? = null,
-    onSeek: (suspend (String) -> Boolean)? = null,
+    onSeek: (suspend (String) -> Seek)? = null,
     row: @Composable (item: T) -> Unit,
 ) {
     val state = rememberLazyListState()
@@ -105,16 +103,24 @@ fun <T> LetteredList(
 /**
  * The index for [list], scrolling with [scrollTo] to the row of the letter touched. While a
  * paged list is incomplete every letter is offered, since any may still be on its way; one
- * not read yet is handed to [onSeek], which reads on and says whether that letter turned up,
- * and the list scrolls there once it arrives (see [landing]).
+ * not read yet is handed to [onSeek] until it is settled (see [seekUntilSettled]), and the list
+ * scrolls there once it arrives (see [landing]). A later touch, or the index leaving, stops
+ * waiting for the earlier one.
  */
 @Composable
-fun <T> LetterIndex(list: Lettered<T>, onSeek: (suspend (String) -> Boolean)?, modifier: Modifier, scrollTo: (Int) -> Unit) {
+fun <T> LetterIndex(list: Lettered<T>, onSeek: (suspend (String) -> Seek)?, modifier: Modifier, scrollTo: (Int) -> Unit) {
     val seeking = onSeek != null && !list.complete
-    val scope = rememberCoroutineScope()
+    val currentSeek by rememberUpdatedState(onSeek)
     var wanted by remember { mutableStateOf<String?>(null) }
-    // What the seek for [wanted] found; null while it is still reading.
-    var found by remember { mutableStateOf<Boolean?>(null) }
+    // What the seek for [wanted] settled on; null while it is still reading.
+    var found by remember { mutableStateOf<Seek?>(null) }
+    LaunchedEffect(wanted) {
+        val letter = wanted ?: return@LaunchedEffect
+        val seek = currentSeek ?: return@LaunchedEffect
+        val result = seekUntilSettled(letter, seek)
+        // A touch made since may not have stopped this one yet; its answer is not for it.
+        if (wanted == letter) found = result
+    }
     LaunchedEffect(list, wanted, found) {
         val letter = wanted ?: return@LaunchedEffect
         val land = landing(letter, list, found) ?: return@LaunchedEffect
@@ -128,14 +134,32 @@ fun <T> LetterIndex(list: Lettered<T>, onSeek: (suspend (String) -> Boolean)?, m
             wanted = null
             list.rowOf(letter).takeIf { it >= 0 }?.let(scrollTo)
         } else {
-            wanted = letter
             found = null
-            scope.launch {
-                val result = onSeek(letter)
-                // A later touch has its own seek; this one's answer is not for it.
-                if (wanted == letter) found = result
-            }
+            wanted = letter
         }
+    }
+}
+
+/** What a seek for a letter the list has not reached yet came to. */
+enum class Seek {
+    /** Something filed under the letter is in. */
+    Found,
+
+    /** The list was read to its end and nothing is filed under the letter. */
+    Absent,
+
+    /** The seek stopped short of settling it; the letter may still be further on. */
+    NotYet,
+}
+
+/**
+ * Asks [seek] for [letter] again for as long as it stops short, so one touch reads on until the
+ * letter turns up or the list ends, each read still bounded and cancellable between seeks.
+ */
+internal suspend fun seekUntilSettled(letter: String, seek: suspend (String) -> Seek): Seek {
+    while (true) {
+        val result = seek(letter)
+        if (result != Seek.NotYet) return result
     }
 }
 
@@ -148,13 +172,13 @@ internal value class Landing(val letter: String?)
 /**
  * Where a touch at [letter] lands in [list] as read so far, or null while that is still to be
  * waited for. It lands on its own letter once that is in. Until then it waits while the seek is
- * reading ([found] null) or has found the letter and the list has yet to show it ([found] true);
- * once nothing more is coming for it (the list is complete, or the seek ended without finding
- * it) it lands on the nearest letter that has something.
+ * reading ([found] null) or has found the letter and the list has yet to show it; only once
+ * nothing more can come for it (the list is complete, or the seek read to the end without
+ * finding it) does it land on the nearest letter that has something.
  */
-internal fun landing(letter: String, list: Lettered<*>, found: Boolean?): Landing? = when {
+internal fun landing(letter: String, list: Lettered<*>, found: Seek?): Landing? = when {
     letter in list.letters -> Landing(letter)
-    list.complete || found == false -> Landing(nearestLetter(letter, list.letters))
+    list.complete || found == Seek.Absent -> Landing(nearestLetter(letter, list.letters))
     else -> null
 }
 

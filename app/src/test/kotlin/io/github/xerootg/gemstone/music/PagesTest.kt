@@ -7,12 +7,16 @@ import io.github.xerootg.gemstone.ui.IndexLetters
 import io.github.xerootg.gemstone.ui.Landing
 import io.github.xerootg.gemstone.ui.LetterRow
 import io.github.xerootg.gemstone.ui.landing
-import io.github.xerootg.gemstone.ui.nearestLetter
+import io.github.xerootg.gemstone.ui.Seek
+import io.github.xerootg.gemstone.ui.seekUntilSettled
 import io.github.xerootg.gemstone.ui.groupLetter
 import io.github.xerootg.gemstone.ui.lettered
+import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.yield
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -51,7 +55,7 @@ class PagesTest {
         assertEquals(setOf("A"), lettered(first, Video::sortName) { it.id.encoded }.letters)
         assertFalse(Pages.filedUnder(first, 0, "M") { groupLetter(it.sortName) })
 
-        assertTrue(pages.seek("M") { groupLetter(it.sortName) })
+        assertEquals(Seek.Found, pages.seek("M") { groupLetter(it.sortName) })
         assertTrue(pages.items!!.any { groupLetter(it.sortName) == "M" })
     }
 
@@ -59,7 +63,7 @@ class PagesTest {
     fun seekToALetterWithNothingEndsAtTheList() = runBlocking {
         val pages = Pages(this) { from, count -> LocalLibrary.pageOf(names.filter { !it.startsWith("z") }, from, count) }
         pages.restart()
-        assertFalse(pages.seek("Z") { groupLetter(it) })
+        assertEquals(Seek.Absent, pages.seek("Z") { groupLetter(it) })
         assertTrue(pages.done)
     }
 
@@ -106,35 +110,77 @@ class PagesTest {
         pages.upTo(0)
         assertFalse(pages.items!!.contains("émile"))
 
-        assertTrue(pages.seek("E") { groupLetter(it) })
+        assertEquals(Seek.Found, pages.seek("E") { groupLetter(it) })
         val list = lettered(pages.items!!, { it }, pages.done) { it }
         assertTrue("E" in list.letters)
         // The touch lands on E, where the list files the accented title, not on the next letter.
-        assertEquals(Landing("E"), landing("E", list, true))
+        assertEquals(Landing("E"), landing("E", list, Seek.Found))
         assertEquals("émile", list.rows[list.rowOf("E") + 1].let { (it as LetterRow.Item).item })
     }
 
+    // Far longer than one seek reads: 2000 names under each of A to Y.
+    private val long = IndexLetters.drop(1).dropLast(1).flatMap { letter -> (1..2000).map { "$letter%04d".format(it).lowercase() } }
+
     @Test
-    fun seekForALetterWithNothingStopsAtItsBudgetAndTheNextTakesUpFromThere() = runBlocking {
-        // Far longer than one seek reads, with nothing under Z.
-        val long = IndexLetters.drop(1).dropLast(1).flatMap { letter -> (1..2000).map { "$letter%04d".format(it).lowercase() } }
+    fun aSeekCutShortByItsBudgetIsNotTakenForALetterWithNothing() = runBlocking {
         val pages = Pages(this) { from, count -> LocalLibrary.pageOf(long, from, count) }
         pages.restart()
         pages.upTo(0)
 
-        assertFalse(pages.seek("Z") { groupLetter(it) })
+        // Y is there, but past what one seek reads: not found yet, and not absent either.
+        assertEquals(Seek.NotYet, pages.seek("Y") { groupLetter(it) })
         assertFalse(pages.done)
         val first = pages.items!!.size
         assertTrue(first in Pages.SEEK_BUDGET..Pages.SEEK_BUDGET + Pages.PAGE + Pages.LONGEST)
-        // Nothing more is coming for this touch: it lands on the nearest letter read.
+        assertTrue(pages.items!!.none { groupLetter(it) == "Y" })
+        // So the touch keeps waiting instead of landing on the last letter read.
         val list = lettered(pages.items!!, { it }, pages.done) { it }
-        assertEquals(Landing(nearestLetter("Z", list.letters)), landing("Z", list, false))
+        assertNull(landing("Y", list, null))
 
-        // Touched again, it reads on from where it stopped, to the end.
-        assertFalse(pages.seek("Z") { groupLetter(it) })
+        // The next seek takes up where this one stopped.
+        assertEquals(Seek.Found, pages.seek("Y") { groupLetter(it) })
         assertTrue(pages.items!!.size > first)
+    }
+
+    @Test
+    fun oneTouchOnALetterBeyondTheBudgetLandsOnIt() = runBlocking {
+        val pages = Pages(this) { from, count -> LocalLibrary.pageOf(long, from, count) }
+        pages.restart()
+        pages.upTo(0)
+
+        val result = seekUntilSettled("Y") { letter -> pages.seek(letter) { groupLetter(it) } }
+        assertEquals(Seek.Found, result)
+        val list = lettered(pages.items!!, { it }, pages.done) { it }
+        assertEquals(Landing("Y"), landing("Y", list, result))
+    }
+
+    @Test
+    fun oneTouchOnALetterWithNothingReadsToTheEndBeforeLandingElsewhere() = runBlocking {
+        val pages = Pages(this) { from, count -> LocalLibrary.pageOf(long, from, count) }
+        pages.restart()
+        pages.upTo(0)
+
+        val result = seekUntilSettled("Z") { letter -> pages.seek(letter) { groupLetter(it) } }
+        assertEquals(Seek.Absent, result)
         assertTrue(pages.done)
         assertEquals(long, pages.items)
+        val list = lettered(pages.items!!, { it }, pages.done) { it }
+        assertEquals(Landing("Y"), landing("Z", list, result))
+    }
+
+    @Test
+    fun aSeekDroppedByARestartIsNotTakenForALetterWithNothing() = runBlocking {
+        val pages = Pages(this, ::fetch)
+        pages.restart()
+        pages.upTo(0)
+
+        val seek = async { pages.seek("S") { groupLetter(it) } }
+        yield()
+        // The source changed while the seek was waiting to read: the restart drops it.
+        pages.restart()
+        assertEquals(Seek.NotYet, seek.await())
+        // Asked again, it reads on from the fresh list and finds it.
+        assertEquals(Seek.Found, pages.seek("S") { groupLetter(it) })
     }
 
     @Test

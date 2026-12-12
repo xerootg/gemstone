@@ -12,16 +12,27 @@ class LetteredTest {
         // While the seek reads, the touch waits, though F (after E) is already in.
         assertNull(landing("E", read, null))
         // The seek found E but the list has yet to show it: still waiting.
-        assertNull(landing("E", read, true))
+        assertNull(landing("E", read, Seek.Found))
         // Once it is in, its own letter.
         val arrived = lettered(listOf("abba", "fame", "émile"), { it }, complete = false) { it }
-        assertEquals(Landing("E"), landing("E", arrived, true))
-        // The seek ended without it: the nearest letter that has something.
-        assertEquals(Landing("F"), landing("E", read, false))
+        assertEquals(Landing("E"), landing("E", arrived, Seek.Found))
+        // A seek that stopped short has not settled it: still waiting.
+        assertNull(landing("E", read, Seek.NotYet))
+        // The seek read to the end without it: the nearest letter that has something.
+        assertEquals(Landing("F"), landing("E", read, Seek.Absent))
         // A complete list never waits.
         val whole = lettered(listOf("abba", "fame"), { it }) { it }
         assertEquals(Landing("F"), landing("E", whole, null))
         assertEquals(Landing(null), landing("E", lettered(emptyList<String>(), { it }) { it }, null))
+    }
+
+    @Test
+    fun aTouchSeeksAgainUntilTheLetterIsSettled() = kotlinx.coroutines.runBlocking {
+        val answers = ArrayDeque(listOf(Seek.NotYet, Seek.NotYet, Seek.Found))
+        var asked = 0
+        assertEquals(Seek.Found, seekUntilSettled("Q") { asked++; answers.removeFirst() })
+        assertEquals(3, asked)
+        assertEquals(Seek.Absent, seekUntilSettled("Q") { Seek.Absent })
     }
 
     private fun headers(list: Lettered<String>) = list.rows.filterIsInstance<LetterRow.Header>().map { it.letter }
