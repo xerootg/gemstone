@@ -380,6 +380,47 @@ class AbsOfflineTest {
     }
 
     @Test
+    fun aLiveReportWithALostAnswerIsNamedInTheNextPlaceSoItsNoteIsKnownAfterARestart() = runBlocking {
+        val written = java.util.concurrent.CopyOnWriteArrayList<Double>()
+        val noted = java.util.concurrent.atomic.AtomicLong()
+        val restartedYet = java.util.concurrent.atomic.AtomicBoolean(false)
+        server.dispatcher = object : okhttp3.mockwebserver.Dispatcher() {
+            override fun dispatch(request: okhttp3.mockwebserver.RecordedRequest): MockResponse {
+                val path = request.requestUrl!!.encodedPath
+                val body = request.body.readUtf8()
+                return when {
+                    path.endsWith("/play/ep-2") -> MockResponse().setBody(AbsCanned.episodeSession).setHeader("Content-Type", "application/json")
+                    // The session report reaches the server, which notes the place, but no answer comes back.
+                    path.contains("/sync") -> {
+                        if (noted.get() == 0L) noted.set(now)
+                        MockResponse().setSocketPolicy(okhttp3.mockwebserver.SocketPolicy.DISCONNECT_AFTER_REQUEST)
+                    }
+                    request.method == "PATCH" -> {
+                        written += Json.parseToJsonElement(body).jsonObject["currentTime"]!!.jsonPrimitive.double
+                        MockResponse().setBody("{}")
+                    }
+                    else -> if (!restartedYet.get()) MockResponse().setResponseCode(404) else MockResponse().setBody("""{"lastUpdate":${noted.get() + 60_000},"currentTime":700.0}""")
+                }
+            }
+        }
+        val source = source()
+        source.stream(episode)
+        source.report(episode, PlayReport(PlayReport.Stage.Started, 0, paused = false))
+        source.report(episode, PlayReport(PlayReport.Stage.Progress, 700_000, paused = false))
+        // A newer place is reported offline, then the app starts again.
+        now += 5_000
+        network.reach.value = Reach.None
+        source.report(episode, PlayReport(PlayReport.Stage.Progress, 800_000, paused = true))
+        network.reach.value = Reach.Internet
+        restartedYet.set(true)
+        val restarted = Outboxes(blobs, "places", WaitingPlace.serializer()).of(Identity("https://books.example/", "owner", "abs-1"))
+        source(box = restarted).sendPlaces()?.join()
+        // The server's later note is the session report's own: the newer place still goes.
+        assertEquals(listOf(800.0), written.toList())
+        assertTrue(restarted.waiting().isEmpty())
+    }
+
+    @Test
     fun aPlaceThatWaitsIsStampedWhenItWasReportedNotWhenItsReportFailed() = runBlocking {
         server.dispatcher = object : okhttp3.mockwebserver.Dispatcher() {
             override fun dispatch(request: okhttp3.mockwebserver.RecordedRequest): MockResponse {

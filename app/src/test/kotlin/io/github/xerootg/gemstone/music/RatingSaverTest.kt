@@ -250,6 +250,28 @@ class RatingSaverTest {
     }
 
     @Test
+    fun nothingIsKeptForRatingsReplacedWhileTheyWait() = runBlocking {
+        val source = Slow()
+        val blobs = MapBlobs()
+        val saver = saver(source, blobs)
+        // The first is on its way; two more taps follow, each replacing the last before it is tried.
+        saver.set(song, Rating.Liked)
+        settle()
+        saver.set(song, Rating.Disliked)
+        settle()
+        saver.set(song, Rating.Neutral)
+        settle()
+        // Only the one still waiting to be tried keeps what it needs to say how it went.
+        assertEquals(1, saver.waitingCallbacks)
+        source.asked[0].second.complete(null)
+        settle()
+        source.asked[1].second.complete(null)
+        settle()
+        assertEquals(listOf(Rating.Liked, Rating.Neutral), source.asked.map { it.first })
+        assertEquals(0, saver.waitingCallbacks)
+    }
+
+    @Test
     fun aReplayNeverSendsAnOlderRatingAfterANewerOneWasSaved() = runBlocking {
         val source = Slow()
         val blobs = MapBlobs()

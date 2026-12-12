@@ -225,6 +225,9 @@ class Outbox<T> internal constructor(
         /** The entries waiting, in line, read now. */
         fun waiting(): List<OutboxEntry<T>> = this@Outbox.waiting()
 
+        /** Every entry, those on their way included, as it is now. */
+        fun entries(): List<OutboxEntry<T>> = synchronized(lock) { ensure().toList() }
+
         /** Writes [value] down for [target], as [put] does, from inside a turn. */
         fun put(target: String, value: T, coalesce: Boolean): OutboxEntry<T>? = if (open) this@Outbox.put(target, value, coalesce) else null
 

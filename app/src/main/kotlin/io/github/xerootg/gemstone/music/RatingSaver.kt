@@ -103,7 +103,12 @@ class RatingSaver(
 
     init {
         // Ratings left waiting when the app last closed show again, under any set since.
-        if (outboxes != null) scope.launch { outboxes.all.collect { recompute() } }
+        if (outboxes != null) scope.launch {
+            outboxes.all.collect { all ->
+                recompute()
+                forgetGone(all)
+            }
+        }
     }
 
     /** What to show for [id]: a rating still saving, or else what the source knows. */
@@ -256,6 +261,24 @@ class RatingSaver(
         onTrouble(trouble)
         show(Notice(id, notSavedLine(trouble)))
     }
+
+    // Lets go of what was kept for entries no longer in their outbox: replaced by a later tap,
+    // or let go with their identity. One replaced while on its way says nothing when it settles
+    // (a newer rating speaks for the song), so nothing it needs is lost.
+    // An entry newer than the picture handled here (put since) is kept for the next one.
+    private fun forgetGone(all: Map<Identity, List<OutboxEntry<Rating>>>) {
+        val keep: (Pair<Identity, Long>) -> Boolean = { (identity, seq) ->
+            val entries = all[identity]
+            entries != null && (entries.any { it.seq == seq } || seq > (entries.maxOfOrNull { it.seq } ?: Long.MIN_VALUE))
+        }
+        synchronized(live) {
+            live.keys.retainAll(keep)
+            why.keys.retainAll(keep)
+        }
+    }
+
+    /** How many first attempts still wait to say how they went; for tests. */
+    internal val waitingCallbacks: Int get() = synchronized(live) { live.size }
 
     // What shows: the ratings waiting in every outbox, under the taps not yet in one.
     // Worked out and published under one lock, so an older picture is never published over a newer one.

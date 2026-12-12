@@ -220,6 +220,15 @@ class AudiobookshelfSource internal constructor(
         }
     }
 
+    // The older places for [path] a new one replaces that may have reached the server: those named
+    // by the entry it replaces, and that entry itself when it was sent, or on its way (a few,
+    // newest last). One never sent is not among them.
+    private fun replacedHistory(entries: List<OutboxEntry<WaitingPlace>>, path: String): List<PlaceTried> {
+        val older = entries.lastOrNull { it.target == path } ?: return emptyList()
+        val sent = older.state == EntryState.Sending || older.maybeArrived
+        return if (sent) (older.value.before + PlaceTried(older.value.positionMs, older.value.at)).takeLast(triedKept) else older.value.before
+    }
+
     // Whether the server's place is one of the older ones [place] replaced here
     // ([WaitingPlace.before]), to the second it is kept to: this phone's own write, not a place
     // heard elsewhere. Known from what the outbox kept, so it holds after a lost answer or a
@@ -440,8 +449,14 @@ class AudiobookshelfSource internal constructor(
             }
             // A missed report only leaves the place a little behind; not worth troubling the owner.
             warn("could not report listening: ${e.message}")
-            // Out of reach, the place waits on the phone to be written when the server is back.
-            if (outOfReach(e.trouble) && path != null) turn?.put(path, place, coalesce = true)
+            // Out of reach, the place waits on the phone to be written when the server is back,
+            // naming the places it replaces that may have arrived, and itself too when the report
+            // went with no answer: the server may have taken it.
+            if (outOfReach(e.trouble) && path != null && turn != null) {
+                val history = replacedHistory(turn.entries(), path)
+                val mine = if (neverLeft(e)) history else (history + PlaceTried(place.positionMs, place.at)).takeLast(triedKept)
+                turn.put(path, place.copy(before = mine), coalesce = true)
+            }
         }
         return false
     }
@@ -457,16 +472,7 @@ class AudiobookshelfSource internal constructor(
         val box = places
         if (box != null) {
             val kept = withContext(Dispatchers.IO) {
-                // The older places for it this one replaces that were sent, or on their way, are
-                // named in it (a few, newest last), as any may have reached the server already:
-                // its note of one is known for this phone's own write. One never sent is not.
-                val older = box.entries.value.lastOrNull { it.target == path }
-                val sent = older != null && (older.state == EntryState.Sending || older.maybeArrived)
-                val before = when {
-                    older == null -> emptyList()
-                    sent -> (older.value.before + PlaceTried(older.value.positionMs, older.value.at)).takeLast(triedKept)
-                    else -> older.value.before
-                }
+                val before = replacedHistory(box.entries.value, path)
                 box.put(path, WaitingPlace(positionMs, durationMs, reportedAt, before), coalesce = true)
             }
             if (kept == null) {
