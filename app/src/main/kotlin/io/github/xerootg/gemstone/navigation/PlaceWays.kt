@@ -1,5 +1,6 @@
 package io.github.xerootg.gemstone.navigation
 
+import io.github.xerootg.gemstone.contacts.AppPresence
 import io.github.xerootg.gemstone.data.Pin
 
 /**
@@ -49,8 +50,17 @@ sealed interface WayPinState {
     data object PlaceGone : WayPinState
     data object AppGone : WayPinState
 
+    /**
+     * The app is missing from the apps list and the phone has not yet said why: it may be gone,
+     * turned off or only unlisted. Shown as such, since a tap could not yet go anywhere.
+     */
+    data object Checking : WayPinState
+
     /** The app is on the phone but turned off, so the pin works again once it is turned back on. */
     data object AppOff : WayPinState
+
+    /** The app is on the phone and on, but has no entry in the apps list for the launcher to open it by. */
+    data object AppUnlisted : WayPinState
 
     /** The app is there but cannot be asked for this, as with a mode a later version kept. */
     data object WayGone : WayPinState
@@ -59,10 +69,10 @@ sealed interface WayPinState {
 /**
  * What [pin] finds among the saved [places] (which may be [unreadable]) and the [installed]
  * packages of the owner's own profile, which of them take a map address being [takesGeo]. An
- * app missing from [installed] may only be turned off, which [off] says once the phone has been
- * asked (null until then). The place is asked about first: without it there is nowhere to go,
- * whatever the app. Until the apps are [known], and until a missing app has been asked about, the
- * app is taken as there, so nothing is greyed before it is known to be gone.
+ * app missing from [installed] may still be on the phone, turned off or with no entry in the
+ * apps list, which [presence] says once the phone has been asked (null until then). The place is
+ * asked about first: without it there is nowhere to go, whatever the app. Until the apps are
+ * [known] the app is taken as there, so nothing is greyed before the list has arrived.
  */
 fun wayPinState(
     pin: Pin.PlaceWay,
@@ -71,16 +81,17 @@ fun wayPinState(
     known: Boolean,
     installed: Set<String>,
     takesGeo: Set<String>,
-    off: Boolean?,
+    presence: AppPresence?,
 ): WayPinState {
     val place = places.firstOrNull { it.id == pin.id } ?: return if (unreadable) WayPinState.Unreadable else WayPinState.PlaceGone
     val mode = Mode.entries.firstOrNull { it.key == pin.mode } ?: return WayPinState.WayGone
     if (!known) return WayPinState.Ready(place, Way(pin.pkg, mode))
     if (pin.pkg !in installed) {
-        return when (off) {
-            null -> WayPinState.Ready(place, Way(pin.pkg, mode))
-            true -> WayPinState.AppOff
-            false -> WayPinState.AppGone
+        return when (presence) {
+            null -> WayPinState.Checking
+            AppPresence.Off -> WayPinState.AppOff
+            AppPresence.Missing -> WayPinState.AppGone
+            AppPresence.Ready -> WayPinState.AppUnlisted
         }
     }
     return pinnedWay(pin.pkg, mode, pin.pkg in takesGeo)?.let { WayPinState.Ready(place, it) } ?: WayPinState.WayGone
@@ -92,7 +103,9 @@ fun wayPinLine(state: WayPinState, pin: Pin.PlaceWay): String? = when (state) {
     WayPinState.Unreadable -> "the saved places could not be read on this phone"
     WayPinState.PlaceGone -> "hold to remove: ${pin.placeName} is no longer a saved place"
     WayPinState.AppGone -> "hold to remove: ${pin.appName} is not installed"
+    WayPinState.Checking -> "checking whether ${pin.appName} is on this phone; tap to check again"
     WayPinState.AppOff -> "opens once ${pin.appName} is turned on again"
+    WayPinState.AppUnlisted -> "hold to remove: ${pin.appName} is installed but not in the apps list"
     WayPinState.WayGone -> "hold to remove: ${pin.appName} cannot be asked for this"
 }
 

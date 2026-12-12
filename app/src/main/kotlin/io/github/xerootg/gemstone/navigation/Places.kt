@@ -59,8 +59,10 @@ class PlaceStore(private val values: KeyValues, private val newId: () -> String 
     /** The default way last chosen for any place, which a new place starts with. */
     val lastWay: StateFlow<Way?> = _lastWay
 
+    // A way kept twice, as a hand-edited or merged settings file can hold, reads once, at its
+    // first place: the page keys its rows by the way, and a repeated key would fail the list.
     private val _quickWays = MutableStateFlow(
-        values.get(KEY_QUICK_WAYS)?.split('\n')?.mapNotNull { Pin.decode(it) as? Pin.PlaceWay }.orEmpty(),
+        values.get(KEY_QUICK_WAYS)?.split('\n')?.mapNotNull { Pin.decode(it) as? Pin.PlaceWay }.orEmpty().distinctBy { it.identity },
     )
 
     /** The places by chosen ways the navigation page lists above the places, in the order added. */

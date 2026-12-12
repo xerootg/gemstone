@@ -67,6 +67,12 @@ android {
     testOptions { unitTests { isIncludeAndroidResources = true } }
 }
 
+// Only the one jar is wanted, not what its own description lists.
+val robolectricAndroid: Configuration by configurations.creating {
+    isCanBeConsumed = false
+    isTransitive = false
+}
+
 dependencies {
     implementation(platform("androidx.compose:compose-bom:2025.05.01"))
     implementation("androidx.compose.ui:ui")
@@ -109,4 +115,21 @@ dependencies {
     // Lays real Compose nodes out in JVM tests, so a screen that fails to measure fails a test
     // instead of the phone. MIT licence.
     testImplementation("org.robolectric:robolectric:4.16")
+    // The Android framework Robolectric runs those tests on, for the SDK they ask for (35). Apache 2.0.
+    robolectricAndroid("org.robolectric:android-all-instrumented:15-robolectric-13954326-i7")
+}
+
+// Left to itself, Robolectric downloads its framework jar into a folder of its own on the first
+// test of every fresh machine. CI keeps Gradle's cache between runs but not that folder, so every
+// run downloaded it again and failed whenever the download did. Resolved as a dependency here,
+// the jar lives in Gradle's cache, and the tests read it from there without going online. The
+// version is tied to the Robolectric version and the test SDK: change those, change it too (a
+// mismatch fails at once with "Unable to locate dependency" naming the jar it wanted).
+tasks.withType<Test>().configureEach {
+    val framework = robolectricAndroid
+    inputs.files(framework).withPropertyName("robolectricAndroid").withPathSensitivity(PathSensitivity.NAME_ONLY)
+    systemProperty("robolectric.offline", "true")
+    jvmArgumentProviders.add(CommandLineArgumentProvider {
+        listOf("-Drobolectric.dependency.dir=${framework.singleFile.parentFile.absolutePath}")
+    })
 }

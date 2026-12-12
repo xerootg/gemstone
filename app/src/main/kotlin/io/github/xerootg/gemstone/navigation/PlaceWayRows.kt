@@ -34,8 +34,9 @@ import io.github.xerootg.gemstone.ui.rememberReturns
  * transit"), the way under it, the place's initial with the app's icon on its corner. A tap goes
  * straight that way. One whose place was removed or whose app is gone stays, greyed, with a line
  * saying why, and a tap then opens its menu of [actions], as a hold always does. One whose app is
- * only turned off says it opens once the app is on again, and a tap looks again rather than
- * offering removal. A screen reader hears the name and the line as words, and what a tap will do.
+ * only turned off says it opens once the app is on again, and one whose app the phone has not yet
+ * been asked about says it is checking; a tap on either looks again rather than offering
+ * removal. A screen reader hears the name and the line as words, and what a tap will do.
  */
 @Composable
 fun PlaceWayRow(app: GemApp, pin: Pin.PlaceWay, nav: Navigation, actions: List<MenuAction>, modifier: Modifier = Modifier) {
@@ -45,18 +46,19 @@ fun PlaceWayRow(app: GemApp, pin: Pin.PlaceWay, nav: Navigation, actions: List<M
     val places by app.places.places.collectAsState()
     val returns = rememberReturns()
     var tries by remember(pin) { mutableIntStateOf(0) }
-    // An app turned off leaves the apps list just as an uninstalled one does, so only the phone
-    // can tell them apart; it is asked only for an app missing from the list, and asked again on
-    // a return to the front or a tap, as the owner may have turned it on meanwhile.
-    // Each lookup starts unresolved: a kept answer from the last one would show a turned-off app
-    // as uninstalled, and offer removal, until the phone answers again.
+    // An app turned off, or one with no entry in the apps list, is missing from the list just as
+    // an uninstalled one is, so only the phone can tell them apart; it is asked only for an app
+    // missing from the list, and asked again on a return to the front or a tap, as the owner may
+    // have turned it on meanwhile. Each lookup starts unresolved, and the row says it is
+    // checking: a kept answer from the last one would show a turned-off app as uninstalled, and
+    // offer removal, until the phone answers again.
     val missing = nav.known && nav.entry(pin.pkg) == null
-    val off by key(pin.pkg, missing, nav.installed, returns, tries) {
-        produceState<Boolean?>(null) {
-            value = if (missing) app.contactApps.presence(pin.pkg) == AppPresence.Off else false
+    val presence by key(pin.pkg, missing, nav.installed, returns, tries) {
+        produceState<AppPresence?>(null) {
+            value = if (missing) app.contactApps.presence(pin.pkg) else AppPresence.Ready
         }
     }
-    val state = nav.state(pin, places, app.places.unreadable, off)
+    val state = nav.state(pin, places, app.places.unreadable, presence)
     val ready = state as? WayPinState.Ready
     val entry = nav.entry(pin.pkg)
     val appName = entry?.label ?: pin.appName
@@ -79,12 +81,15 @@ fun PlaceWayRow(app: GemApp, pin: Pin.PlaceWay, nav: Navigation, actions: List<M
         clickLabel = when {
             ready != null -> "go"
             state == WayPinState.AppOff -> "try again"
+            state == WayPinState.Checking -> "check again"
             else -> "show options"
         },
         onClick = {
             when {
                 ready != null -> nav.go(app, context, ready.place, ready.way)
-                state == WayPinState.AppOff -> tries++
+                // Neither says the pin is done with, so a tap asks the phone again rather than
+                // offering removal; the row shows the fresh answer when it comes.
+                state == WayPinState.AppOff || state == WayPinState.Checking -> tries++
                 else -> menu()
             }
         },
