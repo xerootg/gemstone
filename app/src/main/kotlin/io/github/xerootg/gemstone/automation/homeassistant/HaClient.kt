@@ -57,12 +57,15 @@ internal class HaClient(
     }
 
     suspend fun states(deadline: Deadline = Deadline(READ_MS)): List<HaEntity> =
-        get("api/states", deadline) { json.decodeFromString(ListSerializer(HaEntity.serializer()), it) }
+        get("api/states", deadline) { text ->
+            // Home Assistant gives every entity a state: a list without one is someone else's.
+            json.decodeFromString(ListSerializer(HaEntity.serializer()), text).takeIf { list -> list.all { it.state.isNotEmpty() } }
+        }
 
     /** One entity's state; fails as [Failure.Gone] only once Home Assistant itself says it no longer has it. */
     suspend fun state(entityId: String, deadline: Deadline = Deadline(READ_MS)): HaEntity =
         get("api/states/$entityId", deadline, refusal = ::entityGone) { text ->
-            json.decodeFromString(HaEntity.serializer(), text).takeIf { it.entityId == entityId }
+            json.decodeFromString(HaEntity.serializer(), text).takeIf { it.entityId == entityId && it.state.isNotEmpty() }
         }
 
     /**

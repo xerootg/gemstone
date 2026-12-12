@@ -154,10 +154,11 @@ class HomeAssistantActions internal constructor(
         val at = view.readAt ?: return
         saving.withLock {
             if (read < savedRead) return
+            // Every newer read moves the mark, written or not, so no older one can follow it.
+            savedRead = read
             val before = saved
             if (before != null && before.first == entities && at - before.second < SAVE_EVERY_MS) return
             saved = entities to at
-            savedRead = read
             withContext(Dispatchers.IO) { cache.save(entities, at) }
         }
     }

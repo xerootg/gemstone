@@ -150,6 +150,21 @@ class HomeAssistantOfflineTest {
     }
 
     @Test
+    fun anEntityWithoutAStateDoesNotWin() {
+        // Outside, something answers at once with entities that have no state; home is slower.
+        outside.server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse = when (request.path) {
+                "/api/states" -> MockResponse().setBody("""[{"entity_id":"lock.front_door"}]""")
+                else -> MockResponse().setBody("""{"entity_id":"lock.front_door"}""")
+            }
+        }
+        slowHa(home, 300)
+        val client = client(route())
+        assertEquals("locked", runBlocking { client.states() }.single().state)
+        assertEquals("locked", runBlocking { client.state("lock.front_door") }.state)
+    }
+
+    @Test
     fun withNoNetworkAtAllNothingIsTried() {
         assertTrue(attemptsOn(HaAddresses(outsideUrl, homeUrl), NetNow(any = false, wifi = null, key = "none")).isEmpty())
     }
