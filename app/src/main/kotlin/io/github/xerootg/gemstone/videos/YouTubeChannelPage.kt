@@ -19,8 +19,6 @@ import io.github.xerootg.gemstone.motion.HeroOrigin
 import io.github.xerootg.gemstone.motion.HoldTiming
 import io.github.xerootg.gemstone.motion.gemPress
 import io.github.xerootg.gemstone.music.AlbumArt
-import io.github.xerootg.gemstone.music.EmptyLine
-import io.github.xerootg.gemstone.music.LoadingLine
 import io.github.xerootg.gemstone.sources.youtube.YouTubeChannel
 import io.github.xerootg.gemstone.sources.youtube.YouTubeInterface
 import io.github.xerootg.gemstone.sources.youtube.YouTubeVideo
@@ -28,6 +26,7 @@ import io.github.xerootg.gemstone.ui.GemIcon
 import io.github.xerootg.gemstone.ui.GemItemPage
 import io.github.xerootg.gemstone.ui.GemToolbar
 import io.github.xerootg.gemstone.ui.LocalPalette
+import io.github.xerootg.gemstone.ui.Status
 import io.github.xerootg.gemstone.ui.ToolbarAction
 import io.github.xerootg.gemstone.ui.gemUnits
 import io.github.xerootg.gemstone.ui.rememberPullDown
@@ -85,11 +84,11 @@ fun YouTubeChannelPage(app: GemApp, channel: YouTubeChannel, open: (Screen, Hero
                 )
             }
             linkError?.let { line ->
-                item(key = "link-error") { EmptyLine(line) }
+                item(key = "link-error") { Status(line) }
             }
             feed.trouble?.let { problem ->
                 item(key = "trouble") {
-                    EmptyLine(
+                    Status(
                         yt.troubleLine(problem),
                         Modifier.gemPress(highlight = palette.text) { feed.load(fresh = true) },
                     )
@@ -97,8 +96,8 @@ fun YouTubeChannelPage(app: GemApp, channel: YouTubeChannel, open: (Screen, Hero
             }
             if (feed.items.isEmpty()) {
                 when {
-                    feed.loading || !feed.loadedOnce -> item(key = "loading") { LoadingLine() }
-                    feed.trouble == null -> item(key = "empty") { EmptyLine("no videos on this channel yet") }
+                    feed.loading || !feed.loadedOnce -> item(key = "loading") { Status("loading", busy = true) }
+                    feed.trouble == null -> item(key = "empty") { Status("no videos on this channel yet") }
                 }
             }
             items(feed.items, key = { it.videoId }) { video ->
@@ -111,11 +110,11 @@ fun YouTubeChannelPage(app: GemApp, channel: YouTubeChannel, open: (Screen, Hero
                 )
             }
             if (feed.loadingMore) {
-                item(key = "loading-more") { LoadingLine() }
+                item(key = "loading-more") { Status("loading", busy = true) }
             }
             feed.moreTrouble?.let { problem ->
                 item(key = "more-trouble") {
-                    EmptyLine(
+                    Status(
                         yt.troubleLine(problem),
                         Modifier.gemPress(highlight = palette.text, onClick = feed::loadMore),
                     )

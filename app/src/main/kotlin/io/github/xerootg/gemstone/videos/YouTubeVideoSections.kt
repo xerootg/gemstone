@@ -37,8 +37,6 @@ import io.github.xerootg.gemstone.GemApp
 import io.github.xerootg.gemstone.Screen
 import io.github.xerootg.gemstone.motion.HeroOrigin
 import io.github.xerootg.gemstone.motion.gemPress
-import io.github.xerootg.gemstone.music.EmptyLine
-import io.github.xerootg.gemstone.music.LoadingLine
 import io.github.xerootg.gemstone.music.PictureRow
 import io.github.xerootg.gemstone.music.rememberPlace
 import io.github.xerootg.gemstone.sources.youtube.YouTubeChannel
@@ -55,6 +53,7 @@ import io.github.xerootg.gemstone.ui.LocalOverlay
 import io.github.xerootg.gemstone.ui.LocalPalette
 import io.github.xerootg.gemstone.ui.MenuAction
 import io.github.xerootg.gemstone.ui.RunOut
+import io.github.xerootg.gemstone.ui.Status
 import io.github.xerootg.gemstone.ui.gemUnits
 import io.github.xerootg.gemstone.ui.listFoot
 import io.github.xerootg.gemstone.ui.rememberPullDown
@@ -222,7 +221,7 @@ internal fun YouTubeSubscriptionsSection(
     var linkError by remember { mutableStateOf<String?>(null) }
 
     when (val state = accountState) {
-        YtMusicAccount.State.Opening -> return LoadingLine(Modifier.padding(top = gemUnits(16f)))
+        YtMusicAccount.State.Opening -> return Status("loading", Modifier.padding(top = gemUnits(16f)), busy = true)
         is YtMusicAccount.State.SignedOut -> {
             SignInRow(
                 detail = state.line ?: "your youtube subscription feed shows here once you sign in",
@@ -251,14 +250,14 @@ internal fun YouTubeSubscriptionsSection(
         contentPadding = PaddingValues(top = gemUnits(16f), bottom = listFoot() + gemUnits(RunOut)),
     ) {
         linkError?.let { line ->
-            item(key = "link-error") { EmptyLine(line) }
+            item(key = "link-error") { Status(line) }
         }
         feed.trouble?.let { problem ->
             item(key = "trouble") {
                 if (problem == YouTubeTrouble.SignedOut) {
                     SignInRow(yt.troubleLine(problem)) { open(Screen.YtMusicWarning, null) }
                 } else {
-                    EmptyLine(
+                    Status(
                         yt.troubleLine(problem),
                         Modifier.gemPress(highlight = palette.text) { feed.load(fresh = true) },
                     )
@@ -267,8 +266,8 @@ internal fun YouTubeSubscriptionsSection(
         }
         if (feed.items.isEmpty()) {
             when {
-                feed.loading || !feed.loadedOnce -> item(key = "loading") { LoadingLine() }
-                feed.trouble == null -> item(key = "empty") { EmptyLine("no recent videos in your subscription feed") }
+                feed.loading || !feed.loadedOnce -> item(key = "loading") { Status("loading", busy = true) }
+                feed.trouble == null -> item(key = "empty") { Status("no recent videos in your subscription feed") }
             }
         }
         items(feed.items, key = { it.videoId }) { video ->
@@ -280,11 +279,11 @@ internal fun YouTubeSubscriptionsSection(
             )
         }
         if (feed.loadingMore) {
-            item(key = "loading-more") { LoadingLine() }
+            item(key = "loading-more") { Status("loading", busy = true) }
         }
         feed.moreTrouble?.let { problem ->
             item(key = "more-trouble") {
-                EmptyLine(
+                Status(
                     yt.troubleLine(problem),
                     Modifier.gemPress(highlight = palette.text, onClick = feed::loadMore),
                 )
@@ -314,7 +313,7 @@ internal fun YouTubeChannelsSection(
     var linkError by remember { mutableStateOf<String?>(null) }
 
     when (val state = accountState) {
-        YtMusicAccount.State.Opening -> return LoadingLine(Modifier.padding(top = gemUnits(16f)))
+        YtMusicAccount.State.Opening -> return Status("loading", Modifier.padding(top = gemUnits(16f)), busy = true)
         is YtMusicAccount.State.SignedOut -> {
             SignInRow(
                 detail = state.line ?: "your youtube subscriptions show here once you sign in",
@@ -343,14 +342,14 @@ internal fun YouTubeChannelsSection(
         contentPadding = PaddingValues(top = gemUnits(16f), bottom = listFoot() + gemUnits(RunOut)),
     ) {
         linkError?.let { line ->
-            item(key = "link-error") { EmptyLine(line) }
+            item(key = "link-error") { Status(line) }
         }
         feed.trouble?.let { problem ->
             item(key = "trouble") {
                 if (problem == YouTubeTrouble.SignedOut) {
                     SignInRow(yt.troubleLine(problem)) { open(Screen.YtMusicWarning, null) }
                 } else {
-                    EmptyLine(
+                    Status(
                         yt.troubleLine(problem),
                         Modifier.gemPress(highlight = palette.text) { feed.load(fresh = true) },
                     )
@@ -359,8 +358,8 @@ internal fun YouTubeChannelsSection(
         }
         if (feed.items.isEmpty()) {
             when {
-                feed.loading || !feed.loadedOnce -> item(key = "loading") { LoadingLine() }
-                feed.trouble == null -> item(key = "empty") { EmptyLine("no youtube subscriptions yet") }
+                feed.loading || !feed.loadedOnce -> item(key = "loading") { Status("loading", busy = true) }
+                feed.trouble == null -> item(key = "empty") { Status("no youtube subscriptions yet") }
             }
         }
         items(feed.items, key = { it.channelId }) { channel ->
@@ -371,11 +370,11 @@ internal fun YouTubeChannelsSection(
             )
         }
         if (feed.loadingMore) {
-            item(key = "loading-more") { LoadingLine() }
+            item(key = "loading-more") { Status("loading", busy = true) }
         }
         feed.moreTrouble?.let { problem ->
             item(key = "more-trouble") {
-                EmptyLine(
+                Status(
                     yt.troubleLine(problem),
                     Modifier.gemPress(highlight = palette.text, onClick = feed::loadMore),
                 )
@@ -440,15 +439,15 @@ internal fun YouTubeSearchSection(
                 contentPadding = PaddingValues(top = gemUnits(8f), bottom = listFoot() + gemUnits(RunOut)),
             ) {
                 linkError?.let { line ->
-                    item(key = "link-error") { EmptyLine(line) }
+                    item(key = "link-error") { Status(line) }
                 }
                 if (submitted.isEmpty()) {
-                    item(key = "prompt") { EmptyLine("type words and tap search on the keyboard") }
+                    item(key = "prompt") { Status("type words and tap search on the keyboard") }
                     return@LazyColumn
                 }
                 feed.trouble?.let { problem ->
                     item(key = "trouble") {
-                        EmptyLine(
+                        Status(
                             yt.troubleLine(problem),
                             Modifier.gemPress(highlight = palette.text) { feed.load(fresh = true) },
                         )
@@ -456,8 +455,8 @@ internal fun YouTubeSearchSection(
                 }
                 if (feed.items.isEmpty()) {
                     when {
-                        feed.loading || !feed.loadedOnce -> item(key = "loading") { LoadingLine() }
-                        feed.trouble == null -> item(key = "empty") { EmptyLine("no youtube videos found for \"$submitted\"") }
+                        feed.loading || !feed.loadedOnce -> item(key = "loading") { Status("loading", busy = true) }
+                        feed.trouble == null -> item(key = "empty") { Status("no youtube videos found for \"$submitted\"") }
                     }
                 }
                 items(feed.items, key = { it.videoId }) { video ->
@@ -469,11 +468,11 @@ internal fun YouTubeSearchSection(
                     )
                 }
                 if (feed.loadingMore) {
-                    item(key = "loading-more") { LoadingLine() }
+                    item(key = "loading-more") { Status("loading", busy = true) }
                 }
                 feed.moreTrouble?.let { problem ->
                     item(key = "more-trouble") {
-                        EmptyLine(
+                        Status(
                             yt.troubleLine(problem),
                             Modifier.gemPress(highlight = palette.text, onClick = feed::loadMore),
                         )

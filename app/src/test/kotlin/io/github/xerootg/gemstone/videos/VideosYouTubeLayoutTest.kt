@@ -74,7 +74,7 @@ class VideosYouTubeLayoutTest {
                         when (current) {
                             Screen.Videos -> VideosScreen(app, requestAccess = {}) { next, hero -> nav.push(next, hero) }
                             is Screen.YouTubeChannel -> YouTubeChannelPage(app, current.channel) { next, hero -> nav.push(next, hero) }
-                            is Screen.Setting -> SettingPageScreen(app, current.page, requestEarbuds = {}) { nav.push(it) }
+                            is Screen.Setting -> SettingPageScreen(app, current.page, requestEarbuds = {}) { next, hero -> nav.push(next, hero) }
                             else -> Box(Modifier.fillMaxSize())
                         }
                     }
