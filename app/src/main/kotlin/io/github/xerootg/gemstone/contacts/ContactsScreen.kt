@@ -2,7 +2,6 @@ package io.github.xerootg.gemstone.contacts
 
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.size
-import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import io.github.xerootg.gemstone.home.InitialTile
 import io.github.xerootg.gemstone.ui.GemIcon
@@ -26,6 +25,8 @@ import io.github.xerootg.gemstone.data.AppEntry
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import io.github.xerootg.gemstone.GemApp
@@ -139,12 +140,22 @@ private fun ContactList(app: GemApp, contacts: List<Contact>, grouped: Boolean, 
 
 /**
  * A contact's own picture, [size] units square, or their initial while they have none or it is
- * still being read.
+ * still being read; [large] reads the full picture rather than the small one. A picture already
+ * read shows from the first frame, so rows scrolled back into view and a page opened again do not
+ * flash the initial first.
  */
 @Composable
-fun ContactPicture(app: GemApp, contact: Contact, size: Float) {
-    val photo by produceState<ImageBitmap?>(null, contact.id) { value = app.contacts.photo(contact.id) }
-    val shown = photo
+fun ContactPicture(app: GemApp, contact: Contact, size: Float, large: Boolean = false) {
+    // Kept by contact, so a slot handed another contact starts from that contact's own picture.
+    // While the full picture is read, the small one the rows already read stands in for it.
+    val photo = remember(contact.id, large) {
+        val first = app.contacts.cachedPhoto(contact.id, large) ?: app.contacts.cachedPhoto(contact.id).takeIf { large }
+        mutableStateOf(first?.bitmap)
+    }
+    LaunchedEffect(contact.id, large) {
+        if (app.contacts.cachedPhoto(contact.id, large) == null) photo.value = app.contacts.photo(contact.id, large)
+    }
+    val shown = photo.value
     if (shown == null) {
         InitialTile(contact.name, size)
     } else {
@@ -190,7 +201,7 @@ fun ContactDetailScreen(app: GemApp, contact: Contact) {
         header = contact.name.lowercase(),
         name = contact.name,
         detail = identityLine(loaded),
-        picture = { ContactPicture(app, contact, IdentityPicture) },
+        picture = { ContactPicture(app, contact, IdentityPicture, large = true) },
         loading = loaded == null || viaApps == null || conversations == null,
     ) {
         item(key = "toolbar") {

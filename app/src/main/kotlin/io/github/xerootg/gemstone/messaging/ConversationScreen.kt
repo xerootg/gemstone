@@ -91,8 +91,8 @@ fun ConversationScreen(app: GemApp, screen: Screen.Conversation) {
             GemToolbar(
                 listOf(
                     // The notification's own way in while it is up, else the app itself.
-                    ToolbarAction(GemIcon.Open, "open in $name", enabled = entry != null, why = "the app is no longer installed") {
-                        openIn(app, live, entry)
+                    openButton(live != null, entry != null, appsKnown = inbox.apps.isNotEmpty()).let { open ->
+                        ToolbarAction(GemIcon.Open, "open in $name", enabled = open.enabled, why = open.why) { openIn(app, live, entry) }
                     },
                     ToolbarAction(
                         GemIcon.Done,

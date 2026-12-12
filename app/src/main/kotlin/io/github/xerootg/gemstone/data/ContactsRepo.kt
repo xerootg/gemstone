@@ -25,6 +25,9 @@ import kotlinx.coroutines.withContext
 /** How many contacts' pictures, or their lack, are kept read. */
 private const val PhotosKept = 120
 
+/** How many full-size pictures are kept, for the few contact pages opened lately. */
+private const val LargePhotosKept = 4
+
 data class Contact(val id: Long, val lookup: String, val name: String, val starred: Boolean)
 
 class ContactMethods(val phones: List<Pair<String, String>>, val emails: List<Pair<String, String>>)
@@ -40,13 +43,19 @@ class ContactsRepo(private val context: Context) {
 
     // Each contact's own picture as last read, or the lack of one, by contact id. Only the latest
     // are kept, enough for a screenful of rows and the way back up; a fresh read of the contacts
-    // lets them all go, as any picture may have changed with them.
+    // lets them all go, as any picture may have changed with them. Rows use the small picture;
+    // a contact's page the full one, which is far larger in memory, so only a few are kept.
     private val photos = LruCache<Long, Photo>(PhotosKept)
+    private val largePhotos = LruCache<Long, Photo>(LargePhotosKept)
 
-    private class Photo(val bitmap: ImageBitmap?)
+    /** A contact's picture as read, [bitmap] null when they have none. */
+    class Photo(val bitmap: ImageBitmap?)
+
+    private fun kept(large: Boolean) = if (large) largePhotos else photos
 
     fun refresh() {
         photos.evictAll()
+        largePhotos.evictAll()
         _granted.value = context.checkSelfPermission(Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED
         if (!_granted.value) return
         scope.launch {
@@ -77,22 +86,28 @@ class ContactsRepo(private val context: Context) {
     }
 
     /**
-     * The small picture the contact [contactId] was given, or null when it has none or it cannot
-     * be read; asked of the contacts provider, so off the main thread. Nothing about the contact
-     * is logged.
+     * The picture of [contactId] already read, or the lack of one, without asking the provider;
+     * null when it has not been read yet. Lets a row coming back into view show its picture at once.
      */
-    suspend fun photo(contactId: Long): ImageBitmap? = withContext(Dispatchers.IO) {
-        photos[contactId]?.let { return@withContext it.bitmap }
+    fun cachedPhoto(contactId: Long, large: Boolean = false): Photo? = kept(large)[contactId]
+
+    /**
+     * The picture the contact [contactId] was given, the small one or with [large] the full one,
+     * or null when it has none or it cannot be read; asked of the contacts provider, so off the
+     * main thread. Nothing about the contact is logged.
+     */
+    suspend fun photo(contactId: Long, large: Boolean = false): ImageBitmap? = withContext(Dispatchers.IO) {
+        kept(large)[contactId]?.let { return@withContext it.bitmap }
         val read = try {
             val uri = ContentUris.withAppendedId(ContactsContract.Contacts.CONTENT_URI, contactId)
-            ContactsContract.Contacts.openContactPhotoInputStream(context.contentResolver, uri, false)
+            ContactsContract.Contacts.openContactPhotoInputStream(context.contentResolver, uri, large)
                 ?.use { BitmapFactory.decodeStream(it) }
                 ?.asImageBitmap()
         } catch (e: Exception) {
             Log.w("ContactsRepo", "contact photo failed: ${e.javaClass.simpleName}")
             null
         }
-        photos.put(contactId, Photo(read))
+        kept(large).put(contactId, Photo(read))
         read
     }
 

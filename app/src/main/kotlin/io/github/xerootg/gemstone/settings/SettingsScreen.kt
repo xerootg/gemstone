@@ -9,8 +9,6 @@ import androidx.compose.ui.platform.LocalContext
 import io.github.xerootg.gemstone.Screen
 import io.github.xerootg.gemstone.GemApp
 import io.github.xerootg.gemstone.motion.HeroOrigin
-import io.github.xerootg.gemstone.navigation.navigationAppsLine
-import io.github.xerootg.gemstone.navigation.rememberNavigation
 import io.github.xerootg.gemstone.ui.GemScreen
 import io.github.xerootg.gemstone.ui.SettingRow
 import io.github.xerootg.gemstone.ui.SettingLink
@@ -69,11 +67,7 @@ fun SettingsScreen(app: GemApp, requestContacts: () -> Unit, open: (Screen, Hero
                     is SettingsEntry.Opens -> SettingLink(
                         entry.name,
                         nameLines = 1,
-                        detail = when (entry.screen) {
-                            Screen.Setting(SettingPage.Updates) -> releaseRowLine(release)
-                            Screen.NavigationApps -> rememberNavigation(app).let { nav -> navigationAppsLine(nav.saved != null, nav.chosen.map { it.label }) }
-                            else -> null
-                        },
+                        detail = if (entry.screen == Screen.Setting(SettingPage.Updates)) releaseRowLine(release) else null,
                     ) { open(entry.screen, it) }
                 }
             }
