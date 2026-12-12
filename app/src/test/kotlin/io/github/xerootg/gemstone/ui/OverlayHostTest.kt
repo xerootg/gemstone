@@ -356,6 +356,82 @@ class OverlayHostTest {
     }
 
     @Test
+    @Config(qualifiers = "w891dp-h411dp-land")
+    fun aTurnedPhonesQuestionIsCancelledByItsButtonAtTheFoot() {
+        val state = OverlayState()
+        var ran = 0
+        val controller = launcher(state)
+        try {
+            state.ask(Question("sure?", "do it") { ran++ })
+            idle(800)
+            val view = controller.get().window.decorView
+            val unit = minOf(view.width, view.height) / 272f
+            tap(controller, view.width / 2f, view.height - 0.5f * SheetButtonHeight * unit)
+            assertEquals(0 to null, ran to state.question)
+        } finally {
+            controller.pause().stop().destroy()
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "w891dp-h411dp-land")
+    fun aTurnedPhonesQuestionLeavesAClearAreaThatCancels() {
+        val state = OverlayState()
+        var ran = 0
+        val controller = launcher(state)
+        try {
+            state.ask(Question("sure?", "do it") { ran++ })
+            idle(800)
+            val view = controller.get().window.decorView
+            tap(controller, view.width / 2f, view.height / 10f)
+            assertEquals(0 to null, ran to state.question)
+        } finally {
+            controller.pause().stop().destroy()
+        }
+    }
+
+    @Test
+    fun theClosingMenuPanelAndScrimLetTouchesThrough() {
+        val state = OverlayState()
+        var page = 0
+        val controller = launcher(state) { Box(Modifier.fillMaxSize().clickable { page++ }) }
+        try {
+            state.show("title", listOf(MenuAction("entry") {}))
+            idle(500)
+            val view = controller.get().window.decorView
+            val scrimY = view.width / 272f * (MenuTop - 20f)
+            tap(controller, view.width / 2f, scrimY)
+            assertEquals("the open scrim closes the menu", null to 0, state.actions to page)
+            tap(controller, view.width / 2f, view.height * 0.7f)
+            assertEquals("the leaving panel lets the tap through", 1, page)
+            tap(controller, view.width / 2f, scrimY)
+            assertEquals("the leaving scrim lets the tap through", 2, page)
+        } finally {
+            controller.pause().stop().destroy()
+        }
+    }
+
+    @Test
+    fun theClosingSheetPanelLetsTouchesThrough() {
+        val state = OverlayState()
+        var page = 0
+        val controller = launcher(state) { Box(Modifier.fillMaxSize().clickable { page++ }) }
+        try {
+            state.ask(Question("sure?", "do it") {})
+            idle(800)
+            val view = controller.get().window.decorView
+            val unit = view.width / 272f
+            tap(controller, view.width / 2f, view.height - 0.5f * SheetButtonHeight * unit)
+            assertEquals(null to 0, state.question to page)
+            // The sheet's head, between its prompt and its buttons.
+            tap(controller, view.width / 2f, view.height - 3f * SheetButtonHeight * unit)
+            assertEquals(1, page)
+        } finally {
+            controller.pause().stop().destroy()
+        }
+    }
+
+    @Test
     fun anOpenSheetIsAnnouncedByItsPrompt() {
         val state = OverlayState()
         val controller = launcher(state)

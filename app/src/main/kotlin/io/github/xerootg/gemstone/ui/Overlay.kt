@@ -52,8 +52,8 @@ class OverlayKind(val openFrames: Int, val closeFrames: Int) {
 
 /**
  * One overlay's clock. It runs forward, in a straight line, over the kind's opening, and on a
- * close runs back down from wherever it stood, over the kind's closing whatever share of the way
- * is left. Each part of the overlay eases it in its own way: [arrival] is how far the opening
+ * close runs back down from wherever it stood, always over the kind's full closing time, so a
+ * close begun early in the opening takes as long as any other. Each part of the overlay eases it in its own way: [arrival] is how far the opening
  * got, held where it stood once the close begins, and [departure] how far the close has gone.
  */
 @Stable

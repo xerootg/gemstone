@@ -106,7 +106,7 @@ internal fun MenuPanel(
             }
             // Light enough that the page stays readable behind the panel.
             .background(palette.background.copy(alpha = 0.4f))
-            .clickable(remember { MutableInteractionSource() }, indication = null, enabled = open) { close {} },
+            .clickable(remember { MutableInteractionSource() }, indication = null, enabled = open, onClickLabel = "close menu") { close {} },
     )
     Box(
         Modifier

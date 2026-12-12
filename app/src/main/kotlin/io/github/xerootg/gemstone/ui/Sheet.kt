@@ -9,6 +9,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxSize
@@ -54,15 +55,37 @@ private const val SheetLabelTop = 38f
  * A light panel rising from the foot of the screen over a clear area that cancels when tapped: a
  * thin accent line along its top and a soft shadow above that. [title] names it to screen readers,
  * which announce it as it opens; the clear area is not offered to them, as back and the sheet's
- * own cancel button do the same. It stands [SheetHeight] units tall
- * and grows when it must, scrolling when the keyboard leaves it too little room. [top] stands at
- * its head; [foot] at its foot, the buttons. On it the palette turns over: dark type on light, or
- * light on dark. It rises into place while it fades in, and closing sinks the whole rise while it
- * fades out. While closing the clear area no longer cancels and the panel no longer scrolls, so a
- * drag reaches the page.
+ * own cancel button do the same. [top] stands at its head; [foot] at its foot, the buttons. On it
+ * the palette turns over: dark type on light, or light on dark. It rises into place while it
+ * fades in, and closing sinks the whole rise while it fades out. While closing the clear area no
+ * longer cancels and the head no longer scrolls, so a drag reaches the page.
+ *
+ * It is measured in the upright unit, so a turned phone does not blow it up past the screen. It
+ * stands [SheetHeight] units tall, but never more than [SheetShare] of the room above the
+ * keyboard, so some clear area to cancel with is always left; it grows past that only as far as
+ * its buttons need. The buttons always stand at the foot of what shows, and when the room is too
+ * short for everything only the head scrolls.
  */
 @Composable
 internal fun GemSheet(
+    title: String,
+    phase: OverlayPhase,
+    progress: OverlayClock,
+    onCancel: () -> Unit,
+    top: @Composable ColumnScope.() -> Unit,
+    foot: @Composable ColumnScope.() -> Unit,
+) {
+    val unit = uprightUnit()
+    CompositionLocalProvider(LocalGemUnit provides unit) {
+        ProvideGemType(unit) { SheetPanel(title, phase, progress, onCancel, top, foot) }
+    }
+}
+
+// Of the room above the keyboard, the most a sheet takes before its head starts to scroll.
+private const val SheetShare = 0.75f
+
+@Composable
+private fun SheetPanel(
     title: String,
     phase: OverlayPhase,
     progress: OverlayClock,
@@ -74,13 +97,16 @@ internal fun GemSheet(
     val open = phase != OverlayPhase.Closing
     val rise = gemUnits(SheetRise)
     val shadow = gemUnits(SheetShadow)
+    val buttons = gemUnits(2 * SheetButtonHeight)
     val cancel by rememberUpdatedState(onCancel)
-    Box(Modifier.fillMaxSize()) {
+    BoxWithConstraints(Modifier.fillMaxSize().imePadding()) {
+        val tallest = maxOf(maxHeight * SheetShare, minOf(buttons, maxHeight))
         Box(Modifier.fillMaxSize().pointerInput(open) { if (open) detectTapGestures { cancel() } })
         Column(
             Modifier
                 .align(Alignment.BottomStart)
                 .fillMaxWidth()
+                .heightIn(max = tallest)
                 .semantics { paneTitle = title }
                 .graphicsLayer {
                     val e = progress.shown(Settle.Standard)
@@ -98,13 +124,12 @@ internal fun GemSheet(
                 }
                 .lightPanel(outer)
                 .swallowTaps()
-                .navigationBarsPadding()
-                .imePadding()
-                .verticalScroll(rememberScrollState(), enabled = open),
+                .navigationBarsPadding(),
         ) {
             CompositionLocalProvider(LocalPalette provides gemPalette(!outer.isDark, outer.accentOnText, outer.accent)) {
-                Column(Modifier.fillMaxWidth().heightIn(min = gemUnits(SheetHeight)), verticalArrangement = Arrangement.SpaceBetween) {
-                    Column(content = top)
+                Column(Modifier.fillMaxWidth().heightIn(min = minOf(gemUnits(SheetHeight), tallest)), verticalArrangement = Arrangement.SpaceBetween) {
+                    // Measured after the foot, the head gets what is left and scrolls inside it.
+                    Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState(), enabled = open), content = top)
                     Column(content = foot)
                 }
             }
