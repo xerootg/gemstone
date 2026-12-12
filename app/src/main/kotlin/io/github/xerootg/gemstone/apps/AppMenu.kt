@@ -4,6 +4,8 @@ import android.content.pm.ShortcutInfo
 import android.os.SystemClock
 import io.github.xerootg.gemstone.Screen
 import io.github.xerootg.gemstone.GemApp
+import io.github.xerootg.gemstone.chats.ADD
+import io.github.xerootg.gemstone.chats.ChatApp
 import io.github.xerootg.gemstone.data.AppEntry
 import io.github.xerootg.gemstone.data.NotificationService
 import io.github.xerootg.gemstone.data.Note
@@ -30,8 +32,9 @@ private const val ShortcutWaitMs = 100L
 
 /**
  * The menu held open on an app: the app's own shortcuts first, where the system shows them to
- * this launcher, then, where the app offers conversations, a page of all of them, then what the
- * launcher does with the app. Holding a shortcut offers to pin it.
+ * this launcher, then, where the app offers conversations or the owner saved links to its
+ * conversations, a page of all of them, and for a chat app whose links can be pinned a way to add
+ * one, then what the launcher does with the app. Holding a shortcut offers to pin it.
  * The shortcuts, the conversations and the settings apps are asked of the system off the main
  * thread. A slow answer about shortcuts or conversations is not waited for, so the menu opens
  * while the finger is still on the row; it opens without that part that once. An app a catalogue says is built from a GitHub repository can be
@@ -61,7 +64,13 @@ suspend fun showAppMenu(app: GemApp, overlay: OverlayState, open: (Screen) -> Un
             holdLabel = pinLabel(app, pin),
         ) { startShortcut(app, overlay, pin) }
     }
-    if (talks) actions += MenuAction("conversations") { open(Screen.AppConversations(entry.key)) }
+    // A chat app whose conversations can be pinned by their links lists the saved ones there
+    // too, and offers to add one.
+    val chatApp = ChatApp.byPackage(entry.component.packageName)
+    if (talks || chatApp != null && app.chatLinks.of(chatApp).isNotEmpty()) {
+        actions += MenuAction("conversations") { open(Screen.AppConversations(entry.key)) }
+    }
+    if (chatApp != null) actions += MenuAction(ADD) { open(Screen.ChatLinkForm(null, app = chatApp.id)) }
     if (notes.isNotEmpty()) {
         actions += MenuAction("open app") { launchApp(app, entry) }
         actions += MenuAction("clear notifications") { NotificationService.clear(notes) }

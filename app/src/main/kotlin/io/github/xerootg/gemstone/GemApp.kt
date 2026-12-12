@@ -20,6 +20,7 @@ import io.github.xerootg.gemstone.backup.Applied
 import io.github.xerootg.gemstone.backup.SettingsBackup
 import io.github.xerootg.gemstone.backup.settingsBackup
 import io.github.xerootg.gemstone.calendar.CalendarRepo
+import io.github.xerootg.gemstone.chats.ChatLinks
 import io.github.xerootg.gemstone.data.AppsRepo
 import io.github.xerootg.gemstone.data.ContactsRepo
 import io.github.xerootg.gemstone.data.OwnFonts
@@ -155,6 +156,10 @@ class GemApp : Application() {
     lateinit var automation: Automation
         private set
 
+    /** The conversations the owner pinned by their links, kept sealed. */
+    lateinit var chatLinks: ChatLinks
+        private set
+
     /** The phone's music and videos and every signed-in server; see [library]. */
     lateinit var sources: Sources
         private set
@@ -288,6 +293,13 @@ class GemApp : Application() {
                 prefs.pins.filter { it is Pin.Action && matches(it.id) }.forEach(prefs::unpin)
             }
         }
+        // Beside the sign-ins, sealed like the links above, as each names a person or a server.
+        chatLinks = ChatLinks(sealedPrefs, secrets) { id ->
+            // The pins are screen state, changed on the main thread only.
+            withContext(Dispatchers.Main) { prefs.pins.filter { it is Pin.ChatLink && it.id == id }.forEach(prefs::unpin) }
+        }
+        // Read once here, off the main thread, so home's pins and the apps' menus find them read.
+        CoroutineScope(Dispatchers.IO).launch { chatLinks.load() }
         // Chosen shortcuts are pinned like home's, so one keeps working after its app stops
         // listing it (saved sessions and conversations come and go); one no longer chosen is let go.
         CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate).launch {

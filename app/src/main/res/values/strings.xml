@@ -2,4 +2,6 @@
     <string name="app_name">gemstone</string>
     <!-- The notification channel for items being kept on the phone, as the system settings list it. -->
     <string name="keep_channel">keeping offline</string>
+    <!-- The launcher's entry in other apps' share sheets, for text holding a conversation link. -->
+    <string name="share_pin_conversation">pin this conversation</string>
 </resources>

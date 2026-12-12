@@ -1,0 +1,161 @@
+package io.github.xerootg.gemstone.chats
+
+import io.github.xerootg.gemstone.Screen
+import io.github.xerootg.gemstone.contacts.AppPresence
+import io.github.xerootg.gemstone.data.Pin
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class ChatLinksTest {
+    private fun target(text: String) = readChatLink(text).target
+    private fun problem(text: String) = readChatLink(text).problem
+
+    @Test
+    fun discordDirectMessagesAndServerChannelsReadInEveryForm() {
+        val dm = ChatTarget(ChatApp.Discord, "direct message", "https://discord.com/channels/@me/123456789012345678")
+        for (form in listOf(
+            "https://discord.com/channels/@me/123456789012345678",
+            "  https://discord.com/channels/@me/123456789012345678/ ",
+            "discord.com/channels/@me/123456789012345678",
+            "http://discord.com/channels/@me/123456789012345678",
+            "https://canary.discord.com/channels/@me/123456789012345678",
+            "https://ptb.discord.com/channels/@me/123456789012345678",
+            "https://discordapp.com/channels/@me/123456789012345678",
+            "discord://-/channels/@me/123456789012345678",
+            "discord:///channels/@me/123456789012345678",
+        )) {
+            assertEquals(form, dm, target(form))
+        }
+        val channel = target("https://ptb.discord.com/channels/111111111111111111/222222222222222222")
+        assertEquals(ChatTarget(ChatApp.Discord, "server channel", "https://discord.com/channels/111111111111111111/222222222222222222"), channel)
+        // A message's own link opens its channel at that message.
+        assertEquals("https://discord.com/channels/1/2/3", target("https://discord.com/channels/1/2/3")?.address)
+    }
+
+    @Test
+    fun aDiscordLinkThatNamesNoChannelSaysWhatOneLooksLike() {
+        for (bad in listOf(
+            "https://discord.com/channels/@me",
+            "https://discord.com/channels/@me/abc",
+            "https://discord.com/invite/abcdef",
+            "https://discord.com/channels/@me/1?x=1",
+            "https://discord.com/channels/@you/1",
+            "https://discord.com/channels/1/2/3/4",
+            "discord://-/users/1",
+        )) {
+            assertNull(bad, target(bad))
+            assertEquals(bad, ChatLinkForm.DISCORD, problem(bad))
+        }
+    }
+
+    @Test
+    fun signalLinksReadByNumberOrUsername() {
+        assertEquals(ChatTarget(ChatApp.Signal, "chat by number", "https://signal.me/#p/+15555550100"), target("https://signal.me/#p/+15555550100"))
+        assertEquals(ChatTarget(ChatApp.Signal, "chat by username", "https://signal.me/#eu/AbC-d_123456789"), target("signal.me/#eu/AbC-d_123456789"))
+        for (bad in listOf("https://signal.me/", "https://signal.me/#p/15555550100", "https://signal.me/#p/+1", "https://signal.me/#eu/a!b", "https://signal.me/x#p/+15555550100")) {
+            assertEquals(bad, ChatLinkForm.SIGNAL, problem(bad))
+        }
+    }
+
+    @Test
+    fun telegramLinksReadByUsernameInBothForms() {
+        val ana = ChatTarget(ChatApp.Telegram, "chat by username", "https://t.me/ana_b")
+        assertEquals(ana, target("https://t.me/ana_b"))
+        assertEquals(ana, target("t.me/ana_b/"))
+        assertEquals(ana, target("tg://resolve?domain=ana_b"))
+        for (bad in listOf("https://t.me/ab", "https://t.me/+invitecode", "https://t.me/ana_b?start=x", "tg://resolve?domain=ana_b&start=x", "tg://msg?to=1")) {
+            assertEquals(bad, ChatLinkForm.TELEGRAM, problem(bad))
+        }
+    }
+
+    @Test
+    fun whatsAppLinksReadByNumberAndNeverFillInAMessage() {
+        assertEquals(ChatTarget(ChatApp.WhatsApp, "chat by number", "https://wa.me/15555550100"), target("https://wa.me/15555550100"))
+        for (bad in listOf("https://wa.me/+15555550100", "https://wa.me/15555550100?text=hello", "https://wa.me/", "https://wa.me/abc")) {
+            assertEquals(bad, ChatLinkForm.WHATSAPP, problem(bad))
+        }
+    }
+
+    @Test
+    fun anythingElseIsNotAConversationLink() {
+        assertEquals(ChatLinkForm.NO_LINK, problem("  "))
+        for (bad in listOf("https://example.com/channels/@me/1", "hello there", "mailto:ana@example.com", "ftp://t.me/ana_b", "::")) {
+            assertEquals(bad, ChatLinkForm.NOT_A_LINK, problem(bad))
+        }
+    }
+
+    @Test
+    fun theFormNeedsANameAsWellAsALink() {
+        assertEquals(ChatLinkForm.NO_NAME, chatLinkProblem(" ", "https://t.me/ana_b"))
+        assertEquals(ChatLinkForm.NO_LINK, chatLinkProblem("ana", ""))
+        assertNull(chatLinkProblem("ana", "https://t.me/ana_b"))
+    }
+
+    @Test
+    fun eachAppIsHandedItsWebLinkFirstThenItsOwnScheme() {
+        assertEquals(
+            listOf("https://discord.com/channels/@me/1", "discord://-/channels/@me/1"),
+            appAddresses(target("https://canary.discord.com/channels/@me/1")!!),
+        )
+        assertEquals(listOf("https://t.me/ana_b", "tg://resolve?domain=ana_b"), appAddresses(target("tg://resolve?domain=ana_b")!!))
+        assertEquals(listOf("https://wa.me/15555550100"), appAddresses(target("wa.me/15555550100")!!))
+        assertEquals(listOf("https://signal.me/#p/+15555550100"), appAddresses(target("https://signal.me/#p/+15555550100")!!))
+    }
+
+    @Test
+    fun aSharedTextStartsTheFormWithItsFirstConversationLink() {
+        val shared = sharedLinkForm("look at this: <https://discord.com/channels/1/2>, and https://t.me/ana_b.")
+        assertEquals(Screen.ChatLinkForm(null, shared = "https://discord.com/channels/1/2", sharedText = false), shared)
+        // With none in it, the form starts empty and says so.
+        assertEquals(Screen.ChatLinkForm(null, shared = "", sharedText = true), sharedLinkForm("just words https://example.com"))
+        assertEquals(Screen.ChatLinkForm(null, shared = "", sharedText = true), sharedLinkForm(null))
+    }
+
+    @Test
+    fun aLinkPrintsNothingOfItsAddress() {
+        val link = ChatLink("c1", "ana", "telegram", "https://t.me/ana_b")
+        assertFalse(link.toString().contains("ana_b"))
+        assertFalse(link.target.toString().contains("ana_b"))
+        assertFalse(readChatLink(link.address).toString().contains("ana_b"))
+    }
+
+    private val ana = ChatLink("c1", "ana", "telegram", "https://t.me/ana_b")
+    private val pin = chatPin(ana)
+
+    @Test
+    fun aPinOpensInWhicheverOfItsAppsPackagesIsInstalledAndOn() {
+        val presence = mapOf("org.telegram.messenger" to AppPresence.Missing, "org.telegram.messenger.web" to AppPresence.Ready)
+        val state = chatPinState(pin, listOf(ana), unreadable = false) { presence.getValue(it) }
+        assertEquals(ChatPinState.Ready(ana, ana.target!!, "org.telegram.messenger.web"), state)
+        assertNull(chatPinLine(state, "telegram"))
+    }
+
+    @Test
+    fun aPinThatCannotOpenSaysWhy() {
+        val missing = { _: String -> AppPresence.Missing }
+        assertEquals(ChatPinState.Reading, chatPinState(pin, null, false, missing))
+        assertEquals(ChatPinState.Unreadable, chatPinState(pin, null, true, missing))
+        assertEquals(ChatPinState.Gone, chatPinState(pin, emptyList(), false) { AppPresence.Ready })
+        // A saved link this version no longer reads, or that names another app, is gone too.
+        assertEquals(ChatPinState.Gone, chatPinState(pin, listOf(ana.copy(address = "https://wa.me/15555550100")), false) { AppPresence.Ready })
+        assertEquals(ChatPinState.AppGone, chatPinState(pin, listOf(ana), false, missing))
+        val off = chatPinState(pin, listOf(ana), false) { if (it == "org.telegram.messenger") AppPresence.Off else AppPresence.Missing }
+        assertEquals(ChatPinState.AppOff, off)
+        assertEquals("hold to remove: telegram is not installed", chatPinLine(ChatPinState.AppGone, "telegram"))
+        assertEquals("opens once telegram is turned on again", chatPinLine(off, "telegram"))
+        assertEquals("hold to remove: this link is no longer saved", chatPinLine(ChatPinState.Gone, "telegram"))
+        assertTrue(chatPinLine(ChatPinState.Unreadable, "telegram")!!.contains("could not be read"))
+    }
+
+    @Test
+    fun everyAppIsFoundByEachOfItsPackages() {
+        assertEquals(ChatApp.WhatsApp, ChatApp.byPackage("com.whatsapp.w4b"))
+        assertEquals(ChatApp.Discord, ChatApp.byId("discord"))
+        assertNull(ChatApp.byPackage("com.example"))
+        assertEquals(Pin.ChatLink("c1", "ana", "telegram"), pin)
+        assertEquals("ana · discord", chatTitle("ana", "discord"))
+    }
+}

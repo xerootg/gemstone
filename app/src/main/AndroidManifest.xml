@@ -87,6 +87,13 @@
         <!-- Tasker, both as sold on the Play Store and directly, to see whether it can take a task. -->
         <package android:name="net.dinglisch.android.taskerm" />
         <package android:name="net.dinglisch.android.tasker" />
+        <!-- Conversation links open held to their chat app, whose packages must be known, turned off too. -->
+        <package android:name="com.discord" />
+        <package android:name="org.thoughtcrime.securesms" />
+        <package android:name="org.telegram.messenger" />
+        <package android:name="org.telegram.messenger.web" />
+        <package android:name="com.whatsapp" />
+        <package android:name="com.whatsapp.w4b" />
         <!-- The phone's settings app is never hidden, so it has to be known. -->
         <intent>
             <action android:name="android.settings.SETTINGS" />
@@ -127,6 +134,13 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.HOME" />
                 <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+            <!-- Text shared from another app opens the form to pin a conversation by its link;
+                 nothing is kept until the owner names it and saves. -->
+            <intent-filter android:label="@string/share_pin_conversation">
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
             </intent-filter>
         </activity>
 

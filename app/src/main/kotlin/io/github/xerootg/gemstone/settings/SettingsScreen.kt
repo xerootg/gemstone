@@ -50,6 +50,7 @@ internal val SettingsEntries: List<SettingsEntry> = listOf(
     page(SettingPage.Scrobbling),
     page(SettingPage.Storage),
     page(SettingPage.Automation),
+    page(SettingPage.Conversations),
     SettingsEntry.Opens("media sources", Screen.Sources),
     page(SettingPage.Accounts),
     page(SettingPage.Backup),
