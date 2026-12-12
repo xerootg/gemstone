@@ -298,6 +298,13 @@ internal fun <S> GemNavigator<S>.transitionScope(entry: NavEntry<S>, widthPx: Fl
 val LocalBack = staticCompositionLocalOf<() -> Unit> { {} }
 
 /**
+ * Goes back once the page's work is done and has changed the page beneath (a save that adds,
+ * moves or renames a row, a sign-out that removes one): the tapped word may be gone or have
+ * moved, so the header shrinks to the default place. Cancelling stays on [LocalBack].
+ */
+val LocalFinish = staticCompositionLocalOf<() -> Unit> { {} }
+
+/**
  * Whether the page reading it is still the top of the stack, asked when needed rather than
  * composed: work a page started can finish after a back pressed meanwhile already took the page
  * away, and must not then go back once more. See [BackWhenDone].

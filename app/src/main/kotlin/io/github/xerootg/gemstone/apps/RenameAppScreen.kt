@@ -19,7 +19,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import io.github.xerootg.gemstone.GemApp
 import io.github.xerootg.gemstone.data.AppChoices
-import io.github.xerootg.gemstone.motion.LocalBack
+import io.github.xerootg.gemstone.motion.LocalFinish
 import io.github.xerootg.gemstone.settings.FormNote
 import io.github.xerootg.gemstone.ui.EntryKind
 import io.github.xerootg.gemstone.ui.GemIcon
@@ -36,7 +36,7 @@ import io.github.xerootg.gemstone.ui.gemUnits
 fun RenameAppScreen(app: GemApp, key: String) {
     val apps by app.apps.apps.collectAsState()
     val entry = apps.firstOrNull { it.key == key }
-    val back = LocalBack.current
+    val finish = LocalFinish.current
     var name by remember { mutableStateOf(entry?.label.orEmpty()) }
     GemScreen("rename") {
         LazyColumn(Modifier.fillMaxSize().imePadding(), contentPadding = WindowInsets.navigationBars.asPaddingValues()) {
@@ -58,7 +58,7 @@ fun RenameAppScreen(app: GemApp, key: String) {
                 Spacer(Modifier.height(gemUnits(8f)))
                 GemWideButton(GemIcon.Add, "save", enabled = entry != null) {
                     if (entry != null) app.prefs.renameApp(key, AppChoices.cleanName(name, entry.ownLabel))
-                    back()
+                    finish()
                 }
             }
         }

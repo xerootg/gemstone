@@ -18,7 +18,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import io.github.xerootg.gemstone.GemApp
-import io.github.xerootg.gemstone.motion.LocalBack
+import io.github.xerootg.gemstone.motion.LocalFinish
 import io.github.xerootg.gemstone.settings.FormNote
 import io.github.xerootg.gemstone.ui.EntryKind
 import io.github.xerootg.gemstone.ui.GemIcon
@@ -39,7 +39,7 @@ import io.github.xerootg.gemstone.ui.gemUnits
 @Composable
 fun PlaceScreen(app: GemApp, id: String?, suggested: String) {
     val existing = remember(id) { app.places.places.value.firstOrNull { it.id == id } }
-    val back = LocalBack.current
+    val finish = LocalFinish.current
     val overlay = LocalOverlay.current
     val nav = rememberNavigation(app, wanted = existing != null)
     val quickWays by app.places.quickWays.collectAsState()
@@ -81,7 +81,7 @@ fun PlaceScreen(app: GemApp, id: String?, suggested: String) {
                     } else {
                         editPlace(app, existing.id, name, address)
                     }
-                    back()
+                    finish()
                 }
             }
             if (existing != null && nav.ways.isNotEmpty()) {

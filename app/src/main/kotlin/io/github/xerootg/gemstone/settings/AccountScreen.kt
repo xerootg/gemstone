@@ -31,7 +31,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import io.github.xerootg.gemstone.GemApp
-import io.github.xerootg.gemstone.motion.LocalBack
+import io.github.xerootg.gemstone.motion.LocalFinish
 import io.github.xerootg.gemstone.sources.Account
 import io.github.xerootg.gemstone.sources.ServerAddress
 import io.github.xerootg.gemstone.ui.EntryKind
@@ -69,7 +69,7 @@ internal const val AddServer = "add a server"
 fun AccountScreen(app: GemApp, id: String?, kind: String) {
     val accounts by app.sources.accounts.collectAsState()
     val existing = remember(id) { accounts.firstOrNull { it.id == id } }
-    val back = LocalBack.current
+    val finish = LocalFinish.current
     val scope = rememberCoroutineScope()
     var address by remember { mutableStateOf(existing?.address.orEmpty()) }
     var user by remember { mutableStateOf(existing?.user.orEmpty()) }
@@ -227,7 +227,7 @@ fun AccountScreen(app: GemApp, id: String?, kind: String) {
                         busy = false
                         if (problem == null) {
                             secret = ""
-                            back()
+                            finish()
                         }
                     }
                 }
@@ -236,7 +236,7 @@ fun AccountScreen(app: GemApp, id: String?, kind: String) {
                 item(key = "out") {
                     SettingRow("sign out", detail = "forgets this server and its sign-in on this phone") {
                         app.sources.remove(existing.id)
-                        back()
+                        finish()
                     }
                 }
             }

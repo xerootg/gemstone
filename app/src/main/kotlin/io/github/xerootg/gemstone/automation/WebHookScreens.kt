@@ -29,7 +29,7 @@ import io.github.xerootg.gemstone.automation.webhooks.formProblem
 import io.github.xerootg.gemstone.automation.webhooks.hookIsPlain
 import io.github.xerootg.gemstone.automation.webhooks.shownAddress
 import io.github.xerootg.gemstone.automation.webhooks.webHookActionId
-import io.github.xerootg.gemstone.motion.LocalBack
+import io.github.xerootg.gemstone.motion.LocalFinish
 import io.github.xerootg.gemstone.music.EmptyLine
 import io.github.xerootg.gemstone.music.LoadingLine
 import io.github.xerootg.gemstone.settings.FormNote
@@ -116,7 +116,7 @@ fun WebHookSettings(app: GemApp, open: (Screen, HeroOrigin?) -> Unit) {
 @Composable
 fun WebHookFormScreen(app: GemApp, id: String?) {
     val existing = remember(id) { app.automation.hooks.hooks.value?.firstOrNull { it.id == id } }
-    val back = LocalBack.current
+    val finish = LocalFinish.current
     var name by remember { mutableStateOf(existing?.name.orEmpty()) }
     var address by remember { mutableStateOf(existing?.address.orEmpty()) }
     var post by remember { mutableStateOf(existing?.method == WebHook.POST) }
@@ -180,7 +180,7 @@ fun WebHookFormScreen(app: GemApp, id: String?) {
                     )
                     saving = true
                     scope.launch {
-                        if (app.automation.save(hook, adding = existing == null)) back() else problem = CANNOT_SEAL
+                        if (app.automation.save(hook, adding = existing == null)) finish() else problem = CANNOT_SEAL
                         saving = false
                     }
                 }

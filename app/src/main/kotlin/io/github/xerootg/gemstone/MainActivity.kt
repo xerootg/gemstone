@@ -90,6 +90,7 @@ import io.github.xerootg.gemstone.messaging.MessagingScreen
 import io.github.xerootg.gemstone.motion.HeroOrigin
 import io.github.xerootg.gemstone.motion.GemOverscrollFactory
 import io.github.xerootg.gemstone.motion.LocalBack
+import io.github.xerootg.gemstone.motion.LocalFinish
 import io.github.xerootg.gemstone.motion.LocalAnimationsRemoved
 import io.github.xerootg.gemstone.motion.LocalTilt
 import io.github.xerootg.gemstone.motion.gemCard
@@ -580,6 +581,7 @@ private fun GemRoot(
         LocalGemFace provides face,
         LocalOverlay provides overlay,
         LocalBack provides { navigator.pop() },
+        LocalFinish provides { navigator.finish() },
         LocalOpen provides openPlain,
         LocalArtwork provides app.artwork,
         LocalTilt provides app.tilt.state,
@@ -666,11 +668,11 @@ private fun GemRoot(
                         is Screen.WebHookForm -> WebHookFormScreen(app, screen.id)
                         // Saving a picked shortcut goes back past the picker too, to where adding began.
                         is Screen.CommandForm -> CommandFormScreen(app, screen.kind, screen.id, screen.pick) {
-                            if (navigator.top.screen == screen) navigator.pop(if (screen.pick != null) 2 else 1)
+                            if (navigator.top.screen == screen) navigator.finish(if (screen.pick != null) 2 else 1)
                         }
                         Screen.ShortcutPicker -> ShortcutPickerScreen(app) { navigator.push(it) }
                         is Screen.ChatLinkForm -> ChatLinkFormScreen(app, screen.id, screen.shared, screen.sharedText, screen.pkg) {
-                            if (navigator.top.screen == screen) navigator.pop()
+                            if (navigator.top.screen == screen) navigator.finish()
                         }
                         Screen.Marketplace -> MarketScreen(app, open)
                         Screen.MarketMusic -> MarketMusicScreen(app, open)
