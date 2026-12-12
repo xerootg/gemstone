@@ -151,5 +151,21 @@ class PivotLoopTest {
         assertTrue(PivotLoop.keepKey(tabs, 0) != PivotLoop.keepKey(tabs, 2))
         // A section past the names, and one named like a place, never meet.
         assertTrue(PivotLoop.keepKey(listOf("#1"), 0) != PivotLoop.keepKey(emptyList(), 1))
+        // A name that looks like a repeat's key still keeps apart from the repeat.
+        val tricky = listOf("all", "all", "all\n1", "1:all")
+        assertEquals(tricky.size, tricky.indices.map { PivotLoop.keepKey(tricky, it) }.toSet().size)
+    }
+
+    @Test
+    fun aHeldSectionIsFoundAgainAmongOthersOfItsName() {
+        val tabs = listOf("all", "new", "all")
+        assertEquals(1, PivotLoop.occurrence(tabs, 2))
+        assertEquals(2, PivotLoop.find(tabs, "all", PivotLoop.occurrence(tabs, 2)))
+        assertEquals(0, PivotLoop.find(tabs, "all", 0))
+        // A section moved along by one added before it is still found by name and repeat.
+        assertEquals(3, PivotLoop.find(listOf("top", "all", "new", "all"), "all", 1))
+        // One whose repeat has gone is not mistaken for the first of its name.
+        assertEquals(null, PivotLoop.find(listOf("all", "new"), "all", 1))
+        assertEquals(null, PivotLoop.find(tabs, null, 0))
     }
 }

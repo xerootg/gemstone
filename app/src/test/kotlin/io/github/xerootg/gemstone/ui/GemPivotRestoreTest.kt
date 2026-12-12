@@ -115,6 +115,21 @@ class GemPivotRestoreTest {
     }
 
     @Test
+    fun aRepeatedNameBringsItBackOnTheSameRepeat() {
+        val (controller, seen) = compose(listOf("all", "new", "all"))
+        try {
+            screen.launch { seen.pivot.scrollTo(2) }
+            settleScreen(controller)
+            val second = seen.composed.last { it.first == "all" }.second
+            bringBack(controller, seen, listOf("top", "all", "new", "all"))
+            assertEquals(3, seen.pivot.section)
+            assertEquals(listOf("all" to second), seen.composed)
+        } finally {
+            controller.pause().stop().destroy()
+        }
+    }
+
+    @Test
     fun unchangedSectionsBringItBackWhereItWas() {
         val (controller, seen) = compose(listOf("albums", "artists", "songs"))
         try {

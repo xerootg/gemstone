@@ -127,8 +127,30 @@ internal object PivotLoop {
      */
     fun keepKey(tabs: List<String>, section: Int): String {
         val name = tabs.getOrNull(section) ?: return "#$section"
-        val before = (0 until section).count { tabs[it] == name }
-        return if (before == 0) "=$name" else "=$name\n$before"
+        // The count goes first and ends at the colon, so no name can make two keys alike.
+        return "=${occurrence(tabs, section)}:$name"
+    }
+
+    /** How many sections before [section] in [tabs] share its name. */
+    fun occurrence(tabs: List<String>, section: Int): Int {
+        val name = tabs.getOrNull(section) ?: return 0
+        return (0 until section).count { tabs[it] == name }
+    }
+
+    /**
+     * The section in [tabs] named [name] with [occurrence] of that name before it, or null when
+     * there is no such one, so a held section is found again among others of its name.
+     */
+    fun find(tabs: List<String>, name: String?, occurrence: Int): Int? {
+        if (name == null) return null
+        var seen = 0
+        tabs.forEachIndexed { index, tab ->
+            if (tab == name) {
+                if (seen == occurrence) return index
+                seen++
+            }
+        }
+        return null
     }
 }
 
@@ -175,7 +197,7 @@ class PivotState internal constructor(
     internal fun comeBack(names: List<String>) {
         val name = held.name ?: return
         val sections = count()
-        val section = (names.indexOf(name).takeIf { it >= 0 } ?: held.section).coerceIn(0, (sections - 1).coerceAtLeast(0))
+        val section = (PivotLoop.find(names, name, held.occurrence) ?: held.section).coerceIn(0, (sections - 1).coerceAtLeast(0))
         val target = PivotLoop.target(pager.currentPage, section, sections)
         if (target != pager.currentPage) pager.requestScrollToPage(target)
     }
@@ -205,8 +227,9 @@ class PivotState internal constructor(
                 return@collect
             }
             val section = when {
-                was != null -> now.names.indexOf(was.names.getOrNull(was.section)).takeIf { it >= 0 } ?: was.section
-                held.name != null -> now.names.indexOf(held.name).takeIf { it >= 0 } ?: held.section
+                was != null -> PivotLoop.find(now.names, was.names.getOrNull(was.section), PivotLoop.occurrence(was.names, was.section))
+                    ?: was.section
+                held.name != null -> PivotLoop.find(now.names, held.name, held.occurrence) ?: held.section
                 else -> PivotLoop.sectionOf(now.page, sections)
             }.coerceIn(0, (sections - 1).coerceAtLeast(0))
             before = now.copy(section = section)
@@ -232,26 +255,32 @@ class PivotState internal constructor(
 }
 
 /**
- * The section a twist last held, by name and place in the list, as saved with the twist. Before
+ * The section a twist last held, by name (with how many sections before it share that name) and
+ * place in the list, as saved with the twist. Before
  * the twist has held anything (it has never been shown) there is no name, and the page it
  * starts on says the section. The place in the list is for a name that has gone meanwhile, as
  * the same place is what a twist on screen keeps then.
  */
-internal class HeldSection(name: String? = null, section: Int = 0) {
+internal class HeldSection(name: String? = null, section: Int = 0, occurrence: Int = 0) {
     var name: String? = name
         private set
     var section: Int = section
         private set
+    var occurrence: Int = occurrence
+        private set
 
     fun keep(names: List<String>, section: Int) {
-        names.getOrNull(section)?.let { name = it }
+        names.getOrNull(section)?.let {
+            name = it
+            occurrence = PivotLoop.occurrence(names, section)
+        }
         this.section = section
     }
 
     companion object {
         val Saver: Saver<HeldSection, Any> = listSaver(
-            save = { listOfNotNull(it.section, it.name) },
-            restore = { HeldSection(it.getOrNull(1) as String?, it[0] as Int) },
+            save = { listOfNotNull(it.section, it.occurrence, it.name) },
+            restore = { HeldSection(it.getOrNull(2) as String?, it[0] as Int, it[1] as Int) },
         )
     }
 }
