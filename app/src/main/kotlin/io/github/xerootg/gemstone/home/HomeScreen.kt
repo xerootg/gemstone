@@ -105,6 +105,7 @@ import io.github.xerootg.gemstone.motion.Phase
 import io.github.xerootg.gemstone.motion.Settle
 import io.github.xerootg.gemstone.motion.GemMotion
 import io.github.xerootg.gemstone.motion.gemHomeContent
+import io.github.xerootg.gemstone.motion.edgeOffset
 import io.github.xerootg.gemstone.ui.LocalOverlay
 import io.github.xerootg.gemstone.ui.LocalPalette
 import io.github.xerootg.gemstone.ui.MenuAction
@@ -114,7 +115,9 @@ import io.github.xerootg.gemstone.ui.GemText
 import io.github.xerootg.gemstone.ui.GemType
 import io.github.xerootg.gemstone.ui.rootRect
 import kotlinx.coroutines.launch
+import androidx.compose.foundation.OverscrollEffect
 import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.rememberOverscrollEffect
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.statusBars
@@ -261,6 +264,8 @@ fun HomeScreen(
 
     val tilt = LocalTilt.current
     val menuScroll = rememberScrollState()
+    // Held here, so the strip's play button can stay level with the menu pulled past its ends.
+    val menuEdge = rememberOverscrollEffect()
     val menuTop = rememberMenuTop()
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val widthPx = constraints.maxWidth.toFloat()
@@ -319,6 +324,7 @@ fun HomeScreen(
             MainMenu(
                 entries = entries,
                 scroll = menuScroll,
+                edge = menuEdge,
                 onOpen = onOpen,
                 expandNotifications = expandNotifications,
                 modifier = Modifier
@@ -351,7 +357,7 @@ fun HomeScreen(
                     StripPlay(
                         stripState(queuedKind(playing, queued) == Queued.Audio, ongoing, reach),
                         Modifier.gemHomeContent()
-                            .offset { IntOffset(0, menuTop() - menuScroll.value) }
+                            .offset { IntOffset(0, menuTop() - menuScroll.value + menuEdge.edgeOffset().y.roundToInt()) }
                             .graphicsLayer { turnInDepth(tilt, menuDepth(state.reveal.value), widthPx) },
                         alpha = { 1f - state.reveal.value / StripFadeEnd },
                         onClick = stripTap,
@@ -408,6 +414,7 @@ private const val GlowSpread = 8f
 private fun MainMenu(
     entries: List<MenuEntry>,
     scroll: ScrollState,
+    edge: OverscrollEffect?,
     onOpen: (Screen, HeroOrigin) -> Unit,
     expandNotifications: () -> Unit,
     modifier: Modifier,
@@ -423,7 +430,7 @@ private fun MainMenu(
         modifier
             .fillMaxSize()
             .nestedScroll(pull)
-            .verticalScroll(scroll)
+            .verticalScroll(scroll, edge)
             .navigationBarsPadding()
             .padding(top = top, bottom = gemUnits(MenuFoot)),
     ) {

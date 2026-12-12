@@ -37,7 +37,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ColorProducer
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.Layout
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
@@ -49,6 +48,7 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.util.lerp
 import io.github.xerootg.gemstone.motion.Away
 import io.github.xerootg.gemstone.motion.GemMotion
+import io.github.xerootg.gemstone.motion.GemRelease
 import io.github.xerootg.gemstone.motion.Move
 import io.github.xerootg.gemstone.motion.Moves
 import io.github.xerootg.gemstone.motion.Settle
@@ -197,9 +197,6 @@ private const val StripLeft = 8f
 private const val StripBaseline = 32f
 private const val CaptionBaseline = 44f
 
-/** How fast a drag of the names must be let go, in units a second, to carry on to the next section. */
-private const val StripFling = 264f
-
 /** How far each name in the strip reaches to the next one, by page, from its last layout. */
 private class StripSteps {
     var first = 0
@@ -247,7 +244,7 @@ private fun PivotStrip(tabs: List<String>, pivot: PivotState, modifier: Modifier
     val shown = PivotLoop.stripPages(current, sections)
     val steps = remember { StripSteps() }
     val drag = remember(pager) { StripDrag(pager, steps) }
-    val fling = with(LocalDensity.current) { gemUnits(StripFling).toPx() }
+    val fling = gemFlingSpeed()
     val moves = if (sections > 1) {
         listOf(
             CustomAccessibilityAction("next section") { scope.launch { pivot.toPage(pager.currentPage + 1) }; true },
@@ -262,7 +259,8 @@ private fun PivotStrip(tabs: List<String>, pivot: PivotState, modifier: Modifier
             Orientation.Horizontal,
             enabled = sections > 1,
             onDragStopped = { velocity ->
-                pivot.toPage(PivotLoop.settle(pager.currentPage + pager.currentPageOffsetFraction, velocity, fling))
+                // The finger moving left goes on to the next section, so its speed counts the other way.
+                pivot.toPage(GemRelease.target(pager.currentPage + pager.currentPageOffsetFraction, -velocity, fling))
             },
         ),
         content = {

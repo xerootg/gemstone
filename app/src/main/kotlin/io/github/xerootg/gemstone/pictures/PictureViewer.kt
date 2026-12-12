@@ -36,6 +36,7 @@ import io.github.xerootg.gemstone.motion.LocalTransition
 import io.github.xerootg.gemstone.motion.Settle
 import io.github.xerootg.gemstone.motion.GemMotion
 import io.github.xerootg.gemstone.motion.gemPress
+import io.github.xerootg.gemstone.motion.gemSnapFling
 import io.github.xerootg.gemstone.music.EmptyLine
 import io.github.xerootg.gemstone.music.LoadingLine
 import io.github.xerootg.gemstone.sources.immich.ImmichSource
@@ -47,6 +48,7 @@ import io.github.xerootg.gemstone.ui.LocalPalette
 import io.github.xerootg.gemstone.ui.RoundButton
 import io.github.xerootg.gemstone.ui.RoundSpec
 import io.github.xerootg.gemstone.ui.GemIcon
+import io.github.xerootg.gemstone.ui.gemFlingSpeed
 import io.github.xerootg.gemstone.ui.gemUnits
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -160,6 +162,9 @@ private fun BoxScope.PictureStrip(
         beyondViewportPageCount = Neighbours,
         userScrollEnabled = !zoomed,
         key = { items.getOrNull(it)?.id ?: it },
+        // A let-go picture lands as every other release in the launcher does; past the first or
+        // last, the strip gives way as a whole and the picture keeps its shape.
+        flingBehavior = gemFlingSpeed().let { fling -> remember(pager, fling) { gemSnapFling(pager, fling) } },
     ) { index ->
         val picture = items.getOrNull(index) ?: return@HorizontalPager
         val current = index == pager.currentPage
