@@ -1,0 +1,183 @@
+package io.github.xerootg.gemstone.nextcloud
+
+import io.github.xerootg.gemstone.sources.ServerAddress
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/**
+ * The owner's Nextcloud: signing in through the login flow, reading who signed in and the
+ * server's version, and signing out, which deletes the app password at the server and here. The
+ * wait for the owner to grant access runs in [scope], so it carries on while the browser is in
+ * front and the launcher's page may have gone. [client] is what later Nextcloud features call
+ * with [NextcloudAccount.login]. Storage and the key store are only touched off the main thread.
+ */
+class Nextcloud(
+    val account: NextcloudAccount,
+    val client: NextcloudClient,
+    private val scope: CoroutineScope,
+    private val clock: () -> Long,
+    private val pause: suspend (Long) -> Unit = { delay(it) },
+) {
+    private val flow = NextcloudLoginFlow(client.calls)
+
+    /** A sign-in under way, for the account page. */
+    sealed interface SignIn {
+        data object Idle : SignIn
+
+        /** Waiting for the owner to grant access on [page] in the browser. */
+        data class Waiting(val page: String) : SignIn
+
+        /** The last sign-in ended without one, and why. */
+        data class Ended(val line: String) : SignIn
+    }
+
+    /** How starting a sign-in went: the page to open in the browser, or the line why there is none. */
+    sealed interface Start {
+        data class Open(val page: String) : Start
+
+        data class Problem(val line: String) : Start
+    }
+
+    /** How a sign-in's wait ended. */
+    sealed interface Outcome {
+        data object SignedIn : Outcome
+
+        data class Problem(val line: String) : Outcome
+    }
+
+    private val _signIn = MutableStateFlow<SignIn>(SignIn.Idle)
+    val signIn: StateFlow<SignIn> = _signIn
+
+    /** One line about the last read of the server, or a sign-out the server did not hear; null when all went well. */
+    private val _trouble = MutableStateFlow<String?>(null)
+    val trouble: StateFlow<String?> = _trouble
+
+    @Volatile
+    private var waiting: Job? = null
+
+    /**
+     * Starts a sign-in on the server the owner typed and waits, in [scope], for access to be
+     * granted. A sign-in already waiting is stopped first. Call on the main thread.
+     */
+    suspend fun startSignIn(typed: String): Start {
+        stopSignIn()
+        val server = NextcloudLoginFlow.server(typed) ?: return Start.Problem(ServerAddress.BAD_ADDRESS)
+        val started = try {
+            withContext(Dispatchers.IO) { flow.start(server) }
+        } catch (e: NextcloudException) {
+            return Start.Problem(
+                when (e.kind) {
+                    NextcloudException.Kind.Offline -> if (ServerAddress.guessedHttps(typed)) ServerAddress.NO_HTTPS else "cannot reach the server: check the address and that the phone is online"
+                    else -> "that address does not answer as a nextcloud server"
+                },
+            )
+        }
+        _trouble.value = null
+        _signIn.value = SignIn.Waiting(started.login)
+        // Started lazily, so it is the one waiting before it can say how it ended; a wait that
+        // was stopped meanwhile says nothing over the one that replaced it.
+        val job = scope.launch(start = CoroutineStart.LAZY) {
+            val outcome = await(started)
+            if (waiting === coroutineContext[Job]) {
+                _signIn.value = when (outcome) {
+                    Outcome.SignedIn -> SignIn.Idle
+                    is Outcome.Problem -> SignIn.Ended(outcome.line)
+                }
+            }
+        }
+        waiting = job
+        job.start()
+        return Start.Open(started.login)
+    }
+
+    /** Stops a sign-in waiting; the server lets it run out on its own. */
+    fun stopSignIn() {
+        waiting?.cancel()
+        waiting = null
+        _signIn.value = SignIn.Idle
+    }
+
+    /**
+     * Asks every [NextcloudLoginFlow.EVERY_MS] whether [started] has been granted, until it is or
+     * the server's [NextcloudLoginFlow.LIFETIME_MS] is up. No network or a server error for a
+     * moment is asked through, as the owner may be switching networks in the browser. Once
+     * granted, the app password is sealed at once (the server gives it only once), then the user
+     * and the server's version are read.
+     */
+    suspend fun await(started: NextcloudLoginFlow.Started): Outcome {
+        val until = clock() + NextcloudLoginFlow.LIFETIME_MS
+        while (clock() < until) {
+            val poll = try {
+                flow.poll(started)
+            } catch (e: NextcloudException) {
+                NextcloudLoginFlow.Poll.Pending
+            }
+            if (poll is NextcloudLoginFlow.Poll.Granted) {
+                withContext(Dispatchers.IO + NonCancellable) { account.save(poll.login) }
+                refresh()
+                return Outcome.SignedIn
+            }
+            pause(NextcloudLoginFlow.EVERY_MS)
+        }
+        return Outcome.Problem("the sign-in ran out of time before access was granted. start again.")
+    }
+
+    /**
+     * Reads who is signed in and the server's version, and keeps them. A server that turns the
+     * app password down has deleted it: the account then waits for a new sign-in. Anything else
+     * leaves one line in [trouble] and what was kept before.
+     */
+    suspend fun refresh() = withContext(Dispatchers.IO) {
+        val login = account.login()
+        if (login == null) {
+            account.dropUnopenable()
+            return@withContext
+        }
+        _trouble.value = try {
+            val user = client.user(login)
+            val capabilities = client.capabilities(login)
+            account.described(login, user, capabilities)
+            null
+        } catch (e: NextcloudException) {
+            when (e.kind) {
+                NextcloudException.Kind.SignedOut -> {
+                    account.expire(login)
+                    null
+                }
+                NextcloudException.Kind.Offline -> "cannot reach nextcloud just now; what is shown was read before"
+                NextcloudException.Kind.Failed -> "nextcloud answered with an error; what is shown was read before"
+            }
+        }
+    }
+
+    /**
+     * Forgets the account here, then deletes its app password at the server. Seen through to its
+     * end even if the page that asked goes. A server that does not hear it leaves a line saying
+     * where to remove the app password by hand.
+     */
+    suspend fun signOut() = withContext(Dispatchers.IO + NonCancellable) {
+        stopSignIn()
+        val login = account.login()
+        account.forget()
+        _trouble.value = null
+        if (login == null) return@withContext
+        try {
+            client.deleteAppPassword(login)
+        } catch (e: NextcloudException) {
+            // Already gone at the server is as good as deleted.
+            if (e.kind != NextcloudException.Kind.SignedOut) _trouble.value = NOT_DELETED
+        }
+    }
+
+    companion object {
+        const val NOT_DELETED = "signed out here, but nextcloud did not answer: remove gemstone under devices & sessions in its security settings"
+    }
+}

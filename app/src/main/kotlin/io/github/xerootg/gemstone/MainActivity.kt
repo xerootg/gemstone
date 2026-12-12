@@ -122,6 +122,7 @@ import io.github.xerootg.gemstone.settings.ExportScreen
 import io.github.xerootg.gemstone.settings.ImportScreen
 import io.github.xerootg.gemstone.settings.KeepAccountScreen
 import io.github.xerootg.gemstone.settings.KeepSignInScreen
+import io.github.xerootg.gemstone.settings.NextcloudAccountScreen
 import io.github.xerootg.gemstone.settings.SettingPage
 import io.github.xerootg.gemstone.settings.SettingPageScreen
 import io.github.xerootg.gemstone.settings.SettingsScreen
@@ -202,6 +203,9 @@ sealed interface Screen {
     data object VikunjaAccount : Form
     data class VikunjaSignIn(val found: Vikunja.LookUp.Found, val provider: OidcProvider) : Form
     data class VikunjaPassword(val found: Vikunja.LookUp.Found) : Form
+
+    /** The Nextcloud account: the server and signing in through the browser, or who is signed in. */
+    data object NextcloudAccount : Form
 
     /** Exporting every setting to a file sealed with a passphrase, and importing one. */
     data object BackupExport : Form
@@ -618,6 +622,7 @@ private fun GemRoot(
                         // Done, each returns to Vikunja's page, only from the top: one finishing as the owner backs out must not pop again.
                         is Screen.VikunjaSignIn -> VikunjaSignInScreen(app, screen.found, screen.provider) { if (navigator.top.screen == screen) navigator.pop() }
                         is Screen.VikunjaPassword -> VikunjaPasswordScreen(app, screen.found) { if (navigator.top.screen == screen) navigator.pop() }
+                        Screen.NextcloudAccount -> NextcloudAccountScreen(app)
                         Screen.BackupExport -> ExportScreen(app)
                         Screen.BackupImport -> ImportScreen(app)
                         Screen.Music -> MusicScreen(app, requestMusic, open)

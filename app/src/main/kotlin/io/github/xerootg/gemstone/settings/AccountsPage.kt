@@ -11,6 +11,8 @@ import io.github.xerootg.gemstone.Screen
 internal fun AccountsSettings(app: GemApp, open: (Screen) -> Unit) {
     val vikunja by app.vikunja.account.state.collectAsState()
     SettingRow("vikunja", detail = vikunjaLine(vikunja)) { open(Screen.VikunjaAccount) }
+    val nextcloud by app.nextcloud.account.state.collectAsState()
+    SettingRow("nextcloud", detail = nextcloudLine(nextcloud)) { open(Screen.NextcloudAccount) }
     val keep by app.keepAccount.state.collectAsState()
     SettingRow("google keep", detail = keepLine(keep)) { open(Screen.KeepAccount) }
 }

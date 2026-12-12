@@ -6,6 +6,7 @@ import io.github.xerootg.gemstone.data.Prefs
 import io.github.xerootg.gemstone.data.StoredFiles
 import io.github.xerootg.gemstone.earbuds.EarbudsKeys
 import io.github.xerootg.gemstone.keep.KeepAccount
+import io.github.xerootg.gemstone.nextcloud.NextcloudAccount
 import io.github.xerootg.gemstone.scrobbling.ScrobbleSettings
 import io.github.xerootg.gemstone.sources.AccountStore
 import io.github.xerootg.gemstone.sources.ytmusic.MAY_HOLD_DATA
@@ -49,6 +50,7 @@ internal val SettingAreas = listOf(
         sealedFields = mapOf(
             ScrobbleSettings.ACCOUNT to ScrobbleSettings.TOKEN_FIELD,
             VikunjaAccount.KEY to VikunjaAccount.SESSION_FIELD,
+            NextcloudAccount.KEY to NextcloudAccount.PASSWORD_FIELD,
         ),
     ),
     SettingArea(StoredFiles.SCROBBLING),

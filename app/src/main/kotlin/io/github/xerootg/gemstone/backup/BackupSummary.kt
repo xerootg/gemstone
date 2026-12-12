@@ -11,6 +11,7 @@ import io.github.xerootg.gemstone.earbuds.EarbudsKeys
 import io.github.xerootg.gemstone.keep.KeepAccount
 import io.github.xerootg.gemstone.music.countOf
 import io.github.xerootg.gemstone.navigation.PlaceStore
+import io.github.xerootg.gemstone.nextcloud.NextcloudAccount
 import io.github.xerootg.gemstone.scrobbling.ScrobbleSettings
 import io.github.xerootg.gemstone.sources.Account
 import io.github.xerootg.gemstone.sources.AccountStore
@@ -95,6 +96,8 @@ object BackupSummary {
             // Signed in only when the session came with it; one signed out comes as its address alone.
             // Said only when the file has a Vikunja account at all.
             signIns[VikunjaAccount.KEY]?.let { "vikunja: " + if (it is Stored.SecretIn) "signed in" else "not signed in" },
+            // The same for Nextcloud: signed in only when the app password came with it.
+            signIns[NextcloudAccount.KEY]?.let { "nextcloud: " + if (it is Stored.SecretIn) "signed in" else "not signed in" },
             "theme, accent and every other choice",
         )
     }

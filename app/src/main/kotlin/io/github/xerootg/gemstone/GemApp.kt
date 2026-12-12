@@ -81,6 +81,10 @@ import io.github.xerootg.gemstone.sources.ytmusic.clearBrowserDataLeftBehind
 import io.github.xerootg.gemstone.sources.ytmusic.ytMusicAccount
 import io.github.xerootg.gemstone.sources.ytmusic.ytMusicCatalogue
 import io.github.xerootg.gemstone.todo.TodoSource
+import io.github.xerootg.gemstone.nextcloud.Nextcloud
+import io.github.xerootg.gemstone.nextcloud.NextcloudAccount
+import io.github.xerootg.gemstone.nextcloud.NextcloudCalls
+import io.github.xerootg.gemstone.nextcloud.NextcloudClient
 import io.github.xerootg.gemstone.todo.vikunja.Vikunja
 import io.github.xerootg.gemstone.todo.vikunja.VikunjaAccount
 import io.github.xerootg.gemstone.todo.vikunja.VikunjaApi
@@ -141,6 +145,10 @@ class GemApp : Application() {
 
     /** The owner's Vikunja account, the calendar's to-do source once signed in. */
     lateinit var vikunja: Vikunja
+        private set
+
+    /** The owner's Nextcloud account, and the client the Nextcloud features call with it. */
+    lateinit var nextcloud: Nextcloud
         private set
 
     /** The places saved for directions. */
@@ -360,6 +368,14 @@ class GemApp : Application() {
                 vikunja.todo.accountChanged()
             }
         }
+        // Its app password is sealed beside the servers' sign-ins, so the backup rules leave it out
+        // too; it never follows a redirect to another host, and the sign-in's answer is asked once.
+        nextcloud = Nextcloud(
+            NextcloudAccount(sealedPrefs, secrets),
+            NextcloudClient(NextcloudCalls(http)),
+            CoroutineScope(SupervisorJob() + Dispatchers.IO),
+            System::currentTimeMillis,
+        )
         // Made only while switched on in settings, so while off nothing is ever asked of the service.
         val switches = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         val ytMusic = CatalogueSwitch(prefs.ytMusic, switches) { ytMusicCatalogue(http, ytMusicAccount) }
