@@ -26,7 +26,7 @@ class ChoiceRuleTest {
 
     /**
      * The accent is read only for marks that are not a list's words: a text cursor, a calendar's
-     * own colour mark, a tile's fill, the letter under the finger on the index, a sheet's
+     * own colour stripe, a tile's fill, the letter under the finger on the index, a sheet's
      * turned-over palette and the hold button's filling line. Each place allowed is one
      * declaration, so a new use elsewhere in the same file is still caught.
      */
@@ -35,7 +35,7 @@ class ChoiceRuleTest {
         val allowed = setOf(
             "apps/AppsScreen.kt#AppsScreen", // the search box's cursor
             "ui/TextBox.kt#GemTextBox", // a box's cursor
-            "calendar/CalendarViews.kt#ColourMark", // a calendar without a colour of its own
+            "calendar/CalendarViews.kt#stripeColour", // a calendar without a colour of its own
             "home/HomeScreen.kt#InitialTile", // a tile's fill behind its initial
             "ui/AlphabetScrubber.kt#AlphabetScrubber", // the letter under the finger
             "ui/Sheet.kt#SheetPanel", // a sheet's palette, turned over

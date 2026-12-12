@@ -4,6 +4,9 @@ import io.github.xerootg.gemstone.ui.heroWord
 import io.github.xerootg.gemstone.ui.rememberHeroWord
 import io.github.xerootg.gemstone.ui.AllLines
 import io.github.xerootg.gemstone.ui.RowPicture
+import io.github.xerootg.gemstone.ui.RowPictureLarge
+import io.github.xerootg.gemstone.ui.IdentityPicture
+import androidx.compose.ui.text.TextStyle
 import io.github.xerootg.gemstone.ui.hangFrom
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
@@ -794,6 +797,17 @@ private fun PinRows(
 @Composable
 fun InitialTile(name: String, size: Float = RowPicture) {
     Box(Modifier.size(gemUnits(size)).background(LocalPalette.current.accent), contentAlignment = Alignment.Center) {
-        GemText(name.trim().take(1).uppercase(), GemType.Item, color = Color.White)
+        GemText(name.trim().take(1).uppercase(), initialType(size), color = Color.White)
     }
+}
+
+/**
+ * The initial's type on a tile [size] units square: it grows with the tile, so a large picture
+ * row's initial fills about as much of its square as a small row's does, rather than sitting
+ * small in the middle of it.
+ */
+internal fun initialType(size: Float): TextStyle = when {
+    size >= RowPictureLarge -> GemType.Menu
+    size >= IdentityPicture -> GemType.Pivot
+    else -> GemType.Item
 }

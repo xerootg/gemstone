@@ -268,4 +268,27 @@ class MessagingLogicTest {
         // The app moved the notification onto something else: replies must not reach it.
         assertFalse(noteIsFor(ordinary("a", title = "Other")!!, id, "Reminder"))
     }
+
+    @Test
+    fun openButtonWorksThroughTheNotificationWithoutTheApp() {
+        // A live notification opens itself, so a missing launcher entry does not grey the button.
+        val live = openButton(live = true, installed = false, appsKnown = true)
+        assertTrue(live.enabled)
+        assertNull(live.why)
+        val early = openButton(live = true, installed = false, appsKnown = false)
+        assertTrue(early.enabled)
+        assertNull(early.why)
+    }
+
+    @Test
+    fun openButtonGreysOnlyWhenNeitherWayIsLeft() {
+        assertTrue(openButton(live = false, installed = true, appsKnown = true).enabled)
+        val gone = openButton(live = false, installed = false, appsKnown = true)
+        assertFalse(gone.enabled)
+        assertEquals("the app is no longer installed", gone.why)
+        // Before the apps list is read, an app not found is not yet an app gone.
+        val unknown = openButton(live = false, installed = false, appsKnown = false)
+        assertFalse(unknown.enabled)
+        assertNull(unknown.why)
+    }
 }

@@ -18,7 +18,12 @@ import io.github.xerootg.gemstone.apps.launchApp
 import io.github.xerootg.gemstone.apps.pinAction
 import io.github.xerootg.gemstone.data.Pin
 import io.github.xerootg.gemstone.ui.LocalOverlay
-import io.github.xerootg.gemstone.ui.LocalPalette
+import io.github.xerootg.gemstone.ui.GemIcon
+import io.github.xerootg.gemstone.ui.GemToolbar
+import io.github.xerootg.gemstone.ui.GroupGap
+import io.github.xerootg.gemstone.ui.Heading
+import io.github.xerootg.gemstone.ui.ToolbarAction
+import io.github.xerootg.gemstone.ui.ToolbarGapRoom
 import io.github.xerootg.gemstone.ui.MenuAction
 import io.github.xerootg.gemstone.ui.GemRow
 import io.github.xerootg.gemstone.ui.GemScreen
@@ -59,8 +64,9 @@ fun rememberMaps(app: GemApp, wanted: Boolean = true): MapsApps {
 fun mapsKnown(app: GemApp): Boolean = app.apps.apps.collectAsState().value.isNotEmpty()
 
 /**
- * Saved places and the apps that take the owner to them. "open maps" opens the owner's maps app
- * where it was left; "navigation apps" chooses the apps the places offer. Each place takes its
+ * Saved places and the apps that take the owner to them. The toolbar opens the owner's maps app
+ * where it was left and adds a place; under it the ways added to the page, then the places. Which
+ * apps the places offer is chosen in settings, under navigation apps. Each place takes its
  * default way, and holding one offers every way, the choice of default, any way to pin to home
  * or add above the places, and edit, move, pin and remove. Places are only handed to the chosen app as the address typed; nothing is looked up
  * and the phone's position is never read.
@@ -69,7 +75,6 @@ fun mapsKnown(app: GemApp): Boolean = app.apps.apps.collectAsState().value.isNot
 fun NavigationScreen(app: GemApp, open: (Screen) -> Unit) {
     val context = LocalContext.current
     val overlay = LocalOverlay.current
-    val palette = LocalPalette.current
     val places by app.places.places.collectAsState()
     val quickWays by app.places.quickWays.collectAsState()
     val nav = rememberNavigation(app)
@@ -78,36 +83,24 @@ fun NavigationScreen(app: GemApp, open: (Screen) -> Unit) {
 
     GemScreen("navigation") {
         GemList {
-            item(key = "maps") {
-                val entry = (maps as? Maps.App)?.entry
-                GemRow(
-                    "open maps",
-                    enabled = !missing,
-                    detail = when {
-                        missing -> NO_MAPS
-                        maps == Maps.Chooser -> "several maps apps and no default: tap to pick one"
-                        else -> entry?.label
-                    },
-                    // A reason or an instruction shows whole.
-                    detailLines = if (missing || maps == Maps.Chooser) AllLines else 2,
-                    onLongClick = entry?.let { e -> { overlay.show(e.label, listOf(MenuAction("app info") { app.apps.openInfo(e) })) } },
-                ) {
-                    // The app's own launch screen, so it opens where it was left.
-                    when (maps) {
-                        is Maps.App -> launchApp(app, maps.entry)
-                        Maps.Chooser -> openMapsChooser(context)
-                        null -> Unit
-                    }
-                }
+            item(key = "toolbar") {
+                GemToolbar(
+                    listOf(
+                        ToolbarAction(GemIcon.Open, "open maps", enabled = !missing, why = NO_MAPS) {
+                            // The app's own launch screen, so it opens where it was left; with
+                            // several and no default, the system's chooser.
+                            when (maps) {
+                                is Maps.App -> launchApp(app, maps.entry)
+                                Maps.Chooser -> openMapsChooser(context)
+                                null -> Unit
+                            }
+                        },
+                        ToolbarAction(GemIcon.Add, "add a place") { open(Screen.PlaceForm(null)) },
+                    ),
+                    gap = 0f,
+                )
             }
-            item(key = "apps") {
-                GemRow(
-                    "navigation apps",
-                    detail = navigationAppsLine(nav.saved != null, nav.chosen.map { it.label }),
-                    // It names every app chosen, so it shows whole.
-                    detailLines = AllLines,
-                ) { open(Screen.NavigationApps) }
-            }
+            if (quickWays.isNotEmpty()) item(key = "ways heading") { Heading("ways", room = ToolbarGapRoom) }
             // The places by chosen ways, above the places, so a way taken often is one tap away.
             items(quickWays, key = { it.identity }) { pin ->
                 PlaceWayRow(
@@ -116,6 +109,10 @@ fun NavigationScreen(app: GemApp, open: (Screen) -> Unit) {
                     nav,
                     listOf(pinAction(app, pin), MenuAction("remove from navigation") { app.places.toggleQuickWay(pin) }),
                 )
+            }
+            item(key = "places heading") {
+                // Right under the toolbar it fills the toolbar's gap; after the ways it parts the two groups.
+                if (quickWays.isEmpty()) Heading("places", room = ToolbarGapRoom) else Heading("places", gap = GroupGap)
             }
             itemsIndexed(places, key = { _, it -> it.id }) { index, place ->
                 val pin = Pin.Place(place.id)
@@ -157,13 +154,6 @@ fun NavigationScreen(app: GemApp, open: (Screen) -> Unit) {
                         open(Screen.PlaceForm(null, name))
                     }
                 }
-            }
-            item(key = "add") {
-                GemRow(
-                    "add a place",
-                    detail = "a name, and an address or coordinates",
-                    detailLines = AllLines,
-                ) { open(Screen.PlaceForm(null)) }
             }
         }
     }
