@@ -12,6 +12,7 @@ import io.github.xerootg.gemstone.earbuds.EarbudsKeys
 import io.github.xerootg.gemstone.keep.KeepAccount
 import io.github.xerootg.gemstone.music.countOf
 import io.github.xerootg.gemstone.navigation.PlaceStore
+import io.github.xerootg.gemstone.email.MailAccounts
 import io.github.xerootg.gemstone.scrobbling.ScrobbleSettings
 import io.github.xerootg.gemstone.sources.Account
 import io.github.xerootg.gemstone.sources.AccountStore
@@ -82,6 +83,8 @@ object BackupSummary {
             "youtube music: " + (if (ytOn) "on" else "off") + if (ytSignedIn) ", signed in" else "",
             "listenbrainz: $scrobbling",
             countOf(listSize(settings, PlaceStore.KEY), "saved place", "saved places"),
+            // Said only when the file has some.
+            listSize(settings, MailAccounts.KEY).takeIf { it > 0 }?.let { countOf(it, "mail account", "mail accounts") },
             listOf(
                 countOf(lines(settings, Prefs.KEY_PINS), "pin", "pins"),
                 countOf(AppChoices.names(names).size, "renamed app", "renamed apps"),

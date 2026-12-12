@@ -31,6 +31,7 @@ class ScreenKindsTest {
             Screen.WebHookForm(null),
             Screen.CommandForm("link", null),
             Screen.Feeds,
+            Screen.MailAccountForm(null),
         ).forEach { assertEquals("$it", ScreenMotion.SettingPage, it.motion) }
     }
 

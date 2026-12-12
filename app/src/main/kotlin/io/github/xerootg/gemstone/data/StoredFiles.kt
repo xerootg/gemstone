@@ -24,6 +24,9 @@ object StoredFiles {
     /** Ratings of the phone's own songs. */
     const val RATINGS = "ratings"
 
+    /** The ids the mail apps gave their accounts; they name the apps as set up on this phone alone. */
+    const val MAIL_IDS = "mail_ids"
+
     /** Earbuds' keys and the settings last sent to them, sealed. */
     const val EARBUDS_KEYS = "earbuds_keys"
 
