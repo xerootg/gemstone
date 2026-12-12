@@ -1,6 +1,7 @@
 package io.github.xerootg.gemstone.motion
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -87,5 +88,19 @@ class DepthTest {
         val started = scope(Phase.EnterBack, 0f, run = 19f / 33f, millis = phase(14), runMillis = phase(33))
         assertEquals(0.4f, late.placement(started)!!.alpha, 0.001f)
         assertEquals(1f, early.placement(started)!!.alpha, 0.001f)
+    }
+
+    @Test
+    fun aPartIsHiddenWhileWaitingOrHeldBackAndNotOnceItShows() {
+        // Held back 40 frames into a 60-frame arrival, as a list that waits before it rises.
+        val held = Moves(enterForward = Move(Away(y = 20f), delay = 40))
+        assertTrue(held.hiddenIn(scope(Phase.EnterForward, 30f / 60f, millis = phase(60))))
+        assertFalse(held.hiddenIn(scope(Phase.EnterForward, 50f / 60f, millis = phase(60))))
+        // Waiting hidden on a return, but an early part can already be used.
+        val waiting = scope(Phase.EnterBack, 0f, run = 10f / 33f, waiting = true, millis = phase(14), runMillis = phase(33))
+        assertTrue(Moves().hiddenIn(waiting))
+        assertFalse(Moves(enterBack = Move(Away(), frames = 19, early = true)).hiddenIn(waiting))
+        // At rest nothing is hidden.
+        assertFalse(held.hiddenIn(scope(Phase.Idle, 1f)))
     }
 }

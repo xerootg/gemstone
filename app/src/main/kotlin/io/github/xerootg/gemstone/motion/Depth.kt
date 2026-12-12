@@ -9,7 +9,10 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.unit.toSize
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.util.lerp
 import kotlin.math.pow
 
@@ -112,7 +115,8 @@ private class Bounds(var rect: Rect = Rect.Zero)
  * scales about the centre of the screen, not the part's own centre, so a part pushed back also
  * drifts toward the middle as it would in perspective, and while the screen is turned it shifts
  * across it by its depth. While the screen waits hidden on a return, every part not moving early
- * stays hidden with it.
+ * stays hidden with it. A part that cannot be seen cannot be used either: a tap on a row nobody
+ * can see yet must not open a page.
  */
 fun Modifier.gemMotion(moves: Moves): Modifier = gemMotion { moves }
 
@@ -125,7 +129,11 @@ fun Modifier.gemMotion(moves: () -> Moves): Modifier = composed {
     val tilt = LocalTilt.current
     // Not state: the layer reads it while drawing, and layout always runs before that.
     val bounds = remember { Bounds() }
-    onGloballyPositioned { bounds.rect = Rect(it.positionInRoot(), it.size.toSize()) }
+    val currentMoves by rememberUpdatedState(moves)
+    // Derived, so the part composes again only when it turns invisible or visible, not each frame.
+    val hidden by remember(transition) { derivedStateOf { currentMoves().hiddenIn(transition) } }
+    (if (hidden) Modifier.ignoreInput() else Modifier)
+        .onGloballyPositioned { bounds.rect = Rect(it.positionInRoot(), it.size.toSize()) }
         .graphicsLayer {
             val at = moves().placement(transition) ?: return@graphicsLayer
             scaleX = at.scale
@@ -164,6 +172,12 @@ internal fun Moves.placement(transition: TransitionScope): Placement? {
 }
 
 private val Hidden = Placement(0f, 0f, 0f, 1f, 0f)
+
+/**
+ * Whether a part with these moves is fully transparent at this moment of [transition]: waiting
+ * hidden on a return, or held back by a delay before it starts.
+ */
+internal fun Moves.hiddenIn(transition: TransitionScope): Boolean = placement(transition)?.alpha == 0f
 
 /** A move's own 0..1 progress, given the phase's progress and length. */
 internal fun moveProgress(phaseProgress: Float, phaseMillis: Int, move: Move): Float {

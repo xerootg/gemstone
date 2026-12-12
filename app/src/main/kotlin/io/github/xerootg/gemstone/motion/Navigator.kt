@@ -178,9 +178,10 @@ class GemNavigator<S>(
  * sees them, the page leaves the accessibility tree so a screen reader or switch cannot press
  * it, and keys meant for something on it stop here (back still goes through, so it can cancel
  * the transition). The leaving screen gets this: touches fall through the arriving screen's
- * empty parts, and a second tap there would act twice. Both pages of a flip get it too.
+ * empty parts, and a second tap there would act twice. Both pages of a flip get it too, and so
+ * does any part of a screen while it cannot be seen (see [gemMotion]).
  */
-private fun Modifier.ignoreInput(): Modifier = this
+internal fun Modifier.ignoreInput(): Modifier = this
     .clearAndSetSemantics {}
     .onPreviewKeyEvent { it.key != Key.Back }
     .pointerInput(Unit) {
