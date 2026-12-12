@@ -200,6 +200,32 @@ class PivotPullTest {
         }
     }
 
+    /**
+     * A change from rest brings the section on the right in on its own curve; one started part
+     * way (the strip let go mid-drag) keeps the curve the section was already drawn on.
+     */
+    @Test
+    fun onlyAChangeFromRestBringsASectionInOnItsOwnCurve() {
+        val (controller, seen) = compose()
+        try {
+            val start = seen.pivot.pager.currentPage
+            screen.launch { seen.pivot.toPage(start + 1) }
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(32))
+            assertEquals(start + 1, seen.pivot.arriving)
+            settle(controller)
+            assertEquals(null, seen.pivot.arriving)
+            screen.launch { seen.pivot.pager.scrollToPage(start + 1, 0.4f) }
+            settle(controller)
+            screen.launch { seen.pivot.toPage(start + 2) }
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(32))
+            assertEquals(null, seen.pivot.arriving)
+            settle(controller)
+            assertEquals(start + 2, seen.pivot.pager.currentPage)
+        } finally {
+            controller.pause().stop().destroy()
+        }
+    }
+
     @Test
     fun aLongPullFlickedBackIsCalledOff() {
         val (controller, seen) = compose()

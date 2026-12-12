@@ -209,13 +209,22 @@ class PivotState internal constructor(
     internal var arriving by mutableStateOf<Int?>(null)
         private set
 
-    /** The one timed change of section, to [page]. */
+    // Counts timed changes, so only the latest one clears [arriving] when it ends.
+    private var changes = 0
+
+    /**
+     * The one timed change of section, to [page]. Only a change that starts from rest brings a
+     * section in on its own curve: one started part way (a strip let go mid-drag, or a change
+     * taking over from another) would make that section jump to the other curve, so it keeps
+     * the curves already in use and the new section comes in on the change's own.
+     */
     internal suspend fun toPage(page: Int) {
-        arriving = page.takeIf { it > pager.currentPage + pager.currentPageOffsetFraction }
+        val change = ++changes
+        if (abs(pager.currentPageOffsetFraction) < AtRest) arriving = page.takeIf { it > pager.currentPage }
         try {
             pager.animateScrollToPage(page, animationSpec = SectionMoves.change())
         } finally {
-            if (arriving == page) arriving = null
+            if (change == changes) arriving = null
         }
     }
 
@@ -296,11 +305,18 @@ class PivotState internal constructor(
             held = 0f
             heldPage = target
         }
+        val sent = leavingPage
         coroutineScope {
             // Started at once, so it stops an older leave before that can draw another frame.
             launch(start = CoroutineStart.UNDISPATCHED) {
                 leave.mutate {
-                    animate(from, 0f, animationSpec = SectionMoves.change()) { value, _ -> leaving = value }
+                    try {
+                        animate(from, 0f, animationSpec = SectionMoves.change()) { value, _ -> leaving = value }
+                    } finally {
+                        // Cut short by the strip taking over, the rest is dropped so it never shows
+                        // when that section comes round again; a newer leave has its own already.
+                        if (leavingPage == sent) leaving = 0f
+                    }
                 }
             }
             toPage(target)
@@ -372,6 +388,11 @@ class PivotState internal constructor(
                 }
             }
         }
+    }
+
+    private companion object {
+        /** How near a whole page the pages must stand for a change to count as starting from rest. */
+        const val AtRest = 0.001f
     }
 
     /** The sections' names and count, the page in view, and the section held against them. */
