@@ -154,10 +154,11 @@ val LocalScreenMotion = compositionLocalOf { ScreenMotion.LibraryList }
 /**
  * The block of content under a header, moving as its screen declares. [adjust] may change the
  * moves for what is on show (the section in view, say); it is read as the block is drawn.
+ * [inner] is the block's own movement, drawn inside the screen's (see [gemMotion]).
  */
-fun Modifier.gemContent(adjust: (Moves) -> Moves = { it }): Modifier = composed {
+fun Modifier.gemContent(adjust: (Moves) -> Moves = { it }, inner: Modifier = Modifier): Modifier = composed {
     val moves = LocalScreenMotion.current.content
-    gemMotion { adjust(moves) }
+    gemMotion({ adjust(moves) }, inner)
 }
 
 /** An item page's title lines, moving as their screen declares. */

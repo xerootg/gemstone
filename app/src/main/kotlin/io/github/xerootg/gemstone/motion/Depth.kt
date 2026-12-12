@@ -117,14 +117,19 @@ private class Bounds(var rect: Rect = Rect.Zero)
  * across it by its depth. While the screen waits hidden on a return, every part not moving early
  * stays hidden with it. A part that cannot be seen cannot be used either: a tap on a row nobody
  * can see yet must not open a page.
+ *
+ * A part that also moves for itself (home's menu stepping back behind the quick list, say)
+ * passes that as [inner], drawn inside the move. The block on a hidden part's input sits inside
+ * both, so it covers only where the part is drawn and never a part beside it: taps on what is
+ * visible next to a hidden part still land.
  */
-fun Modifier.gemMotion(moves: Moves): Modifier = gemMotion { moves }
+fun Modifier.gemMotion(moves: Moves, inner: Modifier = Modifier): Modifier = gemMotion({ moves }, inner)
 
 /**
  * As [gemMotion], with the moves read as the part is drawn, so they may follow what is on show
  * (the section in view, say) without composing again.
  */
-fun Modifier.gemMotion(moves: () -> Moves): Modifier = composed {
+fun Modifier.gemMotion(moves: () -> Moves, inner: Modifier = Modifier): Modifier = composed {
     val transition = LocalTransition.current
     val tilt = LocalTilt.current
     // Not state: the layer reads it while drawing, and layout always runs before that.
@@ -132,8 +137,7 @@ fun Modifier.gemMotion(moves: () -> Moves): Modifier = composed {
     val currentMoves by rememberUpdatedState(moves)
     // Derived, so the part composes again only when it turns invisible or visible, not each frame.
     val hidden by remember(transition) { derivedStateOf { currentMoves().hiddenIn(transition) } }
-    (if (hidden) Modifier.ignoreInput() else Modifier)
-        .onGloballyPositioned { bounds.rect = Rect(it.positionInRoot(), it.size.toSize()) }
+    onGloballyPositioned { bounds.rect = Rect(it.positionInRoot(), it.size.toSize()) }
         .graphicsLayer {
             val at = moves().placement(transition) ?: return@graphicsLayer
             scaleX = at.scale
@@ -150,6 +154,8 @@ fun Modifier.gemMotion(moves: () -> Moves): Modifier = composed {
                 )
             }
         }
+        .then(inner)
+        .then(if (hidden) Modifier.ignoreInput() else Modifier)
 }
 
 /**

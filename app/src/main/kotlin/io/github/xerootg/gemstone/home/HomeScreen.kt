@@ -325,18 +325,21 @@ fun HomeScreen(
                 edge = menuEdge,
                 onOpen = onOpen,
                 expandNotifications = expandNotifications,
+                // The menu's step back is inside its move, so while it waits hidden on a return
+                // its input block covers only where it is drawn, not the quick list beside it.
                 modifier = Modifier
-                    .gemContent()
-                    .graphicsLayer {
-                        val r = state.reveal.value
-                        transformOrigin = TransformOrigin(0f, 0.5f)
-                        val scale = HomeLayers.menuScale(r)
-                        scaleX = scale
-                        scaleY = scale
-                        translationX = units(HomeLayers.menuShift(r), widthPx)
-                        alpha = lerp(1f, 0.6f, r)
-                        turnInDepth(tilt, menuDepth(r), widthPx)
-                    }
+                    .gemContent(
+                        inner = Modifier.graphicsLayer {
+                            val r = state.reveal.value
+                            transformOrigin = TransformOrigin(0f, 0.5f)
+                            val scale = HomeLayers.menuScale(r)
+                            scaleX = scale
+                            scaleY = scale
+                            translationX = units(HomeLayers.menuShift(r), widthPx)
+                            alpha = lerp(1f, 0.6f, r)
+                            turnInDepth(tilt, menuDepth(r), widthPx)
+                        },
+                    )
                     .padding(start = stripWidth),
             )
             // Whichever layer is in the background acts as one big button that brings it forward.
@@ -354,9 +357,12 @@ fun HomeScreen(
                 if (stripShown) {
                     StripPlay(
                         stripState(queuedKind(playing, queued) == Queued.Audio, ongoing, reach),
-                        Modifier.gemContent()
-                            .offset { IntOffset(0, menuTop() - menuScroll.value + menuEdge.edgeOffset().y.roundToInt()) }
-                            .graphicsLayer { turnInDepth(tilt, menuDepth(state.reveal.value), widthPx) },
+                        // Placed inside its move, so a hidden button's input block sits on it.
+                        Modifier.gemContent(
+                            inner = Modifier
+                                .offset { IntOffset(0, menuTop() - menuScroll.value + menuEdge.edgeOffset().y.roundToInt()) }
+                                .graphicsLayer { turnInDepth(tilt, menuDepth(state.reveal.value), widthPx) },
+                        ),
                         alpha = { 1f - state.reveal.value / StripFadeEnd },
                         onClick = stripTap,
                     )
