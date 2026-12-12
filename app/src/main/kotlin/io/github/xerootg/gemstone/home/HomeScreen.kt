@@ -10,17 +10,21 @@ import androidx.compose.ui.text.TextStyle
 import io.github.xerootg.gemstone.ui.hangFrom
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.core.LinearEasing
 import androidx.compose.foundation.background
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import io.github.xerootg.gemstone.ui.gemUnits
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.Brush
+import io.github.xerootg.gemstone.motion.GemRelease
+import io.github.xerootg.gemstone.motion.HoldTiming
+import io.github.xerootg.gemstone.music.StandIn
+import io.github.xerootg.gemstone.ui.gemFlingSpeed
+import io.github.xerootg.gemstone.ui.heldPicture
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -48,7 +52,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.Layout
@@ -138,7 +141,6 @@ import androidx.compose.ui.unit.sp
 import io.github.xerootg.gemstone.media.PlayState
 import io.github.xerootg.gemstone.media.Playable
 import io.github.xerootg.gemstone.motion.rememberHold
-import io.github.xerootg.gemstone.motion.units
 import io.github.xerootg.gemstone.motion.gemHold
 import io.github.xerootg.gemstone.ui.RoundButton
 import io.github.xerootg.gemstone.ui.RoundSpec
@@ -159,12 +161,17 @@ class HomeState {
      */
     val quickListOpen: Boolean get() = reveal.value > 0f || reveal.targetValue > 0f
 
-    suspend fun open() {
-        reveal.animateTo(1f, tween(GemMotion.HomeSwitch, easing = Settle.Firm))
-    }
+    suspend fun open() = runOut(1f)
 
-    suspend fun close() {
-        reveal.animateTo(0f, tween(GemMotion.HomeSwitch, easing = Settle.Firm))
+    suspend fun close() = runOut(0f)
+
+    /**
+     * Runs the switch out to [target] on its firm settle, over its share of a whole switch: the
+     * full time from rest, less from part way (a drag let go, or a switch turned back), so what
+     * is left always moves at the pace of the whole.
+     */
+    private suspend fun runOut(target: Float) {
+        reveal.animateTo(target, tween(HomeLayers.switchMillis(reveal.value, target), easing = Settle.Firm))
     }
 }
 
@@ -181,18 +188,6 @@ private class MenuEntry(
     val hold: (() -> Unit)? = null,
 )
 
-// How far behind the glass the layer at the back sits, in units, so it separates a little from
-// the one in front as the screen turns. The layers are shrunk to fit beside each other, not by
-// distance, so their size says nothing about depth. The menu at the back slides about 6 units at
-// the full turn. The quick list at the back sits against the left edge, its rows only about 5
-// units in, so it sits shallower and slides about 2 units, never past the edge.
-private const val MenuBackDepth = 80f
-private const val QuickListBackDepth = 25f
-
-// The depth of each layer for a reveal of 0..1; the layer in front is at the glass.
-private fun quickListDepth(reveal: Float) = lerp(QuickListBackDepth, 0f, reveal)
-private fun menuDepth(reveal: Float) = lerp(0f, MenuBackDepth, reveal)
-
 @Composable
 fun HomeScreen(
     app: GemApp,
@@ -204,7 +199,6 @@ fun HomeScreen(
     expandNotifications: () -> Unit,
     requestContacts: () -> Unit,
 ) {
-    val scope = rememberCoroutineScope()
     val playing by app.playback.current.collectAsState()
     val queued by app.playback.queue.collectAsState()
     val ongoing by app.playback.ongoing.collectAsState()
@@ -270,125 +264,56 @@ fun HomeScreen(
         )
     }
 
-    val tilt = LocalTilt.current
     val menuScroll = rememberScrollState()
     // Held here, so the strip's play button can stay level with the menu pulled past its ends.
     val menuEdge = rememberOverscrollEffect()
     val menuTop = rememberMenuTop()
-    BoxWithConstraints(Modifier.fillMaxSize()) {
-        val widthPx = constraints.maxWidth.toFloat()
-        val heightPx = constraints.maxHeight.toFloat()
-        val stripWidth = maxWidth * (52f / 272f)
-        val menuButtonWidth = maxWidth * 0.3f
-        val drag = rememberDraggableState { delta ->
-            scope.launch { state.reveal.snapTo((state.reveal.value + delta / (widthPx * 0.7f)).coerceIn(0f, 1f)) }
+    // Playback gathers the shuffle in its own scope, so neither a swipe that takes the button
+    // away nor an app opening part way through gathering the songs drops it.
+    val stripTap: () -> Unit = {
+        when {
+            queuedKind(playing, queued) == Queued.Audio -> app.playback.playPause()
+            // The music page asks for access and says what is wrong with a source, so the
+            // button leads there.
+            reach == MusicReach.NoAccess || reach == MusicReach.Unreachable -> onOpen(Screen.Music, HeroOrigin("strip", null))
+            else -> app.playback.shuffle { app.library.trackPage(0, StripShuffle) }
         }
-        // Playback gathers the shuffle in its own scope, so neither a swipe that takes the button
-        // away nor an app opening part way through gathering the songs drops it.
-        val stripTap: () -> Unit = {
-            when {
-                queuedKind(playing, queued) == Queued.Audio -> app.playback.playPause()
-                // The music page asks for access and says what is wrong with a source, so the
-                // button leads there.
-                reach == MusicReach.NoAccess || reach == MusicReach.Unreachable -> onOpen(Screen.Music, HeroOrigin("strip", null))
-                else -> app.playback.shuffle { app.library.trackPage(0, StripShuffle) }
-            }
-        }
-        // Gone once it has faded out, so an unseen button never takes a tap meant for the strip.
-        val stripShown by remember { derivedStateOf { state.reveal.value < StripFadeEnd } }
-        Box(
-            Modifier.fillMaxSize().draggable(
-                state = drag,
-                orientation = Orientation.Horizontal,
-                onDragStopped = { velocity ->
-                    val open = if (kotlin.math.abs(velocity) > 600f) velocity > 0f else state.reveal.value > 0.5f
-                    if (open) state.open() else state.close()
-                },
-            ),
-        ) {
-            // The quick list's window fades in at its top edge while it is at the back. The fade is
-            // drawn over the whole screen, not the list's own layer: that layer is the list's
-            // unscaled height, several screens tall at the back, far too large to draw apart.
-            Box(
-                Modifier
-                    .fillMaxSize()
-                    // Full size here, so the screen's own turn pivots where the menu's does.
-                    .gemStrip()
-                    .quickListWindow({ state.reveal.value }, widthPx),
-            ) {
-                QuickList(
-                    app = app,
-                    reveal = { state.reveal.value },
-                    onOpenScreen = { onOpen(it, HeroOrigin("pin", null)) },
-                    onOpenContact = onOpenContact,
-                    onOpenNowPlaying = onOpenNowPlaying,
-                    onOpenEarbuds = onOpenEarbuds,
-                    requestContacts = requestContacts,
-                    modifier = Modifier.quickListPlace({ state.reveal.value }, widthPx, heightPx) { r ->
-                        turnInDepth(tilt, quickListDepth(r), widthPx)
-                    },
-                )
-            }
+    }
+    HomeSwitch(
+        state = state,
+        quickList = { place ->
+            QuickList(
+                app = app,
+                reveal = { state.reveal.value },
+                onOpenScreen = { onOpen(it, HeroOrigin("pin", null)) },
+                onOpenContact = onOpenContact,
+                onOpenNowPlaying = onOpenNowPlaying,
+                onOpenEarbuds = onOpenEarbuds,
+                requestContacts = requestContacts,
+                modifier = place,
+            )
+        },
+        menu = { layer, screenHeightPx ->
             MainMenu(
                 entries = entries,
                 scroll = menuScroll,
                 edge = menuEdge,
+                reveal = { state.reveal.value },
+                screenHeightPx = screenHeightPx,
                 onOpen = onOpen,
                 expandNotifications = expandNotifications,
-                // The menu's step back is inside its move, so while it waits hidden on a return
-                // its input block covers only where it is drawn, not the quick list beside it.
-                modifier = Modifier
-                    .gemContent(
-                        inner = Modifier.graphicsLayer {
-                            val r = state.reveal.value
-                            transformOrigin = TransformOrigin(0f, 0.5f)
-                            val scale = HomeLayers.menuScale(r)
-                            scaleX = scale
-                            scaleY = scale
-                            translationX = units(HomeLayers.menuShift(r), widthPx)
-                            alpha = lerp(1f, 0.6f, r)
-                            turnInDepth(tilt, menuDepth(r), widthPx)
-                        },
-                    )
-                    .padding(start = stripWidth),
+                modifier = layer,
             )
-            // Whichever layer is in the background acts as one big button that brings it forward.
-            // It shifts with its layer as the screen turns, so it stays over what it stands for.
-            val quiet = remember { MutableInteractionSource() }
-            if (state.reveal.value < 0.5f) {
-                Box(
-                    Modifier
-                        .graphicsLayer { turnInDepth(tilt, quickListDepth(state.reveal.value), widthPx) }
-                        .fillMaxHeight().width(stripWidth)
-                        .clickable(quiet, indication = null) { scope.launch { state.open() } },
-                )
-                // Over the strip, so it takes its own taps, and level with the first menu word as
-                // the menu scrolls and as the screen turns.
-                if (stripShown) {
-                    StripPlay(
-                        stripState(queuedKind(playing, queued) == Queued.Audio, ongoing, reach),
-                        // Placed inside its move, so a hidden button's input block sits on it.
-                        Modifier.gemContent(
-                            inner = Modifier
-                                .offset { IntOffset(0, menuTop() - menuScroll.value + menuEdge.edgeOffset().y.roundToInt()) }
-                                .graphicsLayer { turnInDepth(tilt, menuDepth(state.reveal.value), widthPx) },
-                        ),
-                        alpha = { 1f - state.reveal.value / StripFadeEnd },
-                        onClick = stripTap,
-                    )
-                }
-            } else {
-                // The quick list's rows in front reach a few units under this, but only with the
-                // blank inset past their content, so a touch there closes the list on purpose.
-                Box(
-                    Modifier.align(Alignment.CenterEnd)
-                        .graphicsLayer { turnInDepth(tilt, menuDepth(state.reveal.value), widthPx) }
-                        .fillMaxHeight().width(menuButtonWidth)
-                        .clickable(quiet, indication = null) { scope.launch { state.close() } },
-                )
-            }
-        }
-    }
+        },
+        playButton = { bringForward ->
+            StripPlay(
+                stripState(queuedKind(playing, queued) == Queued.Audio, ongoing, reach),
+                Modifier.offset { IntOffset(0, menuTop() - menuScroll.value + menuEdge.edgeOffset().y.roundToInt()) },
+                bringForward = bringForward,
+                onClick = stripTap,
+            )
+        },
+    )
 }
 
 // The menu's first row starts this far from the top of the screen, and blank space follows its
@@ -413,8 +338,9 @@ private const val LineTop = 44f
 private const val LineLeft = 8f
 private const val LineWidth = 147f
 
-// How a held menu word's glow builds and goes, in frames, and how far it spreads, in units.
-private const val GlowIn = 28
+// How long a menu word is held before its glow comes on, and how long the glow takes to go once
+// let go, in frames, and how far it spreads, in units.
+private const val GlowHold = 30
 private const val GlowOut = 8
 private const val GlowSpread = 8f
 
@@ -429,11 +355,12 @@ private fun MainMenu(
     entries: List<MenuEntry>,
     scroll: ScrollState,
     edge: OverscrollEffect?,
+    reveal: () -> Float,
+    screenHeightPx: Float,
     onOpen: (Screen, HeroOrigin) -> Unit,
     expandNotifications: () -> Unit,
     modifier: Modifier,
 ) {
-    val palette = LocalPalette.current
     val density = LocalDensity.current
     // Pulling down past the top of the menu opens the notification shade.
     val pull = rememberPullDown(expandNotifications)
@@ -441,67 +368,74 @@ private fun MainMenu(
     val top = with(density) { density.menuTop().toDp() }
     Column(
         modifier
-            .fillMaxSize()
+            // Shrunk at the back, the window still runs from the menu's top to the screen's foot.
+            .menuViewport(reveal, screenHeightPx)
             .nestedScroll(pull)
             .verticalScroll(scroll, edge)
             .navigationBarsPadding()
-            .padding(top = top, bottom = gemUnits(MenuFoot)),
+            .padding(top = top, bottom = gemUnits(MenuFoot))
+            .menuRunOut(reveal, screenHeightPx),
     ) {
-        for (entry in entries) {
-            val word = rememberHeroWord(entry.key)
-            val source = remember { MutableInteractionSource() }
-            val pressed by source.collectIsPressedAsState()
-            // The word's glow builds while it is held and dies away once let go.
-            val glow = remember { Animatable(0f) }
-            LaunchedEffect(pressed) {
-                glow.animateTo(if (pressed) 1f else 0f, tween(GemMotion.frames(if (pressed) GlowIn else GlowOut), easing = LinearEasing))
-            }
-            val line = entry.blocked ?: entry.detail
-            // The word and line stand in from the row's start, so the row's touch reaches the strip.
-            val wordLeft = gemUnits(WordLeft)
-            val lineLeft = gemUnits(WordLeft + LineLeft)
-            val lineWidth = gemUnits(LineWidth)
-            Layout(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(gemUnits(64f))
-                    .combinedClickable(
-                        source,
-                        indication = null,
-                        enabled = entry.blocked == null,
-                        onLongClickLabel = entry.hold?.let { "app menu" },
-                        onLongClick = entry.hold,
-                    ) {
+        // A word's hold menu (an app's info) waits past the glow's hold, so the word lights first.
+        HoldTiming(GemMotion.HoldMenu) { MenuWords(entries, onOpen) }
+    }
+}
+
+/** The menu's words, each a row that lights while held, with the line under it where there is one. */
+@Composable
+private fun MenuWords(entries: List<MenuEntry>, onOpen: (Screen, HeroOrigin) -> Unit) {
+    val palette = LocalPalette.current
+    for (entry in entries) {
+        val word = rememberHeroWord(entry.key)
+        // Nothing at the touch, so a scroll starting on a word leaves it dark; held, the glow
+        // comes on fully at once, and a tap flashes it, so a word that opens no page (phone,
+        // internet) still answers. Let go, it fades evenly.
+        val hold = rememberHold(select = GemMotion.frames(GlowHold), settle = GlowOut, flash = true)
+        val line = entry.blocked ?: entry.detail
+        // The word and line stand in from the row's start, so the row's touch reaches the strip.
+        val wordLeft = gemUnits(WordLeft)
+        val lineLeft = gemUnits(WordLeft + LineLeft)
+        val lineWidth = gemUnits(LineWidth)
+        Layout(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(gemUnits(64f))
+                .gemHold(
+                    hold,
+                    onLongClick = entry.hold,
+                    enabled = entry.blocked == null,
+                    onLongClickLabel = entry.hold?.let { "app menu" },
+                    onClick = {
                         entry.action?.invoke()
                         entry.target?.let { onOpen(it, word.origin()) }
                     },
-                content = {
-                    RowText(
-                        entry.label,
-                        GemType.Menu,
-                        if (entry.blocked == null) palette.text else palette.faint,
-                        Modifier
-                            .hangFrom(0f, GemType.Menu)
-                            // The word's own box, where it hangs in the row, for the header to fly from;
-                            // the flying header stands in for it during its transition.
-                            .heroWord(word),
-                        glow = { glow.value },
-                        glowBlur = GlowSpread,
-                    )
-                    if (line != null) {
-                        GemText(line, GemType.MenuLine, Modifier.hangFrom(LineTop, GemType.MenuLine), color = palette.text.copy(alpha = 0.4f))
-                    }
-                },
-            ) { measurables, constraints ->
-                // The word is measured with no width limit, so a long one runs past the edge rather
-                // than breaking; the line keeps to its own width.
-                val room = constraints.maxHeight
-                val word = measurables[0].measure(Constraints(maxHeight = room))
-                val under = measurables.getOrNull(1)?.measure(Constraints(maxWidth = lineWidth.roundToPx(), maxHeight = room))
-                layout(constraints.maxWidth, room) {
-                    word.place(wordLeft.roundToPx(), 0)
-                    under?.place(lineLeft.roundToPx(), 0)
+                ),
+            content = {
+                RowText(
+                    entry.label,
+                    GemType.Menu,
+                    if (entry.blocked == null) palette.text else palette.faint,
+                    Modifier
+                        .hangFrom(0f, GemType.Menu)
+                        // The word's own box, where it hangs in the row, for the header to fly from;
+                        // the flying header stands in for it during its transition.
+                        .heroWord(word),
+                    glow = hold::level,
+                    glowBlur = GlowSpread,
+                )
+                if (line != null) {
+                    GemText(line, GemType.MenuLine, Modifier.hangFrom(LineTop, GemType.MenuLine), color = palette.text.copy(alpha = 0.4f))
                 }
+            },
+        ) { measurables, constraints ->
+            // The word is measured with no width limit, so a long one runs past the edge rather
+            // than breaking; the line keeps to its own width.
+            val room = constraints.maxHeight
+            val word = measurables[0].measure(Constraints(maxHeight = room))
+            val under = measurables.getOrNull(1)?.measure(Constraints(maxWidth = lineWidth.roundToPx(), maxHeight = room))
+            layout(constraints.maxWidth, room) {
+                word.place(wordLeft.roundToPx(), 0)
+                under?.place(lineLeft.roundToPx(), 0)
             }
         }
     }
@@ -510,25 +444,24 @@ private fun MainMenu(
 /** How many of the library's songs the strip's play button shuffles, at most, when nothing is queued. */
 private const val StripShuffle = 5000
 
-/** The reveal by which the strip's play button has faded out as the quick list comes forward. */
-private const val StripFadeEnd = 0.25f
-
 /**
  * The round play button in the strip beside the first menu word: it plays or pauses what is
  * queued, showing the pause mark while a tap would pause, or with nothing queued plays the
  * whole library in a shuffled order. With no music anywhere it stays, greyed, and the line under
- * "music" says why. [alpha] fades it out as the quick list comes forward.
+ * "music" says why. With [bringForward] (the menu at the back) a tap on it calls that instead,
+ * greyed or not, as a tap on the menu's words there does.
  */
 @Composable
-private fun StripPlay(strip: StripState, modifier: Modifier, alpha: () -> Float, onClick: () -> Unit) {
+internal fun StripPlay(strip: StripState, modifier: Modifier, bringForward: (() -> Unit)?, onClick: () -> Unit) {
     RoundButton(
         if (strip.pauses) GemIcon.Pause else GemIcon.Play,
         RoundSpec.Strip,
-        modifier.graphicsLayer { this.alpha = alpha() },
+        modifier,
         enabled = strip.enabled,
         description = strip.description,
         // The ring's middle 30 units in, though the cell starts at the screen's edge.
         iconOffset = DpOffset(gemUnits(StripPlayShift), gemUnits(0f)),
+        backTap = bringForward,
         onClick = onClick,
     )
 }
@@ -539,26 +472,101 @@ private const val StripPlayShift = 4f
 /** Blank space above the quick list's first entry in front, in units, before its scale. */
 private const val QuickTop = 34f
 
-/** The caption under the cover of what is playing. */
+/**
+ * The song written inside the cover of what is playing. Its size is in the launcher's type ramp,
+ * which leaves the system's font size out, so it stays within the cover's lowest fifth at any.
+ */
 private val NowCaption = GemType.Strong.copy(fontSize = 26.sp, lineHeight = 30.sp)
 
-/** What is playing, as a cover as wide as the quick list with its song under it; a tap opens now playing. */
+/**
+ * What is playing, as a square cover as wide as the quick list, its song written small inside the
+ * cover's lowest fifth over a fade of the page's colour rising from its foot; with no cover, a dim
+ * square. A tap opens now playing. Held, a frame and a highlight a little larger than the cover
+ * come on part lit and build to full as the hold menu nears, as on a held picture; the menu opens
+ * now playing, plays or pauses (named for what it will do, [pauses]), or clears the queue.
+ */
 @Composable
-private fun NowPlayingTile(now: Playable, onOpen: () -> Unit) {
-    val hold = rememberHold()
+private fun NowPlayingTile(now: Playable, pauses: Boolean, onOpen: () -> Unit, onPlayPause: () -> Unit, onClear: () -> Unit) {
+    val palette = LocalPalette.current
+    val overlay = LocalOverlay.current
+    val hold = rememberHold(deepen = GemMotion.HoldMenu)
     val song = nowPlayingLine(now)
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .gemHold(hold, null, onOpen)
-            // Spoken as one line saying what it is, not the caption alone.
-            .clearAndSetSemantics { contentDescription = "now playing, $song" }
-            .padding(horizontal = gemUnits(8f)),
-    ) {
-        AlbumArt(now.artwork, gemUnits(TileCover))
-        RowText(song, NowCaption, LocalPalette.current.text, Modifier.hangFrom(4f, NowCaption), glow = hold::level)
+    val cover = gemUnits(TileCover)
+    val actions = {
+        listOf(
+            MenuAction("open now playing", run = onOpen),
+            MenuAction(if (pauses) "pause" else "play", run = onPlayPause),
+            MenuAction("clear queue", run = onClear),
+        )
+    }
+    // The entries this tile last showed, so a change of what play and pause will do renames the
+    // entry in place while its menu is open, and leaves any other overlay alone.
+    val shown = remember { arrayOfNulls<List<MenuAction>>(1) }
+    val menu = {
+        val entries = actions()
+        shown[0] = entries
+        overlay.show(song, entries)
+    }
+    LaunchedEffect(pauses) {
+        val open = shown[0] ?: return@LaunchedEffect
+        if (overlay.actions !== open) return@LaunchedEffect
+        val entries = actions()
+        shown[0] = entries
+        overlay.update(entries)
+    }
+    // The menu waits for the hold's second stage, so the frame has built up before it opens.
+    HoldTiming {
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .gemHold(hold, menu, onOpen, onLongClickLabel = "more")
+                // Spoken as one line saying what it is, not the caption alone.
+                .clearAndSetSemantics { contentDescription = "now playing, $song" }
+                .padding(horizontal = gemUnits(8f)),
+        ) {
+            Box(Modifier.size(cover).heldPicture(hold, reach = cover * RimOut, startLevel = RimStart)) {
+                Box(Modifier.size(cover).clipToBounds()) {
+                    AlbumArt(now.artwork, cover, standIn = StandIn(palette.text.copy(alpha = NoCoverAlpha)))
+                    Box(
+                        Modifier
+                            .align(Alignment.BottomStart)
+                            .size(cover, cover * CaptionFade)
+                            .background(Brush.verticalGradient(listOf(palette.background.copy(alpha = 0f), palette.background.copy(alpha = CaptionShade)))),
+                    )
+                    RowText(
+                        song,
+                        NowCaption,
+                        palette.text,
+                        Modifier
+                            .padding(horizontal = cover * CaptionInset)
+                            .hangFrom(TileCover * (1f - CaptionBand) + CaptionDrop, NowCaption),
+                        glow = hold::level,
+                    )
+                }
+            }
+        }
     }
 }
+
+// The caption's place on the cover: within its lowest fifth, a few units down, and in from its
+// sides by a thirtieth of its width.
+private const val CaptionBand = 0.2f
+private const val CaptionDrop = 4f
+private const val CaptionInset = 1f / 30f
+
+// The fade behind the caption: over the cover's lowest two fifths, from clear to this strong at the foot.
+private const val CaptionFade = 0.4f
+private const val CaptionShade = 0.7f
+
+/** How strong the square standing in for a missing cover is. */
+private const val NoCoverAlpha = 0.4f
+
+// A held cover's frame and highlight stand this share of the cover's width out from each edge,
+// so they are a sixth larger in all; they come on part lit at the first stage and build to full
+// by the menu. The rim reaches into the blank foot of the heading band above and the blank top
+// of whatever follows, which is why the fold that holds the tile clips only while it moves.
+private const val RimOut = 1f / 12f
+private const val RimStart = 0.7f
 
 /** The width of the quick list's content, and of the cover of what is playing, in units. */
 private const val TileCover = 164f
@@ -577,6 +585,8 @@ private fun QuickList(
     val playing by app.playback.current.collectAsState()
     val queued by app.playback.queue.collectAsState()
     val playState by app.playback.state.collectAsState()
+    // What a play/pause will do, which can differ from what is heard while another app holds the sound.
+    val ongoing by app.playback.ongoing.collectAsState()
     val apps by app.apps.apps.collectAsState()
     val notes by NotificationService.notes.collectAsState()
     val places by app.places.places.collectAsState()
@@ -643,8 +653,10 @@ private fun QuickList(
                     QuickSection("earbuds", fold, null, toggle) { EarbudsQuickRow(app.earbuds, onOpenEarbuds) }
                 }
                 HomeSection.Playing -> if (now != null) {
-                    val heading = if (playState == PlayState.Playing || playState == PlayState.Buffering) "playing" else "paused"
-                    QuickSection(heading, fold, null, toggle) { NowPlayingTile(now, onOpenNowPlaying) }
+                    val going = playState == PlayState.Playing || playState == PlayState.Buffering
+                    QuickSection(if (going) "playing" else "paused", fold, null, toggle) {
+                        NowPlayingTile(now, ongoing, onOpenNowPlaying, app.playback::playPause, app.playback::clearQueue)
+                    }
                 }
                 HomeSection.New -> if (groups.isNotEmpty()) {
                     QuickSection("new", fold, groups.size, toggle) {

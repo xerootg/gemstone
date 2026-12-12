@@ -66,7 +66,8 @@ private const val HeadingTop = 30f
 private const val HeadingLeft = 4f
 
 // How far short of the list's right edge a heading's chevron must end, in units: as far as rows
-// keep from it, so the whole chevron is clear of the menu's button beside the list.
+// keep from it, so the whole chevron ends where the rows' words do. The menu at the back beside
+// the list takes a tap only where it draws, its words and play button, so it never covers them.
 private const val HeadingRight = 8f
 
 // The fold mark's box, in units. A glyph draws a third of its box across (the rest is room for a
@@ -131,10 +132,9 @@ internal fun QuickHeading(text: String, count: Int?, folded: Boolean, onToggle: 
         },
     ) { measurables, constraints ->
         // The word is measured with no width limit, so it never breaks or clips; the count and the
-        // chevron follow it. The chevron must end short of the list's right edge, as rows do, or
-        // part of it would sit under the menu's button beside the list and a tap there would close
-        // the list instead of folding the part. A word too long for that shrinks to fit, on its
-        // baseline, rather than pushing the chevron past.
+        // chevron follow it. The chevron ends short of the list's right edge, where the rows' words
+        // do, never out past the list toward the menu beside it. A word too long for that shrinks
+        // to fit, on its baseline, rather than pushing the chevron past.
         val room = constraints.maxHeight
         val word = measurables[0].measure(Constraints(maxHeight = room))
         val mark = measurables[1].measure(Constraints())
@@ -173,7 +173,11 @@ internal fun QuickHeading(text: String, count: Int?, folded: Boolean, onToggle: 
 /** The height of the type's small letters, as a share of its size. */
 private const val XHeight = 0.5f
 
-/** Rows that fold away upward under whatever stands above them, and open out downward from it. */
+/**
+ * Rows that fold away upward under whatever stands above them, and open out downward from it.
+ * The fold clips them only while it moves; at rest a row may draw past its bounds, as a held
+ * cover's frame does on the quick list.
+ */
 @Composable
 internal fun Folding(open: Boolean, content: @Composable ColumnScope.() -> Unit) {
     val size = tween<IntSize>(GemMotion.Fold, easing = Settle.Standard)

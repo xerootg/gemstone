@@ -13,12 +13,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsPropertyReceiver
@@ -31,7 +26,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import io.github.xerootg.gemstone.media.MarketAlbum
 import io.github.xerootg.gemstone.media.MarketSong
-import io.github.xerootg.gemstone.motion.HoldState
 import io.github.xerootg.gemstone.motion.GemMotion
 import io.github.xerootg.gemstone.motion.rememberHold
 import io.github.xerootg.gemstone.motion.gemHold
@@ -50,20 +44,8 @@ import io.github.xerootg.gemstone.music.StandIn
 import androidx.compose.ui.unit.sp
 import io.github.xerootg.gemstone.ui.GemType
 import io.github.xerootg.gemstone.ui.gemUnits
+import io.github.xerootg.gemstone.ui.heldPicture
 import io.github.xerootg.gemstone.ui.chosenAlpha
-
-/**
- * A held picture's look: a soft highlight over it and a thin frame just inside its edge, both
- * lit by the hold. Drawn, so the hold does not recompose the row.
- */
-internal fun Modifier.heldFrame(hold: HoldState, color: Color): Modifier = drawWithContent {
-    drawContent()
-    val level = hold.level
-    if (level <= 0f) return@drawWithContent
-    drawRect(color, alpha = 0.16f * level)
-    val w = size.width / 128f
-    drawRect(color, Offset(w / 2f, w / 2f), Size(size.width - w, size.height - w), level, Stroke(w))
-}
 
 /**
  * A cover in the two-across grid of new releases: a 124-unit cover in a 132-unit cell. Without a
@@ -81,7 +63,7 @@ internal fun CoverCell(album: MarketAlbum, cover: Place, onLongClick: () -> Unit
             .clearAndSetSemantics { described(album) }
             .padding(start = gemUnits(8f)),
     ) {
-        AlbumArt(album.artwork, gemUnits(124f), Modifier.trackPlace(cover).heldFrame(hold, palette.text), standIn = darkStandIn()) {
+        AlbumArt(album.artwork, gemUnits(124f), Modifier.trackPlace(cover).heldPicture(hold), standIn = darkStandIn()) {
             StandInName(album.title, GemType.BigLight, CoverNameLeft, CoverNameTop, CoverNameWidth, CoverNameRoom, lines = 3)
         }
     }
@@ -136,7 +118,7 @@ internal fun PickTile(album: MarketAlbum, name: Place, onLongClick: () -> Unit, 
             .clearAndSetSemantics { described(album) }
             .padding(horizontal = gemUnits(8f)),
     ) {
-        Box(Modifier.size(gemUnits(256f), gemUnits(PickHeight)).clipToBounds().heldFrame(hold, palette.text)) {
+        Box(Modifier.size(gemUnits(256f), gemUnits(PickHeight)).clipToBounds().heldPicture(hold)) {
             // A square cover wider than the tile, a unit left of it and its top raised above the
             // tile's, so a band across its upper part shows.
             AlbumArt(
@@ -178,7 +160,7 @@ internal fun PictureSongRow(song: MarketSong, name: Place, onPhone: Boolean = fa
     val palette = LocalPalette.current
     val hold = rememberHold(select = GemMotion.SocialHoldSelect)
     Box(Modifier.fillMaxWidth().height(gemUnits(64f)).gemHold(hold, onLongClick, onClick).clipToBounds()) {
-        AlbumArt(song.artwork, gemUnits(60f), Modifier.padding(start = gemUnits(8f), top = gemUnits(2f)).heldFrame(hold, palette.text), standIn = darkStandIn()) {
+        AlbumArt(song.artwork, gemUnits(60f), Modifier.padding(start = gemUnits(8f), top = gemUnits(2f)).heldPicture(hold), standIn = darkStandIn()) {
             StandInName(song.album, SongStandIn, 6f, 13f, 50f, 42f, lines = 3)
         }
         RowText(song.title, GemType.Song, palette.text, Modifier.padding(start = gemUnits(76f)).hangFrom(8f, GemType.Song).trackPlace(name), glow = hold::level)

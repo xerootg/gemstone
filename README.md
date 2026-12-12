@@ -8,9 +8,11 @@ with Jetpack Compose. Licensed under the GNU GPL v3.
 
 - **Home**: the main menu, with the quick list (what is playing, pins and history) shrunk at
   the left edge. Swipe right or tap it to bring it forward. What is playing shows there as its
-  cover under "playing" or "paused"; a tap opens now playing. The round play button in the strip
+  cover under "playing" or "paused", its song written inside the cover's foot; a tap opens now
+  playing, and a hold offers open now playing, play or pause, and clear queue. The round play button in the strip
   beside "music" plays or pauses what is queued, or with nothing queued plays the whole library
-  in a shuffled order; with no music anywhere it is greyed and the line under "music" says so.
+  in a shuffled order; with no music anywhere it is greyed and the line under "music" says so. It goes back with the menu
+  when the quick list comes forward, dimmed beside it, and takes taps only while the menu is in front.
   Without music access the line asks for it, and the button opens the music page to allow it.
   Pull the menu down to open notifications.
   The quick list's parts (earbuds, playing, new, pins, history and today) each have a heading;

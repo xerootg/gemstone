@@ -122,8 +122,9 @@ private class Bounds(var rect: Rect = Rect.Zero)
  *
  * A part that also moves for itself (home's menu stepping back behind the quick list, say)
  * passes that as [inner], drawn inside the move. The block on a hidden part's input sits inside
- * both, so it covers only where the part is drawn and never a part beside it: taps on what is
- * visible next to a hidden part still land.
+ * both and takes only the touches the part's own content would take where it is drawn (see
+ * [ignoreInputWhereDrawn]), never a blank stretch of its box or a part beside it: taps on what
+ * is visible next to a hidden part still land.
  */
 fun Modifier.gemMotion(moves: Moves, inner: Modifier = Modifier): Modifier = gemMotion({ moves }, inner)
 
@@ -164,7 +165,8 @@ fun Modifier.gemMotion(moves: () -> Moves, inner: Modifier = Modifier): Modifier
             }
         }
         .then(inner)
-        .then(if (hidden) Modifier.ignoreInput() else Modifier)
+        .then(if (hidden) Modifier.unreachable() else Modifier)
+        .ignoreInputWhereDrawn { hidden }
 }
 
 /**

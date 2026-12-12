@@ -96,12 +96,19 @@ object GemRelease {
         }
     }
 
-    /** How long running out the [remaining] share of a step takes, at the pace of a whole step. */
-    fun finishMillis(remaining: Float): Int =
-        (abs(remaining).coerceAtMost(1f) * GemMotion.frames(StepFrames)).roundToInt()
+    /**
+     * How long running out the [remaining] share of a step takes, at the pace of a whole step of
+     * [stepFrames], and never less than [floorFrames], so a sliver left still reads as a move.
+     */
+    fun finishMillis(remaining: Float, stepFrames: Int = StepFrames, floorFrames: Int = 0): Int =
+        maxOf((abs(remaining).coerceAtMost(1f) * GemMotion.frames(stepFrames)).roundToInt(), GemMotion.frames(floorFrames))
 
-    /** Running out [remaining] of a step; even paced unless [easing] says otherwise. */
-    fun <T> finish(remaining: Float, easing: Easing = LinearEasing): TweenSpec<T> = tween(finishMillis(remaining), easing = easing)
+    /**
+     * Running out [remaining] of a step; even paced unless [easing] says otherwise. A move with a
+     * step of its own passes [stepFrames] and [floorFrames], as for [finishMillis].
+     */
+    fun <T> finish(remaining: Float, easing: Easing = LinearEasing, stepFrames: Int = StepFrames, floorFrames: Int = 0): TweenSpec<T> =
+        tween(finishMillis(remaining, stepFrames, floorFrames), easing = easing)
 
     /** Going back where the drag began. */
     fun <T> settle(): TweenSpec<T> = tween(GemMotion.frames(StepFrames), easing = Settle.Soft)
