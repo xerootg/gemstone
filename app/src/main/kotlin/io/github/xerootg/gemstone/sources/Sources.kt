@@ -157,13 +157,12 @@ class Sources(
     suspend fun syncPodcastsWithNextcloud(): String? = nextcloudPodcasts?.choose()
 
     /**
-     * Stops syncing podcasts with Nextcloud, letting go of what was waiting for it; a gpodder
-     * account kept beside it takes over.
+     * Stops syncing podcasts with Nextcloud; a gpodder account kept beside it takes over, and its
+     * record replaces what was waiting for Nextcloud. With none, that stays waiting, and goes up
+     * if Nextcloud is chosen again.
      */
     fun stopSyncingPodcastsWithNextcloud() {
-        val leaving = synchronized(built) { podcastSync }
         nextcloudPodcasts?.drop()
-        scope.launch { leaving?.signOut() }
     }
 
     // Nextcloud started or stopped being the account podcasts sync with: its sync account is made

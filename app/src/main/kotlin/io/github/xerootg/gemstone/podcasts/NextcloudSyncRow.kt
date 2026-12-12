@@ -6,6 +6,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import io.github.xerootg.gemstone.GemApp
 import io.github.xerootg.gemstone.media.SourceTrouble
@@ -32,8 +33,9 @@ internal fun NextcloudSyncRow(app: GemApp, gpodder: Account?) {
     val servers by app.sources.servers.collectAsState()
     val trouble = servers[NextcloudPodcasts.ID]?.access?.collectAsState()?.value?.trouble
     val scope = rememberCoroutineScope()
+    // The probe ends with the screen, so busy starts over with it; the line it left stays.
     var busy by remember { mutableStateOf(false) }
-    var problem by remember { mutableStateOf<String?>(null) }
+    var problem by rememberSaveable { mutableStateOf<String?>(null) }
     val signedIn = state as? NextcloudAccount.State.SignedIn
     val host = signedIn?.server?.let { it.toHttpUrlOrNull()?.host ?: it }
     val after = gpodder?.let { "; ${it.label} takes over" }.orEmpty()
@@ -50,6 +52,7 @@ internal fun NextcloudSyncRow(app: GemApp, gpodder: Account?) {
         detail = detail,
         detailLines = AllLines,
         enabled = !busy && (chosen || signedIn != null),
+        clickLabel = if (chosen) "stop syncing podcasts with nextcloud" else "sync podcasts with nextcloud",
     ) {
         problem = null
         if (chosen) {

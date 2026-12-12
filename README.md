@@ -368,7 +368,8 @@ with Jetpack Compose. Licensed under the GNU GPL v3.
   beside it waits, saying so, and takes over again when the same row is tapped to stop using
   Nextcloud or Nextcloud is signed out of. Moving from one to the other starts the new one's
   record over: every subscription here is sent to it, and changes still waiting for the old one
-  are let go.
+  are let go. Stopping Nextcloud with no gpodder account to take over keeps its waiting changes,
+  which go up if it is chosen again.
   Episodes and books can be kept on the phone (see offline listening); reading feeds in the
   background is not built.
 - **Marketplace**: a place to discover music and apps, fed by catalogues. Its front page has

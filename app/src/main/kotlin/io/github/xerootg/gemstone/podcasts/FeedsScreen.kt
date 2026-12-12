@@ -106,7 +106,7 @@ fun FeedsScreen(app: GemApp, open: (Screen) -> Unit) {
                     sync?.label ?: "sync",
                     detail = when {
                         sync == null -> "keep subscriptions and places in step with a gpodder sync server; tap to add one"
-                        nextcloudSyncing -> "${sync.summary(null)} · waiting while nextcloud keeps podcasts in step"
+                        nextcloudSyncing -> "${sync.summary(null)} · ${NextcloudPodcasts.GPODDER_WAITS}"
                         else -> sync.summary(syncTrouble)
                     },
                     detailLines = AllLines,

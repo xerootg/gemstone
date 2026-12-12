@@ -200,7 +200,7 @@ class NextcloudGpodderTest {
     fun aServerOutOfReachIsChosenAnywayAndASignedOutAccountIsNot() = runBlocking {
         val podcasts = NextcloudPodcasts(prefs, account, calls)
         server.shutdown()
-        assertEquals(NextcloudPodcasts.UNREACHABLE, podcasts.choose())
+        assertNull(podcasts.choose())
         assertTrue(podcasts.chosen.value)
         podcasts.drop()
         account.forget()

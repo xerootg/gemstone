@@ -5,11 +5,13 @@ import io.github.xerootg.gemstone.nextcloud.NextcloudAccount
 import io.github.xerootg.gemstone.nextcloud.NextcloudCalls
 import io.github.xerootg.gemstone.sources.KeyValues
 import io.github.xerootg.gemstone.sources.feeds.FeedSource
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
@@ -38,23 +40,27 @@ class NextcloudPodcasts(private val values: KeyValues, private val account: Next
     /**
      * Chooses Nextcloud, once its gpodder sync app has been asked whether it is there. Null when
      * chosen, otherwise the one line saying why not. A server out of reach does not stop it: the
-     * app is asked again on every round, and the feeds keep every change until it answers.
+     * app is asked again on every round, the feeds keep every change until it answers, and the
+     * sync account's own trouble line says it cannot be reached meanwhile.
      */
     internal suspend fun choose(): String? {
         val state = account.state.value as? NextcloudAccount.State.SignedIn ?: return SIGN_IN_FIRST
         val server = state.server.toHttpUrlOrNull() ?: return SIGN_IN_FIRST
         val probe = client(Who(server, state.loginName), PROBE_DEVICE)
-        val line = try {
-            // Asking from now brings nothing back, only whether the app answers.
-            probe.subscriptions(System.currentTimeMillis() / 1000)
-            null
-        } catch (e: GpodderException) {
-            when {
-                e.status == 404 -> NO_APP
-                e.trouble == SourceTrouble.WrongSignIn || e.trouble == SourceTrouble.SignedOut -> SIGN_IN_AGAIN
-                e.trouble == SourceTrouble.Unreachable -> UNREACHABLE.also { set(true) }
-                e.trouble == SourceTrouble.Untrusted -> UNTRUSTED
-                else -> NOT_ANSWERING
+        // Off the main thread: each call opens the sealed app password, which is keystore work.
+        val line = withContext(Dispatchers.IO) {
+            try {
+                // Asking from now brings nothing back, only whether the app answers.
+                probe.subscriptions(System.currentTimeMillis() / 1000)
+                null
+            } catch (e: GpodderException) {
+                when {
+                    e.status == 404 -> NO_APP
+                    e.trouble == SourceTrouble.WrongSignIn || e.trouble == SourceTrouble.SignedOut -> SIGN_IN_AGAIN
+                    e.trouble == SourceTrouble.Unreachable -> null
+                    e.trouble == SourceTrouble.Untrusted -> UNTRUSTED
+                    else -> NOT_ANSWERING
+                }
             }
         }
         if (line == null) set(true)
@@ -94,8 +100,10 @@ class NextcloudPodcasts(private val values: KeyValues, private val account: Next
         const val SIGN_IN_FIRST = "sign in to nextcloud first, in settings under accounts"
         const val SIGN_IN_AGAIN = "nextcloud turned down this phone's app password: sign in again in settings under accounts"
         const val NO_APP = "this nextcloud has no gpodder sync app: an admin can install it from nextcloud's app store"
-        const val UNREACHABLE = "nextcloud cannot be reached now; syncing starts once it can"
         const val UNTRUSTED = "nextcloud's certificate is not trusted by this phone"
         const val NOT_ANSWERING = "nextcloud's gpodder sync app answered with an error: try again later"
+
+        /** Said of a gpodder account kept while Nextcloud keeps the podcasts in step. */
+        const val GPODDER_WAITS = "waiting while nextcloud keeps podcasts in step"
     }
 }
