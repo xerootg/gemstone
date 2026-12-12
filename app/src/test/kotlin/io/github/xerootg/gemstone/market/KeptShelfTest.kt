@@ -9,6 +9,7 @@ import io.github.xerootg.gemstone.media.MarketShelf
 import io.github.xerootg.gemstone.media.PageAsk
 import io.github.xerootg.gemstone.media.ShelfAsk
 import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
@@ -24,8 +25,9 @@ import org.junit.Test
 
 class KeptShelfTest {
     /**
-     * A provider whose reads take a while and carry on after being called off, as a blocking
-     * network read does. It counts how many are out at once and names each answer by its turn.
+     * A provider whose reads carry on after being called off, as a blocking network read does.
+     * The first read holds until [release]; later ones take a moment. It counts how many are out
+     * at once and names each answer by its turn.
      */
     private class Slow : MarketProvider, MusicShelves {
         override val id = "slow"
@@ -34,12 +36,13 @@ class KeptShelfTest {
         val asked = AtomicInteger()
         val out = AtomicInteger()
         val mostOut = AtomicInteger()
+        val release = CompletableDeferred<Unit>()
 
         override suspend fun newReleases(page: PageAsk): MarketResult<MarketPage<MarketAlbum>> {
             val turn = asked.incrementAndGet()
             withContext(NonCancellable) {
                 mostOut.accumulateAndGet(out.incrementAndGet(), ::maxOf)
-                delay(60)
+                if (turn == 1) release.await() else delay(10)
                 out.decrementAndGet()
             }
             return MarketResult.Found(MarketPage(listOf(MarketAlbum("read $turn", "read $turn", "Someone", null)), more = false))
@@ -58,6 +61,8 @@ class KeptShelfTest {
         withTimeout(5_000) { while (slow.out.get() == 0) delay(1) }
         kept.readFor(1)
         kept.readFor(2)
+        // Only now does the first read answer, so both re-reads were asked for while it was out.
+        slow.release.complete(Unit)
         withTimeout(5_000) { scope.coroutineContext.job.children.toList().joinAll() }
         // A read called off still finishes its ask, yet the next waited for it rather than overlapping.
         assertEquals(1, slow.mostOut.get())
