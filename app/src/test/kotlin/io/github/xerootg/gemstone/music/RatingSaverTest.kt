@@ -24,6 +24,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.yield
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -398,6 +399,33 @@ class RatingSaverTest {
         assertTrue("$sentOn", sentOn!!.startsWith("disk"))
         life.coroutineContext[Job]!!.cancel()
         disk.shutdown()
+    }
+
+    @Test
+    fun aTapIsNeverKeptWaitingWhileAnEarlierOneIsWrittenDown() = runBlocking {
+        val inner = MapBlobs()
+        val writing = java.util.concurrent.CountDownLatch(1)
+        val release = java.util.concurrent.CountDownLatch(1)
+        val slowDisk = object : io.github.xerootg.gemstone.sources.feeds.Blobs by inner {
+            override fun write(name: String, text: String?) {
+                writing.countDown()
+                release.await(3, java.util.concurrent.TimeUnit.SECONDS)
+                inner.write(name, text)
+            }
+        }
+        val outboxes = Outboxes(slowDisk, "ratings", Rating.serializer())
+        val life = CoroutineScope(coroutineContext + Job())
+        val saver = RatingSaver(Slow(), life, holdMs = 200, settleMs = 0, outboxes = outboxes, identityOf = { ID }, io = Dispatchers.IO)
+        saver.set(song, Rating.Liked)
+        withTimeout(5_000) { while (writing.count > 0) delay(10) }
+        // The first tap is on the disk; the next one, made on the caller's thread, does not wait for it.
+        val began = System.nanoTime()
+        saver.set(song, Rating.Disliked)
+        assertTrue((System.nanoTime() - began) / 1_000_000 < 1_000)
+        assertEquals(Rating.Disliked, saver.pending.value[song])
+        release.countDown()
+        withTimeout(5_000) { while (waiting(inner) != listOf(song.encoded to Rating.Disliked)) delay(20) }
+        life.coroutineContext[Job]!!.cancel()
     }
 
     @Test

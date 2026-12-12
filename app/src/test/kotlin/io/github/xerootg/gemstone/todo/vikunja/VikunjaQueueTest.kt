@@ -360,6 +360,19 @@ class VikunjaQueueTest {
     }
 
     @Test
+    fun anOutboxLeftByAnotherAccountGoesWhenTheSessionLoads() = runTest {
+        // Left by a run that stopped before letting it go, or by restored settings.
+        val other = VikunjaTodo.identity("https://tasks.example/", 9)
+        Outboxes(waiting, "vikunja", Held.serializer()).of(other).put("12", Held(TodoItem("12", "3", "Someday", true)), coalesce = true)
+        assertTrue(waiting.map.isNotEmpty())
+        signIn(7)
+        val todo = source()
+        read(todo)
+        // Only the account signed in now keeps an outbox: the other one's is gone, never to be sent.
+        assertTrue(Outboxes(waiting, "vikunja", Held.serializer()).snapshot().keys.none { it == other })
+    }
+
+    @Test
     fun aNewTaskSentWithNoAnswerThatArrivedAndWasTickedDoneElsewhereIsNeverMadeAgain() = runTest {
         signIn(7)
         val todo = source()

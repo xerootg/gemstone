@@ -75,6 +75,13 @@ class Artwork(
     private val resolve: suspend (artwork: String, sizePx: Int) -> Stream?,
     http: OkHttpClient,
     private val saved: SavedAnswers? = null,
+    /**
+     * Who a cover's saved copy belongs to: the identity of the account whose source gives it
+     * (its server and user there), "" for one no account's, or null while that is not known, when
+     * nothing saved is read or kept for it. Saved copies are kept under it, so a source signed
+     * in again as someone else, by the owner or by restored settings, never shows another's.
+     */
+    private val ownerOf: (artwork: String) -> String? = { "" },
 ) {
     // Covers wait their turn in a queue of their own: a fling asks for hundreds, and in the
     // shared client's queue they would hold up the next page of the list behind them. The
@@ -122,12 +129,6 @@ class Artwork(
     // dropped, or is being asked for now; a cover shown from what is saved is asked for once.
     // Guarded by [inFlight].
     private val asked = HashSet<String>()
-
-    // Saved covers, by size step and artwork, whose server last turned the ask down for a reason
-    // other than being out of reach (a refused sign-in, an untrusted certificate, an error): the
-    // saved copy does not stand in for them, so they are fetched before anything is shown, until
-    // one is fetched or everything is dropped. Guarded by [inFlight].
-    private val refused = HashSet<String>()
 
     // The background asks, called off when everything is dropped.
     private val asking = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -241,7 +242,6 @@ class Artwork(
             inFlight.clear()
             asking.coroutineContext.cancelChildren()
             asked.clear()
-            refused.clear()
             _versions.value = emptyMap()
             _generation.value += 1
         }
@@ -272,23 +272,15 @@ class Artwork(
      * What is thrown names the failure only: the address it went to carries a sign-in. A copy
      * kept on the phone is decoded instead, at once, and the server asked afterwards; it stands
      * in for the server only while the server is out of reach, never for a refused sign-in, an
-     * untrusted certificate or an error answer ([refused]).
+     * untrusted certificate or an error answer: such a refusal lets every saved copy of it go.
      */
     private suspend fun fetch(artwork: String, size: Int): Bitmap? {
-        val keep = saved ?: return fetchBytes(artwork, size)?.let { decodeBytes(it, size) }
+        val owner = ownerOf(artwork)
+        val keep = saved?.takeIf { owner != null } ?: return fetchBytes(artwork, size)?.let { decodeBytes(it, size) }
         val key = key(artwork, size)
-        if (synchronized(inFlight) { key in refused }) {
-            // Turned down last time: what was saved stands in for nothing, offline included,
-            // until the server gives the cover again; then it is saved and stands in as before.
-            val asked = keep.generation
-            val fresh = fetchBytes(artwork, size)?.takeIf(::isPicture) ?: return null
-            withContext(keep.io) { keep.write(key, fresh, asked) }
-            synchronized(inFlight) { refused -= key }
-            return decodeBytes(fresh, size)
-        }
         val bytes = try {
             keep.cacheFirst(
-                key,
+                savedKey(artwork, size, owner.orEmpty()),
                 fetch = { fetchBytes(artwork, size) ?: throw NoCover() },
                 // Only a picture is saved: an answer that is not one never replaces a good copy.
                 parse = { bytes -> bytes.takeIf(::isPicture) ?: throw NoCover() },
@@ -315,12 +307,27 @@ class Artwork(
                     asked -= key
                     // None there now: the saved copy goes on standing in rather than leave a blank.
                     if (e !is NoCover) failed += artwork
-                    if (turnedDown) refused += key
                 }
-                // Turned down, not out of reach: the saved copy shown goes, and the cover is
-                // fetched afresh, to show nothing rather than stand in for a refusal.
-                if (turnedDown) forget(setOf(artwork))
+                // Turned down, not out of reach: every saved copy of it goes, on the phone too,
+                // so it never stands in again, offline or after a restart, until the server gives
+                // it again; and the one shown goes.
+                if (turnedDown) {
+                    saved?.let { keep -> withContext(keep.io) { unsave(artwork) } }
+                    forget(setOf(artwork))
+                }
             }
+        }
+    }
+
+    // Lets the saved copies of [artwork] go, at every size.
+    private fun unsave(artwork: String) {
+        val keep = saved ?: return
+        val owner = ownerOf(artwork) ?: return
+        var step = step(0)
+        while (true) {
+            keep.remove(savedKey(artwork, step, owner))
+            if (step >= MAX_STEP) break
+            step *= 2
         }
     }
 
@@ -451,6 +458,9 @@ class Artwork(
     }
 
     private fun key(artwork: String, step: Int) = "$step|$artwork"
+
+    // Where a saved copy is kept: by size, owner and cover; one no account's by size and cover alone.
+    private fun savedKey(artwork: String, step: Int, owner: String) = if (owner.isEmpty()) key(artwork, step) else "$step|$owner|$artwork"
 
     // A picture at a public https address, such as an app's icon in a catalogue: it carries no
     // sign-in, so it is fetched as it is rather than asked of a source.

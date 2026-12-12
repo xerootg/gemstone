@@ -111,6 +111,21 @@ class LanRoutingTest {
     }
 
     @Test
+    fun anOwnersNameNeitherWayKnowsIsAskedAtHomeOnceAndNotAgainWhilePassedOver() {
+        val lan = FakeLan()
+        network.lan = lan
+        val names = LanNames(network, home = { setOf("music.example.org") }, system = system)
+        repeat(2) {
+            try {
+                names.lookup("music.example.org")
+                fail("it was found")
+            } catch (e: UnknownHostException) {
+            }
+        }
+        assertEquals(listOf("music.example.org"), lan.asked)
+    }
+
+    @Test
     fun aLocalNameServerThatNeverAnswersCostsTheBoundAndNoMore() {
         val lan = object : LanRoute {
             override fun bind(socket: java.net.Socket) = Unit

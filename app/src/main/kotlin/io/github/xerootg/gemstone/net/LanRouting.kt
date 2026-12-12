@@ -101,9 +101,11 @@ class LanNames(
         return try {
             system.lookup(hostname)
         } catch (e: UnknownHostException) {
-            // Held to the same trust as the first question: for one of the owner's names, only an
-            // answer wholly at home is taken, so a passed-over answer never comes back this way.
-            ask(route, hostname)?.takeIf { !owners || it.all(::onlyLocal) }?.let { remembered(route, it) } ?: throw e
+            // One of the owner's names was asked of the local network above, or was passed over
+            // moments ago: it is not asked again here, so neither the trust rule nor the wait
+            // after a local network that did not answer is ever got round this way.
+            if (owners) throw e
+            ask(route, hostname)?.let { remembered(route, it) } ?: throw e
         }
     }
 

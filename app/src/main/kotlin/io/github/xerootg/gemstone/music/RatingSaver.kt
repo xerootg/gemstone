@@ -81,6 +81,9 @@ class RatingSaver(
     // Ratings tapped and not yet in an outbox (or, for a source without one, not yet saved).
     private val taps = MutableStateFlow<Map<MediaId, Rating>>(emptyMap())
 
+    // Puts into the outboxes, one at a time.
+    private val putting = Mutex()
+
     // One queue of saves per source without an outbox, by source name; guarded by itself.
     private val locks = HashMap<String, Mutex>()
 
@@ -146,11 +149,14 @@ class RatingSaver(
         // itself under, so an older tap can never be put after a newer one; and only while the
         // song's account is still who it was tapped as, read again now that the outbox is loaded,
         // since signing in as someone else may have let that outbox go meanwhile.
+        // Puts take turns on [putting], off the main thread; the tap counter's lock is only held
+        // to read it, never across the disk, so a tap is never kept waiting on storage. A newer
+        // tap counted while this one is put waits for its own turn, so lands after it.
         var kept: OutboxEntry<Rating>? = null
         var stale = false
         val current = withContext(io) {
-            synchronized(latest) {
-                (latest[id] == mine).also {
+            putting.withLock {
+                isLatest(id, mine).also {
                     if (!it) return@also
                     if (identityOf(id.source) != tappedAs) stale = true else kept = box.put(id.encoded, rating, coalesce = true)
                 }

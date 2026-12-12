@@ -60,13 +60,14 @@ class ArtworkOfflineTest {
     fun stop() = server.shutdown()
 
     // Covers as a source hands them out: an address made on the phone, with no call to make it.
-    private fun artwork(http: OkHttpClient = OkHttpClient()) = Artwork(
+    private fun artwork(http: OkHttpClient = OkHttpClient(), owner: String? = "") = Artwork(
         RuntimeEnvironment.getApplication(),
         emptyFlow(),
         emptyFlow(),
         { artwork, _ -> Stream(server.url("/cover/" + LateAddress.artKeyOf(artwork)).toString()) },
         http,
         files,
+        { owner },
     )
 
     private fun SavedAnswers.write(artwork: String, step: Int, bytes: ByteArray) = write("$step|$artwork", bytes)
@@ -157,6 +158,32 @@ class ArtworkOfflineTest {
         assertNull(art.load(cover, 64))
         art.reconnected()
         assertNull(art.load(cover, 64))
+    }
+
+    @Test
+    fun aCoverTurnedDownStaysGoneFromWhatWasKeptAfterARestartOffline() = runBlocking {
+        files.write(cover, step, png(Color.RED))
+        server.enqueue(MockResponse().setResponseCode(401))
+        val art = artwork()
+        assertEquals(Color.RED, art.load(cover, 64)!!.asAndroidBitmap().getPixel(10, 10))
+        withTimeout(5_000) { art.versions.first { (it[cover] ?: 0) >= 1 } }
+        // The app starts again with the server out of reach: nothing of the refused cover shows.
+        server.shutdown()
+        assertNull(artwork().load(cover, 64))
+        assertNull(files.read(cover, step))
+    }
+
+    @Test
+    fun aCoverKeptForOneAccountIsNeverShownForWhoeverItIsSignedInAsNext() = runBlocking {
+        server.enqueue(picture(png(Color.BLUE)))
+        assertEquals(Color.BLUE, artwork(owner = "owner-key").load(cover, 64)!!.asAndroidBitmap().getPixel(10, 10))
+        server.shutdown()
+        // Offline, the same source signed in as someone else shows nothing kept for the first.
+        assertNull(artwork(owner = "someone-key").load(cover, 64))
+        // Nor is anything kept read while who it belongs to is not known yet.
+        assertNull(artwork(owner = null).load(cover, 64))
+        // The first account still has its own.
+        assertEquals(Color.BLUE, artwork(owner = "owner-key").load(cover, 64)!!.asAndroidBitmap().getPixel(10, 10))
     }
 
     @Test

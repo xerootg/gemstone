@@ -162,6 +162,9 @@ class Sources(
         // Built once at the start, and again whenever a catalogue is switched on or off, so it
         // joins or leaves the library and the marketplace at once.
         scope.launch { switched.collect { rebuild() } }
+        // Saved answers of an account no longer there, or no longer who it was (restored
+        // settings, an earlier version's folders), go.
+        answersDir?.let { dir -> scope.launch(Dispatchers.IO) { sweepAnswers(dir, store.accounts.value) } }
     }
 
     /**
@@ -346,15 +349,23 @@ class Sources(
      */
     fun identityOf(source: String): Identity? = library.identityOf(source)
 
-    // One per account, shared by every source made for it.
+    // One per account and identity, shared by every source made for it, by folder name.
     private val answers = HashMap<String, SavedAnswers>()
 
-    private fun answersOf(id: String): SavedAnswers? =
-        answersDir?.let { dir -> synchronized(answers) { answers.getOrPut(id) { SavedAnswers(HashedFiles(File(dir, id), SavedAnswers.LIMIT_BYTES)) } } }
+    // Kept in a folder named by the account and who it is ([answersFolder]), so an account whose
+    // server or user changed, by the owner or by restored settings, never reads another's.
+    private fun answersOf(account: Account): SavedAnswers? =
+        answersDir?.let { dir ->
+            val name = answersFolder(account)
+            synchronized(answers) { answers.getOrPut(name) { SavedAnswers(HashedFiles(File(dir, name), SavedAnswers.LIMIT_BYTES)) } }
+        }
 
-    // Lets every answer saved for account [id] go; a read still on its way cannot put one back.
+    // Lets every answer saved for account [id] go, as whoever it was; a read still on its way
+    // cannot put one back. Folders of identities no account has now go too.
     private fun dropAnswers(id: String) {
-        answersOf(id)?.clear()
+        val dir = answersDir ?: return
+        synchronized(answers) { answers.filterKeys { answersFolderOf(it) == id }.values.forEach(SavedAnswers::clear) }
+        sweepAnswers(dir, store.accounts.value)
     }
 
     private fun placesOf(account: Account) = placeOutboxes?.of(identityOf(account))
@@ -376,14 +387,14 @@ class Sources(
                 null
             }
         }
-        return SubsonicSource(account.id, SubsonicClient(http, base, auth, answersOf(account.id)), warn = { Log.w("SubsonicSource", it) })
+        return SubsonicSource(account.id, SubsonicClient(http, base, auth, answersOf(account)), warn = { Log.w("SubsonicSource", it) })
     }
 
     private fun jellyfin(account: Account, secret: String?): ServerSource? {
         val base = account.address.toHttpUrlOrNull() ?: return null
         val auth = jellyfinAuth(secret)
         // Signed out, there are no calls to make, so the device id only has to be well formed.
-        val client = JellyfinClient(http, base, clientInfo, auth?.deviceId ?: newDeviceId(), auth, answersOf(account.id))
+        val client = JellyfinClient(http, base, clientInfo, auth?.deviceId ?: newDeviceId(), auth, answersOf(account))
         return JellyfinSource(account.id, client, { PhoneCodecs.probed }, warn = { Log.w("JellyfinSource", it) })
     }
 
@@ -401,7 +412,7 @@ class Sources(
                 Log.w(TAG, "cannot seal the renewed sign-in: ${e.javaClass.simpleName}")
             }
         }
-        val client = AbsClient(http, base, absAuth(secret), renewed, answersOf(account.id), System::currentTimeMillis)
+        val client = AbsClient(http, base, absAuth(secret), renewed, answersOf(account), System::currentTimeMillis)
         return AudiobookshelfSource(account.id, client, AbsDevice(clientInfo.version, clientInfo.device), warn = { Log.w("AudiobookshelfSource", it) }, places = placesOf(account))
     }
 
@@ -420,7 +431,7 @@ class Sources(
 
     private fun immich(account: Account, secret: String?): ServerSource? {
         val base = account.address.toHttpUrlOrNull() ?: return null
-        return ImmichSource(account.id, secret?.let { ImmichClient(http, base, it, answersOf(account.id)) })
+        return ImmichSource(account.id, secret?.let { ImmichClient(http, base, it, answersOf(account)) })
     }
 
     // The sources that are always there: the phone's own media and the feeds subscribed to on it.
@@ -449,6 +460,21 @@ class Sources(
         const val ONE_IMMICH = "only one immich server at a time: sign out of the one there first"
         private const val IMMICH_LABEL = "immich"
         private const val TAG = "Sources"
+
+        /** The folder an account's saved answers are kept in: the account's id, then who it is. */
+        fun answersFolder(account: Account) = "${account.id}-${identityOf(account).fileKey}"
+
+        // The account id a folder of saved answers belongs to.
+        private fun answersFolderOf(name: String) = name.substringBeforeLast('-')
+
+        /**
+         * Lets go every folder of saved answers in [dir] that no account in [accounts] keeps now,
+         * as it is now: an account gone, or signed in as someone else, here or by restored settings.
+         */
+        fun sweepAnswers(dir: File, accounts: List<Account>) {
+            val keep = accounts.mapTo(HashSet(), ::answersFolder)
+            dir.listFiles()?.filter { it.isDirectory && it.name !in keep }?.forEach { it.deleteRecursively() }
+        }
 
         /** Who [account] is: its server, its user there, and the account itself. */
         fun identityOf(account: Account) = Identity(account.address, account.user, account.id)

@@ -112,6 +112,31 @@ class ServerCallsTest {
     }
 
     @Test
+    fun aListJustSettledIsAskedAgainAfterARefusedSignInAndARetry() = runTest {
+        val owedOn = StandardTestDispatcher(testScheduler)
+        val kept = SavedAnswers(HashedFiles(folder.newFolder("settled"), SavedAnswers.LIMIT_BYTES), owedOn) { now }
+        val keeping = ServerCalls(true, SourceAccess(audio = true, video = false), { now }, keeps = true, owedOn = owedOn)
+        var fetched = 0
+        suspend fun albums() = keeping.call("albums") { kept.through("albums", { fetched++; "albums" }) { it } }
+        albums()
+        now += ServerCalls.RECENT_MS
+        // Shown from what was saved, then settled by its refresh.
+        albums()
+        advanceUntilIdle()
+        assertEquals(2, fetched)
+        now += 1
+        try {
+            keeping.call("artists") { throw ServerException(SourceTrouble.WrongSignIn, aboutServer = true, "401") }
+        } catch (e: ServerException) {
+        }
+        keeping.retry()
+        // Asked again after the retry, the list goes back to the server rather than counting as settled.
+        albums()
+        advanceUntilIdle()
+        assertEquals(3, fetched)
+    }
+
+    @Test
     fun aRefreshBegunBeforeAChangeThatFailsAfterwardsUndoesNothingNewer() = runTest {
         val owedOn = StandardTestDispatcher(testScheduler)
         val kept = SavedAnswers(HashedFiles(folder.newFolder("stale"), SavedAnswers.LIMIT_BYTES), owedOn) { now }

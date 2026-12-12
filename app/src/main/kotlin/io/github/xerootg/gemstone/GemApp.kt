@@ -54,6 +54,7 @@ import io.github.xerootg.gemstone.motion.TiltSensor
 import io.github.xerootg.gemstone.music.RatingSaver
 import io.github.xerootg.gemstone.navigation.PlaceStore
 import io.github.xerootg.gemstone.data.HashedFiles
+import io.github.xerootg.gemstone.media.LateAddress
 import io.github.xerootg.gemstone.net.Gate
 import io.github.xerootg.gemstone.net.HomeServers
 import io.github.xerootg.gemstone.net.Identity
@@ -553,7 +554,7 @@ class GemApp : Application() {
             identityOf = ::ratingIdentity,
         )
         keepRatingOutboxes(ratingOutboxes)
-        artwork = Artwork(this, sources.coversChanged, sources.coversReplaced, library::cover, http, savedCovers)
+        artwork = Artwork(this, sources.coversChanged, sources.coversReplaced, library::cover, http, savedCovers, ::coverOwner)
         forgetCoversOfGoneIdentities(savedCovers)
         pictures = Pictures(sources, CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate))
         fullPictures = FullPictures(http)
@@ -644,6 +645,13 @@ class GemApp : Application() {
         return mail.accounts.value.mapNotNull { account ->
             account.accountId?.takeIf { account.app.opensAccount == MailApp.Opening.ByAccountId }?.let { "${account.pkg}/#$own" to it }
         }
+    }
+
+    // Whose a cover's saved copy is: the identity of the saved account whose source gives it, ""
+    // for a cover no account's (the phone's, a catalogue's public pictures), null while not known.
+    private fun coverOwner(artwork: String): String? {
+        val source = LateAddress.artSourceOf(artwork) ?: return ""
+        return if (sources.accounts.value.any { it.id == source }) sources.identityOf(source)?.fileKey else ""
     }
 
     // Who a rating of the source named [source] is sent as: the saved account it belongs to, or

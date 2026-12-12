@@ -16,6 +16,17 @@ class SavedAnswersTest {
     val folder = TemporaryFolder()
 
     @Test
+    fun anAnswerIsSavedAsItStoodWhenAskedAndNotAtAllOnceItsCallerSaysNo() {
+        val kept = SavedAnswers(io.github.xerootg.gemstone.data.HashedFiles(folder.newFolder("stamp"), SavedAnswers.LIMIT_BYTES)) { 5_000L }
+        kept.write("a", "old".toByteArray(), at = 1_000L)
+        assertEquals(1_000L, kept.read("a")!!.savedAt)
+        kept.write("a", "stale".toByteArray(), still = { false })
+        assertEquals("old", kept.read("a")!!.text)
+        kept.remove("a")
+        assertEquals(null, kept.read("a"))
+    }
+
+    @Test
     fun anAnswerAskedForBeforeAClearIsNeverSavedEvenWhenTheClearComesDuringTheFirstRead() = runBlocking {
         val io = HeldDispatcher()
         val saved = SavedAnswers(HashedFiles(folder.newFolder("answers"), SavedAnswers.LIMIT_BYTES), io) { 1L }

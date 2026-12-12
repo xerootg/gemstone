@@ -284,6 +284,8 @@ class ServerCalls(
             recent.clear()
             sideRecent.clear()
             marketRecent.clear()
+            // No list counts as just settled: asked again, each goes back to the server.
+            settledAt.clear()
         }
         synchronized(failing) {
             failing += key

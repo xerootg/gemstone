@@ -672,6 +672,11 @@ class VikunjaTodo internal constructor(
         // what the server took since this session began made again over them; and the account's
         // outbox, whose changes show over them.
         fun load() {
+            // Once a session, before anything of an outbox is read: only the account signed in
+            // now keeps one. One left by a run that stopped between signing in again and letting
+            // the old one go, or by restored settings, goes, so it is never sent if that account
+            // signs in again later.
+            if (!model.loaded) outboxes.keepOnly(setOfNotNull(identityNow())) { true }
             box()
             if (model.loaded) return
             val kept = readKept()

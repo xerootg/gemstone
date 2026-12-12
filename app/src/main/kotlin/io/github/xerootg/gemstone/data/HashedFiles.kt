@@ -49,6 +49,11 @@ class HashedFiles(private val dir: File, private val limitBytes: Long) {
         trim()
     }
 
+    /** Lets what is kept under [key] go. */
+    fun remove(key: String) {
+        fileOf(key).delete()
+    }
+
     /** Lets everything kept go. */
     fun clear() {
         dir.listFiles()?.forEach { it.delete() }

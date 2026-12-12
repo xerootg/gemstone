@@ -313,13 +313,24 @@ class SavedAnswers(
         return Saved(bytes.copyOfRange(newline + 1, bytes.size), savedAt)
     }
 
-    /** Saves [bytes] as the answer under [key], received now; nothing when everything was let go since [asked]. */
-    fun write(key: String, bytes: ByteArray, asked: Int = generation) = synchronized(lock) {
-        if (asked != generation) return@synchronized
-        files.write(key, "${clock()}\n".toByteArray(Charsets.US_ASCII) + bytes)
+    /**
+     * Saves [bytes] as the answer under [key], as it stood at [at] (by default now); nothing when
+     * everything was let go since [asked], or when [still] says no. [still] is asked under the
+     * same lock the write takes, so a caller's own check (no change told to the server since the
+     * answer was asked for) cannot be overtaken between asking it and writing.
+     */
+    fun write(key: String, bytes: ByteArray, asked: Int = generation, at: Long = clock(), still: () -> Boolean = { true }) = synchronized(lock) {
+        if (asked != generation || !still()) return@synchronized
+        files.write(key, "$at\n".toByteArray(Charsets.US_ASCII) + bytes)
     }
 
     fun write(key: String, text: String, asked: Int = generation) = write(key, text.toByteArray(), asked)
+
+    /** Lets the answer under [key] go. */
+    fun remove(key: String) = synchronized(lock) { files.remove(key) }
+
+    /** The time on this store's clock. */
+    fun now(): Long = clock()
 
     /** Lets every answer go; none asked for before this is kept after. */
     fun clear() = synchronized(lock) {
@@ -355,7 +366,9 @@ class Read<T>(val value: T, val savedAt: Long? = null, val trouble: SourceTroubl
  * is saved included, so an answer asked for before a [SavedAnswers.clear] is never saved after
  * it. An answer is only saved while [current] holds: the caller says no once the server has
  * been told of a change since the answer was asked for, so an answer from before it is never
- * saved as new. Storage is touched on [SavedAnswers.io].
+ * saved as new; that check is made under the store's lock, as the write is. An answer is saved
+ * as it stood when it was asked for, so one asked before a change is never taken as newer
+ * than the change. Storage is touched on [SavedAnswers.io].
  */
 suspend fun <T> SavedAnswers.cacheFirst(
     key: String,
@@ -376,14 +389,16 @@ suspend fun <T> SavedAnswers.cacheFirst(
         val shown = runCatching { parse(saved.bytes) }
         if (shown.isSuccess) {
             refreshLater(saved.savedAt) {
+                val began = now()
                 val bytes = fetch()
                 parse(bytes)
-                withContext(io) { if (current()) write(key, bytes, asked) }
+                withContext(io) { write(key, bytes, asked, at = began, still = current) }
                 !bytes.contentEquals(saved.bytes)
             }
             return Read(shown.getOrThrow(), shownSaved = saved.savedAt)
         }
     }
+    val began = now()
     val bytes = try {
         fetch()
     } catch (e: CancellationException) {
@@ -395,7 +410,7 @@ suspend fun <T> SavedAnswers.cacheFirst(
         return Read(standIn, saved.savedAt, trouble)
     }
     val value = parse(bytes)
-    withContext(io) { if (current()) write(key, bytes, asked) }
+    withContext(io) { write(key, bytes, asked, at = began, still = current) }
     return Read(value)
 }
 
