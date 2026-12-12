@@ -16,17 +16,12 @@ import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.drawscope.Stroke
 import io.github.xerootg.gemstone.motion.GemRelease
-import io.github.xerootg.gemstone.motion.HoldState
 import io.github.xerootg.gemstone.motion.HoldTiming
 import io.github.xerootg.gemstone.music.StandIn
-import io.github.xerootg.gemstone.ui.RoundGlyph
 import io.github.xerootg.gemstone.ui.gemFlingSpeed
+import io.github.xerootg.gemstone.ui.heldPicture
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -434,7 +429,6 @@ private fun MainMenu(
     expandNotifications: () -> Unit,
     modifier: Modifier,
 ) {
-    val palette = LocalPalette.current
     val density = LocalDensity.current
     // Pulling down past the top of the menu opens the notification shade.
     val pull = rememberPullDown(expandNotifications)
@@ -450,58 +444,66 @@ private fun MainMenu(
             .padding(top = top, bottom = gemUnits(MenuFoot))
             .menuRunOut(reveal, screenHeightPx),
     ) {
-        for (entry in entries) {
-            val word = rememberHeroWord(entry.key)
-            // Nothing at the touch, so a scroll starting on a word leaves it dark; held, the glow
-            // comes on fully at once, and a tap flashes it, so a word that opens no page (phone,
-            // internet) still answers. Let go, it fades evenly.
-            val hold = rememberHold(select = GemMotion.frames(GlowHold), settle = GlowOut, flash = true)
-            val line = entry.blocked ?: entry.detail
-            // The word and line stand in from the row's start, so the row's touch reaches the strip.
-            val wordLeft = gemUnits(WordLeft)
-            val lineLeft = gemUnits(WordLeft + LineLeft)
-            val lineWidth = gemUnits(LineWidth)
-            Layout(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(gemUnits(64f))
-                    .gemHold(
-                        hold,
-                        onLongClick = entry.hold,
-                        enabled = entry.blocked == null,
-                        onLongClickLabel = entry.hold?.let { "app menu" },
-                        onClick = {
-                            entry.action?.invoke()
-                            entry.target?.let { onOpen(it, word.origin()) }
-                        },
-                    ),
-                content = {
-                    RowText(
-                        entry.label,
-                        GemType.Menu,
-                        if (entry.blocked == null) palette.text else palette.faint,
-                        Modifier
-                            .hangFrom(0f, GemType.Menu)
-                            // The word's own box, where it hangs in the row, for the header to fly from;
-                            // the flying header stands in for it during its transition.
-                            .heroWord(word),
-                        glow = hold::level,
-                        glowBlur = GlowSpread,
-                    )
-                    if (line != null) {
-                        GemText(line, GemType.MenuLine, Modifier.hangFrom(LineTop, GemType.MenuLine), color = palette.text.copy(alpha = 0.4f))
-                    }
-                },
-            ) { measurables, constraints ->
-                // The word is measured with no width limit, so a long one runs past the edge rather
-                // than breaking; the line keeps to its own width.
-                val room = constraints.maxHeight
-                val word = measurables[0].measure(Constraints(maxHeight = room))
-                val under = measurables.getOrNull(1)?.measure(Constraints(maxWidth = lineWidth.roundToPx(), maxHeight = room))
-                layout(constraints.maxWidth, room) {
-                    word.place(wordLeft.roundToPx(), 0)
-                    under?.place(lineLeft.roundToPx(), 0)
+        // A word's hold menu (an app's info) waits past the glow's hold, so the word lights first.
+        HoldTiming(GemMotion.HoldMenu) { MenuWords(entries, onOpen) }
+    }
+}
+
+/** The menu's words, each a row that lights while held, with the line under it where there is one. */
+@Composable
+private fun MenuWords(entries: List<MenuEntry>, onOpen: (Screen, HeroOrigin) -> Unit) {
+    val palette = LocalPalette.current
+    for (entry in entries) {
+        val word = rememberHeroWord(entry.key)
+        // Nothing at the touch, so a scroll starting on a word leaves it dark; held, the glow
+        // comes on fully at once, and a tap flashes it, so a word that opens no page (phone,
+        // internet) still answers. Let go, it fades evenly.
+        val hold = rememberHold(select = GemMotion.frames(GlowHold), settle = GlowOut, flash = true)
+        val line = entry.blocked ?: entry.detail
+        // The word and line stand in from the row's start, so the row's touch reaches the strip.
+        val wordLeft = gemUnits(WordLeft)
+        val lineLeft = gemUnits(WordLeft + LineLeft)
+        val lineWidth = gemUnits(LineWidth)
+        Layout(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(gemUnits(64f))
+                .gemHold(
+                    hold,
+                    onLongClick = entry.hold,
+                    enabled = entry.blocked == null,
+                    onLongClickLabel = entry.hold?.let { "app menu" },
+                    onClick = {
+                        entry.action?.invoke()
+                        entry.target?.let { onOpen(it, word.origin()) }
+                    },
+                ),
+            content = {
+                RowText(
+                    entry.label,
+                    GemType.Menu,
+                    if (entry.blocked == null) palette.text else palette.faint,
+                    Modifier
+                        .hangFrom(0f, GemType.Menu)
+                        // The word's own box, where it hangs in the row, for the header to fly from;
+                        // the flying header stands in for it during its transition.
+                        .heroWord(word),
+                    glow = hold::level,
+                    glowBlur = GlowSpread,
+                )
+                if (line != null) {
+                    GemText(line, GemType.MenuLine, Modifier.hangFrom(LineTop, GemType.MenuLine), color = palette.text.copy(alpha = 0.4f))
                 }
+            },
+        ) { measurables, constraints ->
+            // The word is measured with no width limit, so a long one runs past the edge rather
+            // than breaking; the line keeps to its own width.
+            val room = constraints.maxHeight
+            val word = measurables[0].measure(Constraints(maxHeight = room))
+            val under = measurables.getOrNull(1)?.measure(Constraints(maxWidth = lineWidth.roundToPx(), maxHeight = room))
+            layout(constraints.maxWidth, room) {
+                word.place(wordLeft.roundToPx(), 0)
+                under?.place(lineLeft.roundToPx(), 0)
             }
         }
     }
@@ -519,20 +521,17 @@ private const val StripShuffle = 5000
  */
 @Composable
 private fun StripPlay(strip: StripState, modifier: Modifier, touch: Boolean, onClick: () -> Unit) {
-    val icon = if (strip.pauses) GemIcon.Pause else GemIcon.Play
-    val spec = RoundSpec.Strip
-    // The ring's middle 30 units in, though the cell starts at the screen's edge.
-    val shift = DpOffset(gemUnits(StripPlayShift), gemUnits(0f))
-    if (touch) {
-        RoundButton(icon, spec, modifier, enabled = strip.enabled, description = strip.description, iconOffset = shift, onClick = onClick)
-    } else {
-        val dim = if (strip.enabled) 1f else 0.4f
-        Box(modifier.size(gemUnits(spec.cellWidth), gemUnits(spec.cellHeight)).clearAndSetSemantics {}) {
-            Box(Modifier.align(Alignment.Center).offset(shift.x, shift.y).size(gemUnits(spec.icon)), contentAlignment = Alignment.Center) {
-                RoundGlyph(icon, spec, LocalPalette.current.text, { 0f }, dim, dim)
-            }
-        }
-    }
+    RoundButton(
+        if (strip.pauses) GemIcon.Pause else GemIcon.Play,
+        RoundSpec.Strip,
+        modifier,
+        enabled = strip.enabled,
+        description = strip.description,
+        // The ring's middle 30 units in, though the cell starts at the screen's edge.
+        iconOffset = DpOffset(gemUnits(StripPlayShift), gemUnits(0f)),
+        interactive = touch,
+        onClick = onClick,
+    )
 }
 
 /** How far right of its cell's middle the strip's play button is drawn, in units. */
@@ -541,7 +540,10 @@ private const val StripPlayShift = 4f
 /** Blank space above the quick list's first entry in front, in units, before its scale. */
 private const val QuickTop = 34f
 
-/** The song written inside the cover of what is playing. */
+/**
+ * The song written inside the cover of what is playing. Its size is in the launcher's type ramp,
+ * which leaves the system's font size out, so it stays within the cover's lowest fifth at any.
+ */
 private val NowCaption = GemType.Strong.copy(fontSize = 26.sp, lineHeight = 30.sp)
 
 /**
@@ -578,7 +580,7 @@ private fun NowPlayingTile(now: Playable, playing: Boolean, onOpen: () -> Unit, 
                 .clearAndSetSemantics { contentDescription = "now playing, $song" }
                 .padding(horizontal = gemUnits(8f)),
         ) {
-            Box(Modifier.size(cover).heldRim(hold, palette.text)) {
+            Box(Modifier.size(cover).heldPicture(hold, reach = cover * RimOut, startLevel = RimStart)) {
                 Box(Modifier.size(cover).clipToBounds()) {
                     AlbumArt(now.artwork, cover, standIn = StandIn(palette.text.copy(alpha = NoCoverAlpha)))
                     Box(
@@ -615,26 +617,12 @@ private const val CaptionShade = 0.7f
 /** How strong the square standing in for a missing cover is. */
 private const val NoCoverAlpha = 0.4f
 
-// A held cover's rim: the frame stands this share of the cover's width out from each edge, so it
-// is a sixth larger in all; it comes on part lit at the first stage and builds to full by the
-// menu, its highlight this strong at full.
+// A held cover's frame and highlight stand this share of the cover's width out from each edge,
+// so they are a sixth larger in all; they come on part lit at the first stage and build to full
+// by the menu. The rim reaches into the blank foot of the heading band above and the blank top
+// of whatever follows, which is why the fold that holds the tile clips only while it moves.
 private const val RimOut = 1f / 12f
 private const val RimStart = 0.7f
-private const val RimHighlight = 0.16f
-
-/**
- * A held cover's rim: a soft highlight and a thin frame just larger than the cover, lit by the
- * hold's first stage and built up by its second. Drawn, so the hold does not recompose the tile.
- */
-private fun Modifier.heldRim(hold: HoldState, color: Color): Modifier = drawBehind {
-    val level = hold.level * lerp(RimStart, 1f, hold.depth)
-    if (level <= 0f) return@drawBehind
-    val out = size.width * RimOut
-    val rim = Size(size.width + 2f * out, size.height + 2f * out)
-    drawRect(color, Offset(-out, -out), rim, alpha = RimHighlight * level)
-    val w = size.width / 128f
-    drawRect(color, Offset(-out + w / 2f, -out + w / 2f), Size(rim.width - w, rim.height - w), alpha = level, style = Stroke(w))
-}
 
 /** The width of the quick list's content, and of the cover of what is playing, in units. */
 private const val TileCover = 164f

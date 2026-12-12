@@ -33,6 +33,7 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.PathFillType
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -154,6 +155,8 @@ class RoundSpec(
  * middle of the screen. [caption] is a few characters in the middle of the ring, over the icon
  * or, with no [icon], alone: the seconds a jump covers, or the speed spoken word plays at. [iconOffset] moves the drawn button off the
  * middle of its cell, for a button that rests partly off the screen while its cell stays whole.
+ * Without [interactive] it is only drawn, exactly as it would be, with no touch and nothing for a
+ * screen reader, for a button whose layer is at the back and takes the taps there itself.
  */
 @Composable
 fun RoundButton(
@@ -170,6 +173,7 @@ fun RoundButton(
     iconPadding: PaddingValues = PaddingValues(),
     caption: String? = null,
     iconOffset: DpOffset = DpOffset.Zero,
+    interactive: Boolean = true,
     onClick: () -> Unit,
 ) {
     val palette = LocalPalette.current
@@ -188,8 +192,15 @@ fun RoundButton(
     Box(
         modifier
             .size(DpSize(gemUnits(spec.cellWidth), gemUnits(spec.cellHeight)))
-            .clickable(source, indication = null, enabled = enabled, onClick = onClick)
-            .semantics { if (description != null) contentDescription = description },
+            .then(
+                if (interactive) {
+                    Modifier
+                        .clickable(source, indication = null, enabled = enabled, onClick = onClick)
+                        .semantics { if (description != null) contentDescription = description }
+                } else {
+                    Modifier.clearAndSetSemantics {}
+                },
+            ),
     ) {
         val iconSize = gemUnits(spec.icon)
         Box(Modifier.align(iconAlignment).padding(iconPadding).offset(iconOffset.x, iconOffset.y).size(iconSize), contentAlignment = Alignment.Center) {

@@ -173,7 +173,11 @@ internal fun QuickHeading(text: String, count: Int?, folded: Boolean, onToggle: 
 /** The height of the type's small letters, as a share of its size. */
 private const val XHeight = 0.5f
 
-/** Rows that fold away upward under whatever stands above them, and open out downward from it. */
+/**
+ * Rows that fold away upward under whatever stands above them, and open out downward from it.
+ * The fold clips them only while it moves; at rest a row may draw past its bounds, as a held
+ * cover's frame does on the quick list.
+ */
 @Composable
 internal fun Folding(open: Boolean, content: @Composable ColumnScope.() -> Unit) {
     val size = tween<IntSize>(GemMotion.Fold, easing = Settle.Standard)

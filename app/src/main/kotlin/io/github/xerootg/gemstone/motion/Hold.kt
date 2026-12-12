@@ -35,6 +35,9 @@ class HoldState {
 
     /** Lights at [select] millis; then, with [deepen] past it, builds the second stage evenly until then. */
     internal suspend fun press(select: Int, deepen: Int) {
+        // Dark at the touch even when it lands on the tail of the last release's fade, so two
+        // quick taps never leave a part-lit row standing until the first stage.
+        glow.snapTo(0f)
         deep.snapTo(0f)
         delay(select.toLong())
         glow.snapTo(1f)

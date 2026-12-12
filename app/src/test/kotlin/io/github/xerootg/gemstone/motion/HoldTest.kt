@@ -4,7 +4,12 @@ import android.app.Application
 import android.os.Looper
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
@@ -39,16 +44,31 @@ class HoldTest {
             Snapshot.sendApplyNotifications()
             shadowOf(Looper.getMainLooper()).idle()
         }
+
+        /**
+         * Runs well past an eight-frame fade a frame at a time. The test's frames run off the
+         * main thread's queue, and one long idle can run fewer of them than its length holds, so
+         * a fade is stepped through rather than waited out in one go.
+         */
+        fun settle() = repeat(SettleFrames) { pass(16) }
     }
 
-    private fun held(select: Int = GemMotion.HoldSelect, flash: Boolean = false, deepen: Int = 0, test: Held.() -> Unit) {
+    /** A held row filling the screen, or with [scrolls] a row twice the screen's width in a sideways scroll. */
+    private fun held(select: Int = GemMotion.HoldSelect, flash: Boolean = false, deepen: Int = 0, scrolls: Boolean = false, test: Held.() -> Unit) {
         val controller = Robolectric.buildActivity(ComponentActivity::class.java).setup()
         var hold: HoldState? = null
         try {
             controller.get().setContent(screen.recomposer) {
                 val state = rememberHold(select = select, flash = flash, deepen = deepen)
                 hold = state
-                Box(Modifier.fillMaxSize().gemHold(state, onLongClick = null, onClick = {}))
+                val row = Modifier.gemHold(state, onLongClick = null, onClick = {})
+                if (scrolls) {
+                    BoxWithConstraints(Modifier.fillMaxSize().horizontalScroll(rememberScrollState())) {
+                        Box(row.width(maxWidth * 2).fillMaxHeight())
+                    }
+                } else {
+                    Box(Modifier.fillMaxSize().then(row))
+                }
             }
             val held = Held(TestFinger(controller.get().window.decorView)) { hold!! }
             held.pass(100)
@@ -75,7 +95,7 @@ class HoldTest {
         finger.up()
         pass(GemMotion.frames(4).toLong())
         assertTrue("part way down: ${state().level}", state().level in 0.2f..0.8f)
-        pass(GemMotion.frames(8).toLong())
+        settle()
         assertEquals(0f, state().level, 0f)
     }
 
@@ -91,7 +111,7 @@ class HoldTest {
         finger.tap(100f, 100f)
         pass(16)
         assertTrue("lit by the tap: ${state().level}", state().level > 0.8f)
-        pass(GemMotion.frames(10).toLong())
+        settle()
         assertEquals(0f, state().level, 0f)
     }
 
@@ -105,5 +125,32 @@ class HoldTest {
         finger.hold((GemMotion.HoldMenu - GemMotion.HoldSelect).toLong())
         pass(16)
         assertEquals(1f, state().depth, 0f)
+    }
+
+    @Test
+    fun aTouchThatTurnsIntoAScrollStaysDarkEvenWithAFlash() = held(flash = true, scrolls = true) {
+        finger.down(300f, 100f)
+        // Well past the touch slop, a frame at a time, as a scroll does.
+        finger.moveBy(-200f, frames = 8)
+        finger.up()
+        pass(16)
+        assertEquals(0f, state().level, 0f)
+        settle()
+        assertEquals(0f, state().level, 0f)
+    }
+
+    @Test
+    fun aNewTouchDuringTheFadeStartsDark() = held(flash = true) {
+        finger.tap(100f, 100f)
+        pass(GemMotion.frames(3).toLong())
+        assertTrue("fading: ${state().level}", state().level in 0.1f..0.9f)
+        finger.down(100f, 100f)
+        finger.hold(GemMotion.HoldSelect / 2L)
+        assertEquals(0f, state().level, 0f)
+    }
+
+    private companion object {
+        /** Comfortably more frames than the longest fade here. */
+        const val SettleFrames = 16
     }
 }
