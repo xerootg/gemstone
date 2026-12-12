@@ -31,7 +31,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.LifecycleResumeEffect
-import io.github.xerootg.gemstone.settings.SettingLink
+import io.github.xerootg.gemstone.ui.SettingLink
 import io.github.xerootg.gemstone.motion.HeroOrigin
 import io.github.xerootg.gemstone.Screen
 import io.github.xerootg.gemstone.GemApp
@@ -53,7 +53,7 @@ import io.github.xerootg.gemstone.automation.commands.linkProblem
 import io.github.xerootg.gemstone.automation.commands.shownLink
 import io.github.xerootg.gemstone.automation.commands.taskerLine
 import io.github.xerootg.gemstone.data.AppEntry
-import io.github.xerootg.gemstone.settings.SettingRow
+import io.github.xerootg.gemstone.ui.SettingRow
 import io.github.xerootg.gemstone.ui.EntryKind
 import io.github.xerootg.gemstone.ui.LocalOverlay
 import io.github.xerootg.gemstone.ui.MenuAction

@@ -18,10 +18,9 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import io.github.xerootg.gemstone.settings.AddServer
-import io.github.xerootg.gemstone.settings.SettingLink
+import io.github.xerootg.gemstone.ui.SettingLink
 import io.github.xerootg.gemstone.motion.HeroOrigin
 import io.github.xerootg.gemstone.Screen
 import io.github.xerootg.gemstone.GemApp
@@ -34,6 +33,7 @@ import io.github.xerootg.gemstone.automation.homeassistant.Way
 import io.github.xerootg.gemstone.automation.homeassistant.HomeAssistantActions
 import io.github.xerootg.gemstone.automation.homeassistant.haActionId
 import io.github.xerootg.gemstone.motion.gemPress
+import io.github.xerootg.gemstone.ui.SettingRow
 import io.github.xerootg.gemstone.sources.Account
 import io.github.xerootg.gemstone.ui.LocalOverlay
 import io.github.xerootg.gemstone.ui.LocalPalette
@@ -43,6 +43,9 @@ import io.github.xerootg.gemstone.ui.GemScreen
 import io.github.xerootg.gemstone.ui.Status
 import io.github.xerootg.gemstone.ui.Explain
 import io.github.xerootg.gemstone.ui.waiting
+import io.github.xerootg.gemstone.ui.TitleTone
+import io.github.xerootg.gemstone.ui.chosen
+import io.github.xerootg.gemstone.ui.onOffLine
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -165,7 +168,7 @@ private fun HaSection(app: GemApp, ha: HomeAssistantActions, domain: String, foc
                 GemRow(
                     picked.name,
                     detail = line,
-                    titleColor = palette.faint,
+                    tone = TitleTone.Greyed,
                     onLongClick = { overlay.show(picked.name, listOfNotNull(toSettings, appEntry.takeIf { domain == HaDomain.LOCK })) },
                 ) { open(Screen.AutomationChoose(domain)) }
             } else {
@@ -315,8 +318,8 @@ private fun EntityPicker(app: GemApp, ha: HomeAssistantActions, domain: String) 
             val gone = view.read && entity.id !in byId
             GemRow(
                 entity.name,
-                detail = (if (on) "on" else "off") + if (gone) " · ${HomeAssistantActions.GONE}" else "",
-                titleColor = if (on) palette.accent else Color.Unspecified,
+                Modifier.chosen(on),
+                detail = onOffLine(on, HomeAssistantActions.GONE.takeIf { gone }),
                 onLongClick = if (on) {
                     { overlay.show(entity.name, moveEntries(index, chosen.size) { app.automation.choices.move(ha.server, domain, entity.id, it) }) }
                 } else {

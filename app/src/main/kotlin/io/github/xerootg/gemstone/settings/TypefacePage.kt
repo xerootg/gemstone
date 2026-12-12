@@ -23,6 +23,7 @@ import io.github.xerootg.gemstone.ui.Explain
 import io.github.xerootg.gemstone.ui.GroupGap
 import io.github.xerootg.gemstone.ui.Heading
 import kotlinx.coroutines.launch
+import io.github.xerootg.gemstone.ui.SettingRow
 
 /**
  * The typeface page: the bundled typeface or the owner's own font files, then a row for each

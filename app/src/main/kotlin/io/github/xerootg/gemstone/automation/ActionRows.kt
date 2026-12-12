@@ -3,7 +3,6 @@ package io.github.xerootg.gemstone.automation
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
@@ -17,6 +16,7 @@ import io.github.xerootg.gemstone.ui.LocalPalette
 import io.github.xerootg.gemstone.ui.MenuAction
 import io.github.xerootg.gemstone.ui.GemRow
 import io.github.xerootg.gemstone.ui.waiting
+import io.github.xerootg.gemstone.ui.TitleTone
 
 /** The pin for [action]; its name on one line, as the pins are kept a line each. */
 fun actionPin(action: AutomationAction) = Pin.Action(action.id, action.name.replace('\n', ' '))
@@ -72,7 +72,7 @@ fun ActionRow(
     GemRow(
         action.name,
         detail = detail,
-        titleColor = if (action.blocked != null) palette.faint else Color.Unspecified,
+        tone = if (action.blocked != null) TitleTone.Greyed else TitleTone.Full,
         onLongClick = { overlay.show(action.name, menu) },
         // A screen reader would read the dot between a state and its age aloud: a pause instead.
         description = detail?.toString()?.takeIf { " · " in it }?.let { "${action.name}, ${it.replace(" · ", ", ")}" },

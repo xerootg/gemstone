@@ -19,7 +19,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import io.github.xerootg.gemstone.settings.SettingLink
+import io.github.xerootg.gemstone.ui.SettingLink
 import io.github.xerootg.gemstone.motion.HeroOrigin
 import io.github.xerootg.gemstone.Screen
 import io.github.xerootg.gemstone.GemApp
@@ -30,6 +30,7 @@ import io.github.xerootg.gemstone.automation.webhooks.hookIsPlain
 import io.github.xerootg.gemstone.automation.webhooks.shownAddress
 import io.github.xerootg.gemstone.automation.webhooks.webHookActionId
 import io.github.xerootg.gemstone.motion.LocalFinish
+import io.github.xerootg.gemstone.ui.SettingRow
 import io.github.xerootg.gemstone.ui.EntryKind
 import io.github.xerootg.gemstone.ui.LocalOverlay
 import io.github.xerootg.gemstone.ui.MenuAction

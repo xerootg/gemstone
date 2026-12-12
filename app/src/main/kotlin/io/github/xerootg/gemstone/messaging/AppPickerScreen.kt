@@ -3,18 +3,18 @@ package io.github.xerootg.gemstone.messaging
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import io.github.xerootg.gemstone.GemApp
 import io.github.xerootg.gemstone.apps.AppIcon
 import io.github.xerootg.gemstone.data.AppEntry
 import io.github.xerootg.gemstone.ui.LetteredList
-import io.github.xerootg.gemstone.ui.LocalPalette
 import io.github.xerootg.gemstone.ui.RowPictureLarge
 import io.github.xerootg.gemstone.ui.GemRow
 import io.github.xerootg.gemstone.ui.GemScreen
 import io.github.xerootg.gemstone.ui.lettered
 import io.github.xerootg.gemstone.ui.gemUnits
 import io.github.xerootg.gemstone.ui.Explain
+import io.github.xerootg.gemstone.ui.chosen
+import io.github.xerootg.gemstone.ui.onOffLine
 
 /**
  * Every installed app, each switched on or off for the messaging page. Until the owner first
@@ -23,7 +23,6 @@ import io.github.xerootg.gemstone.ui.Explain
 @Composable
 fun AppPickerScreen(app: GemApp) {
     val inbox = rememberInbox(app)
-    val palette = LocalPalette.current
     GemScreen("choose apps") {
         Explain(
             if (inbox.saved) {
@@ -38,8 +37,8 @@ fun AppPickerScreen(app: GemApp) {
             val on = entry.owner in inbox.chosen
             GemRow(
                 title = entry.label,
-                detail = pickerLine(on, entry.owner in inbox.suggested),
-                titleColor = if (on) palette.accent else Color.Unspecified,
+                modifier = Modifier.chosen(on),
+                detail = onOffLine(on, "suggested".takeIf { entry.owner in inbox.suggested }),
                 leading = if (app.prefs.showIcons) ({ AppIcon(app.apps, entry, gemUnits(RowPictureLarge)) }) else null,
                 pictureRow = true,
                 onClick = {

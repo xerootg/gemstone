@@ -13,6 +13,8 @@ import io.github.xerootg.gemstone.sources.Sources
 import io.github.xerootg.gemstone.sources.feeds.FeedSource
 import io.github.xerootg.gemstone.ui.LocalOverlay
 import io.github.xerootg.gemstone.ui.MenuAction
+import io.github.xerootg.gemstone.ui.SettingRow
+import io.github.xerootg.gemstone.ui.SettingLink
 
 /**
  * Where music and video come from: the phone itself, the podcasts subscribed to by feed address,
