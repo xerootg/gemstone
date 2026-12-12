@@ -20,9 +20,10 @@ class KeptBookTest {
     private val album = KeptGroup("subsonic-1:album:al", "album", "artist")
 
     @Test
-    fun aSongKeptFromTheQueueKeepsItsArtistLink() {
-        // A song read back from the player is a plain playable, not a Track, but carries its link.
+    fun aSongKeptFromTheQueueKeepsItsLinks() {
+        // A song read back from the player is a plain playable, not a Track, but carries its links.
         val artist = MediaId("subsonic-1", MediaId.Kind.Artist, "ar")
+        val album = MediaId("subsonic-1", MediaId.Kind.Album, "al")
         val queued = object : Playable {
             override val id = MediaId("subsonic-1", MediaId.Kind.Track, "q")
             override val title = "song"
@@ -31,8 +32,11 @@ class KeptBookTest {
             override val uri = ""
             override val durationMs = 0L
             override val artistId = artist
+            override val albumId = album
         }
-        assertEquals(artist.encoded, KeptItem.of(queued).artistId)
+        val kept = KeptItem.of(queued)
+        assertEquals(artist.encoded, kept.artistId)
+        assertEquals(album.encoded, kept.albumId)
     }
 
     @Test

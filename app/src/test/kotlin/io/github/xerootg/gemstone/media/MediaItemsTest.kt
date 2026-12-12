@@ -42,12 +42,16 @@ class MediaItemsTest {
         assertEquals(330_000L, back.durationMs)
         assertFalse(back.spoken)
         assertNull(back.artistId)
+        assertNull(back.albumId)
     }
 
     @Test
-    fun aTracksLinkedArtistReadsBack() {
+    fun aTracksLinkedArtistAndAlbumReadBack() {
         val artist = MediaId("subsonic-1", MediaId.Kind.Artist, "ar-9")
-        assertEquals(artist, track.copy(artistId = artist).toMediaItem().toPlayable()!!.artistId)
+        val album = MediaId("subsonic-1", MediaId.Kind.Album, "al-4")
+        val back = track.copy(artistId = artist, albumId = album).toMediaItem().toPlayable()!!
+        assertEquals(artist, back.artistId)
+        assertEquals(album, back.albumId)
     }
 
     @Test

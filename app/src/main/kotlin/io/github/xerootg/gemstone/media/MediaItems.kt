@@ -9,6 +9,7 @@ private const val EXTRA_DURATION = "zune.durationMs"
 private const val EXTRA_ARTWORK = "zune.artwork"
 private const val EXTRA_PLACED = "zune.placed"
 private const val EXTRA_ARTIST_ID = "zune.artistId"
+private const val EXTRA_ALBUM_ID = "zune.albumId"
 
 /**
  * The playable URI travels twice: as the item's own URI and in its request metadata. A
@@ -24,8 +25,9 @@ private const val EXTRA_ARTIST_ID = "zune.artistId"
  * it was left as it arrives, so the marker is the exception and its absence the safe default
  * (see [placed][MediaItem.placed]).
  *
- * A track's linked artist travels in the extras too, so now playing can open the artist the
- * source means rather than guessing from a name others may share.
+ * A track's linked artist and album travel in the extras too, so now playing can open the artist
+ * the source means rather than guessing from a name others may share, and a song kept on the
+ * phone from the queue keeps its place under its artist and album.
  */
 fun Playable.toMediaItem(placed: Boolean = false): MediaItem {
     val target = Uri.parse(uri)
@@ -43,6 +45,7 @@ fun Playable.toMediaItem(placed: Boolean = false): MediaItem {
                 putLong(EXTRA_DURATION, durationMs)
                 cover.kept?.let { putString(EXTRA_ARTWORK, it) }
                 artistId?.let { putString(EXTRA_ARTIST_ID, it.encoded) }
+                albumId?.let { putString(EXTRA_ALBUM_ID, it.encoded) }
             },
         )
         .build()
@@ -94,6 +97,7 @@ fun MediaItem.toPlayable(): Playable? {
         durationMs = mediaMetadata.extras?.getLong(EXTRA_DURATION) ?: 0,
         spoken = PlaybackRules.isSpoken(mediaMetadata.mediaType),
         artistId = mediaMetadata.extras?.getString(EXTRA_ARTIST_ID)?.let(MediaId::decode),
+        albumId = mediaMetadata.extras?.getString(EXTRA_ALBUM_ID)?.let(MediaId::decode),
     )
 }
 
@@ -117,4 +121,5 @@ private data class QueuedItem(
     override val durationMs: Long,
     override val spoken: Boolean,
     override val artistId: MediaId?,
+    override val albumId: MediaId?,
 ) : Playable
