@@ -33,7 +33,6 @@ import io.github.xerootg.gemstone.Screen
 import io.github.xerootg.gemstone.keep.KeepAccount
 import io.github.xerootg.gemstone.keep.KeepSignInPages
 import io.github.xerootg.gemstone.motion.LocalTransition
-import io.github.xerootg.gemstone.motion.gemMotion
 import io.github.xerootg.gemstone.sources.ytmusic.browserMayHoldData
 import io.github.xerootg.gemstone.sources.ytmusic.clearBrowserData
 import io.github.xerootg.gemstone.ui.GemScreen
@@ -149,7 +148,7 @@ fun KeepSignInScreen(app: GemApp, done: () -> Unit) {
         }
     }
 
-    GemScreen("sign in", contentTop = SettingsTop, contentMotion = { gemMotion(SettingPageMoves) }) {
+    GemScreen("sign in", contentTop = SettingsTop) {
         Spacer(Modifier.height(gemUnits(SettingsLead)))
         SettingHint(
             if (checking) "signing in…" else line ?: "sign in to your google account on its own page below, then agree.",

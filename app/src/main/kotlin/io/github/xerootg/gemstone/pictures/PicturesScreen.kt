@@ -15,8 +15,6 @@ import io.github.xerootg.gemstone.GemApp
 import io.github.xerootg.gemstone.media.SourceTrouble
 import io.github.xerootg.gemstone.motion.HeroOrigin
 import io.github.xerootg.gemstone.motion.HoldTiming
-import io.github.xerootg.gemstone.motion.gemItem
-import io.github.xerootg.gemstone.motion.gemMotion
 import io.github.xerootg.gemstone.motion.gemPress
 import io.github.xerootg.gemstone.music.EmptyLine
 import io.github.xerootg.gemstone.music.LoadingLine
@@ -48,13 +46,12 @@ private val Sections = listOf("albums", "timeline")
 fun PicturesScreen(app: GemApp, open: (Screen, HeroOrigin?) -> Unit) {
     val account by app.pictures.account.collectAsState()
     val source by app.pictures.source.collectAsState()
-    GemScreen("pictures", contentTop = 65f, contentMotion = { gemMotion(GridMoves) }) {
+    GemScreen("pictures", contentTop = 65f) {
         if (account == null) {
             GemRow(
                 title = "add an immich server",
                 detail = "your albums and timeline from immich show here",
                 detailLines = AllLines,
-                modifier = Modifier.gemItem(0),
             ) { open(Screen.Account(null, Account.IMMICH), null) }
             return@GemScreen
         }

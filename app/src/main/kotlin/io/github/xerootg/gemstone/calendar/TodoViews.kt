@@ -38,7 +38,6 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.withStyle
 import androidx.core.net.toUri
 import androidx.lifecycle.compose.LifecycleResumeEffect
-import io.github.xerootg.gemstone.motion.gemItem
 import io.github.xerootg.gemstone.music.EmptyLine
 import io.github.xerootg.gemstone.music.ListHeading
 import io.github.xerootg.gemstone.music.LoadingLine
@@ -128,23 +127,16 @@ internal fun TodoSection(todo: TodoSource?, setting: TimeSetting, now: Long) {
     }
     val pull = rememberPullDown { scope.launch { todo.refresh(manual = true) } }
     SectionList(top = 0f, modifier = Modifier.nestedScroll(pull)) {
-        // Every part takes the next arrival slot, so the section comes in as one move.
-        var slot = 0
         line?.let { text ->
-            val lineSlot = slot++
-            item(key = "line") { EmptyLine(text, Modifier.gemItem(lineSlot)) }
+            item(key = "line") { EmptyLine(text) }
         }
-        val addSlot = slot
-        slot += QUICK_ADD_SLOTS
-        item(key = "add") { Column { QuickAdd(todo, adding, scope, line, addSlot) } }
+        item(key = "add") { Column { QuickAdd(todo, adding, scope, line) } }
         if (groups.isEmpty()) {
-            val emptySlot = slot++
             item(key = "empty") {
-                if (reading) LoadingLine(Modifier.gemItem(emptySlot)) else EmptyLine("nothing to do in ${todo.name}", Modifier.gemItem(emptySlot))
+                if (reading) LoadingLine() else EmptyLine("nothing to do in ${todo.name}")
             }
         }
         for (group in groups) {
-            val headingSlot = slot++
             val heading = when (group.kind) {
                 TodoWhen.Overdue -> "overdue"
                 TodoWhen.Today -> "today"
@@ -152,12 +144,11 @@ internal fun TodoSection(todo: TodoSource?, setting: TimeSetting, now: Long) {
                 TodoWhen.Undated -> "no due date"
             }
             item(key = "group/${group.kind}/${group.date}") {
-                Box(Modifier.gemItem(headingSlot).semantics { heading() }) { ListHeading(heading) }
+                Box(Modifier.semantics { heading() }) { ListHeading(heading) }
             }
             for (entry in group.items) {
-                val rowSlot = slot++
                 item(key = "task/" + entry.id) {
-                    TaskRow(todo, entry, setting, if (group.kind == TodoWhen.Overdue) null else group.date, today, ticked, scope, Modifier.gemItem(rowSlot))
+                    TaskRow(todo, entry, setting, if (group.kind == TodoWhen.Overdue) null else group.date, today, ticked, scope)
                 }
             }
         }
@@ -199,24 +190,21 @@ private class Adding(text: String, dueToday: Boolean) {
 /**
  * Adding a task: its words, whether it is due today, and add, sent from [scope]. The button stays
  * in place, greyed, with the reason under it while the source cannot take one, unless the section
- * already says the same in its [line]. Its parts arrive in the [QUICK_ADD_SLOTS] slots from [first].
+ * already says the same in its [line].
  */
 @Composable
-private fun QuickAdd(todo: TodoSource, adding: Adding, scope: CoroutineScope, line: String?, first: Int) {
+private fun QuickAdd(todo: TodoSource, adding: Adding, scope: CoroutineScope, line: String?) {
     val blocked by todo.addBlocked.collectAsState()
-    GemTextBox(adding.text, { adding.text = it; adding.said = null }, "new task", Modifier.gemItem(first), kind = EntryKind.Label)
-    SettingRow("due today", Modifier.gemItem(first + 1), selected = adding.dueToday, checkbox = true) { adding.dueToday = !adding.dueToday }
+    GemTextBox(adding.text, { adding.text = it; adding.said = null }, "new task", kind = EntryKind.Label)
+    SettingRow("due today", selected = adding.dueToday, checkbox = true) { adding.dueToday = !adding.dueToday }
     GemWideButton(
         GemIcon.Add,
         if (adding.busy) "adding…" else "add",
-        Modifier.gemItem(first + 2),
         enabled = !adding.busy && blocked == null && adding.text.isNotBlank(),
     ) { adding.add(todo, scope) }
-    (blocked?.takeIf { it != line } ?: adding.said)?.let { EmptyLine(it, Modifier.gemItem(first + 3)) }
+    (blocked?.takeIf { it != line } ?: adding.said)?.let { EmptyLine(it) }
     Spacer(Modifier.height(gemUnits(16f)))
 }
-
-private const val QUICK_ADD_SLOTS = 4
 
 /**
  * One task. A tap ticks it done or takes the tick back, sent from [scope] (the list's, so a row
@@ -227,14 +215,14 @@ private const val QUICK_ADD_SLOTS = 4
  * that is high, in the accent, and its labels.
  */
 @Composable
-internal fun TaskRow(todo: TodoSource, item: TodoItem, setting: TimeSetting, day: LocalDate?, today: LocalDate, ticked: Ticked, scope: CoroutineScope, modifier: Modifier = Modifier) {
+internal fun TaskRow(todo: TodoSource, item: TodoItem, setting: TimeSetting, day: LocalDate?, today: LocalDate, ticked: Ticked, scope: CoroutineScope) {
     val palette = LocalPalette.current
     val context = LocalContext.current
     val page = todo.pageOf(item)
     val open = page?.let { { openPage(context, it) } }
     GemRow(
         title = item.text.ifBlank { "(no title)" },
-        modifier = modifier.semantics {
+        modifier = Modifier.semantics {
             role = Role.Checkbox
             toggleableState = ToggleableState(item.checked)
             if (open != null) customActions = listOf(CustomAccessibilityAction("open in ${todo.name}") { open(); true })

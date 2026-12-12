@@ -34,7 +34,6 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import io.github.xerootg.gemstone.Screen
 import io.github.xerootg.gemstone.GemApp
 import io.github.xerootg.gemstone.motion.LocalTransition
-import io.github.xerootg.gemstone.motion.gemMotion
 import io.github.xerootg.gemstone.sources.ytmusic.YtMusicAccount
 import io.github.xerootg.gemstone.sources.ytmusic.YtSignInPages
 import io.github.xerootg.gemstone.sources.ytmusic.browserMayHoldData
@@ -190,7 +189,7 @@ fun YtMusicSignInScreen(app: GemApp, done: () -> Unit) {
         }
     }
 
-    GemScreen("sign in", contentTop = SettingsTop, contentMotion = { gemMotion(SettingPageMoves) }) {
+    GemScreen("sign in", contentTop = SettingsTop) {
         // The same lead as every other settings page, so the line sits where the warning's did.
         Spacer(Modifier.height(gemUnits(SettingsLead)))
         SettingHint(

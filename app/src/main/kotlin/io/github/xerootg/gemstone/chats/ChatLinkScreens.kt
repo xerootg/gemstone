@@ -26,7 +26,6 @@ import io.github.xerootg.gemstone.automation.moveEntries
 import io.github.xerootg.gemstone.contacts.entryOf
 import io.github.xerootg.gemstone.motion.LocalEntryKeep
 import io.github.xerootg.gemstone.motion.LocalInFront
-import io.github.xerootg.gemstone.motion.gemItem
 import io.github.xerootg.gemstone.music.EmptyLine
 import io.github.xerootg.gemstone.music.LoadingLine
 import io.github.xerootg.gemstone.settings.FormNote
@@ -157,18 +156,18 @@ private fun ChatLinkForm(app: GemApp, existing: ChatLink?, shared: String, share
     }
     GemScreen(existing?.name ?: ADD) {
         LazyColumn(Modifier.fillMaxSize().imePadding(), contentPadding = WindowInsets.navigationBars.asPaddingValues()) {
-            item(key = "about") { FormNote("opens straight into the conversation in its app; kept sealed on this phone", Modifier.gemItem(0)) }
-            item(key = "name") { GemTextBox(name, { name = it }, "name", Modifier.gemItem(1), kind = EntryKind.Line) }
+            item(key = "about") { FormNote("opens straight into the conversation in its app; kept sealed on this phone") }
+            item(key = "name") { GemTextBox(name, { name = it }, "name", kind = EntryKind.Line) }
             item(key = "link") {
                 // Two boxes in a row stand apart, as in the other forms.
                 Spacer(Modifier.height(gemUnits(8f)))
-                GemTextBox(address, { address = it }, promptFor(hinted), Modifier.gemItem(2), kind = EntryKind.PrivateAddress)
+                GemTextBox(address, { address = it }, promptFor(hinted), kind = EntryKind.PrivateAddress)
             }
-            item(key = "opens") { FormNote(opens, Modifier.gemItem(3)) }
-            item(key = "status") { FormNote(failed ?: missing.orEmpty(), Modifier.gemItem(4)) }
+            item(key = "opens") { FormNote(opens) }
+            item(key = "status") { FormNote(failed ?: missing.orEmpty()) }
             item(key = "go") {
                 Spacer(Modifier.height(gemUnits(8f)))
-                GemWideButton(GemIcon.Add, if (saving) "saving…" else "save", Modifier.gemItem(5), enabled = missing == null && target != null && !saving) {
+                GemWideButton(GemIcon.Add, if (saving) "saving…" else "save", enabled = missing == null && target != null && !saving) {
                     val read = target ?: return@GemWideButton
                     // The app it was added from, or kept from before while it is still that app's link.
                     val from = pkg?.takeIf { hinted == read.app } ?: existing?.pkg?.takeIf { existing.app == read.app.id }

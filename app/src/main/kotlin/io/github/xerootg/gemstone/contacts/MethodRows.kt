@@ -54,7 +54,7 @@ fun entryOf(apps: List<AppEntry>, pkg: String): AppEntry? =
  * cannot be opened is not offered for pinning, as its pin could never open either.
  */
 @Composable
-fun MethodRow(app: GemApp, contact: Contact, method: AppMethod, methods: List<AppMethod>, modifier: Modifier) {
+fun MethodRow(app: GemApp, contact: Contact, method: AppMethod, methods: List<AppMethod>) {
     val overlay = LocalOverlay.current
     val palette = LocalPalette.current
     val apps by app.apps.apps.collectAsState()
@@ -72,7 +72,6 @@ fun MethodRow(app: GemApp, contact: Contact, method: AppMethod, methods: List<Ap
     }
     GemRow(
         title = title,
-        modifier = modifier,
         detail = method.blocked ?: method.appName,
         detailLines = if (method.blocked != null) AllLines else 2,
         titleColor = if (method.blocked != null) palette.faint else Color.Unspecified,
@@ -171,13 +170,12 @@ private class Looked(val state: MethodState, private val at: Long = SystemClock.
  * it; holding offers to pin it.
  */
 @Composable
-fun ConversationRow(app: GemApp, entry: AppEntry, info: ShortcutInfo, modifier: Modifier = Modifier, showApp: Boolean = true) {
+fun ConversationRow(app: GemApp, entry: AppEntry, info: ShortcutInfo, showApp: Boolean = true) {
     val overlay = LocalOverlay.current
     val label = info.shortLabel?.toString()?.takeIf { it.isNotBlank() } ?: return
     val pin = Pin.Shortcut(entry.key, info.id, label)
     GemRow(
         title = label,
-        modifier = modifier,
         detail = if (showApp) entry.label else info.longLabel?.toString()?.takeIf { it.isNotBlank() && it != label },
         leading = { ConversationPicture(app, info, entry, RowPictureLarge) },
         pictureRow = true,

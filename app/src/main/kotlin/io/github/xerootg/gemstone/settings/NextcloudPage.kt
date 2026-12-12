@@ -20,7 +20,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import io.github.xerootg.gemstone.GemApp
-import io.github.xerootg.gemstone.motion.gemItem
 import io.github.xerootg.gemstone.nextcloud.Nextcloud
 import io.github.xerootg.gemstone.nextcloud.NextcloudLoginFlow
 import io.github.xerootg.gemstone.sources.ServerAddress
@@ -90,12 +89,11 @@ fun NextcloudAccountScreen(app: GemApp) {
 private fun SignedIn(nextcloud: Nextcloud, snapshot: Nextcloud.Snapshot, state: Nextcloud.Phase.SignedIn) {
     val host = hostOf(state.server)
     val who = if (state.displayName.isBlank() || state.displayName == state.loginName) state.loginName else "${state.displayName} (${state.loginName})"
-    var slot = 0
-    FormNote("signed in as $who at $host.", Modifier.gemItem(slot++))
-    FormNote(if (state.version.isBlank()) "reading the server's version…" else "nextcloud ${state.version}", Modifier.gemItem(slot++))
-    snapshot.trouble?.let { FormNote(it, Modifier.gemItem(slot++).announced()) }
+    FormNote("signed in as $who at $host.")
+    FormNote(if (state.version.isBlank()) "reading the server's version…" else "nextcloud ${state.version}")
+    snapshot.trouble?.let { FormNote(it, Modifier.announced()) }
     Spacer(Modifier.height(gemUnits(16f)))
-    SettingRow("sign out", Modifier.gemItem(slot), detail = "deletes this phone's app password at the server and here") { nextcloud.signOut() }
+    SettingRow("sign out", detail = "deletes this phone's app password at the server and here") { nextcloud.signOut() }
 }
 
 @Composable
@@ -116,12 +114,10 @@ private fun SignedOut(nextcloud: Nextcloud, snapshot: Nextcloud.Snapshot) {
         val server = waiting?.server ?: finishing?.server ?: return@LaunchedEffect
         if (NextcloudLoginFlow.server(address)?.toString() != server) address = server
     }
-    var slot = 0
     // Why the account was signed out; not while a sign-in is under way, as that is already the answer to it.
-    signedOut?.line?.let { FormNote(it, Modifier.gemItem(slot++).announced()) }
+    signedOut?.line?.let { FormNote(it, Modifier.announced()) }
     FormNote(
         "type the address of your nextcloud server, then sign in on its own page in your browser. this phone gets an app password of its own, listed as gemstone under devices & sessions in nextcloud's security settings.",
-        Modifier.gemItem(slot++),
     )
     // A new address lets go of any line about the last try, and stops a sign-in waiting on the
     // old one, so neither the lines nor the plain-http warning speak of an address no longer shown.
@@ -135,22 +131,22 @@ private fun SignedOut(nextcloud: Nextcloud, snapshot: Nextcloud.Snapshot) {
             if (nextcloud.state.value.phase is Nextcloud.Phase.Waiting) nextcloud.stopSignIn()
         }
     }
-    GemTextBox(field.text, edit, "server address", Modifier.gemItem(slot++), kind = EntryKind.Address, readOnly = !field.editable)
+    GemTextBox(field.text, edit, "server address", kind = EntryKind.Address, readOnly = !field.editable)
     // Always present, so what is below does not jump as the address is typed.
-    FormNote(if (field.plainHttp) "not https: your app password crosses the network unencrypted" else "", Modifier.gemItem(slot++))
-    FormNote((said ?: snapshot.ended).orEmpty(), Modifier.gemItem(slot++).announced())
+    FormNote(if (field.plainHttp) "not https: your app password crosses the network unencrypted" else "")
+    FormNote((said ?: snapshot.ended).orEmpty(), Modifier.announced())
     Spacer(Modifier.height(gemUnits(8f)))
     when (phase) {
         is Nextcloud.Phase.Waiting -> {
-            FormNote("waiting for you to grant access in the browser. this page signs in by itself once you have; the server keeps the sign-in open for twenty minutes.", Modifier.gemItem(slot++).announced())
+            FormNote("waiting for you to grant access in the browser. this page signs in by itself once you have; the server keeps the sign-in open for twenty minutes.", Modifier.announced())
             Spacer(Modifier.height(gemUnits(16f)))
-            SettingRow("open the sign-in page again", Modifier.gemItem(slot++)) { if (!openPage(context, phase.page)) said = noBrowser }
-            SettingRow("stop signing in", Modifier.gemItem(slot)) { nextcloud.stopSignIn() }
+            SettingRow("open the sign-in page again") { if (!openPage(context, phase.page)) said = noBrowser }
+            SettingRow("stop signing in") { nextcloud.stopSignIn() }
         }
-        is Nextcloud.Phase.Finishing -> FormNote("access granted: keeping this phone's app password…", Modifier.gemItem(slot).announced())
+        is Nextcloud.Phase.Finishing -> FormNote("access granted: keeping this phone's app password…", Modifier.announced())
         else -> {
             val asking = phase is Nextcloud.Phase.Starting
-            GemWideButton(GemIcon.Forward, if (asking) "asking the server…" else "sign in in the browser", Modifier.gemItem(slot), enabled = !asking && address.isNotBlank()) {
+            GemWideButton(GemIcon.Forward, if (asking) "asking the server…" else "sign in in the browser", enabled = !asking && address.isNotBlank()) {
                 said = null
                 val asked = address
                 scope.launch {
@@ -174,12 +170,11 @@ private fun SignedOut(nextcloud: Nextcloud, snapshot: Nextcloud.Snapshot) {
 /** App passwords the server did not hear deleted: each says where, with asking again where this phone still can, and letting it go. */
 @Composable
 private fun Cleanups(nextcloud: Nextcloud, cleanups: List<Nextcloud.Cleanup>) {
-    var slot = 0
     for (owed in cleanups) {
         Spacer(Modifier.height(gemUnits(16f)))
-        FormNote(Nextcloud.cleanupLine(hostOf(owed.server), owed.canRetry), Modifier.gemItem(slot++).announced())
-        if (owed.canRetry) SettingRow("ask the server again", Modifier.gemItem(slot++)) { nextcloud.retryCleanup(owed.id) }
-        SettingRow("removed by hand", Modifier.gemItem(slot++), detail = "stops asking for this one") { nextcloud.dismissCleanup(owed.id) }
+        FormNote(Nextcloud.cleanupLine(hostOf(owed.server), owed.canRetry), Modifier.announced())
+        if (owed.canRetry) SettingRow("ask the server again") { nextcloud.retryCleanup(owed.id) }
+        SettingRow("removed by hand", detail = "stops asking for this one") { nextcloud.dismissCleanup(owed.id) }
     }
 }
 

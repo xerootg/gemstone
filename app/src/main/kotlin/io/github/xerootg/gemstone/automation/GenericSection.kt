@@ -5,7 +5,7 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -16,7 +16,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import io.github.xerootg.gemstone.Screen
 import io.github.xerootg.gemstone.GemApp
-import io.github.xerootg.gemstone.motion.gemItem
 import io.github.xerootg.gemstone.music.EmptyLine
 import io.github.xerootg.gemstone.music.LoadingLine
 import io.github.xerootg.gemstone.settings.SettingPage
@@ -41,8 +40,8 @@ fun GenericSection(app: GemApp, source: ActionSource, focus: String?, open: (Scr
             val state = rememberLazyListState(initialFirstVisibleItemIndex = focused.coerceAtLeast(0))
             LazyColumn(Modifier.fillMaxSize(), state, contentPadding = WindowInsets.navigationBars.asPaddingValues()) {
                 if (now.actions.isEmpty()) item(key = "none") { EmptyLine("nothing offered yet") }
-                itemsIndexed(now.actions, key = { _, it -> it.id }) { index, action ->
-                    ActionRow(app, action, Modifier.gemItem(index), action.state ?: action.kind, listOf(pinEntry(app, action), settingsEntry(open, Screen.Setting(SettingPage.Automation))), onConfirm)
+                items(now.actions, key = { it.id }) { action ->
+                    ActionRow(app, action, action.state ?: action.kind, listOf(pinEntry(app, action), settingsEntry(open, Screen.Setting(SettingPage.Automation))), onConfirm)
                 }
             }
         }
