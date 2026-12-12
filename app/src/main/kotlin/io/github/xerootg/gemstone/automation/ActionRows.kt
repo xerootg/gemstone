@@ -2,17 +2,12 @@ package io.github.xerootg.gemstone.automation
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.role
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.toggleableState
-import androidx.compose.ui.state.ToggleableState
 import io.github.xerootg.gemstone.Screen
 import io.github.xerootg.gemstone.GemApp
 import io.github.xerootg.gemstone.data.Pin
+import io.github.xerootg.gemstone.ui.ChoiceGroup
+import io.github.xerootg.gemstone.ui.ChoiceOption
 import io.github.xerootg.gemstone.ui.LocalOverlay
-import io.github.xerootg.gemstone.ui.LocalPalette
 import io.github.xerootg.gemstone.ui.MenuAction
 import io.github.xerootg.gemstone.ui.GemRow
 import io.github.xerootg.gemstone.ui.waiting
@@ -66,7 +61,6 @@ fun ActionRow(
     onConfirm: (Confirmation) -> Unit,
 ) {
     val overlay = LocalOverlay.current
-    val palette = LocalPalette.current
     val feedback = app.automation.firer.feedback.collectAsState().value[action.id]
     val detail = actionLine(action, feedback, action.blocked ?: line)
     GemRow(
@@ -86,18 +80,18 @@ fun ActionRow(
 }
 
 /**
- * A form's plain-or-guarded row: a tap switches it. A screen reader hears a switch, on when
- * [guarded], rather than a button whose name happens to change.
+ * A form's plain-or-guarded choice: two rows, the chosen one bright. A tap on either gives
+ * [onChoose] whether the action is to be guarded.
  */
 @Composable
-fun GuardedRow(guarded: Boolean, onSwitch: () -> Unit) {
-    GemRow(
-        if (guarded) "guarded" else "plain",
-        Modifier.semantics {
-            role = Role.Switch
-            toggleableState = ToggleableState(guarded)
-        },
-        detail = if (guarded) "fires only after a confirmation and a hold" else "fires on one tap",
-        onClick = onSwitch,
+fun GuardedChoice(guarded: Boolean, onChoose: (Boolean) -> Unit) {
+    ChoiceGroup(
+        listOf(
+            ChoiceOption(false, "plain", detail = "fires on one tap"),
+            ChoiceOption(true, "guarded", detail = "fires only after a confirmation and a hold"),
+        ),
+        guarded,
+        context = "firing",
+        onChoose = onChoose,
     )
 }

@@ -35,7 +35,8 @@ import io.github.xerootg.gemstone.ui.EntryKind
 import io.github.xerootg.gemstone.ui.LocalOverlay
 import io.github.xerootg.gemstone.ui.MenuAction
 import io.github.xerootg.gemstone.ui.GemIcon
-import io.github.xerootg.gemstone.ui.GemRow
+import io.github.xerootg.gemstone.ui.ChoiceGroup
+import io.github.xerootg.gemstone.ui.ChoiceOption
 import io.github.xerootg.gemstone.ui.GemScreen
 import io.github.xerootg.gemstone.ui.GemTextBox
 import io.github.xerootg.gemstone.ui.GemWideButton
@@ -145,10 +146,11 @@ fun WebHookFormScreen(app: GemApp, id: String?) {
                 Explain(if (hookIsPlain(address)) "not https: the request, headers and body cross the network unencrypted" else "", form = true)
             }
             item(key = "method") {
-                GemRow(
-                    if (post) "post" else "get",
-                    detail = if (post) "sends the body below; tap for get" else "sends no body; tap for post",
-                ) { post = !post }
+                ChoiceGroup(
+                    listOf(ChoiceOption(false, "get", detail = "sends no body"), ChoiceOption(true, "post", detail = "sends the body below")),
+                    post,
+                    context = "method",
+                ) { post = it }
             }
             item(key = "body") {
                 GemTextBox(body, { body = it; problem = null }, "body", minLines = 3, kind = EntryKind.Literal)
@@ -159,9 +161,9 @@ fun WebHookFormScreen(app: GemApp, id: String?) {
             item(key = "headers") {
                 GemTextBox(headers, { headers = it; problem = null }, "extra headers, one per line: name: value", minLines = 2, kind = EntryKind.Literal)
             }
-            item(key = "risk") { GuardedRow(guarded) { guarded = !guarded } }
+            item(key = "risk") { GuardedChoice(guarded) { guarded = it } }
             item(key = "riskNote") {
-                Explain("tap to change; guarded is for anything that should not fire by accident", form = true)
+                Explain("guarded is for anything that should not fire by accident", form = true)
             }
             item(key = "status") {
                 Explain(problem ?: missing.orEmpty(), form = true)

@@ -69,7 +69,8 @@ fun Modifier.trackPlace(place: Place): Modifier = onGloballyPositioned { place.r
 /**
  * A song, or anything else listed the same way: its name and a detail line, 64 units tall. In
  * the song list of now playing the position in the queue stands at the left and [playing] marks
- * the current song: it at full brightness, the others dimmed. A row with nothing to offer on a hold passes no [onLongClick]. With
+ * the current song: it at full brightness, the others dimmed, and with no current song known
+ * ([playing] null) none is dimmed. A row with nothing to offer on a hold passes no [onLongClick]. With
  * no detail the name sits lower, where an album page's larger names sit. An item kept on the
  * phone ([onPhone]) has a small dimmed mark where the detail line starts, the line moved past it.
  */

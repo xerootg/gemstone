@@ -51,7 +51,6 @@ import kotlinx.coroutines.delay
 import io.github.xerootg.gemstone.ui.SettingRow
 import io.github.xerootg.gemstone.ui.ChoiceGroup
 import io.github.xerootg.gemstone.ui.ChoiceOption
-import io.github.xerootg.gemstone.ui.chosen
 import io.github.xerootg.gemstone.ui.onOffLine
 
 /** How long a tapped noise control mode waits for the set to report it before the page says it did not. */
@@ -219,7 +218,7 @@ private fun BudSettings(earbuds: Earbuds, line: String?, groups: List<SettingGro
             for (row in group.rows) {
                 SettingRow(
                     row.label,
-                    row.current?.let { Modifier.chosen(it) } ?: Modifier,
+                    checked = row.current,
                     blocked = shownReason(row.blocked),
                     nameLines = AllLines,
                     showReason = !row.saidAbove,

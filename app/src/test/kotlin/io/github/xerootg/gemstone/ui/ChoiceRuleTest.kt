@@ -69,6 +69,8 @@ class ChoiceRuleTest {
     @Test
     fun everyPickerUsesTheSystem() {
         val groups = listOf(
+            "automation/ActionRows.kt",
+            "automation/WebHookScreens.kt",
             "calendar/TodoViews.kt",
             "email/MailAccountForm.kt",
             "settings/AccountScreen.kt",
@@ -82,15 +84,38 @@ class ChoiceRuleTest {
             "automation/HaSections.kt",
             "messaging/AppPickerScreen.kt",
             "navigation/NavigationAppsScreen.kt",
-            "settings/EarbudsPage.kt",
         )
         for (page in several) {
             val text = sources.getValue(page)
             assertTrue(page, "Modifier.chosen(" in text && "onOffLine(" in text)
         }
+        // A settings row of several at once says so through its own parameter, which keeps the
+        // state words first for a screen reader.
+        val earbuds = sources.getValue("settings/EarbudsPage.kt")
+        assertTrue(Regex("""\bchecked\s*=""").containsMatchIn(earbuds) && "onOffLine(" in earbuds)
         // Rows that keep a look of their own (a genre among the catalogue's, the song playing in the
         // queue, a settings row) dim by the same brightness.
         for (row in listOf("market/MarketRows.kt", "music/MusicRows.kt", "ui/SettingRow.kt")) assertTrue(row, "chosenAlpha" in sources.getValue(row))
+    }
+
+    /** A settings row takes [chosen] through its `checked`, so its state words are not lost. */
+    @Test
+    fun aSettingsRowIsMarkedThroughItsOwnParameter() {
+        val found = sources.filterKeys { it != "ui/SettingRow.kt" }.flatMap { (path, text) ->
+            calls(text, "SettingRow").filter { "Modifier.chosen(" in it }.map { "$path: $it" }
+        }
+        assertEquals(emptyList<String>(), found)
+    }
+
+    /**
+     * No row is heard as a switch: an either-or value is two rows of a [ChoiceGroup], and one of
+     * several at once is a check box through [chosen]. A row flipping its own name in place is
+     * what this keeps from coming back.
+     */
+    @Test
+    fun noRowIsASwitch() {
+        val found = sources.flatMap { (path, text) -> Regex("""\bRole\.Switch\b""").findAll(text).map { "$path: ${it.value}" } }
+        assertEquals(emptyList<String>(), found)
     }
 
     /** The name of the top-level function or value whose text holds [index] in [text]. */

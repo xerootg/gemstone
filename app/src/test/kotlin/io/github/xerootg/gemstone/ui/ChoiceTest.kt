@@ -57,6 +57,9 @@ class ChoiceTest {
         assertEquals("off · suggested", onOffLine(false, "suggested"))
         // Parts left out leave no stray dots behind.
         assertEquals("on · walk, drive", onOffLine(true, null, "walk, drive"))
+        // So do parts that came out empty, such as an app with no modes.
+        assertEquals("off · default maps app", onOffLine(false, "default maps app", ""))
+        assertEquals("on", onOffLine(true, " "))
     }
 
     @Test
@@ -112,10 +115,15 @@ class ChoiceTest {
 
     @Test
     fun aSettingRowOfSeveralAtOnceIsHeardAsACheckBoxToo() {
-        compose { SettingRow("adaptive", Modifier.chosen(false), detail = onOffLine(false), context = "the cycle") {} }
-        val row = merged().single { SemanticsProperties.ToggleableState in it.config }
-        assertEquals(Role.Checkbox, row.config[SemanticsProperties.Role])
-        assertEquals(ToggleableState.Off, row.config[SemanticsProperties.ToggleableState])
+        compose {
+            SettingRow("adaptive", checked = false, detail = onOffLine(false), context = "the cycle") {}
+            SettingRow("off", checked = true, detail = onOffLine(true), context = "the cycle") {}
+        }
+        val rows = merged().filter { SemanticsProperties.ToggleableState in it.config }
+        assertTrue(rows.all { it.config[SemanticsProperties.Role] == Role.Checkbox })
+        assertEquals(listOf(ToggleableState.Off, ToggleableState.On), rows.map { it.config[SemanticsProperties.ToggleableState] })
+        // The context stands in for the state words, so they come first.
+        assertEquals(listOf("not checked, the cycle", "checked, the cycle"), rows.map { it.config[SemanticsProperties.StateDescription] })
     }
 
     private fun rows(): List<SemanticsNode> = merged().filter { SemanticsProperties.Role in it.config }

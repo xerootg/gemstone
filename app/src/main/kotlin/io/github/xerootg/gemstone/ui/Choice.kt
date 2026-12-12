@@ -15,13 +15,18 @@ import androidx.compose.ui.state.ToggleableState
  * How chosen state shows, everywhere: by brightness alone. What is chosen stands at full
  * brightness and what is not at [UnchosenAlpha]; there is no tick, box, toggle or colour. The
  * accent is kept for edge lines and the press highlight, never for the words of a list, so a
- * row's title takes only the tones of [TitleTone].
+ * row's title takes only the tones of [TitleTone]. Besides edge lines, it marks only what is not a
+ * list's words: a text box's cursor, a fill behind a tile's initial, a calendar's mark where it
+ * has no colour of its own, the hold sheet's filling control, and the index letter under the
+ * finger, which is the press highlight of the alphabet scrubber.
  *
  * Two shapes cover every picker:
  * - one value of several: a [ChoiceGroup], plain name rows one under another, the chosen one
  *   bright. An either-or value is two such rows, never one row that flips.
  * - several at once: each row carries [chosen], which dims it when off, and says "on" or "off"
- *   first in its line ([onOffLine]), so the state is in words as well as brightness.
+ *   first in its line ([onOffLine]), so the state is in words as well as brightness. A settings
+ *   row takes it through its own `checked`, which also keeps the state words first for a screen
+ *   reader. Neither shape flips one row's name in place, nor is heard as a switch.
  */
 
 /** How bright an unchosen option is, against a chosen one at full. */
@@ -43,7 +48,7 @@ fun Modifier.chosen(isChosen: Boolean): Modifier =
 
 /** The line under a row of a several-at-once picker: "on" or "off" first, then [more], between dots. */
 fun onOffLine(isChosen: Boolean, vararg more: String?): String =
-    (listOf(if (isChosen) "on" else "off") + more.filterNotNull()).joinToString(" · ")
+    (listOf(if (isChosen) "on" else "off") + more.mapNotNull { it?.takeIf(String::isNotBlank) }).joinToString(" · ")
 
 /**
  * The tones a list row's title takes: [Full] for the text colour, [Dim] for something finished,

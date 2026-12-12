@@ -28,6 +28,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import io.github.xerootg.gemstone.GemApp
 import io.github.xerootg.gemstone.motion.LocalFinish
@@ -93,7 +94,8 @@ fun AccountScreen(app: GemApp, id: String?, kind: String) {
     val immich = kind == Account.IMMICH
     // Named after the phone until the owner names it otherwise.
     var device by remember { mutableStateOf(existing?.device?.takeIf { it.isNotEmpty() } ?: Build.MODEL.lowercase()) }
-    var useKey by remember { mutableStateOf(false) }
+    // Kept when the phone turns, so a chosen api key does not fall back to the password.
+    var useKey by rememberSaveable { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var problem by remember { mutableStateOf<String?>(null) }
     val secretName = when {

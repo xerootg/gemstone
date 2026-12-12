@@ -41,8 +41,9 @@ const val SettingsTail = 64f
  * [nameLines]; the top list keeps one.
  * [clickLabel] tells a screen reader what a tap does where the name alone does not. Where the
  * name alone does not say what the row is for (an "on" among several), [spoken] is what a
- * screen reader says for it instead. A row that is one of several that may be on at once takes
- * [chosen] as its [modifier] instead of [selected]. A row whose reason is already
+ * screen reader says for it instead. A row that is one of several that may be on at once says so
+ * through [checked] instead of [selected]: it takes [chosen], and a screen reader hears "checked"
+ * or "not checked" ahead of the [context]. A row whose reason is already
  * said once above it, for all its neighbours, keeps it off the page ([showReason] false) and only
  * greys; a screen reader still hears it. [context] names what the row belongs to, for a screen
  * reader moving from control to control past rows whose names alone ("on", "off") say nothing.
@@ -55,6 +56,7 @@ fun SettingRow(
     name: String,
     modifier: Modifier = Modifier,
     selected: Boolean? = null,
+    checked: Boolean? = null,
     blocked: CharSequence? = null,
     nameModifier: Modifier = Modifier,
     nameLines: Int = 2,
@@ -77,6 +79,7 @@ fun SettingRow(
     }
     Column(
         modifier
+            .then(if (checked != null) Modifier.chosen(checked) else Modifier)
             .fillMaxWidth()
             .heightIn(min = gemUnits(48f))
             .then(if (blocked == null) Modifier.gemHold(hold, onLongClick, onClick, onClickLabel = clickLabel, onLongClickLabel = holdLabel) else Modifier)
@@ -94,9 +97,12 @@ fun SettingRow(
                 // Said after the state, so the state is still heard first; a waiting reason by its words.
                 val unseen = blocked?.takeUnless { showReason }?.let(::heardWords)
                 if (context != null || unseen != null) {
+                    // A state description stands in for the words a screen reader would say for the
+                    // state itself, so they are put back first.
                     val state = when {
-                        selected == null -> null
-                        else -> if (selected) "selected" else "not selected"
+                        selected != null -> if (selected) "selected" else "not selected"
+                        checked != null -> if (checked) "checked" else "not checked"
+                        else -> null
                     }
                     stateDescription = listOfNotNull(state, context, unseen).joinToString(", ")
                 }
