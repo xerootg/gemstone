@@ -33,10 +33,11 @@ internal fun NextcloudSyncRow(app: GemApp, gpodder: Account?) {
     val servers by app.sources.servers.collectAsState()
     val trouble = servers[NextcloudPodcasts.ID]?.access?.collectAsState()?.value?.trouble
     val scope = rememberCoroutineScope()
-    // The probe ends with the screen, so busy starts over with it; the line it left stays.
-    var busy by remember { mutableStateOf(false) }
-    var problem by rememberSaveable { mutableStateOf<String?>(null) }
     val signedIn = state as? NextcloudAccount.State.SignedIn
+    // The probe ends with the screen, so busy starts over with it; the line it left stays, but
+    // only for the account it was about: another sign-in starts with none.
+    var busy by remember { mutableStateOf(false) }
+    var problem by rememberSaveable(signedIn?.server, signedIn?.loginName) { mutableStateOf<String?>(null) }
     val host = signedIn?.server?.let { it.toHttpUrlOrNull()?.host ?: it }
     val after = gpodder?.let { "; ${it.label} takes over" }.orEmpty()
     val detail = when {
