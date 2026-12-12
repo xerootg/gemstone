@@ -61,6 +61,8 @@ class HomeAssistantTest {
                         if (serviceStatus == 200 && path == "/api/services/lock/lock") lockState = "locked"
                         MockResponse().setResponseCode(serviceStatus).setBody("[]")
                     }
+                    // Home Assistant's own answer for an entity it does not have.
+                    path.startsWith("/api/states/") -> MockResponse().setResponseCode(404).setBody("""{"message":"Entity not found."}""")
                     else -> MockResponse().setResponseCode(404)
                 }
             }

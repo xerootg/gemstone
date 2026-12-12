@@ -41,8 +41,12 @@ data class HaView internal constructor(val entities: List<HaEntity>?, val proble
  *
  * Before an action is sent its entity is read once, so one that is gone, or a lock that has moved
  * since its row was drawn, says so instead of being sent; this is also what makes acting on a
- * last known state safe. The read and the call share one [Deadline], so an action ends in a
- * result within it, whichever address answers. A lock action, once the server takes it, shows the
+ * last known state safe. Then the address Home Assistant answers at is found (see [HaRouter]),
+ * and the action is sent there once; when none answers, it is not sent. The read, the check and
+ * the call share one [Deadline], so an action ends in a result within it. The rows change only on
+ * what Home Assistant itself answered: an error from anything else at one of its addresses (some
+ * other device at the home address, a proxy in front of the outside one) is only a failed read,
+ * which keeps the rows as they were. A lock action, once the server takes it, shows the
  * lock as locking or unlocking and reads the lock again every [stepMillis] until the server
  * reports where it settled, or [followMillis] pass; then the row shows what the server reports.
  */
@@ -91,8 +95,8 @@ class HomeAssistantActions internal constructor(
 
     /**
      * Reads only the locks [entityIds] again, one by one, for the poll while the page is in
-     * front: far less than every entity on a large install. A lock the server no longer has
-     * drops out of [view]; any other failure is kept as the problem, and a full read of every
+     * front: far less than every entity on a large install. A lock Home Assistant itself says it
+     * no longer has drops out of [view]; any other failure is kept as the problem, and a full read of every
      * entity is made instead while none has been read yet.
      */
     suspend fun refreshLocks(entityIds: List<String>) {
@@ -172,14 +176,7 @@ class HomeAssistantActions internal constructor(
             // The read may take only part of the time, so the call itself always has some left.
             client.state(entityId, deadline.part(PRE_READ_MS))
         } catch (e: ActionException) {
-            return Fired.Failed(
-                when (e.failure) {
-                    Failure.Gone -> GONE
-                    Failure.NoNetwork -> NO_NETWORK
-                    // Said first, so a row cut short still says nothing went.
-                    else -> "not sent: " + readLine(e)
-                },
-            )
+            return Fired.Failed(notSent(e))
         }
         if (domain == HaDomain.LOCK) {
             keep(now)
@@ -189,8 +186,15 @@ class HomeAssistantActions internal constructor(
             if (fresh.blocked != null) return Fired.Failed("not sent: ${fresh.blocked}")
             if (fresh.verb != action.verb || fresh.needsCode != action.needsCode) return Fired.Failed("not sent: the lock is ${fresh.state} now")
         }
+        // Which address Home Assistant answers at right now: the action goes there, once, and
+        // nowhere at all when none answers.
+        val to = try {
+            client.reach(deadline.part(REACH_MS))
+        } catch (e: ActionException) {
+            return Fired.Failed(notSent(e))
+        }
         return try {
-            client.call(domain, service, entityId, request.code, deadline)
+            client.call(to, domain, service, entityId, request.code, deadline)
             if (domain == HaDomain.LOCK) pending.update { it + (entityId to lockMoving(action.verb)) }
             Fired.Done(if (domain == HaDomain.LOCK) "sent" else "done")
         } catch (e: ActionException) {
@@ -249,7 +253,10 @@ class HomeAssistantActions internal constructor(
         const val FRESH_MILLIS = 10_000L
 
         /** The most of an action's time the read before it may take. */
-        const val PRE_READ_MS = 4000L
+        const val PRE_READ_MS = 3000L
+
+        /** The most of an action's time finding which address answers may take, so the call keeps at least 2.5 s. */
+        const val REACH_MS = 2000L
 
         // How often an unchanged list is written to the cache again, to keep its age close.
         private const val SAVE_EVERY_MS = 60_000L
@@ -277,6 +284,14 @@ class HomeAssistantActions internal constructor(
         }
 
         const val WRONG_TOKEN = "the server turned the token down: sign in again in settings, under media sources"
+
+        // The line for an action stopped before it was sent: said first, so a row cut short still
+        // says nothing went.
+        private fun notSent(e: ActionException): String = when (e.failure) {
+            Failure.Gone -> GONE
+            Failure.NoNetwork -> NO_NETWORK
+            else -> "not sent: " + readLine(e)
+        }
 
         /** The line for a read that failed. */
         fun readLine(e: ActionException): String = when {

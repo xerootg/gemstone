@@ -3,6 +3,7 @@ package io.github.xerootg.gemstone.automation.homeassistant
 import io.github.xerootg.gemstone.sources.feeds.Blobs
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonObject
+import java.util.WeakHashMap
 
 /** The scenes and locks one server last reported, and when (wall clock, milliseconds). */
 @Serializable
@@ -14,14 +15,21 @@ internal class HaKept(val server: String, val at: Long, val entities: List<HaEnt
  * what a row needs is kept: each entity's id, state, name and whether it wants a code. Nothing
  * here is a secret, and the file sits outside backups, as it only repeats what the server says.
  * A file kept for another server is never shown.
+ *
+ * One file has one writer: each cache is made for one provider, the active server's, and the
+ * newest one made for a store owns it. Every write checks that it still does, under the same lock
+ * the write takes, so a provider replaced or signed out (a read or a lock follow that ends late)
+ * never writes over what the active one keeps, or brings back what signing out forgot.
  */
 internal class HaCache(private val blobs: Blobs, private val server: String) {
-    // Set once this server's provider is replaced or signed out, so a read of it that ends late
-    // cannot write over what the next server keeps, or bring back what signing out forgot.
-    private var retired = false
+    init {
+        synchronized(LOCK) { owners[blobs] = this }
+    }
 
-    /** Stops every later [save]; for when the provider this cache belongs to is no longer in use. */
-    fun retire() = synchronized(LOCK) { retired = true }
+    /** Gives up the file for good; for when the provider this cache belongs to is no longer in use. */
+    fun retire() = synchronized(LOCK) {
+        if (owners[blobs] === this) owners.remove(blobs)
+    }
 
     /** What was kept for this server, or null when nothing was, or it cannot be read. */
     fun load(): HaKept? = try {
@@ -34,7 +42,7 @@ internal class HaCache(private val blobs: Blobs, private val server: String) {
     fun save(entities: List<HaEntity>, at: Long) {
         val kept = HaKept(server, at, entities.map { it.copy(attributes = JsonObject(it.attributes.filterKeys { key -> key in KEPT_ATTRIBUTES })) })
         synchronized(LOCK) {
-            if (retired) return
+            if (owners[blobs] !== this) return
             try {
                 blobs.write(FILE, HaClient.json.encodeToString(HaKept.serializer(), kept))
             } catch (e: Exception) {
@@ -46,8 +54,11 @@ internal class HaCache(private val blobs: Blobs, private val server: String) {
     companion object {
         const val FILE = "homeassistant.json"
 
-        // One file for every server: a write, a retirement and forgetting never overlap.
+        // One file for every server: a write, a change of owner and forgetting never overlap.
         private val LOCK = Any()
+
+        // The one cache that may write each store's file, by store.
+        private val owners = WeakHashMap<Blobs, HaCache>()
         private val KEPT_ATTRIBUTES = setOf("friendly_name", "code_format")
 
         /** Forgets whatever is kept, as when the server is signed out. */

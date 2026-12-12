@@ -17,7 +17,7 @@ import io.github.xerootg.gemstone.automation.homeassistant.HaApp
 import io.github.xerootg.gemstone.automation.homeassistant.HaCache
 import io.github.xerootg.gemstone.automation.homeassistant.HaClient
 import io.github.xerootg.gemstone.automation.homeassistant.HaDomain
-import io.github.xerootg.gemstone.automation.homeassistant.HaRoute
+import io.github.xerootg.gemstone.automation.homeassistant.HaRouter
 import io.github.xerootg.gemstone.automation.homeassistant.HaSignIn
 import io.github.xerootg.gemstone.automation.homeassistant.HaSignInResult
 import io.github.xerootg.gemstone.automation.homeassistant.HaSource
@@ -194,7 +194,7 @@ class Automation(
     /**
      * Signs in to a Home Assistant server with a long-lived access token and, when the server
      * takes it, saves the account (replacing [id], or adding one) with the token sealed. [home]
-     * is its optional address on the home network, tried first, on the [homeWifi] networks when
+     * is its optional address on the home network, tried along with [address], on the [homeWifi] networks when
      * any are named. [typed] is the token as typed; empty, for a saved server, it keeps the
      * one already sealed. Null when it worked, otherwise the one line that says why not.
      */
@@ -335,7 +335,7 @@ class Automation(
             HomeAssistantActions(
                 account.id,
                 account.address,
-                HaClient(http.read, http.send, HaRoute(addresses, networks), token),
+                HaClient(http.read, http.send, HaRouter(addresses, networks), token),
                 cache = kept?.let { HaCache(it, account.address) },
             )
         }

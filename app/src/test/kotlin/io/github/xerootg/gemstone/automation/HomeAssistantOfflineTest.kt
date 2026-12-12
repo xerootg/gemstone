@@ -4,13 +4,13 @@ import io.github.xerootg.gemstone.automation.homeassistant.Attempt
 import io.github.xerootg.gemstone.automation.homeassistant.HaAddresses
 import io.github.xerootg.gemstone.automation.homeassistant.HaCache
 import io.github.xerootg.gemstone.automation.homeassistant.HaClient
-import io.github.xerootg.gemstone.automation.homeassistant.HaRoute
+import io.github.xerootg.gemstone.automation.homeassistant.HaRouter
 import io.github.xerootg.gemstone.automation.homeassistant.HaSignIn
 import io.github.xerootg.gemstone.automation.homeassistant.HaSignInResult
 import io.github.xerootg.gemstone.automation.homeassistant.HomeAssistantActions
 import io.github.xerootg.gemstone.automation.homeassistant.LastWay
 import io.github.xerootg.gemstone.automation.homeassistant.Way
-import io.github.xerootg.gemstone.automation.homeassistant.planRoute
+import io.github.xerootg.gemstone.automation.homeassistant.attemptsOn
 import io.github.xerootg.gemstone.sources.feeds.Blobs
 import kotlinx.coroutines.runBlocking
 import okhttp3.HttpUrl.Companion.toHttpUrl
@@ -65,6 +65,7 @@ class HomeAssistantOfflineTest {
                         path == "/api/states" -> MockResponse().setBody("[$LOCK]")
                         path == "/api/states/lock.front_door" -> MockResponse().setBody(LOCK)
                         path.startsWith("/api/services/") -> MockResponse().setBody("[]")
+                        path.startsWith("/api/states/") -> MockResponse().setResponseCode(404).setBody("""{"message":"Entity not found."}""")
                         else -> MockResponse().setResponseCode(404)
                     }
                 }
@@ -95,11 +96,11 @@ class HomeAssistantOfflineTest {
 
     private fun addresses() = HaAddresses(outside.server.url("/"), home.server.url("/"))
 
-    private fun route(homeCall: Long = 3000) = HaRoute(addresses(), { net }, homeConnect = 1500, homeCall = homeCall)
+    private fun route() = HaRouter(addresses(), { net })
 
-    private fun client(route: HaRoute) = HaClient(http.read, http.send, route, "token")
+    private fun client(route: HaRouter) = HaClient(http.read, http.send, route, "token")
 
-    private fun ha(route: HaRoute = route(), cache: HaCache? = null, now: () -> Long = { 0L }) =
+    private fun ha(route: HaRouter = route(), cache: HaCache? = null, now: () -> Long = { 0L }) =
         HomeAssistantActions("ha-1", "https://outside.example/", client(route), stepMillis = 10, followMillis = 500, clock = now, cache = cache)
 
     private fun lockRequest(ha: HomeAssistantActions): FireRequest {
@@ -115,43 +116,21 @@ class HomeAssistantOfflineTest {
     private val homeUrl = "http://192.0.2.10:8123/".toHttpUrl()
 
     @Test
-    fun theHomeAddressIsTriedFirstThenTheOutsideOne() {
-        val plan = planRoute(HaAddresses(outsideUrl, homeUrl), net, null)
-        assertEquals(listOf(Way.HOME, Way.OUTSIDE), plan.attempts.map(Attempt::way))
-        assertFalse(plan.race)
-        // With no home address there is only the outside one.
-        assertEquals(listOf(Way.OUTSIDE), planRoute(HaAddresses(outsideUrl), net, null).attempts.map(Attempt::way))
-    }
-
-    @Test
-    fun afterEveryWayFailedReadsTryBothAtOnce() {
-        val plan = planRoute(HaAddresses(outsideUrl, homeUrl), net, LastWay(Way.HOME, "wifi", failed = true))
-        assertTrue(plan.race)
-        assertEquals(listOf(Way.HOME, Way.OUTSIDE), plan.attempts.map(Attempt::way))
-        // A failure on other networks is not this one's: home first, one at a time.
-        val elsewhere = planRoute(HaAddresses(outsideUrl, homeUrl), net, LastWay(Way.HOME, "cellular", failed = true))
-        assertFalse(elsewhere.race)
-        assertEquals(Way.HOME, elsewhere.attempts.first().way)
-    }
-
-    @Test
-    fun theOutsideAddressComesFirstOnlyWhileItWorkedOnTheSameNetworks() {
-        val addresses = HaAddresses(outsideUrl, homeUrl)
-        assertEquals(Way.OUTSIDE, planRoute(addresses, net, LastWay(Way.OUTSIDE, "wifi", failed = false)).attempts.first().way)
-        // Somewhere else now (home, with its internet down): the home address first again.
-        assertEquals(Way.HOME, planRoute(addresses, net.copy(key = "other"), LastWay(Way.OUTSIDE, "wifi", failed = false)).attempts.first().way)
+    fun bothAddressesAreTriedAndOnlyTheOutsideOneWithoutAHomeAddress() {
+        assertEquals(listOf(Way.HOME, Way.OUTSIDE), attemptsOn(HaAddresses(outsideUrl, homeUrl), net).map(Attempt::way))
+        assertEquals(listOf(Way.OUTSIDE), attemptsOn(HaAddresses(outsideUrl), net).map(Attempt::way))
     }
 
     @Test
     fun withNoNetworkAtAllNothingIsTried() {
-        assertTrue(planRoute(HaAddresses(outsideUrl, homeUrl), NetNow(any = false, wifi = null, key = "none"), null).attempts.isEmpty())
+        assertTrue(attemptsOn(HaAddresses(outsideUrl, homeUrl), NetNow(any = false, wifi = null, key = "none")).isEmpty())
     }
 
     @Test
     fun theHomeAddressAlwaysGoesThroughTheWifi() {
         val addresses = HaAddresses(outsideUrl, homeUrl)
         fun check(now: NetNow) {
-            val attempts = planRoute(addresses, now, null).attempts
+            val attempts = attemptsOn(addresses, now)
             assertTrue(attempts.single { it.way == Way.HOME }.throughWifi)
             assertFalse(attempts.single { it.way == Way.OUTSIDE }.throughWifi)
         }
@@ -163,17 +142,19 @@ class HomeAssistantOfflineTest {
         // home's internet, so the home address must not follow it.
         check(NetNow(any = true, wifi = WifiNow(internet = true, name = null, binding = null), key = "vpn/wifi/true"))
         // On mobile data only there is no Wi-Fi to bind to.
-        assertFalse(planRoute(addresses, NetNow(any = true, wifi = null, key = "cell"), null).attempts.any { it.throughWifi })
+        assertFalse(attemptsOn(addresses, NetNow(any = true, wifi = null, key = "cell")).any { it.throughWifi })
     }
 
     @Test
     fun namedHomeWifiLimitsTheHomeAddressOnlyWhenTheNameCanBeRead() {
         val addresses = HaAddresses(outsideUrl, homeUrl, listOf("home"))
-        fun ways(wifi: WifiNow?) = planRoute(addresses, NetNow(true, wifi, "k"), null).attempts.map(Attempt::way)
+        fun ways(wifi: WifiNow?) = attemptsOn(addresses, NetNow(true, wifi, "k")).map(Attempt::way)
         assertEquals(listOf(Way.HOME, Way.OUTSIDE), ways(WifiNow(true, "home", null)))
         assertEquals(listOf(Way.OUTSIDE), ways(WifiNow(true, "cafe", null)))
         // A name typed in another case still finds the home network.
         assertEquals(listOf(Way.HOME, Way.OUTSIDE), ways(WifiNow(true, "Home", null)))
+        // A network whose name has spaces around it matches the name as kept, without them.
+        assertEquals(listOf(Way.HOME, Way.OUTSIDE), ways(WifiNow(true, " home ", null)))
         // No location access, so the name is not known: tried anyway.
         assertEquals(listOf(Way.HOME, Way.OUTSIDE), ways(WifiNow(true, null, null)))
         // On mobile data only.
@@ -182,122 +163,178 @@ class HomeAssistantOfflineTest {
 
     // Against servers.
 
+    private fun took(block: () -> Unit): Long {
+        val started = System.nanoTime()
+        block()
+        return (System.nanoTime() - started) / 1_000_000
+    }
+
+    // Answers as Home Assistant, but only after [delay] ms; [posts] says what a service call gets.
+    private fun slowHa(ha: Ha, delay: Long, posts: MockResponse = MockResponse().setBody("[]")) {
+        ha.server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                ha.seen += request
+                val path = request.path.orEmpty()
+                val answer = when {
+                    request.method == "POST" -> return posts
+                    path == "/api/" -> MockResponse().setBody("""{"message":"API running."}""")
+                    path == "/api/states" -> MockResponse().setBody("[$LOCK]")
+                    else -> MockResponse().setBody(LOCK)
+                }
+                return answer.setHeadersDelay(delay, TimeUnit.MILLISECONDS)
+            }
+        }
+    }
+
+    // Every request answered with [status] and a page that is not Home Assistant's, as a proxy
+    // in front of the outside address does while the home's internet is down.
+    private fun proxyError(ha: Ha, status: Int) {
+        ha.server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                ha.seen += request
+                return MockResponse().setResponseCode(status).setBody("<html>bad gateway</html>")
+            }
+        }
+    }
+
     @Test
-    fun aReadGoesToTheHomeAddressWhenItAnswers() {
-        val states = runBlocking { client(route()).states() }
+    fun aReadAsksBothAddressesAndHomeAssistantsAnswerWins() {
+        val route = route()
+        val states = runBlocking { client(route).states() }
         assertEquals("lock.front_door", states.single().entityId)
-        assertEquals(1, home.seen.size)
-        assertTrue(outside.seen.isEmpty())
+        // Each address is asked once at most, and the way that won is remembered.
+        assertTrue(home.seen.size <= 1 && outside.seen.size <= 1)
+        assertTrue(route.lastWay.value?.way != null)
+        assertFalse(route.lastWay.value!!.failed)
     }
 
     @Test
-    fun aReadFallsBackToTheOutsideAddress() {
-        home.server.shutdown()
+    fun aStalledOutsideAddressNeverKeepsAReadFromHome() {
+        outside.policy = SocketPolicy.NO_RESPONSE
         val route = route()
-        runBlocking { client(route).states() }
-        assertEquals(1, outside.seen.size)
-        assertEquals(Way.OUTSIDE, route.lastWay.value?.way)
-    }
-
-    @Test
-    fun aHomeAddressThatStallsGivesWayWithinItsShare() {
-        home.policy = SocketPolicy.NO_RESPONSE
-        val started = System.nanoTime()
-        runBlocking { client(route(homeCall = 500)).states() }
-        val took = (System.nanoTime() - started) / 1_000_000
-        assertEquals(1, outside.seen.size)
-        assertTrue("took $took ms", took < 2500)
-    }
-
-    @Test
-    fun afterAFailureTheNextReadRacesBothAddresses() {
-        home.policy = SocketPolicy.NO_RESPONSE
-        outside.policy = SocketPolicy.DISCONNECT_AFTER_REQUEST
-        val route = route(homeCall = 3000)
-        val client = client(route)
-        runCatching { runBlocking { client.states(Deadline(4000)) } }
-        assertTrue(route.lastWay.value!!.failed)
-        // The outside comes back while home still stalls: raced, it answers without waiting
-        // the home address's share out first.
-        outside.policy = null
-        val started = System.nanoTime()
-        runBlocking { client.states() }
-        val took = (System.nanoTime() - started) / 1_000_000
-        assertTrue("took $took ms", took < 2000)
-        assertEquals(Way.OUTSIDE, route.lastWay.value?.way)
-    }
-
-    @Test
-    fun aRaceWonAtHomeDoesNotWaitForAStalledOutsideBody() {
-        home.policy = SocketPolicy.DISCONNECT_AFTER_REQUEST
-        outside.policy = SocketPolicy.DISCONNECT_AFTER_REQUEST
-        val route = route()
-        val client = client(route)
-        runCatching { runBlocking { client.states() } }
-        assertTrue(route.lastWay.value!!.failed)
-        // Raced next: home answers a moment late, the outside sends its headers at once and then
-        // stalls in the body. The win at home ends the outside call rather than waiting it out.
-        home.server.dispatcher = object : Dispatcher() {
-            override fun dispatch(request: RecordedRequest) = MockResponse().setBody("[$LOCK]").setHeadersDelay(300, TimeUnit.MILLISECONDS)
-        }
-        outside.server.dispatcher = object : Dispatcher() {
-            override fun dispatch(request: RecordedRequest) = MockResponse().setBody("[$LOCK]").throttleBody(1, 10, TimeUnit.SECONDS)
-        }
-        val started = System.nanoTime()
-        runBlocking { client.states() }
-        val took = (System.nanoTime() - started) / 1_000_000
-        assertTrue("took $took ms", took < 2000)
+        val time = took { runBlocking { client(route).states() } }
+        assertTrue("took $time ms", time < 1500)
         assertEquals(Way.HOME, route.lastWay.value?.way)
     }
 
     @Test
-    fun aHomeBodyThatBreaksOffFallsBackToTheOutside() {
+    fun anOutsideProxyErrorNeitherWinsNorEndsTheHomeRead() {
+        // The proxy answers at once with 502; Home Assistant at home a moment later.
+        proxyError(outside, 502)
+        slowHa(home, 300)
+        val route = route()
+        assertEquals("lock.front_door", runBlocking { client(route).states() }.single().entityId)
+        assertEquals(Way.HOME, route.lastWay.value?.way)
+        // The same with 503, and through the read of one lock.
+        proxyError(outside, 503)
+        assertEquals("lock.front_door", runBlocking { client(route).state("lock.front_door") }.entityId)
+        assertEquals(Way.HOME, route.lastWay.value?.way)
+    }
+
+    @Test
+    fun aPageThatIsNotHomeAssistantsAnswerNeverWins() {
+        // Something at the outside address says 200 with a page of its own.
+        outside.server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest) = MockResponse().setBody("<html>sign in</html>")
+        }
+        slowHa(home, 300)
+        val route = route()
+        runBlocking { client(route).states() }
+        assertEquals(Way.HOME, route.lastWay.value?.way)
+    }
+
+    @Test
+    fun aRaceWonAtHomeEndsTheLosingCallAtOnce() {
+        // Home answers a moment late; the outside sends its headers at once and then stalls in
+        // the body. The win at home ends the outside call rather than waiting it out.
+        slowHa(home, 300)
+        outside.server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest) = MockResponse().setBody("[$LOCK]").throttleBody(1, 10, TimeUnit.SECONDS)
+        }
+        val route = route()
+        val time = took { runBlocking { client(route).states() } }
+        assertTrue("took $time ms", time < 1500)
+        assertEquals(Way.HOME, route.lastWay.value?.way)
+    }
+
+    @Test
+    fun aHomeBodyThatBreaksOffLeavesTheReadToTheOutside() {
         home.server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest) = MockResponse().setBody("[$LOCK]").setSocketPolicy(SocketPolicy.DISCONNECT_DURING_RESPONSE_BODY)
         }
         val route = route()
         runBlocking { client(route).states() }
-        assertEquals(1, outside.seen.size)
         assertEquals(Way.OUTSIDE, route.lastWay.value?.way)
     }
 
     @Test
-    fun aReadNeverTakesLongerThanItsLimitAcrossBothAddresses() {
+    fun aReadWhereNeitherAnswersEndsWithinItsLimitWithOneLine() {
         home.policy = SocketPolicy.NO_RESPONSE
         outside.policy = SocketPolicy.NO_RESPONSE
-        val started = System.nanoTime()
-        val failed = runCatching { runBlocking { client(route(homeCall = 500)).states(Deadline(1500)) } }.exceptionOrNull()
-        val took = (System.nanoTime() - started) / 1_000_000
-        assertTrue(failed is ActionException)
-        assertTrue("took $took ms", took < 3000)
+        val ha = ha()
+        val time = took { runBlocking { ha.refresh() } }
+        assertTrue("took $time ms", time < HaClient.READ_MS + 1000)
+        assertEquals("the server did not answer in time", ha.view.value.problem)
+        assertTrue(ha.lastWay.value!!.failed)
     }
 
     @Test
-    fun anActionEndsWithinItsLimitAndIsSentExactlyOnce() {
-        val ha = ha(route(homeCall = 800))
+    fun whenNeitherAnswersAsHomeAssistantTheOutsideErrorIsSaid() {
+        proxyError(outside, 502)
+        home.server.shutdown()
+        val route = route()
+        val error = runCatching { runBlocking { client(route).states() } }.exceptionOrNull() as ActionException
+        assertEquals(502, error.status)
+        assertEquals(LastWay(Way.OUTSIDE, "wifi", failed = true), route.lastWay.value)
+    }
+
+    @Test
+    fun anActionEndsWithinItsLimitAndIsSentNowhereWhenNeitherAnswers() {
+        val ha = ha()
         val request = lockRequest(ha)
         // Neither address answers any more, the read before the call included.
         home.policy = SocketPolicy.NO_RESPONSE
         outside.policy = SocketPolicy.NO_RESPONSE
-        val started = System.nanoTime()
-        val result = runBlocking { ha.fire(request) }
-        val took = (System.nanoTime() - started) / 1_000_000
-        assertTrue("took $took ms", took < HaClient.SEND_MS + 1000)
-        assertTrue((result as Fired.Failed).line, result.line.startsWith("not sent"))
+        var result: Fired? = null
+        val time = took { result = runBlocking { ha.fire(request) } }
+        assertTrue("took $time ms", time < HaClient.SEND_MS + 500)
+        val line = (result as Fired.Failed).line
+        assertTrue(line, line.startsWith("not sent"))
         assertEquals(0, home.posts() + outside.posts())
     }
 
     @Test
-    fun anActionThatMayHaveArrivedAtHomeIsNotSentOutside() {
-        val ha = ha(route(homeCall = 3000))
+    fun anActionWithAStalledOutsideGoesHomeExactlyOnce() {
+        val ha = ha()
         val request = lockRequest(ha)
-        // Reads answer at home, the call to it goes and stalls.
-        home.server.dispatcher = object : Dispatcher() {
-            override fun dispatch(request: RecordedRequest): MockResponse {
-                home.seen += request
-                return if (request.method == "POST") MockResponse().setSocketPolicy(SocketPolicy.NO_RESPONSE) else MockResponse().setBody(LOCK)
-            }
-        }
+        outside.policy = SocketPolicy.NO_RESPONSE
+        var result: Fired? = null
+        val time = took { result = runBlocking { ha.fire(request) } }
+        assertTrue(result.toString(), result is Fired.Done)
+        assertTrue("took $time ms", time < 2000)
+        assertEquals(1, home.posts())
+        assertEquals(0, outside.posts())
+    }
+
+    @Test
+    fun anActionWithAnOutsideProxyErrorGoesHomeExactlyOnce() {
+        val ha = ha()
+        val request = lockRequest(ha)
+        proxyError(outside, 502)
+        slowHa(home, 300)
+        val result = runBlocking { ha.fire(request) }
+        assertTrue(result.toString(), result is Fired.Done)
+        assertEquals(1, home.posts())
+        assertEquals(0, outside.posts())
+    }
+
+    @Test
+    fun anActionThatMayHaveArrivedIsNeverSentAgainOrElsewhere() {
+        val ha = ha()
+        val request = lockRequest(ha)
+        // Reads answer at both, at home first; the call to home goes and stalls.
+        slowHa(home, 0, posts = MockResponse().setSocketPolicy(SocketPolicy.NO_RESPONSE))
+        slowHa(outside, 400)
         val result = runBlocking { ha.fire(request) } as Fired.Failed
         assertTrue(result.line, result.line.startsWith("may or may not have arrived"))
         assertEquals(1, home.posts())
@@ -315,42 +352,63 @@ class HomeAssistantOfflineTest {
     }
 
     @Test
-    fun aReadMovesOnPastAnErrorFromTheHomeAddress() {
+    fun aReadIsNotEndedByAnErrorFromTheHomeAddress() {
         strangerAtHome()
         val route = route()
         assertEquals("lock.front_door", runBlocking { client(route).state("lock.front_door") }.entityId)
-        assertEquals(1, outside.seen.size)
         assertEquals(Way.OUTSIDE, route.lastWay.value?.way)
     }
 
     @Test
-    fun theHomeServersErrorIsKeptWhenTheOutsideAddressFailsToo() {
+    fun aStrangersNotFoundNeverRemovesAKeptLock() {
+        val ha = ha()
+        runBlocking { ha.refresh() }
+        // Outside down, a stranger at the home address says 404 to everything.
         strangerAtHome()
         outside.server.shutdown()
-        val error = runCatching { runBlocking { client(route()).state("lock.front_door") } }.exceptionOrNull() as ActionException
-        assertEquals(404, error.status)
+        runBlocking { ha.refreshLocks(listOf("lock.front_door")) }
+        assertEquals("lock.front_door", ha.view.value.entities!!.single().entityId)
+        assertTrue(ha.view.value.problem != null)
+        // Nor is its 404 an entity gone when a lock is fired: nothing goes, and it says why.
+        val request = afterHold(tap(ha.actionOf(ha.view.value.entities!!.single())) as Confirmation, null)
+        val line = (runBlocking { ha.fire(request) } as Fired.Failed).line
+        assertTrue(line, line.startsWith("not sent: "))
+        assertEquals(0, home.posts())
     }
 
     @Test
-    fun anActionNeverMovesOnPastAnErrorFromTheHomeAddress() {
-        strangerAtHome()
-        runCatching { runBlocking { client(route()).call("lock", "unlock", "lock.front_door", null, Deadline(HaClient.SEND_MS)) } }
-        assertEquals(1, home.posts())
-        assertEquals(0, outside.posts())
-    }
-
-    @Test
-    fun aSlowLockAtHomeIsWaitedForRatherThanCutShort() {
-        val ha = ha(route(homeCall = 3000))
-        val request = lockRequest(ha)
-        // The server answers a lock's call only once the lock has moved, which here takes 4 s:
-        // longer than a read at home may take, well inside the action's time.
-        home.server.dispatcher = object : Dispatcher() {
-            override fun dispatch(request: RecordedRequest): MockResponse {
-                home.seen += request
-                return if (request.method == "POST") MockResponse().setBody("[]").setHeadersDelay(4, TimeUnit.SECONDS) else MockResponse().setBody(LOCK)
+    fun homeAssistantsOwnNotFoundRemovesTheLock() {
+        val ha = ha()
+        runBlocking { ha.refresh() }
+        for (server in listOf(home, outside)) {
+            server.server.dispatcher = object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest) = MockResponse().setResponseCode(404).setBody("""{"message":"Entity not found."}""")
             }
         }
+        runBlocking { ha.refreshLocks(listOf("lock.front_door")) }
+        assertTrue(ha.view.value.entities!!.isEmpty())
+    }
+
+    @Test
+    fun anActionWithAStrangerAtHomeGoesOutsideExactlyOnce() {
+        strangerAtHome()
+        val client = client(route())
+        runBlocking {
+            val to = client.reach(Deadline(2000))
+            assertEquals(Way.OUTSIDE, to.attempt.way)
+            client.call(to, "lock", "unlock", "lock.front_door", null, Deadline(HaClient.SEND_MS))
+        }
+        assertEquals(0, home.posts())
+        assertEquals(1, outside.posts())
+    }
+
+    @Test
+    fun aSlowLockIsWaitedForRatherThanCutShort() {
+        val ha = ha()
+        val request = lockRequest(ha)
+        // The server answers a lock's call only once the lock has moved, which here takes 4 s.
+        slowHa(home, 0, posts = MockResponse().setBody("[]").setHeadersDelay(4, TimeUnit.SECONDS))
+        outside.policy = SocketPolicy.NO_RESPONSE
         val result = runBlocking { ha.fire(request) }
         assertTrue(result.toString(), result is Fired.Done)
         assertEquals(1, home.posts())
@@ -358,11 +416,24 @@ class HomeAssistantOfflineTest {
     }
 
     @Test
-    fun anActionThatNeverLeftGoesToTheOtherAddressOnce() {
-        // No connection to the home server at all: the call never left it.
+    fun anActionWithTheHomeAddressGoneGoesOutsideExactlyOnce() {
+        val ha = ha()
+        val request = lockRequest(ha)
         home.server.shutdown()
-        runBlocking { client(route()).call("lock", "unlock", "lock.front_door", null, Deadline(HaClient.SEND_MS)) }
+        assertTrue(runBlocking { ha.fire(request) } is Fired.Done)
         assertEquals(1, outside.posts())
+    }
+
+    @Test
+    fun aFailedActionIsNotSentAgain() {
+        val ha = ha()
+        val request = lockRequest(ha)
+        slowHa(home, 0, posts = MockResponse().setResponseCode(500))
+        outside.policy = SocketPolicy.NO_RESPONSE
+        val result = runBlocking { ha.fire(request).also { ha.afterFire(request, it) } }
+        assertTrue(result is Fired.Failed)
+        assertEquals(1, home.posts())
+        assertEquals(0, outside.posts())
     }
 
     @Test
@@ -370,6 +441,7 @@ class HomeAssistantOfflineTest {
         val ha = ha(route())
         val request = lockRequest(ha)
         home.seen.clear()
+        outside.seen.clear()
         net = NetNow(any = false, wifi = null, key = "none")
         assertEquals(Fired.Failed(NO_NETWORK), runBlocking { ha.fire(request) })
         assertTrue(home.seen.isEmpty() && outside.seen.isEmpty())
@@ -382,7 +454,10 @@ class HomeAssistantOfflineTest {
         net = NetNow(any = true, wifi = WifiNow(internet = false, name = null, binding = wifi), key = "wifi")
         runBlocking { client(route()).states() }
         assertEquals("wifi", home.seen.single().getHeader("X-Through"))
+        // The outside request, made beside it, goes the phone's default way.
+        outside.seen.firstOrNull()?.let { assertNull(it.getHeader("X-Through")) }
         home.server.shutdown()
+        outside.seen.clear()
         runBlocking { client(route()).states() }
         assertNull(outside.seen.single().getHeader("X-Through"))
     }
@@ -412,19 +487,23 @@ class HomeAssistantOfflineTest {
     }
 
     @Test
-    fun aFailedActionIsNotSentAgain() {
-        val ha = ha(route())
-        val request = lockRequest(ha)
-        home.server.dispatcher = object : Dispatcher() {
-            override fun dispatch(request: RecordedRequest): MockResponse {
-                home.seen += request
-                return if (request.method == "POST") MockResponse().setResponseCode(500) else MockResponse().setBody(LOCK)
-            }
-        }
-        val result = runBlocking { ha.fire(request).also { ha.afterFire(request, it) } }
-        assertTrue(result is Fired.Failed)
-        assertEquals(1, home.posts())
-        assertEquals(0, outside.posts())
+    fun aReplacedProviderNeverWritesOverTheActiveServersCopy() {
+        val blobs = MapBlobs()
+        val old = ha(cache = HaCache(blobs, "https://outside.example/"), now = { 1L })
+        // Signed in again (a new token, say): a new provider for the same server is the active one.
+        val active = ha(cache = HaCache(blobs, "https://outside.example/"), now = { 2L })
+        runBlocking { active.refresh() }
+        val kept = blobs.map.values.single()
+        // A read of the old one that ends late keeps nothing, even before it is retired.
+        runBlocking { old.refresh() }
+        assertEquals(kept, blobs.map.values.single())
+        // Nor once retired, nor after the active one is retired too.
+        old.retire()
+        runBlocking { old.refresh() }
+        assertEquals(kept, blobs.map.values.single())
+        active.retire()
+        runBlocking { active.refresh() }
+        assertEquals(kept, blobs.map.values.single())
     }
 
     @Test
@@ -446,6 +525,10 @@ class HomeAssistantOfflineTest {
     @Test
     fun wifiNamesAndAgesReadPlainly() {
         assertEquals("home", wifiName("\"home\""))
+        // Names typed between commas are kept as they are compared: no spaces around them, each once.
+        assertEquals(listOf("home", "cabin"), wifiNames(" home , cabin,, Home "))
+        assertTrue(sameWifi(" Home ", "home"))
+        assertFalse(sameWifi("home", "home 2"))
         assertNull(wifiName("<unknown ssid>"))
         assertNull(wifiName(null))
         assertEquals("just now", HomeAssistantActions.agoWords(59_000))

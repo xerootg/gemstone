@@ -10,6 +10,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.ui.platform.LocalContext
 import io.github.xerootg.gemstone.automation.PhoneNetworks
+import io.github.xerootg.gemstone.automation.sameWifi
+import io.github.xerootg.gemstone.automation.wifiNames
 import io.github.xerootg.gemstone.ui.scrollBar
 import android.os.Build
 import androidx.compose.foundation.layout.PaddingValues
@@ -207,7 +209,7 @@ fun AccountScreen(app: GemApp, id: String?, kind: String) {
                 item(key = "wifiAccess") { WifiNameAccessRow(app, named = wifiNames(homeWifi).isNotEmpty(), Modifier.gemItem(9)) }
                 item(key = "thisWifi") {
                     ThisWifiRow(app, wifiNames(homeWifi), Modifier.gemItem(10)) { name ->
-                        homeWifi = (wifiNames(homeWifi) + name).joinToString(", ")
+                        homeWifi = wifiNames((wifiNames(homeWifi) + name).joinToString(",")).joinToString(", ")
                         problem = null
                     }
                 }
@@ -251,19 +253,16 @@ fun AccountScreen(app: GemApp, id: String?, kind: String) {
     }
 }
 
-/** The Wi-Fi names typed between commas, each once, without the spaces around them. */
-private fun wifiNames(typed: String): List<String> = typed.split(',').map { it.trim() }.filter { it.isNotEmpty() }.distinct()
-
 /**
  * The note under the home network address: what it is for, and a warning where it is plain http
  * tried on every network, since another network can have a device at the same address.
  */
 private fun homeNote(home: String, homeWifi: String): String = when {
-    home.isBlank() -> "tried first, so scenes and locks keep working while the home's internet is down; leave it empty to use only the address above"
+    home.isBlank() -> "tried along with the address above, so scenes and locks keep working while the home's internet is down; leave it empty to use only the address above"
     ServerAddress.isPlain(home) && wifiNames(homeWifi).isEmpty() ->
         "not https, and no home wi-fi named: on another network, a device at this address would be sent the token"
     ServerAddress.isPlain(home) -> "not https: the token and every action cross the home network unencrypted"
-    else -> "tried first; the address above is used when this one does not answer"
+    else -> "tried along with the address above; whichever answers as home assistant first is used"
 }
 
 /**
@@ -314,7 +313,8 @@ private fun WifiNameAccessRow(app: GemApp, named: Boolean, modifier: Modifier) {
  * exactly as the phone reads it, so a name typed slightly wrong does not keep the home network
  * address from being tried at home. Its line shows the name read now; greyed, saying why, while
  * no name can be read, or once it is among [named]. A name with a comma in it cannot be kept,
- * since the names are kept between commas.
+ * since the names are kept between commas. Spaces around a name are dropped here as everywhere
+ * names are kept and compared (see [sameWifi]), so the name added still matches the network.
  */
 @Composable
 private fun ThisWifiRow(app: GemApp, named: List<String>, modifier: Modifier, add: (String) -> Unit) {
@@ -334,8 +334,9 @@ private fun ThisWifiRow(app: GemApp, named: List<String>, modifier: Modifier, ad
         blocked = when {
             !PhoneNetworks.canReadNames(context) -> "allow reading the wi-fi name above first"
             name == null -> "no wi-fi name can be read now: join the home wi-fi, with location on"
-            named.any { it.equals(name, ignoreCase = true) } -> "on $name now, which is already named"
+            named.any { sameWifi(it, name) } -> "on $name now, which is already named"
             ',' in name -> "on $name now, whose name has a comma, which cannot be kept here"
+            wifiNames(name).isEmpty() -> "on a wi-fi whose name is only spaces, which cannot be kept here"
             else -> null
         },
     ) { name?.let(add) }

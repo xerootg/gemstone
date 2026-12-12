@@ -18,8 +18,8 @@ internal sealed interface HaSignInResult {
 /**
  * Signing in to a Home Assistant server with a long-lived access token: the API's own status
  * call proves both the address and the token before anything is saved. With a home network
- * address as well, that is tried first, as every later call does, so a server can be signed in
- * to while the home's internet is down; whichever address answers proves the token.
+ * address as well, both are asked at once, as every later call does, so a server can be signed
+ * in to while the home's internet is down; whichever answers as Home Assistant proves the token.
  */
 internal object HaSignIn {
     const val WRONG_TOKEN = "the server turned the token down: check it, or make a new one"
@@ -41,7 +41,7 @@ internal object HaSignIn {
         // A header cannot carry these; checked here so the token never reaches an error.
         if (token.trim().let { it.isEmpty() || it.any { c -> c < '!' || c > '~' } }) return HaSignInResult.Refused(BAD_TOKEN)
         val addresses = HaAddresses(base, homeBase, homeWifi)
-        val client = HaClient(read, send, HaRoute(addresses, networks), token.trim())
+        val client = HaClient(read, send, HaRouter(addresses, networks), token.trim())
         return try {
             val name = client.check()
             HaSignInResult.Done(addresses, name?.trim()?.lowercase()?.takeIf { it.isNotEmpty() } ?: base.host)
@@ -53,7 +53,7 @@ internal object HaSignIn {
                 else -> fireLine(e.failure, e.status)
             }
             // Which address said no matters when the two lead to different servers.
-            val atHome = client.route.lastWay.value?.let { !it.failed && it.way == Way.HOME } == true
+            val atHome = client.route.lastWay.value?.way == Way.HOME
             HaSignInResult.Refused(if (atHome) "the home network address: $line" else line)
         }
     }

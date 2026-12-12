@@ -6,7 +6,7 @@ import java.util.concurrent.TimeUnit
 /**
  * What the phone is connected to right now, as far as an action needs to know: whether there is
  * any network at all, and the Wi-Fi network if one is joined. [key] tells one set of networks
- * from another, so a way that worked a moment ago is tried first only while nothing has changed.
+ * from another, so how the last call went is told apart by the networks it was made on.
  */
 data class NetNow(val any: Boolean, val wifi: WifiNow?, val key: String) {
     companion object {
@@ -21,6 +21,21 @@ data class NetNow(val any: Boolean, val wifi: WifiNow?, val key: String) {
  * even when Android routes everything else elsewhere.
  */
 data class WifiNow(val internet: Boolean, val name: String?, val binding: Binding?)
+
+/**
+ * The home Wi-Fi names typed between commas, each as [sameWifi] compares it: spaces around a
+ * name dropped, empty ones and repeats left out.
+ */
+fun wifiNames(typed: String): List<String> = typed.split(',').map(::wifiKey).filter { it.isNotEmpty() }.distinctBy { it.lowercase() }
+
+/**
+ * Whether two Wi-Fi names stand for the same network: spaces around either are ignored, as the
+ * names are kept without them, and so is case, so a name typed with the wrong case still matches.
+ */
+fun sameWifi(a: String, b: String): Boolean = wifiKey(a).equals(wifiKey(b), ignoreCase = true)
+
+// One rule for a name, typed or read from the phone, wherever names are kept or compared.
+private fun wifiKey(name: String) = name.trim()
 
 /** Ties requests made by a client to one network, whatever the phone's default network is. */
 fun interface Binding {
