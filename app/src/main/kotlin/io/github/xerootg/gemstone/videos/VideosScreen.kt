@@ -45,9 +45,9 @@ import kotlinx.coroutines.withContext
 
 /**
  * The section names in the videos twist, in order: server films and television when a video server
- * is signed in, the phone's own videos, and YouTube's subscription feed, subscription list and
- * search after the phone's videos when YouTube videos is switched on. Empty when only the phone's
- * videos are present (shown as a plain list without a twist).
+ * is signed in, the phone's own videos, and YouTube's subscription feed, recommendations,
+ * playlists, subscription list and search after the phone's videos when YouTube videos is switched
+ * on. Empty when only the phone's videos are present (shown as a plain list without a twist).
  */
 internal fun videoSections(hasServerVideos: Boolean, hasYouTubeVideos: Boolean): List<String> {
     if (!hasServerVideos && !hasYouTubeVideos) return emptyList()
@@ -70,7 +70,8 @@ internal fun videoSections(hasServerVideos: Boolean, hasYouTubeVideos: Boolean):
 /**
  * The videos page. With only the phone's own videos it is one list of them by name; once a
  * source lists films or television, or YouTube videos is switched on, it becomes a twist page
- * with any YouTube sections (subscriptions, channels, search) after the phone's videos.
+ * with any YouTube sections (subscriptions, recommended, playlists, channels, search) after the
+ * phone's videos.
  */
 @Composable
 fun VideosScreen(app: GemApp, requestAccess: () -> Unit, open: (Screen, HeroOrigin?) -> Unit) {

@@ -57,8 +57,8 @@ private const val NoChannelReason = "this video did not name its channel"
 private const val NearEndThreshold = 6
 
 /**
- * Hands a YouTube watch or channel link off to Android so the YouTube app (or browser) opens it.
- * Only https links are sent; returns false if no installed app handles web links.
+ * Hands a YouTube watch, playlist, or channel link off to Android so the YouTube app (or browser)
+ * opens it. Only https links are sent; returns false if no installed app handles web links.
  */
 internal fun openYouTubeUrl(context: Context, url: String?): Boolean {
     if (url == null || !url.startsWith("https://")) return false
@@ -74,8 +74,9 @@ internal fun openYouTubeUrl(context: Context, url: String?): Boolean {
 }
 
 /**
- * Paginated state for a YouTube list (subscriptions, channels, channel uploads, or search).
- * Keeps existing items on screen during pull-to-refresh and deduplicates items by [keyOf].
+ * Paginated state for a YouTube list (subscriptions, recommendations, playlists, playlist videos,
+ * channels, channel uploads, or search). Keeps existing items on screen during pull-to-refresh and
+ * deduplicates items by [keyOf].
  */
 internal class YouTubeFeedState<T>(
     private val scope: CoroutineScope,
@@ -460,7 +461,7 @@ internal fun <T> LazyListScope.feedRows(
 }
 
 @Composable
-private fun SignInRow(detail: String, onSignIn: () -> Unit) {
+internal fun SignInRow(detail: String, onSignIn: () -> Unit) {
     GemRow(
         title = "sign in to youtube",
         detail = detail,

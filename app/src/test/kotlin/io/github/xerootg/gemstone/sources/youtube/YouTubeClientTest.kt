@@ -200,6 +200,9 @@ class YouTubeClientTest {
         server.enqueue(MockResponse().setResponseCode(200).setBody(subsJson))
         server.enqueue(MockResponse().setResponseCode(200).setBody(playlistsJson))
         server.enqueue(MockResponse().setResponseCode(200).setBody(playlistVideosJson))
+        server.enqueue(MockResponse().setResponseCode(200).setBody(subsJson))
+        server.enqueue(MockResponse().setResponseCode(200).setBody(playlistsJson))
+        server.enqueue(MockResponse().setResponseCode(200).setBody(playlistVideosJson))
         val holder = FakeHolder(session)
         val client = YouTubeClient(
             http = http,
@@ -231,6 +234,19 @@ class YouTubeClientTest {
         assertEquals(session.authorization(now / 1000, YouTubeInterface.ORIGIN), videosReq.getHeader("Authorization"))
         assertTrue(videosReq.body.readUtf8().contains("\"browseId\":\"VLPL_abc-123\""))
 
+        // Continuation calls send "continuation" instead of "browseId".
+        client.recommended(token = "REC_TOK", read = YouTubeParser::recommended)
+        val recContBody = server.takeRequest().body.readUtf8()
+        assertTrue(recContBody.contains("\"continuation\":\"REC_TOK\"") && !recContBody.contains("\"browseId\""))
+
+        client.playlists(token = "PL_TOK", read = YouTubeParser::playlists)
+        val plContBody = server.takeRequest().body.readUtf8()
+        assertTrue(plContBody.contains("\"continuation\":\"PL_TOK\"") && !plContBody.contains("\"browseId\""))
+
+        client.playlistVideos("PL_abc-123", token = "PV_TOK", read = YouTubeParser::playlistVideos)
+        val pvContBody = server.takeRequest().body.readUtf8()
+        assertTrue(pvContBody.contains("\"continuation\":\"PV_TOK\"") && !pvContBody.contains("\"browseId\""))
+
         var kind: YouTubeException.Kind? = null
         try {
             client.playlistVideos("../bad", read = YouTubeParser::playlistVideos)
@@ -238,7 +254,7 @@ class YouTubeClientTest {
             kind = e.kind
         }
         assertEquals(YouTubeException.Kind.Changed, kind)
-        assertEquals(3, server.requestCount)
+        assertEquals(6, server.requestCount)
     }
 
     @Test

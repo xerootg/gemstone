@@ -76,7 +76,7 @@ internal object YouTubeInterface {
     /** The watch URL for [videoId] (optionally within [playlistId]), or null when [videoId] is invalid. */
     fun watchUrl(videoId: String, playlistId: String? = null): String? {
         if (!SAFE_VIDEO_ID.matches(videoId)) return null
-        val list = playlistId?.takeIf { SAFE_PLAYLIST_ID.matches(it) }
+        val list = playlistId?.let(::normalizedPlaylistId)
         return if (list != null) "$WATCH_BASE$videoId&list=$list" else "$WATCH_BASE$videoId"
     }
 
@@ -86,15 +86,19 @@ internal object YouTubeInterface {
 
     /** The playlist URL for [playlistId], or null when [playlistId] is not a plain YouTube id. */
     fun playlistUrl(playlistId: String): String? =
-        if (SAFE_PLAYLIST_ID.matches(playlistId)) "$PLAYLIST_BASE$playlistId" else null
+        normalizedPlaylistId(playlistId)?.let { "$PLAYLIST_BASE$it" }
 
     /** The browseId for reading [playlistId]'s videos (`VL<id>`), or null when invalid. */
-    fun playlistBrowseId(playlistId: String): String? {
+    fun playlistBrowseId(playlistId: String): String? =
+        normalizedPlaylistId(playlistId)?.let { "$PLAYLIST_BROWSE_PREFIX$it" }
+
+    /** Strips a leading `VL` browse prefix so URLs and browseIds stay consistent. */
+    private fun normalizedPlaylistId(playlistId: String): String? {
         if (!SAFE_PLAYLIST_ID.matches(playlistId)) return null
         return if (playlistId.startsWith(PLAYLIST_BROWSE_PREFIX) && playlistId.length > PLAYLIST_BROWSE_PREFIX.length) {
-            playlistId
+            playlistId.removePrefix(PLAYLIST_BROWSE_PREFIX)
         } else {
-            "$PLAYLIST_BROWSE_PREFIX$playlistId"
+            playlistId
         }
     }
 }

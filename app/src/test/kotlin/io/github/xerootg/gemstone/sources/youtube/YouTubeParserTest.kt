@@ -511,6 +511,62 @@ class YouTubeParserTest {
         assertEquals("Curator", page.items[0].channelName)
         assertEquals("15:20", page.items[0].durationText)
         assertEquals("4 days ago", page.items[0].publishedText)
+
+        // Home feed empty nudge returns empty without throwing Changed.
+        val nudge = obj(
+            """
+            {
+              "contents": {
+                "twoColumnBrowseResultsRenderer": {
+                  "tabs": [{
+                    "tabRenderer": {
+                      "selected": true,
+                      "content": {
+                        "richGridRenderer": {
+                          "contents": [{"richSectionRenderer": {"content": {"feedNudgeRenderer": {}}}}]
+                        }
+                      }
+                    }
+                  }]
+                }
+              }
+            }
+            """.trimIndent(),
+        )
+        assertTrue(YouTubeParser.recommended(nudge).items.isEmpty())
+
+        // A skipped ad alongside a broken video leaf must still throw Changed.
+        var threwWithSkippedAd = false
+        try {
+            YouTubeParser.recommended(
+                obj(
+                    """
+                    {
+                      "contents": {
+                        "twoColumnBrowseResultsRenderer": {
+                          "tabs": [{
+                            "tabRenderer": {
+                              "selected": true,
+                              "content": {
+                                "richGridRenderer": {
+                                  "contents": [
+                                    {"richItemRenderer": {"content": {"displayAdRenderer": {}}}},
+                                    {"richItemRenderer": {"content": {"videoRenderer": {"renamedId": "x"}}}}
+                                  ]
+                                }
+                              }
+                            }
+                          }]
+                        }
+                      }
+                    }
+                    """.trimIndent(),
+                ),
+            )
+        } catch (e: YouTubeException) {
+            threwWithSkippedAd = e.kind == YouTubeException.Kind.Changed
+        }
+        assertTrue(threwWithSkippedAd)
     }
 
     @Test
@@ -531,7 +587,7 @@ class YouTubeParserTest {
                                 "content": {
                                   "lockupViewModel": {
                                     "contentType": "LOCKUP_CONTENT_TYPE_PLAYLIST",
-                                    "contentId": "PL_lockup_1",
+                                    "contentId": "VLPL_lockup_1",
                                     "contentImage": {
                                       "collectionThumbnailViewModel": {
                                         "primaryThumbnail": {
@@ -552,7 +608,7 @@ class YouTubeParserTest {
                                         "metadata": {
                                           "contentMetadataViewModel": {
                                             "metadataRows": [
-                                              {"metadataParts": [{"text": {"content": "Private"}}, {"text": {"content": "Playlist"}}]},
+                                              {"metadataParts": [{"text": {"content": "Retro Video Club"}}, {"text": {"content": "Playlist"}}]},
                                               {"metadataParts": [{"text": {"content": "View full playlist"}}]}
                                             ]
                                           }
@@ -619,9 +675,9 @@ class YouTubeParserTest {
 
         assertEquals("PL_lockup_1", page.items[0].playlistId)
         assertEquals("Hardware Teardowns", page.items[0].title)
-        assertEquals("Private", page.items[0].author)
+        assertEquals("Retro Video Club", page.items[0].author)
         assertEquals("18 videos", page.items[0].countText)
-        assertEquals("18 videos · Private", page.items[0].line)
+        assertEquals("18 videos · Retro Video Club", page.items[0].line)
         assertEquals("https://i.ytimg.com/vi/p1/hqdefault.jpg", page.items[0].thumbnailUrl)
 
         assertEquals("PL_grid_2", page.items[1].playlistId)
@@ -630,6 +686,91 @@ class YouTubeParserTest {
         assertEquals("WL", page.items[2].playlistId)
         assertEquals("Watch later", page.items[2].title)
         assertEquals("42 videos", page.items[2].line)
+
+        // Playlists continuation via appendContinuationItemsAction.
+        val cont = obj(
+            """
+            {
+              "onResponseReceivedActions": [{
+                "appendContinuationItemsAction": {
+                  "continuationItems": [{
+                    "richItemRenderer": {
+                      "content": {
+                        "playlistRenderer": {
+                          "playlistId": "PL_more",
+                          "title": {"simpleText": "More Saved"}
+                        }
+                      }
+                    }
+                  }]
+                }
+              }]
+            }
+            """.trimIndent(),
+        )
+        assertEquals(listOf("PL_more"), YouTubeParser.playlists(cont).items.map { it.playlistId })
+
+        // Empty playlists message returns empty rather than Changed.
+        val emptyLists = obj(
+            """
+            {
+              "contents": {
+                "twoColumnBrowseResultsRenderer": {
+                  "tabs": [{
+                    "tabRenderer": {
+                      "selected": true,
+                      "content": {
+                        "sectionListRenderer": {
+                          "contents": [{"messageRenderer": {}}]
+                        }
+                      }
+                    }
+                  }]
+                }
+              }
+            }
+            """.trimIndent(),
+        )
+        assertTrue(YouTubeParser.playlists(emptyLists).items.isEmpty())
+
+        // Non-VL browseId on a playlistRenderer must not be accepted as a playlist id.
+        var threwForNonVl = false
+        try {
+            YouTubeParser.playlists(
+                obj(
+                    """
+                    {
+                      "contents": {
+                        "twoColumnBrowseResultsRenderer": {
+                          "tabs": [{
+                            "tabRenderer": {
+                              "selected": true,
+                              "content": {
+                                "richGridRenderer": {
+                                  "contents": [{
+                                    "richItemRenderer": {
+                                      "content": {
+                                        "playlistRenderer": {
+                                          "navigationEndpoint": {"browseEndpoint": {"browseId": "UCchannelNotPlaylist"}},
+                                          "title": {"simpleText": "Not a playlist"}
+                                        }
+                                      }
+                                    }
+                                  }]
+                                }
+                              }
+                            }
+                          }]
+                        }
+                      }
+                    }
+                    """.trimIndent(),
+                ),
+            )
+        } catch (e: YouTubeException) {
+            threwForNonVl = e.kind == YouTubeException.Kind.Changed
+        }
+        assertTrue(threwForNonVl)
 
         var threwChanged = false
         try {
@@ -699,6 +840,12 @@ class YouTubeParserTest {
                                       }
                                     },
                                     {
+                                      "playlistVideoRenderer": {
+                                        "videoId": "pv_proto3_deleted",
+                                        "title": {"runs": [{"text": "[Deleted video]"}]}
+                                      }
+                                    },
+                                    {
                                       "continuationItemRenderer": {
                                         "continuationEndpoint": {"continuationCommand": {"token": "PV_NEXT"}}
                                       }
@@ -759,7 +906,28 @@ class YouTubeParserTest {
         assertTrue(emptyPage.items.isEmpty())
         assertNull(emptyPage.continuation)
 
-        // Broken leaf inside playlistVideoListRenderer throws Changed.
+        // Playlist videos continuation via appendContinuationItemsAction.
+        val cont = obj(
+            """
+            {
+              "onResponseReceivedActions": [{
+                "appendContinuationItemsAction": {
+                  "continuationItems": [{
+                    "playlistVideoRenderer": {
+                      "videoId": "pv_2",
+                      "isPlayable": true,
+                      "title": {"simpleText": "Next Playlist Video"},
+                      "shortBylineText": {"simpleText": "Maker Lab"}
+                    }
+                  }]
+                }
+              }]
+            }
+            """.trimIndent(),
+        )
+        assertEquals(listOf("pv_2"), YouTubeParser.playlistVideos(cont).items.map { it.videoId })
+
+        // Broken leaf inside playlistVideoListRenderer throws Changed even alongside an unplayable entry.
         var threwChanged = false
         try {
             YouTubeParser.playlistVideos(
@@ -777,7 +945,10 @@ class YouTubeParserTest {
                                     "itemSectionRenderer": {
                                       "contents": [{
                                         "playlistVideoListRenderer": {
-                                          "contents": [{"playlistVideoRenderer": {"renamedId": "x"}}]
+                                          "contents": [
+                                            {"playlistVideoRenderer": {"videoId": "pv_gone", "title": {"simpleText": "[Deleted video]"}}},
+                                            {"playlistVideoRenderer": {"renamedId": "x"}}
+                                          ]
                                         }
                                       }]
                                     }
@@ -809,6 +980,10 @@ class YouTubeParserTest {
             YouTubeInterface.watchUrl("dQw4w9WgXcQ", "PL_123-abc"),
         )
         assertEquals(
+            "https://www.youtube.com/watch?v=dQw4w9WgXcQ&list=PL_123-abc",
+            YouTubeInterface.watchUrl("dQw4w9WgXcQ", "VLPL_123-abc"),
+        )
+        assertEquals(
             "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
             YouTubeInterface.watchUrl("dQw4w9WgXcQ", "bad/list?x=1"),
         )
@@ -816,6 +991,7 @@ class YouTubeParserTest {
         assertEquals("https://www.youtube.com/channel/UC_x5XG1OV2P6uZZ5FSM9Ttw", YouTubeInterface.channelUrl("UC_x5XG1OV2P6uZZ5FSM9Ttw"))
         assertNull(YouTubeInterface.channelUrl("../etc"))
         assertEquals("https://www.youtube.com/playlist?list=WL", YouTubeInterface.playlistUrl("WL"))
+        assertEquals("https://www.youtube.com/playlist?list=PL_123", YouTubeInterface.playlistUrl("VLPL_123"))
         assertNull(YouTubeInterface.playlistUrl("../etc"))
         assertEquals("VLWL", YouTubeInterface.playlistBrowseId("WL"))
         assertEquals("VLPL_123", YouTubeInterface.playlistBrowseId("PL_123"))

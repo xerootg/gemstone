@@ -40,11 +40,16 @@ internal object YouTubeParser {
         val seen = HashSet<String>()
         var continuation: String? = null
         var sawLeaf = false
+        var sawBrokenLeaf = false
         var sawSkippedOrEmpty = false
 
         fun addPlaylist(playlist: YouTubePlaylist?) {
             sawLeaf = true
-            if (playlist != null && seen.add(playlist.playlistId)) found += playlist
+            if (playlist == null) {
+                sawBrokenLeaf = true
+            } else if (seen.add(playlist.playlistId)) {
+                found += playlist
+            }
         }
 
         fun visit(items: JsonArray) {
@@ -114,7 +119,7 @@ internal object YouTubeParser {
         }
 
         visit(raw)
-        if (sawLeaf && found.isEmpty() && continuation == null && !sawSkippedOrEmpty) {
+        if (found.isEmpty() && continuation == null && (sawBrokenLeaf || (sawLeaf && !sawSkippedOrEmpty))) {
             changed("no recognised playlist entries")
         }
         return YouTubePage(found, continuation)
@@ -127,11 +132,16 @@ internal object YouTubeParser {
         val seen = HashSet<String>()
         var continuation: String? = null
         var sawLeaf = false
+        var sawBrokenLeaf = false
         var sawSkippedOrEmpty = false
 
         fun addVideo(video: YouTubeVideo?) {
             sawLeaf = true
-            if (video != null && seen.add(video.videoId)) found += video
+            if (video == null) {
+                sawBrokenLeaf = true
+            } else if (seen.add(video.videoId)) {
+                found += video
+            }
         }
 
         fun visit(items: JsonArray) {
@@ -170,7 +180,7 @@ internal object YouTubeParser {
         }
 
         visit(raw)
-        if (sawLeaf && found.isEmpty() && continuation == null && !sawSkippedOrEmpty) {
+        if (found.isEmpty() && continuation == null && (sawBrokenLeaf || (sawLeaf && !sawSkippedOrEmpty))) {
             changed("no recognised playlist video entries")
         }
         return YouTubePage(found, continuation)
@@ -183,11 +193,16 @@ internal object YouTubeParser {
         val seen = HashSet<String>()
         var continuation: String? = null
         var sawLeaf = false
+        var sawBrokenLeaf = false
         var sawExpectedEmptyOrSkip = false
 
         fun addChannel(channel: YouTubeChannel?) {
             sawLeaf = true
-            if (channel != null && seen.add(channel.channelId)) found += channel
+            if (channel == null) {
+                sawBrokenLeaf = true
+            } else if (seen.add(channel.channelId)) {
+                found += channel
+            }
         }
 
         fun visit(items: JsonArray) {
@@ -238,7 +253,7 @@ internal object YouTubeParser {
         }
 
         visit(raw)
-        if (sawLeaf && found.isEmpty() && continuation == null && !sawExpectedEmptyOrSkip) {
+        if (found.isEmpty() && continuation == null && (sawBrokenLeaf || (sawLeaf && !sawExpectedEmptyOrSkip))) {
             changed("no recognised channel entries")
         }
         return YouTubePage(found, continuation)
@@ -261,11 +276,16 @@ internal object YouTubeParser {
         val seen = HashSet<String>()
         var continuation: String? = null
         var sawLeaf = false
+        var sawBrokenLeaf = false
         var sawSkippedOrEmpty = false
 
         fun addVideo(video: YouTubeVideo?) {
             sawLeaf = true
-            if (video != null && seen.add(video.videoId)) found += video
+            if (video == null) {
+                sawBrokenLeaf = true
+            } else if (seen.add(video.videoId)) {
+                found += video
+            }
         }
 
         fun visit(items: JsonArray) {
@@ -336,7 +356,7 @@ internal object YouTubeParser {
         }
 
         visit(raw)
-        if (sawLeaf && found.isEmpty() && continuation == null && !sawSkippedOrEmpty) {
+        if (found.isEmpty() && continuation == null && (sawBrokenLeaf || (sawLeaf && !sawSkippedOrEmpty))) {
             changed("no recognised video entries")
         }
         return YouTubePage(found, continuation)
@@ -470,9 +490,8 @@ internal object YouTubeParser {
     }
 
     private fun playlistRenderer(node: JsonElement): YouTubePlaylist? {
-        val playlistId = node.at("playlistId").str()?.takeIf { it.isNotBlank() }
-            ?: node.at("navigationEndpoint", "browseEndpoint", "browseId").str()
-                ?.removePrefix(YouTubeInterface.PLAYLIST_BROWSE_PREFIX)?.takeIf { it.isNotBlank() }
+        val playlistId = node.at("playlistId").str()?.takeIf { it.isNotBlank() }?.let(::stripVlPrefix)
+            ?: playlistIdFromBrowse(node.at("navigationEndpoint"))
             ?: return null
         val title = textOf(node.at("title")).ifBlank { return null }
         val author = textOf(node.at("shortBylineText")).ifBlank { textOf(node.at("longBylineText")) }
@@ -491,10 +510,9 @@ internal object YouTubeParser {
     private fun lockupPlaylist(node: JsonElement): YouTubePlaylist? {
         if (isNonPlaylistLockup(node)) return null
         val onTap = node.at("rendererContext", "commandContext", "onTap", "innertubeCommand")
-        val playlistId = node.at("contentId").str()?.takeIf { it.isNotBlank() }
-            ?: onTap.at("browseEndpoint", "browseId").str()
-                ?.removePrefix(YouTubeInterface.PLAYLIST_BROWSE_PREFIX)?.takeIf { it.isNotBlank() }
-            ?: onTap.at("watchEndpoint", "playlistId").str()?.takeIf { it.isNotBlank() }
+        val playlistId = node.at("contentId").str()?.takeIf { it.isNotBlank() }?.let(::stripVlPrefix)
+            ?: playlistIdFromBrowse(onTap)
+            ?: onTap.at("watchEndpoint", "playlistId").str()?.takeIf { it.isNotBlank() }?.let(::stripVlPrefix)
             ?: return null
         val meta = node.at("metadata", "lockupMetadataViewModel")
         val title = meta.at("title", "content").str()?.trim()?.takeIf { it.isNotEmpty() } ?: return null
@@ -514,10 +532,9 @@ internal object YouTubeParser {
             it.equals("Playlist", ignoreCase = true) ||
                 it.equals("View full playlist", ignoreCase = true)
         }
-        val count = badgeCount.ifEmpty {
-            filteredMeta.firstOrNull { it.contains("video", ignoreCase = true) }.orEmpty()
-        }
-        val author = filteredMeta.firstOrNull { !it.contains("video", ignoreCase = true) }.orEmpty()
+        val countPart = filteredMeta.firstOrNull { VIDEO_COUNT_PATTERN.containsMatchIn(it) }
+        val count = badgeCount.ifEmpty { countPart.orEmpty() }
+        val author = filteredMeta.firstOrNull { it != countPart && !VIDEO_COUNT_PATTERN.containsMatchIn(it) }.orEmpty()
         return YouTubePlaylist(
             playlistId = playlistId,
             title = title,
@@ -526,6 +543,21 @@ internal object YouTubeParser {
             thumbnailUrl = thumb,
         )
     }
+
+    private fun playlistIdFromBrowse(endpoint: JsonElement?): String? {
+        val raw = endpoint.at("browseEndpoint", "browseId").str() ?: return null
+        if (!raw.startsWith(YouTubeInterface.PLAYLIST_BROWSE_PREFIX)) return null
+        return raw.removePrefix(YouTubeInterface.PLAYLIST_BROWSE_PREFIX).takeIf { it.isNotBlank() }
+    }
+
+    private fun stripVlPrefix(id: String): String =
+        if (id.startsWith(YouTubeInterface.PLAYLIST_BROWSE_PREFIX) && id.length > YouTubeInterface.PLAYLIST_BROWSE_PREFIX.length) {
+            id.removePrefix(YouTubeInterface.PLAYLIST_BROWSE_PREFIX)
+        } else {
+            id
+        }
+
+    private val VIDEO_COUNT_PATTERN = Regex("""(?i)\b(\d[\d,.]*|no)\s+videos?\b""")
 
     private fun playlistVideoRenderer(node: JsonElement): YouTubeVideo? {
         val videoId = node.at("videoId").str()?.takeIf { it.isNotBlank() } ?: return null
@@ -552,8 +584,22 @@ internal object YouTubeParser {
         )
     }
 
-    private fun isUnplayablePlaylistEntry(node: JsonElement): Boolean =
-        node.at("isPlayable")?.toString() == "false"
+    /**
+     * Deleted and private playlist items carry `isPlayable: false`, or in proto3 JSON omit
+     * `isPlayable` (default false) together with `navigationEndpoint`, byline and length while
+     * keeping `videoId` and placeholder title.
+     */
+    private fun isUnplayablePlaylistEntry(node: JsonElement): Boolean {
+        val playable = node.at("isPlayable")?.toString()
+        if (playable == "false") return true
+        if (playable != null) return false
+        val hasVideoId = !node.at("videoId").str().isNullOrBlank()
+        val hasNav = node.at("navigationEndpoint") != null
+        val hasMeta = node.at("shortBylineText") != null ||
+            node.at("longBylineText") != null ||
+            node.at("lengthText") != null
+        return hasVideoId && !hasNav && !hasMeta
+    }
 
     private fun isNonVideoLockup(node: JsonElement): Boolean {
         val type = node.at("contentType").str()
