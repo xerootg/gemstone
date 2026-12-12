@@ -21,7 +21,9 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.platform.ViewConfiguration
 import androidx.compose.ui.semantics.Role
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -50,7 +52,8 @@ class HoldState {
      */
     internal suspend fun press(select: Int, deepen: Int) {
         // Dark at the touch even when it lands on the tail of the last release's fade, so two
-        // quick taps never leave a part-lit row standing until the first stage.
+        // quick taps never leave a part-lit row standing until the first stage. The touch itself
+        // has already put it out (see [touched]); this covers a press with no touch noted.
         glow.snapTo(0f)
         deep.snapTo(0f)
         val since = touchedAt?.let { (SystemClock.uptimeMillis() - it).coerceAtLeast(0L) } ?: 0L
@@ -62,6 +65,17 @@ class HoldState {
             val left = deepen - maxOf(select.toLong(), since) - DeepLead
             if (left > 0) deep.animateTo(1f, tween(left.toInt(), easing = LinearEasing)) else deep.snapTo(1f)
         }
+    }
+
+    /**
+     * Puts the row out at the touch, stopping the last release's fade. A scroller tells the press
+     * a moment after the touch, in case it turns into a scroll, and a fade left running until
+     * then would still show on a row the finger is already on. Only the lighting waits for the
+     * press: a touch that turns into a scroll stays dark.
+     */
+    internal suspend fun touched() {
+        glow.snapTo(0f)
+        deep.snapTo(0f)
     }
 
     /** Goes out over [settle] frames, or at once at zero; with [flash], from full, so a quick tap shows. */
@@ -123,15 +137,20 @@ fun Modifier.gemHold(
     onLongClickLabel: String? = null,
     role: Role? = null,
 ): Modifier = pointerInput(state) {
-    // Notes when the finger touched, from the first pass and without taking the touch.
-    awaitEachGesture {
-        val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-        state.touchedAt = down.uptimeMillis
-        do {
-            val event = awaitPointerEvent(PointerEventPass.Initial)
-        } while (event.changes.any { it.pressed })
-        // Only this gesture's own note, should another node sharing the state have touched since.
-        if (state.touchedAt == down.uptimeMillis) state.touchedAt = null
+    coroutineScope {
+        // Notes when the finger touched and puts out any fade, from the first pass and without
+        // taking the touch.
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+            state.touchedAt = down.uptimeMillis
+            // Started here and now, so a quick tap's flash, told after this, is never put out by it.
+            launch(start = CoroutineStart.UNDISPATCHED) { state.touched() }
+            do {
+                val event = awaitPointerEvent(PointerEventPass.Initial)
+            } while (event.changes.any { it.pressed })
+            // Only this gesture's own note, should another node sharing the state have touched since.
+            if (state.touchedAt == down.uptimeMillis) state.touchedAt = null
+        }
     }
 }.combinedClickable(
     state.source,

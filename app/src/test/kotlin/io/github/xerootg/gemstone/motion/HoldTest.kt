@@ -73,8 +73,12 @@ class HoldTest {
                 hold = state
                 val row = Modifier.gemHold(state, onLongClick = null, onClick = {})
                 if (scrolls) {
-                    BoxWithConstraints(Modifier.fillMaxSize().horizontalScroll(rememberScrollState())) {
-                        Box(row.width(maxWidth * 2).fillMaxHeight())
+                    // The screen's width is read outside the scroll, which offers its content no limit.
+                    BoxWithConstraints(Modifier.fillMaxSize()) {
+                        val wide = maxWidth * 2
+                        Box(Modifier.fillMaxSize().horizontalScroll(rememberScrollState())) {
+                            Box(row.width(wide).fillMaxHeight())
+                        }
                     }
                 } else {
                     Box(Modifier.fillMaxSize().then(row))
@@ -157,6 +161,18 @@ class HoldTest {
         finger.down(100f, 100f)
         finger.hold(GemMotion.HoldSelect / 2L)
         assertEquals(0f, state().level, 0f)
+    }
+
+    @Test
+    fun aNewTouchDuringTheFadeInAScrollerIsDarkBeforeThePressIsTold() = held(flash = true, scrolls = true) {
+        finger.tap(300f, 100f)
+        pass(GemMotion.frames(3).toLong())
+        assertTrue("fading: ${state().level}", state().level in 0.1f..0.95f)
+        // One frame on: the scroller is still holding the press back.
+        finger.down(300f, 100f)
+        pass(16)
+        assertEquals("dark at the touch", 0f, state().level, 0f)
+        finger.up()
     }
 
     @Test
