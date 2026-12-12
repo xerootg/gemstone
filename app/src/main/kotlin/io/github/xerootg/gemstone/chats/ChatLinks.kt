@@ -97,12 +97,12 @@ private const val TrailingMarks = ".,!?;:)]}\"'”’»"
  * quote, and the sentence marks after it are left off.
  */
 fun findChatLink(text: String): String? {
-    val lower = text.lowercase()
     for (i in text.indices) {
         // A host or scheme inside a longer word (notwa.me/…) starts nothing.
         val before = text.getOrNull(i - 1)
         if (before != null && (before.isLetterOrDigit() || before in ".-_@")) continue
-        if (LinkStarts.none { lower.startsWith(it, i) }) continue
+        // Matched in place, as lowercasing some letters changes the text's length.
+        if (LinkStarts.none { text.regionMatches(i, it, 0, it.length, ignoreCase = true) }) continue
         var end = i
         while (end < text.length && !endsLink(text[end])) end++
         val candidate = text.substring(i, end).trimEnd { it in TrailingMarks }

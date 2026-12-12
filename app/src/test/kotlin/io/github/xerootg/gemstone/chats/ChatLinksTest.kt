@@ -132,6 +132,9 @@ class ChatLinksTest {
             "open:tg://resolve?domain=ana_b}" to "tg://resolve?domain=ana_b",
             "first https://example.com/x then t.me/ana_b" to "t.me/ana_b",
             "line one\nhttps://t.me/ana_b\nline three" to "https://t.me/ana_b",
+            // A letter whose lowercase is longer than itself, before the link.
+            "İ https://t.me/ana_b" to "https://t.me/ana_b",
+            "İİİ HTTPS://T.ME/ana_b" to "HTTPS://T.ME/ana_b",
         )
         for ((text, link) in cases) assertEquals(text, link, findChatLink(text))
         // A host inside a longer name is not that host.

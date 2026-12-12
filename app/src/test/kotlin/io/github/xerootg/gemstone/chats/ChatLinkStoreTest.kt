@@ -34,7 +34,7 @@ class ChatLinkStoreTest {
         val pins = mutableListOf<Pin.ChatLink>()
         val unpinned = mutableListOf<String>()
         var gate: CompletableDeferred<Unit>? = null
-        val reached = CompletableDeferred<Unit>()
+        var reached = CompletableDeferred<Unit>()
 
         override suspend fun pinned(link: ChatLink, adding: Boolean) {
             reached.complete(Unit)
@@ -184,7 +184,9 @@ class ChatLinkStoreTest {
         val pins = FakePins()
         val store = links(install, pins)
         val kept = store.save(link, adding = true)!!
+        // Fresh signals: the save above already reached its pin.
         pins.gate = CompletableDeferred()
+        pins.reached = CompletableDeferred()
         val row = CoroutineScope(Job())
         val asked = row.async { store.remove(kept.id).await() }
         pins.reached.await()

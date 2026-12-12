@@ -25,6 +25,7 @@ import io.github.xerootg.gemstone.automation.UnreadableList
 import io.github.xerootg.gemstone.automation.moveEntries
 import io.github.xerootg.gemstone.contacts.entryOf
 import io.github.xerootg.gemstone.motion.LocalEntryKeep
+import io.github.xerootg.gemstone.motion.LocalInFront
 import io.github.xerootg.gemstone.motion.gemItem
 import io.github.xerootg.gemstone.music.EmptyLine
 import io.github.xerootg.gemstone.music.LoadingLine
@@ -127,13 +128,15 @@ private fun ChatLinkForm(app: GemApp, existing: ChatLink?, shared: String, share
     val draft = keep.keep("chat-link-draft", listOf(existing?.id)) { mutableStateOf(UUID.randomUUID().toString()) }.value
     var failed by remember(name, address) { mutableStateOf<String?>(null) }
     // The draft's save, running or done, found again when the page comes back over one.
+    val inFront = LocalInFront.current
     var job by remember(draft) { mutableStateOf(app.chatLinks.saving(draft)) }
     var saving by remember(job) { mutableStateOf(job?.isCompleted == false) }
     LaunchedEffect(job) {
         val running = job ?: return@LaunchedEffect
         val kept = running.await()
         saving = false
-        if (kept == null) failed = CANNOT_SEAL else close()
+        // Only while this form is the one in front: an equal form shared over it must not be closed by it.
+        if (kept == null) failed = CANNOT_SEAL else if (inFront()) close()
     }
     val target = readChatLink(address).target
     val missing = chatLinkProblem(name, address)
