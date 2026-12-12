@@ -144,6 +144,17 @@ class NextcloudTest {
     }
 
     @Test
+    fun aReadRefusedByAnythingButNextcloudIsAFailureNotASignOut() {
+        val login = NextcloudLogin(server.url("/"), "sam", "pass")
+        server.enqueue(MockResponse().setResponseCode(401).setHeader("Content-Type", "text/html").setBody("<html>who are you</html>"))
+        val proxy = runCatching { runBlocking { client.user(login) } }.exceptionOrNull()
+        assertEquals(NextcloudException.Kind.Failed, (proxy as NextcloudException).kind)
+        server.enqueue(json("""{"ocs":{"meta":{"status":"failure","statuscode":997,"message":"Current user is not logged in"},"data":[]}}""", code = 401))
+        val ours = runCatching { runBlocking { client.user(login) } }.exceptionOrNull()
+        assertEquals(NextcloudException.Kind.SignedOut, (ours as NextcloudException).kind)
+    }
+
+    @Test
     fun aDeleteAnsweredWithAnythingButOcsSuccessIsNotCountedAsDone() {
         server.enqueue(MockResponse().setResponseCode(200).setHeader("Content-Type", "text/html").setBody("<html>sign in</html>"))
         server.enqueue(json("""{"ocs":{"meta":{"status":"failure","statuscode":997},"data":[]}}"""))

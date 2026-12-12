@@ -95,7 +95,11 @@ class NextcloudClient(val calls: NextcloudCalls) {
             query.forEach { (key, value) -> addQueryParameter(key, value) }
             addQueryParameter("format", "json")
         }.build()
-        val text = send(calls.read, ocsRequest(url, login).get().build()) { check(it); body(it) }
+        val text = send(calls.read, ocsRequest(url, login).get().build()) { response ->
+            refusal(response)
+            check(response)
+            body(response)
+        }
         return try {
             NextcloudJson.parseToJsonElement(text).jsonObject.getValue("ocs").jsonObject.getValue("data")
         } catch (e: Exception) {
@@ -118,20 +122,30 @@ class NextcloudClient(val calls: NextcloudCalls) {
     suspend fun deleteAppPassword(login: NextcloudLogin) {
         val url = login.server.newBuilder().addPathSegment("ocs").addPathSegment("v2.php").addPathSegment("core").addPathSegment("apppassword")
             .addQueryParameter("format", "json").build()
-        val (code, status) = send(calls.send, ocsRequest(url, login).delete().build()) { response ->
-            // A refusal is read too, to tell Nextcloud's own from a proxy's.
-            if (response.code != 401) check(response)
-            response.code to ocsStatus(body(response))
+        val status = send(calls.send, ocsRequest(url, login).delete().build()) { response ->
+            refusal(response)
+            check(response)
+            ocsMeta(body(response))?.get("status")?.jsonPrimitive?.contentOrNull
         }
-        when {
-            code == 401 && status != null -> throw NextcloudException(NextcloudException.Kind.SignedOut, code)
-            status != "ok" -> throw NextcloudException(NextcloudException.Kind.Failed, code)
-        }
+        if (status != "ok") throw NextcloudException(NextcloudException.Kind.Failed)
     }
 
-    // The OCS envelope's status, or null when the text is not an OCS answer.
-    private fun ocsStatus(text: String): String? = try {
-        NextcloudJson.parseToJsonElement(text).jsonObject.getValue("ocs").jsonObject.getValue("meta").jsonObject["status"]?.jsonPrimitive?.contentOrNull
+    // A refusal (401) is read, to tell Nextcloud's own, which means the app password is no
+    // longer good, from one by anything in front of it, such as a proxy asking for its own
+    // sign-in, which says nothing about the app password and is a failure like any other.
+    private fun refusal(response: Response) {
+        if (response.code != 401) return
+        val ours = try {
+            ocsMeta(body(response)) != null
+        } catch (e: NextcloudException) {
+            false
+        }
+        throw NextcloudException(if (ours) NextcloudException.Kind.SignedOut else NextcloudException.Kind.Failed, 401)
+    }
+
+    // The OCS envelope's meta, or null when the text is not an OCS answer.
+    private fun ocsMeta(text: String): JsonObject? = try {
+        NextcloudJson.parseToJsonElement(text).jsonObject.getValue("ocs").jsonObject.getValue("meta").jsonObject
     } catch (e: Exception) {
         null
     }
