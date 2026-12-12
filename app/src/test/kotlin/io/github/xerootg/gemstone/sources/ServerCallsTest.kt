@@ -2,12 +2,81 @@ package io.github.xerootg.gemstone.sources
 
 import io.github.xerootg.gemstone.media.SourceAccess
 import io.github.xerootg.gemstone.media.SourceTrouble
+import io.github.xerootg.gemstone.data.HashedFiles
+import io.github.xerootg.gemstone.net.SavedAnswers
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 
+@OptIn(ExperimentalCoroutinesApi::class)
 class ServerCallsTest {
+    @get:Rule
+    val folder = TemporaryFolder()
+
+    @Test
+    fun aRefreshBegunBeforeAChangeKeepsNothingItBrings() = runTest {
+        val owedOn = StandardTestDispatcher(testScheduler)
+        val kept = SavedAnswers(HashedFiles(folder.newFolder("answers"), SavedAnswers.LIMIT_BYTES), owedOn) { now }
+        val keeping = ServerCalls(true, SourceAccess(audio = true, video = false), { now }, keeps = true, owedOn = owedOn)
+        assertEquals("before", keeping.call("progress") { kept.through("progress", { "before" }) { it } })
+        now += ServerCalls.RECENT_MS
+        // Shown from what was saved at once; the refresh owed for it is still on its way when the
+        // server is told of a change.
+        val started = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        assertEquals("before", keeping.call("progress") {
+            kept.through("progress", { started.complete(Unit); release.await(); "stale" }) { it }
+        })
+        runCurrent()
+        assertTrue(started.isCompleted)
+        now += 1
+        keeping.changed()
+        val revision = keeping.revision.value
+        release.complete(Unit)
+        advanceUntilIdle()
+        // Nothing it brought is saved, kept in memory, or told to the screens.
+        assertEquals("before", kept.read("progress")!!.text)
+        assertEquals(revision, keeping.revision.value)
+        // Asked again, the server's answer is fetched, not the stale one nor the one from before.
+        assertEquals("after", keeping.call("progress") { kept.through("progress", { "after" }) { it } })
+    }
+
+    @Test
+    fun aRefusedSignInIsNamedAsSuchNotAsAServerOutOfReachShowingWhatWasKept() = runBlocking {
+        val keeping = ServerCalls(true, SourceAccess(audio = true, video = false), { now }, keeps = true)
+        assertEquals("albums", keeping.call("albums") { failFast(); asked++; "albums" })
+        // A list stood in for from what was kept, the server out of reach.
+        keeping.call("artists") {
+            currentCoroutineContext()[KeptWatch]!!.served(now - 60_000, SourceTrouble.Unreachable)
+            "saved artists"
+        }
+        assertEquals(now - 60_000, keeping.access.value.keptAt)
+        now += ServerCalls.FAIL_FAST_MS
+        val refused = ServerException(SourceTrouble.WrongSignIn, aboutServer = true, "401")
+        try {
+            keeping.call("playlists") { throw refused }
+            fail("it was answered")
+        } catch (e: ServerException) {
+            assertEquals(refused, e)
+        }
+        // The access says the sign-in was refused, not that a saved list is shown.
+        assertEquals(SourceTrouble.WrongSignIn, keeping.access.value.trouble)
+        assertNull(keeping.access.value.keptAt)
+        assertEquals(1, asked)
+    }
+
     private var now = 1_000_000L
     private val calls = ServerCalls(true, SourceAccess(audio = true, video = false), { now })
     private var asked = 0

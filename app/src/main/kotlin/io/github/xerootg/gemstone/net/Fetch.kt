@@ -163,10 +163,14 @@ class Gate(
      */
     val interceptor: Interceptor = Interceptor { chain -> pass(chain, needsInternet = chain.request().tag(NeedsInternet::class.java) != null) }
 
-    /** Added to a client for services only on the internet: it fails at once over a local network only. */
+    /**
+     * Put first on a client for services only on the internet: it fails at once over a local
+     * network only, and tags the request [NeedsInternet] so every check after it, the shared
+     * gate's included, knows it needs the internet before it waits for a turn.
+     */
     val internetOnly: Interceptor = Interceptor { chain ->
         reach(needsInternet = true)
-        chain.proceed(chain.request())
+        chain.proceed(chain.request().newBuilder().needsInternet().build())
     }
 
     private fun pass(chain: Interceptor.Chain, needsInternet: Boolean): Response {
@@ -257,8 +261,12 @@ class Gate(
     }
 }
 
-/** [this] client for services only on the internet: it fails at once while only a local network is there. */
-fun OkHttpClient.internetOnly(gate: Gate): OkHttpClient = newBuilder().addInterceptor(gate.internetOnly).build()
+/**
+ * [this] client for services only on the internet: it fails at once while only a local network
+ * is there. Its check goes ahead of every interceptor already on the client, the shared gate
+ * included, so a request that cannot go is never left waiting for a turn first.
+ */
+fun OkHttpClient.internetOnly(gate: Gate): OkHttpClient = newBuilder().apply { interceptors().add(0, gate.internetOnly) }.build()
 
 /**
  * The tag on a request for a service only on the internet, made through a client that also
@@ -345,7 +353,9 @@ class Read<T>(val value: T, val savedAt: Long? = null, val trouble: SourceTroubl
  * What [fetch] brings is only saved once [parse] has read it, so a bad answer never replaces a
  * good one. The generation it is saved under is taken before anything else, the read of what
  * is saved included, so an answer asked for before a [SavedAnswers.clear] is never saved after
- * it. Storage is touched on [SavedAnswers.io].
+ * it. An answer is only saved while [current] holds: the caller says no once the server has
+ * been told of a change since the answer was asked for, so an answer from before it is never
+ * saved as new. Storage is touched on [SavedAnswers.io].
  */
 suspend fun <T> SavedAnswers.cacheFirst(
     key: String,
@@ -354,6 +364,7 @@ suspend fun <T> SavedAnswers.cacheFirst(
     notBefore: Long = Long.MIN_VALUE,
     savedOnly: SourceTrouble? = null,
     refreshLater: ((savedAt: Long, refresh: suspend () -> Boolean) -> Unit)? = null,
+    current: () -> Boolean = { true },
 ): Read<T> {
     val asked = generation
     val saved = withContext(io) { read(key) }
@@ -367,7 +378,7 @@ suspend fun <T> SavedAnswers.cacheFirst(
             refreshLater(saved.savedAt) {
                 val bytes = fetch()
                 parse(bytes)
-                withContext(io) { write(key, bytes, asked) }
+                withContext(io) { if (current()) write(key, bytes, asked) }
                 !bytes.contentEquals(saved.bytes)
             }
             return Read(shown.getOrThrow(), shownSaved = saved.savedAt)
@@ -384,7 +395,7 @@ suspend fun <T> SavedAnswers.cacheFirst(
         return Read(standIn, saved.savedAt, trouble)
     }
     val value = parse(bytes)
-    withContext(io) { write(key, bytes, asked) }
+    withContext(io) { if (current()) write(key, bytes, asked) }
     return Read(value)
 }
 

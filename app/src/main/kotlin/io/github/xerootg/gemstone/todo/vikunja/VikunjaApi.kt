@@ -40,6 +40,12 @@ class VikunjaException(val kind: Kind, val status: Int = 0, val notSent: Boolean
         /** Its lists were too long to tell whether a task is there: nothing can be concluded from them. */
         Unsure,
 
+        /**
+         * It said the change was taken, but its answer could not be read: the change may well
+         * have been made, so it is checked for before it is sent again, never taken as refused.
+         */
+        Unconfirmed,
+
         /** Any other error, or an answer that is not Vikunja's. */
         Failed,
     }
@@ -148,11 +154,11 @@ class VikunjaApi(private val http: OkHttpClient, private val once: OkHttpClient)
 
     /** Writes [task] whole over task [id]: the server sets every field it is sent, so it is sent every field it gave. */
     suspend fun update(server: HttpUrl, jwt: String, id: Long, task: JsonObject): JsonObject =
-        call(post(api(server, "tasks", id.toString()), task, jwt), JsonObject.serializer(), once)
+        call(post(api(server, "tasks", id.toString()), task, jwt), JsonObject.serializer(), once, VikunjaException.Kind.Unconfirmed)
 
     /** Adds a task to [project]: [body] holds its title, and its due date when it has one. */
     internal suspend fun create(server: HttpUrl, jwt: String, project: Long, body: JsonObject): VikunjaTask =
-        call(put(api(server, "projects", project.toString(), "tasks"), body, jwt), VikunjaTask.serializer(), once)
+        call(put(api(server, "projects", project.toString(), "tasks"), body, jwt), VikunjaTask.serializer(), once, VikunjaException.Kind.Unconfirmed)
 
     // Pages of [PER_PAGE] until one comes back short, the server says it was the last, or a page
     // is [enough]; capped, so a server that never says stops being asked. Reaching the cap first
@@ -195,9 +201,16 @@ class VikunjaApi(private val http: OkHttpClient, private val once: OkHttpClient)
         Issued(token, refreshCookie(response))
     }
 
-    private suspend fun <T> call(request: Request, serializer: KSerializer<T>, client: OkHttpClient = http): T = send(request, client) { response ->
+    // An answer that says it worked but cannot be read fails as [unreadable]: for a change,
+    // [VikunjaException.Kind.Unconfirmed], as what was sent may have been made.
+    private suspend fun <T> call(
+        request: Request,
+        serializer: KSerializer<T>,
+        client: OkHttpClient = http,
+        unreadable: VikunjaException.Kind = VikunjaException.Kind.Failed,
+    ): T = send(request, client) { response ->
         check(response)
-        parse(response.body?.string().orEmpty(), serializer)
+        parse(response.body?.string().orEmpty(), serializer, unreadable)
     }
 
     // A call, with no answer at all turned into the kind that says so, and whether it is certain
@@ -222,12 +235,12 @@ class VikunjaApi(private val http: OkHttpClient, private val once: OkHttpClient)
         throw VikunjaException(kind, response.code)
     }
 
-    private fun <T> parse(text: String, serializer: KSerializer<T>): T = try {
+    private fun <T> parse(text: String, serializer: KSerializer<T>, unreadable: VikunjaException.Kind = VikunjaException.Kind.Failed): T = try {
         VikunjaJson.decodeFromString(serializer, text)
     } catch (e: SerializationException) {
-        throw VikunjaException(VikunjaException.Kind.Failed)
+        throw VikunjaException(unreadable)
     } catch (e: IllegalArgumentException) {
-        throw VikunjaException(VikunjaException.Kind.Failed)
+        throw VikunjaException(unreadable)
     }
 
     private fun api(server: HttpUrl, vararg path: String): HttpUrl =

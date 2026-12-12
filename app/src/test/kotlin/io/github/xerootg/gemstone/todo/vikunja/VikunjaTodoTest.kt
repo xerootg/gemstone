@@ -58,6 +58,27 @@ class VikunjaTodoTest {
     private fun items() = todo.lists.value.flatMap { it.items }
 
     @Test
+    fun aChangeTakenWithAnAnswerThatCannotBeReadIsUnconfirmedNotRefused() {
+        server.enqueue(json(""))
+        val made = try {
+            runBlocking { rig.api.create(server.url("/"), "jwt", 3, kotlinx.serialization.json.buildJsonObject { put("title", kotlinx.serialization.json.JsonPrimitive("Call back")) }) }
+            null
+        } catch (e: VikunjaException) {
+            e
+        }
+        assertEquals(VikunjaException.Kind.Unconfirmed, made?.kind)
+        // A read whose answer cannot be read is only a failure.
+        server.enqueue(json("<html>"))
+        val read = try {
+            runBlocking { rig.api.user(server.url("/"), "jwt") }
+            null
+        } catch (e: VikunjaException) {
+            e
+        }
+        assertEquals(VikunjaException.Kind.Failed, read?.kind)
+    }
+
+    @Test
     fun tasksAreReadAcrossProjectsWithDueDatePriorityDoneStateProjectAndLabels() {
         read()
         server.takeRequest()

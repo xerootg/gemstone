@@ -164,6 +164,7 @@ class YtMusicAccount internal constructor(
             return when (e.kind) {
                 YtMusicException.Kind.Offline -> OFFLINE
                 YtMusicException.Kind.Unreachable -> UNREACHABLE
+                YtMusicException.Kind.Untrusted -> UNTRUSTED
                 YtMusicException.Kind.SignedOut -> DID_NOT_TAKE
                 YtMusicException.Kind.Refused -> REFUSED
                 YtMusicException.Kind.Changed -> NEEDS_UPDATE
@@ -298,6 +299,7 @@ class YtMusicAccount internal constructor(
             when (e.kind) {
                 YtMusicException.Kind.Offline -> SourceTrouble.Offline
                 YtMusicException.Kind.Unreachable -> SourceTrouble.Unreachable
+                YtMusicException.Kind.Untrusted -> SourceTrouble.Untrusted
                 YtMusicException.Kind.SignedOut -> SourceTrouble.SignedOut
                 else -> SourceTrouble.Failed
             }
@@ -429,6 +431,7 @@ class YtMusicAccount internal constructor(
         const val NEEDS_UPDATE = "this provider needs an update"
         const val OFFLINE = "offline: the phone does not reach the internet now; sign in again once it does"
         const val UNREACHABLE = "cannot reach the service: check that the phone is online, then sign in again"
+        const val UNTRUSTED = "the service's certificate is not trusted by this phone: check the network the phone is on, then sign in again"
         const val DID_NOT_TAKE = "the sign-in did not finish: sign in again"
         const val REFUSED = "the service answered with an error: sign in again later"
         const val CANNOT_SAVE = "the sign-in worked, but this phone could not store it safely: try again"

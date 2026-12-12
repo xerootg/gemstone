@@ -159,14 +159,27 @@ class ListenQueue(private val blobs: Blobs, private val account: () -> ScrobbleA
     }
 
     // The single file an earlier version kept every listen in, moved into [into] once; a batch it
-    // says was out was left by a run killed meanwhile, and is dropped as one would be now.
+    // says was out was left by a run killed meanwhile, and is dropped as one would be now. Safe
+    // to stop at any point and run again: a listen already in [into] is not put again (two
+    // listens are the same listen when every field matches, the time it began included), and the
+    // file is only let go once every listen in it is in [into]. One storage cannot take stops the
+    // move, and the file is left holding it and those after it, for the next time.
     private fun moveOld(into: Outbox<Listen>) {
         val old = try {
             blobs.read(OLD_NAME)?.let { json.decodeFromString(OldHeld.serializer(), it) }
         } catch (e: Exception) {
             null
         } ?: return
-        old.listens.drop(old.out).forEach { into.put(TARGET, it, coalesce = false) }
+        into.load()
+        val there = into.entries.value.mapTo(HashSet()) { it.value }
+        val moving = old.listens.drop(old.out)
+        for ((index, listen) in moving.withIndex()) {
+            if (listen in there) continue
+            if (into.put(TARGET, listen, coalesce = false) == null) {
+                runCatching { blobs.write(OLD_NAME, json.encodeToString(OldHeld.serializer(), OldHeld(moving.drop(index)))) }
+                return
+            }
+        }
         runCatching { blobs.write(OLD_NAME, null) }
     }
 

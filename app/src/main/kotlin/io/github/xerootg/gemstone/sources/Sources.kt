@@ -322,7 +322,7 @@ class Sources(
         val servers = accounts.mapNotNull { account ->
             val kept = built[account.id]?.takeIf { it.first == account }?.second
             if (kept == null) forget(account.id)
-            (kept ?: create(account))?.also { built[account.id] = account to it }?.let { LabelledSource(place(it), account.label) }
+            (kept ?: create(account))?.also { built[account.id] = account to it }?.let { LabelledSource(place(it), account.label, identityOf(account)) }
         }
         _servers.value = built.mapValues { it.value.second }
         val catalogues = switched.value
@@ -337,8 +337,14 @@ class Sources(
         _ready.value = true
     }
 
-    /** Who the account that the source named [source] belongs to is, now; null for a source that is not a saved account. */
-    fun identityOf(source: String): Identity? = store.accounts.value.firstOrNull { it.id == source }?.let(::identityOf)
+    /**
+     * Who the account that the source named [source] belongs to is, as the library lists its
+     * source now; null for a source that is not a saved account. Read from the same list ratings
+     * are sent through, not from the accounts as saved: while an account is being signed in
+     * again, its old source is still listed under its old identity until the new one replaces
+     * it, so nothing is ever written as the new identity through the old source.
+     */
+    fun identityOf(source: String): Identity? = library.identityOf(source)
 
     // One per account, shared by every source made for it.
     private val answers = HashMap<String, SavedAnswers>()

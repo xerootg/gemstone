@@ -341,6 +341,34 @@ class RatingSaverTest {
     }
 
     @Test
+    fun aTapWhoseAccountIsSignedInAsSomeoneElseWhileItsOutboxLoadsIsNeverPut() = runBlocking {
+        val source = Slow()
+        val blobs = MapBlobs()
+        var who: Identity? = ID
+        val io = HeldDispatcher()
+        val outboxes = Outboxes(blobs, "ratings", Rating.serializer())
+        val life = CoroutineScope(coroutineContext + Job())
+        val saver = RatingSaver(source, life, holdMs = 200, settleMs = 0, outboxes = outboxes, identityOf = { who }, io = io)
+        saver.set(song, Rating.Liked)
+        settle()
+        // The outbox is still loading when the account is signed in as someone else and its
+        // outbox let go.
+        val someone = Identity("https://music.example/", "someone", "local")
+        who = someone
+        outboxes.drop(ID)
+        while (io.queue.isNotEmpty()) {
+            io.run(0)
+            settle()
+        }
+        assertEquals(emptyList<Pair<String, Rating>>(), waiting(blobs, ID))
+        assertEquals(emptyList<Pair<String, Rating>>(), waiting(blobs, someone))
+        assertEquals(0, source.asked.size)
+        assertEquals(null, saver.pending.value[song])
+        assertNull(saver.notice.value)
+        life.coroutineContext[Job]!!.cancel()
+    }
+
+    @Test
     fun aRatingThePhoneCannotKeepIsNotSentAheadOfOneStillWaiting() = runBlocking {
         val source = Slow()
         var full = false

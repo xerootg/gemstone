@@ -27,9 +27,13 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
+import io.github.xerootg.gemstone.net.Classified
 import io.github.xerootg.gemstone.net.SavedAnswers
 import io.github.xerootg.gemstone.net.cacheFirst
+import io.github.xerootg.gemstone.net.classify
 import io.github.xerootg.gemstone.net.needsInternet
+import io.github.xerootg.gemstone.net.outOfReach
+import io.github.xerootg.gemstone.net.statusTrouble
 import io.github.xerootg.gemstone.sources.fetch
 import io.github.xerootg.gemstone.sources.signInStaysHome
 import okhttp3.Dispatcher
@@ -105,6 +109,12 @@ class Artwork(
     // dropped, or is being asked for now; a cover shown from what is saved is asked for once.
     // Guarded by [inFlight].
     private val asked = HashSet<String>()
+
+    // Saved covers, by size step and artwork, whose server last turned the ask down for a reason
+    // other than being out of reach (a refused sign-in, an untrusted certificate, an error): the
+    // saved copy does not stand in for them, so they are fetched before anything is shown, until
+    // one is fetched or everything is dropped. Guarded by [inFlight].
+    private val refused = HashSet<String>()
 
     // The background asks, called off when everything is dropped.
     private val asking = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -201,6 +211,7 @@ class Artwork(
             inFlight.clear()
             asking.coroutineContext.cancelChildren()
             asked.clear()
+            refused.clear()
             _versions.value = emptyMap()
             _generation.value += 1
         }
@@ -229,22 +240,26 @@ class Artwork(
      * counts as none, since this API answers a missing cover with an error message. A network
      * failure throws, so the cover is tried again next time rather than remembered as missing.
      * What is thrown names the failure only: the address it went to carries a sign-in. A copy
-     * kept on the phone is decoded instead, at once, and the server asked afterwards.
+     * kept on the phone is decoded instead, at once, and the server asked afterwards; it stands
+     * in for the server only while the server is out of reach, never for a refused sign-in, an
+     * untrusted certificate or an error answer ([refused]).
      */
     private suspend fun fetch(artwork: String, size: Int): Bitmap? {
         val keep = saved ?: return fetchBytes(artwork, size)?.let { decodeBytes(it, size) }
         val key = key(artwork, size)
+        val turnedDown = synchronized(inFlight) { key in refused }
         val bytes = try {
             keep.cacheFirst(
                 key,
                 fetch = { fetchBytes(artwork, size) ?: throw NoCover() },
                 // Only a picture is saved: an answer that is not one never replaces a good copy.
                 parse = { bytes -> bytes.takeIf(::isPicture) ?: throw NoCover() },
-                refreshLater = { _, refresh -> askLater(artwork, key, refresh) },
+                refreshLater = if (turnedDown) null else { _, refresh -> askLater(artwork, key, refresh) },
             ).value
         } catch (e: NoCover) {
             return null
         }
+        if (turnedDown) synchronized(inFlight) { refused -= key }
         return decodeBytes(bytes, size)
     }
 
@@ -258,17 +273,25 @@ class Artwork(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
+                val turnedDown = e !is NoCover && !outOfReach(classify(e))
                 synchronized(inFlight) {
                     asked -= key
                     // None there now: the saved copy goes on standing in rather than leave a blank.
                     if (e !is NoCover) failed += artwork
+                    if (turnedDown) refused += key
                 }
+                // Turned down, not out of reach: the saved copy shown goes, and the cover is
+                // fetched afresh, to show nothing rather than stand in for a refusal.
+                if (turnedDown) forget(setOf(artwork))
             }
         }
     }
 
     // The source has no cover to give for what was asked.
     private class NoCover : Exception("no cover")
+
+    // A cover fetch that failed, naming only how ([trouble]): its address carries a sign-in.
+    private class CoverFailed(override val trouble: SourceTrouble) : IOException("cover fetch failed: $trouble"), Classified
 
     // Whether [bytes] read as a picture at all, from their header alone.
     private fun boundsOf(bytes: ByteArray) = BitmapFactory.Options().apply {
@@ -302,7 +325,7 @@ class Artwork(
                 val body = reply.body
                 when {
                     reply.code == 404 -> null
-                    !reply.isSuccessful -> throw IOException("cover answered ${reply.code}")
+                    !reply.isSuccessful -> throw CoverFailed(statusTrouble(reply.code))
                     body == null -> null
                     // No type said is tried as a picture; the decode below tells.
                     body.contentType()?.let { it.type != "image" } == true -> null
@@ -312,8 +335,11 @@ class Artwork(
                     else -> body.source().readByteArray()
                 }
             }
+        } catch (e: CoverFailed) {
+            throw e
         } catch (e: IOException) {
-            throw IOException("cover fetch failed: ${e.javaClass.simpleName}")
+            // Named as every network failure is, so only being out of reach lets a saved copy stand in.
+            throw CoverFailed(classify(e))
         }
     }
 

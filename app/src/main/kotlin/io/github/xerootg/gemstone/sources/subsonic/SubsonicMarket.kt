@@ -163,7 +163,8 @@ internal class SubsonicMarket(private val source: SubsonicSource, override val n
     private fun troubleOf(trouble: SourceTrouble) = when (trouble) {
         SourceTrouble.SignedOut, SourceTrouble.WrongSignIn -> MarketTrouble.SignedOut
         SourceTrouble.Offline -> MarketTrouble.Offline
-        SourceTrouble.Unreachable, SourceTrouble.Untrusted -> MarketTrouble.Unreachable
+        SourceTrouble.Unreachable -> MarketTrouble.Unreachable
+        SourceTrouble.Untrusted -> MarketTrouble.Untrusted
         SourceTrouble.Failed -> MarketTrouble.Failed
     }
 }

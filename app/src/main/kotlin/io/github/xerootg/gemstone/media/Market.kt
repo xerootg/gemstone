@@ -242,6 +242,7 @@ val NotOffered = MarketResult.Refused(MarketTrouble.NotOffered)
 enum class MarketTrouble(val line: String) {
     Offline("$OFFLINE; tap to try again"),
     Unreachable("$UNREACHABLE_WORD; tap to try again"),
+    Untrusted("its certificate is not trusted by this phone"),
     SignedOut("not signed in: sign in again in settings, under media sources"),
     NotOffered("does not offer this"),
     Failed("answered with an error; tap to try again"),

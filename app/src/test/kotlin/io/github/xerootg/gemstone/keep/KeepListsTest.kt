@@ -527,6 +527,38 @@ class KeepListsTest {
     }
 
     @Test
+    fun `a tick still waiting for its turn when its account is swapped for another is never sent as the new one`() {
+        signIn()
+        google.reads[null] = first
+        lists.refresh()
+        settle()
+        // A read holds the lists' lock, stuck at Google, while a tick waits for it.
+        val entered = java.util.concurrent.CountDownLatch(1)
+        val release = java.util.concurrent.CountDownLatch(1)
+        google.reads["v1"] = """{"toVersion":"v1"}"""
+        google.onRead = {
+            entered.countDown()
+            release.await(5, java.util.concurrent.TimeUnit.SECONDS)
+        }
+        google.write = { node -> changes("v2", node.toString()) }
+        lists.refresh()
+        assertTrue(entered.await(5, java.util.concurrent.TimeUnit.SECONDS))
+        google.onRead = null
+        lists.setChecked("eggs", true)
+        val began = System.nanoTime()
+        while (waiting.map.isEmpty() && System.nanoTime() - began < 5_000_000_000L) Thread.sleep(10)
+        assertTrue(waiting.map.isNotEmpty())
+        // The owner signs out and signs in as someone else whose lists hold the same line.
+        runBlocking { account.signOut() }
+        google.exchange = "Token=aas_et/master-2\nEmail=someone@example.com\nfirstName=Someone\n"
+        signIn()
+        release.countDown()
+        settle()
+        // Nothing was written to the new account: the tick was the old one's.
+        assertTrue(notesCalls().none { it.sentNodes().isNotEmpty() })
+    }
+
+    @Test
     fun `signing out lets every tick still waiting go`() {
         signIn()
         google.reads[null] = first

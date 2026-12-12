@@ -93,6 +93,23 @@ class GateTest {
     }
 
     @Test
+    fun aServiceOnTheInternetFailsAtOnceOverALocalNetworkOnlyEvenWhileEveryTurnIsTaken() = runBlocking {
+        network.reach.value = Reach.Local
+        // Both turns are held by calls to a server at home that do not end.
+        val held = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val busy = List(2) { async(Dispatchers.IO) { gate.around("home.example", needsInternet = false) { held.await() } } }
+        while (gate.turnsTaken() < 2) kotlinx.coroutines.delay(10)
+        val began = System.nanoTime()
+        val error = failure { get(gatedClient(network, gate).internetOnly(gate)) }
+        assertTrue("$error", error is NoInternet)
+        assertTrue((System.nanoTime() - began) / 1_000_000 < 1_000)
+        assertEquals(0, server.requestCount)
+        held.complete(Unit)
+        busy.awaitAll()
+        Unit
+    }
+
+    @Test
     fun aRequestTaggedForTheInternetIsNotTriedOverALocalNetworkOnlyThroughTheSharedClient() {
         network.reach.value = Reach.Local
         val tagged = Request.Builder().url(server.url("/")).needsInternet().build()

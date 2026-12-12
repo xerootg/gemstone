@@ -91,7 +91,8 @@ class LanNames(
     override fun lookup(hostname: String): List<InetAddress> {
         val route = synchronized(lanAddresses) { current() } ?: return system.lookup(hostname)
         val name = hostname.lowercase().trimEnd('.')
-        if (homeName(name) && !passedLately(route, name)) {
+        val owners = homeName(name)
+        if (owners && !passedLately(route, name)) {
             val found = ask(route, hostname)
             if (found != null && found.all(::onlyLocal)) return remembered(route, found)
             // Not known at home, or not with an address at home: the default way may know it.
@@ -100,7 +101,9 @@ class LanNames(
         return try {
             system.lookup(hostname)
         } catch (e: UnknownHostException) {
-            ask(route, hostname)?.let { remembered(route, it) } ?: throw e
+            // Held to the same trust as the first question: for one of the owner's names, only an
+            // answer wholly at home is taken, so a passed-over answer never comes back this way.
+            ask(route, hostname)?.takeIf { !owners || it.all(::onlyLocal) }?.let { remembered(route, it) } ?: throw e
         }
     }
 

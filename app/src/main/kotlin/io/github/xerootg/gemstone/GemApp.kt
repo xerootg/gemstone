@@ -55,6 +55,7 @@ import io.github.xerootg.gemstone.music.RatingSaver
 import io.github.xerootg.gemstone.navigation.PlaceStore
 import io.github.xerootg.gemstone.data.HashedFiles
 import io.github.xerootg.gemstone.net.Gate
+import io.github.xerootg.gemstone.net.HomeServers
 import io.github.xerootg.gemstone.net.Identity
 import io.github.xerootg.gemstone.net.Outboxes
 import io.github.xerootg.gemstone.net.PhoneNetwork
@@ -124,7 +125,6 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -174,6 +174,9 @@ class GemApp : Application() {
     /** The owner's Vikunja account, the calendar's to-do source once signed in. */
     lateinit var vikunja: Vikunja
         private set
+
+    // The owner's own servers: the media servers, Vikunja and Nextcloud, each added as it is made.
+    private val homeServers = HomeServers()
 
     /** The owner's Nextcloud account, and the client the Nextcloud features call with it. */
     lateinit var nextcloud: Nextcloud
@@ -355,7 +358,8 @@ class GemApp : Application() {
         // servers (their hosts read from what is already in memory) stay reachable at home while
         // mobile data carries the internet.
         gate = Gate(network)
-        val http = sourceHttpClient(gate) { homeHosts(accounts) }
+        homeServers.add(accounts.accounts) { list -> list.map { it.address } }
+        val http = sourceHttpClient(gate, homeServers::hosts)
         // Services only on the internet fail at once while the phone reaches only a local network.
         val internet = http.internetOnly(gate)
         // Every change that must reach a server is written here first, outside backups, one outbox
@@ -448,6 +452,14 @@ class GemApp : Application() {
             Outboxes(waiting, "vikunja", Held.serializer()),
             System::currentTimeMillis,
         )
+        homeServers.add(vikunja.account.state) { state ->
+            listOf(
+                when (state) {
+                    is VikunjaAccount.State.SignedIn -> state.server
+                    is VikunjaAccount.State.SignedOut -> state.server
+                },
+            )
+        }
         // The to-do source while there is an account, signed in or waiting to sign in again, so the
         // pages show its tasks and the line saying why they are not current.
         CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate).launch {
@@ -475,6 +487,14 @@ class GemApp : Application() {
             SystemClock::elapsedRealtime,
             System::currentTimeMillis,
         )
+        homeServers.add(nextcloud.account.state) { state ->
+            listOf(
+                when (state) {
+                    is NextcloudAccount.State.SignedIn -> state.server
+                    is NextcloudAccount.State.SignedOut -> state.server
+                },
+            )
+        }
         // Made only while switched on in settings, so while off nothing is ever asked of the service.
         val switches = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         val ytMusic = CatalogueSwitch(prefs.ytMusic, switches) { ytMusicCatalogue(internet, ytMusicAccount) }
@@ -556,11 +576,7 @@ class GemApp : Application() {
         network.sendWaitingNowAndThen(main, SEND_WAITING_EVERY_MS, ::sendWaiting)
         // While any server of the owner's is set up, the local network is asked to stay up even
         // with no way out to the internet, so those servers stay in reach through it.
-        main.launch {
-            combine(accounts.accounts, vikunja.account.state) { _, _ -> homeHosts(accounts).isNotEmpty() }
-                .distinctUntilChanged()
-                .collect(network::holdLocal)
-        }
+        main.launch { homeServers.any.collect(network::holdLocal) }
     }
 
     // Sends every change kept on the phone for want of a network or of its server; each part
@@ -653,27 +669,6 @@ class GemApp : Application() {
                 before = now
             }
         }
-    }
-
-    // The hosts of the owner's own servers: the media servers, Home Assistant, Vikunja and Nextcloud.
-    private fun homeHosts(accounts: AccountStore): Set<String> {
-        val vikunjaServer = if (::vikunja.isInitialized) {
-            when (val state = vikunja.account.state.value) {
-                is VikunjaAccount.State.SignedIn -> state.server
-                is VikunjaAccount.State.SignedOut -> state.server
-            }
-        } else {
-            null
-        }
-        val nextcloudServer = if (::nextcloud.isInitialized) {
-            when (val state = nextcloud.account.state.value) {
-                is NextcloudAccount.State.SignedIn -> state.server
-                is NextcloudAccount.State.SignedOut -> state.server
-            }
-        } else {
-            null
-        }
-        return (accounts.accounts.value.map { it.address } + listOfNotNull(vikunjaServer, nextcloudServer)).mapNotNullTo(HashSet()) { it.toHttpUrlOrNull()?.host?.lowercase() }
     }
 
     private companion object {

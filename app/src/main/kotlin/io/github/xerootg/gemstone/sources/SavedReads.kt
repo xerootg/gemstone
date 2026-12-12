@@ -15,9 +15,16 @@ import kotlin.coroutines.CoroutineContext
  * goes nowhere; [savedAt] and [trouble] say a saved answer stood in, and why. A saved answer from
  * before [changedAt], when the server was last told of a change, may lack it, so it is not shown
  * ahead of the server's. [owed] are the refreshes still due for saved answers shown at once; none
- * is owed while [settled], the server's answer having just been fetched and saved.
+ * is owed while [settled], the server's answer having just been fetched and saved. [current] says
+ * whether the server has not been told of a change since the call began; an answer fetched for a
+ * call no longer current is not saved.
  */
-class KeptWatch(val keptOnly: ServerException?, val changedAt: Long = 0, val settled: Boolean = false) : AbstractCoroutineContextElement(KeptWatch) {
+class KeptWatch(
+    val keptOnly: ServerException?,
+    val changedAt: Long = 0,
+    val settled: Boolean = false,
+    val current: () -> Boolean = { true },
+) : AbstractCoroutineContextElement(KeptWatch) {
     companion object Key : CoroutineContext.Key<KeptWatch>
 
     /** A refresh due for a saved answer saved at [savedAt] that was shown in its place: true when the server's answer differs. */
@@ -76,6 +83,7 @@ suspend fun <T> SavedAnswers?.through(key: String?, fetch: suspend () -> String,
             savedOnly = keptOnly?.trouble,
             // Shown at once only for a call made through [ServerCalls]; once just settled, nothing more is owed.
             refreshLater = watch?.let { w -> { savedAt, refresh -> if (!w.settled) w.owe(savedAt, refresh) } },
+            current = watch?.current ?: { true },
         )
     } catch (e: Unanswered) {
         throw keptOnly ?: e

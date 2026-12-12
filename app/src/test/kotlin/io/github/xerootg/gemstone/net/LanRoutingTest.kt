@@ -89,6 +89,28 @@ class LanRoutingTest {
     }
 
     @Test
+    fun anOwnersNameAnsweredWithAnAddressNotAtHomeIsNotTakenWhenTheDefaultWayDoesNotKnowItEither() {
+        val portal = InetAddress.getByAddress("portal", byteArrayOf(8, 8, 4, 4))
+        val lan = FakeLan(mapOf("music.example.org" to listOf(portal)))
+        network.lan = lan
+        val names = LanNames(network, home = { setOf("music.example.org") }, system = system)
+        try {
+            names.lookup("music.example.org")
+            fail("an answer passed over was taken")
+        } catch (e: UnknownHostException) {
+            // Neither way gave an address it may use.
+        }
+        assertFalse(names.fromLan(portal))
+        // Asked again while it is passed over, the fallback alone still refuses it.
+        try {
+            names.lookup("music.example.org")
+            fail("an answer passed over was taken")
+        } catch (e: UnknownHostException) {
+        }
+        assertFalse(names.fromLan(portal))
+    }
+
+    @Test
     fun aLocalNameServerThatNeverAnswersCostsTheBoundAndNoMore() {
         val lan = object : LanRoute {
             override fun bind(socket: java.net.Socket) = Unit

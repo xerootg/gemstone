@@ -178,6 +178,13 @@ interface MediaSource {
     suspend fun rate(id: MediaId, rating: Rating): SourceTrouble? = SourceTrouble.Failed
 
     /**
+     * Rates [id] as [rate] does, but only while its source is still the one made for [sentAs]: a
+     * source whose account has been signed in again as someone else answers [SourceTrouble.SignedOut]
+     * and sends nothing. A source that is no account's (the phone's own) or does not know, rates as [rate].
+     */
+    suspend fun rate(id: MediaId, rating: Rating, sentAs: io.github.xerootg.gemstone.net.Identity): SourceTrouble? = rate(id, rating)
+
+    /**
      * Reads the ratings from where they are kept: the first time always, and after that only
      * with [again], which is asked when the owner may have changed them elsewhere and is let
      * through even just after a failure. Returns at once; [ratings] takes the answer.

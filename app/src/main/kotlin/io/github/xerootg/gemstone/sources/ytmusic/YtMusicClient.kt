@@ -31,8 +31,12 @@ import java.util.concurrent.atomic.AtomicBoolean
  * never what was asked, and never anything of a session.
  */
 internal class YtMusicException(val kind: Kind, message: String) : Exception(message) {
-    /** [Offline]: not tried, the phone's network does not reach the internet now. */
-    enum class Kind { Offline, Unreachable, Refused, Changed, SignedOut }
+    /**
+     * [Offline]: not tried, the phone's network does not reach the internet now. [Untrusted]: the
+     * service answered with a certificate this phone does not trust; asking again as it is will
+     * not help, so nothing waits to be sent again for it.
+     */
+    enum class Kind { Offline, Unreachable, Untrusted, Refused, Changed, SignedOut }
 }
 
 /**
@@ -295,7 +299,12 @@ internal class YtMusicClient(
                 }
             }
         } catch (e: IOException) {
-            val kind = if (classify(e) == SourceTrouble.Offline) YtMusicException.Kind.Offline else YtMusicException.Kind.Unreachable
+            // Named as every network failure is: only a failure to reach is "unreachable".
+            val kind = when (classify(e)) {
+                SourceTrouble.Offline -> YtMusicException.Kind.Offline
+                SourceTrouble.Untrusted -> YtMusicException.Kind.Untrusted
+                else -> YtMusicException.Kind.Unreachable
+            }
             throw YtMusicException(kind, "no answer: ${e.javaClass.simpleName}")
         }
         val parsed = try {

@@ -143,10 +143,31 @@ class RatingSaver(
             return
         }
         // Put only while still the latest tap, checked under the same lock a newer tap counts
-        // itself under, so an older tap can never be put after a newer one.
+        // itself under, so an older tap can never be put after a newer one; and only while the
+        // song's account is still who it was tapped as, read again now that the outbox is loaded,
+        // since signing in as someone else may have let that outbox go meanwhile.
         var kept: OutboxEntry<Rating>? = null
-        val current = withContext(io) { synchronized(latest) { (latest[id] == mine).also { if (it) kept = box.put(id.encoded, rating, coalesce = true) } } }
+        var stale = false
+        val current = withContext(io) {
+            synchronized(latest) {
+                (latest[id] == mine).also {
+                    if (!it) return@also
+                    if (identityOf(id.source) != tappedAs) stale = true else kept = box.put(id.encoded, rating, coalesce = true)
+                }
+            }
+        }
         if (!current) return
+        // Read once more after the put: an account changed between the check and the put has
+        // its outbox swept after it changed, so what was just put is let go here.
+        if (!stale && identityOf(id.source) != tappedAs) {
+            stale = true
+            kept?.let { entry -> withContext(io) { box.dismiss(entry.seq) } }
+        }
+        if (stale) {
+            // Set for the account before: never saved, and nothing to say.
+            finish(id, mine)
+            return
+        }
         val entry = kept ?: run {
             // The phone could not keep it: sending it now, outside the outbox, could land before a
             // rating still waiting there, so it is not saved, and says so.
@@ -180,7 +201,9 @@ class RatingSaver(
     private suspend fun send(box: Outbox<Rating>, entry: OutboxEntry<Rating>): Outcome {
         val id = MediaId.decode(entry.target) ?: return Outcome.Refused(notSavedLine(SourceTrouble.Failed))
         if (identityOf(id.source) != box.identity) return Outcome.NotSent
-        val trouble = source.rate(id, entry.value) ?: return Outcome.Sent
+        val trouble = source.rate(id, entry.value, box.identity) ?: return Outcome.Sent
+        // Its source was replaced by one for someone else just now: nothing went.
+        if (trouble == SourceTrouble.SignedOut && identityOf(id.source) != box.identity) return Outcome.NotSent
         synchronized(live) { why[box.identity to entry.seq] = trouble }
         return when (trouble) {
             // Setting a rating again changes nothing, so it waits and goes again whether it arrived or not.

@@ -133,7 +133,7 @@ class KeepLists(
                     box?.takeIf { kept != null }
                 }
             } ?: return@launch
-            box.deliver(::sendEntry, ::settled)
+            box.deliver({ sendEntry(box, it) }, ::settled)
         }
     }
 
@@ -143,7 +143,7 @@ class KeepLists(
         scope.launch {
             val box = withContext(Dispatchers.IO) { outbox() } ?: return@launch
             if (box.waiting().isEmpty()) return@launch
-            box.deliver(::sendEntry, ::settled)
+            box.deliver({ sendEntry(box, it) }, ::settled)
         }
     }
 
@@ -155,11 +155,18 @@ class KeepLists(
         return all.of(identity(email)).also { publish() }
     }
 
-    // One tick from the outbox, in its turn: read, then sent, under the lists' own lock. One that
+    // One tick from [box], in its turn: read, then sent, under the lists' own lock. One that
     // went with no answer before is sent the same way: the read before it finds whether it
-    // arrived, and then nothing more is sent.
-    private suspend fun sendEntry(entry: OutboxEntry<Boolean>): Outcome = lock.withLock {
-        withContext(Dispatchers.IO) { send(entry.target, entry.value) }
+    // arrived, and then nothing more is sent. It goes only as [box]'s own account: checked once
+    // the lock is held, before anything is read or written, so a delivery that waited for the
+    // lock while its account was signed out (and another signed in) sends nothing, as nobody.
+    private suspend fun sendEntry(box: Outbox<Boolean>, entry: OutboxEntry<Boolean>): Outcome = lock.withLock {
+        withContext(Dispatchers.IO) {
+            account.open()
+            val at = generation
+            if (account.email()?.let(::identity) != box.identity) return@withContext Outcome.NotSent
+            send(entry.target, entry.value) { at == generation && account.email()?.let(::identity) == box.identity }
+        }
     }
 
     private fun settled(entry: OutboxEntry<Boolean>, outcome: Outcome) {
@@ -173,7 +180,9 @@ class KeepLists(
 
     // Under [lock]. Sends one tick, built from what the server holds now: the line may have been
     // changed elsewhere since the page last read, and a tick must never write old words back.
-    private suspend fun send(itemId: String, checked: Boolean): Outcome {
+    // [stillAs] is asked once the access token is in hand, just before the tick goes: false (the
+    // account it was made as gone meanwhile) sends nothing.
+    private suspend fun send(itemId: String, checked: Boolean, stillAs: () -> Boolean = { true }): Outcome {
         if (!read()) {
             // A read that could not reach Google sent nothing: the tick waits.
             return if (unreached != null) Outcome.NotSent else Outcome.Refused(_view.value.line ?: CHANGE_FAILED)
@@ -183,7 +192,9 @@ class KeepLists(
         val node = tree.tick(itemId, checked, clock()) ?: return Outcome.Refused(CHANGE_FAILED).also { say(CHANGE_FAILED) }
         val at = generation
         val changes = try {
-            api.changes(account.accessToken(), version, listOf(node))
+            val token = account.accessToken()
+            if (!stillAs()) return Outcome.NotSent
+            api.changes(token, version, listOf(node))
         } catch (e: KeepAccount.Trouble) {
             // A renewal that could not reach Google sent nothing: the tick waits.
             e.unreached?.let { trouble ->

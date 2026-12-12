@@ -127,6 +127,25 @@ class ArtworkOfflineTest {
     }
 
     @Test
+    fun aKeptCoverDoesNotStandInForARefusedSignIn() = runBlocking {
+        files.write(cover, step, png(Color.RED))
+        server.enqueue(MockResponse().setResponseCode(401))
+        server.enqueue(MockResponse().setResponseCode(401))
+        val art = artwork()
+        // Shown at once from what was kept, before the server is asked.
+        assertEquals(Color.RED, art.load(cover, 64)!!.asAndroidBitmap().getPixel(10, 10))
+        // The server turns the sign-in down: the kept copy goes, and the cover is asked again.
+        withTimeout(5_000) { art.versions.first { (it[cover] ?: 0) >= 1 } }
+        assertNull(art.load(cover, 64))
+        assertEquals(2, server.requestCount)
+        // Once the server gives a cover again, it shows, and is kept.
+        server.enqueue(picture(png(Color.BLUE)))
+        art.reconnected()
+        assertEquals(Color.BLUE, art.load(cover, 64)!!.asAndroidBitmap().getPixel(10, 10))
+        assertArrayEquals(png(Color.BLUE), files.read(cover, step))
+    }
+
+    @Test
     fun aCoverNeverKeptThatCannotBeFetchedIsFetchedAgainOnceTheNetworkIsBack() = runBlocking {
         val port = server.port
         server.shutdown()

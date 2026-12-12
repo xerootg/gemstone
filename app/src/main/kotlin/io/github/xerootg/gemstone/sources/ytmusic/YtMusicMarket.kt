@@ -324,6 +324,7 @@ internal class YtMusicMarket(
             when (e.kind) {
                 YtMusicException.Kind.Offline -> MarketTrouble.Offline
                 YtMusicException.Kind.Unreachable -> MarketTrouble.Unreachable
+                YtMusicException.Kind.Untrusted -> MarketTrouble.Untrusted
                 YtMusicException.Kind.Refused -> MarketTrouble.Failed
                 YtMusicException.Kind.Changed -> MarketTrouble.NeedsUpdate
                 YtMusicException.Kind.SignedOut -> MarketTrouble.SignedOut

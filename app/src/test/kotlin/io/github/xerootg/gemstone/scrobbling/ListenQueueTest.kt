@@ -91,6 +91,47 @@ class ListenQueueTest {
     }
 
     @Test
+    fun listensAnEarlierVersionKeptThatStorageCannotTakeStayInItsFileUntilItCan() {
+        val blobs = MemoryBlobs()
+        val old = """{"listens":[{"track":"a","artist":"x","listenedAt":1},{"track":"b","artist":"x","listenedAt":2},{"track":"c","artist":"x","listenedAt":3}]}"""
+        blobs.write(ListenQueue.OLD_NAME, old)
+        // Storage takes one write to the outbox, then is full.
+        var room = 1
+        val filling = object : Blobs by blobs {
+            override fun write(name: String, text: String?) {
+                if (name != ListenQueue.OLD_NAME && room-- <= 0) throw IOException("no space")
+                blobs.write(name, text)
+            }
+        }
+        listenQueue(filling).load()
+        // The listens not moved are still in the earlier version's file.
+        val left = blobs.read(ListenQueue.OLD_NAME)!!
+        assertFalse(left.contains(""""track":"a""""))
+        assertTrue(left.contains(""""track":"b"""") && left.contains(""""track":"c""""))
+        // With room again, the rest are moved, each once.
+        assertEquals(listOf("a", "b", "c"), listenQueue(blobs).oldest(10).map { it.track })
+        assertFalse(blobs.has(ListenQueue.OLD_NAME))
+    }
+
+    @Test
+    fun aMoveFromAnEarlierVersionStoppedBeforeItsFileWentDoesNotKeepAnyListenTwice() {
+        val blobs = MemoryBlobs()
+        blobs.write(ListenQueue.OLD_NAME, """{"listens":[{"track":"a","artist":"x","listenedAt":1},{"track":"b","artist":"x","listenedAt":2}]}""")
+        // Every listen is moved, but the process stops before the file is let go.
+        val stuck = object : Blobs by blobs {
+            override fun write(name: String, text: String?) {
+                if (name == ListenQueue.OLD_NAME && text == null) throw IOException("killed")
+                blobs.write(name, text)
+            }
+        }
+        assertEquals(listOf("a", "b"), listenQueue(stuck).oldest(10).map { it.track })
+        assertTrue(blobs.has(ListenQueue.OLD_NAME))
+        // The next run finds the file again and moves nothing twice.
+        assertEquals(listOf("a", "b"), listenQueue(blobs).oldest(10).map { it.track })
+        assertFalse(blobs.has(ListenQueue.OLD_NAME))
+    }
+
+    @Test
     fun anImportReplacesEveryListenWaitingRatherThanAddingToThem() {
         val blobs = MemoryBlobs()
         val queue = listenQueue(blobs)

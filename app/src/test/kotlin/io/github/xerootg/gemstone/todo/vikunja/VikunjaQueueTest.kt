@@ -339,6 +339,27 @@ class VikunjaQueueTest {
     }
 
     @Test
+    fun aNewTaskTakenWithAnAnswerThatCannotBeReadIsLookedForBeforeItIsSentAgain() = runTest {
+        signIn(7)
+        val todo = source()
+        read(todo)
+        val adding = async { todo.add("Call back", dueToday = false) }
+        runCurrent()
+        // The server said it was made, but what it sent back could not be read.
+        fake.waiting("create 3").answer.completeExceptionally(VikunjaException(VikunjaException.Kind.Unconfirmed, 200))
+        advanceUntilIdle()
+        assertNull(adding.await())
+        // Not taken as refused: the next round looks for it first, finds it by its mark, and makes nothing again.
+        launch { todo.sendWaiting() }
+        runCurrent()
+        val mark = fake.made.single()["description"]!!.jsonPrimitive.content
+        answer("recent", tasks + VikunjaTask(15, "Call back", projectId = 3, created = "2027-01-15T08:00:00Z", description = mark))
+        advanceUntilIdle()
+        assertEquals(1, fake.sent.count { it.what == "create 3" })
+        assertEquals("Call back", todo.item("15")!!.text)
+    }
+
+    @Test
     fun aNewTaskSentWithNoAnswerThatArrivedAndWasTickedDoneElsewhereIsNeverMadeAgain() = runTest {
         signIn(7)
         val todo = source()

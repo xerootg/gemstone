@@ -604,6 +604,12 @@ class VikunjaTodo internal constructor(
                 change { it.copy(line = if (e.noNetwork) WAITING else WAITING_UNREACHABLE) }
                 return if (notSent || e.notSent) Outcome.NotSent else Outcome.Unknown
             }
+            // Taken, by the server's word, with an answer that could not be read: it may be made,
+            // so it stays marked as maybe arrived and is looked for before it goes again.
+            if (e?.kind == VikunjaException.Kind.Unconfirmed) {
+                change { it.copy(line = refusal()) }
+                return Outcome.Unknown
+            }
             val line = refusal()
             change { it.copy(line = line) }
             return Outcome.Refused(line)
@@ -861,6 +867,7 @@ class VikunjaTodo internal constructor(
             VikunjaException.Kind.Offline -> "cannot reach vikunja"
             VikunjaException.Kind.Untrusted -> troubleWords(SourceTrouble.Untrusted, "vikunja")
             VikunjaException.Kind.Unsure -> "it may be in vikunja already, and this phone cannot tell: look there, then tick it here to let it go"
+            VikunjaException.Kind.Unconfirmed -> "vikunja's answer could not be read; it is checked for before it is sent again"
             else -> "vikunja answered with an error"
         }
 
