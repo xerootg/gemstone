@@ -25,6 +25,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
@@ -32,6 +33,8 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import io.github.xerootg.gemstone.ui.GemRow
 import io.github.xerootg.gemstone.ui.GemText
 import io.github.xerootg.gemstone.ui.GemType
+import io.github.xerootg.gemstone.ui.HairlineThickness
+import io.github.xerootg.gemstone.ui.hairlineBrush
 import io.github.xerootg.gemstone.ui.LocalPalette
 import io.github.xerootg.gemstone.ui.gemUnits
 import io.github.xerootg.gemstone.ui.hangFrom
@@ -161,17 +164,20 @@ private const val NowTop = 2f
 private const val NowGap = 6f
 private const val NowRule = 12f
 
-/** Where now stands among a day's events: the word and the time in the accent, and a hairline on to the edge. */
+/**
+ * Where now stands among a day's events: the word and the time in the heading type at full
+ * brightness, and a feathered hairline on to 8 short of the edge.
+ */
 @Composable
 internal fun NowLine(now: Long, setting: TimeSetting) {
-    val accent = LocalPalette.current.accent
+    val text = LocalPalette.current.text
     val unit = gemUnits(1f)
     Row(Modifier.fillMaxWidth().height(gemUnits(NowHeight)).padding(horizontal = gemUnits(8f))) {
-        GemText("now ${CalendarDays.clock(now, setting)}", GemType.Heading, Modifier.hangFrom(NowTop, GemType.Heading), color = accent)
+        GemText("now ${CalendarDays.clock(now, setting)}", GemType.Heading, Modifier.hangFrom(NowTop, GemType.Heading), color = text)
         Box(
             Modifier.weight(1f).fillMaxHeight().padding(start = gemUnits(NowGap)).drawBehind {
-                val y = unit.toPx() * NowRule
-                drawLine(accent, Offset(0f, y), Offset(size.width, y), strokeWidth = unit.toPx())
+                val thick = unit.toPx() * HairlineThickness
+                drawRect(hairlineBrush(text), Offset(0f, unit.toPx() * NowRule - thick / 2), Size(size.width, thick))
             },
         )
     }

@@ -8,7 +8,6 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.graphics.Color
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import io.github.xerootg.gemstone.GemApp
 import io.github.xerootg.gemstone.contacts.ConversationPicture
@@ -19,6 +18,7 @@ import io.github.xerootg.gemstone.ui.AllLines
 import io.github.xerootg.gemstone.ui.LocalOverlay
 import io.github.xerootg.gemstone.ui.LocalPalette
 import io.github.xerootg.gemstone.ui.GemRow
+import io.github.xerootg.gemstone.ui.TitleTone
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -75,7 +75,7 @@ fun ShortcutPinRow(app: GemApp, pin: Pin.Shortcut, entry: AppEntry?, looked: Pin
         title = label,
         detail = blocked ?: entry?.label,
         detailLines = if (blocked != null) AllLines else 2,
-        titleColor = if (blocked != null) palette.faint else Color.Unspecified,
+        tone = if (blocked != null) TitleTone.Greyed else TitleTone.Full,
         leading = when {
             // A conversation shows its own picture, with its app's icon on the corner.
             info != null && Conversations.isConversation(info) -> ({ ConversationPicture(app, info, entry) })

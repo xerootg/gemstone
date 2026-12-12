@@ -50,12 +50,42 @@ enum class SystemSetting(val title: String, val onLine: String, val offLine: Str
 enum class ContactsTap { Ask, AppSettings }
 
 /**
- * Asked before and the system no longer shows its question ([rationale] false), the refusal is
+ * Refused before and the system no longer shows its question ([rationale] false), the refusal is
  * for good and asking again would do nothing, so the switch on this app's page is the way.
  * Once allowed, that page is also where access is taken back.
  */
-fun contactsTap(granted: Boolean, asked: Boolean, rationale: Boolean): ContactsTap =
-    if (granted || (asked && !rationale)) ContactsTap.AppSettings else ContactsTap.Ask
+fun contactsTap(granted: Boolean, refused: Boolean, rationale: Boolean): ContactsTap =
+    if (granted || (refused && !rationale)) ContactsTap.AppSettings else ContactsTap.Ask
+
+/** How one of several permissions a feature needs stands just before a tap asks for them. */
+data class PermissionStanding(val granted: Boolean, val refused: Boolean, val rationale: Boolean)
+
+/**
+ * What a tap does for a feature that needs several permissions together. If any one still
+ * missing is refused for good, asking would never bring it back, so the feature cannot work
+ * until the switch on this app's page is turned on: that page. Otherwise the system's question,
+ * which shows for each one still missing.
+ */
+fun permissionsTap(standings: Collection<PermissionStanding>): ContactsTap =
+    if (standings.any { !it.granted && it.refused && !it.rationale }) ContactsTap.AppSettings else ContactsTap.Ask
+
+/**
+ * Each requested permission's answer from a multiple-permission question. One left out of the
+ * answers (the question called off) keeps how it stood before ([grantedNow]), so a permission
+ * already allowed is not counted as refused.
+ */
+fun answersFor(permissions: List<String>, answers: Map<String, Boolean>, grantedNow: (String) -> Boolean): Map<String, Boolean> =
+    permissions.associateWith { answers[it] ?: grantedNow(it) }
+
+/**
+ * Whether the answer to a permission question counts as a refusal, read just after it. A real
+ * refusal has the system offer its reasons ([rationale] true). A question dismissed without an
+ * answer leaves no reasons, which is the same silence as a refusal the system gives without
+ * showing anything; so the first such answer is not counted and the next tap asks again, but
+ * one coming back unanswered after an earlier ask ([askedBefore]) is, and the tap after it opens
+ * system settings rather than a question that may never show.
+ */
+fun refusedOnce(granted: Boolean, rationale: Boolean, askedBefore: Boolean): Boolean = !granted && (rationale || askedBefore)
 
 /** Whether this launcher is the home app: the home role from Android 10, before it whichever app answers home. */
 internal fun isDefaultHome(context: Context): Boolean =

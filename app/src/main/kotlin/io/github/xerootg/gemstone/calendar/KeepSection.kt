@@ -33,6 +33,7 @@ import io.github.xerootg.gemstone.ui.NoteText
 import io.github.xerootg.gemstone.ui.gemUnits
 import io.github.xerootg.gemstone.ui.rememberPullDown
 import io.github.xerootg.gemstone.ui.Status
+import io.github.xerootg.gemstone.ui.TitleTone
 
 // How far a line indented under another in its checklist stands in, in units.
 private const val IndentUnits = 16f
@@ -140,6 +141,6 @@ private fun LineRow(lists: KeepLists, line: KeepItem) {
                 toggleableState = ToggleableState(line.checked)
             },
         detail = if (line.checked) "done" else "to do",
-        titleColor = if (line.checked) palette.dim else palette.text,
+        tone = if (line.checked) TitleTone.Dim else TitleTone.Full,
     ) { lists.setChecked(line.id, !line.checked) }
 }

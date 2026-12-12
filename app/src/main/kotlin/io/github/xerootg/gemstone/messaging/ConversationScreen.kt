@@ -27,6 +27,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import io.github.xerootg.gemstone.Screen
+import io.github.xerootg.gemstone.calendar.TimeSetting
+import io.github.xerootg.gemstone.calendar.rememberNow
+import io.github.xerootg.gemstone.calendar.rememberTimeSetting
 import io.github.xerootg.gemstone.GemApp
 import io.github.xerootg.gemstone.apps.launchApp
 import io.github.xerootg.gemstone.data.AppEntry
@@ -81,6 +84,12 @@ fun ConversationScreen(app: GemApp, screen: Screen.Conversation) {
         // Every item is keyed, so a message arriving above the reply box moves the box instead of
         // rebuilding it, which would close the keyboard in the middle of typing.
         val list = rememberLazyListState()
+        // Read once for the whole list: the minute, so midnight turns today's times into dates, and
+        // the zone and 12/24-hour choice, so changing either in the system's settings shows at once.
+        val now = rememberNow()
+        val clock = rememberTimeSetting(now)
+        // A form: the list keeps its foot above the keyboard, and the navigation bar's room is left
+        // out while the keyboard covers it; see [GemList].
         GemList(Modifier.gemContent(), list, top = ConversationTop, form = true) {
             if (live == null) {
                 item(key = "gone") { Status("the notification has gone: nothing newer shows here and replies have stopped") }
@@ -98,7 +107,7 @@ fun ConversationScreen(app: GemApp, screen: Screen.Conversation) {
             val conversation = shown ?: return@GemList
             val keys = messageKeys(conversation.messages)
             itemsIndexed(conversation.messages, key = { index, _ -> keys[index] }, contentType = { _, _ -> "message" }) { index, message ->
-                MessageBlock(message, conversation.group, faded = live == null, gapBelow = index < conversation.messages.lastIndex)
+                MessageBlock(message, conversation.group, now, clock, faded = live == null, gapBelow = index < conversation.messages.lastIndex)
             }
             item(key = "line") { Hairline(Modifier.padding(vertical = gemUnits(10f))) }
             if (live == null) {
@@ -170,16 +179,22 @@ private fun WithLine(app: GemApp, entry: AppEntry?, title: String, group: Boolea
 }
 
 /**
- * One message: who wrote it where that matters, when, and its text in full. [gapBelow] spaces
- * it from the next message; the last one leaves the spacing to the line under the messages.
+ * One message: who wrote it where that matters, when, and its text in full. [now] and [clock]
+ * are the minute and the phone's time setting its time is shown for. [gapBelow] spaces it from
+ * the next message; the last one leaves the spacing to the line under the messages.
  */
 @Composable
-private fun MessageBlock(message: Message, group: Boolean, faded: Boolean, gapBelow: Boolean) {
+private fun MessageBlock(message: Message, group: Boolean, now: Long, clock: TimeSetting, faded: Boolean, gapBelow: Boolean) {
     val palette = LocalPalette.current
     val context = LocalContext.current
-    val today = DateUtils.isToday(message.time)
-    val flags = DateUtils.FORMAT_SHOW_TIME or if (today) 0 else DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_ABBREV_MONTH
-    val time = DateUtils.formatDateTime(context, message.time, flags).lowercase()
+    // Worked out once per message rather than on every pass, as typing above it recomposes the list;
+    // again when midnight makes a message of today one of yesterday, which then shows its date, or
+    // when the zone or the 12/24-hour choice changes.
+    val today = remember(message.time, now, clock) { DateUtils.isToday(message.time) }
+    val time = remember(message.time, today, clock) {
+        val flags = DateUtils.FORMAT_SHOW_TIME or if (today) 0 else DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_ABBREV_MONTH
+        DateUtils.formatDateTime(context, message.time, flags).lowercase()
+    }
     Column(
         Modifier
             .padding(start = gemUnits(8f), end = gemUnits(8f), bottom = gemUnits(if (gapBelow) 12f else 0f))

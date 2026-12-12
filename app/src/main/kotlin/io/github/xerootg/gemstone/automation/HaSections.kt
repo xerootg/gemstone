@@ -14,8 +14,10 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import io.github.xerootg.gemstone.settings.AddServer
+import io.github.xerootg.gemstone.ui.SettingLink
+import io.github.xerootg.gemstone.motion.HeroOrigin
 import io.github.xerootg.gemstone.Screen
 import io.github.xerootg.gemstone.GemApp
 import io.github.xerootg.gemstone.automation.homeassistant.HA_PROVIDER
@@ -27,7 +29,6 @@ import io.github.xerootg.gemstone.automation.homeassistant.Way
 import io.github.xerootg.gemstone.automation.homeassistant.HomeAssistantActions
 import io.github.xerootg.gemstone.automation.homeassistant.haActionId
 import io.github.xerootg.gemstone.motion.gemPress
-import io.github.xerootg.gemstone.settings.SettingRow
 import io.github.xerootg.gemstone.sources.Account
 import io.github.xerootg.gemstone.ui.LocalOverlay
 import io.github.xerootg.gemstone.ui.LocalPalette
@@ -37,6 +38,8 @@ import io.github.xerootg.gemstone.ui.GemScreen
 import io.github.xerootg.gemstone.ui.Status
 import io.github.xerootg.gemstone.ui.Explain
 import io.github.xerootg.gemstone.ui.waiting
+import io.github.xerootg.gemstone.ui.TitleTone
+import io.github.xerootg.gemstone.ui.onOffLine
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -159,7 +162,7 @@ private fun HaSection(app: GemApp, ha: HomeAssistantActions, domain: String, foc
                 GemRow(
                     picked.name,
                     detail = line,
-                    titleColor = palette.faint,
+                    tone = TitleTone.Greyed,
                     onLongClick = { overlay.show(picked.name, listOfNotNull(toSettings, appEntry.takeIf { domain == HaDomain.LOCK })) },
                 ) { open(Screen.AutomationChoose(domain)) }
             } else {
@@ -178,7 +181,7 @@ private fun HaSection(app: GemApp, ha: HomeAssistantActions, domain: String, foc
  * sources page lists too, so there is only ever one of it.
  */
 @Composable
-fun HomeAssistantSettings(app: GemApp, open: (Screen) -> Unit) {
+fun HomeAssistantSettings(app: GemApp, open: (Screen, HeroOrigin?) -> Unit) {
     val ha by app.automation.homeAssistant.collectAsState()
     val status by app.automation.homeAssistantStatus.collectAsState()
     val accounts by app.sources.accounts.collectAsState()
@@ -191,8 +194,8 @@ fun HomeAssistantSettings(app: GemApp, open: (Screen) -> Unit) {
     LaunchedEffect(server) { server?.refresh() }
     val saved = accounts.firstOrNull { it.kind == Account.HOME_ASSISTANT }
     if (saved == null) {
-        SettingRow("sign in to a server", detail = "for its scenes and door locks on the automation page") {
-            open(Screen.Account(null, Account.HOME_ASSISTANT))
+        SettingLink("sign in to a server", title = AddServer, detail = "for its scenes and door locks on the automation page") {
+            open(Screen.Account(null, Account.HOME_ASSISTANT), it)
         }
     } else {
         val state = when {
@@ -210,17 +213,18 @@ fun HomeAssistantSettings(app: GemApp, open: (Screen) -> Unit) {
             }
         }
         val about = saved.summary(null)
-        SettingRow(
+        SettingLink(
             saved.label,
+            key = saved.id,
             // No state yet is a read still on its way.
             detail = if (state == null) waiting("$about · ${HomeAssistantActions.READING}") else "$about · $state",
             onLongClick = { overlay.show(saved.label, listOf(MenuAction("sign out") { app.sources.remove(saved.id) })) },
             holdLabel = "sign out",
-        ) { open(Screen.Account(saved.id, Account.HOME_ASSISTANT)) }
+        ) { open(Screen.Account(saved.id, Account.HOME_ASSISTANT), it) }
     }
     for (domain in listOf(HaDomain.SCENE, HaDomain.LOCK)) {
         val count = server?.let { app.automation.choices.chosen(it.server, domain).orEmpty().size } ?: 0
-        SettingRow(
+        SettingLink(
             "choose ${plural(domain)}",
             detail = when {
                 server == null -> null
@@ -233,7 +237,7 @@ fun HomeAssistantSettings(app: GemApp, open: (Screen) -> Unit) {
                 saved != null -> "home assistant cannot be used right now: see the server above"
                 else -> "sign in to a home assistant server first"
             },
-        ) { open(Screen.AutomationChoose(domain)) }
+        ) { open(Screen.AutomationChoose(domain), it) }
     }
 }
 
@@ -308,8 +312,8 @@ private fun EntityPicker(app: GemApp, ha: HomeAssistantActions, domain: String) 
             val gone = view.read && entity.id !in byId
             GemRow(
                 entity.name,
-                detail = (if (on) "on" else "off") + if (gone) " · ${HomeAssistantActions.GONE}" else "",
-                titleColor = if (on) palette.accent else Color.Unspecified,
+                checked = on,
+                detail = onOffLine(on, HomeAssistantActions.GONE.takeIf { gone }),
                 onLongClick = if (on) {
                     { overlay.show(entity.name, moveEntries(index, chosen.size) { app.automation.choices.move(ha.server, domain, entity.id, it) }) }
                 } else {

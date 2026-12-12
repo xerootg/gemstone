@@ -35,6 +35,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import io.github.xerootg.gemstone.motion.HeroOrigin
 import io.github.xerootg.gemstone.GemApp
 import io.github.xerootg.gemstone.Screen
 import io.github.xerootg.gemstone.motion.LocalTransition
@@ -61,6 +62,12 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import io.github.xerootg.gemstone.ui.SettingRow
+import io.github.xerootg.gemstone.ui.SettingLink
+import io.github.xerootg.gemstone.ui.ChoiceGroup
+import io.github.xerootg.gemstone.ui.ChoiceOption
+import io.github.xerootg.gemstone.ui.SettingsTop
+import io.github.xerootg.gemstone.ui.SettingsLead
 
 /** How the Vikunja account stands, in one line. */
 internal fun vikunjaLine(state: VikunjaAccount.State): String = when (state) {
@@ -75,7 +82,7 @@ internal fun vikunjaLine(state: VikunjaAccount.State): String = when (state) {
  * the providers found are asked for again.
  */
 @Composable
-fun VikunjaAccountScreen(app: GemApp, open: (Screen) -> Unit) {
+fun VikunjaAccountScreen(app: GemApp, open: (Screen, HeroOrigin?) -> Unit) {
     val vikunja = app.vikunja
     val state by vikunja.account.state.collectAsState()
     GemScreen("vikunja", contentTop = SettingsTop) {
@@ -102,22 +109,16 @@ private fun SignedIn(vikunja: Vikunja, state: VikunjaAccount.State.SignedIn) {
     Explain("signed in as ${state.user} through ${state.via}, at $host. your open tasks show under to-do on the calendar page, and those due today in home's today.", form = true)
     Explain("new tasks go to", top = 8f)
     Spacer(Modifier.height(gemUnits(8f)))
-    ChoiceGroup {
-        // Blocked only once vikunja has said none is set, not while that is still being read.
-        SettingRow(
-            "your default project",
-            selected = state.project == 0L,
-            blocked = if (default == 0L) "none is set in vikunja's own settings; pick a project below" else null,
-            detail = if (default == null) "read from vikunja with your tasks" else projects.firstOrNull { it.id == default }?.title,
-        ) {
-            // Off the main thread: the account's lock is also held while a renewal seals its session.
-            scope.launch(Dispatchers.IO) { vikunja.account.chooseProject(0) }
-        }
-        for (project in projects) {
-            SettingRow(VikunjaTodo.pathOf(project, projects), selected = state.project == project.id) {
-                scope.launch(Dispatchers.IO) { vikunja.account.chooseProject(project.id) }
-            }
-        }
+    // Blocked only once vikunja has said none is set, not while that is still being read.
+    val usual = ChoiceOption(
+        0L,
+        "your default project",
+        blocked = if (default == 0L) "none is set in vikunja's own settings; pick a project below" else null,
+        detail = if (default == null) "read from vikunja with your tasks" else projects.firstOrNull { it.id == default }?.title,
+    )
+    ChoiceGroup(listOf(usual) + projects.map { ChoiceOption(it.id, VikunjaTodo.pathOf(it, projects)) }, state.project) { id ->
+        // Off the main thread: the account's lock is also held while a renewal seals its session.
+        scope.launch(Dispatchers.IO) { vikunja.account.chooseProject(id) }
     }
     if (projects.isEmpty()) Explain("your projects show here once they have been read.")
     Spacer(Modifier.height(gemUnits(16f)))
@@ -129,7 +130,7 @@ private fun SignedIn(vikunja: Vikunja, state: VikunjaAccount.State.SignedIn) {
 }
 
 @Composable
-private fun SignedOut(vikunja: Vikunja, state: VikunjaAccount.State.SignedOut, open: (Screen) -> Unit) {
+private fun SignedOut(vikunja: Vikunja, state: VikunjaAccount.State.SignedOut, open: (Screen, HeroOrigin?) -> Unit) {
     val scope = rememberCoroutineScope()
     var address by rememberSaveable { mutableStateOf(state.server.orEmpty()) }
     var found by remember { mutableStateOf<Vikunja.LookUp.Found?>(null) }
@@ -162,11 +163,11 @@ private fun SignedOut(vikunja: Vikunja, state: VikunjaAccount.State.SignedOut, o
     found?.let { ways ->
         Spacer(Modifier.height(gemUnits(16f)))
         for (provider in ways.providers) {
-            SettingRow("sign in with ${provider.name.ifBlank { provider.key }}") { open(Screen.VikunjaSignIn(ways, provider)) }
+            SettingLink("sign in with ${provider.name.ifBlank { provider.key }}", title = "sign in") { open(Screen.VikunjaSignIn(ways, provider), it) }
         }
         if (ways.local) {
-            SettingRow("sign in with a user name and password", detail = "typed here and sent to your server; neither is kept") {
-                open(Screen.VikunjaPassword(ways))
+            SettingLink("sign in with a user name and password", title = "sign in", detail = "typed here and sent to your server; neither is kept") {
+                open(Screen.VikunjaPassword(ways), it)
             }
         }
     }

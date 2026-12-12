@@ -85,7 +85,7 @@ private fun ChapterList(playback: Playback, chapters: List<Chapter>) {
                     title = chapter.title,
                     detail = chapterDetail(chapter),
                     number = (index + 1).toString(),
-                    highlight = index == at,
+                    playing = if (at < 0) null else index == at,
                     onLongClick = null,
                     onClick = { playback.seek(chapter.startMs) },
                 )
@@ -116,7 +116,8 @@ private fun QueueList(app: GemApp, playback: Playback) {
                     title = item.title,
                     detail = item.subtitle,
                     number = (at + 1).toString(),
-                    highlight = at == index,
+                    // With no current place known nothing is marked, rather than every row dimmed.
+                    playing = if (index < 0) null else at == index,
                     onLongClick = { queueMenu(overlay, playback, app.library, app.ratingSaver, mix, item, at, queue.size) },
                     onClick = { playback.skipTo(at) },
                 )

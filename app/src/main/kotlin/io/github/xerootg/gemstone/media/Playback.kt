@@ -198,6 +198,14 @@ class Playback(private val context: Context) {
         if (items.isEmpty()) return
         queueRequests.ask()
         _starting.value = true
+        // The session may turn the items down, or never be reached at all, and then no item ever
+        // appears: stop waiting after a while so the screen says nothing is playing. Counted from
+        // the command, not from the connection, which may never come.
+        startWait?.cancel()
+        startWait = scope.launch {
+            delay(START_WAIT_MS)
+            _starting.value = false
+        }
         val spoken = PlaybackRules.isSpokenQueue(items)
         val start = startIndex.coerceIn(items.indices)
         val queued = items.mapIndexed { at, item -> item.toMediaItem(placed = !resume && at == start) }
@@ -207,13 +215,6 @@ class Playback(private val context: Context) {
             if (spoken) {
                 it.shuffleModeEnabled = false
                 it.repeatMode = Player.REPEAT_MODE_OFF
-            }
-            // The session may turn the items down, and then no item ever appears: stop
-            // waiting after a while so the screen says nothing is playing.
-            startWait?.cancel()
-            startWait = scope.launch {
-                delay(START_WAIT_MS)
-                _starting.value = false
             }
             it.setMediaItems(queued, start, startMs.coerceAtLeast(0))
             it.prepare()
@@ -427,7 +428,11 @@ class Playback(private val context: Context) {
         }
         val current = player.currentMediaItem?.toPlayable()
         _current.value = current
-        if (current != null) _starting.value = false
+        if (current != null) {
+            _starting.value = false
+            startWait?.cancel()
+            startWait = null
+        }
         _currentIndex.value = if (player.mediaItemCount == 0) -1 else player.currentMediaItemIndex
         _state.value = PlaybackRules.playState(player.playbackState, player.playWhenReady, player.isPlaying)
         _ongoing.value = PlaybackRules.isOngoing(player.playbackState, player.playWhenReady, player.mediaItemCount)

@@ -4,7 +4,6 @@ import io.github.xerootg.gemstone.ui.GemList
 import android.os.Process
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -17,8 +16,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import io.github.xerootg.gemstone.GemApp
 import io.github.xerootg.gemstone.data.AppEntry
-import io.github.xerootg.gemstone.motion.LocalBack
-import io.github.xerootg.gemstone.settings.SettingRow
+import io.github.xerootg.gemstone.motion.LocalFinish
+import io.github.xerootg.gemstone.ui.ChoiceGroup
+import io.github.xerootg.gemstone.ui.ChoiceOption
 import io.github.xerootg.gemstone.ui.Explain
 import io.github.xerootg.gemstone.ui.EntryKind
 import io.github.xerootg.gemstone.ui.GemIcon
@@ -35,7 +35,7 @@ import io.github.xerootg.gemstone.ui.gemUnits
 @Composable
 fun MailAccountFormScreen(app: GemApp, id: String?) {
     val existing = remember(id) { app.mail.accounts.value.firstOrNull { it.id == id } }
-    val back = LocalBack.current
+    val finish = LocalFinish.current
     val context = LocalContext.current
     val apps by app.apps.apps.collectAsState()
     val writers = remember(apps) { mailWriters(context) }
@@ -70,9 +70,8 @@ fun MailAccountFormScreen(app: GemApp, id: String?) {
                 Explain(about, form = true)
             }
             if (existing == null) {
-                items(choices, key = { it.key }) { entry ->
-                    val each = entry.component.packageName
-                    SettingRow(entry.label.lowercase(), selected = each == pkg) { pkg = each }
+                item(key = "apps") {
+                    ChoiceGroup(choices.map { ChoiceOption(it.component.packageName, it.label.lowercase()) }, pkg) { pkg = it }
                 }
                 item(key = "match") {
                     GemTextBox(match, { match = it }, matchPrompt(chosen?.let(MailApp::of), label), kind = EntryKind.Name)
@@ -93,7 +92,7 @@ fun MailAccountFormScreen(app: GemApp, id: String?) {
                     } else if (chosen != null) {
                         app.mail.add(chosen, name, match)
                     }
-                    back()
+                    finish()
                 }
             }
         }

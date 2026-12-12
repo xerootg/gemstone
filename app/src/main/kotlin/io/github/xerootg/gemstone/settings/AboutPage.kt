@@ -22,6 +22,7 @@ import io.github.xerootg.gemstone.ui.GemScreen
 import io.github.xerootg.gemstone.ui.GemText
 import io.github.xerootg.gemstone.ui.GemType
 import io.github.xerootg.gemstone.ui.gemUnits
+import io.github.xerootg.gemstone.ui.SettingsTail
 
 /**
  * An information page: plain lines of text that cannot be tapped. The main fact is large and
@@ -37,7 +38,8 @@ private const val PictureGap = 26f
 fun AboutPage() {
     val context = LocalContext.current
     val palette = LocalPalette.current
-    val version = remember { context.packageManager.getPackageInfo(context.packageName, 0).versionName }
+    // A build may carry no version name; then the line names none rather than reading "null".
+    val version = remember { context.packageManager.getPackageInfo(context.packageName, 0).versionName?.let { "version $it" } ?: "no version name" }
     GemScreen(SettingPage.About.title) {
         val scroll = rememberScrollState()
         Column(
@@ -54,7 +56,7 @@ fun AboutPage() {
             // paragraph. Set tight, the first two lines' boxes rise a little into their rows.
             Box {
                 GemText(stringResource(R.string.app_name).lowercase(), GemType.InfoMain, Modifier.hangFrom(-8f, GemType.InfoMain))
-                GemText("version $version", GemType.SettingLine, Modifier.hangFrom(15f, GemType.SettingLine), color = palette.text.copy(alpha = 0.6f))
+                GemText(version, GemType.SettingLine, Modifier.hangFrom(15f, GemType.SettingLine), color = palette.text.copy(alpha = 0.6f))
                 GemText(
                     "free software under the GNU GPL v3. the Selawik font is used under the SIL Open Font License. " +
                         "YouTube Music songs are played with NewPipe Extractor (GPL v3), and its client and sign-in follow InnerTune and Metrolist (both GPL v3). " +

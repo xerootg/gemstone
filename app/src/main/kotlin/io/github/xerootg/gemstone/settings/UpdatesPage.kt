@@ -21,6 +21,7 @@ import io.github.xerootg.gemstone.updates.ReleaseState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import io.github.xerootg.gemstone.ui.Explain
+import io.github.xerootg.gemstone.ui.SettingRow
 
 /**
  * The launcher's own updates: asks GitHub for the newest release as the page opens, and says in

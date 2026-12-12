@@ -29,14 +29,20 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.sp
+import java.text.Normalizer
 import kotlin.math.ceil
 
 const val IndexLetters = "#ABCDEFGHIJKLMNOPQRSTUVWXYZ"
 
-/** The letter a name files under; everything that is not a letter goes under '#'. */
+/**
+ * The letter a name files under, always one the index can reach. An accented letter files under
+ * its plain one ("Émile" under E); anything else that is not A to Z (digits, symbols, letters of
+ * other alphabets) goes under '#'.
+ */
 fun groupLetter(name: String): String {
     val first = name.trim().firstOrNull() ?: return "#"
-    return if (first.isLetter()) first.uppercaseChar().toString() else "#"
+    val plain = Normalizer.normalize(first.toString(), Normalizer.Form.NFD).first().uppercaseChar()
+    return if (plain in 'A'..'Z') plain.toString() else "#"
 }
 
 /**
@@ -195,6 +201,7 @@ fun AlphabetScrubber(present: Set<String>, modifier: Modifier = Modifier, onLett
                 letter,
                 MarkerShape.Row,
                 backed = true,
+                silent = true,
                 modifier = Modifier
                     .align(Alignment.TopEnd)
                     .offset { IntOffset(-markerLeft.roundToPx(), (fingerY - slot.toPx() / 2).toInt().coerceAtLeast(0)) },

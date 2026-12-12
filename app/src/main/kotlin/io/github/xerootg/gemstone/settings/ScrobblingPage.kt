@@ -5,6 +5,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import io.github.xerootg.gemstone.motion.HeroOrigin
 import io.github.xerootg.gemstone.Screen
 import io.github.xerootg.gemstone.GemApp
 import io.github.xerootg.gemstone.messaging.countWord
@@ -18,6 +19,7 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import io.github.xerootg.gemstone.ui.Explain
 import io.github.xerootg.gemstone.ui.GroupGap
 import io.github.xerootg.gemstone.ui.Heading
+import io.github.xerootg.gemstone.ui.SettingLink
 
 /**
  * The scrobbling page: what it does, how sending goes, a row to the ListenBrainz account, the
@@ -25,7 +27,7 @@ import io.github.xerootg.gemstone.ui.Heading
  * whether or not a token is saved, so the owner can pick what is reported before the first play.
  */
 @Composable
-internal fun ColumnScope.ScrobblingSettings(app: GemApp, onOpen: (Screen) -> Unit) {
+internal fun ColumnScope.ScrobblingSettings(app: GemApp, onOpen: (Screen, HeroOrigin?) -> Unit) {
     val settings = app.scrobbling.settings
     val on by settings.on.collectAsState()
     val picked by settings.picked.collectAsState()
@@ -47,7 +49,7 @@ internal fun ColumnScope.ScrobblingSettings(app: GemApp, onOpen: (Screen) -> Uni
 
     Explain("reports the songs this launcher plays to your listenbrainz account. videos are never reported.")
     Explain(statusLine(account, refused, unreadable, stuck, on, waiting), top = 8f)
-    SettingRow("listenbrainz account") { onOpen(Screen.ScrobbleAccount) }
+    SettingLink("listenbrainz account", title = "listenbrainz") { onOpen(Screen.ScrobbleAccount, it) }
     Choices(ScrobbleChoices, on, settings::chooseOn, spoken = "scrobbling")
 
     val sources = scrobbleSources(

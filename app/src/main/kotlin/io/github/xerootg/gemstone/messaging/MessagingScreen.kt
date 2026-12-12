@@ -2,11 +2,17 @@ package io.github.xerootg.gemstone.messaging
 
 import io.github.xerootg.gemstone.ui.GemList
 import io.github.xerootg.gemstone.ui.AllLines
+import android.os.Process
+import android.os.SystemClock
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import io.github.xerootg.gemstone.Screen
 import io.github.xerootg.gemstone.GemApp
@@ -21,6 +27,7 @@ import io.github.xerootg.gemstone.ui.GemPivot
 import io.github.xerootg.gemstone.ui.GemRow
 import io.github.xerootg.gemstone.ui.GemScreen
 import io.github.xerootg.gemstone.ui.Status
+import kotlinx.coroutines.delay
 
 private const val NothingNew = "nothing new. a conversation shows here only while its notification is up; this page keeps no history"
 
@@ -39,11 +46,23 @@ fun MessagingScreen(app: GemApp, open: (Screen, HeroOrigin?) -> Unit) {
     }
 }
 
+/** How long, in frames, the inbox waits for the listener before saying it is not running. */
+private const val ListenerGrace = 60
+
 @Composable
 private fun NewSection(app: GemApp, inbox: Inbox, open: (Screen, HeroOrigin?) -> Unit) {
     val context = LocalContext.current
     val overlay = LocalOverlay.current
     val state = rememberLazyListState()
+    // Just after the launcher starts the system takes a moment to connect the listener, so for
+    // the first second of the process nothing shows rather than a line that flashes and goes.
+    // Counted from the process start, so a later visit with the listener down says so at once.
+    val left = GemMotion.frames(ListenerGrace).toLong() - (SystemClock.uptimeMillis() - Process.getStartUptimeMillis())
+    var patient by remember { mutableStateOf(left <= 0) }
+    LaunchedEffect(Unit) {
+        if (left > 0) delay(left)
+        patient = true
+    }
     // Inbox rows answer a hold sooner than library rows; the app rows under "apps" keep the
     // library pace that their press look is built for.
     HoldTiming(GemMotion.SocialHoldMenu) {
@@ -57,7 +76,7 @@ private fun NewSection(app: GemApp, inbox: Inbox, open: (Screen, HeroOrigin?) ->
                         onClick = { openNotificationAccess(context) },
                     )
                 }
-                !inbox.connected -> item {
+                !inbox.connected -> if (patient) item {
                     GemRow(
                         title = "waiting for the system",
                         detail = "access is allowed, but the system has not started reading notifications yet. tap to ask it again",

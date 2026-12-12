@@ -31,6 +31,7 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import io.github.xerootg.gemstone.motion.HeroOrigin
 import io.github.xerootg.gemstone.Screen
 import io.github.xerootg.gemstone.GemApp
 import io.github.xerootg.gemstone.motion.LocalTransition
@@ -45,63 +46,106 @@ import io.github.xerootg.gemstone.ui.Explain
 import io.github.xerootg.gemstone.ui.waiting
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import io.github.xerootg.gemstone.ui.SettingRow
+import io.github.xerootg.gemstone.ui.SettingLink
+import io.github.xerootg.gemstone.ui.ChoiceGroup
+import io.github.xerootg.gemstone.ui.ChoiceOption
+import io.github.xerootg.gemstone.ui.SettingsTop
+import io.github.xerootg.gemstone.ui.SettingsLead
 
-/** What turning on the YouTube Music catalogue means, in three plain sentences. */
-private const val YtMusicHint = "youtube music in the marketplace uses the service's unofficial interface, so it can stop working " +
-    "whenever the service changes. using it this way is outside the service's terms of service. " +
-    "while it is on, it is also asked about each artist whose page you open, and the artist of the song on now playing."
+/** What turning on YouTube Music or YouTube videos means, in plain sentences. */
+private const val YtHint = "youtube music and youtube videos use the service's unofficial web interfaces, so they can stop working " +
+    "whenever the service changes. using them this way is outside the service's terms of service."
+
+private const val YtMusicDetail = "youtube music: in the marketplace, for mixes, and asked about each artist whose page you open and the song on now playing."
+
+private const val YtVideosDetail = "youtube videos: subscriptions, channels and search in videos; tapping a video opens it in youtube."
 
 /** What signing in means, said before the browser view opens. */
 private const val SignInWarning = "this is not an official sign-in. it keeps a session for your google account on this phone, " +
     "sealed with a key that never leaves it. using it is outside the service's terms, and carries some risk of the account " +
     "being restricted. you can sign out at any time, which deletes the session from this phone."
 
-private const val SwitchOnFirst = "switch youtube music on first."
+private const val SwitchOnFirst = "switch youtube music or youtube videos on first."
 
 internal const val NoWebView = "this phone's web view cannot be used right now: update or enable android system webview, then try again."
 
 /**
- * The YouTube Music page: what it is, on or off, and the optional sign-in under them. Switching
- * it off while signed in asks once, in one line, since it also signs out. Signed in, the page
+ * The YouTube settings page: what it is, separate on/off switches for YouTube Music and YouTube
+ * videos, and one shared optional sign-in under them. Switching the last active one off while
+ * signed in asks once, in one line, since having both off also signs out. Signed in, the page
  * names the account and offers sign out, and once after signing in asks whether to send the
- * ratings the phone holds of the catalogue's songs to the account.
+ * ratings the phone holds of YouTube Music's songs to the account.
  */
 @Composable
-internal fun YtMusicSettings(app: GemApp, open: (Screen) -> Unit) {
+internal fun YtMusicSettings(app: GemApp, open: (Screen, HeroOrigin?) -> Unit) {
     val prefs = app.prefs
     val account = app.ytMusicAccount
-    val on by prefs.ytMusic.collectAsState()
+    val musicOn by prefs.ytMusic.collectAsState()
+    val videosOn by prefs.ytVideos.collectAsState()
+    val anyOn = musicOn || videosOn
     val state by account.state.collectAsState()
-    // While the sealed session is still being opened it may be there, so switching off asks first then too.
+    // While the sealed session is still being opened it may be there, so turning both off asks first then too.
     val mayBeSignedIn = state !is YtMusicAccount.State.SignedOut
-    var confirmOff by rememberSaveable { mutableStateOf(false) }
-    Explain(YtMusicHint)
-    ChoiceGroup {
-        SettingRow("on", selected = on) {
-            confirmOff = false
-            prefs.chooseYtMusic(true)
+    // Which switch was tapped off while it was the only one on and the account may be signed in.
+    var confirmOff by rememberSaveable { mutableStateOf<String?>(null) }
+    Explain(YtHint)
+    Spacer(Modifier.height(gemUnits(8f)))
+    Explain(YtMusicDetail)
+    ChoiceGroup(
+        listOf(ChoiceOption(true, "on", spoken = "youtube music, on"), ChoiceOption(false, "off", spoken = "youtube music, off")),
+        musicOn,
+    ) { choice ->
+        if (!choice && musicOn && !videosOn && mayBeSignedIn) {
+            confirmOff = "music"
+        } else {
+            confirmOff = null
+            prefs.chooseYtMusic(choice)
         }
-        SettingRow("off", selected = !on) { if (mayBeSignedIn) confirmOff = true else prefs.chooseYtMusic(false) }
     }
-    if (confirmOff && on && mayBeSignedIn) {
-        Explain("switching it off also signs you out, deleting the session from this phone.", Modifier.announced())
+    Spacer(Modifier.height(gemUnits(12f)))
+    Explain(YtVideosDetail)
+    ChoiceGroup(
+        listOf(ChoiceOption(true, "on", spoken = "youtube videos, on"), ChoiceOption(false, "off", spoken = "youtube videos, off")),
+        videosOn,
+    ) { choice ->
+        if (!choice && videosOn && !musicOn && mayBeSignedIn) {
+            confirmOff = "videos"
+        } else {
+            confirmOff = null
+            prefs.chooseYtVideos(choice)
+        }
+    }
+    val pending = confirmOff
+    val stillLast = (pending == "music" && musicOn && !videosOn) || (pending == "videos" && videosOn && !musicOn)
+    if (stillLast && mayBeSignedIn) {
+        Spacer(Modifier.height(gemUnits(8f)))
+        Explain("switching both off also signs you out, deleting the session from this phone.", Modifier.announced())
         SettingRow("switch off and sign out") {
-            confirmOff = false
+            confirmOff = null
             account.signOut()
-            prefs.chooseYtMusic(false)
+            if (pending == "music") prefs.chooseYtMusic(false) else prefs.chooseYtVideos(false)
         }
     }
     Spacer(Modifier.height(gemUnits(16f)))
     when (val now = state) {
         YtMusicAccount.State.Opening -> Unit
         is YtMusicAccount.State.SignedIn -> {
-            Explain("signed in as ${now.name}. likes and dislikes go to your account, and your library and picks show in the marketplace.")
-            SettingRow("sign out") { account.signOut() }
-            RatingOffer(account)
+            val scopeNote = when {
+                musicOn && videosOn -> "used for youtube music ratings, library and picks, and youtube video subscriptions and channels."
+                videosOn -> "used for your youtube subscriptions and channels in videos."
+                else -> "likes and dislikes go to your account, and your library and picks show in the marketplace."
+            }
+            Explain("signed in as ${now.name}. $scopeNote")
+            SettingRow("sign out") {
+                confirmOff = null
+                account.signOut()
+            }
+            if (musicOn) RatingOffer(account)
         }
         is YtMusicAccount.State.SignedOut -> {
             now.line?.let { Explain(it, Modifier.announced()) }
-            SettingRow("sign in", blocked = if (on) null else SwitchOnFirst) { open(Screen.YtMusicWarning) }
+            SettingLink("sign in", blocked = if (anyOn) null else SwitchOnFirst) { open(Screen.YtMusicWarning, it) }
         }
     }
 }
@@ -127,12 +171,13 @@ internal fun Modifier.announced() = semantics { liveRegion = LiveRegionMode.Poli
 
 /** What signing in means, in a few sentences; only "continue" goes on to the browser view. */
 @Composable
-fun YtMusicWarningScreen(app: GemApp, open: (Screen) -> Unit) {
-    val on by app.prefs.ytMusic.collectAsState()
+fun YtMusicWarningScreen(app: GemApp, open: (Screen, HeroOrigin?) -> Unit) {
+    val musicOn by app.prefs.ytMusic.collectAsState()
+    val videosOn by app.prefs.ytVideos.collectAsState()
     SettingPageFrame("sign in") {
         Explain(SignInWarning)
         Spacer(Modifier.height(gemUnits(16f)))
-        SettingRow("continue", blocked = if (on) null else SwitchOnFirst) { open(Screen.YtMusicSignIn) }
+        SettingLink("continue", title = "sign in", blocked = if (musicOn || videosOn) null else SwitchOnFirst) { open(Screen.YtMusicSignIn, it) }
     }
 }
 

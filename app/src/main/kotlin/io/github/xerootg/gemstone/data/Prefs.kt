@@ -199,6 +199,15 @@ class Prefs(context: Context) {
      */
     val ytMusic: StateFlow<Boolean> = _ytMusic
 
+    private val _ytVideos = MutableStateFlow(stored.ytVideos)
+
+    /**
+     * Whether YouTube videos (subscriptions, channels and search) show in the videos section.
+     * Off by default: it uses the service's unofficial web interface, and while off nothing is
+     * asked of the service.
+     */
+    val ytVideos: StateFlow<Boolean> = _ytVideos
+
     /**
      * The apps (owner keys) whose conversations the messaging page shows, or null until the
      * owner has chosen; until then the page uses its suggestions.
@@ -269,6 +278,11 @@ class Prefs(context: Context) {
     fun chooseYtMusic(value: Boolean) {
         _ytMusic.value = value
         store.edit { putBoolean(SettingValues.KEY_YT_MUSIC, value) }
+    }
+
+    fun chooseYtVideos(value: Boolean) {
+        _ytVideos.value = value
+        store.edit { putBoolean(SettingValues.KEY_YT_VIDEOS, value) }
     }
 
     fun moveHomeSection(section: HomeSection, by: Int) {
@@ -365,15 +379,13 @@ class Prefs(context: Context) {
         writeList("recents", recents)
     }
 
-    /**
-     * Whether this app has asked for [permission] before. Android only says "asked and refused
-     * for good" by not showing its question, which looks the same as "never asked".
-     */
-    fun hasAsked(permission: String) = store.getBoolean("$ASKED$permission", false)
+    private val answers = PermissionAnswers(context.getSharedPreferences(StoredFiles.PERMISSION_ANSWERS, Context.MODE_PRIVATE), store)
 
-    fun noteAsked(permission: String) {
-        store.edit { putBoolean("$ASKED$permission", true) }
-    }
+    /** See [PermissionAnswers.hasRefused]. */
+    fun hasRefused(permission: String) = answers.hasRefused(permission)
+
+    /** See [PermissionAnswers.noteAnswer]. */
+    fun noteAnswer(permission: String, granted: Boolean, rationale: Boolean) = answers.noteAnswer(permission, granted, rationale)
 
     private fun readList(name: String): List<String> = listIn(store, name)
 
@@ -385,8 +397,11 @@ class Prefs(context: Context) {
         /** The home pins, one encoded pin a line. */
         const val KEY_PINS = "pins"
 
-        /** Whether a permission was asked for is kept under this and its name. */
-        const val ASKED = "asked:"
+        /** Whether a permission was asked for is kept under this and its name, in [StoredFiles.PERMISSION_ANSWERS]. */
+        const val ASKED = PermissionAnswers.ASKED
+
+        /** Whether the owner refused a permission is kept under this and its name, in [StoredFiles.PERMISSION_ANSWERS]. */
+        const val REFUSED = PermissionAnswers.REFUSED
 
         /** The apps of the shortcuts pinned on home in [store], read without making a whole [Prefs]. */
         fun shortcutApps(store: SharedPreferences): List<String> =

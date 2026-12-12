@@ -67,6 +67,9 @@ class MarkerShape(
 /** How thick the outline is, in units. */
 private const val FrameWidth = 2f
 
+/** How wide a held marker's letter glows, in units, so it spreads with the marker's size. */
+private const val GlowBlur = 6f
+
 /** The letter sits slightly behind its frame. */
 private val LetterScale = GemMotion.depthScale(20f)
 
@@ -78,7 +81,8 @@ private val LetterScale = GemMotion.depthScale(20f)
  *
  * [backed] fills the square faintly with the background, for a marker that floats over a list
  * so the rows under it do not show through its letter. [onClickLabel] tells a screen reader
- * what a tap does.
+ * what a tap does. A [silent] marker is only a picture to a screen reader: one that rides beside
+ * the finger repeats the index it points at, and is not a place in the list to jump to.
  *
  * Held, a marker that can be tapped lights up after a moment: the outline goes to full, the
  * letter glows and a soft highlight shows around the square. Released, all of it goes at once.
@@ -91,6 +95,7 @@ fun LetterMarker(
     unit: Dp = gemUnits(1f),
     active: Boolean = true,
     backed: Boolean = false,
+    silent: Boolean = false,
     onClickLabel: String? = null,
     onClick: (() -> Unit)? = null,
 ) {
@@ -99,10 +104,10 @@ fun LetterMarker(
     val lit by remember(hold) { derivedStateOf { hold.level > 0f } }
     // A plain click rather than gemHold: a marker with nothing under it must not answer at all.
     // A marker that only heads its group is a heading to a screen reader, so it can jump by them.
-    val tap = if (onClick != null) {
-        Modifier.clickable(hold.source, indication = null, enabled = active, onClickLabel = onClickLabel, onClick = onClick)
-    } else {
-        Modifier.semantics { heading() }
+    val tap = when {
+        onClick != null -> Modifier.clickable(hold.source, indication = null, enabled = active, onClickLabel = onClickLabel, onClick = onClick)
+        silent -> Modifier.clearAndSetSemantics {}
+        else -> Modifier.semantics { heading() }
     }
     Box(
         modifier
@@ -146,6 +151,7 @@ fun LetterMarker(
             val style = GemType.Marker.copy(fontSize = letterSize, color = palette.text.copy(alpha = if (active) 1f else 0.25f)).onCanvas()
             val baseline = TypeRule.baselineBelow(0f, shape.letterSize.value, LocalGemFace.current.ascent(GemType.Marker.fontWeight))
             val hang = Modifier.baselineAtPx { (unit * baseline).toPx() }
+            val blur = with(LocalDensity.current) { (unit * GlowBlur).toPx() }
             Box(
                 Modifier
                     .offset(unit * shape.letterX, unit * shape.letterY)
@@ -162,7 +168,7 @@ fun LetterMarker(
                     BasicText(
                         letter,
                         hang.clearAndSetSemantics {},
-                        style = style.copy(shadow = Shadow(palette.text.copy(alpha = 0.8f), blurRadius = 24f)),
+                        style = style.copy(shadow = Shadow(palette.text.copy(alpha = 0.8f), blurRadius = blur)),
                         maxLines = 1,
                         softWrap = false,
                     )

@@ -51,7 +51,7 @@ internal class SubsonicMarket(private val source: SubsonicSource, override val n
 
     // The server sends every genre at once; the pages are cut from that, in name order.
     override suspend fun genres(page: PageAsk) = asked {
-        val all = source.call("getGenres").genres?.genre.orEmpty()
+        val all = source.call("getGenres", market = true).genres?.genre.orEmpty()
             .mapNotNull(map::genre)
             .sortedBy { LocalLibrary.sortKey(it.name) }
             .map { MarketGenre(it.id.key, it.name) }
@@ -64,12 +64,12 @@ internal class SubsonicMarket(private val source: SubsonicSource, override val n
 
     override suspend fun genreSongs(genre: MarketGenre, page: PageAsk) = asked {
         val size = size(page)
-        val found = source.call("getSongsByGenre", "genre" to genre.key, "count" to "$size", "offset" to "${page.from}").songsByGenre?.song.orEmpty()
+        val found = source.call("getSongsByGenre", "genre" to genre.key, "count" to "$size", "offset" to "${page.from}", market = true).songsByGenre?.song.orEmpty()
         MarketPage(found.filterNot { it.isVideo }.map(::songOf), more = found.size >= size, next = page.from + found.size)
     }
 
     override suspend fun album(key: String) = asked {
-        val entry = source.call("getAlbum", "id" to key).album ?: throw notFound()
+        val entry = source.call("getAlbum", "id" to key, market = true).album ?: throw notFound()
         val album = MarketAlbum(
             key = entry.id,
             title = LocalLibrary.clean(entry.name) ?: LocalLibrary.UNKNOWN,
@@ -112,7 +112,7 @@ internal class SubsonicMarket(private val source: SubsonicSource, override val n
     // One kind of result at a time: the counts not given are zero, so the server sends none of them.
     private suspend fun search(query: String, vararg counts: Pair<String, String>): SearchResult {
         val none = listOf("artistCount", "albumCount", "songCount").filter { kind -> counts.none { it.first == kind } }.map { it to "0" }
-        return source.call("search3", "query" to query, *none.toTypedArray(), *counts).searchResult3 ?: SearchResult()
+        return source.call("search3", "query" to query, *none.toTypedArray(), *counts, market = true).searchResult3 ?: SearchResult()
     }
 
     private suspend fun albumList(type: String, page: PageAsk, vararg extra: Pair<String, String>) = asked {
@@ -122,7 +122,7 @@ internal class SubsonicMarket(private val source: SubsonicSource, override val n
     }
 
     private suspend fun albumEntries(type: String, page: PageAsk, vararg extra: Pair<String, String>): List<MarketAlbum> =
-        source.call("getAlbumList2", "type" to type, "size" to "${page.count}", "offset" to "${page.from}", *extra)
+        source.call("getAlbumList2", "type" to type, "size" to "${page.count}", "offset" to "${page.from}", *extra, market = true)
             .albumList2?.album.orEmpty().map(::albumOf)
 
     private fun albumOf(entry: AlbumEntry): MarketAlbum {

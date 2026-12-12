@@ -1,4 +1,4 @@
-package io.github.xerootg.gemstone.settings
+package io.github.xerootg.gemstone.ui
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,17 +19,9 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.semantics.toggleableState
-import androidx.compose.ui.state.ToggleableState
+import io.github.xerootg.gemstone.motion.HeroOrigin
 import io.github.xerootg.gemstone.motion.rememberHold
 import io.github.xerootg.gemstone.motion.gemHold
-import io.github.xerootg.gemstone.ui.heardWords
-import io.github.xerootg.gemstone.ui.LocalPalette
-import io.github.xerootg.gemstone.ui.RowText
-import io.github.xerootg.gemstone.ui.GemType
-import io.github.xerootg.gemstone.ui.hangFrom
-import io.github.xerootg.gemstone.ui.gemUnits
-import io.github.xerootg.gemstone.ui.Explain
 
 /** Where the settings pages' content starts (units), and the room before their first row. */
 const val SettingsTop = 75f
@@ -41,15 +33,17 @@ const val SettingsTail = 64f
 /**
  * A row of the settings pages: one name, 48 units tall, 8 in, and nothing else on it. On a
  * page of choices [selected] says whether this is the current one: the current choice is at
- * full brightness and the others dimmed, and a screen reader hears which is selected. A row
+ * full brightness and the others at [UnchosenAlpha], and a screen reader hears which is selected.
+ * Pages pick one value through a [ChoiceGroup] rather than setting [selected] themselves. A row
  * that cannot be used ([blocked] says why) stays in place, greyed, with the reason under it.
- * [leading] stands before the name, as the accent page's swatches do; [nameModifier] lets the
- * top list follow where a name is, for the header word to grow from. A name wraps to
- * [nameLines]; the top list keeps one, since its header word grows from a single line.
+ * [leading] stands before the name, as the accent page's swatches do; [nameModifier] lets a
+ * [SettingLink] follow where its name is, for the header word to grow from. A name wraps to
+ * [nameLines]; the top list keeps one.
  * [clickLabel] tells a screen reader what a tap does where the name alone does not. Where the
  * name alone does not say what the row is for (an "on" among several), [spoken] is what a
- * screen reader says for it instead. A row that is one of several that may be on at once is a
- * [checkbox] to a screen reader, rather than one choice of many. A row whose reason is already
+ * screen reader says for it instead. A row that is one of several that may be on at once says so
+ * through [checked] instead of [selected]: its name dims while off as a choice's does, and a
+ * screen reader hears "checked" or "not checked" ahead of the [context]. A row whose reason is already
  * said once above it, for all its neighbours, keeps it off the page ([showReason] false) and only
  * greys; a screen reader still hears it. [context] names what the row belongs to, for a screen
  * reader moving from control to control past rows whose names alone ("on", "off") say nothing.
@@ -62,13 +56,13 @@ fun SettingRow(
     name: String,
     modifier: Modifier = Modifier,
     selected: Boolean? = null,
+    checked: Boolean? = null,
     blocked: CharSequence? = null,
     nameModifier: Modifier = Modifier,
     nameLines: Int = 2,
     leading: (@Composable () -> Unit)? = null,
     clickLabel: String? = null,
     spoken: String? = null,
-    checkbox: Boolean = false,
     showReason: Boolean = true,
     context: String? = null,
     detail: CharSequence? = null,
@@ -80,22 +74,20 @@ fun SettingRow(
     val hold = rememberHold()
     val color = when {
         blocked != null -> palette.faint
-        selected == false -> palette.text.copy(alpha = 0.6f)
+        selected != null -> palette.text.copy(alpha = chosenAlpha(selected))
+        checked != null -> palette.text.copy(alpha = chosenAlpha(checked))
         else -> palette.text
     }
     Column(
         modifier
+            .then(if (checked != null) Modifier.chosen(checked) else Modifier)
             .fillMaxWidth()
             .heightIn(min = gemUnits(48f))
             .then(if (blocked == null) Modifier.gemHold(hold, onLongClick, onClick, onClickLabel = clickLabel, onLongClickLabel = holdLabel) else Modifier)
             // One control to a screen reader: its name, the reason it is blocked, and its state,
             // even when a blocked row has no click to merge them.
             .semantics(mergeDescendants = true) {
-                if (selected != null && checkbox) {
-                    // Heard as checked or not, rather than selected.
-                    toggleableState = ToggleableState(selected)
-                    role = Role.Checkbox
-                } else if (selected != null) {
+                if (selected != null) {
                     this.selected = selected
                     role = Role.RadioButton
                 } else {
@@ -106,10 +98,12 @@ fun SettingRow(
                 // Said after the state, so the state is still heard first; a waiting reason by its words.
                 val unseen = blocked?.takeUnless { showReason }?.let(::heardWords)
                 if (context != null || unseen != null) {
+                    // A state description stands in for the words a screen reader would say for the
+                    // state itself, so they are put back first.
                     val state = when {
-                        selected == null -> null
-                        checkbox -> if (selected) "checked" else "not checked"
-                        else -> if (selected) "selected" else "not selected"
+                        selected != null -> if (selected) "selected" else "not selected"
+                        checked != null -> if (checked) "checked" else "not checked"
+                        else -> null
                     }
                     stateDescription = listOfNotNull(state, context, unseen).joinToString(", ")
                 }
@@ -131,3 +125,43 @@ fun SettingRow(
         Spacer(Modifier.height(gemUnits(8f)))
     }
 }
+
+/**
+ * A [SettingRow] that opens a page. Where the page's header word is the row's name, the name
+ * grows into it when tapped and shrinks back into it on the way back: [open] is handed where the
+ * name was, to push with the page, and the name hides while the header stands in for it. Where
+ * the page is headed by another word ([title], when it is not [name]), a word taking the name's
+ * place would be seen to swap, so [open] is handed nothing and the header grows from its default
+ * place while the name stays put. [key] tells this name apart from others on the page that read
+ * the same (two accounts with one label). The rest is as on [SettingRow].
+ */
+@Composable
+fun SettingLink(
+    name: String,
+    modifier: Modifier = Modifier,
+    title: String = name,
+    key: String = name,
+    blocked: CharSequence? = null,
+    nameLines: Int = 2,
+    clickLabel: String? = null,
+    showReason: Boolean = true,
+    detail: CharSequence? = null,
+    onLongClick: (() -> Unit)? = null,
+    holdLabel: String? = null,
+    open: (HeroOrigin?) -> Unit,
+) {
+    val word = if (title == name) rememberHeroWord(key) else null
+    SettingRow(
+        name,
+        modifier,
+        blocked = blocked,
+        nameModifier = word?.let { Modifier.heroWord(it) } ?: Modifier,
+        nameLines = nameLines,
+        clickLabel = clickLabel,
+        showReason = showReason,
+        detail = detail,
+        onLongClick = onLongClick,
+        holdLabel = holdLabel,
+    ) { open(word?.origin()) }
+}
+

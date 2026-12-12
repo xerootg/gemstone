@@ -13,6 +13,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import io.github.xerootg.gemstone.ui.SettingLink
+import io.github.xerootg.gemstone.motion.HeroOrigin
 import io.github.xerootg.gemstone.GemApp
 import io.github.xerootg.gemstone.Screen
 import io.github.xerootg.gemstone.automation.CANNOT_SEAL
@@ -21,7 +23,6 @@ import io.github.xerootg.gemstone.automation.moveEntries
 import io.github.xerootg.gemstone.contacts.entryOf
 import io.github.xerootg.gemstone.motion.LocalEntryKeep
 import io.github.xerootg.gemstone.motion.LocalInFront
-import io.github.xerootg.gemstone.settings.SettingRow
 import io.github.xerootg.gemstone.ui.EntryKind
 import io.github.xerootg.gemstone.ui.GemIcon
 import io.github.xerootg.gemstone.ui.Explain
@@ -49,7 +50,7 @@ const val GONE = "this link is no longer saved"
  * says so and writes nothing over it until the owner chooses to read it again or start anew.
  */
 @Composable
-fun ChatLinkSettings(app: GemApp, open: (Screen) -> Unit) {
+fun ChatLinkSettings(app: GemApp, open: (Screen, HeroOrigin?) -> Unit) {
     val links by app.chatLinks.store.items.collectAsState()
     val unreadable by app.chatLinks.store.unreadable.collectAsState()
     val overlay = LocalOverlay.current
@@ -73,15 +74,16 @@ fun ChatLinkSettings(app: GemApp, open: (Screen) -> Unit) {
                         overlay.show("remove ${link.name}?", listOf(MenuAction(REMOVED) { app.chatLinks.remove(link.id) }))
                     }
                 key(link.id) {
-                    SettingRow(
+                    SettingLink(
                         link.name,
+                        key = link.id,
                         detail = link.target?.let { "${it.app.id} · ${it.kind}" } ?: NOT_READ,
                         onLongClick = { overlay.show(link.name, menu) },
                         holdLabel = "move or remove",
-                    ) { open(Screen.ChatLinkForm(link.id)) }
+                    ) { open(Screen.ChatLinkForm(link.id), it) }
                 }
             }
-            SettingRow(ADD, detail = ADD_DETAIL) { open(Screen.ChatLinkForm(null)) }
+            SettingLink(ADD, detail = ADD_DETAIL) { open(Screen.ChatLinkForm(null), it) }
         }
     }
 }

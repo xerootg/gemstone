@@ -13,7 +13,7 @@ val Screen.motion: ScreenMotion
         is Screen.Setting, Screen.Sources, Screen.YtMusicWarning, Screen.KeepAccount -> ScreenMotion.SettingPage
         is Screen.Form -> ScreenMotion.Form
         is Screen.MusicAlbum, is Screen.VideoShow, is Screen.VideoSeason, is Screen.VideoDetail,
-        is Screen.PodcastShow, is Screen.PodcastEpisode, is Screen.Audiobook,
+        is Screen.YouTubeChannel, is Screen.PodcastShow, is Screen.PodcastEpisode, is Screen.Audiobook,
         -> ScreenMotion.ItemPage
         is Screen.MusicGenre -> ScreenMotion.GenrePage
         Screen.NowPlaying -> ScreenMotion.NowPlaying

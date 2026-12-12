@@ -126,12 +126,16 @@ internal class SubsonicRatings(
 
     // The playlist called [name] as it is now on the server. One that has gone or been renamed
     // since it was last read is looked for by name again, in case it was made again elsewhere.
+    // Some servers answer a deleted playlist with a bare HTTP not-found instead of the API's own
+    // code; that too is looked for again by name. Any other failure is the server's trouble and
+    // is not tried again.
     private suspend fun fresh(name: String, known: String?, find: suspend (String) -> String?): Held {
         val id = known ?: find(name) ?: return Held(null, emptyList())
         return try {
             read(id, name)
         } catch (e: SubsonicException) {
-            if (e.code != NOT_FOUND || known == null) throw e
+            val gone = e.code == NOT_FOUND || e.status == HTTP_NOT_FOUND
+            if (!gone || known == null) throw e
             fresh(name, null, find)
         }
     }
@@ -219,5 +223,6 @@ internal class SubsonicRatings(
 
         /** The API's "not found", which a deleted playlist answers with. */
         private const val NOT_FOUND = 70
+        private const val HTTP_NOT_FOUND = 404
     }
 }

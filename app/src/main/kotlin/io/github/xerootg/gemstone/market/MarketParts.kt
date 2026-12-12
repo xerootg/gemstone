@@ -53,6 +53,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 /** Why a page about something from a catalogue that has since gone shows nothing. */
@@ -90,7 +92,7 @@ internal class Shelf<T>(val parts: List<ShelfPart<T>>?, val more: (String) -> Un
 internal fun <T> rememberShelf(name: String, providers: List<MarketProvider>, vararg keys: Any?, copy: Any? = null, ask: ShelfAsk<T>): Shelf<T> {
     val keep = LocalEntryKeep.current
     val held = keep.keep("shelf-$name", listOf(providers, *keys)) {
-        KeptShelf(MarketShelf(providers, ask = ask), this, copy).also { kept -> launch { kept.shelf.load() } }
+        KeptShelf(MarketShelf(providers, ask = ask), this, copy).also { it.start() }
     }
     LaunchedEffect(held, copy) { held.readFor(copy) }
     val parts by held.shelf.parts.collectAsState()
@@ -98,16 +100,23 @@ internal fun <T> rememberShelf(name: String, providers: List<MarketProvider>, va
 }
 
 // A kept shelf, the scope its reads run in (ended when the shelf is replaced), and the catalogue
-// copy it was last read for. Only the main thread touches [readAt] and [reading].
-private class KeptShelf<T>(val shelf: MarketShelf<T>, private val scope: CoroutineScope, private var readAt: Any?) {
+// copy it was last read for. Only the main thread touches [readAt] and [reading]. Reads run off
+// the main thread and take turns: a re-read for a newer copy calls off the one out before it,
+// and starts only once that one has let go, so however many come in a row, an older answer can
+// never land over a newer one. One called off while still waiting its turn never reads at all.
+internal class KeptShelf<T>(val shelf: MarketShelf<T>, private val scope: CoroutineScope, private var readAt: Any?) {
+    private val turn = Mutex()
     private var reading: Job? = null
+
+    fun start() {
+        reading = scope.launch { turn.withLock { shelf.load() } }
+    }
 
     fun readFor(copy: Any?) {
         if (copy == readAt) return
         readAt = copy
-        // A newer copy makes a re-read still out for an older one moot.
         reading?.cancel()
-        reading = scope.launch { shelf.reload() }
+        reading = scope.launch { turn.withLock { shelf.reload() } }
     }
 }
 

@@ -1,7 +1,7 @@
 package io.github.xerootg.gemstone.contacts
 
 import io.github.xerootg.gemstone.ui.GemList
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
 import io.github.xerootg.gemstone.ui.AllLines
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.lazy.items
@@ -27,8 +27,11 @@ import io.github.xerootg.gemstone.email.writeFrom
 import io.github.xerootg.gemstone.ui.rememberReturns
 import androidx.compose.foundation.layout.Box
 import androidx.compose.ui.Alignment
-import io.github.xerootg.gemstone.ui.AlphabetScrubber
-import io.github.xerootg.gemstone.ui.groupLetter
+import io.github.xerootg.gemstone.ui.LetterIndex
+import io.github.xerootg.gemstone.ui.listFoot
+import io.github.xerootg.gemstone.ui.LetterRow
+import io.github.xerootg.gemstone.ui.Lettered
+import io.github.xerootg.gemstone.ui.lettered
 import io.github.xerootg.gemstone.data.Contact
 import io.github.xerootg.gemstone.data.ContactMethods
 import io.github.xerootg.gemstone.data.Pin
@@ -86,42 +89,34 @@ fun ContactsScreen(app: GemApp, requestAccess: () -> Unit, onOpen: (Contact) -> 
 private fun ContactList(app: GemApp, contacts: List<Contact>, grouped: Boolean, empty: String, onOpen: (Contact) -> Unit) {
     val overlay = LocalOverlay.current
     val listState = rememberLazyListState()
-    // A null entry is a letter header for the contact that follows it.
-    val rows = remember(contacts, grouped) {
-        buildList<Pair<String?, Contact>> {
-            var letter = ""
-            for (contact in contacts) {
-                val next = groupLetter(contact.name)
-                if (grouped && next != letter) {
-                    letter = next
-                    add(next to contact)
-                }
-                add(null to contact)
-            }
+    // Gathered by letter as the library lists are, so names the system sorts after Z (other
+    // alphabets) join the one '#' group the index reaches. The starred page has no markers.
+    val list = remember(contacts, grouped) {
+        if (grouped) {
+            lettered(contacts, Contact::name) { "c${it.id}" }
+        } else {
+            Lettered(contacts.map { LetterRow.Item(it, "c${it.id}") })
         }
     }
-    val present = remember(rows) { rows.mapNotNull { it.first }.toSet() }
     Box(Modifier.fillMaxSize()) {
         GemList(state = listState, empty = empty.takeIf { contacts.isEmpty() }, index = grouped) {
-            items(rows, key = { row -> (row.first ?: "c") + row.second.id }) { (header, contact) ->
-                if (header != null) {
-                    LetterMarker(header, MarkerShape.Row)
-                } else {
-                    GemRow(
-                        title = contact.name,
-                        onLongClick = { contactActions(app, overlay, contact) },
-                        quick = true,
-                        onClick = { onOpen(contact) },
-                    )
+            items(list.rows, key = { it.key }) { row ->
+                when (row) {
+                    is LetterRow.Header -> LetterMarker(row.letter, MarkerShape.Row)
+                    is LetterRow.Item -> {
+                        val contact = row.item
+                        GemRow(
+                            title = contact.name,
+                            onLongClick = { contactActions(app, overlay, contact) },
+                            quick = true,
+                            onClick = { onOpen(contact) },
+                        )
+                    }
                 }
             }
         }
-        if (grouped && present.isNotEmpty()) {
-            AlphabetScrubber(present, Modifier.align(Alignment.CenterEnd).navigationBarsPadding()) { letter ->
-                val target = rows.indexOfFirst { it.first == letter }
-                if (target >= 0) listState.requestScrollToItem(target)
-            }
-        }
+        // The same index the library lists use, kept clear of the bottom bar as they are.
+        if (grouped) LetterIndex(list, null, Modifier.align(Alignment.CenterEnd).padding(bottom = listFoot()), listState::requestScrollToItem)
     }
 }
 

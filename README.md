@@ -215,6 +215,13 @@ with Jetpack Compose. Licensed under the GNU GPL v3.
   how far you got, and what it is about, as the server tells it. The small play button on a
   film's or an episode's picture plays it at once (hold the row to play from the start); a show
   opens to its seasons, and a season to its episodes, each with its picture.
+  When YouTube videos is switched on in settings, youtube, the twist adds subscriptions (your
+  subscription feed, newest first, pulled down to refresh), channels (your subscription list,
+  each channel opening to its uploads) and search (video search, working signed in or out) after
+  the phone's videos. Subscriptions and channels use the same optional Google sign-in as YouTube
+  Music, over YouTube's unofficial web interface, sent only to `www.youtube.com` over https and
+  never along a redirect; tapping any YouTube video opens it in YouTube (or the browser) rather
+  than playing it in the launcher's own player, and holding a video offers opening its channel.
 - **Pictures**: the owner's Immich library, after videos on home. With no Immich server the page
   is one row that leads to adding one. Signed in, it is a twist of albums and timeline: the
   albums by name, and the timeline's months, newest first, each a tile two across with a picture
@@ -286,11 +293,11 @@ with Jetpack Compose. Licensed under the GNU GPL v3.
   "agenda" lists what is still to come, day by day, reading further ahead as it scrolls, up to a
   year. "to-do" lists your open Vikunja tasks from every project that is not archived, grouped
   overdue, today, each later day, then no due date; each row shows the task's title, its project,
-  when it is due, a high priority in the accent colour, and its labels. A tap ticks a task done at
+  when it is due, a high priority in words, and its labels. A tap ticks a task done at
   once; if Vikunja does not take it, the tick is undone and one line says so. A ticked task stays,
   dimmed, until you leave the page, so a second tap takes the tick back. Holding a task opens its
-  Vikunja page in the browser. Above the list, a box and add (with "due today" to give it today's
-  date, at 23:59) add a task to your default project in Vikunja, or the project picked in settings;
+  Vikunja page in the browser. Above the list, a box, a choice of "due today" (today's date, at
+  23:59) or "no date", and add add a task to your default project in Vikunja, or the project picked in settings;
   with neither, add is greyed and says where to pick one. Pull the list down to read it again.
   Tasks are read only while the calendar or home's today part is shown, at most every two minutes
   unless pulled, never in the background; the last ones read are kept in no-backup storage, so
@@ -629,10 +636,12 @@ with Jetpack Compose. Licensed under the GNU GPL v3.
   (follows the system, dark, light), accent colour (follows the system's wallpaper accent on
   Android 12 and later, or one of six fixed colours), typeface, app icons, hidden apps, now playing
   controls (always shown, or on touch), tilt (on or off), contacts access, notifications,
-  earbuds, youtube music (on or off), scrobbling, storage, automation, media sources, accounts
+  earbuds, youtube (youtube music and youtube videos, on or off, with one shared optional sign-in), scrobbling, storage, automation, media sources, accounts
   (vikunja, nextcloud, google keep), backup, updates and about. A page of choices
   marks the current one by showing it at full brightness and the others dimmed; picking one
-  applies it at once. Home screen, contacts access and notifications have no page: one tap on
+  applies it at once. Every picker in the launcher marks its choice the same way, never by colour:
+  an either-or value is two plain rows, and a list where several may be on at once (messaging
+  apps, navigation apps, scenes and locks) dims those that are off and says on or off under each. Home screen, contacts access and notifications have no page: one tap on
   the row opens the system's choice of home app, asks for contacts (or, once allowed or refused
   for good, opens this app's page in system settings) or opens notification access, and a line
   under each name says how it stands now, read again on coming back.

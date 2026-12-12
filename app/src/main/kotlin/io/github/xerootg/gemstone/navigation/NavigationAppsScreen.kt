@@ -3,21 +3,20 @@ package io.github.xerootg.gemstone.navigation
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import io.github.xerootg.gemstone.Screen
 import io.github.xerootg.gemstone.GemApp
 import io.github.xerootg.gemstone.apps.AppIcon
 import io.github.xerootg.gemstone.data.AppEntry
-import io.github.xerootg.gemstone.motion.LocalBack
+import io.github.xerootg.gemstone.motion.LocalFinish
 import io.github.xerootg.gemstone.ui.LetteredList
-import io.github.xerootg.gemstone.ui.LocalPalette
 import io.github.xerootg.gemstone.ui.RowPictureLarge
 import io.github.xerootg.gemstone.ui.GemRow
 import io.github.xerootg.gemstone.ui.GemScreen
 import io.github.xerootg.gemstone.ui.lettered
 import io.github.xerootg.gemstone.ui.gemUnits
 import io.github.xerootg.gemstone.ui.Explain
+import io.github.xerootg.gemstone.ui.onOffLine
 
 /**
  * The apps that take a map address, and any other the owner has added, each switched on or off
@@ -26,7 +25,6 @@ import io.github.xerootg.gemstone.ui.Explain
 @Composable
 fun NavigationAppsScreen(app: GemApp, open: (Screen) -> Unit) {
     val nav = rememberNavigation(app)
-    val palette = LocalPalette.current
     val on = nav.chosen.mapTo(HashSet()) { it.component.packageName }
     GemScreen("navigation apps") {
         Explain(
@@ -48,8 +46,8 @@ fun NavigationAppsScreen(app: GemApp, open: (Screen) -> Unit) {
             val chosen = pkg in on
             GemRow(
                 title = entry.label,
-                detail = appLine(chosen, pkg in nav.standIn, modesFor(pkg, pkg in nav.takesGeo)),
-                titleColor = if (chosen) palette.accent else Color.Unspecified,
+                checked = chosen,
+                detail = onOffLine(chosen, "default maps app".takeIf { pkg in nav.standIn }, modesFor(pkg, pkg in nav.takesGeo).joinToString(", ") { it.key }),
                 leading = if (app.prefs.showIcons) ({ AppIcon(app.apps, entry, gemUnits(RowPictureLarge)) }) else null,
                 pictureRow = true,
                 onClick = { app.places.chooseApp(pkg, !chosen, nav.standIn) },
@@ -59,13 +57,6 @@ fun NavigationAppsScreen(app: GemApp, open: (Screen) -> Unit) {
 }
 
 /**
- * An app's line in the picker: whether it is on, whether it is the default, and what it can do,
- * as bare modes, since the app's name is the row's title.
- */
-private fun appLine(on: Boolean, default: Boolean, modes: List<Mode>): String =
-    (if (on) "on" else "off") + (if (default) " · default maps app" else "") + " · " + modes.joinToString(", ") { it.key }
-
-/**
  * Every app of the owner's own profile not yet on the picker; a tap adds it, switched on. The
  * launcher itself is left out: going to a place with it would open it over itself.
  */
@@ -73,8 +64,7 @@ private fun appLine(on: Boolean, default: Boolean, modes: List<Mode>): String =
 fun NavigationAppAddScreen(app: GemApp) {
     val nav = rememberNavigation(app)
     val self = LocalContext.current.packageName
-    val back = LocalBack.current
-    val palette = LocalPalette.current
+    val finish = LocalFinish.current
     val on = nav.chosen.mapTo(HashSet()) { it.component.packageName }
     GemScreen("add an app") {
         Explain(
@@ -90,7 +80,7 @@ fun NavigationAppAddScreen(app: GemApp) {
                 pictureRow = true,
                 onClick = {
                     app.places.chooseApp(entry.component.packageName, true, nav.standIn)
-                    back()
+                    finish()
                 },
             )
         }

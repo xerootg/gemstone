@@ -41,7 +41,7 @@ private const val NoLibrary = "sign in to a catalogue in settings to see your li
 
 // YouTube Music is the only catalogue with a library, and its sign-in has a page of its own in
 // settings rather than one under the media sources, so a lapsed one leads there.
-private const val SignedOutHere = "not signed in: sign in again in settings, under youtube music"
+private const val SignedOutHere = "not signed in: sign in again in settings, under youtube"
 
 @Composable
 private fun rememberLibraryRecovery(app: GemApp, open: (Screen, HeroOrigin?) -> Unit): Recovery {

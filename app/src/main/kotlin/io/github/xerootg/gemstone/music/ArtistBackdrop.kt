@@ -26,8 +26,9 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.util.lerp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import io.github.xerootg.gemstone.GemApp
-import io.github.xerootg.gemstone.media.Artwork
 import io.github.xerootg.gemstone.media.Playable
 import io.github.xerootg.gemstone.media.Track
 import io.github.xerootg.gemstone.motion.GemMotion
@@ -38,6 +39,9 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 
 /**
@@ -86,6 +90,7 @@ fun ArtistBackdrop(
         val width = maxWidth * (360f / 272f)
         val height = maxHeight + gemUnits(4f)
         val px = with(LocalDensity.current) { maxOf(width, height).roundToPx() }
+        val lifecycle = LocalLifecycleOwner.current.lifecycle
         LaunchedEffect(picture, px, generation) {
             val top = layers.lastOrNull()
             if (top != null && picture == top.picture && px == top.px && generation == top.generation) {
@@ -100,7 +105,7 @@ fun ArtistBackdrop(
                 coroutineScope { layers.toList().map { async { it.alpha.animateTo(0f, fade()) } }.awaitAll() }
                 layers.clear()
                 if (picture == null) return@LaunchedEffect
-                image = retried(loader, picture, px) ?: return@LaunchedEffect
+                image = retried(lifecycle.currentStateFlow.map { it.isAtLeast(Lifecycle.State.STARTED) }) { loader.load(picture, px) }
             }
             val shown = image
             val layer = Layer(picture, px, generation, shown, withContext(Dispatchers.Default) { Tones.of(shown) })
@@ -153,17 +158,21 @@ private const val ScrimTo = 0.98f
 private fun fade() = tween<Float>(GemMotion.frames(FadeFrames), easing = LinearEasing)
 
 private const val RetryMs = 30_000L
-private const val Retries = 3
 
-// A picture that failed to load is tried again a few times, so a moment without a network does
-// not leave now playing bare for the rest of the artist's songs. One the source has none of is
-// remembered as missing by the loader, so trying it again asks nothing.
-private suspend fun retried(loader: Artwork, picture: String, px: Int): ImageBitmap? {
-    repeat(Retries) {
-        delay(RetryMs)
-        loader.load(picture, px)?.let { return it }
+/**
+ * A picture that failed to load is tried again every half minute for as long as it is wanted on
+ * screen, so a while without a network does not leave now playing bare for the rest of the
+ * artist's songs. Leaving the page or a new picture ends the tries. While the launcher is not
+ * on show ([started] false: another app in front, or the screen off) no try is made; the next
+ * waits for it to come back and is made then. One the source has none of is remembered as
+ * missing by the loader, so trying it again asks nothing.
+ */
+internal suspend fun <T : Any> retried(started: Flow<Boolean>, intervalMs: Long = RetryMs, load: suspend () -> T?): T {
+    while (true) {
+        delay(intervalMs)
+        started.first { it }
+        load()?.let { return it }
     }
-    return null
 }
 
 /**

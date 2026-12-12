@@ -32,20 +32,43 @@ import io.github.xerootg.gemstone.ui.LocalPalette
 import io.github.xerootg.gemstone.ui.Lettered
 import io.github.xerootg.gemstone.ui.MarkerShape
 import io.github.xerootg.gemstone.ui.GemPivot
+import io.github.xerootg.gemstone.ui.rememberPivotState
 import io.github.xerootg.gemstone.ui.GemRow
 import io.github.xerootg.gemstone.ui.GemScreen
 import io.github.xerootg.gemstone.ui.groupLetter
 import io.github.xerootg.gemstone.ui.lettered
+import io.github.xerootg.gemstone.ui.Seek
 import io.github.xerootg.gemstone.ui.Status
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
+ * The section names in the videos twist, in order: server films and television when a video server
+ * is signed in, the phone's own videos, and YouTube's subscription feed, subscription list and
+ * search after the phone's videos when YouTube videos is switched on. Empty when only the phone's
+ * videos are present (shown as a plain list without a twist).
+ */
+internal fun videoSections(hasServerVideos: Boolean, hasYouTubeVideos: Boolean): List<String> {
+    if (!hasServerVideos && !hasYouTubeVideos) return emptyList()
+    return buildList {
+        if (hasServerVideos) {
+            add("films")
+            add("television")
+        }
+        add("phone")
+        if (hasYouTubeVideos) {
+            add("subscriptions")
+            add("channels")
+            add("search")
+        }
+    }
+}
+
+/**
  * The videos page. With only the phone's own videos it is one list of them by name; once a
- * source lists films or television it becomes a twist page of films, television and the
- * phone's videos, with a line over the first two for each such source that cannot be read now.
- * Every list is read a page at a time as it nears its end.
+ * source lists films or television, or YouTube videos is switched on, it becomes a twist page
+ * with any YouTube sections (subscriptions, channels, search) after the phone's videos.
  */
 @Composable
 fun VideosScreen(app: GemApp, requestAccess: () -> Unit, open: (Screen, HeroOrigin?) -> Unit) {
@@ -55,10 +78,13 @@ fun VideosScreen(app: GemApp, requestAccess: () -> Unit, open: (Screen, HeroOrig
     // Followed so that adding or removing a server lays the page out again; the shelves
     // themselves are read as the sources are now, which [offered] may not yet have caught up to.
     app.library.offered.collectAsState().value
+    val ytVideosOn by app.prefs.ytVideos.collectAsState()
     val actions = rememberVideoActions(app, open)
     if (!ready) return
     val shelves = app.library.shelves
-    if (Shelf.Films !in shelves && Shelf.Television !in shelves) {
+    val hasServerVideos = Shelf.Films in shelves || Shelf.Television in shelves
+    val sections = videoSections(hasServerVideos, ytVideosOn)
+    if (sections.isEmpty()) {
         // A plain list page: the list starts where the twist page's sections do, and with no
         // twist it moves as any list page does, rising on the way in and sinking on the way back.
         GemScreen("videos", adjustContent = { PlainListMoves }) { PhoneVideos(app, actions, requestAccess) }
@@ -67,11 +93,13 @@ fun VideosScreen(app: GemApp, requestAccess: () -> Unit, open: (Screen, HeroOrig
     val troubles by app.library.troubles.collectAsState()
     val listed = troubles.filter { Shelf.Films in it.shelves || Shelf.Television in it.shelves }
     val palette = LocalPalette.current
+    val pivot = rememberPivotState { sections.size }
     GemScreen("videos", contentTop = 65f) {
         HoldTiming {
-            GemPivot(listOf("films", "television", "phone")) { page ->
+            GemPivot(sections, pivot = pivot) { page ->
+                val section = sections[page]
                 Column(Modifier.fillMaxSize()) {
-                    if (page < 2) {
+                    if (section == "films" || section == "television") {
                         // Tapping a server's line asks it again at once.
                         for (problem in listed) {
                             Status(
@@ -81,10 +109,13 @@ fun VideosScreen(app: GemApp, requestAccess: () -> Unit, open: (Screen, HeroOrig
                         }
                     }
                     Box(Modifier.weight(1f)) {
-                        when (page) {
-                            0 -> Films(app, actions, open, troubled = listed.isNotEmpty())
-                            1 -> Shows(app, open, troubled = listed.isNotEmpty())
-                            else -> Column { PhoneVideos(app, actions, requestAccess) }
+                        when (section) {
+                            "films" -> Films(app, actions, open, troubled = listed.isNotEmpty())
+                            "television" -> Shows(app, open, troubled = listed.isNotEmpty())
+                            "phone" -> Column { PhoneVideos(app, actions, requestAccess) }
+                            "subscriptions" -> YouTubeSubscriptionsSection(app, shown = pivot.settledSection == page, open = open)
+                            "channels" -> YouTubeChannelsSection(app, shown = pivot.settledSection == page, open = open)
+                            else -> YouTubeSearchSection(app, open = open)
                         }
                     }
                 }
@@ -186,7 +217,7 @@ private fun <T> VideoList(
     modifier: Modifier = Modifier,
     empty: String?,
     onNearEnd: () -> Unit,
-    onSeek: (String) -> Unit,
+    onSeek: suspend (String) -> Seek,
     row: @Composable (item: T) -> Unit,
 ) {
     LetteredList(list, modifier, MarkerShape.Picture, empty, onNearEnd, onSeek, row)

@@ -23,6 +23,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
@@ -144,6 +145,45 @@ class GemListTest {
         }
         // No bars in the test's window: the run-out alone.
         assertEquals(RunOut * unit, state.layoutInfo.afterContentPadding.toFloat(), 1f)
+    }
+
+    @Test
+    fun whileTypingAFormLeavesOutTheNavigationBarsRoom() {
+        // With no keyboard the foot keeps the bar's room; the keyboard's own room covers the bar.
+        assertEquals(48, footRoom(bars = 48, keyboard = 0))
+        assertEquals(0, footRoom(bars = 48, keyboard = 800))
+        assertEquals(8, footRoom(bars = 48, keyboard = 40))
+    }
+
+    @Test
+    fun aListTakesTheModifierAndThePlaceItIsGiven() {
+        // A page that pulls down to refresh, and watches how far it has scrolled, hands both to the frame.
+        var pulled = 0
+        val state = LazyListState()
+        compose {
+            GemList(Modifier.nestedScroll(rememberPullDown { pulled++ }), state) {
+                items((1..60).toList()) { Box(Modifier.fillMaxWidth().height(gemUnits(48f))) }
+            }
+        }
+        drag(100f, 500f, 300f)
+        assertEquals(1, pulled)
+        drag(100f, 800f, -500f)
+        assertTrue(state.firstVisibleItemIndex > 0)
+    }
+
+    @Test
+    fun anItemPageHandsItsPullAndPlaceToItsList() {
+        var pulled = 0
+        val state = LazyListState()
+        compose {
+            GemItemPage("page", "title", null, listModifier = Modifier.nestedScroll(rememberPullDown { pulled++ }), listState = state) {
+                items((1..60).toList()) { Box(Modifier.fillMaxWidth().height(gemUnits(48f))) }
+            }
+        }
+        drag(100f, 500f, 300f)
+        assertEquals(1, pulled)
+        drag(100f, 800f, -500f)
+        assertTrue(state.firstVisibleItemIndex > 0)
     }
 
     @Test

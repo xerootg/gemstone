@@ -43,6 +43,7 @@ import io.github.xerootg.gemstone.ui.Explain
 import io.github.xerootg.gemstone.ui.GroupGap
 import io.github.xerootg.gemstone.ui.Heading
 import kotlinx.coroutines.delay
+import io.github.xerootg.gemstone.ui.SettingRow
 
 /** How often the room taken is read again while the page is open, so it follows downloads and playing. */
 private const val UsageEveryMs = 2_000L
@@ -118,13 +119,18 @@ private fun NotificationRow(app: GemApp) {
     val activity = LocalActivity.current
     val allowed = readOnResume { downloadNotificationShown(NotificationManagerCompat.from(context)) }
     // The answer is read on coming back, as the question's own screen closes.
-    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
+    // Kept, and whether it counts as a refusal; see refusedOnce.
+    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (Build.VERSION.SDK_INT >= 33) {
+            val permission = Manifest.permission.POST_NOTIFICATIONS
+            app.prefs.noteAnswer(permission, granted, activity?.shouldShowRequestPermissionRationale(permission) == true)
+        }
+    }
     SettingRow("show download progress", blocked = if (allowed) "already shown in a notification." else null) {
         // Whether the question can still show: not yet allowed, and not refused for good.
         fun canAsk(permission: String) = ContextCompat.checkSelfPermission(context, permission) != PackageManager.PERMISSION_GRANTED &&
-            (!app.prefs.hasAsked(permission) || activity?.shouldShowRequestPermissionRationale(permission) == true)
+            (!app.prefs.hasRefused(permission) || activity?.shouldShowRequestPermissionRationale(permission) == true)
         if (Build.VERSION.SDK_INT >= 33 && canAsk(Manifest.permission.POST_NOTIFICATIONS)) {
-            app.prefs.noteAsked(Manifest.permission.POST_NOTIFICATIONS)
             ask.launch(Manifest.permission.POST_NOTIFICATIONS)
         } else {
             context.startActivity(

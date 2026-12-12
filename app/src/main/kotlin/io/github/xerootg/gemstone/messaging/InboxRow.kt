@@ -68,6 +68,9 @@ fun showConversationMenu(app: GemApp, overlay: OverlayState, conversation: Conve
     )
 }
 
+/** How thick the frame around a held picture is, in units: a hairline at any screen size. */
+private const val FrameStroke = 0.5f
+
 /**
  * The app's icon standing where a person's picture would. Held, a thin frame snaps on around
  * it and a soft highlight lights behind it.
@@ -76,6 +79,7 @@ fun showConversationMenu(app: GemApp, overlay: OverlayState, conversation: Conve
 fun AppPicture(app: GemApp, entry: AppEntry?, size: Dp, modifier: Modifier = Modifier, hold: HoldState? = null) {
     val palette = LocalPalette.current
     val label = entry?.label
+    val frame = gemUnits(FrameStroke)
     Box(
         modifier
             .size(size)
@@ -89,7 +93,7 @@ fun AppPicture(app: GemApp, entry: AppEntry?, size: Dp, modifier: Modifier = Mod
                     Brush.radialGradient(listOf(palette.text.copy(alpha = 0.8f * level), Color.Transparent)),
                     radius = this.size.minDimension * 0.73f,
                 )
-                drawRect(palette.text.copy(alpha = level), style = Stroke(width = 1.5f))
+                drawRect(palette.text.copy(alpha = level), style = Stroke(width = frame.toPx()))
             },
     ) {
         if (entry != null) {

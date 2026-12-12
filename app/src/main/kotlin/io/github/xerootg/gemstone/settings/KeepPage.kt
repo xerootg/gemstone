@@ -28,6 +28,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import io.github.xerootg.gemstone.motion.HeroOrigin
 import io.github.xerootg.gemstone.GemApp
 import io.github.xerootg.gemstone.Screen
 import io.github.xerootg.gemstone.keep.KeepAccount
@@ -43,6 +44,10 @@ import io.github.xerootg.gemstone.ui.waiting
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import io.github.xerootg.gemstone.ui.SettingRow
+import io.github.xerootg.gemstone.ui.SettingLink
+import io.github.xerootg.gemstone.ui.SettingsTop
+import io.github.xerootg.gemstone.ui.SettingsLead
 
 /** What signing in to Google Keep this way means, in plain sentences, with how to cut it off. */
 private const val KeepWarning = "google keep offers no way in for other apps, so this uses an unofficial method that some " +
@@ -65,7 +70,7 @@ internal fun keepLine(state: KeepAccount.State): String? = when (state) {
 
 /** Google Keep's page: what signing in means, read before anything else, then sign in, or the account signed in and sign out. */
 @Composable
-fun KeepAccountScreen(app: GemApp, open: (Screen) -> Unit) {
+fun KeepAccountScreen(app: GemApp, open: (Screen, HeroOrigin?) -> Unit) {
     val account = app.keepAccount
     val state by account.state.collectAsState()
     val scope = rememberCoroutineScope()
@@ -80,7 +85,7 @@ fun KeepAccountScreen(app: GemApp, open: (Screen) -> Unit) {
             }
             is KeepAccount.State.SignedOut -> {
                 now.line?.let { Explain(it, Modifier.announced()) }
-                SettingRow("sign in") { open(Screen.KeepSignIn) }
+                SettingLink("sign in") { open(Screen.KeepSignIn, it) }
             }
         }
     }

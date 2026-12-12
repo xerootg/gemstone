@@ -34,9 +34,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorProducer
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.clipRect
@@ -80,6 +80,8 @@ import io.github.xerootg.gemstone.motion.LocalContentLayer
 import io.github.xerootg.gemstone.motion.gemContent
 import io.github.xerootg.gemstone.motion.rememberContentLayer
 import io.github.xerootg.gemstone.motion.HoldTiming
+import io.github.xerootg.gemstone.motion.HoldState
+import io.github.xerootg.gemstone.motion.canvasPx
 import io.github.xerootg.gemstone.motion.rememberHold
 import io.github.xerootg.gemstone.motion.gemHold
 
@@ -101,18 +103,39 @@ private const val HeaderDeepScale = 14f / 6f
 private const val HeaderDeepLeft = 176f
 private const val HeaderDeepUp = 148f
 
+/** The size of the word the header grows from when no word was tapped: 20 points, 40 sp on the ramp. */
+private const val OriginSp = 40f
+
+/** How far down the screen the middle of that word is (units). */
+private const val OriginDown = 190f
+
 /**
- * The giant screen title. It is the tapped menu word grown large: on the way in it flies from
- * where that word was, on the way back it returns there. It sits dimmed behind the top of the
- * page, runs off the right edge, and keeps growing and fades away when the user goes deeper.
+ * Where the header grows from when nothing tapped gives it a word to grow from: a small word at
+ * the left edge, low on the screen, for a header at rest in [rest] on a screen [screenWidthPx]
+ * wide. Only its left edge, height and middle are used.
+ */
+internal fun defaultHeaderOrigin(rest: Rect, screenWidthPx: Float): Rect {
+    val height = rest.height * OriginSp / GemType.Giant.fontSize.value
+    val middle = canvasPx(OriginDown, screenWidthPx)
+    return Rect(0f, middle - height / 2f, rest.width * height / rest.height, middle + height / 2f)
+}
+
+/** The header's opacity [base], lifted toward full as its press lights it ([lit] 0..1). */
+internal fun headerAlpha(base: Float, lit: Float): Float = lerp(base, 1f, lit.coerceIn(0f, 1f))
+
+/**
+ * The giant screen title. It is the tapped word grown large: on the way in it grows from where
+ * that word was, on the way back it returns there; with no tapped word it grows from a small word
+ * low at the left edge and shrinks back to it. It sits dimmed behind the top of the page, runs off
+ * the right edge, and keeps growing and fades away when the user goes deeper. Held through
+ * [press], as the back button it is, it lights to full.
  */
 @Composable
-fun GiantHeader(text: String, modifier: Modifier = Modifier) {
+fun GiantHeader(text: String, modifier: Modifier = Modifier, press: HoldState? = null) {
     val transition = LocalTransition.current
     val palette = LocalPalette.current
     val tilt = LocalTilt.current
     var rest by remember { mutableStateOf<Rect?>(null) }
-    // The word flies only when there is a tapped word to fly from (or back to).
     val flying = transition.phase == Phase.EnterForward || transition.phase == Phase.ExitBack
 
     BasicText(
@@ -127,15 +150,16 @@ fun GiantHeader(text: String, modifier: Modifier = Modifier) {
             .onGloballyPositioned { rest = it.rootRect() }
             .graphicsLayer {
                 transformOrigin = TransformOrigin(0f, 0.5f)
-                val from = transition.hero?.bounds
                 val at = rest
                 val width = transition.screenWidthPx
-                if (flying && from != null) {
+                val lit = press?.level ?: 0f
+                if (flying) {
                     if (at == null || at.height == 0f) {
                         alpha = 0f
                         return@graphicsLayer
                     }
-                    // 0 at the menu word's place, 1 at rest.
+                    val from = transition.hero?.bounds ?: defaultHeaderOrigin(at, width)
+                    // 0 at the tapped word's place, 1 at rest.
                     val e = if (transition.phase == Phase.EnterForward) {
                         Settle.Standard.transform(transition.heroProgress())
                     } else {
@@ -146,32 +170,30 @@ fun GiantHeader(text: String, modifier: Modifier = Modifier) {
                     scaleY = scale
                     translationX = lerp(from.left - at.left, 0f, e)
                     translationY = lerp(from.center.y - at.center.y, 0f, e)
-                    alpha = lerp(HeaderFlightAlpha, HeaderRestAlpha, e)
-                    // The menu word it flies from is at the glass.
+                    // A press that sent the page back is still dimming as the word returns.
+                    alpha = headerAlpha(lerp(HeaderFlightAlpha, HeaderRestAlpha, e), lit)
+                    // The word it grows from is at the glass.
                     turnInDepth(tilt, HeaderDepth * e, width)
                     return@graphicsLayer
                 }
-                val p = transition.progress()
-                when (transition.phase) {
-                    Phase.Idle -> alpha = HeaderRestAlpha
-                    Phase.EnterForward -> alpha = HeaderRestAlpha * p
-                    Phase.ExitBack -> alpha = HeaderRestAlpha * (1f - p)
-                    Phase.ExitForward, Phase.EnterBack -> {
-                        // 0 at rest, 1 grown and gone. Timed with the page that leaves, which on
-                        // a return that fades up late is shorter than this screen's own part.
-                        val h = transition.heroProgress()
-                        val away = if (transition.phase == Phase.ExitForward) {
-                            Settle.Standard.transform(h)
-                        } else {
-                            1f - Settle.Soft.transform(h)
-                        }
-                        val scale = lerp(1f, HeaderDeepScale, away)
-                        scaleX = scale
-                        scaleY = scale
-                        translationX = -units(HeaderDeepLeft, width) * away
-                        translationY = -units(HeaderDeepUp, width) * away
-                        alpha = HeaderRestAlpha * (1f - away)
+                if (transition.phase == Phase.Idle) {
+                    alpha = headerAlpha(HeaderRestAlpha, lit)
+                } else {
+                    // Going deeper or coming back from deeper: 0 at rest, 1 grown and gone. Timed
+                    // with the page that leaves, which on a return that fades up late is shorter
+                    // than this screen's own part.
+                    val h = transition.heroProgress()
+                    val away = if (transition.phase == Phase.ExitForward) {
+                        Settle.Standard.transform(h)
+                    } else {
+                        1f - Settle.Soft.transform(h)
                     }
+                    val scale = lerp(1f, HeaderDeepScale, away)
+                    scaleX = scale
+                    scaleY = scale
+                    translationX = -units(HeaderDeepLeft, width) * away
+                    translationY = -units(HeaderDeepUp, width) * away
+                    alpha = HeaderRestAlpha * (1f - away)
                 }
                 // Growing as the user goes deeper is the word swelling as it fades, not a move in
                 // depth, so its shift stays that of its fixed depth.
@@ -239,15 +261,21 @@ private const val HeaderBaseline = 59f
 /**
  * The giant header in its resting place, and the strip across the top that goes back. The
  * word's baseline rests just above the title line, so the tops of its letters are cropped by
- * the screen and nothing of it reaches the lines below.
+ * the screen and nothing of it reaches the lines below. Holding the strip lights the word, so a
+ * back press is seen before the page moves.
  */
 @Composable
 fun PageHeader(title: String) {
     val back = LocalBack.current
-    GiantHeader(title, Modifier.offset(x = gemUnits(HeaderLeft)).baselineAt(HeaderBaseline))
+    val press = rememberHold(GemMotion.HeaderHold, GemMotion.HeaderSettle)
+    GiantHeader(title, Modifier.offset(x = gemUnits(HeaderLeft)).baselineAt(HeaderBaseline), press)
+    // The strip has no text of its own, so a screen reader is told what it is.
     Box(
-        Modifier.fillMaxWidth().height(gemUnits(65f))
-            .clickable(remember { MutableInteractionSource() }, indication = null) { back() },
+        Modifier
+            .fillMaxWidth()
+            .height(gemUnits(65f))
+            .semantics { contentDescription = "back" }
+            .gemHold(press, onLongClick = null, onClick = back, role = Role.Button),
     )
 }
 
@@ -274,7 +302,9 @@ const val RowPictureLarge = 60f
  * Nothing changes at the first touch, so scrolling past a row does not flash it; held, the name
  * glows and the detail brightens, then the menu opens. Rows of people and messages pass [quick]
  * and answer sooner. A row that cannot be used is greyed and takes no touch. [clickLabel] tells
- * a screen reader what a tap does where the title alone does not. [description], where given, is
+ * a screen reader what a tap does where the title alone does not. [tone] dims or greys the title;
+ * it never takes the accent. A row of a picker where several may be on at once passes [checked]:
+ * its title dims while off and a screen reader hears a check box. [description], where given, is
  * what a screen reader says for the whole row in place of its text, for a row whose text reads
  * badly aloud; the tap and the hold stay as they are.
  */
@@ -285,7 +315,8 @@ fun GemRow(
     detail: CharSequence? = null,
     detailLines: Int = 2,
     enabled: Boolean = true,
-    titleColor: Color = Color.Unspecified,
+    tone: TitleTone = TitleTone.Full,
+    checked: Boolean? = null,
     onLongClick: (() -> Unit)? = null,
     leading: (@Composable () -> Unit)? = null,
     pictureRow: Boolean = false,
@@ -305,6 +336,7 @@ fun GemRow(
     HoldTiming(if (quick) GemMotion.SocialHoldMenu else GemMotion.HoldMenu) {
         Row(
             modifier
+                .then(if (checked != null) Modifier.chosen(checked) else Modifier)
                 .fillMaxWidth()
                 .heightIn(min = gemUnits(if (detail == null && !big) 48f else 64f))
                 .then(description?.let { said(it, clickLabel, onClick, onLongClick, enabled) } ?: Modifier)
@@ -324,8 +356,11 @@ fun GemRow(
                     GemType.Item,
                     when {
                         !enabled -> palette.faint
-                        titleColor != Color.Unspecified -> titleColor
-                        else -> palette.text
+                        else -> when (tone) {
+                            TitleTone.Full -> palette.text.copy(alpha = checked?.let(::chosenAlpha) ?: 1f)
+                            TitleTone.Dim -> palette.dim
+                            TitleTone.Greyed -> palette.faint
+                        }
                     },
                     Modifier.hangFrom(nameTop, GemType.Item),
                     glow = hold::level,
@@ -485,7 +520,7 @@ private fun MenuPanel(state: OverlayState, actions: List<MenuAction>) {
                 state.title,
                 GemType.MenuTitle,
                 Modifier.padding(horizontal = gemUnits(8f)).hangFrom(MenuTitleTop, GemType.MenuTitle),
-                color = palette.accentOnText,
+                color = palette.background,
             )
         }
         for (action in actions) MenuEntry(action, palette) { state.dismiss() }

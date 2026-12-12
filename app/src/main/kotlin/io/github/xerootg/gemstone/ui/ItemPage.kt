@@ -13,6 +13,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -62,7 +64,9 @@ private const val LongTitlePitch = 30f
  * long; [titleStyle] lets a page set its standard title a size smaller. The title and second line
  * start 8 units in and run to the edge. The title lines and the list move as the screen's kind
  * declares (an item page, or a genre's calmer page). While [loading] the list shows its
- * [placeholder] after what it already holds; see [GemList].
+ * [placeholder] after what it already holds, and [empty] is its line when it turns out to hold
+ * nothing; see [GemList]. [listModifier] goes on the list (a
+ * pull-down to refresh, say) and [listState] is its place, for a page that watches its scroll.
  */
 @Composable
 fun GemItemPage(
@@ -74,6 +78,9 @@ fun GemItemPage(
     titleStyle: TextStyle = GemType.Title,
     loading: Boolean = false,
     placeholder: LoadingLook = LoadingLook.Line,
+    empty: CharSequence? = null,
+    listModifier: Modifier = Modifier,
+    listState: LazyListState = rememberLazyListState(),
     content: LazyListScope.() -> Unit,
 ) {
     val palette = LocalPalette.current
@@ -99,7 +106,15 @@ fun GemItemPage(
                 color = palette.text.copy(alpha = 0.6f),
             )
         }
-        GemList(Modifier.gemContent(), top = look.listTop, loading = loading, placeholder = placeholder, content = content)
+        GemList(
+            Modifier.gemContent().then(listModifier),
+            listState,
+            top = look.listTop,
+            loading = loading,
+            placeholder = placeholder,
+            empty = empty,
+            content = content,
+        )
     }
 }
 

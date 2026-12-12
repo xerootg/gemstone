@@ -112,11 +112,13 @@ fun latestLine(conversation: Conversation): String {
 fun packageOf(owner: String): String = owner.substringBefore('#')
 
 /**
- * The apps to suggest before the owner has chosen: the phone's default text-message app, and
- * any app seen posting a message. Only installed apps are suggested.
+ * The apps to suggest before the owner has chosen: the phone's default text-message app, which
+ * the system names for the owner's own profile only ([smsOwner], its owner key there), and any
+ * app seen posting a message. A work profile's copy of the text app is not suggested unless it
+ * posts. Only installed apps are suggested.
  */
-fun suggestedApps(installed: Collection<String>, smsPackage: String?, posters: Set<String>): Set<String> =
-    installed.filterTo(LinkedHashSet()) { (smsPackage != null && packageOf(it) == smsPackage) || it in posters }
+fun suggestedApps(installed: Collection<String>, smsOwner: String?, posters: Set<String>): Set<String> =
+    installed.filterTo(LinkedHashSet()) { it == smsOwner || it in posters }
 
 /**
  * The chosen apps after the owner turns [owner] on or off. Before any choice was [saved], the
@@ -138,9 +140,6 @@ fun newConversationsLine(count: Int): String? = when {
     count == 1 -> "one new conversation"
     else -> "${countWord(count)} new conversations"
 }
-
-/** An app's line in the picker: whether it is on, and whether it is one of the suggestions. */
-fun pickerLine(on: Boolean, suggested: Boolean): String = (if (on) "on" else "off") + if (suggested) " · suggested" else ""
 
 /** The line under "choose apps": what is chosen, or what is suggested until the owner chooses. */
 fun chooserLine(saved: Boolean, chosen: List<String>): String = when {

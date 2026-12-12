@@ -72,16 +72,23 @@ const val RunOut = 64f
 /**
  * How far the foot of a list keeps clear of the bottom of the screen: the navigation bar's
  * height, or that of a taller bar the system reports only as tappable, whichever is more. A list
- * already lifted [aboveKeyboard] keeps only what of that the keyboard does not cover, so the bar
- * under an open keyboard is not counted twice.
+ * already lifted [aboveKeyboard] (every form) keeps only what of that the keyboard does not cover;
+ * see [footRoom].
  */
 @Composable
 fun listFoot(aboveKeyboard: Boolean = false): Dp {
     val density = LocalDensity.current
     val bars = maxOf(WindowInsets.navigationBars.getBottom(density), WindowInsets.tappableElement.getBottom(density))
     val keyboard = if (aboveKeyboard) WindowInsets.ime.getBottom(density) else 0
-    return with(density) { (bars - keyboard).coerceAtLeast(0).toDp() }
+    return with(density) { footRoom(bars, keyboard).toDp() }
 }
+
+/**
+ * The room, in pixels, a list's foot keeps for [bars] at the bottom of the screen while a keyboard
+ * [keyboard] tall is up under it. The keyboard's own room already covers the bar, so while it is
+ * up the bar's room is left out rather than added under it; with no keyboard it is the bar's.
+ */
+internal fun footRoom(bars: Int, keyboard: Int): Int = (bars - keyboard).coerceAtLeast(0)
 
 /** How long the rows that arrive after a list has been loading take to fade in, in frames. */
 const val ArrivalFrames = 14

@@ -1,9 +1,40 @@
 package io.github.xerootg.gemstone.ui
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
 
 class LetteredTest {
+    @Test
+    fun aTouchWaitsForItsSeekAndLandsOnTheNearestOnlyWhenNothingIsComing() {
+        // Read so far: A and F. An accented E title may still be on its way, sorted after Z.
+        val read = lettered(listOf("abba", "fame"), { it }, complete = false) { it }
+        // While the seek reads, the touch waits, though F (after E) is already in.
+        assertNull(landing("E", read, null))
+        // The seek found E but the list has yet to show it: still waiting.
+        assertNull(landing("E", read, Seek.Found))
+        // Once it is in, its own letter.
+        val arrived = lettered(listOf("abba", "fame", "émile"), { it }, complete = false) { it }
+        assertEquals(Landing("E"), landing("E", arrived, Seek.Found))
+        // A seek that stopped short has not settled it: still waiting.
+        assertNull(landing("E", read, Seek.NotYet))
+        // The seek read to the end without it: the nearest letter that has something.
+        assertEquals(Landing("F"), landing("E", read, Seek.Absent))
+        // A complete list never waits.
+        val whole = lettered(listOf("abba", "fame"), { it }) { it }
+        assertEquals(Landing("F"), landing("E", whole, null))
+        assertEquals(Landing(null), landing("E", lettered(emptyList<String>(), { it }) { it }, null))
+    }
+
+    @Test
+    fun aTouchSeeksAgainUntilTheLetterIsSettled() = kotlinx.coroutines.runBlocking {
+        val answers = ArrayDeque(listOf(Seek.NotYet, Seek.NotYet, Seek.Found))
+        var asked = 0
+        assertEquals(Seek.Found, seekUntilSettled("Q") { asked++; answers.removeFirst() })
+        assertEquals(3, asked)
+        assertEquals(Seek.Absent, seekUntilSettled("Q") { Seek.Absent })
+    }
+
     private fun headers(list: Lettered<String>) = list.rows.filterIsInstance<LetterRow.Header>().map { it.letter }
 
     @Test
@@ -32,9 +63,12 @@ class LetteredTest {
     }
 
     @Test
-    fun lettersOutsideTheIndexComeLast() {
-        val list = lettered(listOf("émile", "abba", "zed"), { it }) { it }
-        assertEquals(listOf("A", "Z", "É"), headers(list))
+    fun accentedNamesFileUnderTheirPlainLetterAndOtherAlphabetsUnderHash() {
+        // A plain sort puts "émile" after "zed"; it still files under E, which the index reaches.
+        val list = lettered(listOf("abba", "eve", "zed", "émile", "Ølstykke", "Ωmega"), { it }) { it }
+        assertEquals(listOf("#", "A", "E", "Z"), headers(list))
+        assertEquals(listOf("Ølstykke", "Ωmega", "abba", "eve", "émile", "zed"), list.ordered)
+        assertEquals(list.letters, list.letters.filter { it in IndexLetters }.toSet())
     }
 
     @Test
