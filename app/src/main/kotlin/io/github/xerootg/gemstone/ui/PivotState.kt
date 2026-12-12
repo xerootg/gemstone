@@ -16,7 +16,6 @@ import kotlinx.coroutines.ensureActive
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.floor
-import kotlin.math.roundToInt
 
 /**
  * The arithmetic of a twist that loops: its sections repeat lap after lap along a long row of
@@ -68,18 +67,6 @@ internal object PivotLoop {
     /** Whether [page] is near enough the middle that both ways stay open for a long while. */
     fun nearMiddle(page: Int, sections: Int): Boolean =
         sections <= 1 || page in pageCount(sections) / 4..pageCount(sections) * 3 / 4
-
-    /**
-     * Where a drag of the names that let go at [position] (in pages, with its fraction) comes to
-     * rest: on toward the next section when flung forward (a negative [velocity], the finger
-     * moving left) past [fling], back when flung the other way, otherwise the nearer one. A fling
-     * let go exactly on a section still carries on to the next one its way.
-     */
-    fun settle(position: Float, velocity: Float, fling: Float): Int = when {
-        velocity < -fling -> floor(position).toInt() + 1
-        velocity > fling -> ceil(position).toInt() - 1
-        else -> position.roundToInt()
-    }
 
     /**
      * How far, in pager pixels, a finger move of [finger] pixels along the names carries the pages
