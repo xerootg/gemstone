@@ -24,8 +24,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.MonotonicFrameClock
-import androidx.compose.runtime.Recomposer
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
@@ -33,12 +31,10 @@ import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
+import io.github.xerootg.gemstone.TestRecomposer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
@@ -57,21 +53,12 @@ import java.time.Duration
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = Application::class, qualifiers = "w411dp-h891dp")
 class EdgeAdoptionTest {
+    @get:Rule
+    val screen = TestRecomposer()
+
     private class Seen {
         var first: LayoutCoordinates? = null
         var pager: PagerState? = null
-        lateinit var recomposer: Recomposer
-    }
-
-    /** Frames a sixtieth of a second apart on the main thread's queue; see GemPivotTest. */
-    private object Frames : MonotonicFrameClock {
-        private var time = 0L
-
-        override suspend fun <R> withFrameNanos(onFrame: (frameTimeNanos: Long) -> R): R {
-            delay(16)
-            time += 16_666_667L
-            return onFrame(time)
-        }
     }
 
     private fun settle(controller: ActivityController<ComponentActivity>, millis: Long = 500) {
@@ -87,10 +74,7 @@ class EdgeAdoptionTest {
     private fun compose(content: @Composable (Seen) -> Unit): Pair<ActivityController<ComponentActivity>, Seen> {
         val seen = Seen()
         val controller = Robolectric.buildActivity(ComponentActivity::class.java).setup()
-        val recomposer = Recomposer(Dispatchers.Main + Frames)
-        CoroutineScope(Dispatchers.Main + Frames).launch { recomposer.runRecomposeAndApplyChanges() }
-        seen.recomposer = recomposer
-        controller.get().setContent(recomposer) {
+        controller.get().setContent(screen.recomposer) {
             CompositionLocalProvider(LocalOverscrollFactory provides GemOverscrollFactory()) {
                 Box(Modifier.fillMaxSize()) { content(seen) }
             }
@@ -139,7 +123,6 @@ class EdgeAdoptionTest {
             assertEquals("back at its top", rest.y, seen.first!!.positionInRoot().y, 0.5f)
         } finally {
             controller.pause().stop().destroy()
-            seen.recomposer.cancel()
         }
     }
 
@@ -191,7 +174,6 @@ class EdgeAdoptionTest {
             assertEquals(0, seen.pager!!.currentPage)
         } finally {
             controller.pause().stop().destroy()
-            seen.recomposer.cancel()
         }
     }
 
@@ -211,7 +193,6 @@ class EdgeAdoptionTest {
             assertEquals(0f, seen.pager!!.currentPageOffsetFraction, 0.001f)
         } finally {
             controller.pause().stop().destroy()
-            seen.recomposer.cancel()
         }
     }
 

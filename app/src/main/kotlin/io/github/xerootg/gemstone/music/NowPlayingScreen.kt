@@ -12,8 +12,11 @@ import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
@@ -52,7 +55,6 @@ import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.input.pointer.util.addPointerInputChange
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
@@ -492,7 +494,6 @@ private fun ArtStrip(
     var held by remember { mutableStateOf<Float?>(null) }
     // How far the finger has carried the strip, which toward no song is more than it shows.
     var travel by remember { mutableFloatStateOf(0f) }
-    val tracker = remember { VelocityTracker() }
     val fling by rememberUpdatedState(gemFlingSpeed())
     val scope = rememberCoroutineScope()
     val latest by rememberUpdatedState(Triple(index, queue.size, repeat))
@@ -572,33 +573,25 @@ private fun ArtStrip(
         Box(
             Modifier
                 .fillMaxSize()
-                .pointerInput(Unit) {
-                    detectHorizontalDragGestures(
-                        onDragStart = {
-                            held = slide.value
-                            travel = stripTravel(slide.value, hasNeighbour(1), hasNeighbour(-1))
-                            tracker.resetTracking()
-                            scope.launch { slide.stop() }
-                        },
-                        onDragEnd = {
-                            val at = held ?: slide.value
-                            skip(stripRelease(at, tracker.calculateVelocity().x, fling), animate = true, from = at)
-                        },
-                        onDragCancel = {
-                            val at = held ?: slide.value
-                            scope.launch {
-                                slide.snapTo(at)
-                                held = null
-                                slide.animateTo(0f, GemRelease.settle())
-                            }
-                        },
-                    ) { change, delta ->
-                        change.consume()
-                        tracker.addPointerInputChange(change)
-                        travel = (travel + delta / size.width).coerceIn(-1f, 1f)
+                // The drag's own speed reading includes the lift, so a flick held still before
+                // letting go counts as slow.
+                .draggable(
+                    rememberDraggableState { delta ->
+                        travel = (travel + delta / widthPx).coerceIn(-1f, 1f)
                         held = stripDrag(travel, hasNeighbour(1), hasNeighbour(-1))
-                    }
-                }
+                    },
+                    Orientation.Horizontal,
+                    onDragStarted = {
+                        travel = stripTravel(slide.value, hasNeighbour(1), hasNeighbour(-1))
+                        // Drawn from the travel at once, so the cover never jumps on the first move.
+                        held = stripDrag(travel, hasNeighbour(1), hasNeighbour(-1))
+                        scope.launch { slide.stop() }
+                    },
+                    onDragStopped = { velocity ->
+                        val at = held ?: slide.value
+                        skip(stripRelease(at, velocity, fling), animate = true, from = at)
+                    },
+                )
                 .clickable(remember { MutableInteractionSource() }, indication = null, onClickLabel = "show the controls", onClick = onTap)
                 // Swiping has no equivalent for screen readers and switches; offer it as actions,
                 // with play or pause beside them so it is one step away without the transport.

@@ -67,7 +67,7 @@ class EdgeTest {
     @Test
     fun aFinishRunsOutWhatIsLeftAtTheStepsPace() {
         val whole = GemRelease.finishMillis(1f)
-        assertEquals(317, whole)
+        assertEquals(GemMotion.frames(GemRelease.StepFrames), whole)
         assertEquals(whole / 2f, GemRelease.finishMillis(0.5f).toFloat(), 1f)
         assertEquals(whole / 4f, GemRelease.finishMillis(-0.25f).toFloat(), 1f)
         assertEquals(0, GemRelease.finishMillis(0f))

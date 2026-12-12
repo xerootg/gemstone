@@ -98,7 +98,7 @@ object GemRelease {
 
     /** How long running out the [remaining] share of a step takes, at the pace of a whole step. */
     fun finishMillis(remaining: Float): Int =
-        (abs(remaining).coerceAtMost(1f) * StepFrames * 1000f / 60f).roundToInt()
+        (abs(remaining).coerceAtMost(1f) * GemMotion.frames(StepFrames)).roundToInt()
 
     /** Running out [remaining] of a step; even paced unless [easing] says otherwise. */
     fun <T> finish(remaining: Float, easing: Easing = LinearEasing): TweenSpec<T> = tween(finishMillis(remaining), easing = easing)
@@ -180,8 +180,9 @@ internal class EdgeEffect : OverscrollEffect {
     }
 
     override suspend fun applyToFling(velocity: Velocity, performFling: suspend (Velocity) -> Velocity) {
-        // The return runs on the content's own scope rather than the fling's, so the scroller
-        // counts as still the moment the finger lifts and a tap straight after reaches its row.
+        // The return runs on the content's own scope rather than the fling's, so the release is
+        // handed on at once instead of after the return. A wheel or trackpad arrives here too
+        // once its turning stops.
         if (offset != Offset.Zero) {
             if (edgeNode.isAttached) returning = edgeNode.coroutineScope.launch { ease() } else offset = Offset.Zero
         }
@@ -227,6 +228,12 @@ private class PagerRelease(private val pager: PagerState, private val fling: Flo
         val position = pager.currentPage + pager.currentPageOffsetFraction
         val target = GemRelease.target(position, initialVelocity, fling).coerceIn(0, pager.pageCount - 1)
         val distance = (target - position) * stride
+        // Already in place (a touch that never moved, or a pull past the first or last page):
+        // nothing to run, so the pager is still at once and the next tap is a tap.
+        if (abs(distance) < 0.5f) {
+            scrollBy(distance)
+            return 0f
+        }
         val spec: TweenSpec<Float> =
             if (target == pager.settledPage) GemRelease.settle() else GemRelease.finish(target - position, Settle.Standard)
         var moved = 0f
