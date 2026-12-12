@@ -5,9 +5,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.semantics
 import io.github.xerootg.gemstone.motion.HeroOrigin
 import io.github.xerootg.gemstone.Screen
 import io.github.xerootg.gemstone.GemApp
@@ -19,6 +16,9 @@ import io.github.xerootg.gemstone.sources.Account
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import io.github.xerootg.gemstone.ui.Explain
+import io.github.xerootg.gemstone.ui.GroupGap
+import io.github.xerootg.gemstone.ui.Heading
 
 /**
  * The scrobbling page: what it does, how sending goes, a row to the ListenBrainz account, the
@@ -46,8 +46,8 @@ internal fun ColumnScope.ScrobblingSettings(app: GemApp, onOpen: (Screen, HeroOr
         }
     }
 
-    SettingHint("reports the songs this launcher plays to your listenbrainz account. videos are never reported.")
-    SettingHint(statusLine(account, refused, unreadable, stuck, on, waiting), top = 8f)
+    Explain("reports the songs this launcher plays to your listenbrainz account. videos are never reported.")
+    Explain(statusLine(account, refused, unreadable, stuck, on, waiting), top = 8f)
     SettingLink("listenbrainz account", title = "listenbrainz") { onOpen(Screen.ScrobbleAccount, it) }
     Choices(ScrobbleChoices, on, settings::chooseOn, spoken = "scrobbling")
 
@@ -59,11 +59,8 @@ internal fun ColumnScope.ScrobblingSettings(app: GemApp, onOpen: (Screen, HeroOr
     for (source in sources) {
         // picked is read so the rows follow a change; isOn adds the defaults.
         val value = picked[source.key] ?: settings.isOn(source.key)
-        SettingHint(
-            if (source.server) "${source.label}: if this server already passes on plays itself, keep this off so plays are not counted twice." else source.label,
-            Modifier.semantics { heading() },
-            top = 16f,
-        )
+        Heading(source.label, gap = GroupGap)
+        if (source.server) Explain("if this server already passes on plays itself, keep this off so plays are not counted twice.", top = 4f)
         Choices(ScrobbleSourceChoices, value, { settings.choose(source.key, it) }, spoken = source.label)
     }
 }

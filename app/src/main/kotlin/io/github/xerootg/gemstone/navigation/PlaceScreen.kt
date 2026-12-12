@@ -19,7 +19,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import io.github.xerootg.gemstone.GemApp
 import io.github.xerootg.gemstone.motion.LocalFinish
-import io.github.xerootg.gemstone.settings.FormNote
 import io.github.xerootg.gemstone.ui.EntryKind
 import io.github.xerootg.gemstone.ui.GemIcon
 import io.github.xerootg.gemstone.ui.GemRow
@@ -28,6 +27,7 @@ import io.github.xerootg.gemstone.ui.GemScreen
 import io.github.xerootg.gemstone.ui.GemTextBox
 import io.github.xerootg.gemstone.ui.GemWideButton
 import io.github.xerootg.gemstone.ui.gemUnits
+import io.github.xerootg.gemstone.ui.Explain
 
 /**
  * Adding a place when [id] is null, its name filled in with [suggested]; otherwise changing the
@@ -60,7 +60,7 @@ fun PlaceScreen(app: GemApp, id: String?, suggested: String) {
     GemScreen(existing?.name ?: "add a place") {
         LazyColumn(Modifier.fillMaxSize().imePadding(), contentPadding = WindowInsets.navigationBars.asPaddingValues()) {
             item(key = "about") {
-                FormNote("kept on this phone and handed as typed to the app you go with when you tap the place")
+                Explain("kept on this phone and handed as typed to the app you go with when you tap the place", form = true)
             }
             item(key = "name") {
                 GemTextBox(name, { name = it }, "name", kind = EntryKind.Line)
@@ -71,7 +71,7 @@ fun PlaceScreen(app: GemApp, id: String?, suggested: String) {
             }
             item(key = "reading") {
                 // Always present, so the button does not jump as the address is typed.
-                FormNote(missing ?: reading)
+                Explain(missing ?: reading, form = true)
             }
             item(key = "go") {
                 Spacer(Modifier.height(gemUnits(8f)))
@@ -86,7 +86,7 @@ fun PlaceScreen(app: GemApp, id: String?, suggested: String) {
             }
             if (existing != null && nav.ways.isNotEmpty()) {
                 item(key = "ways") {
-                    FormNote("pin a way to home, or add it to navigation", Modifier.padding(top = gemUnits(16f)))
+                    Explain("pin a way to home, or add it to navigation", Modifier.padding(top = gemUnits(16f)), form = true)
                 }
                 items(nav.ways, key = { it.key }) { way ->
                     val pin = wayPin(existing, way, nav.entry(way)?.label ?: way.pkg)

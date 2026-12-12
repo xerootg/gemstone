@@ -112,6 +112,8 @@ import io.github.xerootg.gemstone.ui.MenuAction
 import io.github.xerootg.gemstone.ui.rememberPullDown
 import io.github.xerootg.gemstone.ui.GemRow
 import io.github.xerootg.gemstone.ui.GemText
+import io.github.xerootg.gemstone.ui.StatusInset
+import io.github.xerootg.gemstone.ui.Status
 import io.github.xerootg.gemstone.ui.GemType
 import kotlinx.coroutines.launch
 import androidx.compose.foundation.OverscrollEffect
@@ -704,14 +706,8 @@ private fun PinRows(
     // Read so the pinned actions are asked again whenever anything about them changes.
     app.automation.updates.collectAsState().value
     val shortcuts = rememberPinnedShortcuts(app, pins.filterIsInstance<Pin.Shortcut>())
-    if (hint) {
-        GemText(
-            "long-press an app, a contact, a place or an action to pin it here",
-            PinsHint,
-            Modifier.padding(start = gemUnits(8f)).width(gemUnits(TileCover)),
-            maxLines = AllLines,
-        )
-    }
+    // The line in place of pins wraps under the cover beside it, as wide as the cover.
+    if (hint) Status("long-press an app, a contact, a place or an action to pin it here", Modifier.width(gemUnits(StatusInset + TileCover)))
     // Offered on Home Assistant lock pins, the likeliest thing tapped at the door.
     val haApp = rememberHaAppEntry(app)
     // Each pin keeps its own state, so removing one never hands its icon to the next.
@@ -792,9 +788,6 @@ private fun PinRows(
         }
     }
 }
-
-/** The line shown in place of pins when there are none, its lines set close. */
-private val PinsHint = GemType.Note.copy(lineHeight = 22.sp)
 
 /** A person's initial on the accent colour, [size] units square, standing in for their picture. */
 @Composable

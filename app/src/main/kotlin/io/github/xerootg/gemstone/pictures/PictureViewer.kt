@@ -37,8 +37,6 @@ import io.github.xerootg.gemstone.motion.Settle
 import io.github.xerootg.gemstone.motion.GemMotion
 import io.github.xerootg.gemstone.motion.gemPress
 import io.github.xerootg.gemstone.motion.gemSnapFling
-import io.github.xerootg.gemstone.music.EmptyLine
-import io.github.xerootg.gemstone.music.LoadingLine
 import io.github.xerootg.gemstone.sources.immich.ImmichSource
 import io.github.xerootg.gemstone.sources.immich.Picture
 import io.github.xerootg.gemstone.sources.immich.PictureFolder
@@ -50,6 +48,7 @@ import io.github.xerootg.gemstone.ui.RoundSpec
 import io.github.xerootg.gemstone.ui.GemIcon
 import io.github.xerootg.gemstone.ui.gemFlingSpeed
 import io.github.xerootg.gemstone.ui.gemUnits
+import io.github.xerootg.gemstone.ui.Status
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -89,7 +88,7 @@ fun PictureViewer(app: GemApp, folder: PictureFolder, start: Int, slideshow: Boo
     // The picture's surround follows the theme, as the video player's does.
     Box(Modifier.fillMaxSize().background(palette.background)) {
         when (val built = source) {
-            null -> Box(Modifier.align(Alignment.Center)) { LoadingLine() }
+            null -> Box(Modifier.align(Alignment.Center)) { Status("loading", busy = true) }
             else -> PictureStrip(app, built, folder, start, playing, { playing = it }, open)
         }
     }
@@ -204,10 +203,10 @@ private fun BoxScope.PictureStrip(
     val trouble = list.trouble
     when {
         trouble != null -> Box(Modifier.align(Alignment.Center)) {
-            EmptyLine(troubleLine(trouble), Modifier.gemPress(highlight = palette.text) { app.sources.retry(); list.retry() })
+            Status(troubleLine(trouble), Modifier.gemPress(highlight = palette.text) { app.sources.retry(); list.retry() })
         }
-        list.items == null -> Box(Modifier.align(Alignment.Center)) { LoadingLine() }
-        items.isEmpty() && list.done -> Box(Modifier.align(Alignment.Center)) { EmptyLine("nothing in here") }
+        list.items == null -> Box(Modifier.align(Alignment.Center)) { Status("loading", busy = true) }
+        items.isEmpty() && list.done -> Box(Modifier.align(Alignment.Center)) { Status("nothing in here") }
     }
 
     val controls by animateFloatAsState(

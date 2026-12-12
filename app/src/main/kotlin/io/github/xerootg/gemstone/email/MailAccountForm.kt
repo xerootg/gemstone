@@ -23,8 +23,8 @@ import androidx.compose.ui.platform.LocalContext
 import io.github.xerootg.gemstone.GemApp
 import io.github.xerootg.gemstone.data.AppEntry
 import io.github.xerootg.gemstone.motion.LocalFinish
-import io.github.xerootg.gemstone.settings.FormNote
 import io.github.xerootg.gemstone.settings.SettingRow
+import io.github.xerootg.gemstone.ui.Explain
 import io.github.xerootg.gemstone.ui.EntryKind
 import io.github.xerootg.gemstone.ui.GemIcon
 import io.github.xerootg.gemstone.ui.GemScreen
@@ -72,7 +72,7 @@ fun MailAccountFormScreen(app: GemApp, id: String?) {
                 } else {
                     "kept on this phone with the other settings: the account's name and address, never a password or any mail"
                 }
-                FormNote(about)
+                Explain(about, form = true)
             }
             if (existing == null) {
                 items(choices, key = { it.key }) { entry ->
@@ -89,7 +89,7 @@ fun MailAccountFormScreen(app: GemApp, id: String?) {
             }
             item(key = "missing") {
                 // Always present, so the button does not jump as the form is filled in.
-                FormNote(missing.orEmpty())
+                Explain(missing.orEmpty(), form = true)
             }
             item(key = "go") {
                 GemWideButton(if (existing != null) GemIcon.Done else GemIcon.Add, "save", enabled = missing == null) {

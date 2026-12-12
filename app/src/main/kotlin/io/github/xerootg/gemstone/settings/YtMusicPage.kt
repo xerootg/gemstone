@@ -42,6 +42,8 @@ import io.github.xerootg.gemstone.sources.ytmusic.clearBrowserData
 import io.github.xerootg.gemstone.ui.LocalPalette
 import io.github.xerootg.gemstone.ui.GemScreen
 import io.github.xerootg.gemstone.ui.gemUnits
+import io.github.xerootg.gemstone.ui.Explain
+import io.github.xerootg.gemstone.ui.waiting
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
@@ -74,7 +76,7 @@ internal fun YtMusicSettings(app: GemApp, open: (Screen, HeroOrigin?) -> Unit) {
     // While the sealed session is still being opened it may be there, so switching off asks first then too.
     val mayBeSignedIn = state !is YtMusicAccount.State.SignedOut
     var confirmOff by rememberSaveable { mutableStateOf(false) }
-    SettingHint(YtMusicHint)
+    Explain(YtMusicHint)
     ChoiceGroup {
         SettingRow("on", selected = on) {
             confirmOff = false
@@ -83,7 +85,7 @@ internal fun YtMusicSettings(app: GemApp, open: (Screen, HeroOrigin?) -> Unit) {
         SettingRow("off", selected = !on) { if (mayBeSignedIn) confirmOff = true else prefs.chooseYtMusic(false) }
     }
     if (confirmOff && on && mayBeSignedIn) {
-        SettingHint("switching it off also signs you out, deleting the session from this phone.", Modifier.announced())
+        Explain("switching it off also signs you out, deleting the session from this phone.", Modifier.announced())
         SettingRow("switch off and sign out") {
             confirmOff = false
             account.signOut()
@@ -94,12 +96,12 @@ internal fun YtMusicSettings(app: GemApp, open: (Screen, HeroOrigin?) -> Unit) {
     when (val now = state) {
         YtMusicAccount.State.Opening -> Unit
         is YtMusicAccount.State.SignedIn -> {
-            SettingHint("signed in as ${now.name}. likes and dislikes go to your account, and your library and picks show in the marketplace.")
+            Explain("signed in as ${now.name}. likes and dislikes go to your account, and your library and picks show in the marketplace.")
             SettingRow("sign out") { account.signOut() }
             RatingOffer(account)
         }
         is YtMusicAccount.State.SignedOut -> {
-            now.line?.let { SettingHint(it, Modifier.announced()) }
+            now.line?.let { Explain(it, Modifier.announced()) }
             SettingLink("sign in", blocked = if (on) null else SwitchOnFirst) { open(Screen.YtMusicWarning, it) }
         }
     }
@@ -111,14 +113,14 @@ private fun RatingOffer(account: YtMusicAccount) {
     val offer by account.offer.collectAsState()
     val sent by account.offerLine.collectAsState()
     offer?.let { waiting ->
-        if (waiting.sending) return@let SettingHint("sending your ratings…", Modifier.announced())
+        if (waiting.sending) return@let Explain(waiting("sending your ratings…"), Modifier.announced())
         val count = if (waiting.count == 1) "1 rating" else "${waiting.count} ratings"
-        SettingHint("this phone holds $count of youtube music songs. send them to your account?")
+        Explain("this phone holds $count of youtube music songs. send them to your account?")
         SettingRow("yes, send them") { account.answer(YtMusicAccount.OfferAnswer.Yes) }
         SettingRow("no, keep them on this phone") { account.answer(YtMusicAccount.OfferAnswer.No) }
         SettingRow("not now") { account.answer(YtMusicAccount.OfferAnswer.NotNow) }
     }
-    sent?.let { SettingHint(it, Modifier.announced()) }
+    sent?.let { Explain(it, Modifier.announced()) }
 }
 
 // A line that appears on its own, read out by a screen reader when it does.
@@ -129,7 +131,7 @@ internal fun Modifier.announced() = semantics { liveRegion = LiveRegionMode.Poli
 fun YtMusicWarningScreen(app: GemApp, open: (Screen, HeroOrigin?) -> Unit) {
     val on by app.prefs.ytMusic.collectAsState()
     SettingPageFrame("sign in") {
-        SettingHint(SignInWarning)
+        Explain(SignInWarning)
         Spacer(Modifier.height(gemUnits(16f)))
         SettingLink("continue", title = "sign in", blocked = if (on) null else SwitchOnFirst) { open(Screen.YtMusicSignIn, it) }
     }
@@ -193,8 +195,8 @@ fun YtMusicSignInScreen(app: GemApp, done: () -> Unit) {
     GemScreen("sign in", contentTop = SettingsTop) {
         // The same lead as every other settings page, so the line sits where the warning's did.
         Spacer(Modifier.height(gemUnits(SettingsLead)))
-        SettingHint(
-            if (checking) "signing in…" else line ?: "sign in to your google account on its own pages below.",
+        Explain(
+            if (checking) waiting("signing in…") else line ?: "sign in to your google account on its own pages below.",
             Modifier.padding(bottom = gemUnits(8f)).announced(),
         )
         if (taken) {

@@ -24,14 +24,51 @@ class ScreenMotionTest {
     }
 
     @Test
-    fun artistsAndGenresReturnFromBarelyInFrontAndOtherListsFromFurther() {
-        assertEquals(-200f, ScreenMotion.LibraryList.content.enterBack!!.away.z, 0f)
-        assertEquals(-50f, ScreenMotion.ShallowList.content.enterBack!!.away.z, 0f)
+    fun artistsAndGenresReturnFromBarelyInFrontAndOtherSectionsFromFurther() {
+        assertEquals(-200f, ScreenMotion.SectionList.content.enterBack!!.away.z, 0f)
+        assertEquals(-50f, ScreenMotion.ShallowSectionList.content.enterBack!!.away.z, 0f)
         // Both over the back time, and otherwise alike.
-        assertEquals(ScreenMotion.LibraryList.timing.back, ScreenMotion.ShallowList.timing.back)
-        assertEquals(GemMotion.frames(19), ScreenMotion.ShallowList.timing.back)
-        assertEquals(ScreenMotion.LibraryList.content.enterForward, ScreenMotion.ShallowList.content.enterForward)
-        assertEquals(ScreenMotion.LibraryList.content.exitBack, ScreenMotion.ShallowList.content.exitBack)
+        assertEquals(ScreenMotion.SectionList.timing.back, ScreenMotion.ShallowSectionList.timing.back)
+        assertEquals(GemMotion.frames(19), ScreenMotion.ShallowSectionList.timing.back)
+        assertEquals(ScreenMotion.SectionList.content.enterForward, ScreenMotion.ShallowSectionList.content.enterForward)
+        assertEquals(ScreenMotion.SectionList.content.exitBack, ScreenMotion.ShallowSectionList.content.exitBack)
+    }
+
+    @Test
+    fun twistSectionsMoveOnlyInDepthAndNeverRiseOrSink() {
+        for (kind in listOf(ScreenMotion.SectionList, ScreenMotion.ShallowSectionList)) {
+            for (move in kind.content.all()) {
+                assertEquals(0f, move.away.x, 0f)
+                assertEquals(0f, move.away.y, 0f)
+            }
+            assertEquals(300f, kind.content.enterForward!!.away.z, 0f)
+            assertEquals(-300f, kind.content.exitForward!!.away.z, 0f)
+            assertEquals(200f, kind.content.exitBack!!.away.z, 0f)
+            assertEquals(GemMotion.frames(29), kind.timing.forward)
+        }
+        // A plain list still rises as it arrives.
+        assertEquals(65f, ScreenMotion.LibraryList.content.enterForward!!.away.y, 0f)
+    }
+
+    @Test
+    fun theStripHoldsStillGoingDeeperAndFadesUpInPlaceOnReturn() {
+        for (kind in listOf(ScreenMotion.SectionList, ScreenMotion.Pictures, ScreenMotion.StorePage, ScreenMotion.StoreChart, ScreenMotion.StoreApps)) {
+            val strip = kind.stripMoves
+            assertNull("$kind", strip.exitForward)
+            val back = strip.enterBack!!
+            assertEquals(Away(), back.away)
+            assertSame(LinearEasing, back.easing)
+            assertEquals(0, back.delay)
+            // Over the whole back time.
+            assertNull(back.frames)
+            assertTrue(!back.early)
+            // Arriving it still waits, then grows in on its own.
+            val arrive = strip.enterForward!!
+            assertEquals(13, arrive.delay)
+            assertEquals(0f, arrive.away.z, 0f)
+        }
+        // The messaging page's strip appears once a return is over.
+        assertEquals(Move.AtEnd, ScreenMotion.Messaging.stripMoves.enterBack)
     }
 
     @Test

@@ -1,9 +1,6 @@
 package io.github.xerootg.gemstone.settings
 
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.semantics
 import io.github.xerootg.gemstone.motion.HeroOrigin
 import io.github.xerootg.gemstone.Screen
 import io.github.xerootg.gemstone.GemApp
@@ -13,6 +10,9 @@ import io.github.xerootg.gemstone.automation.WebHookSettings
 import io.github.xerootg.gemstone.automation.homeassistant.HA_PROVIDER
 import io.github.xerootg.gemstone.automation.webhooks.HOOK_PROVIDER
 import io.github.xerootg.gemstone.motion.HoldTiming
+import io.github.xerootg.gemstone.ui.Explain
+import io.github.xerootg.gemstone.ui.GroupGap
+import io.github.xerootg.gemstone.ui.Heading
 
 /**
  * Settings, automation: where every kind of action is set up and chosen, the automation page
@@ -25,36 +25,30 @@ internal fun AutomationPage(app: GemApp, open: (Screen, HeroOrigin?) -> Unit) {
     // Its rows have hold menus, so the selected glow shows before one opens, as on the page.
     HoldTiming {
         SettingPageFrame(SettingPage.Automation.title) {
-            SettingHint("choose what the automation page shows, and set up where it comes from. the page itself is only for using it.")
+            Explain("choose what the automation page shows, and set up where it comes from. the page itself is only for using it.")
             for (source in app.automation.sources) {
                 when (source.id) {
                     HA_PROVIDER -> {
-                        KindHeading("home assistant")
+                        Heading("home assistant", gap = GroupGap)
                         HomeAssistantSettings(app, open)
                     }
                     HOOK_PROVIDER -> {
-                        KindHeading("web hooks")
+                        Heading("web hooks", gap = GroupGap)
                         WebHookSettings(app, open)
                     }
                     in app.automation.commands.map { it.id } -> {
                         val kind = app.automation.commands.first { it.id == source.id }
-                        KindHeading(kind.title)
+                        Heading(kind.title, gap = GroupGap)
                         CommandSettings(app, kind, open)
                     }
                     // A kind without a part of its own yet is still named, so the way here from
                     // one of its actions never lands on a page that does not mention it.
                     else -> {
-                        KindHeading(source.id)
-                        SettingHint("its actions show on the automation page as it offers them; there is nothing to set up for it here yet")
+                        Heading(source.id, gap = GroupGap)
+                        Explain("its actions show on the automation page as it offers them; there is nothing to set up for it here yet")
                     }
                 }
             }
         }
     }
-}
-
-/** The name over one kind's part of the page, heard as a heading. */
-@Composable
-private fun KindHeading(name: String) {
-    SettingHint(name, Modifier.semantics { heading() }, top = 16f)
 }

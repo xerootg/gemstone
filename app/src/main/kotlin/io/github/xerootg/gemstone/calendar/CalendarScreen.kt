@@ -27,9 +27,6 @@ import androidx.compose.ui.semantics.semantics
 import io.github.xerootg.gemstone.GemApp
 import io.github.xerootg.gemstone.motion.gemHold
 import io.github.xerootg.gemstone.motion.rememberHold
-import io.github.xerootg.gemstone.music.EmptyLine
-import io.github.xerootg.gemstone.music.ListHeading
-import io.github.xerootg.gemstone.music.LoadingLine
 import io.github.xerootg.gemstone.todo.TodoList
 import io.github.xerootg.gemstone.todo.TodoSource
 import io.github.xerootg.gemstone.todo.Todos
@@ -49,6 +46,8 @@ import io.github.xerootg.gemstone.ui.gemUnits
 import io.github.xerootg.gemstone.ui.hangFrom
 import io.github.xerootg.gemstone.ui.listFoot
 import io.github.xerootg.gemstone.ui.scrollBar
+import io.github.xerootg.gemstone.ui.Heading
+import io.github.xerootg.gemstone.ui.Status
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
 
@@ -149,9 +148,9 @@ private fun DaySection(app: GemApp, setting: TimeSetting, now: Long, todoSource:
                 ),
             )
         }
-        if (hasApp == false) item(key = "no app") { EmptyLine("no calendar app is installed, so events cannot be opened or added", Modifier.padding(bottom = gemUnits(16f))) }
+        if (hasApp == false) item(key = "no app") { Status("no calendar app is installed, so events cannot be opened or added", Modifier.padding(bottom = gemUnits(16f))) }
         if (plan == null) return@SectionList
-        if (plan.isEmpty) item(key = "empty") { EmptyLine(if (day == today) "nothing on your calendars today" else "nothing on your calendars this day") }
+        if (plan.isEmpty) item(key = "empty") { Status(if (day == today) "nothing on your calendars today" else "nothing on your calendars this day") }
         for (event in plan.allDay) {
             item(key = "band" + event.event.key) { EventRow(event, setting) { app.calendar.open(event.event) } }
         }
@@ -162,11 +161,11 @@ private fun DaySection(app: GemApp, setting: TimeSetting, now: Long, todoSource:
             item(key = event.event.key) { EventRow(event, setting) { app.calendar.open(event.event) } }
         }
         if (nowAt == plan.timed.size) item(key = "now") { NowLine(now, setting) }
-        item(key = "todo heading") { Box(Modifier.semantics { heading() }) { ListHeading("to-do") } }
-        if (todoSource != null) todoLine?.let { line -> item(key = "todo line") { EmptyLine(line) } }
+        item(key = "todo heading") { Heading("to-do") }
+        if (todoSource != null) todoLine?.let { line -> item(key = "todo line") { Status(line) } }
         when {
-            todoSource == null -> item(key = "todo none") { EmptyLine(NoTodoSource) }
-            due.isEmpty() -> item(key = "todo empty") { EmptyLine(if (day == today) "nothing due today" else "nothing due this day") }
+            todoSource == null -> item(key = "todo none") { Status(NoTodoSource) }
+            due.isEmpty() -> item(key = "todo empty") { Status(if (day == today) "nothing due today" else "nothing due this day") }
             else -> for (entry in due) item(key = "todo/" + entry.id) { TaskRow(todoSource, entry, setting, day, today, ticked, scope) }
         }
     }
@@ -224,15 +223,15 @@ private fun AgendaSection(app: GemApp, setting: TimeSetting, now: Long) {
     ) {
         for (plan in days.orEmpty()) {
             item(key = "day" + plan.date) {
-                Box(Modifier.semantics { heading() }) { ListHeading(CalendarDays.heading(plan.date, today, setting.locale)) }
+                Heading(CalendarDays.heading(plan.date, today, setting.locale))
             }
             for (event in plan.allDay + plan.timed) {
                 item(key = "${plan.date}/${event.event.key}") { EventRow(event, setting) { app.calendar.open(event.event) } }
             }
         }
         when {
-            !complete || (weeks < AgendaMostWeeks && days.isNullOrEmpty()) -> item(key = "loading") { LoadingLine() }
-            days.isNullOrEmpty() -> item(key = "empty") { EmptyLine("nothing on your calendars in the next year") }
+            !complete || (weeks < AgendaMostWeeks && days.isNullOrEmpty()) -> item(key = "loading") { Status("loading", busy = true) }
+            days.isNullOrEmpty() -> item(key = "empty") { Status("nothing on your calendars in the next year") }
         }
     }
 }

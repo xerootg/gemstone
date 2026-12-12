@@ -24,14 +24,15 @@ import androidx.compose.ui.state.ToggleableState
 import io.github.xerootg.gemstone.motion.HeroOrigin
 import io.github.xerootg.gemstone.motion.rememberHold
 import io.github.xerootg.gemstone.motion.gemHold
+import io.github.xerootg.gemstone.ui.heardWords
 import io.github.xerootg.gemstone.ui.LocalPalette
 import io.github.xerootg.gemstone.ui.heroWord
 import io.github.xerootg.gemstone.ui.rememberHeroWord
 import io.github.xerootg.gemstone.ui.RowText
-import io.github.xerootg.gemstone.ui.GemText
 import io.github.xerootg.gemstone.ui.GemType
 import io.github.xerootg.gemstone.ui.hangFrom
 import io.github.xerootg.gemstone.ui.gemUnits
+import io.github.xerootg.gemstone.ui.Explain
 
 /** Where the settings pages' content starts (units), and the room before their first row. */
 const val SettingsTop = 75f
@@ -64,7 +65,7 @@ fun SettingRow(
     name: String,
     modifier: Modifier = Modifier,
     selected: Boolean? = null,
-    blocked: String? = null,
+    blocked: CharSequence? = null,
     nameModifier: Modifier = Modifier,
     nameLines: Int = 2,
     leading: (@Composable () -> Unit)? = null,
@@ -73,7 +74,7 @@ fun SettingRow(
     checkbox: Boolean = false,
     showReason: Boolean = true,
     context: String? = null,
-    detail: String? = null,
+    detail: CharSequence? = null,
     onLongClick: (() -> Unit)? = null,
     holdLabel: String? = null,
     onClick: () -> Unit,
@@ -105,8 +106,8 @@ fun SettingRow(
                 }
                 if (blocked != null) disabled()
                 if (spoken != null) contentDescription = spoken
-                // Said after the state, so the state is still heard first.
-                val unseen = blocked?.takeUnless { showReason }
+                // Said after the state, so the state is still heard first; a waiting reason by its words.
+                val unseen = blocked?.takeUnless { showReason }?.let(::heardWords)
                 if (context != null || unseen != null) {
                     val state = when {
                         selected == null -> null
@@ -128,8 +129,8 @@ fun SettingRow(
             }
             RowText(name, GemType.Setting, color, Modifier.hangFrom(12f, GemType.Setting).then(nameModifier), maxLines = nameLines, glow = { hold.level })
         }
-        if (blocked != null && showReason) SettingHint(blocked, inset = false, top = 4f)
-        if (detail != null) SettingHint(detail, inset = false, top = 4f)
+        if (blocked != null && showReason) Explain(blocked, inset = false, top = 4f)
+        if (detail != null) Explain(detail, inset = false, top = 4f)
         Spacer(Modifier.height(gemUnits(8f)))
     }
 }
@@ -149,11 +150,11 @@ fun SettingLink(
     modifier: Modifier = Modifier,
     title: String = name,
     key: String = name,
-    blocked: String? = null,
+    blocked: CharSequence? = null,
     nameLines: Int = 2,
     clickLabel: String? = null,
     showReason: Boolean = true,
-    detail: String? = null,
+    detail: CharSequence? = null,
     onLongClick: (() -> Unit)? = null,
     holdLabel: String? = null,
     open: (HeroOrigin?) -> Unit,
@@ -173,19 +174,3 @@ fun SettingLink(
     ) { open(word?.origin()) }
 }
 
-/**
- * A line that says what a page does, or why a row cannot be used: the paragraph type, dimmed.
- * Lines under a page's header are [inset] 8 like its rows; under a row it already is. Its first
- * line's box starts [top] units below what comes before it, and it is placed by its baseline.
- */
-@Composable
-fun SettingHint(text: String, modifier: Modifier = Modifier, inset: Boolean = true, top: Float = 0f) {
-    GemText(
-        text,
-        GemType.InfoBody,
-        modifier.padding(start = gemUnits(if (inset) 8f else 0f), end = gemUnits(8f)).hangFrom(top, GemType.InfoBody),
-        color = LocalPalette.current.text.copy(alpha = 0.6f),
-        // Never cut short: the page scrolls, and a clipped reason says nothing.
-        maxLines = Int.MAX_VALUE,
-    )
-}

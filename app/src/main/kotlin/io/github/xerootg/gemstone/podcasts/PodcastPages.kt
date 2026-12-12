@@ -18,10 +18,7 @@ import io.github.xerootg.gemstone.media.Podcast
 import io.github.xerootg.gemstone.motion.HeroOrigin
 import io.github.xerootg.gemstone.motion.HoldTiming
 import io.github.xerootg.gemstone.music.AlbumArt
-import io.github.xerootg.gemstone.music.EmptyLine
-import io.github.xerootg.gemstone.music.ListHeading
 import io.github.xerootg.gemstone.music.SongRow
-import io.github.xerootg.gemstone.music.ToolbarGapRoom
 import io.github.xerootg.gemstone.music.countOf
 import io.github.xerootg.gemstone.music.emptyOrTrouble
 import io.github.xerootg.gemstone.music.rememberMedia
@@ -42,6 +39,9 @@ import io.github.xerootg.gemstone.ui.baselineBelow
 import io.github.xerootg.gemstone.ui.hangFrom
 import io.github.xerootg.gemstone.ui.rememberWrapLines
 import io.github.xerootg.gemstone.ui.gemUnits
+import io.github.xerootg.gemstone.ui.Heading
+import io.github.xerootg.gemstone.ui.Status
+import io.github.xerootg.gemstone.ui.ToolbarGapRoom
 
 /**
  * The lines under the toolbar on an episode's or a book's page, all in one semibold size, each in
@@ -103,10 +103,10 @@ fun PodcastPage(app: GemApp, podcast: Podcast, open: (Screen, HeroOrigin?) -> Un
                 GemToolbar(listOf(ToolbarAction(GemIcon.Play, "play the latest episodes", enabled = list.isNotEmpty()) { actions.play(unheard(list), 0) }, keep), gap = 0f)
             }
             if (list.isEmpty()) {
-                item { EmptyLine(emptyOrTrouble(app, podcast.id.source, "no episodes of this podcast yet")) }
+                item { Status(emptyOrTrouble(app, podcast.id.source, "no episodes of this podcast yet")) }
                 return@GemItemPage
             }
-            item { ListHeading(countOf(list.size, "episode", "episodes"), room = ToolbarGapRoom) }
+            item { Heading(countOf(list.size, "episode", "episodes"), room = ToolbarGapRoom) }
             itemsIndexed(list, key = { _, it -> it.id.encoded }) { index, episode ->
                 SongRow(episode.title, episodeLine(episode), onPhone = onPhone(episode.id), onLongClick = { actions.menu(listOf(episode) + list.drop(index + 1).filterNot(Episode::finished), 0) }) {
                     open(Screen.PodcastEpisode(episode, podcast), null)
@@ -190,7 +190,7 @@ fun BookPage(app: GemApp, book: Book, open: (Screen, HeroOrigin?) -> Unit) {
             }
             val list = chapters ?: return@GemItemPage
             if (list.isEmpty()) return@GemItemPage
-            item { ListHeading(countOf(list.size, "chapter", "chapters")) }
+            item { Heading(countOf(list.size, "chapter", "chapters")) }
             itemsIndexed(list, key = { index, _ -> index }) { _, chapter ->
                 SongRow(chapter.title, chapterDetail(chapter), onLongClick = null) { actions.play(one, 0, startMs = chapter.startMs) }
             }

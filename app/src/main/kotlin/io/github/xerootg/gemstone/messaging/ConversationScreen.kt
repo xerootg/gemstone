@@ -38,7 +38,6 @@ import io.github.xerootg.gemstone.data.AppEntry
 import io.github.xerootg.gemstone.data.Message
 import io.github.xerootg.gemstone.data.NotificationService
 import io.github.xerootg.gemstone.data.ReplyResult
-import io.github.xerootg.gemstone.music.EmptyLine
 import io.github.xerootg.gemstone.ui.Hairline
 import io.github.xerootg.gemstone.ui.LocalPalette
 import io.github.xerootg.gemstone.ui.PageHeader
@@ -52,6 +51,8 @@ import io.github.xerootg.gemstone.ui.gemUnits
 import io.github.xerootg.gemstone.ui.onCanvas
 import io.github.xerootg.gemstone.motion.gemHeader
 import io.github.xerootg.gemstone.motion.gemContent
+import io.github.xerootg.gemstone.ui.Status
+import io.github.xerootg.gemstone.ui.Explain
 
 /**
  * One conversation: who it is with and in which app, then the messages its notification
@@ -88,7 +89,7 @@ fun ConversationScreen(app: GemApp, screen: Screen.Conversation) {
             contentPadding = PaddingValues(top = gemUnits(16f), bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()),
         ) {
             if (live == null) {
-                item(key = "gone") { EmptyLine("the notification has gone: nothing newer shows here and replies have stopped") }
+                item(key = "gone") { Status("the notification has gone: nothing newer shows here and replies have stopped") }
                 item(key = "openApp") {
                     GemRow(
                         title = "open $name",
@@ -115,7 +116,7 @@ fun ConversationScreen(app: GemApp, screen: Screen.Conversation) {
             item(key = "reply") {
                 val key = live.replyKey
                 if (key == null) {
-                    Note("$name does not offer replies on its notification; open it to reply")
+                    Explain("$name does not offer replies on its notification; open it to reply", form = true)
                 } else {
                     Reply(draft, { draft = it; problem = null }, name, problem) {
                         val text = draft
@@ -151,7 +152,7 @@ fun ConversationScreen(app: GemApp, screen: Screen.Conversation) {
                             }
                         },
                     )
-                    readProblem?.let { Note(it) }
+                    readProblem?.let { Explain(it, form = true) }
                 }
             }
         }
@@ -209,7 +210,7 @@ private const val DateSlot = 18f
 private fun Reply(draft: String, onDraft: (String) -> Unit, appName: String, problem: String?, onSend: () -> Unit) {
     Column {
         GemTextBox(draft, onDraft, prompt = "reply in $appName")
-        if (problem != null) Note(problem)
+        if (problem != null) Explain(problem, form = true)
         Spacer(Modifier.height(gemUnits(8f)))
         GemWideButton(GemIcon.Send, "send", enabled = draft.isNotBlank(), onClick = onSend)
     }
@@ -219,20 +220,9 @@ private fun Reply(draft: String, onDraft: (String) -> Unit, appName: String, pro
 @Composable
 private fun UnsentDraft(draft: String, appName: String) {
     Column {
-        Note("not sent. your words, to copy into $appName:")
+        Explain("not sent. your words, to copy into $appName:", form = true)
         SelectionContainer(Modifier.padding(horizontal = gemUnits(8f))) {
             BasicText(draft, style = GemType.Message.copy(color = LocalPalette.current.text).onCanvas())
         }
     }
-}
-
-@Composable
-private fun Note(text: String) {
-    GemText(
-        text,
-        GemType.Detail,
-        Modifier.padding(horizontal = gemUnits(8f)).hangFrom(8f, GemType.Detail).padding(bottom = gemUnits(8f)),
-        color = LocalPalette.current.dim,
-        maxLines = 4,
-    )
 }

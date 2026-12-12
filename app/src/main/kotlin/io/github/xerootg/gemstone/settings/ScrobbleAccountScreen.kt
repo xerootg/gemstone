@@ -31,6 +31,8 @@ import io.github.xerootg.gemstone.ui.GemWideButton
 import io.github.xerootg.gemstone.ui.scrollBar
 import io.github.xerootg.gemstone.ui.listFoot
 import io.github.xerootg.gemstone.ui.gemUnits
+import io.github.xerootg.gemstone.ui.Explain
+import io.github.xerootg.gemstone.ui.busyLabel
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.launch
 
@@ -66,7 +68,7 @@ fun ScrobbleAccountScreen(app: GemApp) {
             contentPadding = PaddingValues(top = gemUnits(SettingsLead), bottom = listFoot() + gemUnits(SettingsTail)),
         ) {
             item(key = "about") {
-                FormNote("copy your user token from your profile page on listenbrainz.org and paste it here.")
+                Explain("copy your user token from your profile page on listenbrainz.org and paste it here.", form = true)
             }
             item(key = "token") {
                 GemTextBox(token, { token = it; said = null }, "user token", kind = EntryKind.Secret)
@@ -76,18 +78,19 @@ fun ScrobbleAccountScreen(app: GemApp) {
             }
             item(key = "plain") {
                 // Always present, so what is below does not jump as the address is typed.
-                FormNote(
+                Explain(
                     if (address.isNotBlank() && ServerAddress.isPlain(address)) "not https: the token and what you play cross the network unencrypted" else "",
+                    form = true,
                 )
             }
             item(key = "status") {
                 // Above the button, in sight with the keyboard up: whose the token is, why it was
                 // turned down, or what saving still needs. Always present, so the button stays put.
-                FormNote(said ?: missing.takeUnless { busy }.orEmpty())
+                Explain(said ?: missing.takeUnless { busy }.orEmpty(), form = true)
             }
             item(key = "go") {
                 Spacer(Modifier.height(gemUnits(8f)))
-                GemWideButton(GemIcon.Add, if (busy) "checking…" else "save", enabled = !busy && !leave.leaving && missing == null) {
+                GemWideButton(GemIcon.Add, if (busy) busyLabel("checking") else "save", enabled = !busy && !leave.leaving && missing == null) {
                     busy = true
                     said = null
                     scope.launch {

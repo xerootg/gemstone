@@ -3,8 +3,6 @@ package io.github.xerootg.gemstone.settings
 import android.os.Build
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -21,6 +19,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.LifecycleStartEffect
 import io.github.xerootg.gemstone.GemApp
+import io.github.xerootg.gemstone.earbuds.CONNECTING
 import io.github.xerootg.gemstone.earbuds.Earbuds
 import io.github.xerootg.gemstone.earbuds.EarbudsAccess
 import io.github.xerootg.gemstone.earbuds.KeptKeys
@@ -30,7 +29,6 @@ import io.github.xerootg.gemstone.earbuds.PartLine
 import io.github.xerootg.gemstone.earbuds.SettingGroup
 import io.github.xerootg.gemstone.earbuds.betweenLine
 import io.github.xerootg.gemstone.earbuds.capod.BudSetting
-import io.github.xerootg.gemstone.earbuds.capod.Broadcast
 import io.github.xerootg.gemstone.earbuds.capod.ListeningMode
 import io.github.xerootg.gemstone.earbuds.earLines
 import io.github.xerootg.gemstone.earbuds.earPauseRowBlocked
@@ -47,6 +45,10 @@ import io.github.xerootg.gemstone.ui.LocalPalette
 import io.github.xerootg.gemstone.ui.GemText
 import io.github.xerootg.gemstone.ui.GemType
 import io.github.xerootg.gemstone.ui.gemUnits
+import io.github.xerootg.gemstone.ui.Explain
+import io.github.xerootg.gemstone.ui.GroupGap
+import io.github.xerootg.gemstone.ui.Heading
+import io.github.xerootg.gemstone.ui.waiting
 import kotlinx.coroutines.delay
 
 /** How long a tapped noise control mode waits for the set to report it before the page says it did not. */
@@ -88,7 +90,7 @@ internal fun EarbudsPage(app: GemApp, requestAccess: () -> Unit) {
 
     val sdk = Build.VERSION.SDK_INT
     val nearby = sdk >= Build.VERSION_CODES.S
-    SettingHint(
+    Explain(
         when (access) {
             EarbudsAccess.NotGranted -> if (nearby) {
                 "with nearby devices allowed, the launcher shows your airpods or beats while they are connected."
@@ -131,11 +133,10 @@ internal fun EarbudsPage(app: GemApp, requestAccess: () -> Unit) {
         for (line in earLines(shown)) GemText(line, GemType.SettingLine, facts, color = palette.text.copy(alpha = 0.6f), maxLines = AllLines)
     }
     if (present && unrecognised) {
-        SettingHint("none of the broadcasts heard lately was your earbuds' own, so their batteries and whether they are worn cannot be shown. if this goes on, forget these earbuds below.")
+        Explain("none of the broadcasts heard lately was your earbuds' own, so their batteries and whether they are worn cannot be shown. if this goes on, forget these earbuds below.")
     }
-    Spacer(Modifier.height(gemUnits(24f)))
 
-    SettingHint("noise control")
+    Heading("noise control", gap = GroupGap)
     val rows = modeRows(model, access, present, link, sdk)
     val reported = (link as? LinkState.Open)?.mode
     // The mode last tapped, until the set reports it; whether it has waited too long; and a count
@@ -168,7 +169,7 @@ internal fun EarbudsPage(app: GemApp, requestAccess: () -> Unit) {
                 reported != null -> row.current
                 else -> null
             }
-            SettingRow(row.label, selected = selected, blocked = row.blocked) {
+            SettingRow(row.label, selected = selected, blocked = shownReason(row.blocked)) {
                 asked = row.mode
                 unanswered = false
                 taps++
@@ -177,14 +178,14 @@ internal fun EarbudsPage(app: GemApp, requestAccess: () -> Unit) {
         }
     }
     asked?.let { mode ->
-        SettingHint(
-            if (unanswered) "the earbuds did not change to ${modeLabel(mode)}. try again." else "changing to ${modeLabel(mode)}…",
+        Explain(
+            if (unanswered) "the earbuds did not change to ${modeLabel(mode)}. try again." else waiting("changing to ${modeLabel(mode)}…"),
             Modifier.semantics { liveRegion = LiveRegionMode.Polite },
         )
     }
-    Spacer(Modifier.height(gemUnits(24f)))
 
-    SettingHint("pause this launcher's music when an earbud comes out of the ear, and play it again when it goes back in.")
+    Heading("pause when an earbud comes out", gap = GroupGap)
+    Explain("this launcher's music pauses, and plays again when the earbud goes back in.", top = 4f)
     val pauseBlocked = earPauseRowBlocked(model, access, sdk)
     ChoiceGroup {
         for (choice in EarPauseChoices) {
@@ -192,15 +193,13 @@ internal fun EarbudsPage(app: GemApp, requestAccess: () -> Unit) {
         }
     }
     if (pauseBlocked == null && model == null) {
-        SettingHint("until these earbuds have been recognised, nothing can tell when one comes out.")
+        Explain("until these earbuds have been recognised, nothing can tell when one comes out.")
     }
-    Spacer(Modifier.height(gemUnits(24f)))
 
     KeysSection(earbuds, present, keysKept, choicesKept, link, access)
-    Spacer(Modifier.height(gemUnits(24f)))
 
     if (model == null) {
-        SettingHint("the earbuds' other settings show here once they have been recognised.")
+        Explain("the earbuds' other settings show here once they have been recognised.", top = GroupGap)
     } else {
         BudSettings(earbuds, settingsLine(model, access, present, link, sdk), settingGroups(model, access, present, link, sdk), link)
     }
@@ -208,22 +207,19 @@ internal fun EarbudsPage(app: GemApp, requestAccess: () -> Unit) {
 
 /**
  * The set's settings besides noise control: the one reason none can be changed, when there is one
- * ([line]), then each setting as a line saying what it does, its own reason when all its choices
- * share one, and its choices. A tap on a choice the set is not at sends it once; the set's own
- * report then stands.
+ * ([line]), then each setting under its name, with a line saying what it does, its own reason
+ * when all its choices share one, and its choices. A tap on a choice the set is not at sends it
+ * once; the set's own report then stands.
  */
 @Composable
 private fun BudSettings(earbuds: Earbuds, line: String?, groups: List<SettingGroup>, link: LinkState) {
     val reported = (link as? LinkState.Open)?.settings.orEmpty()
-    if (groups.isNotEmpty()) SettingHint("the earbuds' own settings")
-    line?.let {
-        SettingHint(it)
-        Spacer(Modifier.height(gemUnits(16f)))
-    }
+    shownReason(line)?.let { Explain(it, top = GroupGap) }
     for (group in groups) {
-        SettingHint(group.about)
-        group.note?.let { SettingHint(it) }
         val name = settingName(group.setting)
+        Heading(name, gap = GroupGap)
+        Explain(group.about, top = 4f)
+        group.note?.let { Explain(it, top = 4f) }
         // The mode cycle's rows may be on together, so they are not one choice among many.
         val multiple = group.setting == BudSetting.ModeCycle
         val rows: @Composable ColumnScope.() -> Unit = {
@@ -232,7 +228,7 @@ private fun BudSettings(earbuds: Earbuds, line: String?, groups: List<SettingGro
                 SettingRow(
                     row.label,
                     selected = row.current,
-                    blocked = row.blocked,
+                    blocked = shownReason(row.blocked),
                     nameLines = AllLines,
                     checkbox = multiple,
                     showReason = !row.saidAbove,
@@ -243,10 +239,12 @@ private fun BudSettings(earbuds: Earbuds, line: String?, groups: List<SettingGro
             }
         }
         if (multiple) Column(content = rows) else ChoiceGroup(rows)
-        betweenLine(group, reported[group.setting])?.let { SettingHint(it) }
-        Spacer(Modifier.height(gemUnits(24f)))
+        betweenLine(group, reported[group.setting])?.let { Explain(it) }
     }
 }
+
+/** A reason as the page shows it: the connection still opening is a wait, and counts its dots. */
+private fun shownReason(line: String?): CharSequence? = if (line == CONNECTING) waiting(line) else line
 
 /**
  * The set's keys: whether they are kept and what they give, and a row that deletes them with the
@@ -261,9 +259,9 @@ private fun KeysSection(earbuds: Earbuds, present: Boolean, keys: KeptKeys, choi
     var forgotten by remember { mutableStateOf(false) }
     LaunchedEffect(kept) { if (kept) forgotten = false }
     val cannot = access != EarbudsAccess.Granted || link is LinkState.Failed
-    // One paragraph, its first words naming the section, as the rows below it are only one.
-    SettingHint(
-        "your earbuds' keys: " + when {
+    Heading("your earbuds' keys", gap = GroupGap)
+    Explain(
+        when {
             // Each key does its own part, and the battery key is used only on broadcasts the identity key has shown to be the set's.
             keys == KeptKeys.Both -> "kept, sealed on this phone and never backed up. with them the launcher goes only by your own earbuds, never another set nearby, and shows each battery to the percent."
             keys == KeptKeys.Identity -> "the identity key is kept, sealed on this phone and never backed up, so the launcher goes only by your own earbuds, never another set nearby. they have not handed over the key for exact batteries, so batteries show in tens except while this page is connected, when the earbuds report each to the percent themselves."
@@ -286,7 +284,7 @@ private fun KeysSection(earbuds: Earbuds, present: Boolean, keys: KeptKeys, choi
         forgotten = true
         earbuds.forgetKeys()
     }
-    if (kept) SettingHint("forgetting deletes their keys and the choices kept for the settings they never report. the keys are asked for again the next time this page connects.")
+    if (kept) Explain("forgetting deletes their keys and the choices kept for the settings they never report. the keys are asked for again the next time this page connects.")
 }
 
 /** One part's battery as a line: "left 80%", "left 80%, charging", or "case, no reading". */
