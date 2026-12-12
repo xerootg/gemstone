@@ -30,13 +30,14 @@ internal class GpodderSync(
     private val account: String,
     private val caption: String,
     private val readNew: (List<String>) -> Unit,
+    /** Makes the record this account's before a round; false once another account has replaced it. */
+    private val begin: () -> Boolean,
 ) {
     private var introduced = false
 
     suspend fun run() {
-        // Normally already so; but a full phone can have refused it when the account was added,
-        // and a round must never mix this account's server with another's record.
-        store.beginSync(account)
+        // A round must never mix this account's server with another's record.
+        if (!begin()) return
         if (!introduced) {
             client.introduce(caption)
             introduced = true

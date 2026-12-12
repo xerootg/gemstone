@@ -56,7 +56,7 @@ class GpodderSource internal constructor(
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val wake = Channel<Unit>(Channel.CONFLATED)
-    private val sync = client?.takeIf { active }?.let { GpodderSync(it, feeds.store, key, caption, feeds::readNew) }
+    private val sync = client?.takeIf { active }?.let { GpodderSync(it, feeds.store, key, caption, feeds::readNew, begin = { feeds.beginRound(this) }) }
 
     @Volatile
     private var syncedAt = 0L

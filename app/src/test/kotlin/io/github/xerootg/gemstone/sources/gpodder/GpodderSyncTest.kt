@@ -47,7 +47,7 @@ class GpodderSyncTest {
     @After
     fun stop() = server.shutdown()
 
-    private fun sync() = GpodderSync(GpodderClient(http, server.url("/"), "ann", "pw", "phone"), store, "gpodder-1/phone", "Phone") { fresh += it }
+    private fun sync() = GpodderSync(GpodderClient(http, server.url("/"), "ann", "pw", "phone"), store, "gpodder-1/phone", "Phone", { fresh += it }) { store.beginSync("gpodder-1/phone"); true }
 
     private fun answer(body: String = "", code: Int = 200) = server.enqueue(MockResponse().setResponseCode(code).setBody(body))
 

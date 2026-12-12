@@ -64,7 +64,7 @@ class NextcloudGpodderTest {
 
     private fun client() = NextcloudGpodderClient(calls, base, "sam@example.org", "phone", account::login)
 
-    private fun sync() = GpodderSync(client(), store, "nextcloud/phone", "phone") { fresh += it }
+    private fun sync() = GpodderSync(client(), store, "nextcloud/phone", "phone", { fresh += it }) { store.beginSync("nextcloud/phone"); true }
 
     private fun answer(body: String = "", code: Int = 200) = server.enqueue(MockResponse().setResponseCode(code).setBody(body))
 

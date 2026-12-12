@@ -206,6 +206,32 @@ class FeedSourceTest {
     }
 
     @Test
+    fun aRoundStartingForAReplacedAccountLeavesTheNewOnesRecord() = runBlocking {
+        val show = subscribed()
+        val newer = source.episodes(show)[0]
+        val old = object : FeedSync {
+            override val key = "gpodder-1/phone"
+            override fun changed() {}
+        }
+        val replacement = object : FeedSync {
+            override val key = "nextcloud/phone"
+            override fun changed() {}
+        }
+        source.attach(old)
+        assertTrue(source.beginRound(old))
+        source.detach(old)
+        source.attach(replacement)
+        source.report(newer.id, PlayReport(PlayReport.Stage.Stopped, 30_000, paused = true))
+        val waiting = store.sync()
+        // The old account's loop got past its pause before it was stopped: its round must not start.
+        assertFalse(source.beginRound(old))
+        assertEquals(waiting, store.sync())
+        assertEquals("nextcloud/phone", store.sync().account)
+        assertTrue(source.beginRound(replacement))
+        assertEquals(waiting, store.sync())
+    }
+
+    @Test
     fun changesAreRecordedForSyncOnlyWhileAnAccountSyncs() = runBlocking {
         val show = subscribed()
         val newer = source.episodes(show)[0]
