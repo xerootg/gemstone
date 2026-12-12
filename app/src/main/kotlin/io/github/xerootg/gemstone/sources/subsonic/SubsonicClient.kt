@@ -15,9 +15,10 @@ import okhttp3.Request
 /**
  * A failed call. Its message names only the kind of trouble and the API's error code, never an
  * address, so it is safe to log. An error the API gave about the one thing asked for (a [code]
- * that is not about signing in) does not say the whole server is out of use.
+ * that is not about signing in) does not say the whole server is out of use. [status] is the
+ * HTTP status when the server refused the call at that level rather than in the API's own words.
  */
-internal class SubsonicException(trouble: SourceTrouble, val code: Int? = null) :
+internal class SubsonicException(trouble: SourceTrouble, val code: Int? = null, val status: Int? = null) :
     ServerException(trouble, aboutServer = code == null || trouble != SourceTrouble.Failed, "subsonic call failed: $trouble ${code ?: ""}")
 
 /**
@@ -47,7 +48,7 @@ internal class SubsonicClient(private val http: OkHttpClient, val base: HttpUrl,
                 http.fetch(request) { reply ->
                     // Some servers, or a proxy in front of them, answer a bad sign-in with HTTP itself.
                     if (reply.code == 401 || reply.code == 403) throw SubsonicException(SourceTrouble.WrongSignIn)
-                    if (!reply.isSuccessful) throw SubsonicException(SourceTrouble.Failed)
+                    if (!reply.isSuccessful) throw SubsonicException(SourceTrouble.Failed, status = reply.code)
                     reply.body?.string() ?: throw SubsonicException(SourceTrouble.Failed)
                 }
             }) { text ->

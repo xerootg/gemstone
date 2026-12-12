@@ -30,6 +30,13 @@ object StoredFiles {
     /** Earbuds' keys and the settings last sent to them, sealed. */
     const val EARBUDS_KEYS = "earbuds_keys"
 
+    /**
+     * How the owner last answered each permission question. It holds for this install alone, as
+     * the permissions themselves do, so it is left out of backups and the settings export: a
+     * refusal restored onto another phone would send the first tap to system settings.
+     */
+    const val PERMISSION_ANSWERS = "permission_answers"
+
     /** When the launcher's own release was last asked about; asked again whenever it is missing. */
     const val UPDATES = "updates"
 

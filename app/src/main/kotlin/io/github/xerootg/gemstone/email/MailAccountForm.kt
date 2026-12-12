@@ -22,7 +22,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import io.github.xerootg.gemstone.GemApp
 import io.github.xerootg.gemstone.data.AppEntry
-import io.github.xerootg.gemstone.motion.LocalBack
+import io.github.xerootg.gemstone.motion.LocalFinish
 import io.github.xerootg.gemstone.settings.SettingRow
 import io.github.xerootg.gemstone.ui.Explain
 import io.github.xerootg.gemstone.ui.EntryKind
@@ -40,7 +40,7 @@ import io.github.xerootg.gemstone.ui.gemUnits
 @Composable
 fun MailAccountFormScreen(app: GemApp, id: String?) {
     val existing = remember(id) { app.mail.accounts.value.firstOrNull { it.id == id } }
-    val back = LocalBack.current
+    val finish = LocalFinish.current
     val context = LocalContext.current
     val apps by app.apps.apps.collectAsState()
     val writers = remember(apps) { mailWriters(context) }
@@ -98,7 +98,7 @@ fun MailAccountFormScreen(app: GemApp, id: String?) {
                     } else if (chosen != null) {
                         app.mail.add(chosen, name, match)
                     }
-                    back()
+                    finish()
                 }
             }
         }

@@ -4,6 +4,7 @@ import android.Manifest
 import android.annotation.SuppressLint
 import android.content.ActivityNotFoundException
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.drawable.ColorDrawable
 import android.net.Uri
 import android.os.Bundle
@@ -92,6 +93,7 @@ import io.github.xerootg.gemstone.messaging.MessagingScreen
 import io.github.xerootg.gemstone.motion.HeroOrigin
 import io.github.xerootg.gemstone.motion.GemOverscrollFactory
 import io.github.xerootg.gemstone.motion.LocalBack
+import io.github.xerootg.gemstone.motion.LocalFinish
 import io.github.xerootg.gemstone.motion.LocalAnimationsRemoved
 import io.github.xerootg.gemstone.motion.LocalTilt
 import io.github.xerootg.gemstone.motion.gemCard
@@ -135,7 +137,10 @@ import io.github.xerootg.gemstone.settings.SettingsScreen
 import io.github.xerootg.gemstone.settings.SourcesScreen
 import io.github.xerootg.gemstone.settings.YtMusicSignInScreen
 import io.github.xerootg.gemstone.settings.YtMusicWarningScreen
+import io.github.xerootg.gemstone.settings.PermissionStanding
+import io.github.xerootg.gemstone.settings.answersFor
 import io.github.xerootg.gemstone.settings.contactsTap
+import io.github.xerootg.gemstone.settings.permissionsTap
 import io.github.xerootg.gemstone.ui.LocalOverlay
 import io.github.xerootg.gemstone.ui.LocalPalette
 import io.github.xerootg.gemstone.ui.LocalGemFace
@@ -323,24 +328,32 @@ class MainActivity : ComponentActivity() {
     // A pause alone (the shade pulled down, a dialog over it) still leaves it in front.
     private var inFront = false
 
-    private val contactsPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) {
+    // Each answer is kept, and whether it counts as a refusal; see refusedOnce.
+    private val contactsPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        markAnswer(Manifest.permission.READ_CONTACTS, granted)
         app.contacts.refresh()
     }
 
-    private val calendarPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) {
+    private val calendarPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        markAnswer(Manifest.permission.READ_CALENDAR, granted)
         app.calendar.refresh()
     }
 
-    private val musicPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) {
+    private val musicPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        markAnswer(app.localMedia.audioPermission, granted)
         app.localMedia.refresh()
     }
 
     // Forced: picking a different few videos changes what can be read but not the permissions.
-    private val videoPermission = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+    // Sharing only some videos is an answer too, not a refusal.
+    private val videoPermission = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { answers ->
+        markAnswer(app.localMedia.videoPermissions.first(), answers.values.any { it })
         app.localMedia.refresh(force = true)
     }
 
-    private val earbudsPermissions = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+    private val earbudsPermissions = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { answers ->
+        // Every permission the earbuds need is kept, so a later tap can tell any one refused for good.
+        answersFor(app.earbuds.permissions, answers, ::grantedNow).forEach { (permission, granted) -> markAnswer(permission, granted) }
         app.earbuds.refresh()
     }
 
@@ -430,31 +443,31 @@ class MainActivity : ComponentActivity() {
         super.onStop()
     }
 
+    private fun markAnswer(permission: String, granted: Boolean) {
+        app.prefs.noteAnswer(permission, granted, shouldShowRequestPermissionRationale(permission))
+    }
+
     // Asked from contacts and from the settings list. Once allowed, or refused for good, the
     // switch is on this app's page in system settings.
     private fun requestContacts() {
         val permission = Manifest.permission.READ_CONTACTS
         val tap = contactsTap(
             granted = app.contacts.granted.value,
-            asked = app.prefs.hasAsked(permission),
+            refused = app.prefs.hasRefused(permission),
             rationale = shouldShowRequestPermissionRationale(permission),
         )
         when (tap) {
             ContactsTap.AppSettings -> openAppSettings()
-            ContactsTap.Ask -> {
-                app.prefs.noteAsked(permission)
-                contactsPermission.launch(permission)
-            }
+            ContactsTap.Ask -> contactsPermission.launch(permission)
         }
     }
 
     // Asked from the calendar page. Refused for good, the switch is on this app's page in system settings.
     private fun requestCalendar() {
         val permission = Manifest.permission.READ_CALENDAR
-        if (app.prefs.hasAsked(permission) && !shouldShowRequestPermissionRationale(permission)) {
+        if (app.prefs.hasRefused(permission) && !shouldShowRequestPermissionRationale(permission)) {
             openAppSettings()
         } else {
-            app.prefs.noteAsked(permission)
             calendarPermission.launch(permission)
         }
     }
@@ -462,12 +475,11 @@ class MainActivity : ComponentActivity() {
     // Music asks for audio only; video is a separate question for the video screens.
     private fun requestMusic() {
         val permission = app.localMedia.audioPermission
-        if (app.prefs.hasAsked(permission) && !shouldShowRequestPermissionRationale(permission)) {
+        if (app.prefs.hasRefused(permission) && !shouldShowRequestPermissionRationale(permission)) {
             // Refused for good: the system no longer shows the question, so asking would do
             // nothing. The switch is on this app's page in system settings.
             openAppSettings()
         } else {
-            app.prefs.noteAsked(permission)
             musicPermission.launch(permission)
         }
     }
@@ -478,26 +490,28 @@ class MainActivity : ComponentActivity() {
         val main = permissions.first()
         // With only some videos shared the system always shows its question again, to pick others.
         val limited = app.localMedia.access.value.videoLimited
-        if (!limited && app.prefs.hasAsked(main) && !shouldShowRequestPermissionRationale(main)) {
+        if (!limited && app.prefs.hasRefused(main) && !shouldShowRequestPermissionRationale(main)) {
             openAppSettings()
         } else {
-            app.prefs.noteAsked(main)
             videoPermission.launch(permissions.toTypedArray())
         }
     }
 
-    // Asked only from the earbuds page. Refused for good, as with music, the switches are on this
-    // app's page in system settings.
+    // Asked only from the earbuds page. With any of its permissions refused for good, as with
+    // music, the switches are on this app's page in system settings.
     private fun requestEarbuds() {
         val permissions = app.earbuds.permissions
-        val main = permissions.first()
-        if (app.prefs.hasAsked(main) && !shouldShowRequestPermissionRationale(main)) {
-            openAppSettings()
-        } else {
-            app.prefs.noteAsked(main)
-            earbudsPermissions.launch(permissions.toTypedArray())
+        val standings = permissions.map {
+            PermissionStanding(grantedNow(it), app.prefs.hasRefused(it), shouldShowRequestPermissionRationale(it))
+        }
+        when (permissionsTap(standings)) {
+            ContactsTap.AppSettings -> openAppSettings()
+            ContactsTap.Ask -> earbudsPermissions.launch(permissions.toTypedArray())
         }
     }
+
+    private fun grantedNow(permission: String) =
+        ContextCompat.checkSelfPermission(this, permission) == PackageManager.PERMISSION_GRANTED
 
     private fun openAppSettings() {
         try {
@@ -590,6 +604,7 @@ private fun GemRoot(
         LocalGemFace provides face,
         LocalOverlay provides overlay,
         LocalBack provides { navigator.pop() },
+        LocalFinish provides { navigator.finish() },
         LocalOpen provides openPlain,
         LocalArtwork provides app.artwork,
         LocalTilt provides app.tilt.state,
@@ -631,22 +646,23 @@ private fun GemRoot(
                         Screen.Calendar -> CalendarScreen(app, requestCalendar) { navigator.push(Screen.KeepAccount) }
                         is Screen.Conversation -> ConversationScreen(app, screen)
                         Screen.Settings -> SettingsScreen(app, requestContacts, open)
-                        is Screen.Setting -> SettingPageScreen(app, screen.page, requestEarbuds) { navigator.push(it) }
-                        Screen.YtMusicWarning -> YtMusicWarningScreen(app) { navigator.push(it) }
+                        is Screen.Setting -> SettingPageScreen(app, screen.page, requestEarbuds, open)
+                        Screen.YtMusicWarning -> YtMusicWarningScreen(app, open)
                         // Done, it returns past the warning to the settings page it began on.
                         // Only from the top: a sign-in finishing as the owner backs out must not pop twice more.
-                        Screen.YtMusicSignIn -> YtMusicSignInScreen(app) { if (navigator.top.screen == Screen.YtMusicSignIn) navigator.pop(2) }
-                        Screen.KeepAccount -> KeepAccountScreen(app) { navigator.push(it) }
+                        // A sign-in that succeeded changes the page beneath, so the header goes back to its own place.
+                        Screen.YtMusicSignIn -> YtMusicSignInScreen(app) { if (navigator.top.screen == Screen.YtMusicSignIn) navigator.finish(2) }
+                        Screen.KeepAccount -> KeepAccountScreen(app, open)
                         // Done, it returns to the Google Keep page, only from the top as above.
-                        Screen.KeepSignIn -> KeepSignInScreen(app) { if (navigator.top.screen == Screen.KeepSignIn) navigator.pop() }
+                        Screen.KeepSignIn -> KeepSignInScreen(app) { if (navigator.top.screen == Screen.KeepSignIn) navigator.finish() }
                         is Screen.MarketLibrary -> MarketLibraryScreen(app, screen.shelf, open)
-                        Screen.Sources -> SourcesScreen(app, requestMusic) { navigator.push(it) }
+                        Screen.Sources -> SourcesScreen(app, requestMusic, open)
                         is Screen.Account -> AccountScreen(app, screen.id, screen.kind)
                         Screen.ScrobbleAccount -> ScrobbleAccountScreen(app)
-                        Screen.VikunjaAccount -> VikunjaAccountScreen(app) { navigator.push(it) }
+                        Screen.VikunjaAccount -> VikunjaAccountScreen(app, open)
                         // Done, each returns to Vikunja's page, only from the top: one finishing as the owner backs out must not pop again.
-                        is Screen.VikunjaSignIn -> VikunjaSignInScreen(app, screen.found, screen.provider) { if (navigator.top.screen == screen) navigator.pop() }
-                        is Screen.VikunjaPassword -> VikunjaPasswordScreen(app, screen.found) { if (navigator.top.screen == screen) navigator.pop() }
+                        is Screen.VikunjaSignIn -> VikunjaSignInScreen(app, screen.found, screen.provider) { if (navigator.top.screen == screen) navigator.finish() }
+                        is Screen.VikunjaPassword -> VikunjaPasswordScreen(app, screen.found) { if (navigator.top.screen == screen) navigator.finish() }
                         Screen.NextcloudAccount -> NextcloudAccountScreen(app)
                         Screen.BackupExport -> ExportScreen(app)
                         Screen.BackupImport -> ImportScreen(app)
@@ -678,11 +694,11 @@ private fun GemRoot(
                         is Screen.WebHookForm -> WebHookFormScreen(app, screen.id)
                         // Saving a picked shortcut goes back past the picker too, to where adding began.
                         is Screen.CommandForm -> CommandFormScreen(app, screen.kind, screen.id, screen.pick) {
-                            if (navigator.top.screen == screen) navigator.pop(if (screen.pick != null) 2 else 1)
+                            if (navigator.top.screen == screen) navigator.finish(if (screen.pick != null) 2 else 1)
                         }
                         Screen.ShortcutPicker -> ShortcutPickerScreen(app) { navigator.push(it) }
                         is Screen.ChatLinkForm -> ChatLinkFormScreen(app, screen.id, screen.shared, screen.sharedText, screen.pkg) {
-                            if (navigator.top.screen == screen) navigator.pop()
+                            if (navigator.top.screen == screen) navigator.finish()
                         }
                         Screen.Marketplace -> MarketScreen(app, open)
                         Screen.MarketMusic -> MarketMusicScreen(app, open)

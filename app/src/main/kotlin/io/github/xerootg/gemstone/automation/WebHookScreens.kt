@@ -19,6 +19,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import io.github.xerootg.gemstone.settings.SettingLink
+import io.github.xerootg.gemstone.motion.HeroOrigin
 import io.github.xerootg.gemstone.Screen
 import io.github.xerootg.gemstone.GemApp
 import io.github.xerootg.gemstone.automation.webhooks.WebHook
@@ -27,8 +29,7 @@ import io.github.xerootg.gemstone.automation.webhooks.formProblem
 import io.github.xerootg.gemstone.automation.webhooks.hookIsPlain
 import io.github.xerootg.gemstone.automation.webhooks.shownAddress
 import io.github.xerootg.gemstone.automation.webhooks.webHookActionId
-import io.github.xerootg.gemstone.motion.LocalBack
-import io.github.xerootg.gemstone.settings.SettingRow
+import io.github.xerootg.gemstone.motion.LocalFinish
 import io.github.xerootg.gemstone.ui.EntryKind
 import io.github.xerootg.gemstone.ui.LocalOverlay
 import io.github.xerootg.gemstone.ui.MenuAction
@@ -73,7 +74,7 @@ private fun hookLine(hook: WebHook) = shownAddress(hook.address) + if (hook.guar
  * plain or guarded is chosen too), holding one offering move and remove; then a row to add one.
  */
 @Composable
-fun WebHookSettings(app: GemApp, open: (Screen) -> Unit) {
+fun WebHookSettings(app: GemApp, open: (Screen, HeroOrigin?) -> Unit) {
     val hooks = app.automation.hooks.hooks.collectAsState().value
     val unreadable by app.automation.hooks.unreadable.collectAsState()
     val overlay = LocalOverlay.current
@@ -94,12 +95,12 @@ fun WebHookSettings(app: GemApp, open: (Screen) -> Unit) {
                         overlay.show("remove ${hook.name}?", listOf(MenuAction("remove it: its address, headers and body are lost") { app.automation.remove(hook.id) }))
                     }
                 key(hook.id) {
-                    SettingRow(hook.name, detail = shownAddress(hook.address) + if (hook.guarded) " · guarded" else " · plain", onLongClick = { overlay.show(hook.name, menu) }, holdLabel = "move or remove") {
-                        open(Screen.WebHookForm(hook.id))
+                    SettingLink(hook.name, key = hook.id, detail = shownAddress(hook.address) + if (hook.guarded) " · guarded" else " · plain", onLongClick = { overlay.show(hook.name, menu) }, holdLabel = "move or remove") {
+                        open(Screen.WebHookForm(hook.id), it)
                     }
                 }
             }
-            SettingRow("add a web hook", detail = "a request to an address of your own, sent when you tap it") { open(Screen.WebHookForm(null)) }
+            SettingLink("add a web hook", detail = "a request to an address of your own, sent when you tap it") { open(Screen.WebHookForm(null), it) }
         }
     }
 }
@@ -114,7 +115,7 @@ fun WebHookSettings(app: GemApp, open: (Screen) -> Unit) {
 @Composable
 fun WebHookFormScreen(app: GemApp, id: String?) {
     val existing = remember(id) { app.automation.hooks.hooks.value?.firstOrNull { it.id == id } }
-    val back = LocalBack.current
+    val finish = LocalFinish.current
     var name by remember { mutableStateOf(existing?.name.orEmpty()) }
     var address by remember { mutableStateOf(existing?.address.orEmpty()) }
     var post by remember { mutableStateOf(existing?.method == WebHook.POST) }
@@ -178,7 +179,7 @@ fun WebHookFormScreen(app: GemApp, id: String?) {
                     )
                     saving = true
                     scope.launch {
-                        if (app.automation.save(hook, adding = existing == null)) back() else problem = CANNOT_SEAL
+                        if (app.automation.save(hook, adding = existing == null)) finish() else problem = CANNOT_SEAL
                         saving = false
                     }
                 }

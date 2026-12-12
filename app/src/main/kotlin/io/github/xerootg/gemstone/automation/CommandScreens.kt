@@ -31,6 +31,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import io.github.xerootg.gemstone.settings.SettingLink
+import io.github.xerootg.gemstone.motion.HeroOrigin
 import io.github.xerootg.gemstone.Screen
 import io.github.xerootg.gemstone.GemApp
 import io.github.xerootg.gemstone.apps.ShortcutState
@@ -127,7 +129,7 @@ fun <T : Command> CommandSection(app: GemApp, kind: CommandActions<T>, focus: St
  * not the home app). Tasker's part first says what to switch on, where something is missing.
  */
 @Composable
-fun <T : Command> CommandSettings(app: GemApp, kind: CommandActions<T>, open: (Screen) -> Unit) {
+fun <T : Command> CommandSettings(app: GemApp, kind: CommandActions<T>, open: (Screen, HeroOrigin?) -> Unit) {
     val items = kind.store.items.collectAsState().value
     val unreadable by kind.store.unreadable.collectAsState()
     val look by kind.look.collectAsState()
@@ -158,17 +160,18 @@ fun <T : Command> CommandSettings(app: GemApp, kind: CommandActions<T>, open: (S
                 // Why it cannot be started, for one alone (a shortcut gone); a reason for the whole kind is said once above.
                 val why = look?.each?.get(command.id)
                 key(command.id) {
-                    SettingRow(
+                    SettingLink(
                         command.name,
+                        key = command.id,
                         detail = listOfNotNull(lineOf(kind, command, plainToo = true), why).joinToString(" · "),
                         onLongClick = { overlay.show(command.name, menu) },
                         holdLabel = "move or remove",
-                    ) { open(Screen.CommandForm(kind.id, command.id)) }
+                    ) { open(Screen.CommandForm(kind.id, command.id), it) }
                 }
             }
             // Tasker's reason is already said above, by what it needs.
-            SettingRow(words.add, detail = words.addDetail, blocked = addBlocked, showReason = kind.id != TASKER_PROVIDER) {
-                open(if (kind.id == SHORTCUT_PROVIDER) Screen.ShortcutPicker else Screen.CommandForm(kind.id, null))
+            SettingLink(words.add, detail = words.addDetail, blocked = addBlocked, showReason = kind.id != TASKER_PROVIDER) {
+                open(if (kind.id == SHORTCUT_PROVIDER) Screen.ShortcutPicker else Screen.CommandForm(kind.id, null), it)
             }
         }
     }
@@ -184,14 +187,17 @@ fun <T : Command> CommandSettings(app: GemApp, kind: CommandActions<T>, open: (S
 private fun TaskerAccess(app: GemApp, line: String?) {
     val context = LocalContext.current
     val activity = LocalActivity.current
-    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { app.automation.refreshLater(app.automation.tasker, always = true) }
+    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        // Kept, and whether it counts as a refusal; see refusedOnce.
+        app.prefs.noteAnswer(Tasker.PERMISSION, granted, activity?.shouldShowRequestPermissionRationale(Tasker.PERMISSION) == true)
+        app.automation.refreshLater(app.automation.tasker, always = true)
+    }
     var unopened by remember { mutableStateOf(false) }
     line ?: return
     when (line) {
         taskerLine(TaskerStatus.NoPermission) -> SettingRow("allow running tasker tasks", detail = "this launcher needs tasker's permission to run its tasks") {
             val permission = Tasker.PERMISSION
-            if (!app.prefs.hasAsked(permission) || activity?.shouldShowRequestPermissionRationale(permission) == true) {
-                app.prefs.noteAsked(permission)
+            if (!app.prefs.hasRefused(permission) || activity?.shouldShowRequestPermissionRationale(permission) == true) {
                 ask.launch(permission)
             } else {
                 context.startActivity(

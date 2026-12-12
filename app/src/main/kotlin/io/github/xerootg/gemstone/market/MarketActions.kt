@@ -23,6 +23,7 @@ import io.github.xerootg.gemstone.ui.MenuAction
 import io.github.xerootg.gemstone.ui.OverlayState
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -61,13 +62,19 @@ internal class MarketActions(
     /**
      * An album's menu: queueing its songs. It opens at once with its entries greyed while the
      * provider lists the songs, and they come alive when it has, unless the menu was closed or
-     * replaced meanwhile.
+     * replaced meanwhile. Should the page that opened it go first, the reading stops with it and
+     * the menu closes rather than stay greyed for good.
      */
     fun albumMenu(provider: MarketProvider, album: MarketAlbum) {
         val waiting = blocked(Reading)
         overlay.show(album.title, waiting)
         scope.launch {
-            val songs = tracksOf(provider, album)
+            val songs = try {
+                tracksOf(provider, album)
+            } catch (e: CancellationException) {
+                if (overlay.actions === waiting) overlay.dismiss()
+                throw e
+            }
             if (overlay.actions !== waiting) return@launch
             when (songs) {
                 is MarketResult.Found -> overlay.show(

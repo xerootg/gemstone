@@ -73,9 +73,11 @@ class ServerCalls(
 
     // Recent answers by call, least used dropped first; side answers are kept apart, so that a
     // long listening session asking about each song's artist does not push the lists' answers
-    // out. Both guarded by [recent].
+    // out, and so are the marketplace's, so that browsing its shelves does not either. All
+    // guarded by [recent].
     private val recent = recentStore(RECENT)
     private val sideRecent = recentStore(SIDE_RECENT)
+    private val marketRecent = recentStore(MARKET_RECENT)
 
     // Side calls that failed lately, by call, so that the callers queued behind one fail with
     // it instead of each waiting out its own timeout. Guarded by [recent].
@@ -153,9 +155,17 @@ class ServerCalls(
     /** How the server last failed, while calls still fail at once for it; null otherwise. */
     fun recentFailure(): ServerException? = synchronized(failing) { failure?.takeIf { clock() - failedAt < FAIL_FAST_MS } }
 
+    // Where an answer of a call of that kind is kept in memory; under [recent].
+    private fun storeOf(side: Boolean, market: Boolean) = when {
+        side -> sideRecent
+        market -> marketRecent
+        else -> recent
+    }
+
     private fun forgetAnswers() = synchronized(recent) {
         recent.clear()
         sideRecent.clear()
+        marketRecent.clear()
         sideFailed.clear()
         settledAt.clear()
     }
@@ -182,13 +192,17 @@ class ServerCalls(
      * nothing about whether the lists can load. Its answering ends a trouble only when its call
      * is one of those whose failure began it. A side call that failed fails again at once for
      * [SIDE_FAIL_MS], so a slow server is not asked the same thing by each caller in turn.
+     *
+     * A [market] call is the marketplace reading the server: it counts as the lists' calls do,
+     * but its answer is kept apart from theirs. Any kept answer serves any call of the same key.
      */
     @Suppress("UNCHECKED_CAST")
-    suspend fun <R : Any> call(key: String, side: Boolean = false, ask: suspend () -> R): R {
+    suspend fun <R : Any> call(key: String, side: Boolean = false, market: Boolean = false, ask: suspend () -> R): R {
         val now = clock()
         synchronized(recent) {
-            val kept = recent[key] ?: sideRecent[key]
-            kept?.takeIf { now - it.at < RECENT_MS }?.let { return it.answer as R }
+            // Each store is checked for a fresh answer, so one that has run out cannot hide another's.
+            val kept = listOf(recent[key], sideRecent[key], marketRecent[key]).firstOrNull { it != null && now - it.at < RECENT_MS }
+            kept?.let { return it.answer as R }
             if (side) sideFailed[key]?.takeIf { now - it.first < SIDE_FAIL_MS }?.let { throw it.second }
         }
         // While calls fail at once, only what the client kept may answer; nothing goes out.
@@ -216,13 +230,13 @@ class ServerCalls(
         val owed = watch.owed
         if (owed.isNotEmpty()) {
             // Kept in memory while the server is asked, so the other rows asking the same do not each ask it.
-            synchronized(recent) { if (current()) (if (side) sideRecent else recent)[key] = Recent(now, answer) }
-            background.launch { settle(key, side, owed, current) }
+            synchronized(recent) { if (current()) storeOf(side, market)[key] = Recent(now, answer) }
+            background.launch { settle(key, side, market, owed, current) }
             return answer
         }
         synchronized(recent) {
             // An answer begun before the server was told of a change is given, but not kept.
-            if (current()) (if (side) sideRecent else recent)[key] = Recent(now, answer)
+            if (current()) storeOf(side, market)[key] = Recent(now, answer)
             sideFailed.remove(key)
         }
         // One of the calls that failed answering is the end of the trouble; lists shown empty
@@ -265,6 +279,7 @@ class ServerCalls(
         if (!reach) synchronized(recent) {
             recent.clear()
             sideRecent.clear()
+            marketRecent.clear()
         }
         synchronized(failing) {
             failing += key
@@ -278,10 +293,10 @@ class ServerCalls(
     // Asks the server for the answers [owed] to the call [key], shown from what was kept. Begun
     // before the server was told of a change ([current] no longer holding), what it brings is
     // dropped: the change already had every screen ask again.
-    private suspend fun settle(key: String, side: Boolean, owed: List<KeptWatch.Owed>, current: () -> Boolean) = owing.withPermit {
+    private suspend fun settle(key: String, side: Boolean, market: Boolean, owed: List<KeptWatch.Owed>, current: () -> Boolean) = owing.withPermit {
         // Found out of reach meanwhile: what is kept goes on standing in, saying so, the next time it is asked for.
         if (recentFailure() != null) {
-            synchronized(recent) { (if (side) sideRecent else recent).remove(key) }
+            synchronized(recent) { storeOf(side, market).remove(key) }
             return@withPermit
         }
         var differs = false
@@ -293,7 +308,7 @@ class ServerCalls(
             // Begun before a change: its failure is about an ask already overtaken, and must not
             // undo a newer read's answer or put the source back in trouble.
             if (!current()) return@withPermit
-            synchronized(recent) { (if (side) sideRecent else recent).remove(key) }
+            synchronized(recent) { storeOf(side, market).remove(key) }
             // Named as a call made now would be: an answer that cannot be read is the server's fault too.
             val failure = e as? ServerException ?: ServerException(classify(e), aboutServer = true, "the answer could not be read")
             if (side || !failure.aboutServer) return@withPermit
@@ -324,6 +339,7 @@ class ServerCalls(
             if (differs) {
                 recent.remove(key)
                 sideRecent.remove(key)
+                marketRecent.remove(key)
             }
         }
         if (differs || over) _revision.update { it + 1 }
@@ -343,6 +359,7 @@ class ServerCalls(
     companion object {
         const val RECENT = 64
         const val SIDE_RECENT = 16
+        const val MARKET_RECENT = 32
         const val SIDE_FAIL_MS = 30 * 1000L
         const val RECENT_MS = 5 * 60 * 1000L
         const val STALE_MS = 15 * 60 * 1000L

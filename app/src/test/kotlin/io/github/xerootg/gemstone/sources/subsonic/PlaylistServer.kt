@@ -9,7 +9,8 @@ import okhttp3.mockwebserver.RecordedRequest
  * tests can check what ends up on it rather than the exact calls. [down] makes every call
  * fail as a server error would, and [refuse] only the calls it picks. A list with no owner is
  * sent without one and belongs to "owner". [quietMissing] answers a missing playlist with no
- * playlist rather than an error, as some servers do. [bareCreate] answers a new playlist with
+ * playlist rather than an error, as some servers do, and [plainMissing] with a bare HTTP 404, as
+ * others do. [bareCreate] answers a new playlist with
  * its head but no songs. A list named in [vanished] is still listed but not found when asked
  * for, as one deleted between the two calls. Artists are the canned list.
  */
@@ -22,6 +23,7 @@ class PlaylistServer : Dispatcher() {
     var down = false
     var refuse: (String) -> Boolean = { false }
     var quietMissing = false
+    var plainMissing = false
     var bareCreate = false
     var keyUser: String? = null
     var vanished = emptySet<String>()
@@ -45,7 +47,7 @@ class PlaylistServer : Dispatcher() {
             "tokenInfo" -> ok(""","tokenInfo":{"username":"$keyUser"}""")
             "getPlaylists" -> ok(""","playlists":{"playlist":[${lists.joinToString(",") { head(it) }}]}""")
             "getPlaylist" -> lists.firstOrNull { it.id == param("id") && it.id !in vanished }?.let { ok(""","playlist":${full(it)}""") }
-                ?: if (quietMissing) ok("") else Canned.notFound
+                ?: if (plainMissing) return MockResponse().setResponseCode(404) else if (quietMissing) ok("") else Canned.notFound
             "createPlaylist" -> add(param("name")!!, user!!, *all("songId").toTypedArray()).let { ok(""","playlist":${if (bareCreate) head(it) else full(it)}""") }
             "getArtists" -> Canned.artists
             "updatePlaylist" -> {

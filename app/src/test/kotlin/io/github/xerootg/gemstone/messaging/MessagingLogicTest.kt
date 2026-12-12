@@ -96,12 +96,15 @@ class MessagingLogicTest {
     @Test
     fun suggestionsAreTheTextAppAndAppsSeenPostingMessages() {
         val installed = listOf("sms.app#0", "chat.app#0", "game.app#0", "sms.app#10")
+        // The work profile's copy of the text app (#10) is not the owner's default.
         assertEquals(
-            setOf("sms.app#0", "sms.app#10", "chat.app#0"),
-            suggestedApps(installed, smsPackage = "sms.app", posters = setOf("chat.app#0", "gone.app#0")),
+            setOf("sms.app#0", "chat.app#0"),
+            suggestedApps(installed, smsOwner = "sms.app#0", posters = setOf("chat.app#0", "gone.app#0")),
         )
+        // Unless it is seen posting a message itself.
+        assertEquals(setOf("sms.app#0", "sms.app#10"), suggestedApps(installed, smsOwner = "sms.app#0", posters = setOf("sms.app#10")))
         // No default text app and nothing seen: nothing is suggested.
-        assertEquals(emptySet<String>(), suggestedApps(installed, smsPackage = null, posters = emptySet()))
+        assertEquals(emptySet<String>(), suggestedApps(installed, smsOwner = null, posters = emptySet()))
     }
 
     @Test

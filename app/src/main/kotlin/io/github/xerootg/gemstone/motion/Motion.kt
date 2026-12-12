@@ -23,7 +23,7 @@ import androidx.compose.ui.semantics.Role
 import kotlin.math.pow
 
 /**
- * Timing for every transition, in the Zune HD's own terms: durations are counted in frames at
+ * Timing for every transition, in the launcher's own terms: durations are counted in frames at
  * 60 per second, distances in units of a canvas 272 wide, and depth is a push away from or
  * toward the viewer, drawn as a scale about the centre of the screen.
  */
@@ -57,6 +57,13 @@ object GemMotion {
     /** A row held this long lights up as selected; held to [HoldMenu] it opens its menu. */
     val HoldSelect = frames(28)
     val HoldMenu = frames(59)
+
+    /**
+     * The giant header is the page's back button: held this long it lights to full, and let go
+     * it dims back over [HeaderSettle] frames, evenly.
+     */
+    val HeaderHold = frames(18)
+    const val HeaderSettle = 15
 
     /** A held letter marker lights up after this long. */
     val MarkerHold = frames(23)
@@ -112,8 +119,10 @@ enum class Phase { Idle, EnterForward, ExitForward, EnterBack, ExitBack }
 
 /**
  * Where a hero started: the tapped word that becomes the next screen's giant header, and the
- * tapped picture that becomes its header picture. Either may be missing; what is missing fades
- * in where it rests instead of flying.
+ * tapped picture that becomes its header picture. Either may be missing. With no word the header
+ * grows from its default place, a small word low at the left edge; with no picture the header
+ * picture fades in where it rests. [key] names the tapped word, which stays hidden while the
+ * header stands in for it.
  */
 data class HeroOrigin(val key: String, val bounds: Rect?, val picture: Rect? = null)
 
@@ -157,7 +166,7 @@ val LocalTransition = compositionLocalOf { TransitionScope(Phase.Idle, { 1f }) }
 val LocalAnimationsRemoved = compositionLocalOf { false }
 
 /**
- * Tap and long-press with the Zune press response: a highlight lights up behind the element
+ * Tap and long-press with the launcher's press response: a highlight lights up behind the element
  * while it is held and fades when released. No ripple, no movement. [role] tells a screen reader
  * what kind of control it is, where that is not plain from the element itself.
  */
