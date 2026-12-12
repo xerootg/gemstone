@@ -38,9 +38,10 @@ data class LastWay(val way: Way?, val network: String, val failed: Boolean)
  * The plan for the next call on [net], after [last]. With no network at all, nothing is tried.
  * The home address is tried only while it is set, and while the phone is on one of the home
  * Wi-Fi networks when those are named and their names can be read (when they cannot, it is
- * tried anyway: it fails quickly where it is not). It goes through the Wi-Fi network whenever
- * that network has no internet, since Android then sends everything else over mobile data, where
- * the home network cannot be reached.
+ * tried anyway: it fails quickly where it is not). It always goes through the Wi-Fi network when
+ * there is one: the home network is only ever reached that way, while the phone's default may be
+ * a VPN whose tunnel dies with the home's internet, or mobile data once Android gives up on the
+ * Wi-Fi, and Android may still count the Wi-Fi as online for a while after its internet is gone.
  *
  * The home address comes first, unless the outside one worked last on these same networks; and
  * once every way failed on these same networks, reads try both at once, so whichever comes back
@@ -50,7 +51,7 @@ fun planRoute(addresses: HaAddresses, net: NetNow, last: LastWay?): Plan {
     if (!net.any) return Plan(emptyList(), race = false)
     val outside = Attempt(Way.OUTSIDE, addresses.outside, throughWifi = false)
     val home = addresses.home?.takeIf { it != addresses.outside && homeAllowed(addresses.homeWifi, net) }
-        ?.let { Attempt(Way.HOME, it, throughWifi = net.wifi != null && !net.wifi.internet) }
+        ?.let { Attempt(Way.HOME, it, throughWifi = net.wifi != null) }
         ?: return Plan(listOf(outside), race = false)
     return when {
         last == null -> Plan(listOf(home, outside), race = false)
@@ -76,7 +77,9 @@ private fun homeAllowed(names: List<String>, net: NetNow): Boolean {
  * should not be waited for, a read there takes at most [homeCall], and every try of one call
  * shares the call's [Deadline].
  *
- * A read moves on to the next address on any failure to get an answer. An action moves on only
+ * A read moves on to the next address on any failure to get an answer, and on an error sent from
+ * the home address, which away from home may be some other device at the same address; the home
+ * server's error is kept should every other way fail too. An action moves on only
  * when it surely never left (no connection was made), so it never reaches the server twice; one
  * that may have arrived is reported as such and goes nowhere else. Actions are never raced.
  */
@@ -123,15 +126,18 @@ internal class HaRoute(
         call: suspend (OkHttpClient, HttpUrl) -> T,
     ): T {
         var failure: ActionException? = null
+        var refused: Pair<Way, ActionException>? = null
         for (attempt in attempts) {
             try {
                 return once(attempt, base, deadline, net, action, call).also { remember(attempt.way, net) }
             } catch (e: ActionException) {
-                if (answered(e)) throw e.also { remember(attempt.way, net) }
-                if (action && !neverLeft(e.failure)) throw e.also { last = LastWay(last?.way, net.key, failed = true) }
+                if (answered(e) && (action || attempt.way == Way.OUTSIDE)) throw e.also { remember(attempt.way, net) }
+                if (answered(e)) refused = attempt.way to e
+                else if (action && !neverLeft(e.failure)) throw e.also { last = LastWay(last?.way, net.key, failed = true) }
                 failure = e
             }
         }
+        refused?.let { (way, e) -> throw e.also { remember(way, net) } }
         last = LastWay(last?.way, net.key, failed = true)
         throw failure ?: ActionException(Failure.Unreachable)
     }
@@ -153,16 +159,21 @@ internal class HaRoute(
             }
         }
         var failure: Throwable? = null
+        var refused: Pair<Way, Throwable>? = null
         repeat(attempts.size) {
             val (attempt, result) = results.receive()
             val error = result.exceptionOrNull()
-            if (error == null || (error is ActionException && answered(error))) {
+            val answer = error is ActionException && answered(error)
+            if (error == null || (answer && attempt.way == Way.OUTSIDE)) {
                 tries.forEach { it.cancel() }
                 remember(attempt.way, net)
                 return@coroutineScope result.getOrThrow()
             }
+            // An error from the home address waits for the outside one, as in [inTurn].
+            if (error is ActionException && answered(error)) refused = attempt.way to error
             if (attempt == attempts.last() || failure == null) failure = error
         }
+        refused?.let { (way, e) -> throw e.also { remember(way, net) } }
         last = LastWay(last?.way, net.key, failed = true)
         throw failure ?: ActionException(Failure.Unreachable)
     }

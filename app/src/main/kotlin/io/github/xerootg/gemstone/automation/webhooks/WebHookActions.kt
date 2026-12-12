@@ -9,6 +9,7 @@ import io.github.xerootg.gemstone.automation.FireRequest
 import io.github.xerootg.gemstone.automation.Fired
 import io.github.xerootg.gemstone.automation.Listing
 import io.github.xerootg.gemstone.automation.NO_NETWORK
+import io.github.xerootg.gemstone.automation.NetNow
 import io.github.xerootg.gemstone.automation.Networks
 import io.github.xerootg.gemstone.automation.Pinned
 import io.github.xerootg.gemstone.automation.Risk
@@ -16,6 +17,7 @@ import io.github.xerootg.gemstone.automation.Section
 import io.github.xerootg.gemstone.automation.failureOf
 import io.github.xerootg.gemstone.automation.failureOfStatus
 import io.github.xerootg.gemstone.automation.fireLine
+import io.github.xerootg.gemstone.automation.privateAddress
 import io.github.xerootg.gemstone.automation.statusWords
 import io.github.xerootg.gemstone.automation.timed
 import io.github.xerootg.gemstone.sources.fetch
@@ -40,7 +42,8 @@ private class Answer(val status: Int, val location: String?)
  * not pointed at.
  *
  * A firing ends within [limitMillis], redirects and all, with a result either way; with no
- * network at all it is not tried, and says so at once.
+ * network at all it is not tried, and says so at once. A hook to an address on a private
+ * network goes through the joined Wi-Fi network, so it still works while the home's internet is down.
  *
  * It is also the web hooks' [ActionSource]: one section while there are hooks to use, and
  * while the list is still being opened, so the page waits on it rather than saying none.
@@ -84,14 +87,15 @@ class WebHookActions(
         } catch (e: IllegalArgumentException) {
             return Fired.Failed(UNREADABLE)
         }
-        if (!networks.now().any) return Fired.Failed(NO_NETWORK)
+        val net = networks.now()
+        if (!net.any) return Fired.Failed(NO_NETWORK)
         val deadline = Deadline(limitMillis)
         var next = first
         repeat(MAX_HOPS + 1) {
             // Out of time before a redirect is followed: the first request went, this one does not.
             if (deadline.left() <= 0) return Fired.Failed(fireLine(Failure.TimedOut, null))
             val answer = try {
-                answer(next, deadline)
+                answer(next, deadline, net)
             } catch (e: ActionException) {
                 return Fired.Failed(fireLine(e.failure, e.status))
             }
@@ -108,8 +112,11 @@ class WebHookActions(
         return Fired.Failed(TOO_MANY)
     }
 
-    private suspend fun answer(request: Request, deadline: Deadline): Answer = try {
-        timed(send, deadline).fetch(request) { Answer(it.code, it.header("Location")) }
+    // A hook on the home network goes through the Wi-Fi, so it still arrives while the home's
+    // internet is down and Android sends everything else over mobile data or a VPN.
+    private suspend fun answer(request: Request, deadline: Deadline, net: NetNow): Answer = try {
+        val binding = net.wifi?.binding?.takeIf { privateAddress(request.url.host) }
+        timed(send, deadline, binding = binding).fetch(request) { Answer(it.code, it.header("Location")) }
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {

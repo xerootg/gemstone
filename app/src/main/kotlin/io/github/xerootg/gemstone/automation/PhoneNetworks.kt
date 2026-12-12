@@ -30,19 +30,24 @@ class PhoneNetworks(context: Context) : Networks {
     // Wi-Fi names by network, as Android 12 and later report them.
     private val names = ConcurrentHashMap<Network, String>()
 
-    // Asks for the Wi-Fi networks' own reports; see [readNamesAgain].
+    // Asks for the Wi-Fi networks' own reports; see [watchNames].
     private var watch: ConnectivityManager.NetworkCallback? = null
 
+    // Whether location access was there when last looked at, so its arrival is noticed.
+    @Volatile private var allowed = canReadNames(this.context)
+
     init {
-        readNamesAgain()
+        watchNames()
     }
 
     /**
      * Asks Android 12 and later for every Wi-Fi network's reports, the name included. Asked again
-     * once location access is granted: reports already sent came without the name, and a new one
-     * comes only when the network changes, so asking afresh is what brings the name now.
+     * once location access is granted, wherever it was granted: reports already sent came without
+     * the name, and a new one comes only when the network changes, so asking afresh is what
+     * brings the name now.
      */
-    override fun readNamesAgain() {
+    @Synchronized
+    private fun watchNames() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S || connectivity == null) return
         watch?.let { runCatching { connectivity.unregisterNetworkCallback(it) } }
         names.clear()
@@ -92,7 +97,11 @@ class PhoneNetworks(context: Context) : Networks {
     }
 
     private fun nameOf(network: Network): String? {
-        if (!canReadNames(context)) return null
+        val now = canReadNames(context)
+        val arrived = now && !allowed
+        allowed = now
+        if (!now) return null
+        if (arrived) watchNames()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) return names[network]
         @Suppress("DEPRECATION")
         return wifiName(context.getSystemService(WifiManager::class.java)?.connectionInfo?.ssid)

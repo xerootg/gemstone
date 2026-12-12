@@ -13,6 +13,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -39,7 +40,9 @@ import io.github.xerootg.gemstone.ui.LocalPalette
 import io.github.xerootg.gemstone.ui.MenuAction
 import io.github.xerootg.gemstone.ui.GemRow
 import io.github.xerootg.gemstone.ui.GemScreen
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 
 /** How often lock states are read again while the automation page is in front. */
 private const val LOCK_POLL_MS = 4000L
@@ -115,8 +118,7 @@ private fun HaSection(app: GemApp, ha: HomeAssistantActions, domain: String, foc
     val overlay = LocalOverlay.current
     val palette = LocalPalette.current
     val toSettings = settingsEntry(open, Screen.AutomationChoose(domain))
-    // Looked at once each time the section is shown, rather than with every row drawn.
-    val appEntry = remember { haAppEntry(app) }
+    val appEntry = rememberHaAppEntry(app)
     fun menuOf(action: AutomationAction) = listOfNotNull(pinEntry(app, action), toSettings, appEntry.takeIf { domain == HaDomain.LOCK })
     val focused = list.indexOfFirst { haActionId(it.id) == focus }
     // Past the line for a problem, which is always an item even when empty.
@@ -244,6 +246,22 @@ fun HomeAssistantSettings(app: GemApp, open: (Screen) -> Unit) {
  */
 fun haAppEntry(app: GemApp) = MenuAction("open home assistant app", blocked = HaApp.NOT_INSTALLED.takeUnless { app.automation.haApp.installed() }) {
     app.automation.haApp.open()
+}
+
+/**
+ * [haAppEntry] for a hold menu, looked up off the main thread rather than with every row drawn,
+ * and again each time the launcher comes back to the front, since the app may have been
+ * installed or removed meanwhile. Null for the moment before the first lookup ends.
+ */
+@Composable
+fun rememberHaAppEntry(app: GemApp): MenuAction? {
+    var resumed by remember { mutableIntStateOf(0) }
+    LifecycleResumeEffect(Unit) {
+        resumed++
+        onPauseOrDispose {}
+    }
+    val entry by produceState<MenuAction?>(null, resumed) { value = withContext(Dispatchers.IO) { haAppEntry(app) } }
+    return entry
 }
 
 /** Reads the server again in the background; for a tap on a line saying it could not be read. */

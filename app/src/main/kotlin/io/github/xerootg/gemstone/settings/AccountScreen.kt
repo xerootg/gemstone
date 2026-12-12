@@ -20,7 +20,6 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -55,7 +54,9 @@ import kotlinx.coroutines.withContext
  * access token, kept sealed, with an optional second address on the home network and the home
  * Wi-Fi networks it is tried on, and an Immich server, for the pictures page, likewise only an API key
  * made in Immich. A new account when [id] is null, otherwise the saved one, whose address, user name and
- * device name are filled in; the password is always typed afresh, since it is never shown.
+ * device name are filled in; the password is always typed afresh, since it is never shown, except
+ * that a saved Home Assistant server keeps its token when the box is left empty, since Home
+ * Assistant shows a token only once.
  * Signing in proves the sign-in with the server before anything is saved, and the page says in
  * one line why when it does not work. What is typed lives only in this page's memory.
  */
@@ -92,7 +93,8 @@ fun AccountScreen(app: GemApp, id: String?, kind: String) {
     val missing = when {
         address.isBlank() -> "type the server address to sign in"
         !useKey && !homeAssistant && !immich && user.isBlank() -> "type the user name to sign in"
-        secret.isEmpty() -> "type the $secretName to sign in"
+        // A saved Home Assistant server keeps its token when the box is left empty.
+        secret.isEmpty() && !(homeAssistant && existing != null) -> "type the $secretName to sign in"
         gpodder && device.isBlank() -> "type a device name to sign in"
         else -> null
     }
@@ -183,7 +185,8 @@ fun AccountScreen(app: GemApp, id: String?, kind: String) {
                 )
             }
             item(key = "secret") {
-                GemTextBox(secret, { secret = it; problem = null }, secretName, Modifier.gemItem(5), kind = EntryKind.Secret)
+                val label = if (homeAssistant && existing != null) "$secretName (empty keeps the current one)" else secretName
+                GemTextBox(secret, { secret = it; problem = null }, label, Modifier.gemItem(5), kind = EntryKind.Secret)
             }
             if (gpodder) {
                 item(key = "device") {
@@ -266,30 +269,29 @@ private fun homeNote(home: String, homeWifi: String): String = when {
 /**
  * The row that lets the launcher read the Wi-Fi name, which Android allows only with location
  * access (and only while location is on), so the home network address is tried only on the home
- * Wi-Fi networks named. Greyed while none is named, and once allowed. When asking can show
- * nothing more (refused for good), it opens the launcher's page in system settings instead.
+ * Wi-Fi networks named, and so the row below can fill in the name. Greyed once allowed. When
+ * asking can show nothing more (refused for good), it opens the launcher's page in system
+ * settings instead.
  */
 @Composable
 private fun WifiNameAccessRow(app: GemApp, named: Boolean, modifier: Modifier) {
     val context = LocalContext.current
     val activity = LocalActivity.current
     val allowed = readOnResume { PhoneNetworks.canReadNames(context) }
-    // Just allowed: the name is asked for afresh, or it would come only with the next change of network.
-    var wasAllowed by remember { mutableStateOf(allowed) }
-    LaunchedEffect(allowed) {
-        if (allowed && !wasAllowed) app.automation.networks.readNamesAgain()
-        wasAllowed = allowed
-    }
     // The answer is read on coming back, as the question's own screen closes.
     val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {}
     val permission = Manifest.permission.ACCESS_FINE_LOCATION
     SettingRow(
         "read the wi-fi name",
         modifier,
-        detail = "android allows it only with location access; until then the home network address is tried on every network",
+        detail = if (named) {
+            "android allows it only with location access; until then the home network address is tried on every network"
+        } else {
+            "takes location access; it matters once a home wi-fi is named, and lets the row below fill in the name"
+        },
         blocked = when {
-            !named -> "name a home wi-fi first; with none named the home network address is tried on every network"
-            allowed -> "allowed: the home network address is tried only on the wi-fi named, while location is on"
+            allowed && named -> "allowed: the home network address is tried only on the wi-fi named, while location is on"
+            allowed -> "allowed: name a home wi-fi, or tap use this wi-fi below"
             else -> null
         },
     ) {

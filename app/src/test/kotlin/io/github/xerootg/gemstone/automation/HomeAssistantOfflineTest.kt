@@ -148,13 +148,22 @@ class HomeAssistantOfflineTest {
     }
 
     @Test
-    fun wifiWithoutInternetCarriesTheHomeAddressOnly() {
-        val noInternet = NetNow(any = true, wifi = WifiNow(internet = false, name = null, binding = null), key = "wifi")
-        val attempts = planRoute(HaAddresses(outsideUrl, homeUrl), noInternet, null).attempts
-        assertTrue(attempts.single { it.way == Way.HOME }.throughWifi)
-        assertFalse(attempts.single { it.way == Way.OUTSIDE }.throughWifi)
-        // Wi-Fi with internet is Android's own default: nothing is bound.
-        assertFalse(planRoute(HaAddresses(outsideUrl, homeUrl), net, null).attempts.any { it.throughWifi })
+    fun theHomeAddressAlwaysGoesThroughTheWifi() {
+        val addresses = HaAddresses(outsideUrl, homeUrl)
+        fun check(now: NetNow) {
+            val attempts = planRoute(addresses, now, null).attempts
+            assertTrue(attempts.single { it.way == Way.HOME }.throughWifi)
+            assertFalse(attempts.single { it.way == Way.OUTSIDE }.throughWifi)
+        }
+        // Wi-Fi without internet, where Android sends everything else over mobile data.
+        check(NetNow(any = true, wifi = WifiNow(internet = false, name = null, binding = null), key = "wifi"))
+        // Wi-Fi Android still counts as online, as just after the home's internet went down.
+        check(net)
+        // A VPN as the default network over a Wi-Fi with internet: the tunnel dies with the
+        // home's internet, so the home address must not follow it.
+        check(NetNow(any = true, wifi = WifiNow(internet = true, name = null, binding = null), key = "vpn/wifi/true"))
+        // On mobile data only there is no Wi-Fi to bind to.
+        assertFalse(planRoute(addresses, NetNow(any = true, wifi = null, key = "cell"), null).attempts.any { it.throughWifi })
     }
 
     @Test
@@ -295,6 +304,41 @@ class HomeAssistantOfflineTest {
         assertEquals(0, outside.posts())
     }
 
+    // Away from home, some other device at the home address that answers every path with 404.
+    private fun strangerAtHome() {
+        home.server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                home.seen += request
+                return MockResponse().setResponseCode(404)
+            }
+        }
+    }
+
+    @Test
+    fun aReadMovesOnPastAnErrorFromTheHomeAddress() {
+        strangerAtHome()
+        val route = route()
+        assertEquals("lock.front_door", runBlocking { client(route).state("lock.front_door") }.entityId)
+        assertEquals(1, outside.seen.size)
+        assertEquals(Way.OUTSIDE, route.lastWay.value?.way)
+    }
+
+    @Test
+    fun theHomeServersErrorIsKeptWhenTheOutsideAddressFailsToo() {
+        strangerAtHome()
+        outside.server.shutdown()
+        val error = runCatching { runBlocking { client(route()).state("lock.front_door") } }.exceptionOrNull() as ActionException
+        assertEquals(404, error.status)
+    }
+
+    @Test
+    fun anActionNeverMovesOnPastAnErrorFromTheHomeAddress() {
+        strangerAtHome()
+        runCatching { runBlocking { client(route()).call("lock", "unlock", "lock.front_door", null, Deadline(HaClient.SEND_MS)) } }
+        assertEquals(1, home.posts())
+        assertEquals(0, outside.posts())
+    }
+
     @Test
     fun aSlowLockAtHomeIsWaitedForRatherThanCutShort() {
         val ha = ha(route(homeCall = 3000))
@@ -360,7 +404,7 @@ class HomeAssistantOfflineTest {
         val lock = later.actionOf(later.view.value.entities!!.single())
         assertEquals("locked · last known 1 h ago", lock.state)
         runBlocking { later.refresh() }
-        assertEquals(NO_NETWORK, later.view.value.problem)
+        assertEquals(HomeAssistantActions.NO_NETWORK_READ, later.view.value.problem)
         assertEquals(1, later.view.value.entities!!.size)
         assertTrue(home.seen.isEmpty())
         // A copy kept for another server is never shown.

@@ -333,4 +333,10 @@ class WebHookTest {
         assertEquals(WebHookForm.badHeader(2), formProblem("a", "https://x.org", "A: 1\nno colon here"))
         assertNull(formProblem("a", "https://x.org", "A: 1\n\nB: two"))
     }
+
+    @Test
+    fun onlyAddressesOfPrivateNetworksGoThroughTheWifi() {
+        listOf("10.0.0.2", "172.16.4.1", "172.31.255.255", "192.168.1.20", "[fd00::1]", "fe80::1").forEach { assertTrue(it, privateAddress(it)) }
+        listOf("172.32.0.1", "192.169.0.1", "8.8.8.8", "127.0.0.1", "example.org", "10.example.org", "[2001:db8::1]", "300.1.1.1").forEach { assertFalse(it, privateAddress(it)) }
+    }
 }

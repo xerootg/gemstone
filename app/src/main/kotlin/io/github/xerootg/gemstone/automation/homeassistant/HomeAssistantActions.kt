@@ -282,8 +282,13 @@ class HomeAssistantActions internal constructor(
         fun readLine(e: ActionException): String = when {
             e.status == 401 || e.status == 403 -> WRONG_TOKEN
             e.failure == Failure.TimedOut -> "the server did not answer in time"
+            // A read stands over rows still shown from before, so it says that rather than "not tried".
+            e.failure == Failure.NoNetwork -> NO_NETWORK_READ
             else -> fireLine(e.failure, e.status)
         }
+
+        /** The page's line while the phone has no network: the rows are what was read last. */
+        const val NO_NETWORK_READ = "no network: showing what was last read"
 
         // The line for a service call that failed. A refused token is the account's problem, and
         // anything else refused is the call's: with a code sent, most likely the code.

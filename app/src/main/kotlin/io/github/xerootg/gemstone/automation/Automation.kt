@@ -195,10 +195,14 @@ class Automation(
      * Signs in to a Home Assistant server with a long-lived access token and, when the server
      * takes it, saves the account (replacing [id], or adding one) with the token sealed. [home]
      * is its optional address on the home network, tried first, on the [homeWifi] networks when
-     * any are named. Null when it worked, otherwise the one line that says why not.
+     * any are named. [typed] is the token as typed; empty, for a saved server, it keeps the
+     * one already sealed. Null when it worked, otherwise the one line that says why not.
      */
-    suspend fun signIn(id: String?, address: String, token: String, home: String = "", homeWifi: List<String> = emptyList()): String? {
+    suspend fun signIn(id: String?, address: String, typed: String, home: String = "", homeWifi: List<String> = emptyList()): String? {
         if (id == null && accounts.accounts.value.any { it.kind == Account.HOME_ASSISTANT }) return ONE_SERVER
+        // Left empty for a saved server, the token it has keeps on: Home Assistant shows a token
+        // only once, so changing the addresses must not mean making a new one.
+        val token = if (id != null && typed.isEmpty()) withContext(Dispatchers.IO) { accounts.secret(id) } ?: return KEPT_TOKEN_GONE else typed
         return when (val result = HaSignIn.signIn(http.read, http.send, address, token, home, homeWifi, networks)) {
             is HaSignInResult.Refused -> result.line
             is HaSignInResult.Done -> withContext(Dispatchers.IO) {
@@ -361,6 +365,7 @@ class Automation(
 
     companion object {
         const val ONE_SERVER = "one home assistant server at a time: sign out of the one there first"
+        const val KEPT_TOKEN_GONE = "the saved token can no longer be opened on this phone: paste it, or a new one"
         private const val TAG = "Automation"
 
         /** Each kind of command's sealed list is kept under this and the kind's name. */

@@ -336,7 +336,9 @@ private fun said(description: String, clickLabel: String?, tap: () -> Unit, hold
  * One entry of a context menu. [blocked] says why it cannot be used, and how to make it usable.
  * [hold], where given, is what holding the entry does: it opens a further menu about that entry,
  * which [holdLabel] names for screen readers. [live] marks a reason that may change while the
- * menu is open (through [OverlayState.update]), so screen readers read the new one out.
+ * menu is open (through [OverlayState.update]), so screen readers read the new one out. [info]
+ * marks an entry that is only a line to read, never a thing to tap: it is drawn greyed with its
+ * [blocked] text as any unusable entry is, but read out as one plain line, not as a disabled button.
  */
 class MenuAction(
     val label: String,
@@ -344,6 +346,7 @@ class MenuAction(
     val hold: (() -> Unit)? = null,
     val holdLabel: String? = null,
     val live: Boolean = false,
+    val info: Boolean = false,
     val run: () -> Unit,
 )
 
@@ -475,7 +478,7 @@ private fun MenuPanel(state: OverlayState, actions: List<MenuAction>) {
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun MenuEntry(action: MenuAction, palette: GemPalette, dismiss: () -> Unit) {
-    val usable = action.blocked == null
+    val usable = action.blocked == null && !action.info
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsPressedAsState()
     val dip = remember { Animatable(0f) }
@@ -486,16 +489,22 @@ private fun MenuEntry(action: MenuAction, palette: GemPalette, dismiss: () -> Un
         Modifier
             .fillMaxWidth()
             .heightIn(min = gemUnits(MenuEntryHeight))
-            .combinedClickable(
-                interactionSource = source,
-                indication = null,
-                enabled = usable,
-                onLongClickLabel = action.holdLabel,
-                onLongClick = action.hold,
-            ) {
-                dismiss()
-                action.run()
-            }
+            .then(
+                if (action.info) {
+                    Modifier.clearAndSetSemantics { contentDescription = listOfNotNull(action.label, action.blocked).joinToString(": ") }
+                } else {
+                    Modifier.combinedClickable(
+                        interactionSource = source,
+                        indication = null,
+                        enabled = usable,
+                        onLongClickLabel = action.holdLabel,
+                        onLongClick = action.hold,
+                    ) {
+                        dismiss()
+                        action.run()
+                    }
+                },
+            )
             .padding(horizontal = gemUnits(8f)),
     ) {
         GemText(

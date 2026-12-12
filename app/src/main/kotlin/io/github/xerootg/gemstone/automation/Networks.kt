@@ -31,9 +31,6 @@ fun interface Binding {
 fun interface Networks {
     fun now(): NetNow
 
-    /** Asks afresh for the Wi-Fi name, once the launcher has just been allowed to read it. */
-    fun readNamesAgain() {}
-
     companion object {
         /** For when the phone cannot say: never stops a request from being tried. */
         val Unknown = Networks { NetNow.UNKNOWN }
@@ -66,4 +63,21 @@ fun timed(base: OkHttpClient, deadline: Deadline, connect: Long = Long.MAX_VALUE
         .callTimeout(left, TimeUnit.MILLISECONDS)
         .connectTimeout(minOf(connect, left), TimeUnit.MILLISECONDS)
     return (binding?.bind(builder) ?: builder).build()
+}
+
+/**
+ * Whether [host] is written as an address of a private network (10/8, 172.16/12, 192.168/16, or
+ * an IPv6 unique local or link-local address): such an address can only be on the network the
+ * phone has joined, so a request to it goes through the Wi-Fi network, as Home Assistant's home
+ * address does. Names are not looked up for this: only an address written out counts.
+ */
+fun privateAddress(host: String): Boolean {
+    val v4 = host.split('.').takeIf { it.size == 4 }?.map { it.toIntOrNull() ?: return false }
+    if (v4 != null) {
+        if (v4.any { it !in 0..255 }) return false
+        return v4[0] == 10 || (v4[0] == 172 && v4[1] in 16..31) || (v4[0] == 192 && v4[1] == 168)
+    }
+    val v6 = host.removeSurrounding("[", "]").lowercase()
+    if (':' !in v6) return false
+    return v6.startsWith("fc") || v6.startsWith("fd") || v6.startsWith("fe8") || v6.startsWith("fe9") || v6.startsWith("fea") || v6.startsWith("feb")
 }
