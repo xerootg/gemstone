@@ -4,6 +4,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
 import org.junit.Assert.assertEquals
@@ -57,6 +58,22 @@ class ActionFirerTest {
         assertEquals(1, provider.fired.get())
         assertEquals(1, provider.readBack.get())
         assertNull(shown(firer))
+    }
+
+    @Test
+    fun aFiringThatNeverEndsIsCalledOffAndSaysSo() {
+        val provider = Counting { CompletableDeferred<Fired>().await() }
+        val firer = ActionFirer(scope, showMillis = 60_000, limitMillis = 5_000) { listOf(provider) }
+        assertTrue(firer.fire(request()))
+        scope.runCurrent()
+        assertTrue(shown(firer)!!.sending)
+        scope.advanceTimeBy(5_001)
+        val shown = shown(firer)!!
+        assertFalse(shown.sending)
+        assertEquals(ActionFirer.NO_ANSWER, shown.line)
+        assertEquals(action, shown.action)
+        scope.advanceUntilIdle()
+        assertEquals(1, provider.fired.get())
     }
 
     @Test
@@ -121,6 +138,10 @@ class ActionFirerTest {
         val firer = ActionFirer(scope) { emptyList() }
         assertFalse(firer.fire(request()))
         assertEquals(ActionFirer.NO_PROVIDER, shown(firer)?.line)
+        // Numbered and named like any failure, so the page's failure menu can ask about it.
+        assertEquals(1L, shown(firer)?.firing)
+        assertEquals(action, shown(firer)?.action)
+        assertEquals(1L, firer.latest)
     }
 
     private companion object {

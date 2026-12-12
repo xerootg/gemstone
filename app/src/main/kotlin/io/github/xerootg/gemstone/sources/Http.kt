@@ -1,6 +1,9 @@
 package io.github.xerootg.gemstone.sources
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import okhttp3.Call
@@ -134,7 +137,9 @@ private fun OkHttpClient.withRedirects(rule: SignedRedirects): OkHttpClient = ne
  * Makes [request] and hands the answer to [read], which runs on the IO dispatcher and may
  * read the body. A coroutine cancelled while waiting (a row scrolled away, a page left)
  * cancels the call itself, so a fling through a long list does not leave a trail of requests
- * running to completion behind it. Failures come out as the IOException OkHttp gives.
+ * running to completion behind it; so does one cancelled while [read] is still taking in the
+ * body, which would otherwise hold its caller until the body ends or times out. Failures come
+ * out as the IOException OkHttp gives.
  */
 suspend fun <T> OkHttpClient.fetch(request: Request, read: (Response) -> T): T {
     val call = newCall(request)
@@ -146,5 +151,17 @@ suspend fun <T> OkHttpClient.fetch(request: Request, read: (Response) -> T): T {
             override fun onResponse(call: Call, response: Response) = waiting.resume(response) { _, answer, _ -> answer.close() }
         })
     }
-    return reply.use { withContext(Dispatchers.IO) { read(it) } }
+    return reply.use { answer ->
+        coroutineScope {
+            // Read beside this coroutine, so a cancel here can end the call and with it a read
+            // blocked on the body, rather than waiting for it.
+            val reading = async(Dispatchers.IO) { read(answer) }
+            try {
+                reading.await()
+            } catch (e: CancellationException) {
+                call.cancel()
+                throw e
+            }
+        }
+    }
 }

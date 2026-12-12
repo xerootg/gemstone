@@ -32,6 +32,7 @@ class HomeAssistantTest {
     @Volatile private var serviceStatus = 200
     @Volatile private var lockGone = false
     @Volatile private var askAgain = false
+    @Volatile private var brokenPath: String? = null
 
     private fun lockJson() = """{"entity_id":"lock.front_door","state":"$lockState","attributes":{"friendly_name":"Front door"${if (codeFormat) ""","code_format":"^\\d{4}$"""" else ""}}}"""
 
@@ -50,6 +51,7 @@ class HomeAssistantTest {
                 if (request.getHeader("Authorization") != "Bearer good-token") return MockResponse().setResponseCode(401)
                 val path = request.path.orEmpty()
                 return when {
+                    path == brokenPath -> MockResponse().setResponseCode(500)
                     path == "/api/" -> MockResponse().setBody("""{"message":"API running."}""")
                     path == "/api/config" -> MockResponse().setBody("""{"location_name":"Home"}""")
                     path == "/api/states" -> MockResponse().setBody(states())
@@ -61,6 +63,8 @@ class HomeAssistantTest {
                         if (serviceStatus == 200 && path == "/api/services/lock/lock") lockState = "locked"
                         MockResponse().setResponseCode(serviceStatus).setBody("[]")
                     }
+                    // Home Assistant's own answer for an entity it does not have.
+                    path.startsWith("/api/states/") -> MockResponse().setResponseCode(404).setBody("""{"message":"Entity not found."}""")
                     else -> MockResponse().setResponseCode(404)
                 }
             }
@@ -169,28 +173,27 @@ class HomeAssistantTest {
     }
 
     @Test
-    fun aLockShowsNoStateOnceTheServerCannotBeRead() {
+    fun aLockShowsItsLastKnownStateOnceTheServerCannotBeRead() {
         val ha = ha()
         listed(ha)
         server.shutdown()
         runBlocking { ha.refresh() }
+        assertTrue(ha.view.value.problem!!.startsWith("cannot be reached"))
         val lock = ha.actionOf(ha.view.value.entities!!.first { it.entityId == "lock.front_door" })
-        assertNull(lock.state)
-        assertTrue(lock.blocked!!, lock.blocked!!.startsWith("state not known: cannot be reached"))
-        assertTrue(tap(lock) is Tap.Wait)
+        assertEquals("locked · last known just now", lock.state)
+        assertNull(lock.blocked)
+        assertTrue(tap(lock) is Confirmation)
     }
 
     @Test
-    fun aLockReadLongAgoShowsNoStateUntilReadAgain() {
+    fun aLockReadLongAgoIsMarkedLastKnownUntilReadAgain() {
         val ha = ha()
         listed(ha)
         fun frontDoor() = ha.actionOf(ha.view.value.entities!!.first { it.entityId == "lock.front_door" })
         assertEquals("locked", frontDoor().state)
-        // The page reopened much later: the last read is not shown as the door's state now.
-        now += HomeAssistantActions.FRESH_MILLIS + 1
-        assertNull(frontDoor().state)
-        assertEquals("state not known: ${HomeAssistantActions.READING}", frontDoor().blocked)
-        assertTrue(tap(frontDoor()) is Tap.Wait)
+        // The page reopened much later: the last read is shown as what it is.
+        now += 20 * 60_000
+        assertEquals("locked · last known 20 min ago", frontDoor().state)
         runBlocking { ha.refreshLocks(listOf("lock.front_door")) }
         assertEquals("locked", frontDoor().state)
     }
@@ -234,6 +237,23 @@ class HomeAssistantTest {
     }
 
     @Test
+    fun aPollCutShortStartsTheNextOneWhereItStopped() {
+        val ha = ha()
+        listed(ha)
+        brokenPath = "/api/states/lock.back_door"
+        val ids = listOf("lock.front_door", "lock.back_door", "lock.garage")
+        seen.clear()
+        runBlocking { ha.refreshLocks(ids) }
+        assertEquals(listOf("/api/states/lock.front_door", "/api/states/lock.back_door"), seen.map { it.path })
+        // The lock after the one that failed is read first next time, so none is left unread for good.
+        seen.clear()
+        brokenPath = null
+        runBlocking { ha.refreshLocks(ids) }
+        assertEquals("/api/states/lock.garage", seen.first().path)
+        assertEquals(3, seen.size)
+    }
+
+    @Test
     fun anUnlockIsNotSentWhenTheLockChangedSinceTheConfirmationOpened() {
         val ha = ha()
         val confirm = tap(listed(ha).first { it.kind == "lock" }) as Confirmation
@@ -257,7 +277,7 @@ class HomeAssistantTest {
         val listing = runBlocking { ha.actions() }
         assertEquals(Listing.Failed(HomeAssistantActions.WRONG_TOKEN), listing)
         val scene = AutomationAction("ha:scene.evening", "Evening", "scene", Risk.Plain, HaVerb.ACTIVATE)
-        assertEquals(Fired.Failed(HomeAssistantActions.WRONG_TOKEN), fireWith(ha, (tap(scene) as Tap.Fire).request))
+        assertEquals(Fired.Failed("not sent: " + HomeAssistantActions.WRONG_TOKEN), fireWith(ha, (tap(scene) as Tap.Fire).request))
         assertTrue(services().isEmpty())
     }
 
@@ -269,7 +289,7 @@ class HomeAssistantTest {
         assertTrue(listing.line, listing.line.startsWith("cannot be reached"))
         val scene = AutomationAction("ha:scene.evening", "Evening", "scene", Risk.Plain, HaVerb.ACTIVATE)
         val fired = fireWith(ha, (tap(scene) as Tap.Fire).request) as Fired.Failed
-        assertTrue(fired.line.startsWith("cannot be reached"))
+        assertTrue(fired.line, fired.line.startsWith("not sent: cannot be reached"))
     }
 
     @Test
@@ -286,7 +306,7 @@ class HomeAssistantTest {
     fun signInProvesTheToken() {
         val done = runBlocking { HaSignIn.signIn(http.read, http.send, server.url("/lovelace/0").toString(), "good-token") } as HaSignInResult.Done
         assertEquals("home", done.label)
-        assertEquals(server.url("/"), done.address)
+        assertEquals(server.url("/"), done.addresses.outside)
         val refused = runBlocking { HaSignIn.signIn(http.read, http.send, server.url("/").toString(), "wrong") } as HaSignInResult.Refused
         assertEquals(HaSignIn.WRONG_TOKEN, refused.line)
     }
