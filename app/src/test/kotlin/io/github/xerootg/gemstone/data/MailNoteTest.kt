@@ -36,12 +36,15 @@ class MailNoteTest {
     @Test
     fun k9sSinglesAndSummaryCountAsTheAppsOwnNumber() {
         val pkg = "com.fsck.k9"
-        val channel = "messages_channel_6f1d0c52"
+        val id = "6f1d0c52-8a3e-4b7a-9c1e-2d4f5a6b7c8d"
+        val channel = "messages_channel_$id"
         val notes = List(9) { read(pkg, notification(channel, "personal"))!! } +
             read(pkg, notification(channel, "personal", summary = true, number = 7))!!
         assertEquals(true, notes.last().summary)
         assertEquals(7, notes.last().number)
-        assertEquals(mapOf("personal" to 12), mailCounts(notes).getValue(pkg).byAccount)
+        // Counted by the account's id in its channel, with the name it shows beside it.
+        assertEquals(mapOf(id to 12), mailCounts(notes).getValue(pkg).byAccount)
+        assertEquals(mapOf(id to "personal"), mailCounts(notes).getValue(pkg).names)
     }
 
     @Test

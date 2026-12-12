@@ -67,6 +67,13 @@ fun limitLine(account: MailAccount, appLabel: String, appShortcut: Boolean): Str
 }
 
 /**
+ * The line a row adds when its account is told apart only by the name its app's notifications
+ * show: in an app the page knows nothing about, or in K-9 or Thunderbird before the app has named
+ * the account's id. Two accounts of one name there share their count. Null for any other.
+ */
+fun byNameLine(account: MailAccount): String? = if (account.ref == null) "counted by the name its notifications show" else null
+
+/**
  * The entries offering to write from [accounts], in their order, as (title, account to write
  * from): "write from" each account whose app is told the sender, and, for the apps that pick the
  * sender themselves, one "write in" each app, saying so, rather than one per account that could

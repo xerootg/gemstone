@@ -33,7 +33,8 @@ const val GOOGLE_ACCOUNT_TYPE = "com.google"
  * apps installed in the owner's own profile ([installed], by package), the app shortcut each
  * Gmail-style account has in its app ([appShortcuts], by account id), and whether notification
  * [access] is allowed and the listener [connected]. [known] is false until the apps list has
- * arrived, so nothing is greyed before it is known to be missing.
+ * arrived, so nothing is greyed before it is known to be missing. The accounts come through
+ * [verified], so an app's id the app no longer offers is never used.
  */
 class MailView(
     val accounts: List<MailAccount>,
@@ -46,17 +47,19 @@ class MailView(
 ) {
     val shown: List<MailAccount> get() = accounts.filter { !it.hidden }
 
-    fun count(account: MailAccount): Int = account.key?.let { counts[account.pkg]?.byAccount?.get(it) } ?: 0
+    private val splits: Map<String, MailSplit> by lazy {
+        (accounts.map { it.pkg } + counts.keys).toSet().associateWith { pkg -> splitMail(accounts.filter { it.pkg == pkg }, counts[pkg]) }
+    }
+
+    private fun splitOf(pkg: String): MailSplit = splits[pkg] ?: MailSplit(emptyMap(), 0)
+
+    fun count(account: MailAccount): Int = splitOf(account.pkg).byRow[account.id] ?: 0
 
     /**
      * New mail in the app [pkg] that no saved account takes: mail naming no account, and mail
      * naming one not saved, as an account in another app may name one the owner never added.
      */
-    fun unmatched(pkg: String): Int {
-        val mail = counts[pkg] ?: return 0
-        val saved = accounts.filter { it.pkg == pkg }.mapNotNullTo(HashSet()) { it.key }
-        return mail.unnamed + mail.byAccount.filterKeys { it !in saved }.values.sum()
-    }
+    fun unmatched(pkg: String): Int = splitOf(pkg).rest
 
     /** Whether the app [pkg] has saved accounts and every one is hidden: its mail is then not wanted. */
     fun allHidden(pkg: String): Boolean = accounts.filter { it.pkg == pkg }.let { own -> own.isNotEmpty() && own.all { it.hidden } }
@@ -76,7 +79,48 @@ class MailView(
     /** Why [account] cannot be opened, once known: its app is not installed. */
     fun missing(account: MailAccount): String? = if (known && account.pkg !in installed) "${label(account.pkg)} is not installed" else null
 
-    fun limit(account: MailAccount): String? = limitLine(account, label(account.pkg), account.id in appShortcuts)
+    fun limit(account: MailAccount): String? =
+        listOfNotNull(limitLine(account, label(account.pkg), account.id in appShortcuts), byNameLine(account)).joinToString(" · ").ifEmpty { null }
+}
+
+/** One app's new mail shared out: [byRow] by saved account's row id, and [rest], what none takes. */
+class MailSplit(val byRow: Map<String, Int>, val rest: Int)
+
+/**
+ * Shares out one app's new [mail] among its saved accounts [own], each by its identity: the
+ * mail of each identity goes to the account holding it, and sums there. Mail the app gives no
+ * identity for goes by the name it shows, to the one account of that name; so does an identity's
+ * mail when no account holds it yet but one is told by that name alone, until the page ties the
+ * two. What no account takes, or two could, is the [MailSplit.rest].
+ */
+fun splitMail(own: List<MailAccount>, mail: AppMail?): MailSplit {
+    mail ?: return MailSplit(emptyMap(), 0)
+    val byRow = HashMap<String, Int>()
+    var rest = mail.unnamed
+    val held = own.mapNotNull { account -> account.ref?.let { it to account } }.toMap()
+    val loose = own.filter { it.ref == null }
+    for ((ref, count) in mail.byAccount) {
+        val row = held[ref] ?: mail.names[ref]?.let { name -> loose.firstOrNull { it.key == name } }
+        if (row != null) byRow.merge(row.id, count, Int::plus) else rest += count
+    }
+    for ((name, count) in mail.byName) {
+        val row = own.filter { it.key == name }.let { named -> named.firstOrNull { it.ref == null } ?: named.singleOrNull() }
+        if (row != null) byRow.merge(row.id, count, Int::plus) else rest += count
+    }
+    return MailSplit(byRow, rest)
+}
+
+/**
+ * The accounts with each app's id kept only where the app still offers it: in K-9 and
+ * Thunderbird, an account's id is used to open it and write from it only while the app lists a
+ * shortcut by that id, here [current] by package. An id the app no longer offers, as after it was
+ * set up again, or any while that cannot be asked ([current] null), is left off, and the row asks
+ * for the account to be picked from the app's shortcut list again. The account keeps its identity.
+ */
+fun verified(accounts: List<MailAccount>, current: Map<String, Set<String>>?): List<MailAccount> = accounts.map { account ->
+    val id = account.accountId ?: return@map account
+    if (account.app.opensAccount != MailApp.Opening.ByAccountId || current?.get(account.pkg)?.contains(id) == true) account
+    else account.copy(accountId = null, accountRef = account.ref)
 }
 
 /**
@@ -104,11 +148,15 @@ fun rememberMail(app: GemApp): MailView {
     val shortcuts by produceState(emptyMap<String, String>(), accounts, installed, changed, resumes) {
         value = withContext(Dispatchers.IO) { accountShortcuts(app, accounts, installed) }
     }
+    val current by produceState<Map<String, Set<String>>?>(null, accounts, installed, changed, resumes) {
+        value = withContext(Dispatchers.IO) { pickedShortcuts(app, accounts, installed) }
+    }
+    val checked = remember(accounts, current) { verified(accounts, current) }
     val granted = remember(connected, resumes) {
         connected || NotificationManagerCompat.getEnabledListenerPackages(context).contains(context.packageName)
     }
-    return remember(accounts, counts, installed, shortcuts, granted, connected) {
-        MailView(accounts, counts, installed, shortcuts, granted, connected, known = apps.isNotEmpty())
+    return remember(checked, counts, installed, shortcuts, granted, connected) {
+        MailView(checked, counts, installed, shortcuts, granted, connected, known = apps.isNotEmpty())
     }
 }
 
@@ -126,6 +174,17 @@ private fun accountShortcuts(app: GemApp, accounts: List<MailAccount>, installed
             }?.let { account.id to it.id }
         }
     }.toMap()
+
+/**
+ * The shortcut ids K-9 and Thunderbird offer now, by package, for the apps holding a picked
+ * account: the shortcuts pinned here from their shortcut lists among them. Null when they cannot
+ * be asked, as while the launcher is not the home app.
+ */
+private fun pickedShortcuts(app: GemApp, accounts: List<MailAccount>, installed: Map<String, AppEntry>): Map<String, Set<String>>? {
+    val packages = accounts.filter { it.accountId != null && it.app.opensAccount == MailApp.Opening.ByAccountId }.map { it.pkg }.toSet()
+    if (packages.isEmpty()) return emptyMap()
+    return packages.mapNotNull { pkg -> installed[pkg]?.let { entry -> pkg to (app.shortcuts.ids(entry).getOrNull() ?: return null) } }.toMap()
+}
 
 /**
  * Opens [account]'s inbox as closely as its app allows: the app's own shortcut for the account,

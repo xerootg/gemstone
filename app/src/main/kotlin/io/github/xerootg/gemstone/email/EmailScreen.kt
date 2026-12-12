@@ -68,7 +68,7 @@ fun EmailScreen(app: GemApp, open: (Screen) -> Unit) {
     // Google accounts this launcher may already see join as Gmail's, once Gmail is known installed.
     // The system's account list is asked off the main thread, as it is a call to another process.
     LaunchedEffect(gmail in view.installed) {
-        if (gmail in view.installed) app.mail.discover(withContext(Dispatchers.IO) { visibleGoogleAccounts(context) }.map { gmail to it })
+        if (gmail in view.installed) app.mail.discover(withContext(Dispatchers.IO) { visibleGoogleAccounts(context) }.map { FoundAccount(gmail, it) })
     }
     val pickGoogle = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         result.data?.getStringExtra(AccountManager.KEY_ACCOUNT_NAME)?.let { app.mail.add(gmail, null, it) }
@@ -287,8 +287,12 @@ private fun hiddenMenu(app: GemApp, view: MailView, account: MailAccount): List<
     MenuAction("remove") { remove(app, view, account) },
 )
 
-/** Removes [account], letting go of the app's shortcut for it the page had pinned. */
+/**
+ * Removes [account], letting go of the app's shortcut for it the page had pinned: asked of every
+ * app that opens accounts by their ids, as the page's [account] holds its id only while the app
+ * still offers it.
+ */
 private fun remove(app: GemApp, view: MailView, account: MailAccount) {
     app.mail.remove(account.id)
-    if (account.accountId != null) view.installed[account.pkg]?.let { app.keepShortcutsPinned(it.key) }
+    if (account.app.opensAccount == MailApp.Opening.ByAccountId) view.installed[account.pkg]?.let { app.keepShortcutsPinned(it.key) }
 }

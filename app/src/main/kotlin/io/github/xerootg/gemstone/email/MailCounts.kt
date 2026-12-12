@@ -4,12 +4,30 @@ import io.github.xerootg.gemstone.messaging.countWord
 
 /**
  * New mail in one app, counted from the notifications it has up: by account ([byAccount], keyed
- * by [accountKey] of the name the app gives it) and, for mail that names no account, [unnamed].
- * It is what the app is notifying about, so it means "new since the notifications were last
- * cleared", not the inbox's unread count.
+ * by the account's identity in the app, see [noteRef]), by the name the app shows where it gives
+ * nothing more ([byName], keyed by [accountKey]) and, for mail that names no account, [unnamed].
+ * [names] is the name each identity's notifications show, for an account on the page that is not
+ * yet tied to its identity. It is what the app is notifying about, so it means "new since the
+ * notifications were last cleared", not the inbox's unread count.
  */
-data class AppMail(val byAccount: Map<String, Int>, val unnamed: Int) {
-    val total: Int get() = byAccount.values.sum() + unnamed
+data class AppMail(
+    val byAccount: Map<String, Int>,
+    val unnamed: Int,
+    val byName: Map<String, Int> = emptyMap(),
+    val names: Map<String, String> = emptyMap(),
+) {
+    val total: Int get() = byAccount.values.sum() + byName.values.sum() + unnamed
+}
+
+/**
+ * The identity in its app of the account [note] is about, by what the app gives: the account id
+ * a K-9 or Thunderbird new-mail channel is named after, or the address Gmail and Proton Mail put
+ * above the title. Null when the app gives neither, and the note can only be told by its name.
+ */
+fun noteRef(note: MailNote): String? = when (MailApp.of(note.pkg).identifiedBy) {
+    MailApp.Identity.AccountId -> MailApp.k9ChannelAccount(note.channel)
+    MailApp.Identity.Address -> accountKey(note.account)
+    MailApp.Identity.Name -> null
 }
 
 /** How an account's name is compared: as the app gives it, trimmed and in lower case. Null when blank. */
@@ -30,8 +48,16 @@ const val K9_SUMMARY_LINES = 5
  */
 fun mailCounts(notes: List<MailNote>): Map<String, AppMail> =
     notes.filter(::isNewMail).groupBy { it.pkg }.mapValues { (pkg, own) ->
-        val counted = own.groupBy { accountKey(it.account) }.mapValues { (_, group) -> countGroup(MailApp.of(pkg), group) }
-        AppMail(counted.filterKeys { it != null }.mapKeys { it.key!! }.filterValues { it > 0 }, counted[null] ?: 0)
+        val app = MailApp.of(pkg)
+        val byRef = own.groupBy(::noteRef)
+        val referred = byRef.filterKeys { it != null }.mapKeys { it.key!! }
+        val byName = byRef[null].orEmpty().groupBy { accountKey(it.account) }
+        AppMail(
+            byAccount = referred.mapValues { countGroup(app, it.value) }.filterValues { it > 0 },
+            unnamed = byName[null]?.let { countGroup(app, it) } ?: 0,
+            byName = byName.filterKeys { it != null }.mapKeys { it.key!! }.mapValues { countGroup(app, it.value) }.filterValues { it > 0 },
+            names = referred.mapNotNull { (ref, group) -> group.firstNotNullOfOrNull { accountKey(it.account) }?.let { ref to it } }.toMap(),
+        )
     }
 
 private fun countGroup(app: MailApp, group: List<MailNote>): Int {
@@ -44,15 +70,21 @@ private fun countGroup(app: MailApp, group: List<MailNote>): Int {
 }
 
 /**
- * The accounts the mail notifications name, as (package, name as the app gives it), each once:
- * what the page finds by itself, without being told. Only the known mail apps are asked, as
- * those are the ones whose line above the title is the account; another app may put a folder or
- * a sender there, which must never be kept.
+ * An account found without the owner's telling: in app [pkg], shown by the app as [name], with
+ * its identity in the app, [ref], where the app gives one (see [noteRef]).
  */
-fun namedAccounts(notes: List<MailNote>): List<Pair<String, String>> =
+data class FoundAccount(val pkg: String, val name: String, val ref: String? = null)
+
+/**
+ * The accounts the mail notifications name, each once by identity, or by name where the app
+ * gives none: what the page finds by itself, without being told. Only the known mail apps are
+ * asked, as those are the ones whose line above the title is the account; another app may put a
+ * folder or a sender there, which must never be kept.
+ */
+fun namedAccounts(notes: List<MailNote>): List<FoundAccount> =
     notes.filter { isNewMail(it) && MailApp.of(it.pkg) != MailApp.Other }
-        .mapNotNull { note -> note.account?.trim()?.takeIf { it.isNotEmpty() }?.let { note.pkg to it } }
-        .distinctBy { (pkg, name) -> pkg to accountKey(name) }
+        .mapNotNull { note -> note.account?.trim()?.takeIf { it.isNotEmpty() }?.let { FoundAccount(note.pkg, it, noteRef(note)) } }
+        .distinctBy { found -> found.pkg to (found.ref ?: accountKey(found.name)) }
 
 /** An account row's count: how many are new since the app's notifications were last cleared. */
 fun newSinceClearedLine(count: Int): String = if (count <= 0) "nothing new since cleared" else "${countWord(count)} new since cleared"

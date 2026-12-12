@@ -14,9 +14,12 @@ import java.util.UUID
 /**
  * One mail account on the email page: the app [pkg] it lives in, the [name] the owner sees, and
  * [match], the account as the app itself names it (an address, or the account's name in K-9 and
- * Thunderbird), which its notifications are matched by. [accountId] is the id K-9 or Thunderbird
- * handed over through its shortcut list, and opens that account; it is kept apart from the rest
- * (see [MailAccounts.KEY_IDS]). A [hidden] account stays saved but leaves the page and home's count.
+ * Thunderbird). The account is kept by its identity in the app, [ref], never by either name, so
+ * two accounts sharing a name stay apart and a renamed one stays one row. [accountRef] is that
+ * identity in K-9 and Thunderbird, the account's id there, and [accountId] the same id once the
+ * owner picked the account from the app's shortcut list, which opens it and writes from it. Both
+ * belong to the app as set up on this phone, so they are kept apart from the rest (see
+ * [MailAccounts.KEY_IDS]). A [hidden] account stays saved but leaves the page and home's count.
  */
 @Serializable
 data class MailAccount(
@@ -26,25 +29,50 @@ data class MailAccount(
     val match: String,
     @Transient val accountId: String? = null,
     val hidden: Boolean = false,
+    @Transient val accountRef: String? = null,
 ) {
     val app: MailApp get() = MailApp.of(pkg)
+
+    /** The account's name as its app gives it, compared as [accountKey] does. */
     val key: String? get() = accountKey(match)
+
+    /**
+     * The account's identity in its app: its id in K-9 and Thunderbird, its address in Gmail and
+     * Proton Mail. Null for an account told only by its name: in an app the page knows nothing
+     * about, or in K-9 or Thunderbird until the page has seen its id; the row's own [id] is then
+     * its key, made when it was added.
+     */
+    val ref: String? get() = when (app.identifiedBy) {
+        MailApp.Identity.AccountId -> accountRef ?: accountId
+        MailApp.Identity.Address -> key
+        MailApp.Identity.Name -> null
+    }
 }
 
 /**
  * The mail accounts, in the owner's order, with the page's app groups' order and which are
  * folded. Accounts the notifications name are added by themselves; the owner adds others,
- * renames, hides, moves and removes them. One removed is not
- * added again by itself, only by hand. Kept in plain beside the other settings, so they go into
- * the settings export and the phone's backup: they hold account names and addresses, never a
- * password or any mail. The apps' ids ([KEY_IDS]) are kept in [ids], a store of their own that
- * neither the export nor the phone's backup carries.
+ * renames, hides, moves and removes them. One removed is not added again by itself, only by
+ * hand. Kept in plain beside the other settings, so they go into the settings export and the
+ * phone's backup: they hold account names and addresses, never a password or any mail. The apps'
+ * ids ([KEY_IDS], [KEY_REFS]) are kept in [ids], a store of their own that neither the export nor
+ * the phone's backup carries.
  */
 class MailAccounts(
     private val values: KeyValues,
     private val ids: KeyValues,
     private val newId: () -> String = { UUID.randomUUID().toString() },
 ) {
+    // Each as "package|account": the identity, or the name for one told by name alone.
+    private var removed: Set<String> = lines(values.get(KEY_REMOVED)).toSet()
+
+    // The same for the apps' ids, kept with them.
+    private var removedRefs: Set<String> = lines(ids.get(KEY_REMOVED)).toSet()
+
+    // Whether [read] found accounts kept before they were kept by identity, to write back. Set
+    // before the accounts are read, as properties are set up in this order.
+    private var migrated = false
+
     private val _accounts = MutableStateFlow(read())
     val accounts: StateFlow<List<MailAccount>> = _accounts
 
@@ -58,40 +86,119 @@ class MailAccounts(
     /** The app groups folded on the page, by package. */
     val folded: StateFlow<Set<String>> = _folded
 
-    // Each as "package|account key", so a removed account is told apart by app and name alone.
-    private var removed: Set<String> = lines(values.get(KEY_REMOVED)).toSet()
+    init {
+        // Accounts kept before they were kept by identity are written back once in the new shape.
+        if (migrated) write(_accounts.value)
+    }
 
-    /** Adds every account in [found] (package, name as the app gives it) not already here and not removed. */
+    /**
+     * Adds every account in [found] not already here and not removed. One already here by identity
+     * follows a rename in its app; one here told only by its name is tied to the identity found
+     * for that name, rather than added twice.
+     */
     @Synchronized
-    fun discover(found: List<Pair<String, String>>) {
+    fun discover(found: List<FoundAccount>) {
         var list = _accounts.value
-        for ((pkg, name) in found) {
-            val key = accountKey(name) ?: continue
-            if (list.any { it.pkg == pkg && it.key == key } || removedKey(pkg, key) in removed) continue
-            list = list + MailAccount(newId(), pkg, name.trim(), name.trim())
+        for (each in found) {
+            val key = accountKey(each.name) ?: continue
+            val kind = MailApp.of(each.pkg).identifiedBy
+            val ref = when (kind) {
+                MailApp.Identity.AccountId -> each.ref?.takeIf(::isAccountId)
+                MailApp.Identity.Address -> key
+                MailApp.Identity.Name -> null
+            }
+            if (ref == null) {
+                if (list.any { it.pkg == each.pkg && it.key == key } || removedKey(each.pkg, key) in removed) continue
+                list = list + MailAccount(newId(), each.pkg, each.name.trim(), each.name.trim())
+                continue
+            }
+            val same = list.firstOrNull { it.pkg == each.pkg && it.ref == ref }
+            if (same != null) {
+                val renamed = followRename(same, each.name)
+                if (renamed != same) list = list.map { if (it.id == same.id) renamed else it }
+                continue
+            }
+            if (isRemoved(each.pkg, ref, key, kind)) continue
+            val loose = if (kind == MailApp.Identity.AccountId) list.firstOrNull { it.pkg == each.pkg && it.ref == null && it.key == key } else null
+            list = if (loose != null) {
+                list.map { if (it.id == loose.id) it.copy(accountRef = ref) else it }
+            } else {
+                list + MailAccount(newId(), each.pkg, each.name.trim(), each.name.trim(), accountRef = ref.takeIf { kind == MailApp.Identity.AccountId })
+            }
         }
         if (list != _accounts.value) write(list)
     }
 
     /**
-     * Adds the account [match] in [pkg], shown as [name], or as [match] when no name is given. When
-     * it is already here it is shown again and given [accountId]; it takes [name] only when one is
-     * given, so an app's own name for it never replaces one the owner chose. Returns the account.
+     * Adds the account [match] in [pkg], shown as [name], or as [match] when no name is given, with
+     * [accountId] when it was picked from the app's shortcut list. An account already here by
+     * identity (by [accountId] in K-9 and Thunderbird, by address in Gmail and Proton Mail) is
+     * shown again and updated rather than added twice; one told only by its name is tied to
+     * [accountId] when its name is [match]. It takes [name] only when one is given, so an app's own
+     * name for it never replaces one the owner chose. Returns the account.
      */
     @Synchronized
     fun add(pkg: String, name: String?, match: String, accountId: String? = null): MailAccount {
         val key = accountKey(match)
-        unremove(pkg, key)
-        val existing = _accounts.value.firstOrNull { it.pkg == pkg && key != null && it.key == key }
+        val kind = MailApp.of(pkg).identifiedBy
+        val id = accountId?.trim()?.takeIf { it.isNotEmpty() && kind == MailApp.Identity.AccountId }
+        val ref = when (kind) {
+            MailApp.Identity.AccountId -> id
+            MailApp.Identity.Address -> key
+            MailApp.Identity.Name -> null
+        }
+        unremove(pkg, key, ref)
+        val own = _accounts.value.filter { it.pkg == pkg }
+        val byName = own.filter { key != null && it.key == key }
+        val existing = when {
+            ref != null -> own.firstOrNull { it.ref == ref } ?: byName.firstOrNull { it.ref == null }
+            else -> byName.firstOrNull { it.ref == null } ?: byName.singleOrNull()
+        }
         val given = name?.trim()?.takeIf { it.isNotEmpty() }
         if (existing != null) {
-            val changed = existing.copy(name = given ?: existing.name, accountId = accountId ?: existing.accountId, hidden = false)
+            val followed = followRename(existing, match)
+            val changed = followed.copy(
+                name = given ?: followed.name,
+                accountId = id ?: existing.accountId,
+                accountRef = id ?: existing.accountRef,
+                hidden = false,
+            )
             write(_accounts.value.map { if (it.id == existing.id) changed else it })
             return changed
         }
-        val account = MailAccount(newId(), pkg, given ?: match.trim(), match.trim(), accountId)
+        val account = MailAccount(newId(), pkg, given ?: match.trim(), match.trim(), id, accountRef = id)
         write(_accounts.value + account)
         return account
+    }
+
+    /**
+     * Forgets the ids of every account in the app [pkg], once it is uninstalled: set up again,
+     * the app gives its accounts new ids, and an old one would open, or write from, its default
+     * account. The accounts stay, told by their names until the app names their new ids.
+     */
+    @Synchronized
+    fun forgetApp(pkg: String) {
+        val list = _accounts.value.map { if (it.pkg == pkg) it.copy(accountId = null, accountRef = null) else it }
+        val refs = removedRefs.filterTo(HashSet()) { !it.startsWith("$pkg|") }
+        if (refs != removedRefs) {
+            removedRefs = refs
+            ids.put(KEY_REMOVED, refs.sorted().joinToString("\n").takeIf { refs.isNotEmpty() })
+        }
+        if (list != _accounts.value) write(list)
+    }
+
+    // The app's new name [appName] for [account], taken when it is really another name, not the
+    // same in other letters; the owner's name follows it only where the owner never chose one.
+    private fun followRename(account: MailAccount, appName: String): MailAccount {
+        val trimmed = appName.trim()
+        if (trimmed.isEmpty() || accountKey(trimmed) == account.key) return account
+        return account.copy(match = trimmed, name = if (account.name == account.match) trimmed else account.name)
+    }
+
+    private fun isRemoved(pkg: String, ref: String, key: String, kind: MailApp.Identity): Boolean = when (kind) {
+        // A K-9 or Thunderbird account removed while it was told by its name stays removed too.
+        MailApp.Identity.AccountId -> removedKey(pkg, ref) in removedRefs || removedKey(pkg, key) in removed
+        else -> removedKey(pkg, ref) in removed
     }
 
     @Synchronized
@@ -126,9 +233,15 @@ class MailAccounts(
     @Synchronized
     fun remove(id: String) {
         val gone = _accounts.value.firstOrNull { it.id == id } ?: return
-        gone.key?.let { key ->
-            removed = removed + removedKey(gone.pkg, key)
-            values.put(KEY_REMOVED, removed.sorted().joinToString("\n"))
+        val ref = gone.ref
+        if (ref != null && gone.app.identifiedBy == MailApp.Identity.AccountId) {
+            removedRefs = removedRefs + removedKey(gone.pkg, ref)
+            ids.put(KEY_REMOVED, removedRefs.sorted().joinToString("\n"))
+        } else {
+            (ref ?: gone.key)?.let { key ->
+                removed = removed + removedKey(gone.pkg, key)
+                values.put(KEY_REMOVED, removed.sorted().joinToString("\n"))
+            }
         }
         write(_accounts.value.filter { it.id != id })
     }
@@ -155,11 +268,17 @@ class MailAccounts(
         _folded.value = folded
     }
 
-    private fun unremove(pkg: String, key: String?) {
-        val entry = removedKey(pkg, key ?: return)
-        if (entry !in removed) return
-        removed = removed - entry
-        values.put(KEY_REMOVED, removed.sorted().joinToString("\n").takeIf { removed.isNotEmpty() })
+    private fun unremove(pkg: String, key: String?, ref: String?) {
+        val names = listOfNotNull(key, ref).map { removedKey(pkg, it) }
+        if (names.any { it in removed }) {
+            removed = removed - names.toSet()
+            values.put(KEY_REMOVED, removed.sorted().joinToString("\n").takeIf { removed.isNotEmpty() })
+        }
+        val entry = ref?.let { removedKey(pkg, it) }
+        if (entry != null && entry in removedRefs) {
+            removedRefs = removedRefs - entry
+            ids.put(KEY_REMOVED, removedRefs.sorted().joinToString("\n").takeIf { removedRefs.isNotEmpty() })
+        }
     }
 
     private fun removedKey(pkg: String, key: String) = "$pkg|$key"
@@ -167,20 +286,33 @@ class MailAccounts(
     private fun lines(stored: String?): List<String> = stored?.split('\n')?.filter { it.isNotEmpty() }.orEmpty()
 
     // A list that cannot be read, as one from a later version in another shape, reads as none;
-    // the next change replaces it. The apps' ids join from their own key; one whose account is
+    // the next change replaces it. The apps' ids join from their own keys; one whose account is
     // not in the list (as after an import brought other accounts) is dropped on the next write.
+    // Accounts kept before identities were: a K-9 or Thunderbird account picked from the app's
+    // shortcut list takes that id as its identity; one never picked is told by its name until
+    // the app's notifications name its id. Gmail's and Proton Mail's are their addresses already.
     private fun read(): List<MailAccount> {
         val list = values.get(KEY)?.let {
             runCatching { json.decodeFromString(ListSerializer(MailAccount.serializer()), it) }.getOrNull()
         }.orEmpty()
-        val byAccount = ids.get(KEY_IDS)?.let { runCatching { json.decodeFromString(idsSerializer, it) }.getOrNull() }.orEmpty()
-        return list.map { it.copy(accountId = byAccount[it.id]) }
+        val byAccount = map(ids.get(KEY_IDS))
+        val refs = map(ids.get(KEY_REFS))
+        return list.map { account ->
+            val id = byAccount[account.id]
+            val ref = refs[account.id] ?: id?.also { migrated = true }
+            account.copy(accountId = id, accountRef = ref.takeIf { account.app.identifiedBy == MailApp.Identity.AccountId })
+        }
     }
+
+    private fun map(stored: String?): Map<String, String> =
+        stored?.let { runCatching { json.decodeFromString(idsSerializer, it) }.getOrNull() }.orEmpty()
 
     private fun write(list: List<MailAccount>) {
         values.put(KEY, json.encodeToString(ListSerializer(MailAccount.serializer()), list))
         val byAccount = list.mapNotNull { account -> account.accountId?.let { account.id to it } }.toMap()
         ids.put(KEY_IDS, byAccount.takeIf { it.isNotEmpty() }?.let { json.encodeToString(idsSerializer, it) })
+        val refs = list.mapNotNull { account -> account.accountRef?.let { account.id to it } }.toMap()
+        ids.put(KEY_REFS, refs.takeIf { it.isNotEmpty() }?.let { json.encodeToString(idsSerializer, it) })
         _accounts.value = list
     }
 
@@ -197,7 +329,17 @@ class MailAccounts(
          */
         const val KEY_IDS = "mailAccountIds"
 
-        /** The accounts removed, one "package|account" a line, so they are not found again. */
+        /**
+         * The identity of each K-9 and Thunderbird account, its id in the app, by account, as a
+         * JSON object; kept with [KEY_IDS] and out of the export and backup for the same reason.
+         * In that store, [KEY_REMOVED] holds the ids of those removed.
+         */
+        const val KEY_REFS = "mailAccountRefs"
+
+        /**
+         * The accounts removed, one "package|account" a line, so they are not found again: by
+         * address or name with the settings, by the app's id in the ids' own store.
+         */
         const val KEY_REMOVED = "mailAccountsRemoved"
         /** The app groups' order, one package a line. */
         const val KEY_APP_ORDER = "mailAppOrder"

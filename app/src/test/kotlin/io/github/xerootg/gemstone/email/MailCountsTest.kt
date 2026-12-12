@@ -12,6 +12,8 @@ class MailCountsTest {
     private val k9 = "com.fsck.k9#0"
     private val thunderbird = "net.thunderbird.android#0"
     private val proton = "ch.protonmail.android#0"
+    private val uuidA = "6f1d0c52-8a3e-4b7a-9c1e-2d4f5a6b7c8d"
+    private val uuidB = "0b7c2e14-3f5a-4d6e-8a9b-1c2d3e4f5a6b"
 
     private fun note(
         owner: String,
@@ -44,31 +46,31 @@ class MailCountsTest {
 
     @Test
     fun k9CountsALoneSummaryAsOneMessageAndAFullOneAsItsLinesAndItsNumber() {
-        val channel = MailApp.K9_MAIL_CHANNEL + "uuid-1"
+        val channel = MailApp.K9_MAIL_CHANNEL + uuidA
         val single = listOf(note(k9, "personal", channel = channel, summary = true))
-        assertEquals(mapOf("personal" to 1), mailCounts(single).getValue("com.fsck.k9").byAccount)
+        assertEquals(mapOf(uuidA to 1), mailCounts(single).getValue("com.fsck.k9").byAccount)
 
         // Up to five new: each shown one by one, the summary carrying no number.
         val few = List(4) { note(k9, "personal", channel = channel) } + note(k9, "personal", channel = channel, summary = true)
-        assertEquals(mapOf("personal" to 4), mailCounts(few).getValue("com.fsck.k9").byAccount)
+        assertEquals(mapOf(uuidA to 4), mailCounts(few).getValue("com.fsck.k9").byAccount)
 
         // Seven new: seven shown one by one, the summary's number the two past its five lines.
         val seven = List(7) { note(k9, "personal", channel = channel) } + note(k9, "personal", channel = channel, summary = true, number = 2)
-        assertEquals(mapOf("personal" to 7), mailCounts(seven).getValue("com.fsck.k9").byAccount)
+        assertEquals(mapOf(uuidA to 7), mailCounts(seven).getValue("com.fsck.k9").byAccount)
 
         // Twelve new: only nine kept up one by one, the summary's number seven.
         val twelve = List(9) { note(k9, "personal", channel = channel) } + note(k9, "personal", channel = channel, summary = true, number = 7)
-        assertEquals(mapOf("personal" to 12), mailCounts(twelve).getValue("com.fsck.k9").byAccount)
+        assertEquals(mapOf(uuidA to 12), mailCounts(twelve).getValue("com.fsck.k9").byAccount)
     }
 
     @Test
     fun k9AndThunderbirdLeaveOutCheckingAndOtherChannels() {
         val notes = listOf(
-            note(thunderbird, "fastmail", category = null, channel = MailApp.K9_MAIL_CHANNEL + "uuid-2"),
-            note(thunderbird, "fastmail", category = null, channel = "miscellaneous_channel_uuid-2"),
-            note(thunderbird, "fastmail", channel = MailApp.K9_MAIL_CHANNEL + "uuid-2", ongoing = true),
+            note(thunderbird, "fastmail", category = null, channel = MailApp.K9_MAIL_CHANNEL + uuidB),
+            note(thunderbird, "fastmail", category = null, channel = "miscellaneous_channel_$uuidB"),
+            note(thunderbird, "fastmail", channel = MailApp.K9_MAIL_CHANNEL + uuidB, ongoing = true),
         )
-        assertEquals(mapOf("fastmail" to 1), mailCounts(notes).getValue("net.thunderbird.android").byAccount)
+        assertEquals(mapOf(uuidB to 1), mailCounts(notes).getValue("net.thunderbird.android").byAccount)
     }
 
     @Test
@@ -86,7 +88,7 @@ class MailCountsTest {
         val other = "org.example.mail#0"
         val notes = listOf(note(other, null), note(other, " "), note(other, null, category = "msg"))
         val counts = mailCounts(notes).getValue("org.example.mail")
-        assertTrue(counts.byAccount.isEmpty())
+        assertTrue(counts.byAccount.isEmpty() && counts.byName.isEmpty())
         assertEquals(2, counts.unnamed)
     }
 
@@ -95,11 +97,14 @@ class MailCountsTest {
         val notes = listOf(
             note(gmail, " sam@example.com "),
             note(gmail, "SAM@example.com"),
-            note(k9, "personal", channel = MailApp.K9_MAIL_CHANNEL + "u"),
+            note(k9, "personal", channel = MailApp.K9_MAIL_CHANNEL + uuidA),
             note(proton, "me@proton.me", category = null, channel = "login_channel"),
             note(gmail, null),
         )
-        assertEquals(listOf("com.google.android.gm" to "sam@example.com", "com.fsck.k9" to "personal"), namedAccounts(notes))
+        assertEquals(
+            listOf(FoundAccount("com.google.android.gm", "sam@example.com", "sam@example.com"), FoundAccount("com.fsck.k9", "personal", uuidA)),
+            namedAccounts(notes),
+        )
     }
 
     @Test
@@ -108,6 +113,30 @@ class MailCountsTest {
         val notes = listOf(note(other, "Inbox"), note(other, "a sender"))
         assertTrue(namedAccounts(notes).isEmpty())
         assertEquals(2, mailCounts(notes).getValue("org.example.mail").total)
+    }
+
+    @Test
+    fun twoK9AccountsSharingANameAreCountedApartByTheirChannels() {
+        val notes = List(7) { note(k9, "personal", channel = MailApp.K9_MAIL_CHANNEL + uuidA) } +
+            note(k9, "personal", channel = MailApp.K9_MAIL_CHANNEL + uuidA, summary = true, number = 2) +
+            List(7) { note(k9, "Personal", channel = MailApp.K9_MAIL_CHANNEL + uuidB) } +
+            note(k9, "Personal", channel = MailApp.K9_MAIL_CHANNEL + uuidB, summary = true, number = 2)
+        val counts = mailCounts(notes).getValue("com.fsck.k9")
+        assertEquals(mapOf(uuidA to 7, uuidB to 7), counts.byAccount)
+        assertEquals(14, counts.total)
+        assertEquals(mapOf(uuidA to "personal", uuidB to "personal"), counts.names)
+        // Both found, each by its own id, though they share a name.
+        assertEquals(listOf(uuidA, uuidB), namedAccounts(notes).map { it.ref })
+    }
+
+    @Test
+    fun aChannelsVersionAfterTheIdStillNamesTheAccount() {
+        assertEquals(uuidA, MailApp.k9ChannelAccount(MailApp.K9_MAIL_CHANNEL + uuidA + "_2"))
+        assertNull(MailApp.k9ChannelAccount(MailApp.K9_MAIL_CHANNEL + "uuid-1"))
+        assertNull(MailApp.k9ChannelAccount("miscellaneous_channel_$uuidA"))
+        // Without an id in its channel, a K-9 notification is told by the name it shows.
+        val loose = mailCounts(listOf(note(k9, "personal", channel = null))).getValue("com.fsck.k9")
+        assertEquals(mapOf("personal" to 1), loose.byName)
     }
 
     @Test

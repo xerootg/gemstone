@@ -9,25 +9,49 @@ package io.github.xerootg.gemstone.email
  * launcher can open one account's inbox in it, and [picksSender] whether its compose screen can
  * be told which account sends.
  */
-enum class MailApp(val label: String, val packages: List<String>, val opensAccount: Opening, val picksSender: Boolean) {
+enum class MailApp(
+    val label: String,
+    val packages: List<String>,
+    val opensAccount: Opening,
+    val picksSender: Boolean,
+    val identifiedBy: Identity,
+) {
     /**
      * Gmail offers no way in for another app to name an account, for opening or for writing. It
      * may list an account among its own app shortcuts, which then opens that inbox.
      */
-    Gmail("gmail", listOf("com.google.android.gm"), Opening.ByAppShortcut, picksSender = false),
+    Gmail("gmail", listOf("com.google.android.gm"), Opening.ByAppShortcut, picksSender = false, Identity.Address),
 
     /**
      * K-9 Mail and Thunderbird share one code base. Each account added through the app's own
      * shortcut list gives the account's id, which opens its inbox and chooses it as the sender.
      */
-    K9("k-9 mail", listOf("com.fsck.k9"), Opening.ByAccountId, picksSender = true),
-    Thunderbird("thunderbird", listOf("net.thunderbird.android", "net.thunderbird.android.beta"), Opening.ByAccountId, picksSender = true),
+    K9("k-9 mail", listOf("com.fsck.k9"), Opening.ByAccountId, picksSender = true, Identity.AccountId),
+    Thunderbird("thunderbird", listOf("net.thunderbird.android", "net.thunderbird.android.beta"), Opening.ByAccountId, picksSender = true, Identity.AccountId),
 
     /** Proton Mail opens on whichever account it has open and writes from it; nothing outside chooses. */
-    Proton("proton mail", listOf("ch.protonmail.android"), Opening.AppOnly, picksSender = false),
+    Proton("proton mail", listOf("ch.protonmail.android"), Opening.AppOnly, picksSender = false, Identity.Address),
 
     /** Any other mail app, added by hand. */
-    Other("other", emptyList(), Opening.AppOnly, picksSender = false);
+    Other("other", emptyList(), Opening.AppOnly, picksSender = false, Identity.Name);
+
+    /**
+     * What tells one of the app's accounts from another: the app's own lasting key for it, which
+     * an account on the page is kept by, never the name the owner sees.
+     */
+    enum class Identity {
+        /**
+         * The account's id in the app, a UUID: the one its shortcut list hands over, and the one
+         * each account's new-mail channel is named after, so two accounts sharing a name stay apart.
+         */
+        AccountId,
+
+        /** The account's address, as the phone's account list and the app's notifications give it. */
+        Address,
+
+        /** Nothing but the name the app's notifications show: an app the page knows nothing about. */
+        Name,
+    }
 
     /** How the launcher can open one account's inbox in the app. */
     enum class Opening {
@@ -60,6 +84,15 @@ enum class MailApp(val label: String, val packages: List<String>, val opensAccou
 
         /** K-9 and Thunderbird name each account's new-mail channel with this and the account's id. */
         const val K9_MAIL_CHANNEL = "messages_channel_"
+
+        /**
+         * The account id a K-9 or Thunderbird new-mail [channel] is named after, or null. The id
+         * may be followed by a version the app adds when the channel's settings are made again.
+         */
+        fun k9ChannelAccount(channel: String?): String? =
+            channel?.takeIf { it.startsWith(K9_MAIL_CHANNEL) }?.removePrefix(K9_MAIL_CHANNEL)?.take(UUID_LENGTH)?.takeIf(::isAccountId)
+
+        private const val UUID_LENGTH = 36
     }
 }
 

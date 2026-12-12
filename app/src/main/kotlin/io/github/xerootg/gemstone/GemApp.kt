@@ -283,7 +283,11 @@ class GemApp : Application() {
             Applied.Retrying
         }
         prefs = Prefs(this)
-        apps = AppsRepo(this, prefs.appNames, prefs::forgetApp)
+        // An app uninstalled from the owner's own profile takes its accounts' ids with it too.
+        apps = AppsRepo(this, prefs.appNames) { pkg, serial ->
+            prefs.forgetApp(pkg, serial)
+            if (serial == getSystemService(UserManager::class.java).getSerialNumberForUser(Process.myUserHandle())) mail.forgetApp(pkg)
+        }
         shortcuts = AppShortcuts(this)
         contacts = ContactsRepo(this)
         contactApps = ContactApps(this)
