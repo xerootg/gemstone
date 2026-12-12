@@ -4,8 +4,8 @@ import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 
 /**
- * Everything YouTube's web client interface needs to answer for subscriptions, channels and
- * search, in one place.
+ * Everything YouTube's web client interface needs to answer for subscriptions, recommendations,
+ * playlists, channels and search, in one place.
  *
  * YouTube offers no public interface for a subscription feed, so this speaks the unofficial one its
  * web client uses, like the YouTube Music client does. These values WILL NEED UPDATING when the
@@ -44,8 +44,17 @@ internal object YouTubeInterface {
     /** Signed-in subscription feed (newest uploads from subscribed channels). */
     const val SUBSCRIPTIONS = "FEsubscriptions"
 
+    /** Signed-in home / recommended videos feed. */
+    const val RECOMMENDED = "FEwhat_to_watch"
+
+    /** Signed-in list of the owner's playlists (Watch Later, Liked, created and saved). */
+    const val PLAYLISTS = "FEplaylist_aggregation"
+
     /** Signed-in list of subscribed channels. */
     const val CHANNELS = "FEchannels"
+
+    /** Prefix YouTube uses when browsing a playlist by its id. */
+    const val PLAYLIST_BROWSE_PREFIX = "VL"
 
     /** Browse parameter selecting a channel's Videos tab. */
     const val CHANNEL_VIDEOS_PARAMS = "EgZ2aWRlb3PyBgQKAjoA"
@@ -55,18 +64,41 @@ internal object YouTubeInterface {
 
     const val WATCH_BASE = "https://www.youtube.com/watch?v="
     const val CHANNEL_BASE = "https://www.youtube.com/channel/"
+    const val PLAYLIST_BASE = "https://www.youtube.com/playlist?list="
 
     private val SAFE_VIDEO_ID = Regex("^[A-Za-z0-9_-]{1,32}$")
     private val SAFE_CHANNEL_ID = Regex("^[A-Za-z0-9_-]{1,64}$")
+    private val SAFE_PLAYLIST_ID = Regex("^[A-Za-z0-9_-]{1,128}$")
 
     /** Whether a session may go with a call to [url]: YouTube's own host over https only. */
     fun signable(url: HttpUrl): Boolean = url.isHttps && url.host == HOST
 
-    /** The watch URL for [videoId], or null when [videoId] is not a plain YouTube id. */
-    fun watchUrl(videoId: String): String? =
-        if (SAFE_VIDEO_ID.matches(videoId)) "$WATCH_BASE$videoId" else null
+    /** The watch URL for [videoId] (optionally within [playlistId]), or null when [videoId] is invalid. */
+    fun watchUrl(videoId: String, playlistId: String? = null): String? {
+        if (!SAFE_VIDEO_ID.matches(videoId)) return null
+        val list = playlistId?.let(::normalizedPlaylistId)
+        return if (list != null) "$WATCH_BASE$videoId&list=$list" else "$WATCH_BASE$videoId"
+    }
 
     /** The channel URL for [channelId], or null when [channelId] is not a plain YouTube id. */
     fun channelUrl(channelId: String): String? =
         if (SAFE_CHANNEL_ID.matches(channelId)) "$CHANNEL_BASE$channelId" else null
+
+    /** The playlist URL for [playlistId], or null when [playlistId] is not a plain YouTube id. */
+    fun playlistUrl(playlistId: String): String? =
+        normalizedPlaylistId(playlistId)?.let { "$PLAYLIST_BASE$it" }
+
+    /** The browseId for reading [playlistId]'s videos (`VL<id>`), or null when invalid. */
+    fun playlistBrowseId(playlistId: String): String? =
+        normalizedPlaylistId(playlistId)?.let { "$PLAYLIST_BROWSE_PREFIX$it" }
+
+    /** Strips a leading `VL` browse prefix so URLs and browseIds stay consistent. */
+    private fun normalizedPlaylistId(playlistId: String): String? {
+        if (!SAFE_PLAYLIST_ID.matches(playlistId)) return null
+        return if (playlistId.startsWith(PLAYLIST_BROWSE_PREFIX) && playlistId.length > PLAYLIST_BROWSE_PREFIX.length) {
+            playlistId.removePrefix(PLAYLIST_BROWSE_PREFIX)
+        } else {
+            playlistId
+        }
+    }
 }

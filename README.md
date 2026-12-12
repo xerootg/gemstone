@@ -222,12 +222,14 @@ with Jetpack Compose. Licensed under the GNU GPL v3.
   film's or an episode's picture plays it at once (hold the row to play from the start); a show
   opens to its seasons, and a season to its episodes, each with its picture.
   When YouTube videos is switched on in settings, youtube, the twist adds subscriptions (your
-  subscription feed, newest first, pulled down to refresh), channels (your subscription list,
-  each channel opening to its uploads) and search (video search, working signed in or out) after
-  the phone's videos. Subscriptions and channels use the same optional Google sign-in as YouTube
-  Music, over YouTube's unofficial web interface, sent only to `www.youtube.com` over https and
-  never along a redirect; tapping any YouTube video opens it in YouTube (or the browser) rather
-  than playing it in the launcher's own player, and holding a video offers opening its channel.
+  subscription feed, newest first, pulled down to refresh), recommended (your YouTube home
+  recommendations), playlists (your saved and created playlists, each opening to its videos),
+  channels (your subscription list, each channel opening to its uploads) and search (video search,
+  working signed in or out) after the phone's videos. Subscriptions, recommended, playlists and
+  channels use the same optional Google sign-in as YouTube Music, over YouTube's unofficial web
+  interface, sent only to `www.youtube.com` over https and never along a redirect; tapping any
+  YouTube video opens it in YouTube (or the browser) rather than playing it in the launcher's own
+  player, and holding a video offers opening its channel.
 - **Pictures**: the owner's Immich library, after videos on home. With no Immich server the page
   is one row that leads to adding one. Signed in, it is a twist of albums and timeline: the
   albums by name, and the timeline's months, newest first, each a tile two across with a picture

@@ -53,6 +53,7 @@ class PageIdiomRuleTest {
             "messaging/ConversationScreen.kt",
             "navigation/NavigationScreen.kt",
             "videos/YouTubeChannelPage.kt",
+            "videos/YouTubePlaylistPage.kt",
         )
         for (page in pages) assertTrue(page, "GemToolbar(" in source(page))
     }

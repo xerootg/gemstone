@@ -35,13 +35,13 @@ private class SessionRejected : Exception()
 
 /**
  * Calls YouTube's web client interface (`www.youtube.com/youtubei/v1/`) for subscriptions,
- * channels, channel uploads and video search.
+ * recommendations, playlists, playlist videos, channels, channel uploads and video search.
  *
- * Signed calls (`FEsubscriptions`, `FEchannels` and their continuations) carry the shared session
- * from [holder] only to hosts [signs] allows (YouTube's own host over https) on a client that
- * follows no redirects. A 401 or a logged-out answer drops the session once via
- * [YtSessionHolder.rejected] and throws [YouTubeException.Kind.SignedOut]. Anonymous calls
- * (search, channel uploads) never carry cookies.
+ * Signed calls (`FEsubscriptions`, `FEwhat_to_watch`, `FEplaylist_aggregation`, `VL<id>`,
+ * `FEchannels` and their continuations) carry the shared session from [holder] only to hosts
+ * [signs] allows (YouTube's own host over https) on a client that follows no redirects. A 401 or
+ * a logged-out answer drops the session once via [YtSessionHolder.rejected] and throws
+ * [YouTubeException.Kind.SignedOut]. Anonymous calls (search, channel uploads) never carry cookies.
  *
  * The last few answers are kept in memory for a few minutes (keyed by session generation for
  * signed calls); [forget] drops them all. While [enabled] is false, every call fails at once
@@ -71,6 +71,24 @@ internal class YouTubeClient(
         reading(YouTubeInterface.BROWSE, signed = true, fresh = fresh, read = read) {
             if (token != null) put("continuation", token) else put("browseId", YouTubeInterface.SUBSCRIPTIONS)
         }
+
+    suspend fun <T> recommended(token: String? = null, fresh: Boolean = false, read: (JsonObject) -> T): T =
+        reading(YouTubeInterface.BROWSE, signed = true, fresh = fresh, read = read) {
+            if (token != null) put("continuation", token) else put("browseId", YouTubeInterface.RECOMMENDED)
+        }
+
+    suspend fun <T> playlists(token: String? = null, fresh: Boolean = false, read: (JsonObject) -> T): T =
+        reading(YouTubeInterface.BROWSE, signed = true, fresh = fresh, read = read) {
+            if (token != null) put("continuation", token) else put("browseId", YouTubeInterface.PLAYLISTS)
+        }
+
+    suspend fun <T> playlistVideos(playlistId: String, token: String? = null, fresh: Boolean = false, read: (JsonObject) -> T): T {
+        val browseId = YouTubeInterface.playlistBrowseId(playlistId)
+            ?: throw YouTubeException(YouTubeException.Kind.Changed, "invalid playlist id")
+        return reading(YouTubeInterface.BROWSE, signed = true, fresh = fresh, read = read) {
+            if (token != null) put("continuation", token) else put("browseId", browseId)
+        }
+    }
 
     suspend fun <T> channels(token: String? = null, fresh: Boolean = false, read: (JsonObject) -> T): T =
         reading(YouTubeInterface.BROWSE, signed = true, fresh = fresh, read = read) {

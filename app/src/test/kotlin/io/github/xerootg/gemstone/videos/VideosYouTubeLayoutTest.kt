@@ -23,6 +23,8 @@ import io.github.xerootg.gemstone.music.LocalArtwork
 import io.github.xerootg.gemstone.settings.SettingPage
 import io.github.xerootg.gemstone.settings.SettingPageScreen
 import io.github.xerootg.gemstone.sources.youtube.YouTubeChannel
+import io.github.xerootg.gemstone.sources.youtube.YouTubeInterface
+import io.github.xerootg.gemstone.sources.youtube.YouTubePlaylist
 import io.github.xerootg.gemstone.ui.LocalOverlay
 import io.github.xerootg.gemstone.ui.OverlayState
 import org.junit.Assert.assertEquals
@@ -74,6 +76,7 @@ class VideosYouTubeLayoutTest {
                         when (current) {
                             Screen.Videos -> VideosScreen(app, requestAccess = {}) { next, hero -> nav.push(next, hero) }
                             is Screen.YouTubeChannel -> YouTubeChannelPage(app, current.channel) { next, hero -> nav.push(next, hero) }
+                            is Screen.YouTubePlaylist -> YouTubePlaylistPage(app, current.playlist) { next, hero -> nav.push(next, hero) }
                             is Screen.Setting -> SettingPageScreen(app, current.page, requestEarbuds = {}) { next, hero -> nav.push(next, hero) }
                             else -> Box(Modifier.fillMaxSize())
                         }
@@ -85,6 +88,10 @@ class VideosYouTubeLayoutTest {
 
         // Open a channel page and verify layout/measurement succeeds.
         navigator!!.push(Screen.YouTubeChannel(YouTubeChannel("UCtest123", "Test Channel", "@test", "10K subscribers", null)))
+        settle(controller)
+
+        // Open a playlist page and verify layout/measurement succeeds.
+        navigator!!.push(Screen.YouTubePlaylist(YouTubePlaylist("PLtest123", "Watch Later", "Owner", "12 videos", null)))
         settle(controller)
 
         // Open Settings -> youtube page and verify layout/measurement succeeds.
@@ -104,6 +111,11 @@ class VideosYouTubeLayoutTest {
         assertEquals(Intent.ACTION_VIEW, launched.action)
         assertEquals("https://www.youtube.com/watch?v=dQw4w9WgXcQ", launched.dataString)
         assertTrue(launched.hasCategory(Intent.CATEGORY_BROWSABLE))
+
+        val inPlaylist = YouTubeInterface.watchUrl("dQw4w9WgXcQ", "PLtest_1")
+        assertTrue(openYouTubeUrl(activity, inPlaylist))
+        val launchedInList = shadowOf(activity).nextStartedActivity
+        assertEquals("https://www.youtube.com/watch?v=dQw4w9WgXcQ&list=PLtest_1", launchedInList.dataString)
         controller.destroy()
     }
 }

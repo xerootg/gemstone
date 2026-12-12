@@ -9,9 +9,10 @@ import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
 
 /**
- * YouTube video browsing (subscription feed, subscription list, channel uploads and search) backed
- * by the shared [account] and switched by [enabled]. Clears its in-memory cache whenever the
- * account session changes or YouTube videos is turned off.
+ * YouTube video browsing (subscription feed, recommendations, playlists, playlist videos,
+ * subscription list, channel uploads and search) backed by the shared [account] and switched by
+ * [enabled]. Clears its in-memory cache whenever the account session changes or YouTube videos is
+ * turned off.
  */
 class YouTubeVideos internal constructor(
     private val client: YouTubeClient,
@@ -29,6 +30,15 @@ class YouTubeVideos internal constructor(
 
     suspend fun subscriptions(token: String? = null, fresh: Boolean = false): YouTubeResult<YouTubeVideo> =
         guard { client.subscriptions(token, fresh, YouTubeParser::subscriptions) }
+
+    suspend fun recommended(token: String? = null, fresh: Boolean = false): YouTubeResult<YouTubeVideo> =
+        guard { client.recommended(token, fresh, YouTubeParser::recommended) }
+
+    suspend fun playlists(token: String? = null, fresh: Boolean = false): YouTubeResult<YouTubePlaylist> =
+        guard { client.playlists(token, fresh, YouTubeParser::playlists) }
+
+    suspend fun playlistVideos(playlist: YouTubePlaylist, token: String? = null, fresh: Boolean = false): YouTubeResult<YouTubeVideo> =
+        guard { client.playlistVideos(playlist.playlistId, token, fresh, YouTubeParser::playlistVideos) }
 
     suspend fun channels(token: String? = null, fresh: Boolean = false): YouTubeResult<YouTubeChannel> =
         guard { client.channels(token, fresh, YouTubeParser::channels) }

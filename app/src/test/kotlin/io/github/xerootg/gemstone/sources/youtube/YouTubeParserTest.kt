@@ -428,13 +428,574 @@ class YouTubeParserTest {
     }
 
     @Test
-    fun interfaceValidatesHostsAndVideoAndChannelUrls() {
+    fun recommendedSkipsHomeAdsAndNonVideoLockupsAndReadsVideosAndContinuation() {
+        val answer = obj(
+            """
+            {
+              "contents": {
+                "twoColumnBrowseResultsRenderer": {
+                  "tabs": [{
+                    "tabRenderer": {
+                      "selected": true,
+                      "content": {
+                        "richGridRenderer": {
+                          "contents": [
+                            {"richItemRenderer": {"content": {"displayAdRenderer": {}}}},
+                            {"richItemRenderer": {"content": {"inFeedAdLayoutRenderer": {}}}},
+                            {"richSectionRenderer": {"content": {"statementBannerRenderer": {}}}},
+                            {
+                              "richItemRenderer": {
+                                "content": {
+                                  "lockupViewModel": {
+                                    "contentType": "LOCKUP_CONTENT_TYPE_PLAYLIST",
+                                    "contentId": "RDmix123",
+                                    "metadata": {"lockupMetadataViewModel": {"title": {"content": "My Mix"}}}
+                                  }
+                                }
+                              }
+                            },
+                            {
+                              "richItemRenderer": {
+                                "content": {
+                                  "lockupViewModel": {
+                                    "contentType": "LOCKUP_CONTENT_TYPE_VIDEO",
+                                    "contentId": "rec_1",
+                                    "contentImage": {
+                                      "thumbnailViewModel": {
+                                        "image": {"sources": [{"url": "https://i.ytimg.com/vi/rec_1/hq720.jpg"}]},
+                                        "overlays": [{
+                                          "thumbnailOverlayBadgeViewModel": {
+                                            "thumbnailBadges": [{"thumbnailBadgeViewModel": {"text": "15:20"}}]
+                                          }
+                                        }]
+                                      }
+                                    },
+                                    "metadata": {
+                                      "lockupMetadataViewModel": {
+                                        "title": {"content": "Recommended Clip"},
+                                        "metadata": {
+                                          "contentMetadataViewModel": {
+                                            "metadataRows": [
+                                              {"metadataParts": [{"text": {"content": "Curator"}}]},
+                                              {"metadataParts": [{"text": {"content": "90K views"}}, {"text": {"content": "4 days ago"}}]}
+                                            ]
+                                          }
+                                        }
+                                      }
+                                    }
+                                  }
+                                }
+                              }
+                            },
+                            {
+                              "continuationItemRenderer": {
+                                "continuationEndpoint": {"continuationCommand": {"token": "REC_NEXT"}}
+                              }
+                            }
+                          ]
+                        }
+                      }
+                    }
+                  }]
+                }
+              }
+            }
+            """.trimIndent(),
+        )
+
+        val page = YouTubeParser.recommended(answer)
+        assertEquals(1, page.items.size)
+        assertEquals("REC_NEXT", page.continuation)
+        assertEquals("rec_1", page.items[0].videoId)
+        assertEquals("Recommended Clip", page.items[0].title)
+        assertEquals("Curator", page.items[0].channelName)
+        assertEquals("15:20", page.items[0].durationText)
+        assertEquals("4 days ago", page.items[0].publishedText)
+
+        // Home feed empty nudge returns empty without throwing Changed.
+        val nudge = obj(
+            """
+            {
+              "contents": {
+                "twoColumnBrowseResultsRenderer": {
+                  "tabs": [{
+                    "tabRenderer": {
+                      "selected": true,
+                      "content": {
+                        "richGridRenderer": {
+                          "contents": [{"richSectionRenderer": {"content": {"feedNudgeRenderer": {}}}}]
+                        }
+                      }
+                    }
+                  }]
+                }
+              }
+            }
+            """.trimIndent(),
+        )
+        assertTrue(YouTubeParser.recommended(nudge).items.isEmpty())
+
+        // A skipped ad alongside a broken video leaf must still throw Changed.
+        var threwWithSkippedAd = false
+        try {
+            YouTubeParser.recommended(
+                obj(
+                    """
+                    {
+                      "contents": {
+                        "twoColumnBrowseResultsRenderer": {
+                          "tabs": [{
+                            "tabRenderer": {
+                              "selected": true,
+                              "content": {
+                                "richGridRenderer": {
+                                  "contents": [
+                                    {"richItemRenderer": {"content": {"displayAdRenderer": {}}}},
+                                    {"richItemRenderer": {"content": {"videoRenderer": {"renamedId": "x"}}}}
+                                  ]
+                                }
+                              }
+                            }
+                          }]
+                        }
+                      }
+                    }
+                    """.trimIndent(),
+                ),
+            )
+        } catch (e: YouTubeException) {
+            threwWithSkippedAd = e.kind == YouTubeException.Kind.Changed
+        }
+        assertTrue(threwWithSkippedAd)
+    }
+
+    @Test
+    fun playlistsReadsLockupGridAndClassicRenderersAndDetectsBrokenLeaves() {
+        val answer = obj(
+            """
+            {
+              "contents": {
+                "twoColumnBrowseResultsRenderer": {
+                  "tabs": [{
+                    "tabRenderer": {
+                      "selected": true,
+                      "content": {
+                        "richGridRenderer": {
+                          "contents": [
+                            {
+                              "richItemRenderer": {
+                                "content": {
+                                  "lockupViewModel": {
+                                    "contentType": "LOCKUP_CONTENT_TYPE_PLAYLIST",
+                                    "contentId": "VLPL_lockup_1",
+                                    "contentImage": {
+                                      "collectionThumbnailViewModel": {
+                                        "primaryThumbnail": {
+                                          "thumbnailViewModel": {
+                                            "image": {"sources": [{"url": "//i.ytimg.com/vi/p1/hqdefault.jpg"}]},
+                                            "overlays": [{
+                                              "thumbnailOverlayBadgeViewModel": {
+                                                "thumbnailBadges": [{"thumbnailBadgeViewModel": {"text": "18 videos"}}]
+                                              }
+                                            }]
+                                          }
+                                        }
+                                      }
+                                    },
+                                    "metadata": {
+                                      "lockupMetadataViewModel": {
+                                        "title": {"content": "Hardware Teardowns"},
+                                        "metadata": {
+                                          "contentMetadataViewModel": {
+                                            "metadataRows": [
+                                              {"metadataParts": [{"text": {"content": "Retro Video Club"}}, {"text": {"content": "Playlist"}}]},
+                                              {"metadataParts": [{"text": {"content": "View full playlist"}}]}
+                                            ]
+                                          }
+                                        }
+                                      }
+                                    }
+                                  }
+                                }
+                              }
+                            },
+                            {
+                              "richItemRenderer": {
+                                "content": {
+                                  "lockupViewModel": {
+                                    "contentType": "LOCKUP_CONTENT_TYPE_VIDEO",
+                                    "contentId": "not_a_playlist"
+                                  }
+                                }
+                              }
+                            },
+                            {
+                              "richItemRenderer": {
+                                "content": {
+                                  "gridPlaylistRenderer": {
+                                    "playlistId": "PL_grid_2",
+                                    "title": {"runs": [{"text": "Saved Talks"}]},
+                                    "shortBylineText": {"simpleText": "Conf Archive"},
+                                    "videoCountText": {"simpleText": "7 videos"},
+                                    "thumbnail": {"thumbnails": [{"url": "https://i.ytimg.com/vi/p2/hqdefault.jpg"}]}
+                                  }
+                                }
+                              }
+                            },
+                            {
+                              "richItemRenderer": {
+                                "content": {
+                                  "playlistRenderer": {
+                                    "navigationEndpoint": {"browseEndpoint": {"browseId": "VLWL"}},
+                                    "title": {"simpleText": "Watch later"},
+                                    "videoCountShortText": {"simpleText": "42 videos"}
+                                  }
+                                }
+                              }
+                            },
+                            {
+                              "continuationItemRenderer": {
+                                "continuationEndpoint": {"continuationCommand": {"token": "PL_NEXT"}}
+                              }
+                            }
+                          ]
+                        }
+                      }
+                    }
+                  }]
+                }
+              }
+            }
+            """.trimIndent(),
+        )
+
+        val page = YouTubeParser.playlists(answer)
+        assertEquals(3, page.items.size)
+        assertEquals("PL_NEXT", page.continuation)
+
+        assertEquals("PL_lockup_1", page.items[0].playlistId)
+        assertEquals("Hardware Teardowns", page.items[0].title)
+        assertEquals("Retro Video Club", page.items[0].author)
+        assertEquals("18 videos", page.items[0].countText)
+        assertEquals("18 videos · Retro Video Club", page.items[0].line)
+        assertEquals("https://i.ytimg.com/vi/p1/hqdefault.jpg", page.items[0].thumbnailUrl)
+
+        assertEquals("PL_grid_2", page.items[1].playlistId)
+        assertEquals("7 videos · Conf Archive", page.items[1].line)
+
+        assertEquals("WL", page.items[2].playlistId)
+        assertEquals("Watch later", page.items[2].title)
+        assertEquals("42 videos", page.items[2].line)
+
+        // Playlists continuation via appendContinuationItemsAction.
+        val cont = obj(
+            """
+            {
+              "onResponseReceivedActions": [{
+                "appendContinuationItemsAction": {
+                  "continuationItems": [{
+                    "richItemRenderer": {
+                      "content": {
+                        "playlistRenderer": {
+                          "playlistId": "PL_more",
+                          "title": {"simpleText": "More Saved"}
+                        }
+                      }
+                    }
+                  }]
+                }
+              }]
+            }
+            """.trimIndent(),
+        )
+        assertEquals(listOf("PL_more"), YouTubeParser.playlists(cont).items.map { it.playlistId })
+
+        // Empty playlists message returns empty rather than Changed.
+        val emptyLists = obj(
+            """
+            {
+              "contents": {
+                "twoColumnBrowseResultsRenderer": {
+                  "tabs": [{
+                    "tabRenderer": {
+                      "selected": true,
+                      "content": {
+                        "sectionListRenderer": {
+                          "contents": [{"messageRenderer": {}}]
+                        }
+                      }
+                    }
+                  }]
+                }
+              }
+            }
+            """.trimIndent(),
+        )
+        assertTrue(YouTubeParser.playlists(emptyLists).items.isEmpty())
+
+        // Non-VL browseId on a playlistRenderer must not be accepted as a playlist id.
+        var threwForNonVl = false
+        try {
+            YouTubeParser.playlists(
+                obj(
+                    """
+                    {
+                      "contents": {
+                        "twoColumnBrowseResultsRenderer": {
+                          "tabs": [{
+                            "tabRenderer": {
+                              "selected": true,
+                              "content": {
+                                "richGridRenderer": {
+                                  "contents": [{
+                                    "richItemRenderer": {
+                                      "content": {
+                                        "playlistRenderer": {
+                                          "navigationEndpoint": {"browseEndpoint": {"browseId": "UCchannelNotPlaylist"}},
+                                          "title": {"simpleText": "Not a playlist"}
+                                        }
+                                      }
+                                    }
+                                  }]
+                                }
+                              }
+                            }
+                          }]
+                        }
+                      }
+                    }
+                    """.trimIndent(),
+                ),
+            )
+        } catch (e: YouTubeException) {
+            threwForNonVl = e.kind == YouTubeException.Kind.Changed
+        }
+        assertTrue(threwForNonVl)
+
+        var threwChanged = false
+        try {
+            YouTubeParser.playlists(
+                obj(
+                    """
+                    {
+                      "contents": {
+                        "twoColumnBrowseResultsRenderer": {
+                          "tabs": [{
+                            "tabRenderer": {
+                              "selected": true,
+                              "content": {
+                                "richGridRenderer": {
+                                  "contents": [
+                                    {"richItemRenderer": {"content": {"playlistRenderer": {"renamedId": "x"}}}}
+                                  ]
+                                }
+                              }
+                            }
+                          }]
+                        }
+                      }
+                    }
+                    """.trimIndent(),
+                ),
+            )
+        } catch (e: YouTubeException) {
+            threwChanged = e.kind == YouTubeException.Kind.Changed
+        }
+        assertTrue(threwChanged)
+    }
+
+    @Test
+    fun playlistVideosReadsEntriesSkipsUnplayableHandlesEmptyAndDetectsBrokenLeaves() {
+        val answer = obj(
+            """
+            {
+              "contents": {
+                "twoColumnBrowseResultsRenderer": {
+                  "tabs": [{
+                    "tabRenderer": {
+                      "selected": true,
+                      "content": {
+                        "sectionListRenderer": {
+                          "contents": [{
+                            "itemSectionRenderer": {
+                              "contents": [{
+                                "playlistVideoListRenderer": {
+                                  "contents": [
+                                    {
+                                      "playlistVideoRenderer": {
+                                        "videoId": "pv_1",
+                                        "isPlayable": true,
+                                        "title": {"runs": [{"text": "Saved Video One"}]},
+                                        "shortBylineText": {"runs": [{"text": "Maker Lab", "navigationEndpoint": {"browseEndpoint": {"browseId": "UCmaker"}}}]},
+                                        "lengthText": {"simpleText": "19:45"},
+                                        "videoInfo": {"runs": [{"text": "25K views"}, {"text": " • "}, {"text": "3 weeks ago"}]},
+                                        "thumbnail": {"thumbnails": [{"url": "https://i.ytimg.com/vi/pv_1/hqdefault.jpg"}]}
+                                      }
+                                    },
+                                    {
+                                      "playlistVideoRenderer": {
+                                        "videoId": "pv_deleted",
+                                        "isPlayable": false,
+                                        "title": {"runs": [{"text": "[Private video]"}]}
+                                      }
+                                    },
+                                    {
+                                      "playlistVideoRenderer": {
+                                        "videoId": "pv_proto3_deleted",
+                                        "title": {"runs": [{"text": "[Deleted video]"}]}
+                                      }
+                                    },
+                                    {
+                                      "continuationItemRenderer": {
+                                        "continuationEndpoint": {"continuationCommand": {"token": "PV_NEXT"}}
+                                      }
+                                    }
+                                  ]
+                                }
+                              }]
+                            }
+                          }]
+                        }
+                      }
+                    }
+                  }]
+                }
+              }
+            }
+            """.trimIndent(),
+        )
+
+        val page = YouTubeParser.playlistVideos(answer)
+        assertEquals(1, page.items.size)
+        assertEquals("PV_NEXT", page.continuation)
+        val first = page.items[0]
+        assertEquals("pv_1", first.videoId)
+        assertEquals("Saved Video One", first.title)
+        assertEquals("Maker Lab", first.channelName)
+        assertEquals("UCmaker", first.channelId)
+        assertEquals("19:45", first.durationText)
+        assertEquals("25K views", first.viewsText)
+        assertEquals("3 weeks ago", first.publishedText)
+
+        // An empty playlist returns an empty page rather than failing with Changed.
+        val emptyPlaylist = obj(
+            """
+            {
+              "contents": {
+                "twoColumnBrowseResultsRenderer": {
+                  "tabs": [{
+                    "tabRenderer": {
+                      "selected": true,
+                      "content": {
+                        "sectionListRenderer": {
+                          "contents": [{
+                            "itemSectionRenderer": {
+                              "contents": [{"playlistVideoListRenderer": {"contents": []}}]
+                            }
+                          }]
+                        }
+                      }
+                    }
+                  }]
+                }
+              }
+            }
+            """.trimIndent(),
+        )
+        val emptyPage = YouTubeParser.playlistVideos(emptyPlaylist)
+        assertTrue(emptyPage.items.isEmpty())
+        assertNull(emptyPage.continuation)
+
+        // Playlist videos continuation via appendContinuationItemsAction.
+        val cont = obj(
+            """
+            {
+              "onResponseReceivedActions": [{
+                "appendContinuationItemsAction": {
+                  "continuationItems": [{
+                    "playlistVideoRenderer": {
+                      "videoId": "pv_2",
+                      "isPlayable": true,
+                      "title": {"simpleText": "Next Playlist Video"},
+                      "shortBylineText": {"simpleText": "Maker Lab"}
+                    }
+                  }]
+                }
+              }]
+            }
+            """.trimIndent(),
+        )
+        assertEquals(listOf("pv_2"), YouTubeParser.playlistVideos(cont).items.map { it.videoId })
+
+        // Broken leaf inside playlistVideoListRenderer throws Changed even alongside an unplayable entry.
+        var threwChanged = false
+        try {
+            YouTubeParser.playlistVideos(
+                obj(
+                    """
+                    {
+                      "contents": {
+                        "twoColumnBrowseResultsRenderer": {
+                          "tabs": [{
+                            "tabRenderer": {
+                              "selected": true,
+                              "content": {
+                                "sectionListRenderer": {
+                                  "contents": [{
+                                    "itemSectionRenderer": {
+                                      "contents": [{
+                                        "playlistVideoListRenderer": {
+                                          "contents": [
+                                            {"playlistVideoRenderer": {"videoId": "pv_gone", "title": {"simpleText": "[Deleted video]"}}},
+                                            {"playlistVideoRenderer": {"renamedId": "x"}}
+                                          ]
+                                        }
+                                      }]
+                                    }
+                                  }]
+                                }
+                              }
+                            }
+                          }]
+                        }
+                      }
+                    }
+                    """.trimIndent(),
+                ),
+            )
+        } catch (e: YouTubeException) {
+            threwChanged = e.kind == YouTubeException.Kind.Changed
+        }
+        assertTrue(threwChanged)
+    }
+
+    @Test
+    fun interfaceValidatesHostsAndVideoChannelAndPlaylistUrls() {
         assertTrue(YouTubeInterface.signable("https://www.youtube.com/youtubei/v1/browse".toHttpUrl()))
         assertFalse(YouTubeInterface.signable("http://www.youtube.com/youtubei/v1/browse".toHttpUrl()))
         assertFalse(YouTubeInterface.signable("https://evil.example/youtubei/v1/browse".toHttpUrl()))
         assertEquals("https://www.youtube.com/watch?v=dQw4w9WgXcQ", YouTubeInterface.watchUrl("dQw4w9WgXcQ"))
+        assertEquals(
+            "https://www.youtube.com/watch?v=dQw4w9WgXcQ&list=PL_123-abc",
+            YouTubeInterface.watchUrl("dQw4w9WgXcQ", "PL_123-abc"),
+        )
+        assertEquals(
+            "https://www.youtube.com/watch?v=dQw4w9WgXcQ&list=PL_123-abc",
+            YouTubeInterface.watchUrl("dQw4w9WgXcQ", "VLPL_123-abc"),
+        )
+        assertEquals(
+            "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+            YouTubeInterface.watchUrl("dQw4w9WgXcQ", "bad/list?x=1"),
+        )
         assertNull(YouTubeInterface.watchUrl("bad/id?x=1"))
         assertEquals("https://www.youtube.com/channel/UC_x5XG1OV2P6uZZ5FSM9Ttw", YouTubeInterface.channelUrl("UC_x5XG1OV2P6uZZ5FSM9Ttw"))
         assertNull(YouTubeInterface.channelUrl("../etc"))
+        assertEquals("https://www.youtube.com/playlist?list=WL", YouTubeInterface.playlistUrl("WL"))
+        assertEquals("https://www.youtube.com/playlist?list=PL_123", YouTubeInterface.playlistUrl("VLPL_123"))
+        assertNull(YouTubeInterface.playlistUrl("../etc"))
+        assertEquals("VLWL", YouTubeInterface.playlistBrowseId("WL"))
+        assertEquals("VLPL_123", YouTubeInterface.playlistBrowseId("PL_123"))
+        assertEquals("VLPL_123", YouTubeInterface.playlistBrowseId("VLPL_123"))
+        assertNull(YouTubeInterface.playlistBrowseId("bad/id"))
     }
 }

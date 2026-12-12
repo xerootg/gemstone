@@ -1,8 +1,9 @@
 package io.github.xerootg.gemstone.sources.youtube
 
 /**
- * One YouTube video from the subscription feed, a channel's uploads, or search.
- * Tapping it hands its watch URL off to YouTube (or the browser) rather than playing in-app.
+ * One YouTube video from the subscription feed, recommendations, a playlist, a channel's uploads,
+ * or search. Tapping it hands its watch URL off to YouTube (or the browser) rather than playing
+ * in-app.
  */
 data class YouTubeVideo(
     val videoId: String,
@@ -38,6 +39,22 @@ data class YouTubeChannel(
     /** Subtitle line on a channel row or page header. */
     val line: String
         get() = listOf(handle, detail)
+            .filter { it.isNotEmpty() }
+            .distinct()
+            .joinToString(" · ")
+}
+
+/** One YouTube playlist (Watch Later, Liked, created or saved); tapping opens its videos. */
+data class YouTubePlaylist(
+    val playlistId: String,
+    val title: String,
+    val author: String,
+    val countText: String,
+    val thumbnailUrl: String?,
+) {
+    /** Subtitle line on a playlist row or page header. */
+    val line: String
+        get() = listOf(countText, author)
             .filter { it.isNotEmpty() }
             .distinct()
             .joinToString(" · ")
