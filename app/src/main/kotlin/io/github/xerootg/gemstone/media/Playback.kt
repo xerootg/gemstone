@@ -360,6 +360,12 @@ class Playback(private val context: Context) {
         if (PlaybackRules.validIndex(index, it.mediaItemCount)) it.removeMediaItem(index)
     }
 
+    /** Stops and empties the queue, so nothing is left playing or paused. */
+    fun clearQueue() = command {
+        it.stop()
+        it.clearMediaItems()
+    }
+
     fun move(from: Int, to: Int) = command {
         if (PlaybackRules.validIndex(from, it.mediaItemCount) && PlaybackRules.validIndex(to, it.mediaItemCount)) {
             it.moveMediaItem(from, to)

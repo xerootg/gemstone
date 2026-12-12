@@ -75,6 +75,19 @@ class EdgeTest {
         assertEquals(Settle.Soft, GemRelease.settle<Float>().easing)
     }
 
+    @Test
+    fun aMoveWithAStepOfItsOwnRunsOutAtThatPaceAndNeverUnderItsFloor() {
+        val whole = GemRelease.finishMillis(1f, stepFrames = 30, floorFrames = 6)
+        assertEquals(GemMotion.frames(30), whole)
+        assertEquals(whole * 0.6f, GemRelease.finishMillis(-0.6f, 30, 6).toFloat(), 1f)
+        // A sliver left takes the floor, not a share of the step.
+        assertEquals(GemMotion.frames(6), GemRelease.finishMillis(0.05f, 30, 6))
+        assertEquals(GemMotion.frames(6), GemRelease.finishMillis(0f, 30, 6))
+        val spec = GemRelease.finish<Float>(0.5f, Settle.Firm, 30, 6)
+        assertEquals(GemMotion.frames(30) / 2f, spec.durationMillis.toFloat(), 1f)
+        assertEquals(Settle.Firm, spec.easing)
+    }
+
     private fun edge() = EdgeEffect().apply { viewport = IntSize(1000, 2000) }
 
     @Test

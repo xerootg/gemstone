@@ -6,11 +6,10 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
@@ -18,13 +17,35 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.platform.ViewConfiguration
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
-/** How lit a held row is: 0 untouched, 1 selected. Read it while drawing so rows do not recompose. */
+/**
+ * How lit a held row is: 0 untouched, 1 selected. [deep] is the hold's second stage, 0..1, for
+ * the parts that keep building until the menu opens. Read them while drawing so rows do not
+ * recompose.
+ */
 class HoldState {
     internal val source = MutableInteractionSource()
     internal val glow = Animatable(0f)
+    internal val deep = Animatable(0f)
     val level: Float get() = glow.value
+    val depth: Float get() = deep.value
+
+    /** Lights at [select] millis; then, with [deepen] past it, builds the second stage evenly until then. */
+    internal suspend fun press(select: Int, deepen: Int) {
+        deep.snapTo(0f)
+        delay(select.toLong())
+        glow.snapTo(1f)
+        if (deepen > select) deep.animateTo(1f, tween(deepen - select, easing = LinearEasing))
+    }
+
+    /** Goes out over [settle] frames, or at once at zero; with [flash], from full, so a quick tap shows. */
+    internal suspend fun letGo(settle: Int, flash: Boolean) {
+        if (flash) glow.snapTo(1f)
+        if (settle == 0) glow.snapTo(0f) else glow.animateTo(0f, tween(GemMotion.frames(settle), easing = LinearEasing))
+    }
 }
 
 /**
@@ -32,20 +53,29 @@ class HoldState {
  * past a row does not flash it; held for a moment the row lights up as selected, and held
  * longer it opens its menu. On release it settles back over [settle] frames, eight for rows;
  * at zero it goes out at once, as letter markers do. [select] is how long the first stage
- * waits; rows of people and messages answer sooner than library rows.
+ * waits; rows of people and messages answer sooner than library rows. With [flash], a tap let
+ * go before the first stage still lights fully and settles back, so the tap visibly answers; a
+ * touch that turns into a scroll never lights. With [deepen] (millis from the touch), [HoldState.depth]
+ * builds from the first stage to full by then.
  */
 @Composable
-fun rememberHold(select: Int = GemMotion.HoldSelect, settle: Int = 8): HoldState {
+fun rememberHold(select: Int = GemMotion.HoldSelect, settle: Int = 8, flash: Boolean = false, deepen: Int = 0): HoldState {
     val state = remember { HoldState() }
-    val pressed by state.source.collectIsPressedAsState()
-    LaunchedEffect(pressed) {
-        if (pressed) {
-            delay(select.toLong())
-            state.glow.snapTo(1f)
-        } else if (settle == 0) {
-            state.glow.snapTo(0f)
-        } else {
-            state.glow.animateTo(0f, tween(GemMotion.frames(settle), easing = LinearEasing))
+    LaunchedEffect(state, select, settle, flash, deepen) {
+        var running: Job? = null
+        // Each change of the press stops whatever the last one started, so a release always
+        // starts from what is shown.
+        state.source.interactions.collect { interaction ->
+            val next: (suspend () -> Unit)? = when (interaction) {
+                is PressInteraction.Press -> { { state.press(select, deepen) } }
+                is PressInteraction.Release -> { { state.letGo(settle, flash) } }
+                is PressInteraction.Cancel -> { { state.letGo(settle, flash = false) } }
+                else -> null
+            }
+            if (next != null) {
+                running?.cancel()
+                running = launch { next() }
+            }
         }
     }
     return state
