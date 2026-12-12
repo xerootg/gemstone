@@ -36,6 +36,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
@@ -48,12 +49,15 @@ import java.time.Duration
 /**
  * The Home Assistant sign-in, composed on the launcher's own navigator, keeps what was typed
  * through a press of home that brings the launcher back from another app, and the token never
- * reaches the state the activity saves. One test only: under Robolectric a second test in this
- * class composed the page but never laid its list out, so both presses are checked here.
+ * reaches the state the activity saves. Both presses, from another app and in front, are
+ * checked on the one form.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = GemApp::class, qualifiers = "w411dp-h891dp")
 class HomeKeyFormTest {
+    @get:Rule
+    val screen = TestRecomposer()
+
     private val address = "https://ha.example.org"
     private val token = "eyJ-a-long-lived-token-0123456789"
     private val marker = "saved-state-marker"
@@ -80,7 +84,7 @@ class HomeKeyFormTest {
         val root = Root()
         val controller = Robolectric.buildActivity(ComponentActivity::class.java).setup()
         val app = controller.get().application as GemApp
-        controller.get().setContent {
+        controller.get().setContent(screen.recomposer) {
             val scope = rememberCoroutineScope()
             root.scope = scope
             root.navigator = remember { GemNavigator<Screen>(scope, Screen.Home) }
