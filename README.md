@@ -105,7 +105,8 @@ with Jetpack Compose. Licensed under the GNU GPL v3.
   back to what was last saved. A song that cannot be rated (its server signed out, say) shows
   the heart greyed with a line saying why. Tap the cover for the transport: play or pause, previous and next, and the phone's
   media volume up and down; it closes on back, on a tap beside it, or by itself after a few
-  seconds untouched. Swipe the cover to skip, tap the title for the song list, where
+  seconds untouched. Swipe or flick the cover to skip (at the end of the queue it gives a little and
+  comes back), tap the title for the song list, where
   long-press moves a song, takes it out of the queue or starts a mix from it. By default previous, play or pause
   and next also stand in a row above shuffle and repeat; settings can leave them to the cover
   tap alone. On a tall phone the controls sit at the foot of the screen.
@@ -840,6 +841,15 @@ toward you), not sideways.
   The card sits once at the root, so every screen and the menus over them turn together; the
   video player rests it (`PauseTilt`), and leaving the front lets a swing already moving settle.
 - `Modifier.gemPress`: a highlight while held that fades on release; nothing moves.
+- `motion/Edge.kt`: one edge and one release for everything that moves under a finger.
+  `GemOverscrollFactory`, provided once at the root, gives every list, grid, scrolling column
+  and pager the same end: pulled past it the content moves as one rigid sheet on the
+  `RubberBand` curve (half the finger's travel at first, stiffening toward an eighth of its
+  length), never stretched or lit, and eases back in 19 frames; `edgeOffset()` lets a part
+  drawn beside a list keep level with it. `GemRelease` is the rule for a let-go drag: a flick
+  past 264 units a second, or a drag past its threshold, goes on and runs out what is left at
+  the pace of a whole 19-frame step; anything less settles back softly. `gemSnapFling` applies
+  it to a pager.
 - Context menu and letter picker overlays with their own short arrivals.
 
 No Material components are used.
