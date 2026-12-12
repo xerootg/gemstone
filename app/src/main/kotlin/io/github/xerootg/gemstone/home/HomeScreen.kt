@@ -478,7 +478,7 @@ private fun MainMenu(
                             .hangFrom(0f, GemType.Menu)
                             // The word's own box, where it hangs in the row, for the header to fly from;
                             // the flying header stands in for it during its transition.
-                            .heroWord(word, GemType.Menu),
+                            .heroWord(word),
                         glow = { glow.value },
                         glowBlur = GlowSpread,
                     )

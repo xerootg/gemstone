@@ -6,7 +6,9 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.offset
-import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
@@ -14,6 +16,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
@@ -25,24 +28,28 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = Application::class)
 class HeroWordTest {
-    private val style = TextStyle(fontSize = 20.sp, lineHeight = 20.sp)
+    // A line height well under the face's own: one line's box is then taller than the line height.
+    private val style = TextStyle(fontSize = 20.sp, lineHeight = 12.sp)
+    private var line = 0f
 
-    /** Lays out a block [lines] lines of [style] tall at 30, 200 dp and returns its word and one line's height in pixels. */
-    private fun layOut(lines: Int): Pair<HeroWord, Float> {
+    /** Lays out [text] in [style] at 30, 200 dp and returns its word and the box the text took. */
+    private fun layOut(text: String): Pair<HeroWord, Rect> {
         val word = HeroWord("account")
-        var line = 0f
+        var box = Rect.Zero
+        line = 0f
         val controller = Robolectric.buildActivity(ComponentActivity::class.java).setup()
         try {
             controller.get().setContent {
                 line = with(LocalDensity.current) { style.lineHeight.toPx() }
-                val tall = with(LocalDensity.current) { (line * lines).toDp() }
-                Box(Modifier.offset(30.dp, 200.dp).size(120.dp, tall).heroWord(word, style))
+                Box(Modifier.offset(30.dp, 200.dp)) {
+                    BasicText(text, Modifier.onGloballyPositioned { box = it.rootRect() }.heroWord(word), style, maxLines = 3)
+                }
             }
             shadowOf(Looper.getMainLooper()).idle()
         } finally {
             controller.pause().stop().destroy()
         }
-        return word to line
+        return word to box
     }
 
     @Test
@@ -51,21 +58,23 @@ class HeroWordTest {
     }
 
     @Test
-    fun aOneLineWordGivesItsWholePlace() {
-        val (word, line) = layOut(1)
-        val bounds = word.origin().bounds!!
-        assertEquals(line, bounds.height, 1f)
+    fun aOneLineWordGivesItsWholePlaceWhateverTheLineHeight() {
+        val (word, box) = layOut("account")
+        // The case that matters: cut to the line height, the word would lose its foot.
+        assertTrue("${box.height} is not over $line", box.height > line + 1f)
+        assertEquals(box, word.origin().bounds)
         assertEquals("account", word.origin().key)
     }
 
     @Test
     fun aWrappedWordGivesItsFirstLineOnly() {
-        val (word, line) = layOut(3)
+        val (word, box) = layOut("one\ntwo\nthree")
         val bounds = word.origin().bounds!!
-        assertEquals(line, bounds.height, 1f)
-        // The first line is the top of the block, where the header starts from.
-        val one = layOut(1).first.origin().bounds!!
-        assertEquals(one.top, bounds.top, 1f)
-        assertEquals(one.left, bounds.left, 1f)
+        val one = layOut("one").second
+        // The first line is the top of the block, where the header starts from, and one line tall.
+        assertEquals(box.top, bounds.top, 1f)
+        assertEquals(box.left, bounds.left, 1f)
+        assertTrue("${bounds.height} is not under ${box.height}", bounds.height < box.height * 0.6f)
+        assertEquals(one.height, bounds.height, one.height * 0.5f)
     }
 }

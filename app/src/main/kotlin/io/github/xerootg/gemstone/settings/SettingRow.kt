@@ -163,7 +163,7 @@ fun SettingLink(
         name,
         modifier,
         blocked = blocked,
-        nameModifier = word?.let { Modifier.heroWord(it, GemType.Setting) } ?: Modifier,
+        nameModifier = word?.let { Modifier.heroWord(it) } ?: Modifier,
         nameLines = nameLines,
         clickLabel = clickLabel,
         showReason = showReason,

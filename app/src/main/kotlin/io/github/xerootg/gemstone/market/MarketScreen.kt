@@ -121,7 +121,7 @@ private fun Entry(word: String, key: String, blocked: String? = null, detail: St
             Modifier
                 .hangFrom(0f, GemType.StoreWord)
                 // The flying header stands in for this word while it grows into the next page.
-                .heroWord(place, GemType.StoreWord),
+                .heroWord(place),
             onClick = if (blocked == null) ({ onOpen(place.origin()) }) else null,
         )
         val line = blocked ?: detail

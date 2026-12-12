@@ -1,6 +1,7 @@
 package io.github.xerootg.gemstone.ui
 
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.AlignmentLine
 import io.github.xerootg.gemstone.motion.GemMotion
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -59,15 +60,17 @@ class GiantHeaderTest {
 
     @Test
     fun aWrappedWordGivesOnlyItsFirstLine() {
-        val block = Rect(10f, 100f, 300f, 160f)
-        assertEquals(Rect(10f, 100f, 300f, 130f), firstLine(block, 30f))
+        // Three lines, 30 apart, each with 6 below its baseline.
+        val block = Rect(10f, 100f, 300f, 190f)
+        assertEquals(Rect(10f, 100f, 300f, 130f), firstLine(block, 24, 84))
     }
 
     @Test
     fun aSingleLineIsKeptWhole() {
-        val line = Rect(10f, 100f, 300f, 128f)
-        assertEquals(line, firstLine(line, 30f))
-        // A style with no line height leaves the place as laid out.
-        assertEquals(line, firstLine(line, 0f))
+        // Taller than a 28-pixel line height would make it: kept whole all the same.
+        val line = Rect(10f, 100f, 300f, 134f)
+        assertEquals(line, firstLine(line, 27, 27))
+        // Something with no baselines is kept as laid out.
+        assertEquals(line, firstLine(line, AlignmentLine.Unspecified, AlignmentLine.Unspecified))
     }
 }
