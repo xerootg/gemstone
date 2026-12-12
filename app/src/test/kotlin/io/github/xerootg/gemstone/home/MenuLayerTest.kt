@@ -18,6 +18,9 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.GraphicsLayerScope
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntSize
@@ -86,6 +89,19 @@ class MenuLayerTest {
             assertEquals(screenH * 2, range)
         } finally {
             controller.pause().stop().destroy()
+        }
+    }
+
+    @Test
+    fun theLayerDimsWhatItDrawsNotAPictureOfItsOwnSize() {
+        for (r in reveals) {
+            val layer = GraphicsLayerScope().apply { placeMenu(r, screenW.toFloat()) }
+            // Through a picture the layer's size, the window past the screen's foot would be cut.
+            assertEquals("at $r", CompositingStrategy.ModulateAlpha, layer.compositingStrategy)
+            assertEquals(HomeLayers.menuScale(r), layer.scaleX, 0f)
+            assertEquals(HomeLayers.menuScale(r), layer.scaleY, 0f)
+            assertEquals(TransformOrigin(0f, 0.5f), layer.transformOrigin)
+            assertEquals(1f + (HomeLayers.BackAlpha - 1f) * r, layer.alpha, 1e-6f)
         }
     }
 }

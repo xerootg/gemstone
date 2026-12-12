@@ -551,10 +551,10 @@ private val NowCaption = GemType.Strong.copy(fontSize = 26.sp, lineHeight = 30.s
  * cover's lowest fifth over a fade of the page's colour rising from its foot; with no cover, a dim
  * square. A tap opens now playing. Held, a frame and a highlight a little larger than the cover
  * come on part lit and build to full as the hold menu nears, as on a held picture; the menu opens
- * now playing, plays or pauses, or clears the queue.
+ * now playing, plays or pauses (named for what it will do, [pauses]), or clears the queue.
  */
 @Composable
-private fun NowPlayingTile(now: Playable, playing: Boolean, onOpen: () -> Unit, onPlayPause: () -> Unit, onClear: () -> Unit) {
+private fun NowPlayingTile(now: Playable, pauses: Boolean, onOpen: () -> Unit, onPlayPause: () -> Unit, onClear: () -> Unit) {
     val palette = LocalPalette.current
     val overlay = LocalOverlay.current
     val hold = rememberHold(deepen = GemMotion.HoldMenu)
@@ -565,7 +565,7 @@ private fun NowPlayingTile(now: Playable, playing: Boolean, onOpen: () -> Unit, 
             song,
             listOf(
                 MenuAction("open now playing", run = onOpen),
-                MenuAction(if (playing) "pause" else "play", run = onPlayPause),
+                MenuAction(if (pauses) "pause" else "play", run = onPlayPause),
                 MenuAction("clear queue", run = onClear),
             ),
         )
@@ -641,6 +641,8 @@ private fun QuickList(
     val playing by app.playback.current.collectAsState()
     val queued by app.playback.queue.collectAsState()
     val playState by app.playback.state.collectAsState()
+    // What a play/pause will do, which can differ from what is heard while another app holds the sound.
+    val ongoing by app.playback.ongoing.collectAsState()
     val apps by app.apps.apps.collectAsState()
     val notes by NotificationService.notes.collectAsState()
     val places by app.places.places.collectAsState()
@@ -709,7 +711,7 @@ private fun QuickList(
                 HomeSection.Playing -> if (now != null) {
                     val going = playState == PlayState.Playing || playState == PlayState.Buffering
                     QuickSection(if (going) "playing" else "paused", fold, null, toggle) {
-                        NowPlayingTile(now, going, onOpenNowPlaying, app.playback::playPause, app.playback::clearQueue)
+                        NowPlayingTile(now, ongoing, onOpenNowPlaying, app.playback::playPause, app.playback::clearQueue)
                     }
                 }
                 HomeSection.New -> if (groups.isNotEmpty()) {

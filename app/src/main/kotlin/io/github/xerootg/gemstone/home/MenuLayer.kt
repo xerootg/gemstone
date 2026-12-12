@@ -1,6 +1,7 @@
 package io.github.xerootg.gemstone.home
 
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
@@ -23,13 +24,25 @@ internal fun Modifier.menuLayer(
     turn: GraphicsLayerScope.(reveal: Float) -> Unit = {},
 ): Modifier = graphicsLayer {
     val r = reveal()
+    placeMenu(r, screenWidthPx)
+    turn(r)
+}
+
+/**
+ * The menu layer's placement for [reveal]. The dimming goes onto each thing drawn rather than
+ * through a picture of the layer: such a picture is only the layer's own size, and the menu's
+ * window reaches past the screen's foot, so at the back it would be cut off well above the foot.
+ * The menu's words, their lines and the play button do not overlap, and a glow shows only while
+ * held, so dimming each of them looks the same as dimming the whole.
+ */
+internal fun GraphicsLayerScope.placeMenu(reveal: Float, screenWidthPx: Float) {
     transformOrigin = TransformOrigin(0f, 0.5f)
-    val scale = HomeLayers.menuScale(r)
+    val scale = HomeLayers.menuScale(reveal)
     scaleX = scale
     scaleY = scale
-    translationX = units(HomeLayers.menuShift(r), screenWidthPx)
-    alpha = lerp(1f, HomeLayers.BackAlpha, r)
-    turn(r)
+    translationX = units(HomeLayers.menuShift(reveal), screenWidthPx)
+    alpha = lerp(1f, HomeLayers.BackAlpha, reveal)
+    compositingStrategy = CompositingStrategy.ModulateAlpha
 }
 
 /**

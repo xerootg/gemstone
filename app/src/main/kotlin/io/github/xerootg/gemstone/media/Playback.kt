@@ -360,10 +360,16 @@ class Playback(private val context: Context) {
         if (PlaybackRules.validIndex(index, it.mediaItemCount)) it.removeMediaItem(index)
     }
 
-    /** Stops and empties the queue, so nothing is left playing or paused. */
-    fun clearQueue() = command {
-        it.stop()
-        it.clearMediaItems()
+    /**
+     * Stops and empties the queue, so nothing is left playing or paused. It counts as replacing
+     * the queue, so a shuffle still gathering drops its songs rather than filling it again.
+     */
+    fun clearQueue() {
+        queueRequests.ask()
+        command {
+            it.stop()
+            it.clearMediaItems()
+        }
     }
 
     fun move(from: Int, to: Int) = command {
