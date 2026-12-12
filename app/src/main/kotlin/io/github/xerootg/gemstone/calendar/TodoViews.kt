@@ -4,7 +4,6 @@ import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.util.Log
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
@@ -27,7 +26,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.customActions
-import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.toggleableState
@@ -38,9 +36,6 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.withStyle
 import androidx.core.net.toUri
 import androidx.lifecycle.compose.LifecycleResumeEffect
-import io.github.xerootg.gemstone.music.EmptyLine
-import io.github.xerootg.gemstone.music.ListHeading
-import io.github.xerootg.gemstone.music.LoadingLine
 import io.github.xerootg.gemstone.settings.SettingRow
 import io.github.xerootg.gemstone.todo.TodoItem
 import io.github.xerootg.gemstone.todo.TodoSource
@@ -54,6 +49,9 @@ import io.github.xerootg.gemstone.ui.GemWideButton
 import io.github.xerootg.gemstone.ui.LocalPalette
 import io.github.xerootg.gemstone.ui.gemUnits
 import io.github.xerootg.gemstone.ui.rememberPullDown
+import io.github.xerootg.gemstone.ui.Heading
+import io.github.xerootg.gemstone.ui.Status
+import io.github.xerootg.gemstone.ui.busyLabel
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import java.time.LocalDate
@@ -110,7 +108,7 @@ internal fun rememberTicked(vararg keys: Any?): Ticked = remember(*keys) { Ticke
 @Composable
 internal fun TodoSection(todo: TodoSource?, setting: TimeSetting, now: Long) {
     if (todo == null) {
-        EmptyLine(NoTodoSource)
+        Status(NoTodoSource)
         return
     }
     val scope = rememberCoroutineScope()
@@ -128,12 +126,12 @@ internal fun TodoSection(todo: TodoSource?, setting: TimeSetting, now: Long) {
     val pull = rememberPullDown { scope.launch { todo.refresh(manual = true) } }
     SectionList(top = 0f, modifier = Modifier.nestedScroll(pull)) {
         line?.let { text ->
-            item(key = "line") { EmptyLine(text) }
+            item(key = "line") { Status(text) }
         }
         item(key = "add") { Column { QuickAdd(todo, adding, scope, line) } }
         if (groups.isEmpty()) {
             item(key = "empty") {
-                if (reading) LoadingLine() else EmptyLine("nothing to do in ${todo.name}")
+                if (reading) Status("loading", busy = true) else Status("nothing to do in ${todo.name}")
             }
         }
         for (group in groups) {
@@ -144,7 +142,7 @@ internal fun TodoSection(todo: TodoSource?, setting: TimeSetting, now: Long) {
                 TodoWhen.Undated -> "no due date"
             }
             item(key = "group/${group.kind}/${group.date}") {
-                Box(Modifier.semantics { heading() }) { ListHeading(heading) }
+                Heading(heading)
             }
             for (entry in group.items) {
                 item(key = "task/" + entry.id) {
@@ -199,10 +197,10 @@ private fun QuickAdd(todo: TodoSource, adding: Adding, scope: CoroutineScope, li
     SettingRow("due today", selected = adding.dueToday, checkbox = true) { adding.dueToday = !adding.dueToday }
     GemWideButton(
         GemIcon.Add,
-        if (adding.busy) "adding…" else "add",
+        if (adding.busy) busyLabel("adding") else "add",
         enabled = !adding.busy && blocked == null && adding.text.isNotBlank(),
     ) { adding.add(todo, scope) }
-    (blocked?.takeIf { it != line } ?: adding.said)?.let { EmptyLine(it) }
+    (blocked?.takeIf { it != line } ?: adding.said)?.let { Status(it) }
     Spacer(Modifier.height(gemUnits(16f)))
 }
 

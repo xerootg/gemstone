@@ -21,6 +21,8 @@ import io.github.xerootg.gemstone.ui.GemItemPage
 import io.github.xerootg.gemstone.ui.GemToolbar
 import io.github.xerootg.gemstone.ui.GemType
 import io.github.xerootg.gemstone.ui.gemUnits
+import io.github.xerootg.gemstone.ui.Heading
+import io.github.xerootg.gemstone.ui.SongHeadingRoom
 import androidx.compose.ui.unit.sp
 
 /** Play everything in [within], or add it all to the queue. */
@@ -86,7 +88,7 @@ fun GenrePage(app: GemApp, genre: Genre, open: (Screen, HeroOrigin?) -> Unit) {
 private val GenreTitle = GemType.Title.copy(fontSize = 32.sp)
 
 internal fun LazyListScope.albumRows(actions: MusicActions, albums: List<Album>, heading: Boolean = true) {
-    if (heading) item { ListHeading(countOf(albums.size, "album", "albums")) }
+    if (heading) item { Heading(countOf(albums.size, "album", "albums")) }
     items(albums, key = { it.id.encoded }) { album ->
         val songs = rememberMedia(actions.source, album.id) { tracks(album.id).map(Track::title) }.orEmpty()
         val name = rememberPlace()
@@ -104,7 +106,7 @@ internal fun LazyListScope.albumRows(actions: MusicActions, albums: List<Album>,
 }
 
 internal fun LazyListScope.songRows(actions: MusicActions, tracks: List<Track>, onPhone: (MediaId) -> Boolean) {
-    item { ListHeading(countOf(tracks.size, "song", "songs"), room = SongHeadingRoom) }
+    item { Heading(countOf(tracks.size, "song", "songs"), room = SongHeadingRoom) }
     itemsIndexed(tracks, key = { _, it -> it.id.encoded }) { index, track ->
         SongRow(
             title = track.title,

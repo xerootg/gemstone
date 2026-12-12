@@ -25,6 +25,7 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.sp
@@ -42,6 +43,10 @@ import io.github.xerootg.gemstone.ui.GemText
 import io.github.xerootg.gemstone.ui.GemType
 import io.github.xerootg.gemstone.ui.hangFrom
 import io.github.xerootg.gemstone.ui.gemUnits
+import io.github.xerootg.gemstone.ui.rememberDotted
+import io.github.xerootg.gemstone.ui.waitingStem
+import io.github.xerootg.gemstone.ui.waiting
+import io.github.xerootg.gemstone.ui.heardAsWords
 
 /** Where the controls stand on the canvas, in units. */
 private class ViewerPlaces(val playLeft: Float, val playTop: Float, val stripLeft: Float, val stripTop: Float)
@@ -127,10 +132,13 @@ fun ViewerControls(
             )
             val line = shareBlocked ?: shareLine
             if (line != null) {
+                // Getting a picture to share is a wait, and counts its dots as every wait does.
+                val shown = if (shareBlocked == null && line == Sharing) waiting(line) else AnnotatedString(line)
+                val stem = waitingStem(shown)
                 GemText(
-                    line,
+                    if (stem != null) rememberDotted(stem) else shown,
                     GemType.Note,
-                    Modifier.offset(gemUnits(at.stripLeft + 9f), gemUnits(at.stripTop - LineAbove)).width(gemUnits(StripWidth - 18f)),
+                    Modifier.offset(gemUnits(at.stripLeft + 9f), gemUnits(at.stripTop - LineAbove)).width(gemUnits(StripWidth - 18f)).heardAsWords(shown),
                     color = palette.text,
                     maxLines = AllLines,
                 )

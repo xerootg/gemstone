@@ -16,11 +16,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import io.github.xerootg.gemstone.Screen
 import io.github.xerootg.gemstone.GemApp
-import io.github.xerootg.gemstone.music.EmptyLine
-import io.github.xerootg.gemstone.music.LoadingLine
 import io.github.xerootg.gemstone.settings.SettingPage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import io.github.xerootg.gemstone.ui.Status
 
 /**
  * The rows of a source with no page of its own: what its provider lists, each through
@@ -29,17 +28,17 @@ import kotlinx.coroutines.withContext
  */
 @Composable
 fun GenericSection(app: GemApp, source: ActionSource, focus: String?, open: (Screen) -> Unit, onConfirm: (Confirmation) -> Unit) {
-    val provider = source.provider ?: return EmptyLine("not set up yet")
+    val provider = source.provider ?: return Status("not set up yet")
     var listing by remember(provider) { mutableStateOf<Listing?>(null) }
     LaunchedEffect(provider) { listing = withContext(Dispatchers.IO) { provider.actions() } }
     when (val now = listing) {
-        null -> LoadingLine()
-        is Listing.Failed -> EmptyLine(now.line)
+        null -> Status("loading", busy = true)
+        is Listing.Failed -> Status(now.line)
         is Listing.Listed -> {
             val focused = now.actions.indexOfFirst { it.id == focus }
             val state = rememberLazyListState(initialFirstVisibleItemIndex = focused.coerceAtLeast(0))
             LazyColumn(Modifier.fillMaxSize(), state, contentPadding = WindowInsets.navigationBars.asPaddingValues()) {
-                if (now.actions.isEmpty()) item(key = "none") { EmptyLine("nothing offered yet") }
+                if (now.actions.isEmpty()) item(key = "none") { Status("nothing offered yet") }
                 items(now.actions, key = { it.id }) { action ->
                     ActionRow(app, action, action.state ?: action.kind, listOf(pinEntry(app, action), settingsEntry(open, Screen.Setting(SettingPage.Automation))), onConfirm)
                 }

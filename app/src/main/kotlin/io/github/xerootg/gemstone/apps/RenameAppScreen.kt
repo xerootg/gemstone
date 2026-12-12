@@ -20,13 +20,13 @@ import androidx.compose.ui.semantics.semantics
 import io.github.xerootg.gemstone.GemApp
 import io.github.xerootg.gemstone.data.AppChoices
 import io.github.xerootg.gemstone.motion.LocalBack
-import io.github.xerootg.gemstone.settings.FormNote
 import io.github.xerootg.gemstone.ui.EntryKind
 import io.github.xerootg.gemstone.ui.GemIcon
 import io.github.xerootg.gemstone.ui.GemScreen
 import io.github.xerootg.gemstone.ui.GemTextBox
 import io.github.xerootg.gemstone.ui.GemWideButton
 import io.github.xerootg.gemstone.ui.gemUnits
+import io.github.xerootg.gemstone.ui.Explain
 
 /**
  * The launcher's own name for the app [key], filled in with the name it shows now. Saving an
@@ -41,12 +41,13 @@ fun RenameAppScreen(app: GemApp, key: String) {
     GemScreen("rename") {
         LazyColumn(Modifier.fillMaxSize().imePadding(), contentPadding = WindowInsets.navigationBars.asPaddingValues()) {
             item(key = "about") {
-                FormNote(
+                Explain(
                     if (entry == null) "this app is no longer installed" else "the name this launcher shows for ${entry.ownLabel}. the app itself is not changed.",
+                    form = true,
                 )
             }
             if (entry != null) {
-                item(key = "empty") { FormNote("leave it empty for the app's own name.") }
+                item(key = "empty") { Explain("leave it empty for the app's own name.", form = true) }
             }
             item(key = "name") {
                 // The prompt shows only while the box is empty, and it starts filled: a screen

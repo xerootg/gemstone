@@ -2,7 +2,16 @@ package io.github.xerootg.gemstone.motion
 
 import androidx.compose.animation.core.Easing
 import androidx.compose.animation.core.LinearEasing
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 
@@ -20,6 +29,9 @@ data class ScreenMotion(
     val header: Moves? = null,
     val strip: Moves? = null,
 ) {
+    /** The section strip's moves: its own, or the standard strip's. */
+    val stripMoves: Moves get() = strip ?: StandardStrip
+
     /**
      * Every kind of screen, in one table. A screen not declared otherwise is a [LibraryList].
      * Depths are in units behind the glass (negative is in front of it), offsets in units,
@@ -29,8 +41,16 @@ data class ScreenMotion(
         /** A list page: it rises and comes forward, flies at the viewer going deeper, and returns from in front. */
         val LibraryList = ScreenMotion(NavTiming.Page, list())
 
-        /** The artists and the genres: the same, but returning from barely in front, close to a plain fade. */
-        val ShallowList = ScreenMotion(NavTiming.Page, list(returnDepth = ShallowReturn))
+        /**
+         * A twist page in the library (music, an artist, contacts, the calendar and the like). Its
+         * sections move only in depth and never rise or sink: in from behind, out toward the viewer
+         * going deeper, back from in front, and dropping away on the way back. The strip moves on
+         * its own (see [gemStrip]), never inside the sections' move.
+         */
+        val SectionList = ScreenMotion(NavTiming.Page, list(rise = 0f, sink = 0f))
+
+        /** The artists and the genres: as [SectionList], but returning from barely in front, close to a plain fade. */
+        val ShallowSectionList = ScreenMotion(NavTiming.Page, list(rise = 0f, sink = 0f, returnDepth = ShallowReturn))
 
         /** The messaging page: a slower arrival from further down, and its own strip. */
         val Messaging = ScreenMotion(NavTiming.Social, list(rise = 84f), strip = SocialStrip)
@@ -165,7 +185,69 @@ fun Modifier.gemContent(adjust: (Moves) -> Moves = { it }, inner: Modifier = Mod
 fun Modifier.gemHeader(): Modifier = composed { gemMotion(LocalScreenMotion.current.header ?: ItemTitle) }
 
 /** A twist page's section strip (on home, the quick list), moving as its screen declares. */
-fun Modifier.gemStrip(): Modifier = composed { gemMotion(LocalScreenMotion.current.strip ?: StandardStrip) }
+fun Modifier.gemStrip(): Modifier = composed { gemMotion(LocalScreenMotion.current.stripMoves) }
+
+/**
+ * The small line under a twist page's strip: it comes and goes with the strip, but on a return it
+ * settles from in front as content does rather than fading in place.
+ */
+fun Modifier.gemStripLine(): Modifier = composed {
+    gemMotion(LocalScreenMotion.current.stripMoves.copy(enterBack = StripLineReturn))
+}
+
+/**
+ * The block of content under a page's header, for a part inside it to take the block's move
+ * over. A twist's strip must move on its own, never inside its sections' move, so the twist
+ * takes the move onto its sections alone (see [gemContentTaken]) and the block holds still while
+ * it does; anything the page shows in place of a twist moves with the block as before.
+ */
+@Stable
+class ContentLayer internal constructor(private val adjusting: State<(Moves) -> Moves>) {
+    private var takers by mutableIntStateOf(0)
+
+    /** Whether a part inside has taken the block's move. */
+    val taken: Boolean get() = takers > 0
+
+    internal fun adjust(moves: Moves): Moves = adjusting.value(moves)
+
+    internal fun take() {
+        takers++
+    }
+
+    internal fun release() {
+        takers--
+    }
+}
+
+/** The page's content block, when the part being drawn sits inside one. */
+val LocalContentLayer = compositionLocalOf<ContentLayer?> { null }
+
+/** A block of content whose move a part inside may take over; [adjust] is as for [gemContent]. */
+@Composable
+fun rememberContentLayer(adjust: (Moves) -> Moves): ContentLayer {
+    val latest = rememberUpdatedState(adjust)
+    return remember { ContentLayer(latest) }
+}
+
+/** The content block, moving as its screen declares until a part inside takes its move, then still. */
+fun Modifier.gemContent(layer: ContentLayer): Modifier = gemContent({ if (layer.taken) Still else layer.adjust(it) })
+
+/**
+ * The part that takes over the move of the content block it sits in, so the parts beside it in
+ * the block (a twist's strip) are left to move on their own. Outside any block it moves as plain
+ * content.
+ */
+fun Modifier.gemContentTaken(): Modifier = composed {
+    val layer = LocalContentLayer.current
+    DisposableEffect(layer) {
+        layer?.take()
+        onDispose { layer?.release() }
+    }
+    gemContent(if (layer != null) layer::adjust else { moves -> moves })
+}
+
+/** No move in any phase. */
+private val Still = Moves()
 
 /** How far a list rises as it arrives, and sinks as it leaves on the way back, in units. */
 private const val Rise = 65f
@@ -184,13 +266,13 @@ private const val GenreListFade = 14
 
 /**
  * A list block: in from behind, rising [rise] units; out toward the viewer going deeper; back
- * from [returnDepth]; and dropping away, sinking, on the way back.
+ * from [returnDepth]; and dropping away, sinking [sink] units, on the way back.
  */
-private fun list(rise: Float = Rise, returnDepth: Float = DeepReturn) = Moves(
+private fun list(rise: Float = Rise, returnDepth: Float = DeepReturn, sink: Float = Rise) = Moves(
     enterForward = Move(Away(y = rise, z = 300f)),
     exitForward = Move(Away(z = -300f), Settle.Soft),
     enterBack = Move(Away(z = returnDepth), Settle.Soft),
-    exitBack = Move(Away(y = Rise, z = 200f)),
+    exitBack = Move(Away(y = sink, z = 200f)),
 )
 
 /** On a return that waits, the part shows at part strength once the wait is over and brightens evenly. */
@@ -226,9 +308,18 @@ private val ItemBody = Moves(
 // The strip leaving on back, as on every strip page: back and down a little, gone quickly.
 private val StripExitBack = Move(Away(y = 10f, z = 400f), Settle(70), frames = 11)
 
-/** The strip waits while the page comes in, then grows into place from below and to the right. */
+// Coming back to a strip page the strip simply fades up where it rests, evenly, over the back
+// time; the small line under it settles from in front with the content.
+private val StripReturn = Move(Away(), LinearEasing)
+private val StripLineReturn = Move(Away(z = DeepReturn), Settle.Soft)
+
+/**
+ * The strip waits while the page comes in, then grows into place from below and to the right. It
+ * holds still while the user goes deeper, and fades up in place on a return.
+ */
 private val StandardStrip = Moves(
     enterForward = Move(Away(x = 100f, y = 95f, scale = 0.2f), delay = 13, frames = 16),
+    enterBack = StripReturn,
     exitBack = StripExitBack,
 )
 
@@ -245,12 +336,14 @@ private val SocialStrip = Moves(
 /** The marketplace's strip pages: the strip waits, then grows in from small, right of centre and below. */
 private val StoreStrip = Moves(
     enterForward = Move(Away(x = 87f, y = 95f, scale = 0.2f), delay = 13, frames = 16),
+    enterBack = StripReturn,
     exitBack = StripExitBack,
 )
 
 /** The charts and the app list grow their strip in from a nearer start, near the left. */
 private val ChartStrip = Moves(
     enterForward = Move(Away(x = 27f, y = 95f, scale = 0.4f), delay = 13, frames = 16),
+    enterBack = StripReturn,
     exitBack = StripExitBack,
 )
 

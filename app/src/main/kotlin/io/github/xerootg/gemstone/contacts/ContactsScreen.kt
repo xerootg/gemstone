@@ -50,9 +50,9 @@ import io.github.xerootg.gemstone.ui.OverlayState
 import io.github.xerootg.gemstone.ui.GemPivot
 import io.github.xerootg.gemstone.ui.GemRow
 import io.github.xerootg.gemstone.ui.GemScreen
-import io.github.xerootg.gemstone.ui.GemText
-import io.github.xerootg.gemstone.ui.GemType
 import io.github.xerootg.gemstone.ui.gemUnits
+import io.github.xerootg.gemstone.music.ListGap
+import io.github.xerootg.gemstone.ui.Status
 
 private fun pinOf(contact: Contact) = Pin.Contact(contact.lookup, contact.id, contact.name)
 
@@ -86,12 +86,7 @@ fun ContactsScreen(app: GemApp, requestAccess: () -> Unit, onOpen: (Contact) -> 
         GemPivot(listOf("all", "favorites")) { page ->
             val shown = if (page == 0) contacts else favourites
             if (shown.isEmpty()) {
-                GemText(
-                    if (page == 0) "no contacts on this phone" else "star a contact to see it here",
-                    GemType.Detail,
-                    Modifier.padding(horizontal = gemUnits(8f), vertical = 12.dp),
-                    color = palette.dim,
-                )
+                Status(if (page == 0) "no contacts on this phone" else "star a contact to see it here", Modifier.padding(top = gemUnits(ListGap)))
             } else {
                 ContactList(app, shown, grouped = page == 0, onOpen = onOpen)
             }

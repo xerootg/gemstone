@@ -36,8 +36,6 @@ import io.github.xerootg.gemstone.motion.HeroOrigin
 import io.github.xerootg.gemstone.motion.gemContent
 import io.github.xerootg.gemstone.motion.gemHeader
 import io.github.xerootg.gemstone.music.AlbumArt
-import io.github.xerootg.gemstone.music.EmptyLine
-import io.github.xerootg.gemstone.music.LoadingLine
 import io.github.xerootg.gemstone.ui.RowText
 import io.github.xerootg.gemstone.music.rememberPlace
 import io.github.xerootg.gemstone.music.trackPlace
@@ -52,6 +50,7 @@ import io.github.xerootg.gemstone.ui.GemText
 import io.github.xerootg.gemstone.ui.GemToolbar
 import io.github.xerootg.gemstone.ui.GemType
 import io.github.xerootg.gemstone.ui.gemUnits
+import io.github.xerootg.gemstone.ui.Status
 
 /** Where an item page's scrolling area starts, in units down the screen. */
 private const val AreaTop = 116f
@@ -108,10 +107,10 @@ fun MarketAlbumPage(app: GemApp, providerId: String, opened: MarketAlbum, open: 
             }
             item { From(provider?.name) }
             when {
-                provider == null -> item { if (ready) EmptyLine(NoLongerSetUp) else LoadingLine() }
-                answer == null -> item { LoadingLine() }
+                provider == null -> item { if (ready) Status(NoLongerSetUp) else Status("loading", busy = true) }
+                answer == null -> item { Status("loading", busy = true) }
                 answer is MarketResult.Refused -> item { TroubleLine(answer.trouble, { recovery.retry(); attempt++ }, recovery.signIn) }
-                songs.isNullOrEmpty() -> item { EmptyLine("no songs listed here") }
+                songs.isNullOrEmpty() -> item { Status("no songs listed here") }
                 else -> {
                     item { Box(Modifier.height(gemUnits(20f))) }
                     items(songs) { song -> AlbumSong(song.title) }
@@ -183,8 +182,8 @@ fun MarketSongPage(app: GemApp, providerId: String, opened: MarketSong, open: (S
             }
             item { From(provider?.name, top = 16f) }
             when {
-                provider == null -> item { if (ready) EmptyLine(NoLongerSetUp) else LoadingLine() }
-                answer == null -> item { LoadingLine() }
+                provider == null -> item { if (ready) Status(NoLongerSetUp) else Status("loading", busy = true) }
+                answer == null -> item { Status("loading", busy = true) }
                 answer is MarketResult.Refused && song.track == null -> item {
                     TroubleLine(answer.trouble, { recovery.retry(); attempt++ }, recovery.signIn)
                 }

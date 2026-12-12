@@ -22,10 +22,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import io.github.xerootg.gemstone.Screen
 import io.github.xerootg.gemstone.GemApp
-import io.github.xerootg.gemstone.music.ListHeading
 import io.github.xerootg.gemstone.music.countOf
 import io.github.xerootg.gemstone.music.rememberMedia
-import io.github.xerootg.gemstone.settings.FormNote
 import io.github.xerootg.gemstone.sources.Account
 import io.github.xerootg.gemstone.sources.ServerAddress
 import io.github.xerootg.gemstone.sources.feeds.FeedSource
@@ -39,6 +37,9 @@ import io.github.xerootg.gemstone.ui.GemScreen
 import io.github.xerootg.gemstone.ui.GemTextBox
 import io.github.xerootg.gemstone.ui.GemWideButton
 import io.github.xerootg.gemstone.ui.gemUnits
+import io.github.xerootg.gemstone.ui.Explain
+import io.github.xerootg.gemstone.ui.Heading
+import io.github.xerootg.gemstone.ui.busyLabel
 import kotlinx.coroutines.launch
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
@@ -69,7 +70,7 @@ fun FeedsScreen(app: GemApp, open: (Screen) -> Unit) {
         val list = rememberLazyListState()
         LazyColumn(Modifier.fillMaxSize().imePadding().scrollBar(list), list, contentPadding = WindowInsets.navigationBars.asPaddingValues()) {
             item(key = "about") {
-                FormNote("paste the address of a podcast's feed, or of its web page where the page names its feed")
+                Explain("paste the address of a podcast's feed, or of its web page where the page names its feed", form = true)
             }
             item(key = "address") {
                 GemTextBox(address, { address = it; problem = null }, "feed address", kind = EntryKind.Address)
@@ -83,11 +84,11 @@ fun FeedsScreen(app: GemApp, open: (Screen) -> Unit) {
                     ServerAddress.isPlain(address) -> "not https: what you listen to crosses the network unencrypted"
                     else -> ""
                 }
-                FormNote(line)
+                Explain(line, form = true)
             }
             item(key = "go") {
                 Spacer(Modifier.height(gemUnits(8f)))
-                GemWideButton(GemIcon.Add, if (busy) "subscribing…" else "subscribe", enabled = !busy && address.isNotBlank()) {
+                GemWideButton(GemIcon.Add, if (busy) busyLabel("subscribing") else "subscribe", enabled = !busy && address.isNotBlank()) {
                     busy = true
                     problem = null
                     scope.launch {
@@ -107,8 +108,8 @@ fun FeedsScreen(app: GemApp, open: (Screen) -> Unit) {
             }
             when {
                 loaded == null -> Unit
-                loaded.shows == null -> item(key = "unread") { FormNote(FeedSource.NOT_READ) }
-                else -> item(key = "heading") { ListHeading(countOf(subscribed.size, "subscription", "subscriptions")) }
+                loaded.shows == null -> item(key = "unread") { Explain(FeedSource.NOT_READ, form = true) }
+                else -> item(key = "heading") { Heading(countOf(subscribed.size, "subscription", "subscriptions")) }
             }
             items(subscribed, key = { it.url }) { feed ->
                 val host = feed.url.toHttpUrlOrNull()?.host ?: feed.url

@@ -23,6 +23,9 @@ import io.github.xerootg.gemstone.GemApp
 import io.github.xerootg.gemstone.nextcloud.Nextcloud
 import io.github.xerootg.gemstone.nextcloud.NextcloudLoginFlow
 import io.github.xerootg.gemstone.sources.ServerAddress
+import io.github.xerootg.gemstone.ui.Explain
+import io.github.xerootg.gemstone.ui.busyLabel
+import io.github.xerootg.gemstone.ui.waiting
 import io.github.xerootg.gemstone.ui.EntryKind
 import io.github.xerootg.gemstone.ui.GemIcon
 import io.github.xerootg.gemstone.ui.GemScreen
@@ -95,10 +98,10 @@ fun NextcloudAccountScreen(app: GemApp) {
 private fun SignedIn(nextcloud: Nextcloud, snapshot: Nextcloud.Snapshot, state: Nextcloud.Phase.SignedIn) {
     val host = hostOf(state.server)
     val who = if (state.displayName.isBlank() || state.displayName == state.loginName) state.loginName else "${state.displayName} (${state.loginName})"
-    FormNote("signed in as $who at $host.")
+    Explain("signed in as $who at $host.", form = true)
     // Not read, and the read failed: the line below says why, with nothing said to be under way.
-    if (state.version.isNotBlank() || snapshot.trouble == null) FormNote(if (state.version.isBlank()) "reading the server's version…" else "nextcloud ${state.version}")
-    snapshot.trouble?.let { FormNote(it, Modifier.announced()) }
+    if (state.version.isNotBlank() || snapshot.trouble == null) Explain(if (state.version.isBlank()) waiting("reading the server's version…") else "nextcloud ${state.version}", form = true)
+    snapshot.trouble?.let { Explain(it, Modifier.announced(), form = true) }
     Spacer(Modifier.height(gemUnits(16f)))
     SettingRow("sign out", detail = "deletes this phone's app password at the server and here") { nextcloud.signOut() }
 }
@@ -128,9 +131,10 @@ private fun SignedOut(nextcloud: Nextcloud, snapshot: Nextcloud.Snapshot) {
         if (address.isBlank()) address = server
     }
     // Why the account was signed out; not while a sign-in is under way, as that is already the answer to it.
-    signedOut?.line?.let { FormNote(it, Modifier.announced()) }
-    FormNote(
+    signedOut?.line?.let { Explain(it, Modifier.announced(), form = true) }
+    Explain(
         "type the address of your nextcloud server, then sign in on its own page in your browser. this phone gets an app password of its own, listed as gemstone under devices & sessions in nextcloud's security settings.",
+        form = true,
     )
     // A new address lets go of any line about the last try, and stops a sign-in waiting on the
     // old one, so neither the lines nor the plain-http warning speak of an address no longer shown.
@@ -146,20 +150,20 @@ private fun SignedOut(nextcloud: Nextcloud, snapshot: Nextcloud.Snapshot) {
     }
     GemTextBox(field.text, edit, "server address", kind = EntryKind.Address, readOnly = !field.editable)
     // Always present, so what is below does not jump as the address is typed.
-    FormNote(if (field.plainHttp) "not https: your app password crosses the network unencrypted" else "")
-    FormNote((said ?: snapshot.ended).orEmpty(), Modifier.announced())
+    Explain(if (field.plainHttp) "not https: your app password crosses the network unencrypted" else "", form = true)
+    Explain((said ?: snapshot.ended).orEmpty(), Modifier.announced(), form = true)
     Spacer(Modifier.height(gemUnits(8f)))
     when (phase) {
         is Nextcloud.Phase.Waiting -> {
-            FormNote("waiting for you to grant access in the browser. this page signs in by itself once you have; the server keeps the sign-in open for twenty minutes.", Modifier.announced())
+            Explain("waiting for you to grant access in the browser. this page signs in by itself once you have; the server keeps the sign-in open for twenty minutes.", Modifier.announced(), form = true)
             Spacer(Modifier.height(gemUnits(16f)))
             SettingRow("open the sign-in page again") { if (!openPage(context, phase.page)) said = noBrowser }
             SettingRow("stop signing in") { nextcloud.stopSignIn() }
         }
-        is Nextcloud.Phase.Finishing -> FormNote("access granted: keeping this phone's app password…", Modifier.announced())
+        is Nextcloud.Phase.Finishing -> Explain(waiting("access granted: keeping this phone's app password…"), Modifier.announced(), form = true)
         else -> {
             val asking = phase is Nextcloud.Phase.Starting
-            GemWideButton(GemIcon.Forward, if (asking) "asking the server…" else "sign in in the browser", enabled = !asking && address.isNotBlank()) {
+            GemWideButton(GemIcon.Forward, if (asking) busyLabel("asking the server") else "sign in in the browser", enabled = !asking && address.isNotBlank()) {
                 said = null
                 val asked = address
                 scope.launch {
@@ -185,7 +189,7 @@ private fun SignedOut(nextcloud: Nextcloud, snapshot: Nextcloud.Snapshot) {
 private fun Cleanups(nextcloud: Nextcloud, cleanups: List<Nextcloud.Cleanup>) {
     for (owed in cleanups) {
         Spacer(Modifier.height(gemUnits(16f)))
-        FormNote(Nextcloud.cleanupLine(hostOf(owed.server), owed.canRetry), Modifier.announced())
+        Explain(Nextcloud.cleanupLine(hostOf(owed.server), owed.canRetry), Modifier.announced(), form = true)
         if (owed.canRetry) SettingRow("ask the server again") { nextcloud.retryCleanup(owed.id) }
         SettingRow("removed by hand", detail = "stops asking for this one") { nextcloud.dismissCleanup(owed.id) }
     }

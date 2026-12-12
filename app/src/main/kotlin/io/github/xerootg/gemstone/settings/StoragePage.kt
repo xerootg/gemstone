@@ -20,8 +20,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.semantics
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import io.github.xerootg.gemstone.GemApp
@@ -41,6 +39,9 @@ import io.github.xerootg.gemstone.ui.GemText
 import io.github.xerootg.gemstone.ui.GemType
 import io.github.xerootg.gemstone.ui.hangFrom
 import io.github.xerootg.gemstone.ui.gemUnits
+import io.github.xerootg.gemstone.ui.Explain
+import io.github.xerootg.gemstone.ui.GroupGap
+import io.github.xerootg.gemstone.ui.Heading
 import kotlinx.coroutines.delay
 
 /** How often the room taken is read again while the page is open, so it follows downloads and playing. */
@@ -68,18 +69,18 @@ internal fun ColumnScope.StorageSettings(app: GemApp) {
     }
 
     Facts(usage)
-    SettingHint("what you play from a server or a catalogue is cached on the phone as it plays, so playing it again needs no connection. what you keep offline stays until you remove it.", top = GroupGap)
+    Explain("what you play from a server or a catalogue is cached on the phone as it plays, so playing it again needs no connection. what you keep offline stays until you remove it.", top = FactGroupGap)
 
-    Heading("cache size")
-    SettingHint("the most the cache holds. kept items do not count, and are never cleared to make room.", top = 4f)
+    Heading("cache size", gap = GroupGap)
+    Explain("the most the cache holds. kept items do not count, and are never cleared to make room.", top = 4f)
     Choices(OfflineRules.CacheSizes.map { Choice(OfflineRules.sizeWords(it), it) }, cacheBytes, offline.settings::chooseCacheBytes, spoken = "cache size")
     SettingRow("clear cache", blocked = if (usage?.cachedBytes == 0L) "the cache is empty." else null, clickLabel = "clear the cache; kept items stay") { offline.clearCache() }
 
-    Heading("keeping offline")
+    Heading("keeping offline", gap = GroupGap)
     Choices(MobileDataChoices, mobileData, offline.settings::chooseMobileData, spoken = "keeping offline")
     NotificationRow(app)
 
-    Heading("kept offline")
+    Heading("kept offline", gap = GroupGap)
     Kept(offline, book, states, names)
 }
 
@@ -96,18 +97,13 @@ private fun Facts(usage: OfflineUsage?) {
         val (kept, cached, free) = OfflineRules.factLines(usage)
         GemText(kept, GemType.InfoMain, Modifier.hangFrom(0f, GemType.InfoMain))
         GemText(cached, GemType.InfoMain, Modifier.hangFrom(FactRow, GemType.InfoMain))
-        GemText(free, GemType.InfoMain, Modifier.hangFrom(2 * FactRow + GroupGap, GemType.InfoMain))
+        GemText(free, GemType.InfoMain, Modifier.hangFrom(2 * FactRow + FactGroupGap, GemType.InfoMain))
     }
 }
 
 /** How far apart the facts hang, and the further gap between their groups and after the last. */
 private const val FactRow = 21f
-private const val GroupGap = 16f
-
-@Composable
-private fun Heading(text: String) {
-    SettingHint(text, Modifier.semantics { heading() }, top = 24f)
-}
+private const val FactGroupGap = 16f
 
 /**
  * The download notification needs the owner's yes from Android 13. Asked for here, where keeping
@@ -160,7 +156,7 @@ private fun downloadNotificationShown(notifications: NotificationManagerCompat):
 private fun Kept(offline: Offline, book: KeptBook, states: Map<String, KeepState>, names: Set<String>) {
     val overlay = LocalOverlay.current
     if (book.items.isEmpty()) {
-        SettingHint("nothing yet. hold a song, album, book or episode, or use the keep button on its page, and choose keep offline.", top = 4f)
+        Explain("nothing yet. hold a song, album, book or episode, or use the keep button on its page, and choose keep offline.", top = 4f)
         return
     }
     for (group in book.groups.values.sortedBy { it.title.lowercase() }) {

@@ -38,6 +38,8 @@ import io.github.xerootg.gemstone.sources.ytmusic.clearBrowserData
 import io.github.xerootg.gemstone.ui.GemScreen
 import io.github.xerootg.gemstone.ui.LocalPalette
 import io.github.xerootg.gemstone.ui.gemUnits
+import io.github.xerootg.gemstone.ui.Explain
+import io.github.xerootg.gemstone.ui.waiting
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -68,16 +70,16 @@ fun KeepAccountScreen(app: GemApp, open: (Screen) -> Unit) {
     val state by account.state.collectAsState()
     val scope = rememberCoroutineScope()
     SettingPageFrame("google keep") {
-        SettingHint(KeepWarning)
+        Explain(KeepWarning)
         Spacer(Modifier.height(gemUnits(16f)))
         when (val now = state) {
             KeepAccount.State.Opening -> Unit
             is KeepAccount.State.SignedIn -> {
-                SettingHint("signed in as ${now.email}. your notes and checklists show under lists on the calendar page.")
+                Explain("signed in as ${now.email}. your notes and checklists show under lists on the calendar page.")
                 SettingRow("sign out") { scope.launch { account.signOut() } }
             }
             is KeepAccount.State.SignedOut -> {
-                now.line?.let { SettingHint(it, Modifier.announced()) }
+                now.line?.let { Explain(it, Modifier.announced()) }
                 SettingRow("sign in") { open(Screen.KeepSignIn) }
             }
         }
@@ -150,8 +152,8 @@ fun KeepSignInScreen(app: GemApp, done: () -> Unit) {
 
     GemScreen("sign in", contentTop = SettingsTop) {
         Spacer(Modifier.height(gemUnits(SettingsLead)))
-        SettingHint(
-            if (checking) "signing in…" else line ?: "sign in to your google account on its own page below, then agree.",
+        Explain(
+            if (checking) waiting("signing in…") else line ?: "sign in to your google account on its own page below, then agree.",
             Modifier.padding(bottom = gemUnits(8f)).announced(),
         )
         if (taken) {

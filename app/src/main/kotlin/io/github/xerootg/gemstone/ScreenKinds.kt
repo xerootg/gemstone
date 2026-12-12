@@ -30,10 +30,12 @@ val Screen.motion: ScreenMotion
         is Screen.MarketAppCategory -> ScreenMotion.StoreShelf
         is Screen.MarketAlbumPage -> ScreenMotion.StoreAlbum
         is Screen.MarketSongPage -> ScreenMotion.StoreSong
-        // The music page's artists and genres return as a ShallowList; the page picks that by section.
-        Screen.Apps, is Screen.AppConversations, Screen.Contacts, is Screen.ContactDetail,
-        Screen.MessagingApps, Screen.Calendar, Screen.Music, is Screen.MusicArtist, Screen.Videos,
-        Screen.Podcasts, Screen.Navigation, Screen.NavigationApps, Screen.NavigationAppAdd,
-        is Screen.Automation, is Screen.AutomationChoose, Screen.ShortcutPicker, is Screen.MarketLibrary, Screen.Email,
+        // The music page's artists and genres return as a ShallowSectionList; the page picks that by section.
+        Screen.Contacts, Screen.Calendar, Screen.Music, is Screen.MusicArtist, Screen.Videos, Screen.Podcasts,
+        is Screen.Automation,
+        -> ScreenMotion.SectionList
+        Screen.Apps, is Screen.AppConversations, is Screen.ContactDetail, Screen.MessagingApps,
+        Screen.Navigation, Screen.NavigationApps, Screen.NavigationAppAdd, is Screen.AutomationChoose,
+        Screen.ShortcutPicker, is Screen.MarketLibrary, Screen.Email,
         -> ScreenMotion.LibraryList
     }

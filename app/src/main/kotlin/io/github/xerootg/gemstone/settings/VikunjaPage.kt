@@ -56,6 +56,9 @@ import io.github.xerootg.gemstone.ui.LocalPalette
 import io.github.xerootg.gemstone.ui.gemUnits
 import io.github.xerootg.gemstone.ui.listFoot
 import io.github.xerootg.gemstone.ui.scrollBar
+import io.github.xerootg.gemstone.ui.Explain
+import io.github.xerootg.gemstone.ui.waiting
+import io.github.xerootg.gemstone.ui.busyLabel
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -103,8 +106,8 @@ private fun SignedIn(vikunja: Vikunja, state: VikunjaAccount.State.SignedIn) {
     // The projects and the default project are read with the tasks.
     LaunchedEffect(Unit) { todo.refresh(manual = false) }
     val host = state.server.toHttpUrlOrNull()?.host ?: state.server
-    FormNote("signed in as ${state.user} through ${state.via}, at $host. your open tasks show under to-do on the calendar page, and those due today in home's today.")
-    SettingHint("new tasks go to", top = 8f)
+    Explain("signed in as ${state.user} through ${state.via}, at $host. your open tasks show under to-do on the calendar page, and those due today in home's today.", form = true)
+    Explain("new tasks go to", top = 8f)
     Spacer(Modifier.height(gemUnits(8f)))
     ChoiceGroup {
         // Blocked only once vikunja has said none is set, not while that is still being read.
@@ -123,7 +126,7 @@ private fun SignedIn(vikunja: Vikunja, state: VikunjaAccount.State.SignedIn) {
             }
         }
     }
-    if (projects.isEmpty()) SettingHint("your projects show here once they have been read.")
+    if (projects.isEmpty()) Explain("your projects show here once they have been read.")
     Spacer(Modifier.height(gemUnits(16f)))
     SettingRow("sign out", detail = "ends this session at the server and forgets your tasks on this phone") {
         // Started even if the page goes in the same instant. Signing out turns this page into
@@ -139,14 +142,14 @@ private fun SignedOut(vikunja: Vikunja, state: VikunjaAccount.State.SignedOut, o
     var found by remember { mutableStateOf<Vikunja.LookUp.Found?>(null) }
     var said by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
-    state.line?.let { FormNote(it, Modifier.announced()) }
-    FormNote("type the address of your vikunja server, then sign in the way it offers.")
+    state.line?.let { Explain(it, Modifier.announced(), form = true) }
+    Explain("type the address of your vikunja server, then sign in the way it offers.", form = true)
     GemTextBox(address, { address = it; found = null; said = null }, "server address", kind = EntryKind.Address)
     // Always present, so what is below does not jump as the address is typed.
-    FormNote(if (address.isNotBlank() && ServerAddress.isPlain(address)) "not https: your sign-in and tasks cross the network unencrypted" else "")
-    FormNote(said.orEmpty(), Modifier.announced())
+    Explain(if (address.isNotBlank() && ServerAddress.isPlain(address)) "not https: your sign-in and tasks cross the network unencrypted" else "", form = true)
+    Explain(said.orEmpty(), Modifier.announced(), form = true)
     Spacer(Modifier.height(gemUnits(8f)))
-    GemWideButton(GemIcon.Forward, if (busy) "asking the server…" else "find how to sign in", enabled = !busy && address.isNotBlank()) {
+    GemWideButton(GemIcon.Forward, if (busy) busyLabel("asking the server") else "find how to sign in", enabled = !busy && address.isNotBlank()) {
         busy = true
         said = null
         val asked = address
@@ -196,14 +199,14 @@ fun VikunjaPasswordScreen(app: GemApp, found: Vikunja.LookUp.Found, done: () -> 
             list,
             contentPadding = PaddingValues(top = gemUnits(SettingsLead), bottom = listFoot() + gemUnits(SettingsTail)),
         ) {
-            item(key = "about") { FormNote("your vikunja user name and password, as on its own sign-in page.") }
+            item(key = "about") { Explain("your vikunja user name and password, as on its own sign-in page.", form = true) }
             item(key = "user") { GemTextBox(user, { user = it; said = null }, "user name", kind = EntryKind.Name) }
             item(key = "password") { GemTextBox(password, { password = it; said = null }, "password", kind = EntryKind.Secret) }
             item(key = "code") { GemTextBox(code, { code = it; said = null }, "two-factor code, if your account uses one", kind = EntryKind.Secret) }
-            item(key = "status") { FormNote(said.orEmpty(), Modifier.announced()) }
+            item(key = "status") { Explain(said.orEmpty(), Modifier.announced(), form = true) }
             item(key = "go") {
                 Spacer(Modifier.height(gemUnits(8f)))
-                GemWideButton(GemIcon.Forward, if (busy) "signing in…" else "sign in", enabled = !busy && user.isNotBlank() && password.isNotEmpty()) {
+                GemWideButton(GemIcon.Forward, if (busy) busyLabel("signing in") else "sign in", enabled = !busy && user.isNotBlank() && password.isNotEmpty()) {
                     busy = true
                     said = null
                     scope.launch {
@@ -286,8 +289,8 @@ fun VikunjaSignInScreen(app: GemApp, found: Vikunja.LookUp.Found, provider: Oidc
 
     GemScreen("sign in", contentTop = SettingsTop) {
         Spacer(Modifier.height(gemUnits(SettingsLead)))
-        SettingHint(
-            if (checking) "signing in…" else line ?: "sign in on ${provider.name.ifBlank { provider.key }}'s own page below.",
+        Explain(
+            if (checking) waiting("signing in…") else line ?: "sign in on ${provider.name.ifBlank { provider.key }}'s own page below.",
             Modifier.padding(bottom = gemUnits(8f)).announced(),
         )
         if (taken) {
@@ -302,7 +305,7 @@ fun VikunjaSignInScreen(app: GemApp, found: Vikunja.LookUp.Found, provider: Oidc
         }
         val start = VikunjaSignIn.authorizeUrl(provider, redirect, state)
         if (start == null) {
-            SettingHint("the server gives an address for this provider that is not a web address.")
+            Explain("the server gives an address for this provider that is not a web address.")
             return@GemScreen
         }
         key(attempt) {

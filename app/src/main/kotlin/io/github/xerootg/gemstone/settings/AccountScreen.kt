@@ -19,7 +19,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.produceState
@@ -43,6 +42,8 @@ import io.github.xerootg.gemstone.ui.listFoot
 import io.github.xerootg.gemstone.ui.gemUnits
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import io.github.xerootg.gemstone.ui.Explain
+import io.github.xerootg.gemstone.ui.busyLabel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -110,7 +111,7 @@ fun AccountScreen(app: GemApp, id: String?, kind: String) {
             contentPadding = PaddingValues(top = gemUnits(SettingsLead), bottom = listFoot() + gemUnits(SettingsTail)),
         ) {
             item(key = "about") {
-                FormNote(
+                Explain(
                     when {
                         jellyfin -> "a jellyfin server, for films and television"
                         audiobookshelf -> "an audiobookshelf server, for audiobooks and podcasts"
@@ -119,6 +120,7 @@ fun AccountScreen(app: GemApp, id: String?, kind: String) {
                         immich -> "an immich server, for your albums and timeline on the pictures page"
                         else -> "a server with the subsonic api, such as navidrome"
                     },
+                    form = true,
                 )
             }
             item(key = "address") {
@@ -126,13 +128,14 @@ fun AccountScreen(app: GemApp, id: String?, kind: String) {
             }
             item(key = "plain") {
                 // Always present, so the boxes below do not jump as the address is typed.
-                FormNote(
+                Explain(
                     when {
                         !ServerAddress.isPlain(address) -> ""
                         homeAssistant -> "not https: the token and every action cross the network unencrypted"
                         immich -> "not https: the key and your pictures cross the network unencrypted"
                         else -> "not https: the sign-in and what you play cross the network unencrypted"
                     },
+                    form = true,
                 )
             }
             if (!homeAssistant && !immich) item(key = "user") {
@@ -165,12 +168,13 @@ fun AccountScreen(app: GemApp, id: String?, kind: String) {
             }
             // The longer explanations go in a note, which has room for three lines.
             if (homeAssistant || gpodder || immich) item(key = "wayNote") {
-                FormNote(
+                Explain(
                     when {
                         homeAssistant -> "make one in home assistant on your profile page, under security, and paste it below"
                         immich -> "make one in immich under account settings, api keys, and paste it below"
                         else -> "the gpodder api signs every call with it and has no lasting token"
                     },
+                    form = true,
                 )
             }
             item(key = "secret") {
@@ -188,7 +192,7 @@ fun AccountScreen(app: GemApp, id: String?, kind: String) {
                 }
                 item(key = "homeNote") {
                     // Always present, so the boxes below do not jump as the address is typed.
-                    FormNote(homeNote(home, homeWifi))
+                    Explain(homeNote(home, homeWifi), form = true)
                 }
                 item(key = "homeWifi") {
                     GemTextBox(homeWifi, { homeWifi = it; problem = null }, "home wi-fi names, between commas (optional)", kind = EntryKind.Exact)
@@ -204,11 +208,11 @@ fun AccountScreen(app: GemApp, id: String?, kind: String) {
             item(key = "status") {
                 // Above the button, where it stays in sight with the keyboard up: why signing in
                 // failed, or what it still needs. Always present, so the button does not jump.
-                FormNote(problem ?: missing.takeUnless { busy }.orEmpty())
+                Explain(problem ?: missing.takeUnless { busy }.orEmpty(), form = true)
             }
             item(key = "go") {
                 Spacer(Modifier.height(gemUnits(8f)))
-                GemWideButton(GemIcon.Add, if (busy) "signing in…" else "sign in", enabled = ready) {
+                GemWideButton(GemIcon.Add, if (busy) busyLabel("signing in") else "sign in", enabled = ready) {
                     busy = true
                     problem = null
                     scope.launch {
@@ -329,13 +333,4 @@ private fun ThisWifiRow(app: GemApp, named: List<String>, modifier: Modifier = M
             else -> null
         },
     ) { name?.let(add) }
-}
-
-/**
- * A dimmed line of explanation in a form, on as many lines as it needs: the paragraph type the
- * settings pages explain themselves in, 8 units clear of what is above and below it.
- */
-@Composable
-fun FormNote(text: String, modifier: Modifier = Modifier) {
-    SettingHint(text, modifier.padding(bottom = gemUnits(8f)), top = 8f)
 }
