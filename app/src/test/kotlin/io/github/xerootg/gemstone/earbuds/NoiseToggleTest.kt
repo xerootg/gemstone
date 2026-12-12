@@ -159,4 +159,9 @@ class NoiseToggleTest {
         assertEquals(false, noiseSetConnected(present = false, granted, EarbudModel.AirPodsPro2))
         assertEquals(false, noiseSetConnected(present = true, EarbudsAccess.NotGranted, EarbudModel.AirPodsPro2))
     }
+
+    @Test
+    fun theControlFadesInAndOutOverEightFrames() {
+        assertEquals(8, NoiseToggleFade)
+    }
 }

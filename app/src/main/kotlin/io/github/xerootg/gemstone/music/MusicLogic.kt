@@ -183,6 +183,13 @@ const val ArtistTop = 88f
 // tenths of its 40-unit type.
 private const val ArtistReach = 36f
 
+/**
+ * How far an artist's first line, its baseline [firstBaseline] units below the top of the block,
+ * reaches up above that top: the height the press area over the name grows upward so a finger
+ * finds the name wherever it is drawn. A one-line name stays within the block and needs none.
+ */
+fun artistReachAbove(firstBaseline: Float): Float = (ArtistReach - firstBaseline).coerceAtLeast(0f)
+
 // The least gap kept between the artist's marks and noise control's lit halo, in units.
 private const val ToggleClearance = 2f
 
@@ -194,6 +201,25 @@ private const val ToggleClearance = 2f
  */
 fun artistMeetsToggle(artistLines: Int, blockShift: Float, toggleBottom: Float): Boolean =
     ArtistTop + blockShift + topLines(artistLines).artistBaselines.first() - ArtistReach < toggleBottom + ToggleClearance
+
+/** Where the first up-next line hangs below the song title's top, and the step to each next one, in units. */
+const val UpNextFirst = 30f
+const val UpNextStep = 14f
+
+// How far below where an up-next line hangs its lowest marks reach, shade included, in units.
+private const val UpNextFoot = 15f
+
+/**
+ * How many of [count] up-next lines stand clear of the reason line over the controls, whose
+ * tallest marks are [reasonTop] units below the song title's top, or all of them with no reason.
+ * A reason of one line always clears them.
+ * A reason that has grown upward on a screen with no height to spare reaches the last of them;
+ * those it reaches step aside while it shows, and the lines above them stay.
+ */
+fun upNextClearOf(count: Int, reasonTop: Float?): Int {
+    if (reasonTop == null) return count
+    return (0 until count).takeWhile { UpNextFirst + UpNextStep * it + UpNextFoot <= reasonTop }.size
+}
 
 /** Units the always-shown row of previous, play and next adds above shuffle and repeat. */
 const val TransportRowHeight = 80f

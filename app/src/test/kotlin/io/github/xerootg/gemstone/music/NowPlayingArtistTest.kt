@@ -3,6 +3,8 @@ package io.github.xerootg.gemstone.music
 import io.github.xerootg.gemstone.media.Artist
 import io.github.xerootg.gemstone.media.MediaId
 import io.github.xerootg.gemstone.media.Playable
+import io.github.xerootg.gemstone.motion.Away
+import io.github.xerootg.gemstone.motion.Settle
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -48,5 +50,16 @@ class NowPlayingArtistTest {
         val toggle = views.substringAfter("fun EarbudsNoiseToggle(").substringBefore("\n}\n")
         assertFalse("TextAutoSize" in toggle)
         assertFalse("TextAlign.End" in toggle)
+    }
+
+    /** Coming back from the song list, the text and the back button land slightly downward. */
+    @Test
+    fun returningTheTextAndBackButtonStartALittleAboveTheirPlaces() {
+        val text = TextMoves.enterBack!!
+        assertEquals(Away(y = -10f, z = -300f), text.away)
+        assertEquals(Settle.Standard, text.easing)
+        val back = BackMoves.enterBack!!
+        assertEquals(Away(y = -8f, z = -300f), back.away)
+        assertEquals(Settle.Soft, back.easing)
     }
 }

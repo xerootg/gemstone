@@ -89,4 +89,11 @@ class ViewerRulesTest {
         assertEquals(2, FullPictures.reduction(8000, 1000))
         assertEquals(4, FullPictures.reduction(12000, 9000))
     }
+
+    @Test
+    fun aVideosOwnPlayButtonIsGoneWhileTheControlsAreFullyUp() {
+        assertTrue(posterPlayShows(0f))
+        assertTrue("fading out as they come in", posterPlayShows(0.5f))
+        assertFalse("one round button in the middle at a time", posterPlayShows(1f))
+    }
 }

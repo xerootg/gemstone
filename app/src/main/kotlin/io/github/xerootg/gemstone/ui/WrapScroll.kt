@@ -51,17 +51,12 @@ private val LineBreaks = Regex("""\s*[\r\n\u2028\u2029]+\s*""")
  * Lays [text] out in [style] across [width] and decides how it wraps and scrolls; see
  * [wrapThenScroll]. The first line alone may be held to a narrower [firstWidth], to keep it clear
  * of something beside it, and the rest then wraps across [width]. It measures the way drawn text
- * lays out: at the stock density from the provided numbers, in the style [onCanvas] corrects for
- * that, so the decision matches what is drawn whatever the font scale.
+ * lays out ([rememberCanvasMeasurer]), so the decision matches what is drawn.
  */
 @Composable
 fun rememberWrapLines(text: String, style: TextStyle, width: Dp, maxLines: Int, firstWidth: Dp = width): WrapLines {
-    val resolver = LocalFontFamilyResolver.current
     val density = LocalDensity.current
-    val direction = LocalLayoutDirection.current
-    val measurer = remember(resolver, density.density, density.fontScale, direction) {
-        TextMeasurer(resolver, Density(density.density, density.fontScale), direction)
-    }
+    val measurer = rememberCanvasMeasurer()
     val shown = style.onCanvas()
     val room = with(density) { width.roundToPx() }
     val firstRoom = with(density) { firstWidth.roundToPx() }
@@ -73,6 +68,21 @@ fun rememberWrapLines(text: String, style: TextStyle, width: Dp, maxLines: Int, 
         val first = ends(0, firstRoom)
         val all = if (firstRoom == room || first.size < 2) first else listOf(first[0]) + ends(first[0], room)
         wrapThenScroll(text, all, maxLines)
+    }
+}
+
+/**
+ * A text measurer that lays text out as drawn text lays out: at the stock density from the
+ * provided numbers, for a style that went through [onCanvas], so what it measures matches what is
+ * drawn whatever the font scale.
+ */
+@Composable
+internal fun rememberCanvasMeasurer(): TextMeasurer {
+    val resolver = LocalFontFamilyResolver.current
+    val density = LocalDensity.current
+    val direction = LocalLayoutDirection.current
+    return remember(resolver, density.density, density.fontScale, direction) {
+        TextMeasurer(resolver, Density(density.density, density.fontScale), direction)
     }
 }
 

@@ -2,13 +2,18 @@ package io.github.xerootg.gemstone.ui
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.TweenSpec
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -16,6 +21,33 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
 import io.github.xerootg.gemstone.motion.GemMotion
+import io.github.xerootg.gemstone.motion.HoldTiming
+
+/**
+ * How lit something pressed is, from 0 to 1. Whatever takes the touch reports to [source]; the
+ * glow is full at once on the touch and goes out evenly once let go ([rememberPressGlow]). Read
+ * [level] while drawing, so a press redraws without recomposing.
+ */
+@Stable
+class PressGlow internal constructor() {
+    val source = MutableInteractionSource()
+    internal val glow = Animatable(0f)
+    val level: Float get() = glow.value
+}
+
+/** A press glow that goes out over [settle] frames once let go: eight for words, seven for buttons. */
+@Composable
+fun rememberPressGlow(settle: Int = 8): PressGlow {
+    val state = remember { PressGlow() }
+    val pressed by state.source.collectIsPressedAsState()
+    LaunchedEffect(pressed, settle) {
+        if (pressed) state.glow.snapTo(1f) else state.glow.animateTo(0f, pressGlowFade(settle))
+    }
+    return state
+}
+
+/** How a press glow goes out once let go: at an even pace, over [settle] frames. */
+fun pressGlowFade(settle: Int): TweenSpec<Float> = tween(GemMotion.frames(settle), easing = LinearEasing)
 
 /**
  * Words that act on a tap and glow while pressed: two blurred copies light at the touch and die
@@ -32,13 +64,42 @@ fun PressText(
     touch: Modifier = Modifier,
     onClick: (() -> Unit)?,
 ) {
-    val source = remember { MutableInteractionSource() }
-    val pressed by source.collectIsPressedAsState()
-    val glow = remember { Animatable(0f) }
-    LaunchedEffect(pressed) {
-        if (pressed) glow.snapTo(1f) else glow.animateTo(0f, tween(GemMotion.frames(8), easing = LinearEasing))
+    val glow = rememberPressGlow()
+    Box(if (onClick == null) touch else touch.clickable(glow.source, indication = null, role = Role.Button, onClick = onClick)) {
+        RowText(text, style, color, modifier, maxLines = maxLines, glow = glow::level)
     }
-    Box(if (onClick == null) touch else touch.clickable(source, indication = null, role = Role.Button, onClick = onClick)) {
-        RowText(text, style, color, modifier, maxLines = maxLines, glow = { glow.value })
+}
+
+/**
+ * An area that lights [glow] on a press, acts on a tap and opens a menu when held. The menu waits
+ * for the second stage of a row's hold rather than the system's own long press, so the press reads
+ * as one before the menu comes. With no [onTap] a tap does nothing and only the hold acts.
+ * [tapLabel] and [holdLabel] tell a screen reader what each does, which the words do not say.
+ * Several areas may share one glow, so words whose drawn lines one box cannot cover still light
+ * as one wherever they are touched.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun PressHold(
+    glow: PressGlow,
+    onTap: (() -> Unit)?,
+    onHold: () -> Unit,
+    tapLabel: String?,
+    holdLabel: String,
+    modifier: Modifier = Modifier,
+    content: @Composable BoxScope.() -> Unit = {},
+) {
+    HoldTiming {
+        Box(
+            modifier.combinedClickable(
+                glow.source,
+                indication = null,
+                onClickLabel = tapLabel.takeIf { onTap != null },
+                onLongClickLabel = holdLabel,
+                onLongClick = onHold,
+                onClick = onTap ?: {},
+            ),
+            content = content,
+        )
     }
 }

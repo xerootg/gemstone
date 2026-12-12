@@ -82,6 +82,12 @@ const val ShareLineMs = 6000L
  * place in its own frames ([rememberDisplayTurn]). Reading on as the end nears, and every failure,
  * is the folder's list's.
  */
+/**
+ * Whether a video's own play button shows with the viewer's controls [controls] of the way up:
+ * while they come and go, fading against them, but not once they are fully up.
+ */
+fun posterPlayShows(controls: Float): Boolean = controls < 1f
+
 @Composable
 fun PictureViewer(app: GemApp, folder: PictureFolder, start: Int, slideshow: Boolean, open: (Screen, HeroOrigin?) -> Unit) {
     val palette = LocalPalette.current
@@ -165,7 +171,7 @@ private fun BoxScope.PictureStrip(
     )
     // A video's own play button stands where the slideshow's does, so it fades out as the controls
     // fade in, and is gone while they are up.
-    val poster by remember { derivedStateOf { controls < 1f } }
+    val poster by remember { derivedStateOf { posterPlayShows(controls) } }
 
     val loader = app.fullPictures
     // Turning with the phone, so the picture and the fade over it turn as one.
