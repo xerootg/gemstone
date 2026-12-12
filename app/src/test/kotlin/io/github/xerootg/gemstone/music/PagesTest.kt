@@ -4,6 +4,10 @@ import io.github.xerootg.gemstone.media.LocalLibrary
 import io.github.xerootg.gemstone.media.MediaId
 import io.github.xerootg.gemstone.media.Video
 import io.github.xerootg.gemstone.ui.IndexLetters
+import io.github.xerootg.gemstone.ui.Landing
+import io.github.xerootg.gemstone.ui.LetterRow
+import io.github.xerootg.gemstone.ui.landing
+import io.github.xerootg.gemstone.ui.nearestLetter
 import io.github.xerootg.gemstone.ui.groupLetter
 import io.github.xerootg.gemstone.ui.lettered
 import kotlinx.coroutines.runBlocking
@@ -45,10 +49,9 @@ class PagesTest {
         // Filed by sort name the first page is all A's: later pages land below it, and the far
         // letter is still to be read.
         assertEquals(setOf("A"), lettered(first, Video::sortName) { it.id.encoded }.letters)
-        assertFalse(Pages.reached(first, "M") { groupLetter(it.sortName) })
+        assertFalse(Pages.filedUnder(first, 0, "M") { groupLetter(it.sortName) })
 
-        pages.seek("M") { groupLetter(it.sortName) }
-        pages.upTo(0)
+        assertTrue(pages.seek("M") { groupLetter(it.sortName) })
         assertTrue(pages.items!!.any { groupLetter(it.sortName) == "M" })
     }
 
@@ -56,8 +59,7 @@ class PagesTest {
     fun seekToALetterWithNothingEndsAtTheList() = runBlocking {
         val pages = Pages(this) { from, count -> LocalLibrary.pageOf(names.filter { !it.startsWith("z") }, from, count) }
         pages.restart()
-        pages.seek("Z") { groupLetter(it) }
-        pages.upTo(0)
+        assertFalse(pages.seek("Z") { groupLetter(it) })
         assertTrue(pages.done)
     }
 
@@ -95,11 +97,52 @@ class PagesTest {
     }
 
     @Test
-    fun reachedLooksForTheLetterOrOneAfterIt() {
-        assertTrue(Pages.reached(listOf("apple", "cherry"), "B") { groupLetter(it) })
-        assertFalse(Pages.reached(listOf("apple", "banana"), "C") { groupLetter(it) })
-        // Names filed under '#' say nothing about how far the letters have got.
-        assertFalse(Pages.reached(listOf("1999", "apple"), "B") { groupLetter(it) })
-        assertTrue(Pages.reached(listOf("apple"), "#") { groupLetter(it) })
+    fun seekFindsAnAccentedTitleThatSortsAfterTheLastLetter() = runBlocking {
+        // No plain E names: the only E title is accented, so a plain sort puts it after Z, many
+        // pages past the first; F to Z are read long before it.
+        val library = names.filter { !it.startsWith("e") } + "émile"
+        val pages = Pages(this) { from, count -> LocalLibrary.pageOf(library, from, count) }
+        pages.restart()
+        pages.upTo(0)
+        assertFalse(pages.items!!.contains("émile"))
+
+        assertTrue(pages.seek("E") { groupLetter(it) })
+        val list = lettered(pages.items!!, { it }, pages.done) { it }
+        assertTrue("E" in list.letters)
+        // The touch lands on E, where the list files the accented title, not on the next letter.
+        assertEquals(Landing("E"), landing("E", list, true))
+        assertEquals("émile", list.rows[list.rowOf("E") + 1].let { (it as LetterRow.Item).item })
+    }
+
+    @Test
+    fun seekForALetterWithNothingStopsAtItsBudgetAndTheNextTakesUpFromThere() = runBlocking {
+        // Far longer than one seek reads, with nothing under Z.
+        val long = IndexLetters.drop(1).dropLast(1).flatMap { letter -> (1..2000).map { "$letter%04d".format(it).lowercase() } }
+        val pages = Pages(this) { from, count -> LocalLibrary.pageOf(long, from, count) }
+        pages.restart()
+        pages.upTo(0)
+
+        assertFalse(pages.seek("Z") { groupLetter(it) })
+        assertFalse(pages.done)
+        val first = pages.items!!.size
+        assertTrue(first in Pages.SEEK_BUDGET..Pages.SEEK_BUDGET + Pages.PAGE + Pages.LONGEST)
+        // Nothing more is coming for this touch: it lands on the nearest letter read.
+        val list = lettered(pages.items!!, { it }, pages.done) { it }
+        assertEquals(Landing(nearestLetter("Z", list.letters)), landing("Z", list, false))
+
+        // Touched again, it reads on from where it stopped, to the end.
+        assertFalse(pages.seek("Z") { groupLetter(it) })
+        assertTrue(pages.items!!.size > first)
+        assertTrue(pages.done)
+        assertEquals(long, pages.items)
+    }
+
+    @Test
+    fun filedUnderLooksOnlyFromWhereItIsAsked() {
+        assertTrue(Pages.filedUnder(listOf("apple", "banana"), 0, "B") { groupLetter(it) })
+        assertFalse(Pages.filedUnder(listOf("banana", "cherry"), 1, "B") { groupLetter(it) })
+        // A later letter says nothing about this one: a name of it may still sort further on.
+        assertFalse(Pages.filedUnder(listOf("apple", "cherry"), 0, "B") { groupLetter(it) })
+        assertTrue(Pages.filedUnder(listOf("émile"), 0, "E") { groupLetter(it) })
     }
 }

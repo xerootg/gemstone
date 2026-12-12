@@ -237,7 +237,7 @@ private const val QUEUE_LIMIT = 5000
  * one grows its cover into the album page's header picture.
  */
 @Composable
-private fun AlbumGrid(list: Lettered<Album>, actions: MusicActions, onNearEnd: () -> Unit, onSeek: (String) -> Unit) {
+private fun AlbumGrid(list: Lettered<Album>, actions: MusicActions, onNearEnd: () -> Unit, onSeek: suspend (String) -> Boolean) {
     val state = rememberLazyGridState()
     NearEnd({ state.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0 }, list.rows.size, onNearEnd)
     BoxWithConstraints(Modifier.fillMaxSize()) {

@@ -11,7 +11,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import io.github.xerootg.gemstone.media.MediaSource
-import io.github.xerootg.gemstone.ui.IndexLetters
 import io.github.xerootg.gemstone.ui.Lettered
 import io.github.xerootg.gemstone.ui.lettered
 import kotlinx.coroutines.CoroutineScope
@@ -66,21 +65,33 @@ class Pages<T> internal constructor(private val scope: CoroutineScope, private v
     }
 
     /**
-     * Reads on until something filed under [letter] is in, or something after it, or the
-     * end, so the index can jump to a letter the pages read so far have not reached. Each read
-     * is twice as long as the last, up to [LONGEST]: the far end of a long list is a handful of
-     * reads away, not hundreds.
+     * Reads on until something filed under [letter] is in, or the list ends, or the seek has
+     * read [SEEK_BUDGET] more items, so the index can jump to a letter the pages read so far
+     * have not reached; says whether something filed under it is in. A letter's names need not
+     * sit together in the order the list is read (an accented title files under its plain letter
+     * but can sort after Z), so nothing short of finding one, or the end, settles that a letter
+     * has none. Each read is twice as long as the last, up to [LONGEST]: the far end of a long
+     * list is a handful of reads away, not hundreds. A seek cut short by the budget is taken up
+     * where it stopped by the next one, and once the list has ended every letter is known.
      */
-    fun seek(letter: String, letterOf: (T) -> String) = then {
-        var count = PAGE
-        while (!done) {
-            val have = items ?: break
-            if (reached(have, letter, letterOf)) break
-            grow(have, count)
-            count = (count * 2).coerceAtMost(LONGEST)
-        }
+    suspend fun seek(letter: String, letterOf: (T) -> String): Boolean {
+        then {
+            var count = PAGE
+            var read = 0
+            // Only what each read brought in is looked through again.
+            var checked = 0
+            while (true) {
+                val have = items ?: break
+                if (filedUnder(have, checked, letter, letterOf)) break
+                checked = have.size
+                if (done || read >= SEEK_BUDGET) break
+                grow(have, count)
+                read += count
+                count = (count * 2).coerceAtMost(LONGEST)
+            }
+        }.join()
+        return filedUnder(items.orEmpty(), 0, letter, letterOf)
     }
-
     /** Reads on until at least [count] items are in or the list ends, then gives what is in. */
     suspend fun upTo(count: Int): List<T> {
         then {
@@ -132,14 +143,12 @@ class Pages<T> internal constructor(private val scope: CoroutineScope, private v
         /** The longest single read while seeking or reading ahead. */
         const val LONGEST = 3200
 
-        /**
-         * Whether [items], in name order, have reached [letter]: something is filed under it,
-         * or under a letter after it. Names that file under no index letter say nothing.
-         */
-        fun <T> reached(items: List<T>, letter: String, letterOf: (T) -> String): Boolean {
-            val target = IndexLetters.indexOf(letter)
-            return items.any { letterOf(it).let { at -> at == letter || IndexLetters.indexOf(at) > target } }
-        }
+        /** The most a single seek reads before it gives up on a letter for now. */
+        const val SEEK_BUDGET = 25_600
+
+        /** Whether any of [items] from [from] on is filed under [letter]. */
+        fun <T> filedUnder(items: List<T>, from: Int, letter: String, letterOf: (T) -> String): Boolean =
+            (from until items.size).any { letterOf(items[it]) == letter }
     }
 }
 

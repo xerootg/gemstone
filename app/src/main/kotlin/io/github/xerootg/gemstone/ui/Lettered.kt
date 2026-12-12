@@ -13,12 +13,14 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.launch
 
 /** A row of an alphabetical list: the letter marker in front of a group, or one item. */
 sealed interface LetterRow<out T> {
@@ -75,7 +77,7 @@ fun <T> LetteredList(
     marker: MarkerShape = MarkerShape.Row,
     topGap: Float = 0f,
     onNearEnd: (() -> Unit)? = null,
-    onSeek: ((String) -> Unit)? = null,
+    onSeek: (suspend (String) -> Boolean)? = null,
     row: @Composable (item: T) -> Unit,
 ) {
     val state = rememberLazyListState()
@@ -103,16 +105,20 @@ fun <T> LetteredList(
 /**
  * The index for [list], scrolling with [scrollTo] to the row of the letter touched. While a
  * paged list is incomplete every letter is offered, since any may still be on its way; one
- * not read yet is handed to [onSeek], and the list scrolls there once it arrives (see [landing]).
+ * not read yet is handed to [onSeek], which reads on and says whether that letter turned up,
+ * and the list scrolls there once it arrives (see [landing]).
  */
 @Composable
-fun <T> LetterIndex(list: Lettered<T>, onSeek: ((String) -> Unit)?, modifier: Modifier, scrollTo: (Int) -> Unit) {
+fun <T> LetterIndex(list: Lettered<T>, onSeek: (suspend (String) -> Boolean)?, modifier: Modifier, scrollTo: (Int) -> Unit) {
     val seeking = onSeek != null && !list.complete
+    val scope = rememberCoroutineScope()
     var wanted by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(list, wanted) {
+    // What the seek for [wanted] found; null while it is still reading.
+    var found by remember { mutableStateOf<Boolean?>(null) }
+    LaunchedEffect(list, wanted, found) {
         val letter = wanted ?: return@LaunchedEffect
-        if (letter !in list.letters && !list.complete && !readPast(letter, list.letters)) return@LaunchedEffect
-        landing(letter, list.letters)?.let { scrollTo(list.rowOf(it)) }
+        val land = landing(letter, list, found) ?: return@LaunchedEffect
+        land.letter?.let { scrollTo(list.rowOf(it)) }
         wanted = null
     }
     val present = if (seeking) AllLetters else list.letters
@@ -123,26 +129,34 @@ fun <T> LetterIndex(list: Lettered<T>, onSeek: ((String) -> Unit)?, modifier: Mo
             list.rowOf(letter).takeIf { it >= 0 }?.let(scrollTo)
         } else {
             wanted = letter
-            onSeek(letter)
+            found = null
+            scope.launch {
+                val result = onSeek(letter)
+                // A later touch has its own seek; this one's answer is not for it.
+                if (wanted == letter) found = result
+            }
         }
     }
 }
 
 private val AllLetters = IndexLetters.map { it.toString() }.toSet()
 
-/**
- * Where a touch at [letter] lands among the [letters] read: itself, else the nearest one that
- * has something. Asked once the letter has arrived, the list has ended, or the reads have gone
- * past it ([readPast]), which is also where a seek stops reading. A name that sorts out of place
- * (an accented title after Z) can still bring its letter in later; until then the touch lands
- * on the next letter rather than waiting on a read that is not coming.
- */
-internal fun landing(letter: String, letters: Set<String>): String? =
-    if (letter in letters) letter else nearestLetter(letter, letters)
+/** Where a touch lands: on [letter], or nowhere when the list has nothing at all. */
+@JvmInline
+internal value class Landing(val letter: String?)
 
-/** Whether the [letters] read include one after [letter], so names under it in place are all in. */
-internal fun readPast(letter: String, letters: Set<String>): Boolean =
-    letters.any { IndexLetters.indexOf(it) > IndexLetters.indexOf(letter) }
+/**
+ * Where a touch at [letter] lands in [list] as read so far, or null while that is still to be
+ * waited for. It lands on its own letter once that is in. Until then it waits while the seek is
+ * reading ([found] null) or has found the letter and the list has yet to show it ([found] true);
+ * once nothing more is coming for it (the list is complete, or the seek ended without finding
+ * it) it lands on the nearest letter that has something.
+ */
+internal fun landing(letter: String, list: Lettered<*>, found: Boolean?): Landing? = when {
+    letter in list.letters -> Landing(letter)
+    list.complete || found == false -> Landing(nearestLetter(letter, list.letters))
+    else -> null
+}
 
 private fun LazyListState.lastVisibleIndex() = layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
 

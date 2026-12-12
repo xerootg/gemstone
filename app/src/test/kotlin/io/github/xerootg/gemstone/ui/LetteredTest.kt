@@ -1,21 +1,27 @@
 package io.github.xerootg.gemstone.ui
 
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
+import org.junit.Assert.assertNull
 import org.junit.Test
 
 class LetteredTest {
     @Test
-    fun aTouchOnALetterReadPastLandsOnTheNextRatherThanWaiting() {
-        // Only an accented E title, which sorts after Z and is not read yet; F is in.
-        val read = setOf("A", "F")
-        assertTrue(readPast("E", read))
-        assertEquals("F", landing("E", read))
-        // Once it arrives, its own letter.
-        assertEquals("E", landing("E", read + "E"))
-        // Not read past yet: the touch waits for the seek.
-        assertFalse(readPast("M", read))
+    fun aTouchWaitsForItsSeekAndLandsOnTheNearestOnlyWhenNothingIsComing() {
+        // Read so far: A and F. An accented E title may still be on its way, sorted after Z.
+        val read = lettered(listOf("abba", "fame"), { it }, complete = false) { it }
+        // While the seek reads, the touch waits, though F (after E) is already in.
+        assertNull(landing("E", read, null))
+        // The seek found E but the list has yet to show it: still waiting.
+        assertNull(landing("E", read, true))
+        // Once it is in, its own letter.
+        val arrived = lettered(listOf("abba", "fame", "émile"), { it }, complete = false) { it }
+        assertEquals(Landing("E"), landing("E", arrived, true))
+        // The seek ended without it: the nearest letter that has something.
+        assertEquals(Landing("F"), landing("E", read, false))
+        // A complete list never waits.
+        val whole = lettered(listOf("abba", "fame"), { it }) { it }
+        assertEquals(Landing("F"), landing("E", whole, null))
+        assertEquals(Landing(null), landing("E", lettered(emptyList<String>(), { it }) { it }, null))
     }
 
     private fun headers(list: Lettered<String>) = list.rows.filterIsInstance<LetterRow.Header>().map { it.letter }

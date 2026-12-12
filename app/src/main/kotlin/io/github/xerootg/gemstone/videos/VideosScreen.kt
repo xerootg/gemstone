@@ -196,7 +196,7 @@ private fun <T> VideoList(
     list: Lettered<T>,
     modifier: Modifier = Modifier,
     onNearEnd: () -> Unit,
-    onSeek: (String) -> Unit,
+    onSeek: suspend (String) -> Boolean,
     row: @Composable (item: T) -> Unit,
 ) {
     LetteredList(list, modifier, MarkerShape.Picture, ListGap, onNearEnd, onSeek, row)
