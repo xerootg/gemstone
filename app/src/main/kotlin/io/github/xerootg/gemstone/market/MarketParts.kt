@@ -62,6 +62,7 @@ import androidx.compose.ui.Alignment
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -121,9 +122,14 @@ private class KeptShelf<T>(val shelf: MarketShelf<T>, private val scope: Corouti
     fun readFor(copy: Any?) {
         if (copy == readAt) return
         readAt = copy
-        // A newer copy makes a re-read still out for an older one moot.
-        reading?.cancel()
-        reading = scope.launch { shelf.reload() }
+        // A newer copy makes a re-read still out for an older one moot. Reads run off the main
+        // thread, so one called off may still be about to publish: the new read waits for it to
+        // end before it starts, and so always publishes last.
+        val older = reading
+        reading = scope.launch {
+            older?.cancelAndJoin()
+            shelf.reload()
+        }
     }
 }
 
