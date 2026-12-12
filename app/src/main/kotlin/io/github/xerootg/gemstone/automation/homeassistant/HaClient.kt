@@ -10,6 +10,10 @@ import io.github.xerootg.gemstone.sources.fetch
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import okhttp3.HttpUrl
@@ -58,14 +62,19 @@ internal class HaClient(
 
     suspend fun states(deadline: Deadline = Deadline(READ_MS)): List<HaEntity> =
         get("api/states", deadline) { text ->
-            // Home Assistant gives every entity a state: a list without one is someone else's.
-            json.decodeFromString(ListSerializer(HaEntity.serializer()), text).takeIf { list -> list.all { it.state.isNotEmpty() } }
+            // Home Assistant gives every entity a state, if only an empty one: a list with an
+            // entity without one is someone else's.
+            val elements = json.parseToJsonElement(text) as? JsonArray ?: return@get null
+            if (!elements.all(::hasState)) return@get null
+            json.decodeFromJsonElement(ListSerializer(HaEntity.serializer()), elements)
         }
 
     /** One entity's state; fails as [Failure.Gone] only once Home Assistant itself says it no longer has it. */
     suspend fun state(entityId: String, deadline: Deadline = Deadline(READ_MS)): HaEntity =
         get("api/states/$entityId", deadline, refusal = ::entityGone) { text ->
-            json.decodeFromString(HaEntity.serializer(), text).takeIf { it.entityId == entityId && it.state.isNotEmpty() }
+            val element = json.parseToJsonElement(text)
+            if (!hasState(element)) return@get null
+            json.decodeFromJsonElement(HaEntity.serializer(), element).takeIf { it.entityId == entityId }
         }
 
     /**
@@ -178,3 +187,6 @@ internal class HaClient(
         }
     }
 }
+
+// Whether [element] is an entity with a state written as a string, empty or not.
+private fun hasState(element: JsonElement): Boolean = ((element as? JsonObject)?.get("state") as? JsonPrimitive)?.isString == true

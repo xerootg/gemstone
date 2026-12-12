@@ -165,6 +165,21 @@ class HomeAssistantOfflineTest {
     }
 
     @Test
+    fun anEmptyStateIsStillAState() {
+        // Some integrations report an empty state; the read is Home Assistant's all the same.
+        val other = """{"entity_id":"sensor.status","state":"","attributes":{}}"""
+        slowHa(home, 0)
+        home.server.dispatcher.let { slow ->
+            home.server.dispatcher = object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest): MockResponse =
+                    if (request.path == "/api/states") MockResponse().setBody("[$LOCK,$other]") else slow.dispatch(request)
+            }
+        }
+        outside.server.shutdown()
+        assertEquals(listOf("locked", ""), runBlocking { client(route()).states() }.map { it.state })
+    }
+
+    @Test
     fun withNoNetworkAtAllNothingIsTried() {
         assertTrue(attemptsOn(HaAddresses(outsideUrl, homeUrl), NetNow(any = false, wifi = null, key = "none")).isEmpty())
     }
