@@ -47,7 +47,7 @@ data class KeptItem(
             album = item.album,
             artwork = item.artwork,
             durationMs = item.durationMs,
-            artistId = (item as? Track)?.artistId?.encoded,
+            artistId = item.artistId?.encoded,
             albumId = (item as? Track)?.albumId?.encoded,
         )
     }

@@ -2,6 +2,7 @@ package io.github.xerootg.gemstone.offline
 
 import io.github.xerootg.gemstone.media.LateAddress
 import io.github.xerootg.gemstone.media.MediaId
+import io.github.xerootg.gemstone.media.Playable
 import io.github.xerootg.gemstone.media.Track
 import io.github.xerootg.gemstone.sources.feeds.Blobs
 import org.junit.Assert.assertEquals
@@ -17,6 +18,22 @@ class KeptBookTest {
     private val b = item("b")
     private val c = item("c")
     private val album = KeptGroup("subsonic-1:album:al", "album", "artist")
+
+    @Test
+    fun aSongKeptFromTheQueueKeepsItsArtistLink() {
+        // A song read back from the player is a plain playable, not a Track, but carries its link.
+        val artist = MediaId("subsonic-1", MediaId.Kind.Artist, "ar")
+        val queued = object : Playable {
+            override val id = MediaId("subsonic-1", MediaId.Kind.Track, "q")
+            override val title = "song"
+            override val subtitle = "artist"
+            override val artwork: String? = null
+            override val uri = ""
+            override val durationMs = 0L
+            override val artistId = artist
+        }
+        assertEquals(artist.encoded, KeptItem.of(queued).artistId)
+    }
 
     @Test
     fun keepingAloneAndAsAGroup() {
