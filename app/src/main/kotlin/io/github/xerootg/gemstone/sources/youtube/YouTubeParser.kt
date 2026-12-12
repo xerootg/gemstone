@@ -32,9 +32,11 @@ internal object YouTubeParser {
         val found = ArrayList<YouTubeChannel>()
         val seen = HashSet<String>()
         var continuation: String? = null
-        var sawKnownContainer = false
+        var sawLeaf = false
+        var sawExpectedEmptyOrSkip = false
 
         fun addChannel(channel: YouTubeChannel?) {
+            sawLeaf = true
             if (channel != null && seen.add(channel.channelId)) found += channel
         }
 
@@ -45,53 +47,48 @@ internal object YouTubeParser {
                     continue
                 }
                 el.at("channelRenderer")?.let {
-                    sawKnownContainer = true
                     addChannel(channelRenderer(it))
                     continue
                 }
                 el.at("gridChannelRenderer")?.let {
-                    sawKnownContainer = true
                     addChannel(channelRenderer(it))
                     continue
                 }
                 el.at("richItemRenderer", "content")?.let { content ->
-                    content.at("channelRenderer")?.let {
-                        sawKnownContainer = true
-                        addChannel(channelRenderer(it))
-                    }
-                    content.at("gridChannelRenderer")?.let {
-                        sawKnownContainer = true
-                        addChannel(channelRenderer(it))
+                    val renderer = content.at("channelRenderer") ?: content.at("gridChannelRenderer")
+                    if (renderer != null) {
+                        addChannel(channelRenderer(renderer))
+                    } else if (isEmptyMessage(content)) {
+                        sawExpectedEmptyOrSkip = true
+                    } else {
+                        sawLeaf = true
                     }
                     continue
                 }
                 el.at("itemSectionRenderer", "contents").arr()?.let {
-                    sawKnownContainer = true
                     visit(it)
                     continue
                 }
                 el.at("shelfRenderer", "content")?.let { content ->
-                    content.at("expandedShelfContentsRenderer", "items").arr()?.let {
-                        sawKnownContainer = true
-                        visit(it)
-                    }
-                    content.at("gridRenderer", "items").arr()?.let {
-                        sawKnownContainer = true
-                        visit(it)
-                    }
+                    val nested = content.at("expandedShelfContentsRenderer", "items").arr()
+                        ?: content.at("gridRenderer", "items").arr()
+                    if (nested != null) visit(nested) else sawLeaf = true
                     continue
                 }
                 el.at("gridRenderer", "items").arr()?.let {
-                    sawKnownContainer = true
                     visit(it)
                     continue
                 }
-                if (isEmptyMessage(el)) sawKnownContainer = true
+                if (isEmptyMessage(el)) {
+                    sawExpectedEmptyOrSkip = true
+                } else {
+                    sawLeaf = true
+                }
             }
         }
 
         visit(raw)
-        if (raw.isNotEmpty() && found.isEmpty() && continuation == null && !sawKnownContainer) {
+        if (sawLeaf && found.isEmpty() && continuation == null && !sawExpectedEmptyOrSkip) {
             changed("no recognised channel entries")
         }
         return YouTubePage(found, continuation)
@@ -113,9 +110,11 @@ internal object YouTubeParser {
         val found = ArrayList<YouTubeVideo>()
         val seen = HashSet<String>()
         var continuation: String? = null
-        var sawKnownOrIgnored = false
+        var sawLeaf = false
+        var sawSkippedOrEmpty = false
 
         fun addVideo(video: YouTubeVideo?) {
+            sawLeaf = true
             if (video != null && seen.add(video.videoId)) found += video
         }
 
@@ -126,61 +125,65 @@ internal object YouTubeParser {
                     continue
                 }
                 el.at("videoRenderer")?.let {
-                    sawKnownOrIgnored = true
                     addVideo(videoRenderer(it, fallbackChannelName, fallbackChannelId))
                     continue
                 }
                 el.at("gridVideoRenderer")?.let {
-                    sawKnownOrIgnored = true
                     addVideo(videoRenderer(it, fallbackChannelName, fallbackChannelId))
                     continue
                 }
                 el.at("lockupViewModel")?.let {
-                    sawKnownOrIgnored = true
                     addVideo(lockupVideo(it, fallbackChannelName, fallbackChannelId))
                     continue
                 }
                 el.at("richItemRenderer", "content")?.let { content ->
-                    sawKnownOrIgnored = true
-                    content.at("videoRenderer")?.let { addVideo(videoRenderer(it, fallbackChannelName, fallbackChannelId)) }
-                        ?: content.at("gridVideoRenderer")?.let { addVideo(videoRenderer(it, fallbackChannelName, fallbackChannelId)) }
-                        ?: content.at("lockupViewModel")?.let { addVideo(lockupVideo(it, fallbackChannelName, fallbackChannelId)) }
+                    when {
+                        content.at("videoRenderer") != null -> addVideo(videoRenderer(content.at("videoRenderer")!!, fallbackChannelName, fallbackChannelId))
+                        content.at("gridVideoRenderer") != null -> addVideo(videoRenderer(content.at("gridVideoRenderer")!!, fallbackChannelName, fallbackChannelId))
+                        content.at("lockupViewModel") != null -> addVideo(lockupVideo(content.at("lockupViewModel")!!, fallbackChannelName, fallbackChannelId))
+                        isSkippableSearchOrFeedItem(content) || isEmptyMessage(content) -> sawSkippedOrEmpty = true
+                        else -> sawLeaf = true
+                    }
                     continue
                 }
                 el.at("itemSectionRenderer", "contents").arr()?.let {
-                    sawKnownOrIgnored = true
                     visit(it)
                     continue
                 }
                 el.at("richSectionRenderer", "content")?.let { content ->
-                    sawKnownOrIgnored = true
-                    // Skip Shorts shelves; read ordinary video shelves if present.
-                    content.at("shelfRenderer", "content")?.let { shelf ->
-                        shelf.at("gridRenderer", "items").arr()?.let(::visit)
-                        shelf.at("expandedShelfContentsRenderer", "items").arr()?.let(::visit)
+                    val shelf = content.at("shelfRenderer", "content")
+                    if (shelf != null) {
+                        val nested = shelf.at("gridRenderer", "items").arr()
+                            ?: shelf.at("expandedShelfContentsRenderer", "items").arr()
+                        if (nested != null) visit(nested) else sawLeaf = true
+                    } else if (isSkippableSearchOrFeedItem(content) || isEmptyMessage(content)) {
+                        sawSkippedOrEmpty = true
+                    } else {
+                        sawLeaf = true
                     }
                     continue
                 }
                 el.at("shelfRenderer", "content")?.let { content ->
-                    sawKnownOrIgnored = true
-                    content.at("gridRenderer", "items").arr()?.let(::visit)
-                    content.at("expandedShelfContentsRenderer", "items").arr()?.let(::visit)
-                    content.at("verticalListRenderer", "items").arr()?.let(::visit)
+                    val nested = content.at("gridRenderer", "items").arr()
+                        ?: content.at("expandedShelfContentsRenderer", "items").arr()
+                        ?: content.at("verticalListRenderer", "items").arr()
+                    if (nested != null) visit(nested) else sawLeaf = true
                     continue
                 }
                 el.at("gridRenderer", "items").arr()?.let {
-                    sawKnownOrIgnored = true
                     visit(it)
                     continue
                 }
                 if (isSkippableSearchOrFeedItem(el) || isEmptyMessage(el)) {
-                    sawKnownOrIgnored = true
+                    sawSkippedOrEmpty = true
+                } else {
+                    sawLeaf = true
                 }
             }
         }
 
         visit(raw)
-        if (raw.isNotEmpty() && found.isEmpty() && continuation == null && !sawKnownOrIgnored) {
+        if (sawLeaf && found.isEmpty() && continuation == null && !sawSkippedOrEmpty) {
             changed("no recognised video entries")
         }
         return YouTubePage(found, continuation)
@@ -202,10 +205,18 @@ internal object YouTubeParser {
             answer.at("onResponseReceivedCommands").arr(),
             answer.at("onResponseReceivedEndpoints").arr(),
         )
+        // Prefer appendContinuationItemsAction across all containers so a preceding header reload
+        // slot does not hide the feed's appended items.
         for (actions in containers) {
             for (action in actions) {
                 action.at("appendContinuationItemsAction", "continuationItems").arr()?.let { return it }
-                action.at("reloadContinuationItemsCommand", "continuationItems").arr()?.let { return it }
+            }
+        }
+        for (actions in containers) {
+            for (action in actions) {
+                val reload = action.at("reloadContinuationItemsCommand") ?: continue
+                if (reload.at("slot").str() == "RELOAD_CONTINUATION_SLOT_HEADER") continue
+                reload.at("continuationItems").arr()?.let { return it }
             }
         }
         return null
@@ -249,8 +260,10 @@ internal object YouTubeParser {
     ): YouTubeVideo? {
         val contentType = node.at("contentType").str()
         if (contentType != null && contentType != "LOCKUP_CONTENT_TYPE_VIDEO") return null
+        val onTap = node.at("rendererContext", "commandContext", "onTap", "innertubeCommand")
+        if (onTap.at("reelWatchEndpoint") != null) return null
         val videoId = node.at("contentId").str()?.takeIf { it.isNotBlank() }
-            ?: node.at("rendererContext", "commandContext", "onTap", "innertubeCommand", "watchEndpoint", "videoId").str()?.takeIf { it.isNotBlank() }
+            ?: onTap.at("watchEndpoint", "videoId").str()?.takeIf { it.isNotBlank() }
             ?: return null
         val meta = node.at("metadata", "lockupMetadataViewModel")
         val title = meta.at("title", "content").str()?.trim()?.takeIf { it.isNotEmpty() } ?: return null
@@ -258,12 +271,8 @@ internal object YouTubeParser {
         val parts = rows.flatMap { row ->
             row.at("metadataParts").arr().orEmpty().mapNotNull { it.at("text", "content").str()?.trim()?.takeIf(String::isNotEmpty) }
         }
-        val channelName = when {
-            fallbackChannelName.isNotEmpty() && parts.size <= 2 -> fallbackChannelName
-            parts.isNotEmpty() -> parts[0]
-            else -> fallbackChannelName
-        }
-        val extra = if (channelName == parts.firstOrNull()) parts.drop(1) else parts
+        val channelName = fallbackChannelName.ifEmpty { parts.firstOrNull().orEmpty() }
+        val extra = if (fallbackChannelName.isEmpty() && parts.isNotEmpty()) parts.drop(1) else parts
         val views = extra.firstOrNull { it.contains("view", ignoreCase = true) || it.contains("watching", ignoreCase = true) }.orEmpty()
         val published = extra.firstOrNull { it != views }.orEmpty()
         val channelId = meta.at("image", "decoratedAvatarViewModel", "rendererContext", "commandContext", "onTap", "innertubeCommand", "browseEndpoint", "browseId").str()

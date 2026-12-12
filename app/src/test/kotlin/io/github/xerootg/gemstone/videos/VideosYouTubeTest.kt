@@ -108,5 +108,44 @@ class VideosYouTubeTest {
         advanceUntilIdle()
         assertTrue(state.items.isEmpty())
         assertEquals(YouTubeTrouble.SignedOut, state.trouble)
+        assertNull(state.moreTrouble)
+    }
+
+    @Test
+    fun feedStateSeparatesPaginationTroubleFromRefreshTrouble() = runTest {
+        var failMore: YouTubeTrouble? = YouTubeTrouble.Unreachable
+        val state = YouTubeFeedState<YouTubeVideo>(this, YouTubeVideo::videoId) { token, _ ->
+            if (token == null) {
+                YouTubeResult.Ok(
+                    YouTubePage(
+                        listOf(YouTubeVideo("v1", "One", "Chan", "UC1", "5:00", "1h ago", "", null)),
+                        "tok2",
+                    ),
+                )
+            } else {
+                failMore?.let { YouTubeResult.Failed(it) } ?: YouTubeResult.Ok(
+                    YouTubePage(
+                        listOf(YouTubeVideo("v2", "Two", "Chan", "UC1", "6:00", "2h ago", "", null)),
+                        null,
+                    ),
+                )
+            }
+        }
+
+        state.load(fresh = false)
+        advanceUntilIdle()
+        assertEquals(listOf("v1"), state.items.map { it.videoId })
+
+        state.loadMore()
+        advanceUntilIdle()
+        assertEquals(listOf("v1"), state.items.map { it.videoId })
+        assertNull(state.trouble)
+        assertEquals(YouTubeTrouble.Unreachable, state.moreTrouble)
+
+        failMore = null
+        state.loadMore()
+        advanceUntilIdle()
+        assertEquals(listOf("v1", "v2"), state.items.map { it.videoId })
+        assertNull(state.moreTrouble)
     }
 }

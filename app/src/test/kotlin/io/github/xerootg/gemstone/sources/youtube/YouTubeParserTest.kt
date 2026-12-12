@@ -378,6 +378,53 @@ class YouTubeParserTest {
         val page = YouTubeParser.subscriptions(emptyFeed)
         assertTrue(page.items.isEmpty())
         assertNull(page.continuation)
+
+        // Renamed renderer inside a valid richGridRenderer must fail with Changed, not look empty.
+        var threwForBrokenLeaf = false
+        try {
+            YouTubeParser.subscriptions(
+                obj(
+                    """
+                    {
+                      "contents": {
+                        "twoColumnBrowseResultsRenderer": {
+                          "tabs": [{
+                            "tabRenderer": {
+                              "selected": true,
+                              "content": {
+                                "richGridRenderer": {
+                                  "contents": [
+                                    {"richItemRenderer": {"content": {"videoRenderer": {"renamedId": "x"}}}}
+                                  ]
+                                }
+                              }
+                            }
+                          }]
+                        }
+                      }
+                    }
+                    """.trimIndent(),
+                ),
+            )
+        } catch (e: YouTubeException) {
+            threwForBrokenLeaf = e.kind == YouTubeException.Kind.Changed
+        }
+        assertTrue(threwForBrokenLeaf)
+
+        // Header reload command preceding appendContinuationItemsAction must not mask feed items.
+        val mixedContinuation = obj(
+            """
+            {
+              "onResponseReceivedActions": [
+                {"reloadContinuationItemsCommand": {"slot": "RELOAD_CONTINUATION_SLOT_HEADER", "continuationItems": []}},
+                {"appendContinuationItemsAction": {"continuationItems": [
+                  {"richItemRenderer": {"content": {"videoRenderer": {"videoId": "after_hdr", "title": {"simpleText": "After Header"}, "ownerText": {"simpleText": "Chan"}}}}}
+                ]}}
+              ]
+            }
+            """.trimIndent(),
+        )
+        assertEquals(listOf("after_hdr"), YouTubeParser.subscriptions(mixedContinuation).items.map { it.videoId })
     }
 
     @Test

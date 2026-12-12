@@ -36,10 +36,10 @@ class YouTubeVideos internal constructor(
     suspend fun channelVideos(channel: YouTubeChannel, token: String? = null, fresh: Boolean = false): YouTubeResult<YouTubeVideo> =
         guard { client.channelVideos(channel.channelId, token, fresh) { YouTubeParser.channelVideos(it, channel) } }
 
-    suspend fun search(query: String, token: String? = null): YouTubeResult<YouTubeVideo> {
+    suspend fun search(query: String, token: String? = null, fresh: Boolean = false): YouTubeResult<YouTubeVideo> {
         val trimmed = query.trim()
         if (trimmed.isEmpty()) return YouTubeResult.Ok(YouTubePage(emptyList(), null))
-        return guard { client.search(trimmed, token, YouTubeParser::search) }
+        return guard { client.search(trimmed, token, fresh, YouTubeParser::search) }
     }
 
     /** Plain, specific error line for each failure kind. */

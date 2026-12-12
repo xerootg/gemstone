@@ -88,11 +88,16 @@ internal fun YtMusicSettings(app: GemApp, open: (Screen, HeroOrigin?) -> Unit) {
     Explain(YtMusicDetail)
     ChoiceGroup {
         SettingRow("on", selected = musicOn, spoken = "youtube music, on") {
-            if (confirmOff == "music") confirmOff = null
+            confirmOff = null
             prefs.chooseYtMusic(true)
         }
         SettingRow("off", selected = !musicOn, spoken = "youtube music, off") {
-            if (musicOn && !videosOn && mayBeSignedIn) confirmOff = "music" else prefs.chooseYtMusic(false)
+            if (musicOn && !videosOn && mayBeSignedIn) {
+                confirmOff = "music"
+            } else {
+                confirmOff = null
+                prefs.chooseYtMusic(false)
+            }
         }
     }
     Spacer(Modifier.height(gemUnits(12f)))
@@ -132,7 +137,10 @@ internal fun YtMusicSettings(app: GemApp, open: (Screen, HeroOrigin?) -> Unit) {
                 else -> "likes and dislikes go to your account, and your library and picks show in the marketplace."
             }
             Explain("signed in as ${now.name}. $scopeNote")
-            SettingRow("sign out") { account.signOut() }
+            SettingRow("sign out") {
+                confirmOff = null
+                account.signOut()
+            }
             if (musicOn) RatingOffer(account)
         }
         is YtMusicAccount.State.SignedOut -> {

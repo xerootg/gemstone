@@ -18,12 +18,14 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -102,6 +104,8 @@ internal class YouTubeFeedState<T>(
         private set
     var trouble by mutableStateOf<YouTubeTrouble?>(null)
         private set
+    var moreTrouble by mutableStateOf<YouTubeTrouble?>(null)
+        private set
     var loadedOnce by mutableStateOf(false)
         private set
 
@@ -114,6 +118,7 @@ internal class YouTubeFeedState<T>(
         loading = true
         loadingMore = false
         trouble = null
+        moreTrouble = null
         job = scope.launch {
             val result = fetch(null, fresh)
             if (turn != generation) return@launch
@@ -124,6 +129,7 @@ internal class YouTubeFeedState<T>(
                     items = result.page.items
                     continuation = result.page.continuation
                     trouble = null
+                    moreTrouble = null
                 }
                 is YouTubeResult.Failed -> {
                     trouble = result.trouble
@@ -141,7 +147,7 @@ internal class YouTubeFeedState<T>(
         if (loading || loadingMore) return
         val turn = generation
         loadingMore = true
-        trouble = null
+        moreTrouble = null
         job = scope.launch {
             val result = fetch(token, false)
             if (turn != generation) return@launch
@@ -151,10 +157,17 @@ internal class YouTubeFeedState<T>(
                     val seen = items.mapTo(HashSet(), keyOf)
                     items = items + result.page.items.filter { seen.add(keyOf(it)) }
                     continuation = result.page.continuation
-                    trouble = null
+                    moreTrouble = null
                 }
                 is YouTubeResult.Failed -> {
-                    trouble = result.trouble
+                    if (result.trouble == YouTubeTrouble.SignedOut) {
+                        items = emptyList()
+                        continuation = null
+                        trouble = YouTubeTrouble.SignedOut
+                        moreTrouble = null
+                    } else {
+                        moreTrouble = result.trouble
+                    }
                 }
             }
         }
@@ -168,19 +181,23 @@ internal class YouTubeFeedState<T>(
         loading = false
         loadingMore = false
         trouble = null
+        moreTrouble = null
         loadedOnce = false
     }
 }
 
 /** Triggers [onNearEnd] when [state] scrolls within [NearEndThreshold] items of the end. */
 @Composable
-internal fun WatchNearEnd(state: LazyListState, itemCount: Int, hasMore: Boolean, onNearEnd: () -> Unit) {
-    LaunchedEffect(state, itemCount, hasMore) {
-        if (!hasMore || itemCount == 0) return@LaunchedEffect
+internal fun WatchNearEnd(state: LazyListState, itemCount: Int, continuation: String?, onNearEnd: () -> Unit) {
+    val latest by rememberUpdatedState(onNearEnd)
+    LaunchedEffect(state, itemCount, continuation) {
+        if (continuation == null) return@LaunchedEffect
         snapshotFlow {
-            val lastVisible = state.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1
-            lastVisible >= itemCount - NearEndThreshold
-        }.distinctUntilChanged().collect { near -> if (near) onNearEnd() }
+            val info = state.layoutInfo
+            val total = info.totalItemsCount
+            val lastVisible = info.visibleItemsInfo.lastOrNull()?.index ?: -1
+            total > 0 && lastVisible >= total - NearEndThreshold
+        }.distinctUntilChanged().collect { near -> if (near) latest() }
     }
 }
 
@@ -201,6 +218,7 @@ internal fun YouTubeSubscriptionsSection(
     val feed = remember(yt, revision) {
         YouTubeFeedState(scope, YouTubeVideo::videoId) { token, fresh -> yt.subscriptions(token, fresh) }
     }
+    DisposableEffect(feed) { onDispose { feed.reset() } }
     var linkError by remember { mutableStateOf<String?>(null) }
 
     when (val state = accountState) {
@@ -220,7 +238,7 @@ internal fun YouTubeSubscriptionsSection(
     }
 
     val listState = rememberLazyListState()
-    WatchNearEnd(listState, feed.items.size, feed.continuation != null, feed::loadMore)
+    WatchNearEnd(listState, feed.items.size, feed.continuation, feed::loadMore)
     val pull = rememberPullDown {
         linkError = null
         feed.load(fresh = true)
@@ -242,9 +260,7 @@ internal fun YouTubeSubscriptionsSection(
                 } else {
                     EmptyLine(
                         yt.troubleLine(problem),
-                        Modifier.gemPress(highlight = palette.text) {
-                            if (feed.items.isEmpty()) feed.load(fresh = true) else feed.loadMore()
-                        },
+                        Modifier.gemPress(highlight = palette.text) { feed.load(fresh = true) },
                     )
                 }
             }
@@ -266,6 +282,14 @@ internal fun YouTubeSubscriptionsSection(
         if (feed.loadingMore) {
             item(key = "loading-more") { LoadingLine() }
         }
+        feed.moreTrouble?.let { problem ->
+            item(key = "more-trouble") {
+                EmptyLine(
+                    yt.troubleLine(problem),
+                    Modifier.gemPress(highlight = palette.text, onClick = feed::loadMore),
+                )
+            }
+        }
     }
 }
 
@@ -286,6 +310,7 @@ internal fun YouTubeChannelsSection(
     val feed = remember(yt, revision) {
         YouTubeFeedState(scope, YouTubeChannel::channelId) { token, fresh -> yt.channels(token, fresh) }
     }
+    DisposableEffect(feed) { onDispose { feed.reset() } }
     var linkError by remember { mutableStateOf<String?>(null) }
 
     when (val state = accountState) {
@@ -305,7 +330,7 @@ internal fun YouTubeChannelsSection(
     }
 
     val listState = rememberLazyListState()
-    WatchNearEnd(listState, feed.items.size, feed.continuation != null, feed::loadMore)
+    WatchNearEnd(listState, feed.items.size, feed.continuation, feed::loadMore)
     val pull = rememberPullDown {
         linkError = null
         feed.load(fresh = true)
@@ -327,9 +352,7 @@ internal fun YouTubeChannelsSection(
                 } else {
                     EmptyLine(
                         yt.troubleLine(problem),
-                        Modifier.gemPress(highlight = palette.text) {
-                            if (feed.items.isEmpty()) feed.load(fresh = true) else feed.loadMore()
-                        },
+                        Modifier.gemPress(highlight = palette.text) { feed.load(fresh = true) },
                     )
                 }
             }
@@ -349,6 +372,14 @@ internal fun YouTubeChannelsSection(
         }
         if (feed.loadingMore) {
             item(key = "loading-more") { LoadingLine() }
+        }
+        feed.moreTrouble?.let { problem ->
+            item(key = "more-trouble") {
+                EmptyLine(
+                    yt.troubleLine(problem),
+                    Modifier.gemPress(highlight = palette.text, onClick = feed::loadMore),
+                )
+            }
         }
     }
 }
@@ -371,14 +402,15 @@ internal fun YouTubeSearchSection(
     var linkError by remember { mutableStateOf<String?>(null) }
 
     val feed = remember(yt, submitted) {
-        YouTubeFeedState(scope, YouTubeVideo::videoId) { token, _ -> yt.search(submitted, token) }
+        YouTubeFeedState(scope, YouTubeVideo::videoId) { token, fresh -> yt.search(submitted, token, fresh) }
     }
+    DisposableEffect(feed) { onDispose { feed.reset() } }
     LaunchedEffect(submitted) {
         if (submitted.isNotEmpty() && !feed.loadedOnce && !feed.loading) feed.load(fresh = false)
     }
 
     val listState = rememberLazyListState()
-    WatchNearEnd(listState, feed.items.size, feed.continuation != null, feed::loadMore)
+    WatchNearEnd(listState, feed.items.size, feed.continuation, feed::loadMore)
 
     Column(Modifier.fillMaxSize().imePadding()) {
         Spacer(Modifier.height(gemUnits(8f)))
@@ -418,9 +450,7 @@ internal fun YouTubeSearchSection(
                     item(key = "trouble") {
                         EmptyLine(
                             yt.troubleLine(problem),
-                            Modifier.gemPress(highlight = palette.text) {
-                                if (feed.items.isEmpty()) feed.load(fresh = true) else feed.loadMore()
-                            },
+                            Modifier.gemPress(highlight = palette.text) { feed.load(fresh = true) },
                         )
                     }
                 }
@@ -440,6 +470,14 @@ internal fun YouTubeSearchSection(
                 }
                 if (feed.loadingMore) {
                     item(key = "loading-more") { LoadingLine() }
+                }
+                feed.moreTrouble?.let { problem ->
+                    item(key = "more-trouble") {
+                        EmptyLine(
+                            yt.troubleLine(problem),
+                            Modifier.gemPress(highlight = palette.text, onClick = feed::loadMore),
+                        )
+                    }
                 }
             }
         }

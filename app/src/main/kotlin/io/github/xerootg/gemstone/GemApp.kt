@@ -116,6 +116,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -391,6 +392,7 @@ class GemApp : Application() {
             KeystoreSecretBox(),
             phoneRatings = { localMedia.phoneRatings(YtMusicSource.NAME) },
             clearBrowser = { CoroutineScope(Dispatchers.Main).launch { clearBrowserData(this@GemApp) } },
+            musicEnabled = { prefs.ytMusic.value },
         )
         // Its tokens are sealed beside the servers' sign-ins, so the backup rules leave them out too;
         // the notes read with them are kept outside backups, and wiped with the account.
@@ -452,6 +454,10 @@ class GemApp : Application() {
         val switches = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         val ytMusic = CatalogueSwitch(prefs.ytMusic, switches) { ytMusicCatalogue(http, ytMusicAccount) }
         youTubeVideos = youTubeVideos(http, ytMusicAccount, prefs.ytVideos)
+        // Switching YouTube Music on while already signed in loads its ratings and checks the phone-ratings offer.
+        switches.launch {
+            prefs.ytMusic.drop(1).collect { on -> if (on) ytMusicAccount.onMusicEnabled() }
+        }
         // Switching both YouTube Music and YouTube videos off signs out, however it came about; the settings page asks first.
         switches.launch {
             combine(prefs.ytMusic, prefs.ytVideos) { music, videos -> music || videos }

@@ -181,6 +181,7 @@ class YouTubeClientTest {
     @Test
     fun cachesResponsesRefreshesWhenFreshEvictsParseErrorsAndStopsWhenDisabled() = runBlocking {
         server.enqueue(MockResponse().setResponseCode(200).setBody(searchJson))
+        server.enqueue(MockResponse().setResponseCode(200).setBody(searchJson))
         server.enqueue(MockResponse().setResponseCode(200).setBody("""{"broken":true}"""))
         server.enqueue(MockResponse().setResponseCode(200).setBody(searchJson))
         val enabled = AtomicBoolean(true)
@@ -191,6 +192,10 @@ class YouTubeClientTest {
         assertEquals(1, client.search("metro", read = YouTubeParser::search).items.size)
         assertEquals(1, server.requestCount)
 
+        // Fresh search bypasses cache.
+        assertEquals(1, client.search("metro", fresh = true, read = YouTubeParser::search).items.size)
+        assertEquals(2, server.requestCount)
+
         // Parse failure evicts the cached entry so a retry asks the server again.
         var threwChanged = false
         try {
@@ -200,17 +205,17 @@ class YouTubeClientTest {
         }
         assertTrue(threwChanged)
         assertEquals(1, client.search("bad", read = YouTubeParser::search).items.size)
-        assertEquals(3, server.requestCount)
+        assertEquals(4, server.requestCount)
 
-        // Switched off makes zero network requests.
+        // Switched off refuses even a previously cached query and makes zero network requests.
         enabled.set(false)
         var kind: YouTubeException.Kind? = null
         try {
-            client.search("off", read = YouTubeParser::search)
+            client.search("metro", read = YouTubeParser::search)
         } catch (e: YouTubeException) {
             kind = e.kind
         }
         assertEquals(YouTubeException.Kind.Unreachable, kind)
-        assertEquals(3, server.requestCount)
+        assertEquals(4, server.requestCount)
     }
 }

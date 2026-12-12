@@ -33,7 +33,16 @@ fun ytMusicAccount(
     box: SecretBox,
     phoneRatings: suspend () -> Map<String, Rating>,
     clearBrowser: () -> Unit,
-): YtMusicAccount = YtMusicAccount(values, box, { YtMusicClient(http, holder = it) }, phoneRatings, clearBrowser, CoroutineScope(SupervisorJob() + Dispatchers.IO))
+    musicEnabled: () -> Boolean = { true },
+): YtMusicAccount = YtMusicAccount(
+    values,
+    box,
+    { YtMusicClient(http, holder = it) },
+    phoneRatings,
+    clearBrowser,
+    CoroutineScope(SupervisorJob() + Dispatchers.IO),
+    musicEnabled = musicEnabled,
+)
 
 /**
  * The catalogue around its parts, all sharing [off]: closing it sets that, so the client and the

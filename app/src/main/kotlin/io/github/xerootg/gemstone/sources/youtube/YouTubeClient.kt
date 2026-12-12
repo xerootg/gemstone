@@ -1,6 +1,7 @@
 package io.github.xerootg.gemstone.sources.youtube
 
 import io.github.xerootg.gemstone.sources.fetch
+import io.github.xerootg.gemstone.sources.followsNoRedirects
 import io.github.xerootg.gemstone.sources.ytmusic.YtMusicParser
 import io.github.xerootg.gemstone.sources.ytmusic.YtSession
 import io.github.xerootg.gemstone.sources.ytmusic.YtSessionHolder
@@ -64,7 +65,7 @@ internal class YouTubeClient(
     private val asking = Array(LOCKS) { Mutex() }
 
     // Signed calls never follow a redirect: one to another host would carry the session with it.
-    private val signedHttp: OkHttpClient by lazy { http.newBuilder().followRedirects(false).followSslRedirects(false).build() }
+    private val signedHttp: OkHttpClient by lazy { http.followsNoRedirects() }
 
     suspend fun <T> subscriptions(token: String? = null, fresh: Boolean = false, read: (JsonObject) -> T): T =
         reading(YouTubeInterface.BROWSE, signed = true, fresh = fresh, read = read) {
@@ -86,8 +87,8 @@ internal class YouTubeClient(
             }
         }
 
-    suspend fun <T> search(query: String, token: String? = null, read: (JsonObject) -> T): T =
-        reading(YouTubeInterface.SEARCH, signed = false, fresh = false, read = read) {
+    suspend fun <T> search(query: String, token: String? = null, fresh: Boolean = false, read: (JsonObject) -> T): T =
+        reading(YouTubeInterface.SEARCH, signed = false, fresh = fresh, read = read) {
             if (token != null) {
                 put("continuation", token)
             } else {
@@ -106,6 +107,7 @@ internal class YouTubeClient(
         read: (JsonObject) -> T,
         fields: JsonObjectBuilder.() -> Unit,
     ): T {
+        if (!enabled()) throw YouTubeException(YouTubeException.Kind.Unreachable, "switched off")
         val (url, body) = request(endpoint, fields)
         val generation = if (signed) holder?.generation else null
         val key = keyOf(url, body, generation)
@@ -151,7 +153,10 @@ internal class YouTubeClient(
 
     private suspend fun cached(url: HttpUrl, body: String, signed: Boolean, key: String, generation: Int?): JsonObject {
         return asking[Math.floorMod(key.hashCode(), LOCKS)].withLock {
-            synchronized(kept) { kept[key]?.takeIf { clock() - it.at < KEEP_MS }?.answer } ?: ask(url, body, signed).also { answer ->
+            synchronized(kept) {
+                if (!enabled()) throw YouTubeException(YouTubeException.Kind.Unreachable, "switched off")
+                kept[key]?.takeIf { clock() - it.at < KEEP_MS }?.answer
+            } ?: ask(url, body, signed).also { answer ->
                 synchronized(kept) {
                     if (enabled() && (!signed || generation == holder?.generation)) kept[key] = Kept(clock(), answer)
                 }

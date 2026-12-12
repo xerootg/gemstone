@@ -3,6 +3,7 @@ package io.github.xerootg.gemstone.videos
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -47,6 +48,7 @@ fun YouTubeChannelPage(app: GemApp, channel: YouTubeChannel, open: (Screen, Hero
     val feed = remember(yt, channel.channelId) {
         YouTubeFeedState(scope, YouTubeVideo::videoId) { token, fresh -> yt.channelVideos(channel, token, fresh) }
     }
+    DisposableEffect(feed) { onDispose { feed.reset() } }
     var linkError by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(channel.channelId) {
@@ -54,7 +56,7 @@ fun YouTubeChannelPage(app: GemApp, channel: YouTubeChannel, open: (Screen, Hero
     }
 
     val listState = rememberLazyListState()
-    WatchNearEnd(listState, feed.items.size, feed.continuation != null, feed::loadMore)
+    WatchNearEnd(listState, feed.items.size, feed.continuation, feed::loadMore)
     val pull = rememberPullDown {
         linkError = null
         feed.load(fresh = true)
@@ -89,9 +91,7 @@ fun YouTubeChannelPage(app: GemApp, channel: YouTubeChannel, open: (Screen, Hero
                 item(key = "trouble") {
                     EmptyLine(
                         yt.troubleLine(problem),
-                        Modifier.gemPress(highlight = palette.text) {
-                            if (feed.items.isEmpty()) feed.load(fresh = true) else feed.loadMore()
-                        },
+                        Modifier.gemPress(highlight = palette.text) { feed.load(fresh = true) },
                     )
                 }
             }
@@ -112,6 +112,14 @@ fun YouTubeChannelPage(app: GemApp, channel: YouTubeChannel, open: (Screen, Hero
             }
             if (feed.loadingMore) {
                 item(key = "loading-more") { LoadingLine() }
+            }
+            feed.moreTrouble?.let { problem ->
+                item(key = "more-trouble") {
+                    EmptyLine(
+                        yt.troubleLine(problem),
+                        Modifier.gemPress(highlight = palette.text, onClick = feed::loadMore),
+                    )
+                }
             }
         }
     }
