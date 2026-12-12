@@ -5,6 +5,7 @@ import io.github.xerootg.gemstone.media.SourceTrouble
 import io.github.xerootg.gemstone.data.HashedFiles
 import io.github.xerootg.gemstone.net.SavedAnswers
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.runBlocking
@@ -81,6 +82,32 @@ class ServerCallsTest {
         } catch (e: ServerException) {
             assertEquals(SourceTrouble.WrongSignIn, e.trouble)
         }
+        assertEquals(1, asked)
+    }
+
+    @Test
+    fun aCallBegunBeforeAChangeThatFailsAfterANewerOneAnsweredChangesNothing() = runBlocking {
+        val started = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        val old = async(kotlinx.coroutines.Dispatchers.Default) {
+            try {
+                calls.call("artists") {
+                    started.complete(Unit)
+                    release.await()
+                    throw ServerException(SourceTrouble.WrongSignIn, aboutServer = true, "401")
+                }
+            } catch (e: ServerException) {
+                null
+            }
+        }
+        started.await()
+        calls.changed()
+        assertEquals("answer to artists", ask("artists"))
+        release.complete(Unit)
+        old.await()
+        // The old call's failure does not put the source in trouble nor drop the newer answer.
+        assertNull(calls.access.value.trouble)
+        assertEquals("answer to artists", ask("artists"))
         assertEquals(1, asked)
     }
 

@@ -13,6 +13,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.builtins.serializer
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -33,6 +34,24 @@ class OutboxTest {
         // The app closed and opened again.
         val again = outboxes().of(me)
         assertEquals(listOf(entry.seq to "liked"), again.waiting().map { it.seq to it.value })
+    }
+
+    @Test
+    fun aChangeReplacedAfterItWasReadIsNeverMarkedOrSentInsteadOfTheNewOne() = kotlinx.coroutines.runBlocking {
+        val box = outboxes().of(me)
+        val old = box.put("song-1", "liked", coalesce = true)!!
+        // A newer change to the same song is put between reading the entry and marking it.
+        box.put("song-1", "disliked", coalesce = true)
+        assertFalse(box.sending(listOf(old)))
+        assertEquals(listOf(EntryState.Queued), box.entries.value.map { it.state })
+        // A round sends what is stored now, marked as on its way while it goes.
+        val sent = ArrayList<String>()
+        box.deliver({ entry ->
+            assertEquals(listOf(EntryState.Sending), box.entries.value.map { it.state })
+            sent += entry.value
+            Outcome.Sent
+        })
+        assertEquals(listOf("disliked"), sent)
     }
 
     @Test

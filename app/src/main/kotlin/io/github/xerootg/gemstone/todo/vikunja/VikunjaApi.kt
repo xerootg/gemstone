@@ -62,7 +62,12 @@ data class Issued(val jwt: String, val refresh: String?)
  * sent again and a task is never added twice. Every call names its server, as the owner may
  * change it; [server] is the address without the API's path.
  */
-class VikunjaApi(private val http: OkHttpClient, private val once: OkHttpClient) {
+class VikunjaApi(
+    private val http: OkHttpClient,
+    private val once: OkHttpClient,
+    /** The phone's clock, which [tasksMadeSince]'s time is on. */
+    private val clock: () -> Long = System::currentTimeMillis,
+) {
     /** The server's public facts, which say how to sign in. */
     suspend fun info(server: HttpUrl): VikunjaInfo = call(get(api(server, "info")), VikunjaInfo.serializer())
 
@@ -134,19 +139,30 @@ class VikunjaApi(private val http: OkHttpClient, private val once: OkHttpClient)
      * done elsewhere since was still made, so done ones are kept. When the pages run out first
      * (the bound on how many are read) it fails as [VikunjaException.Kind.Unsure]: part of the
      * tasks never stands in for all of them.
+     *
+     * [since] is on the phone's clock, the tasks' times on the server's: the two are told apart
+     * by the time the server gives with its first answer, so a server whose clock is behind the
+     * phone's never has a task it made passed over as too old. A server that gives no time is
+     * taken to keep the phone's.
      */
     internal suspend fun tasksMadeSince(server: HttpUrl, jwt: String, since: Long): List<VikunjaTask> {
         val query = mapOf("sort_by" to "created", "order_by" to "desc")
-        // A page whose oldest task was made before [since] holds the last of those wanted.
-        val enough = { page: List<VikunjaTask> -> page.lastOrNull()?.createdMillis?.let { it < since } == true }
+        var cutoff: Long? = null
+        val seen = { response: Response ->
+            if (cutoff == null) cutoff = since + (response.headers.getDate("Date")?.time?.let { it - clock() } ?: 0L)
+        }
+        // A page whose oldest task was made before the cutoff holds the last of those wanted.
+        val enough = { page: List<VikunjaTask> -> page.lastOrNull()?.createdMillis?.let { it < (cutoff ?: since) } == true }
         val tasks = try {
-            pages(server, jwt, listOf("tasks"), query, VikunjaTask.serializer(), enough, VikunjaException.Kind.Unsure)
+            pages(server, jwt, listOf("tasks"), query, VikunjaTask.serializer(), enough, VikunjaException.Kind.Unsure, seen)
         } catch (e: VikunjaException) {
             if (e.kind != VikunjaException.Kind.Missing) throw e
-            pages(server, jwt, listOf("tasks", "all"), query, VikunjaTask.serializer(), enough, VikunjaException.Kind.Unsure)
+            cutoff = null
+            pages(server, jwt, listOf("tasks", "all"), query, VikunjaTask.serializer(), enough, VikunjaException.Kind.Unsure, seen)
         }
         // A task that does not say when it was made may be one of them.
-        return tasks.filter { (it.createdMillis ?: Long.MAX_VALUE) >= since }.distinctBy { it.id }
+        val from = cutoff ?: since
+        return tasks.filter { (it.createdMillis ?: Long.MAX_VALUE) >= from }.distinctBy { it.id }
     }
 
     /** One task whole, as the server keeps it. */
@@ -171,6 +187,7 @@ class VikunjaApi(private val http: OkHttpClient, private val once: OkHttpClient)
         item: KSerializer<T>,
         enough: (List<T>) -> Boolean = { false },
         capped: VikunjaException.Kind = VikunjaException.Kind.Failed,
+        seen: (Response) -> Unit = {},
     ): List<T> {
         val all = ArrayList<T>()
         for (page in 1..MOST_PAGES) {
@@ -181,6 +198,7 @@ class VikunjaApi(private val http: OkHttpClient, private val once: OkHttpClient)
             }.build()
             val (items, last) = send(get(url, jwt)) { response ->
                 check(response)
+                seen(response)
                 val text = response.body?.string().orEmpty()
                 val items = parse(text, ListSerializer(item))
                 // The server's count of pages is the one to follow; a short page ends it only when it gives none.

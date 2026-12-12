@@ -58,6 +58,21 @@ class VikunjaTodoTest {
     private fun items() = todo.lists.value.flatMap { it.items }
 
     @Test
+    fun aTaskMadeByAServerWhoseClockIsBehindThePhonesIsStillFound() {
+        val phone = Instant.parse("2027-01-15T12:00:00Z").toEpochMilli()
+        val api = VikunjaApi(rig.http, rig.http) { phone }
+        // The server's clock is two hours behind; it made the task a minute ago by its own.
+        val serverNow = Instant.ofEpochMilli(phone - 2 * 60 * 60_000L)
+        val made = serverNow.minusSeconds(60)
+        server.enqueue(
+            json("""[{"id":20,"title":"Call back","done":false,"project_id":3,"created":"$made","description":"mark"}]""")
+                .setHeader("Date", java.time.format.DateTimeFormatter.RFC_1123_DATE_TIME.format(serverNow.atZone(java.time.ZoneOffset.UTC))),
+        )
+        val found = runBlocking { api.tasksMadeSince(server.url("/"), "jwt", phone - 10 * 60_000L) }
+        assertEquals(listOf(20L), found.map { it.id })
+    }
+
+    @Test
     fun aChangeTakenWithAnAnswerThatCannotBeReadIsUnconfirmedNotRefused() {
         server.enqueue(json(""))
         val made = try {

@@ -149,6 +149,38 @@ class ListenQueueTest {
     }
 
     @Test
+    fun nothingGoesOutWhileAnEarlierVersionsFileCouldNotBeLetGo() {
+        val blobs = MemoryBlobs()
+        blobs.write(ListenQueue.OLD_NAME, """{"listens":[{"track":"a","artist":"x","listenedAt":1},{"track":"b","artist":"x","listenedAt":2}]}""")
+        val stuck = object : Blobs by blobs {
+            override fun write(name: String, text: String?) {
+                if (name == ListenQueue.OLD_NAME && text == null) throw IOException("cannot delete")
+                blobs.write(name, text)
+            }
+        }
+        val queue = listenQueue(stuck)
+        // Moved in, but the file is still there: sent now, they could be moved in and sent again.
+        assertEquals(emptyList<Listen>(), queue.out(10, listener))
+        assertEquals(listOf("a", "b"), queue.oldest(10).map { it.track })
+        // Once the file can go, they go, once.
+        assertEquals(listOf("a", "b"), listenQueue(blobs).out(10, listener).map { it.track })
+        assertFalse(blobs.has(ListenQueue.OLD_NAME))
+    }
+
+    @Test
+    fun anExportReadsTheListensWithoutWritingAnything() {
+        val blobs = MemoryBlobs()
+        val queue = listenQueue(blobs)
+        (1..3).forEach { queue.add(listen(it)) }
+        queue.out(2, listener)
+        val before = HashMap(blobs.texts)
+        val exported = ListenQueue.asOneFile(blobs).read(ListenQueue.OLD_NAME)!!
+        assertTrue(exported.contains("song 3"))
+        // The batch on its way is not rewritten as maybe arrived, nor is anything else touched.
+        assertEquals(before, HashMap(blobs.texts))
+    }
+
+    @Test
     fun anImportReplacesEveryListenWaitingRatherThanAddingToThem() {
         val blobs = MemoryBlobs()
         val queue = listenQueue(blobs)

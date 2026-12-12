@@ -245,11 +245,23 @@ class Outbox<T> internal constructor(
     /**
      * Writes down that [these] are on their way, before they go; false when that cannot be written,
      * and then they must not go. For a lane that sends in batches of its own, in its own [turn].
+     * False too, marking nothing, when any of them is no longer waiting as it was read (replaced
+     * by a newer change, or let go, since): what goes is always what is stored now.
      */
     fun sending(these: List<OutboxEntry<T>>): Boolean = synchronized(lock) {
         ensure()
+        val now = held.associateBy { it.seq }
+        if (these.any { now[it.seq] != it || !it.waiting }) return@synchronized false
         val seqs = these.mapTo(HashSet()) { it.seq }
         store(next, held.map { if (it.seq in seqs) it.copy(state = EntryState.Sending) else it })
+    }
+
+    // Under [lock]: the first entry waiting and not in [tried], chosen and written down as on its
+    // way in one step, so a newer change put meanwhile can never leave an older one going out
+    // unmarked; null when none waits or that cannot be written. Given as it was in line.
+    private fun claim(tried: Set<Long>): OutboxEntry<T>? {
+        val entry = ensure().firstOrNull { it.waiting && it.seq !in tried } ?: return null
+        return entry.takeIf { store(next, held.map { if (it.seq == entry.seq) entry.copy(state = EntryState.Sending) else it }) }
     }
 
     /** Says what became of [these], as [outcome]; an entry let go or replaced meanwhile stays gone. */
@@ -285,9 +297,10 @@ class Outbox<T> internal constructor(
     suspend fun deliver(send: suspend (OutboxEntry<T>) -> Outcome, settled: (OutboxEntry<T>, Outcome) -> Unit = { _, _ -> }) = turn {
         val tried = HashSet<Long>()
         while (open) {
-            val entry = waiting().firstOrNull { it.seq !in tried } ?: break
+            // Chosen and marked in one step under the storage lock; what is given to [send] is
+            // the entry as stored now, as it was in line.
+            val entry = synchronized(lock) { if (open) claim(tried) else null } ?: break
             tried += entry.seq
-            if (!sending(listOf(entry))) break
             val outcome = try {
                 send(entry)
             } catch (e: CancellationException) {
@@ -353,10 +366,17 @@ class Outbox<T> internal constructor(
         published(identity, held)
     }
 
-    private companion object {
-        val json = Json {
+    internal companion object {
+        private val json = Json {
             ignoreUnknownKeys = true
             explicitNulls = false
+        }
+
+        /** The entries stored in [name] for [identity], read only: nothing is loaded, marked or written back. */
+        internal fun <T> peek(blobs: Blobs, name: String, serializer: KSerializer<T>, identity: Identity): List<OutboxEntry<T>> = try {
+            blobs.read(name)?.let { json.decodeFromString(Stored.serializer(serializer), it) }?.takeIf { it.identity == identity }?.entries.orEmpty()
+        } catch (e: Exception) {
+            emptyList()
         }
     }
 }
@@ -419,6 +439,16 @@ class Outboxes<T>(
         }
         synchronized(boxes) { boxes.keys.filter { mine(it) && it !in keep } }.forEach(::drop)
     }
+
+    /**
+     * What every outbox on the phone holds, by identity, read only: unlike [stored], nothing is
+     * loaded, so nothing is marked or written back, and a live outbox writing meanwhile loses
+     * nothing to it. For an export.
+     */
+    fun snapshot(): Map<Identity, List<OutboxEntry<T>>> = runCatching { blobs.names() }.getOrDefault(emptyList())
+        .filter { it.startsWith("$lane-") }
+        .mapNotNull { identityIn(it) }
+        .associateWith { Outbox.peek(blobs, fileOf(it), serializer, it) }
 
     /** Every outbox on the phone, loaded or not, read without letting any go. */
     fun stored(): List<Outbox<T>> = runCatching { blobs.names() }.getOrDefault(emptyList())

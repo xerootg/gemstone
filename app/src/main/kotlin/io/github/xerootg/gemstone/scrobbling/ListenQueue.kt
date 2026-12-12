@@ -83,6 +83,10 @@ class ListenQueue(private val blobs: Blobs, private val account: () -> ScrobbleA
     fun out(most: Int, sentAs: ScrobbleAccount): List<Listen> {
         if (inFlight != null) return emptyList()
         val keep = current()?.takeIf { it.identity == identityOf(sentAs) } ?: return emptyList()
+        // Nothing goes while an earlier version's file is still there ([current] tried to move it
+        // and let it go): a listen sent and gone from the outbox could otherwise be moved in again
+        // from it and sent twice.
+        if (blobs.has(OLD_NAME)) return emptyList()
         val batch = keep.waiting().filter { it.state == EntryState.Queued }.take(most)
         if (batch.isEmpty() || !keep.sending(batch)) return emptyList()
         inFlight = keep to batch
@@ -206,8 +210,9 @@ class ListenQueue(private val blobs: Blobs, private val account: () -> ScrobbleA
             // move would leave it, and none counted twice.
             override fun read(name: String): String? {
                 if (name != OLD_NAME) return blobs.read(name)
-                val listens = Outboxes(blobs, LANE, Listen.serializer()).stored().flatMap { box ->
-                    box.entries.value.filter { it.state == EntryState.Queued }.map { it.value }
+                // Read only, so a live queue writing meanwhile loses nothing to the export.
+                val listens = Outboxes(blobs, LANE, Listen.serializer()).snapshot().values.flatMap { entries ->
+                    entries.filter { it.state == EntryState.Queued }.map { it.value }
                 }
                 val old = try {
                     blobs.read(OLD_NAME)?.let { json.decodeFromString(OldHeld.serializer(), it) }

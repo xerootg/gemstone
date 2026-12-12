@@ -217,6 +217,8 @@ class ServerCalls(
         } catch (e: ServerException) {
             // The failure already known, given again: nothing new was learned of the server.
             if (failingNow != null && e === failingNow) throw e
+            // Begun before the server was told of a change: overtaken, it changes nothing shared.
+            if (!current()) throw e
             if (side) synchronized(recent) { sideFailed[key] = clock() to e }
             if (e.aboutServer && !side) failedWith(key, e)
             throw e
@@ -224,9 +226,11 @@ class ServerCalls(
         val savedAt = watch.savedAt
         val trouble = watch.trouble
         if (savedAt != null && trouble != null) {
-            if (!side) servedKept(key, trouble, savedAt, failingNow == null)
+            if (!side && current()) servedKept(key, trouble, savedAt, failingNow == null)
             return answer
         }
+        // Overtaken by a change: given, but neither kept nor refreshed.
+        if (!current()) return answer
         val owed = watch.owed
         if (owed.isNotEmpty()) {
             // Kept in memory while the server is asked, so the other rows asking the same do not each ask it.
