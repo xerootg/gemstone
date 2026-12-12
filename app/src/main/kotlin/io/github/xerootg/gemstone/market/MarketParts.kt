@@ -62,8 +62,9 @@ import androidx.compose.ui.Alignment
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 /** Why a page about something from a catalogue that has since gone shows nothing. */
@@ -109,27 +110,23 @@ internal fun <T> rememberShelf(name: String, providers: List<MarketProvider>, va
 }
 
 // A kept shelf, the scope its reads run in (ended when the shelf is replaced), and the catalogue
-// copy it was last read for. Only the main thread touches [readAt] and [reading]. The first read
-// is a read like the others, so a re-read for a newer copy calls it off rather than racing it,
-// and an older answer can never land over a newer one.
-private class KeptShelf<T>(val shelf: MarketShelf<T>, private val scope: CoroutineScope, private var readAt: Any?) {
+// copy it was last read for. Only the main thread touches [readAt] and [reading]. Reads run off
+// the main thread and take turns: a re-read for a newer copy calls off the one out before it,
+// and starts only once that one has let go, so however many come in a row, an older answer can
+// never land over a newer one. One called off while still waiting its turn never reads at all.
+internal class KeptShelf<T>(val shelf: MarketShelf<T>, private val scope: CoroutineScope, private var readAt: Any?) {
+    private val turn = Mutex()
     private var reading: Job? = null
 
     fun start() {
-        reading = scope.launch { shelf.load() }
+        reading = scope.launch { turn.withLock { shelf.load() } }
     }
 
     fun readFor(copy: Any?) {
         if (copy == readAt) return
         readAt = copy
-        // A newer copy makes a re-read still out for an older one moot. Reads run off the main
-        // thread, so one called off may still be about to publish: the new read waits for it to
-        // end before it starts, and so always publishes last.
-        val older = reading
-        reading = scope.launch {
-            older?.cancelAndJoin()
-            shelf.reload()
-        }
+        reading?.cancel()
+        reading = scope.launch { turn.withLock { shelf.reload() } }
     }
 }
 
