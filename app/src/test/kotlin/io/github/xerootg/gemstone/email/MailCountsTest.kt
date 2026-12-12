@@ -43,14 +43,22 @@ class MailCountsTest {
     }
 
     @Test
-    fun k9CountsALoneSummaryAsOneMessageAndAddsTheNumberOnAFullOne() {
+    fun k9CountsALoneSummaryAsOneMessageAndAFullOneAsItsLinesAndItsNumber() {
         val channel = MailApp.K9_MAIL_CHANNEL + "uuid-1"
         val single = listOf(note(k9, "personal", channel = channel, summary = true))
         assertEquals(mapOf("personal" to 1), mailCounts(single).getValue("com.fsck.k9").byAccount)
 
-        // Eight shown one by one, and four more only counted on the summary.
-        val many = List(8) { note(k9, "personal", channel = channel) } + note(k9, "personal", channel = channel, summary = true, number = 4)
-        assertEquals(mapOf("personal" to 12), mailCounts(many).getValue("com.fsck.k9").byAccount)
+        // Up to five new: each shown one by one, the summary carrying no number.
+        val few = List(4) { note(k9, "personal", channel = channel) } + note(k9, "personal", channel = channel, summary = true)
+        assertEquals(mapOf("personal" to 4), mailCounts(few).getValue("com.fsck.k9").byAccount)
+
+        // Seven new: seven shown one by one, the summary's number the two past its five lines.
+        val seven = List(7) { note(k9, "personal", channel = channel) } + note(k9, "personal", channel = channel, summary = true, number = 2)
+        assertEquals(mapOf("personal" to 7), mailCounts(seven).getValue("com.fsck.k9").byAccount)
+
+        // Twelve new: only nine kept up one by one, the summary's number seven.
+        val twelve = List(9) { note(k9, "personal", channel = channel) } + note(k9, "personal", channel = channel, summary = true, number = 7)
+        assertEquals(mapOf("personal" to 12), mailCounts(twelve).getValue("com.fsck.k9").byAccount)
     }
 
     @Test
@@ -92,6 +100,14 @@ class MailCountsTest {
             note(gmail, null),
         )
         assertEquals(listOf("com.google.android.gm" to "sam@example.com", "com.fsck.k9" to "personal"), namedAccounts(notes))
+    }
+
+    @Test
+    fun anotherAppsLineAboveTheTitleIsCountedButNeverFoundAsAnAccount() {
+        val other = "org.example.mail#0"
+        val notes = listOf(note(other, "Inbox"), note(other, "a sender"))
+        assertTrue(namedAccounts(notes).isEmpty())
+        assertEquals(2, mailCounts(notes).getValue("org.example.mail").total)
     }
 
     @Test

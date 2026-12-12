@@ -35,11 +35,21 @@ fun composeIntent(pkg: String, accountId: String?, address: String?): Intent {
 }
 
 /**
+ * Whether [id], from K-9's or Thunderbird's shortcut list, names one real account. Each account's
+ * id is a UUID; the list's unified inbox, which no notification names and no compose screen can
+ * write from, has the all-zero UUID, or in older versions a word.
+ */
+fun isAccountId(id: String?): Boolean {
+    val uuid = id?.let { runCatching { java.util.UUID.fromString(it.trim()) }.getOrNull() } ?: return false
+    return uuid.mostSignificantBits != 0L || uuid.leastSignificantBits != 0L
+}
+
+/**
  * The account a shortcut list handed back the older way, as a ready intent: the id K-9 and
  * Thunderbird put on it and the name shown for it. Null when the intent names no account.
  */
 fun legacyShortcutAccount(shortcut: Intent?, name: String?): Pair<String, String>? {
-    val id = shortcut?.getStringExtra(MailApp.K9_HOME_ACCOUNT)?.takeIf { it.isNotBlank() } ?: return null
+    val id = shortcut?.getStringExtra(MailApp.K9_HOME_ACCOUNT)?.takeIf(::isAccountId) ?: return null
     return id to (name?.trim()?.takeIf { it.isNotEmpty() } ?: return null)
 }
 
@@ -54,4 +64,21 @@ fun limitLine(account: MailAccount, appLabel: String, appShortcut: Boolean): Str
     MailApp.Opening.ByAppShortcut ->
         if (appShortcut) "$appLabel picks the sender when writing" else "opens $appLabel on its last account, which picks the sender"
     MailApp.Opening.AppOnly -> "opens $appLabel on the account it has open, which picks the sender"
+}
+
+/**
+ * The entries offering to write from [accounts], in their order, as (title, account to write
+ * from): "write from" each account whose app is told the sender, and, for the apps that pick the
+ * sender themselves, one "write in" each app, saying so, rather than one per account that could
+ * end up sending from another. [label] names an app by its package.
+ */
+fun writeEntries(accounts: List<MailAccount>, label: (String) -> String): List<Pair<String, MailAccount>> {
+    val seen = HashSet<String>()
+    return accounts.mapNotNull { account ->
+        when {
+            account.app.picksSender && account.accountId != null -> "write from ${account.name} · ${label(account.pkg)}" to account
+            seen.add(account.pkg) -> "write in ${label(account.pkg)} · it picks the sender" to account
+            else -> null
+        }
+    }
 }

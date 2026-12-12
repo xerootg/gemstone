@@ -77,6 +77,42 @@ class MailAccountsTest {
     }
 
     @Test
+    fun anAppsOwnNameForAnAccountNeverReplacesOneTheOwnerChose() {
+        val mail = store()
+        mail.add(k9, "home mail", "personal")
+        mail.setHidden("id0", true)
+        mail.add(k9, null, "Personal", accountId = "uuid-1")
+        assertEquals(listOf(MailAccount("id0", k9, "home mail", "personal", "uuid-1")), mail.accounts.value)
+        mail.add(gmail, null, " sam@example.com ")
+        assertEquals("sam@example.com", mail.accounts.value[1].name)
+    }
+
+    @Test
+    fun appGroupsMoveAndFoldAndAreKeptWithTheSettings() {
+        val values = MapValues()
+        val mail = store(values)
+        val page = listOf(gmail, k9, "ch.protonmail.android")
+        mail.moveApp(page, "ch.protonmail.android", -1)
+        assertEquals(listOf(gmail, "ch.protonmail.android", k9), appOrder(mail.appOrder.value, page))
+        mail.toggleFolded(k9)
+        // Read back from the stored settings, as after an import.
+        val again = store(values)
+        assertEquals(listOf(gmail, "ch.protonmail.android", k9), appOrder(again.appOrder.value, page))
+        assertEquals(setOf(k9), again.folded.value)
+        again.toggleFolded(k9)
+        assertEquals(null, values.get(MailAccounts.KEY_FOLDED))
+    }
+
+    @Test
+    fun anAppJoiningLaterTakesItsPlaceByDefault() {
+        // Thunderbird, after k-9 by default, joins just after it, not at the end.
+        assertEquals(listOf(k9, "tb", gmail), appOrder(listOf(k9, gmail), listOf(gmail, k9, "tb")))
+        assertEquals(listOf(gmail, k9), appOrder(emptyList(), listOf(gmail, k9)))
+        // An app no longer on the page is left out.
+        assertEquals(listOf(gmail), appOrder(listOf("gone", gmail), listOf(gmail)))
+    }
+
+    @Test
     fun aListThatCannotBeReadReadsAsNone() {
         val values = MapValues().apply { map[MailAccounts.KEY] = "{not a list" }
         assertTrue(store(values).accounts.value.isEmpty())

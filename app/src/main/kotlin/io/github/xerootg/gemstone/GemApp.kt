@@ -4,6 +4,7 @@ import android.app.Application
 import android.os.Build
 import android.os.LocaleList
 import android.os.Process
+import android.os.UserManager
 import android.util.Log
 import android.util.Xml
 import io.github.xerootg.gemstone.data.AppChoices
@@ -48,6 +49,7 @@ import io.github.xerootg.gemstone.motion.TiltSensor
 import io.github.xerootg.gemstone.music.RatingSaver
 import io.github.xerootg.gemstone.navigation.PlaceStore
 import io.github.xerootg.gemstone.email.MailAccounts
+import io.github.xerootg.gemstone.email.MailApp
 import io.github.xerootg.gemstone.email.namedAccounts
 import io.github.xerootg.gemstone.data.NotificationService
 import io.github.xerootg.gemstone.offline.KeptFallback
@@ -454,7 +456,16 @@ class GemApp : Application() {
 
     private fun tellPinned(appKey: String): Boolean {
         val chosen = automation.appShortcuts.store.items.value.orEmpty().map { it.appKey to it.shortcutId }
-        return shortcuts.keepPinned(appKey, AppChoices.keptShortcuts(appKey, prefs.pins.filterIsInstance<Pin.Shortcut>(), chosen))
+        return shortcuts.keepPinned(appKey, AppChoices.keptShortcuts(appKey, prefs.pins.filterIsInstance<Pin.Shortcut>(), chosen + mailShortcuts()))
+    }
+
+    // The account shortcuts the email page took from K-9's and Thunderbird's lists, as app keys of
+    // the owner's own profile, where the page lists them, to the account's shortcut id.
+    private fun mailShortcuts(): List<Pair<String, String>> {
+        val own = getSystemService(UserManager::class.java).getSerialNumberForUser(Process.myUserHandle())
+        return mail.accounts.value.mapNotNull { account ->
+            account.accountId?.takeIf { account.app.opensAccount == MailApp.Opening.ByAccountId }?.let { "${account.pkg}/#$own" to it }
+        }
     }
 
     private companion object {

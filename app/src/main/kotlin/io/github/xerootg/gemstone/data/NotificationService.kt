@@ -7,6 +7,7 @@ import android.app.RemoteInput
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
+import android.os.Process
 import android.os.UserManager
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
@@ -85,24 +86,10 @@ class NotificationService : NotificationListenerService() {
         _mail.value = mail
     }
 
-    /**
-     * What the email page counts of a notification from a mail app, or one marked as mail: its
-     * shape and the account it names, never who wrote or what. Group summaries are read too, as
-     * some apps put a single message or a count there.
-     */
-    private fun readMail(sbn: StatusBarNotification, users: UserManager): MailNote? {
-        val notification = sbn.notification
-        if (sbn.packageName !in MailApp.knownPackages && notification.category != Notification.CATEGORY_EMAIL) return null
-        return MailNote(
-            owner = ownerOf(sbn, users),
-            account = notification.extras.getCharSequence(Notification.EXTRA_SUB_TEXT)?.toString(),
-            category = notification.category,
-            channel = notification.channelId,
-            summary = notification.flags and Notification.FLAG_GROUP_SUMMARY != 0,
-            number = notification.number,
-            ongoing = sbn.isOngoing,
-        )
-    }
+    // Only the owner's own profile: the email page opens and lists the apps there, so mail from a
+    // work profile would land on the wrong app's rows.
+    private fun readMail(sbn: StatusBarNotification, users: UserManager): MailNote? =
+        if (sbn.user != Process.myUserHandle()) null else mailNoteOf(sbn.packageName, sbn.notification, sbn.isOngoing) { ownerOf(sbn, users) }
 
     private fun read(
         sbn: StatusBarNotification,
@@ -268,4 +255,23 @@ class NotificationService : NotificationListenerService() {
             }
         }
     }
+}
+
+/**
+ * What the email page counts of a notification [pkg] posted, when it comes from a mail app or is
+ * marked as mail: its shape and the account it names, never who wrote or what. Group summaries
+ * are read too, as some apps put a single message or a count there. [owner] is asked only for a
+ * notification kept.
+ */
+internal fun mailNoteOf(pkg: String, notification: Notification, ongoing: Boolean, owner: () -> String): MailNote? {
+    if (pkg !in MailApp.knownPackages && notification.category != Notification.CATEGORY_EMAIL) return null
+    return MailNote(
+        owner = owner(),
+        account = notification.extras.getCharSequence(Notification.EXTRA_SUB_TEXT)?.toString(),
+        category = notification.category,
+        channel = notification.channelId,
+        summary = notification.flags and Notification.FLAG_GROUP_SUMMARY != 0,
+        number = notification.number,
+        ongoing = ongoing,
+    )
 }

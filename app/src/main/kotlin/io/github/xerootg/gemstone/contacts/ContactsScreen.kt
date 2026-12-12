@@ -27,6 +27,7 @@ import android.content.Context
 import androidx.compose.ui.platform.LocalContext
 import io.github.xerootg.gemstone.email.MailAccount
 import io.github.xerootg.gemstone.email.MailView
+import io.github.xerootg.gemstone.email.writeEntries
 import io.github.xerootg.gemstone.email.rememberMail
 import io.github.xerootg.gemstone.email.writeFrom
 import io.github.xerootg.gemstone.ui.rememberReturns
@@ -210,13 +211,11 @@ fun ContactDetailScreen(app: GemApp, contact: Contact) {
 }
 
 /**
- * "write from" each of [accounts] to [address], named with its app; an account whose app is gone
- * stays, greyed, saying so. Where the app chooses the sender itself, its account's line on the
- * email page says so.
+ * The entries writing to [address] from [accounts], named with their apps: "write from" an
+ * account where its app is told the sender, else "write in" the app, saying it picks the sender.
+ * An entry whose app is gone stays, greyed, saying so.
  */
 private fun writeFromMenu(app: GemApp, context: Context, mail: MailView, accounts: List<MailAccount>, address: String): List<MenuAction> =
-    accounts.map { account ->
-        MenuAction("write from ${account.name} · ${mail.label(account.pkg)}", blocked = mail.missing(account)) {
-            writeFrom(app, context, mail, account, address)
-        }
+    writeEntries(accounts, mail::label).map { (title, account) ->
+        MenuAction(title, blocked = mail.missing(account)) { writeFrom(app, context, mail, account, address) }
     }

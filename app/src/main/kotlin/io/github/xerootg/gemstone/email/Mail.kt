@@ -46,16 +46,29 @@ class MailView(
     fun count(account: MailAccount): Int = account.key?.let { counts[account.pkg]?.byAccount?.get(it) } ?: 0
 
     /**
-     * New mail across every account shown, and mail naming no account, except in an app whose
-     * every account is hidden: hiding them all means its mail is not wanted on home.
+     * New mail in the app [pkg] that no saved account takes: mail naming no account, and mail
+     * naming one not saved, as an account in another app may name one the owner never added.
      */
-    val total: Int
-        get() {
-            val allHidden = accounts.groupBy { it.pkg }.filterValues { own -> own.all { it.hidden } }.keys
-            return shown.sumOf(::count) + counts.filterKeys { it !in allHidden }.values.sumOf { it.unnamed }
-        }
+    fun unmatched(pkg: String): Int {
+        val mail = counts[pkg] ?: return 0
+        val saved = accounts.filter { it.pkg == pkg }.mapNotNullTo(HashSet()) { it.key }
+        return mail.unnamed + mail.byAccount.filterKeys { it !in saved }.values.sum()
+    }
 
-    fun label(pkg: String): String = installed[pkg]?.label?.lowercase() ?: MailApp.of(pkg).label
+    /** Whether the app [pkg] has saved accounts and every one is hidden: its mail is then not wanted. */
+    fun allHidden(pkg: String): Boolean = accounts.filter { it.pkg == pkg }.let { own -> own.isNotEmpty() && own.all { it.hidden } }
+
+    /** New mail in the app [pkg] on the page: its accounts shown and what no account takes, none when [allHidden]. */
+    fun appTotal(pkg: String): Int = if (allHidden(pkg)) 0 else shown.filter { it.pkg == pkg }.sumOf(::count) + unmatched(pkg)
+
+    /** New mail across the page, for home's count: every app's [appTotal]. */
+    val total: Int get() = (accounts.map { it.pkg } + counts.keys).toSet().sumOf(::appTotal)
+
+    /**
+     * The app's name as the page shows it: its own when installed, else the known app's, else
+     * its package, so two missing apps never share a heading.
+     */
+    fun label(pkg: String): String = installed[pkg]?.label?.lowercase() ?: MailApp.of(pkg).takeIf { it != MailApp.Other }?.label ?: pkg
 
     /** Why [account] cannot be opened, once known: its app is not installed. */
     fun missing(account: MailAccount): String? = if (known && account.pkg !in installed) "${label(account.pkg)} is not installed" else null
@@ -160,7 +173,8 @@ fun shortcutList(context: Context, pkg: String): android.content.IntentSender? =
 /**
  * The account a shortcut list handed back in [data], as (id, name), pinning its shortcut here so
  * it keeps working: the newer way, a request to pin the app's shortcut, whose id is the
- * account's; or the older way, a ready intent carrying the id.
+ * account's; or the older way, a ready intent carrying the id. Null for anything but one real
+ * account, such as the list's unified inbox.
  */
 @Suppress("DEPRECATION")
 fun shortcutListAccount(context: Context, data: Intent?): Pair<String, String>? {
@@ -169,6 +183,7 @@ fun shortcutListAccount(context: Context, data: Intent?): Pair<String, String>? 
         val request = context.getSystemService(LauncherApps::class.java).getPinItemRequest(data)
         val info = request?.shortcutInfo
         if (info != null) {
+            if (!isAccountId(info.id)) return null
             if (request.isValid) request.accept()
             val name = (info.shortLabel ?: info.longLabel)?.toString()?.trim().orEmpty()
             info.id to name

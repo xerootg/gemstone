@@ -11,10 +11,12 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -44,9 +46,14 @@ fun MailAccountFormScreen(app: GemApp, id: String?) {
     val apps by app.apps.apps.collectAsState()
     val writers = remember(apps) { mailWriters(context) }
     val choices = remember(apps, writers) { mailAppChoices(apps, writers) }
-    var pkg by remember { mutableStateOf(existing?.pkg ?: choices.firstOrNull()?.component?.packageName) }
-    var match by remember { mutableStateOf(existing?.match.orEmpty()) }
-    var name by remember { mutableStateOf(existing?.name.orEmpty()) }
+    // Kept should the launcher be recreated while the form is open. The app is picked once the
+    // apps list has arrived, as it may still be empty on the first frame.
+    var pkg by rememberSaveable { mutableStateOf(existing?.pkg) }
+    var match by rememberSaveable { mutableStateOf(existing?.match.orEmpty()) }
+    var name by rememberSaveable { mutableStateOf(existing?.name.orEmpty()) }
+    LaunchedEffect(choices) {
+        if (pkg == null) pkg = choices.firstOrNull()?.component?.packageName
+    }
     val chosen = pkg
     val label = choices.firstOrNull { it.component.packageName == chosen }?.label?.lowercase() ?: chosen?.let { MailApp.of(it).label }.orEmpty()
     val missing = when {
@@ -90,7 +97,7 @@ fun MailAccountFormScreen(app: GemApp, id: String?) {
             }
             val goAt = slot
             item(key = "go") {
-                GemWideButton(GemIcon.Add, "save", Modifier.gemItem(goAt), enabled = missing == null) {
+                GemWideButton(if (existing != null) GemIcon.Done else GemIcon.Add, "save", Modifier.gemItem(goAt), enabled = missing == null) {
                     if (existing != null) {
                         app.mail.rename(existing.id, name)
                     } else if (chosen != null) {

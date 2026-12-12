@@ -622,7 +622,7 @@ private fun GemRoot(
                         is Screen.ContactDetail -> ContactDetailScreen(app, screen.contact)
                         Screen.Messaging -> MessagingScreen(app, open)
                         Screen.MessagingApps -> AppPickerScreen(app)
-                        Screen.Email -> EmailScreen(app) { navigator.push(it) }
+                        Screen.Email -> EmailScreen(app, openPlain)
                         is Screen.MailAccountForm -> MailAccountFormScreen(app, screen.id)
                         Screen.Calendar -> CalendarScreen(app, requestCalendar) { navigator.push(Screen.KeepAccount) }
                         is Screen.Conversation -> ConversationScreen(app, screen)

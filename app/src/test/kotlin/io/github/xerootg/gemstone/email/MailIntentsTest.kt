@@ -3,7 +3,9 @@ package io.github.xerootg.gemstone.email
 import android.app.Application
 import android.content.Intent
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -13,6 +15,8 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = Application::class)
 class MailIntentsTest {
+    private val Uuid = "6f1d0c52-8a3e-4b7a-9c1e-2d4f5a6b7c8d"
+
     private fun account(pkg: String, accountId: String? = null) = MailAccount("a", pkg, "personal", "personal", accountId)
 
     @Test
@@ -57,11 +61,43 @@ class MailIntentsTest {
 
     @Test
     fun anOlderShortcutListAnswerGivesTheAccountsIdAndName() {
-        val shortcut = Intent(MailApp.K9_SHORTCUT_ACTION).putExtra(MailApp.K9_HOME_ACCOUNT, "uuid-1")
-        assertEquals("uuid-1" to "personal", legacyShortcutAccount(shortcut, " personal "))
+        val shortcut = Intent(MailApp.K9_SHORTCUT_ACTION).putExtra(MailApp.K9_HOME_ACCOUNT, Uuid)
+        assertEquals(Uuid to "personal", legacyShortcutAccount(shortcut, " personal "))
+        // The unified inbox is no account.
+        val unified = Intent(MailApp.K9_SHORTCUT_ACTION).putExtra(MailApp.K9_HOME_ACCOUNT, "unified_inbox")
+        assertNull(legacyShortcutAccount(unified, "Unified Inbox"))
         assertNull(legacyShortcutAccount(Intent(), "personal"))
         assertNull(legacyShortcutAccount(shortcut, " "))
         assertNull(legacyShortcutAccount(null, "personal"))
+    }
+
+    @Test
+    fun onlyARealAccountsIdIsTakenFromTheShortcutList() {
+        assertTrue(isAccountId(Uuid))
+        assertFalse(isAccountId("00000000-0000-0000-0000-000000000000"))
+        assertFalse(isAccountId("unified_inbox"))
+        assertFalse(isAccountId(null))
+    }
+
+    @Test
+    fun writingFromAnAccountIsOfferedOnlyWhereItsAppIsToldTheSender() {
+        val accounts = listOf(
+            MailAccount("1", "com.google.android.gm", "work", "work@example.com"),
+            MailAccount("2", "com.fsck.k9", "home", "home", Uuid),
+            MailAccount("3", "com.google.android.gm", "personal", "me@example.com"),
+            MailAccount("4", "com.fsck.k9", "old", "old"),
+            MailAccount("5", "ch.protonmail.android", "proton", "me@proton.me"),
+        )
+        val labels = mapOf("com.google.android.gm" to "gmail", "com.fsck.k9" to "k-9 mail", "ch.protonmail.android" to "proton mail")
+        assertEquals(
+            listOf(
+                "write in gmail · it picks the sender" to "1",
+                "write from home · k-9 mail" to "2",
+                "write in k-9 mail · it picks the sender" to "4",
+                "write in proton mail · it picks the sender" to "5",
+            ),
+            writeEntries(accounts) { labels.getValue(it) }.map { (title, account) -> title to account.id },
+        )
     }
 
     @Test

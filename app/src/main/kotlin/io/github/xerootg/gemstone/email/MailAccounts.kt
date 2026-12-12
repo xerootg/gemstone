@@ -29,8 +29,9 @@ data class MailAccount(
 }
 
 /**
- * The mail accounts, in the owner's order. Accounts the notifications name are added by
- * themselves; the owner adds others, renames, hides, moves and removes them. One removed is not
+ * The mail accounts, in the owner's order, with the page's app groups' order and which are
+ * folded. Accounts the notifications name are added by themselves; the owner adds others,
+ * renames, hides, moves and removes them. One removed is not
  * added again by itself, only by hand. Kept in plain beside the other settings, so they go into
  * the settings export: they hold account names and addresses, never a password or any mail.
  */
@@ -38,8 +39,18 @@ class MailAccounts(private val values: KeyValues, private val newId: () -> Strin
     private val _accounts = MutableStateFlow(read())
     val accounts: StateFlow<List<MailAccount>> = _accounts
 
+    private val _appOrder = MutableStateFlow(lines(values.get(KEY_APP_ORDER)))
+
+    /** The app groups' order as the owner set it, by package; [appOrder] places the page's apps by it. */
+    val appOrder: StateFlow<List<String>> = _appOrder
+
+    private val _folded = MutableStateFlow(lines(values.get(KEY_FOLDED)).toSet())
+
+    /** The app groups folded on the page, by package. */
+    val folded: StateFlow<Set<String>> = _folded
+
     // Each as "package|account key", so a removed account is told apart by app and name alone.
-    private var removed: Set<String> = values.get(KEY_REMOVED)?.split('\n')?.filterTo(HashSet()) { it.isNotEmpty() }.orEmpty()
+    private var removed: Set<String> = lines(values.get(KEY_REMOVED)).toSet()
 
     /** Adds every account in [found] (package, name as the app gives it) not already here and not removed. */
     @Synchronized
@@ -54,21 +65,22 @@ class MailAccounts(private val values: KeyValues, private val newId: () -> Strin
     }
 
     /**
-     * Adds the account [match] in [pkg] by hand, shown as [name], or, when it is already here,
-     * gives it that name and [accountId] and shows it again. Returns the account.
+     * Adds the account [match] in [pkg], shown as [name], or as [match] when no name is given. When
+     * it is already here it is shown again and given [accountId]; it takes [name] only when one is
+     * given, so an app's own name for it never replaces one the owner chose. Returns the account.
      */
     @Synchronized
-    fun add(pkg: String, name: String, match: String, accountId: String? = null): MailAccount {
+    fun add(pkg: String, name: String?, match: String, accountId: String? = null): MailAccount {
         val key = accountKey(match)
         unremove(pkg, key)
         val existing = _accounts.value.firstOrNull { it.pkg == pkg && key != null && it.key == key }
-        val shown = name.trim().ifEmpty { match.trim() }
+        val given = name?.trim()?.takeIf { it.isNotEmpty() }
         if (existing != null) {
-            val changed = existing.copy(name = shown, accountId = accountId ?: existing.accountId, hidden = false)
+            val changed = existing.copy(name = given ?: existing.name, accountId = accountId ?: existing.accountId, hidden = false)
             write(_accounts.value.map { if (it.id == existing.id) changed else it })
             return changed
         }
-        val account = MailAccount(newId(), pkg, shown, match.trim(), accountId)
+        val account = MailAccount(newId(), pkg, given ?: match.trim(), match.trim(), accountId)
         write(_accounts.value + account)
         return account
     }
@@ -110,6 +122,28 @@ class MailAccounts(private val values: KeyValues, private val newId: () -> Strin
         write(_accounts.value.filter { it.id != id })
     }
 
+    /**
+     * Moves the app group [pkg] [by] places among the groups [onPage], in the order they show now,
+     * held at either end. Apps not on the page keep their saved places after those shown.
+     */
+    @Synchronized
+    fun moveApp(onPage: List<String>, pkg: String, by: Int) {
+        val from = onPage.indexOf(pkg)
+        if (from < 0 || by == 0) return
+        val moved = onPage.toMutableList().apply { add((from + by).coerceIn(0, lastIndex), removeAt(from)) }
+        val order = moved + _appOrder.value.filter { it !in moved }
+        values.put(KEY_APP_ORDER, order.joinToString("\n"))
+        _appOrder.value = order
+    }
+
+    /** Folds the app group [pkg] if it was open, opens it if it was folded. */
+    @Synchronized
+    fun toggleFolded(pkg: String) {
+        val folded = if (pkg in _folded.value) _folded.value - pkg else _folded.value + pkg
+        values.put(KEY_FOLDED, folded.sorted().joinToString("\n").takeIf { folded.isNotEmpty() })
+        _folded.value = folded
+    }
+
     private fun unremove(pkg: String, key: String?) {
         val entry = removedKey(pkg, key ?: return)
         if (entry !in removed) return
@@ -118,6 +152,8 @@ class MailAccounts(private val values: KeyValues, private val newId: () -> Strin
     }
 
     private fun removedKey(pkg: String, key: String) = "$pkg|$key"
+
+    private fun lines(stored: String?): List<String> = stored?.split('\n')?.filter { it.isNotEmpty() }.orEmpty()
 
     // A list that cannot be read, as one from a later version in another shape, reads as none;
     // the next change replaces it.
@@ -136,6 +172,26 @@ class MailAccounts(private val values: KeyValues, private val newId: () -> Strin
 
         /** The accounts removed, one "package|account" a line, so they are not found again. */
         const val KEY_REMOVED = "mailAccountsRemoved"
+        /** The app groups' order, one package a line. */
+        const val KEY_APP_ORDER = "mailAppOrder"
+
+        /** The app groups folded, one package a line. */
+        const val KEY_FOLDED = "mailAppsFolded"
         private val json = Json { ignoreUnknownKeys = true }
     }
+}
+
+/**
+ * The page's apps [byDefault] placed by the owner's [saved] order: those it names first, in its
+ * order, then each it leaves out just after the app it follows by default, so an app that joins
+ * later turns up where it would by default rather than at the end.
+ */
+fun appOrder(saved: List<String>, byDefault: List<String>): List<String> {
+    val order = saved.filter { it in byDefault }.distinct().toMutableList()
+    for ((index, pkg) in byDefault.withIndex()) {
+        if (pkg in order) continue
+        val after = byDefault.take(index).lastOrNull { it in order }
+        order.add(if (after == null) 0 else order.indexOf(after) + 1, pkg)
+    }
+    return order
 }
