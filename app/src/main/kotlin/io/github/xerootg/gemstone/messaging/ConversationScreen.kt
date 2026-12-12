@@ -1,6 +1,7 @@
 package io.github.xerootg.gemstone.messaging
 
 import io.github.xerootg.gemstone.ui.GemList
+import io.github.xerootg.gemstone.ui.formField
 import io.github.xerootg.gemstone.ui.AllLines
 import io.github.xerootg.gemstone.ui.hangFrom
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -201,7 +202,8 @@ private const val DateSlot = 18f
 /** The reply box and the send control under it. Send stays dim and does nothing while the box is empty. */
 @Composable
 private fun Reply(draft: String, onDraft: (String) -> Unit, appName: String, problem: String?, onSend: () -> Unit) {
-    Column {
+    // The whole reply is one field of the form: tapping send keeps the keyboard up for the next line.
+    Column(Modifier.formField()) {
         GemTextBox(draft, onDraft, prompt = "reply in $appName")
         if (problem != null) Explain(problem, form = true)
         Spacer(Modifier.height(gemUnits(8f)))

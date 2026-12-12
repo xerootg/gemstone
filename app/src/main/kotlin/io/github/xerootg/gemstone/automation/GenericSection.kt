@@ -8,6 +8,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import io.github.xerootg.gemstone.Screen
 import io.github.xerootg.gemstone.GemApp
@@ -28,8 +29,14 @@ fun GenericSection(app: GemApp, source: ActionSource, focus: String?, open: (Scr
     val listed = listing as? Listing.Listed
     val focused = listed?.actions.orEmpty().indexOfFirst { it.id == focus }
     val state = rememberLazyListState()
-    // Once the actions arrive, the one opened from a pin is brought into view.
-    LaunchedEffect(listed != null) { if (focused >= 0) state.requestScrollToItem(focused) }
+    // Once the actions first arrive, the one opened from a pin is brought into view; after that
+    // (a turn of the phone, the app brought back) the list keeps the place it was left at.
+    var jumped by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(listed != null) {
+        if (listed == null || jumped) return@LaunchedEffect
+        if (focused >= 0) state.requestScrollToItem(focused)
+        jumped = true
+    }
     val empty = when (val now = listing) {
         is Listing.Failed -> now.line
         is Listing.Listed -> "nothing offered yet".takeIf { now.actions.isEmpty() }

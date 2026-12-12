@@ -31,6 +31,10 @@ import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import io.github.xerootg.gemstone.motion.GemMotion
 import io.github.xerootg.gemstone.motion.Settle
+import androidx.compose.foundation.gestures.animateScrollBy
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -99,6 +103,22 @@ class GemListTest {
     }
 
     @Test
+    fun whatOneItemPutsOutIsStackedNotLaidOver() {
+        val tops = mutableMapOf<String, Float>()
+        var unit = 0f
+        compose {
+            unit = with(LocalDensity.current) { gemUnits(1f).toPx() }
+            GemList {
+                item {
+                    Box(Modifier.fillMaxWidth().height(gemUnits(24f)).onGloballyPositioned { tops["gap"] = it.positionInRoot().y })
+                    Box(Modifier.fillMaxWidth().height(gemUnits(48f)).onGloballyPositioned { tops["button"] = it.positionInRoot().y })
+                }
+            }
+        }
+        assertEquals(24f * unit, tops.getValue("button") - tops.getValue("gap"), 1f)
+    }
+
+    @Test
     fun anEmptyListSaysSoWhereItsFirstRowWouldBe() {
         val state = LazyListState()
         var unit = 0f
@@ -156,11 +176,12 @@ class GemListTest {
     fun whatArrivesAfterAWaitFadesInAsOneBlockWithAFastStart() {
         val loading = mutableStateOf(true)
         var arrival: ArrivalFade? = null
-        compose { arrival = rememberArrivalFade(loading.value) }
+        compose { arrival = rememberArrivalFade(loading.value, seenAtOnce = false) }
         val fade = arrival!!
         // What was there while it waited (a toolbar) is never faded.
         fade.held = 1
-        pass(32)
+        // Long enough for the loading line to have shown.
+        pass(GemMotion.frames(DotsHoldBack + 2).toLong())
         loading.value = false
         frame()
         assertEquals(1f, fade.alphaOf(0), 0f)
@@ -178,9 +199,36 @@ class GemListTest {
     @Test
     fun aListThatNeverWaitedShowsItsRowsAtOnce() {
         var arrival: ArrivalFade? = null
-        compose { arrival = rememberArrivalFade(false) }
+        compose { arrival = rememberArrivalFade(false, seenAtOnce = false) }
         assertEquals(1f, arrival!!.alphaOf(0), 0f)
         assertEquals(1f, arrival!!.alphaOf(100), 0f)
+    }
+
+    @Test
+    fun rowsThatComeBeforeTheLoadingLineShowsAppearAtOnce() {
+        val loading = mutableStateOf(true)
+        var arrival: ArrivalFade? = null
+        compose { arrival = rememberArrivalFade(loading.value, seenAtOnce = false) }
+        val fade = arrival!!
+        fade.held = 0
+        pass(32)
+        loading.value = false
+        pass(16)
+        assertEquals(1f, fade.alphaOf(0), 0f)
+        assertEquals(Int.MAX_VALUE, fade.held)
+    }
+
+    @Test
+    fun rowsThatReplaceStandInCoversFadeEvenAfterAShortWait() {
+        val loading = mutableStateOf(true)
+        var arrival: ArrivalFade? = null
+        compose { arrival = rememberArrivalFade(loading.value, seenAtOnce = true) }
+        val fade = arrival!!
+        fade.held = 0
+        pass(32)
+        loading.value = false
+        frame()
+        assertTrue("${fade.alphaOf(0)}", fade.alphaOf(0) < 0.5f)
     }
 
     @Test
@@ -236,6 +284,36 @@ class GemListTest {
         assertTrue(focused.value)
         drag(100f, 700f, -400f)
         assertFalse(focused.value)
+    }
+
+    @Test
+    fun onAFormTheListScrollingByItselfKeepsTheKeyboard() {
+        // As when it brings a focused box clear of a keyboard that has just come up.
+        val focused = mutableStateOf(false)
+        val ask = FocusRequester()
+        val state = LazyListState()
+        var scope: CoroutineScope? = null
+        compose {
+            scope = rememberCoroutineScope()
+            GemList(state = state, form = true) {
+                items((1..3).toList()) { Box(Modifier.fillMaxWidth().height(gemUnits(48f))) }
+                item { GemTextBox("", {}, "name", Modifier.focusRequester(ask).onFocusChanged { focused.value = it.isFocused }, kind = EntryKind.Line) }
+                items((1..30).toList()) { Box(Modifier.fillMaxWidth().height(gemUnits(48f))) }
+            }
+        }
+        ask.requestFocus()
+        frame()
+        assertTrue(focused.value)
+        // Over several frames, as such a scroll runs, with the list marked as scrolling all the while.
+        scope!!.launch { state.animateScrollBy(100f) }
+        pass(48)
+        assertTrue(state.isScrollInProgress)
+        pass(400)
+        assertTrue(state.firstVisibleItemScrollOffset > 0)
+        assertTrue(focused.value)
+        // A sideways finger, turning the page rather than scrolling, keeps it too.
+        dragSideways(100f, 400f, 300f)
+        assertTrue(focused.value)
     }
 
     @Test
@@ -327,6 +405,19 @@ class GemListTest {
             touch(down, down + step * 16L, MotionEvent.ACTION_MOVE, x, y + dy * step / steps)
         }
         touch(down, down + (steps + 1) * 16L, MotionEvent.ACTION_UP, x, y + dy)
+        frame()
+    }
+
+    /** A finger drawn [dx] pixels sideways from ([x], [y]) over a few frames. */
+    private fun dragSideways(x: Float, y: Float, dx: Float) {
+        val down = SystemClock.uptimeMillis()
+        touch(down, down, MotionEvent.ACTION_DOWN, x, y)
+        val steps = 10
+        for (step in 1..steps) {
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(16))
+            touch(down, down + step * 16L, MotionEvent.ACTION_MOVE, x + dx * step / steps, y)
+        }
+        touch(down, down + (steps + 1) * 16L, MotionEvent.ACTION_UP, x + dx, y)
         frame()
     }
 

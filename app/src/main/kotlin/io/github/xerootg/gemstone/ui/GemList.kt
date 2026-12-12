@@ -6,6 +6,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.tappableElement
@@ -29,14 +30,12 @@ import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.gestures.ScrollableState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
@@ -51,6 +50,8 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.unit.toSize
 import io.github.xerootg.gemstone.motion.GemMotion
 import io.github.xerootg.gemstone.motion.Settle
+import kotlinx.coroutines.delay
+import kotlin.math.abs
 
 /*
  * The one frame every scrolling list on the launcher stands in. A screen says what its list holds
@@ -112,8 +113,10 @@ val listLine: Float
 
 /**
  * A scrolling list in the launcher's frame. It starts at [top] units from the top of the screen,
- * or where it is placed when that is lower, so a list in a block that starts higher (a page with no
- * twist above it, whose content starts at the strip's height) still lays out from the list line.
+ * measured against where its block starts ([LocalContentStart]), so a list in a block that starts
+ * higher (a page with no twist above it, whose content starts at the strip's height) still lays out
+ * from the list line; in a block that starts lower it stays at the block's top. It is meant to be
+ * the first thing in its block: anything placed above it inside the block is not counted.
  * It opens with the [ListLead] gap, ends with room for the bottom bar and [RunOut] more, and shows
  * the scroll bar while it moves. An [index] list leaves room at the right for the alphabet down
  * that edge and draws no bar, as the index already tells where it is.
@@ -121,11 +124,12 @@ val listLine: Float
  * While [loading] it shows, after whatever [content] already holds (a toolbar, a heading), the
  * [placeholder]: the counting loading line or faint covers where the first album rows will be.
  * When loading ends, everything that was not there meanwhile fades in as one block over
- * [ArrivalFrames] frames, whatever the page's own move is doing. A list that never waited shows its
- * rows at once. [empty], given when there is nothing to list, is the status line after the content.
+ * [ArrivalFrames] frames, whatever the page's own move is doing, if a stand-in was ever seen; rows
+ * that come before the loading line has held back for its moment show at once, as does every row
+ * of a list that never waited. [empty], given when there is nothing to list, is the status line after the content.
  *
  * A [form] keeps its foot above the keyboard and takes the keyboard away when attention leaves the
- * text: as the list starts to scroll, and at a tap anywhere in it but on a text box.
+ * text: as a finger starts to scroll it, and at a tap anywhere in it but on a text box; see [Form].
  */
 @Composable
 fun GemList(
@@ -139,14 +143,14 @@ fun GemList(
     index: Boolean = false,
     content: LazyListScope.() -> Unit = {},
 ) {
-    val arrival = rememberArrivalFade(loading)
+    val arrival = rememberArrivalFade(loading, seenAtOnce = placeholder == LoadingLook.Covers)
     val start = LocalContentStart.current
-    ListFrame(form, state) { fields ->
+    Form(form) { taps ->
         LazyColumn(
             modifier
                 .fillMaxSize()
                 .padding(top = gemUnits(listOffset(top, start)))
-                .then(if (form) Modifier.imePadding().formTaps(fields) else Modifier)
+                .then(if (form) Modifier.imePadding().then(taps) else Modifier)
                 .then(if (index) Modifier.padding(end = scrubberWidth()) else Modifier.scrollBar(state)),
             state,
             contentPadding = PaddingValues(top = gemUnits(ListLead), bottom = listFoot() + gemUnits(RunOut)),
@@ -183,7 +187,7 @@ fun GemGrid(
     index: Boolean = false,
     content: LazyGridScope.() -> Unit = {},
 ) {
-    val arrival = rememberArrivalFade(loading)
+    val arrival = rememberArrivalFade(loading, seenAtOnce = false)
     val start = LocalContentStart.current
     // Nothing of the grid's own is held while it waits, so all of it is what arrives.
     if (loading) arrival.held = 0
@@ -223,33 +227,48 @@ private fun StandInCoverBox() {
 internal class ArrivalFade(private val fade: Animatable<Float, *>) {
     var held = Int.MAX_VALUE
 
+    /** Whether a stand-in has been on screen during this wait, so what replaces it fades in. */
+    var seen = false
+
     fun alphaOf(index: Int): Float = if (index < held) 1f else fade.value
 }
 
 /**
  * The fade for a list that may be [loading]: when loading ends, the rows that were not there
- * meanwhile fade in over [ArrivalFrames] frames with a fast start, whatever the page is doing.
+ * meanwhile fade in over [ArrivalFrames] frames with a fast start, whatever the page is doing. It
+ * fades only if a stand-in was seen: one that shows from the start ([seenAtOnce], the covers), or
+ * the loading line once its [DotsHoldBack] has passed. Rows that come sooner replace nothing anyone
+ * saw, so they show at once.
  */
 @Composable
-internal fun rememberArrivalFade(loading: Boolean): ArrivalFade {
+internal fun rememberArrivalFade(loading: Boolean, seenAtOnce: Boolean): ArrivalFade {
     val fade = remember { Animatable(1f) }
     val arrival = remember { ArrivalFade(fade) }
     LaunchedEffect(loading) {
-        // Set as it starts waiting, so what is still to come is drawn unseen until it arrives.
         if (loading) {
+            // Set as it starts waiting, so what is still to come is drawn unseen until it arrives.
             fade.snapTo(0f)
+            arrival.seen = seenAtOnce
+            if (!seenAtOnce) {
+                delay(GemMotion.frames(DotsHoldBack).toLong())
+                arrival.seen = true
+            }
         } else if (arrival.held != Int.MAX_VALUE) {
-            fade.animateTo(1f, tween(GemMotion.frames(ArrivalFrames), easing = Settle.Standard))
+            if (arrival.seen) fade.animateTo(1f, tween(GemMotion.frames(ArrivalFrames), easing = Settle.Standard)) else fade.snapTo(1f)
             arrival.held = Int.MAX_VALUE
+            arrival.seen = false
         }
     }
     return arrival
 }
 
-/** An item's content under its arrival fade, by its place in the list. */
+/**
+ * An item's content under its arrival fade, by its place in the list. Stacked, as the list itself
+ * stacks what one item puts out (a gap and then a button), rather than laid over each other.
+ */
 @Composable
 private fun Arriving(arrival: ArrivalFade, index: Int, content: @Composable () -> Unit) {
-    Box(Modifier.graphicsLayer { alpha = arrival.alphaOf(index) }) { content() }
+    Column(Modifier.graphicsLayer { alpha = arrival.alphaOf(index) }) { content() }
 }
 
 /** A list's own scope with each item placed under the arrival fade and counted as it is added. */
@@ -316,25 +335,22 @@ fun Modifier.formField(): Modifier = composed {
 }
 
 /**
- * The frame around a list: on a [form], the text boxes it holds are known to it, and the keyboard
- * goes as soon as the list starts to scroll.
+ * The keyboard handling of a form, for a list or any other scrolling block that holds text boxes:
+ * its text boxes are made known to it, and [content] is handed the modifier to put on the block,
+ * which takes the keyboard away at a tap anywhere in it but on a text box (a row, a button or the
+ * empty space between them) and as soon as a finger starts to move it up or down. Only a finger
+ * counts: when the block scrolls by itself, as it does to keep a focused box clear of the keyboard
+ * that has just come up, the keyboard stays. It only watches, so whatever was touched still does
+ * what it does. When not [enabled], [content] gets a plain modifier and the keyboard is left alone.
  */
 @Composable
-private fun ListFrame(form: Boolean, state: ScrollableState, list: @Composable (FormFields?) -> Unit) {
-    if (!form) return list(null)
+fun Form(enabled: Boolean = true, content: @Composable (Modifier) -> Unit) {
+    if (!enabled) return content(Modifier)
     val fields = remember { FormFields() }
-    val focus = LocalFocusManager.current
-    LaunchedEffect(state) { snapshotFlow { state.isScrollInProgress }.collect { if (it) focus.clearFocus() } }
-    CompositionLocalProvider(LocalFormFields provides fields) { list(fields) }
+    CompositionLocalProvider(LocalFormFields provides fields) { content(Modifier.formTouches(fields)) }
 }
 
-/**
- * Takes the keyboard away at a tap anywhere in the form but on a text box: a row, a button or the
- * empty space between them. It only watches, so whatever was tapped still does what it does. A
- * finger that moves further than a touch's slop is a scroll, which the frame handles as one.
- */
-private fun Modifier.formTaps(fields: FormFields?): Modifier = composed {
-    if (fields == null) return@composed Modifier
+private fun Modifier.formTouches(fields: FormFields): Modifier = composed {
     val focus = LocalFocusManager.current
     val holder = remember { CoordinatesHolder() }
     onGloballyPositioned { holder.at = it }.pointerInput(fields) {
@@ -343,10 +359,16 @@ private fun Modifier.formTaps(fields: FormFields?): Modifier = composed {
             val slop = viewConfiguration.touchSlop
             while (true) {
                 val change = awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull { it.id == down.id } ?: break
-                if ((change.position - down.position).getDistance() > slop) break
+                val moved = change.position - down.position
+                // Past the slop up or down, the finger is scrolling; sideways it is turning the page.
+                if (abs(moved.y) > slop) {
+                    focus.clearFocus()
+                    break
+                }
+                if (moved.getDistance() > slop) break
                 if (!change.pressed) {
-                    val list = holder.at
-                    if (list == null || !fields.hit(list, change.position)) focus.clearFocus()
+                    val block = holder.at
+                    if (block == null || !fields.hit(block, change.position)) focus.clearFocus()
                     break
                 }
             }

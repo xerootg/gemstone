@@ -39,6 +39,7 @@ import io.github.xerootg.gemstone.ui.StripTop
 import io.github.xerootg.gemstone.ui.GemScreen
 import io.github.xerootg.gemstone.ui.restOnFoot
 import io.github.xerootg.gemstone.ui.GemText
+import io.github.xerootg.gemstone.ui.Form
 import io.github.xerootg.gemstone.ui.GemTextBox
 import io.github.xerootg.gemstone.ui.GemType
 import io.github.xerootg.gemstone.ui.rootRect
@@ -74,24 +75,27 @@ fun MarketScreen(app: GemApp, open: (Screen, HeroOrigin?) -> Unit) {
         // short for them (a turned phone), they start at its top and scroll.
         GemScreen("marketplace", contentTop = StripTop) {
             val scroll = rememberScrollState()
-            Box(Modifier.fillMaxSize().imePadding()) {
-                Column(Modifier.fillMaxWidth().restOnFoot().scrollBar(scroll).verticalScroll(scroll).navigationBarsPadding()) {
-                    Entry("music", "market-music") { open(Screen.MarketMusic, it) }
-                    Entry("apps", "market-apps", blocked = NoApps.takeUnless { withApps }, detail = appUpdatesLine(rememberUpdateCount(app))) { open(Screen.MarketApps, it) }
-                    Box(Modifier.fillMaxWidth().height(gemUnits(SearchRow)).onGloballyPositioned { searchBox = it.rootRect() }) {
-                        // Wider than the other pages' boxes, 4 in from each side, its word larger.
-                        GemTextBox(
-                            value = query,
-                            onValueChange = { query = it },
-                            prompt = "search",
-                            kind = EntryKind.Search,
-                            inset = SearchInset,
-                            style = GemType.StoreSearch,
-                            onSearch = {
-                                val words = query.trim()
-                                if (words.isNotEmpty()) open(Screen.MarketSearch(words), HeroOrigin("market-search", searchBox))
-                            },
-                        )
+            // A form like any other: a tap off the search box, or a finger moving the entries, takes the keyboard away.
+            Form { taps ->
+                Box(Modifier.fillMaxSize().imePadding().then(taps)) {
+                    Column(Modifier.fillMaxWidth().restOnFoot().scrollBar(scroll).verticalScroll(scroll).navigationBarsPadding()) {
+                        Entry("music", "market-music") { open(Screen.MarketMusic, it) }
+                        Entry("apps", "market-apps", blocked = NoApps.takeUnless { withApps }, detail = appUpdatesLine(rememberUpdateCount(app))) { open(Screen.MarketApps, it) }
+                        Box(Modifier.fillMaxWidth().height(gemUnits(SearchRow)).onGloballyPositioned { searchBox = it.rootRect() }) {
+                            // Wider than the other pages' boxes, 4 in from each side, its word larger.
+                            GemTextBox(
+                                value = query,
+                                onValueChange = { query = it },
+                                prompt = "search",
+                                kind = EntryKind.Search,
+                                inset = SearchInset,
+                                style = GemType.StoreSearch,
+                                onSearch = {
+                                    val words = query.trim()
+                                    if (words.isNotEmpty()) open(Screen.MarketSearch(words), HeroOrigin("market-search", searchBox))
+                                },
+                            )
+                        }
                     }
                 }
             }

@@ -43,18 +43,19 @@ class GemListRuleTest {
 
     @Test
     fun noListAddsItsOwnGapAtTheTop() {
-        // A list's first item padded down, or a spacer item standing in for the frame's gap.
-        assertEquals(emptyList<String>(), found(Regex("""item \{ Spacer\(Modifier\.height\(gemUnits\((16f|ListLead|ListGap|SettingsLead)\)\)\) \}""")))
+        // A spacer or empty box item standing in for the frame's gap.
+        val gap = Regex("""item \{ (Spacer|Box)\(Modifier\.height\(gemUnits\((16f|ListLead|ListGap|SettingsLead)\)\)\) \}""")
+        assertEquals(emptyList<String>(), found(gap))
         assertEquals(emptyList<String>(), found(Regex("""\bListGap\b""")))
     }
 
     @Test
     fun aListThatHoldsATextBoxIsAForm() {
         val boxes = Regex("""\bGemTextBox\(""")
-        val forms = Regex("""\b(GemList|SectionList)\([^{\n]*form = true""")
-        // Screens whose text box stands outside any list: the marketplace's search over its
-        // entries, and the confirmation sheet's code.
-        val outside = setOf("market/MarketScreen.kt", "ui/HoldSheet.kt", "ui/TextBox.kt", "ui/GemList.kt")
+        val forms = Regex("""\b(GemList|SectionList)\([^{\n]*form = true|\bForm \{""")
+        // The confirmation sheet's code box stands alone on its sheet, with nothing to tap or
+        // scroll around it; the other two are where text boxes and forms are made.
+        val outside = setOf("ui/HoldSheet.kt", "ui/TextBox.kt", "ui/GemList.kt")
         val missing = sources.filter { (path, text) ->
             path !in outside && boxes.containsMatchIn(text) && !forms.containsMatchIn(text)
         }.keys
