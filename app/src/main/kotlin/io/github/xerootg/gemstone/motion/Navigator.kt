@@ -225,8 +225,9 @@ class GemNavigator<S>(
  * it, keyboard focus cannot move into it and lets go of anything on it that already held it,
  * and keys that would press something on it stop here (back still goes through, so it can cancel
  * the transition, and so do volume and media keys, which belong to the phone, not the page). The leaving screen gets this: touches fall through the arriving screen's empty
- * parts, and a second tap there would act twice. Both pages of a flip get it too, and so does
- * any part of a screen while it cannot be seen (see [gemMotion]).
+ * parts, and a second tap there would act twice. Both pages of a flip get it too. It swallows
+ * every touch on the page's whole box, which for a page is the screen; a part of a screen that
+ * cannot be seen swallows only what its content would take (see [gemMotion]).
  */
 internal fun Modifier.ignoreInput(): Modifier = unreachable()
     .pointerInput(Unit) {

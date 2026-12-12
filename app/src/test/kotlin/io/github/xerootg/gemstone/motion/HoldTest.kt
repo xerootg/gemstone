@@ -11,6 +11,12 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
 import io.github.xerootg.gemstone.TestFinger
@@ -36,6 +42,10 @@ import java.time.Duration
 class HoldTest {
     @get:Rule
     val screen = TestRecomposer()
+
+    // For a test that races an animation against a long press's timeout, both on the clock.
+    @get:Rule
+    val clockScreen = TestRecomposer(onClock = true)
 
     private class Held(val finger: TestFinger, val state: () -> HoldState) {
         fun pass(millis: Long) {
@@ -147,6 +157,45 @@ class HoldTest {
         finger.down(100f, 100f)
         finger.hold(GemMotion.HoldSelect / 2L)
         assertEquals(0f, state().level, 0f)
+    }
+
+    @Test
+    fun theSecondStageIsFullWhenTheMenuOpensInsideAScroller() {
+        // As the quick list's now-playing tile: in a scroller, which holds a press back a moment
+        // in case it turns into a scroll, with the long press waiting for the second stage.
+        val controller = Robolectric.buildActivity(ComponentActivity::class.java).setup()
+        var hold: HoldState? = null
+        var depthAtMenu: Float? = null
+        var levelAtMenu: Float? = null
+        try {
+            controller.get().setContent(clockScreen.recomposer) {
+                val state = rememberHold(deepen = GemMotion.HoldMenu)
+                hold = state
+                Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+                    HoldTiming {
+                        Box(
+                            Modifier.fillMaxWidth().height(300.dp).gemHold(
+                                state,
+                                onLongClick = {
+                                    depthAtMenu = state.depth
+                                    levelAtMenu = state.level
+                                },
+                                onClick = {},
+                            ),
+                        )
+                    }
+                    Spacer(Modifier.height(3000.dp))
+                }
+            }
+            val held = Held(TestFinger(controller.get().window.decorView)) { hold!! }
+            held.pass(100)
+            held.finger.down(100f, 100f)
+            held.finger.hold(GemMotion.HoldMenu + 200L)
+            assertEquals("lit when the menu opens", 1f, levelAtMenu!!, 0f)
+            assertEquals("the second stage is full when the menu opens", 1f, depthAtMenu!!, 0f)
+        } finally {
+            controller.pause().stop().destroy()
+        }
     }
 
     private companion object {

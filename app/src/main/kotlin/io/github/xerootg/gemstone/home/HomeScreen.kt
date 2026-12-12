@@ -188,18 +188,6 @@ private class MenuEntry(
     val hold: (() -> Unit)? = null,
 )
 
-// How far behind the glass the layer at the back sits, in units, so it separates a little from
-// the one in front as the screen turns. The layers are shrunk to fit beside each other, not by
-// distance, so their size says nothing about depth. The menu at the back slides about 6 units at
-// the full turn. The quick list at the back sits against the left edge, its rows only about 5
-// units in, so it sits shallower and slides about 2 units, never past the edge.
-private const val MenuBackDepth = 80f
-private const val QuickListBackDepth = 25f
-
-// The depth of each layer for a reveal of 0..1; the layer in front is at the glass.
-private fun quickListDepth(reveal: Float) = lerp(QuickListBackDepth, 0f, reveal)
-private fun menuDepth(reveal: Float) = lerp(0f, MenuBackDepth, reveal)
-
 @Composable
 fun HomeScreen(
     app: GemApp,
@@ -211,7 +199,6 @@ fun HomeScreen(
     expandNotifications: () -> Unit,
     requestContacts: () -> Unit,
 ) {
-    val scope = rememberCoroutineScope()
     val playing by app.playback.current.collectAsState()
     val queued by app.playback.queue.collectAsState()
     val ongoing by app.playback.ongoing.collectAsState()
@@ -277,114 +264,56 @@ fun HomeScreen(
         )
     }
 
-    val tilt = LocalTilt.current
     val menuScroll = rememberScrollState()
     // Held here, so the strip's play button can stay level with the menu pulled past its ends.
     val menuEdge = rememberOverscrollEffect()
     val menuTop = rememberMenuTop()
-    BoxWithConstraints(Modifier.fillMaxSize()) {
-        val widthPx = constraints.maxWidth.toFloat()
-        val heightPx = constraints.maxHeight.toFloat()
-        val stripWidth = maxWidth * (52f / 272f)
-        val menuButtonWidth = maxWidth * 0.3f
-        val fling = gemFlingSpeed()
-        val drag = rememberDraggableState { delta ->
-            scope.launch { state.reveal.snapTo((state.reveal.value + delta / (widthPx * 0.7f)).coerceIn(0f, 1f)) }
+    // Playback gathers the shuffle in its own scope, so neither a swipe that takes the button
+    // away nor an app opening part way through gathering the songs drops it.
+    val stripTap: () -> Unit = {
+        when {
+            queuedKind(playing, queued) == Queued.Audio -> app.playback.playPause()
+            // The music page asks for access and says what is wrong with a source, so the
+            // button leads there.
+            reach == MusicReach.NoAccess || reach == MusicReach.Unreachable -> onOpen(Screen.Music, HeroOrigin("strip", null))
+            else -> app.playback.shuffle { app.library.trackPage(0, StripShuffle) }
         }
-        // Playback gathers the shuffle in its own scope, so neither a swipe that takes the button
-        // away nor an app opening part way through gathering the songs drops it.
-        val stripTap: () -> Unit = {
-            when {
-                queuedKind(playing, queued) == Queued.Audio -> app.playback.playPause()
-                // The music page asks for access and says what is wrong with a source, so the
-                // button leads there.
-                reach == MusicReach.NoAccess || reach == MusicReach.Unreachable -> onOpen(Screen.Music, HeroOrigin("strip", null))
-                else -> app.playback.shuffle { app.library.trackPage(0, StripShuffle) }
-            }
-        }
-        // Past halfway the quick list is in front, and the menu behind it is one button that
-        // brings it forward, the strip's play button included.
-        val menuInFront by remember { derivedStateOf { state.reveal.value < 0.5f } }
-        Box(
-            Modifier.fillMaxSize().draggable(
-                state = drag,
-                orientation = Orientation.Horizontal,
-                // The launcher's release rule: a flick goes its way, a slower release to the nearer side.
-                onDragStopped = { velocity ->
-                    if (GemRelease.target(state.reveal.value, velocity, fling).coerceIn(0, 1) == 1) state.open() else state.close()
-                },
-            ),
-        ) {
-            // The quick list's window fades in at its top edge while it is at the back. The fade is
-            // drawn over the whole screen, not the list's own layer: that layer is the list's
-            // unscaled height, several screens tall at the back, far too large to draw apart.
-            Box(
-                Modifier
-                    .fillMaxSize()
-                    // Full size here, so the screen's own turn pivots where the menu's does.
-                    .gemStrip()
-                    .quickListWindow({ state.reveal.value }, widthPx),
-            ) {
-                QuickList(
-                    app = app,
-                    reveal = { state.reveal.value },
-                    onOpenScreen = { onOpen(it, HeroOrigin("pin", null)) },
-                    onOpenContact = onOpenContact,
-                    onOpenNowPlaying = onOpenNowPlaying,
-                    onOpenEarbuds = onOpenEarbuds,
-                    requestContacts = requestContacts,
-                    modifier = Modifier.quickListPlace({ state.reveal.value }, widthPx, heightPx) { r ->
-                        turnInDepth(tilt, quickListDepth(r), widthPx)
-                    },
-                )
-            }
-            // The menu's step back is inside its move, so while it waits hidden on a return its
-            // input block covers only where it is drawn, not the quick list beside it.
-            val menuLayer = Modifier.menuLayer({ state.reveal.value }, widthPx) { r -> turnInDepth(tilt, menuDepth(r), widthPx) }
+    }
+    HomeSwitch(
+        state = state,
+        quickList = { place ->
+            QuickList(
+                app = app,
+                reveal = { state.reveal.value },
+                onOpenScreen = { onOpen(it, HeroOrigin("pin", null)) },
+                onOpenContact = onOpenContact,
+                onOpenNowPlaying = onOpenNowPlaying,
+                onOpenEarbuds = onOpenEarbuds,
+                requestContacts = requestContacts,
+                modifier = place,
+            )
+        },
+        menu = { layer, screenHeightPx ->
             MainMenu(
                 entries = entries,
                 scroll = menuScroll,
                 edge = menuEdge,
                 reveal = { state.reveal.value },
-                screenHeightPx = heightPx,
+                screenHeightPx = screenHeightPx,
                 onOpen = onOpen,
                 expandNotifications = expandNotifications,
-                modifier = Modifier.gemContent(inner = menuLayer).padding(start = stripWidth),
+                modifier = layer,
             )
-            // Whichever layer is in the background acts as one big button that brings it forward.
-            // It shifts with its layer as the screen turns, so it stays over what it stands for.
-            val quiet = remember { MutableInteractionSource() }
-            if (menuInFront) {
-                Box(
-                    Modifier
-                        .graphicsLayer { turnInDepth(tilt, quickListDepth(state.reveal.value), widthPx) }
-                        .fillMaxHeight().width(stripWidth)
-                        .clickable(quiet, indication = null) { scope.launch { state.open() } },
-                )
-            } else {
-                // The quick list's rows in front reach a few units under this, but only with the
-                // blank inset past their content, so a touch there closes the list on purpose.
-                Box(
-                    Modifier.align(Alignment.CenterEnd)
-                        .graphicsLayer { turnInDepth(tilt, menuDepth(state.reveal.value), widthPx) }
-                        .fillMaxHeight().width(menuButtonWidth)
-                        .clickable(quiet, indication = null) { scope.launch { state.close() } },
-                )
-            }
-            // The strip's play button is part of the menu's layer, level with its first word as
-            // the menu scrolls, and goes back with it. Drawn over the strip, so in front it takes
-            // its own taps; the layer is the screen's size, so it scales about the same point as
-            // the menu does, and inside the menu's move, so a hidden button's input block sits on it.
-            Box(Modifier.fillMaxSize().gemContent(inner = menuLayer)) {
-                StripPlay(
-                    stripState(queuedKind(playing, queued) == Queued.Audio, ongoing, reach),
-                    Modifier.offset { IntOffset(0, menuTop() - menuScroll.value + menuEdge.edgeOffset().y.roundToInt()) },
-                    touch = menuInFront,
-                    onClick = stripTap,
-                )
-            }
-        }
-    }
+        },
+        playButton = { inFront ->
+            StripPlay(
+                stripState(queuedKind(playing, queued) == Queued.Audio, ongoing, reach),
+                Modifier.offset { IntOffset(0, menuTop() - menuScroll.value + menuEdge.edgeOffset().y.roundToInt()) },
+                touch = inFront,
+                onClick = stripTap,
+            )
+        },
+    )
 }
 
 // The menu's first row starts this far from the top of the screen, and blank space follows its

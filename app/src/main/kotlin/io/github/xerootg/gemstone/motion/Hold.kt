@@ -17,6 +17,10 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.platform.ViewConfiguration
+import android.os.SystemClock
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.ui.input.pointer.pointerInput
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -33,15 +37,31 @@ class HoldState {
     val level: Float get() = glow.value
     val depth: Float get() = deep.value
 
-    /** Lights at [select] millis; then, with [deepen] past it, builds the second stage evenly until then. */
+    /**
+     * When the finger now down touched, on the uptime clock, or null with no finger down. A press
+     * can be told a while after the touch (a scroller holds it back in case it turns into a
+     * scroll), while the long press is timed from the touch, so the stages are timed from it too.
+     */
+    internal var touchedAt: Long? = null
+
+    /**
+     * Lights at [select] millis from the touch; then, with [deepen] past it, builds the second
+     * stage evenly until then, so it is full when a long press timed to [deepen] opens the menu.
+     */
     internal suspend fun press(select: Int, deepen: Int) {
         // Dark at the touch even when it lands on the tail of the last release's fade, so two
         // quick taps never leave a part-lit row standing until the first stage.
         glow.snapTo(0f)
         deep.snapTo(0f)
-        delay(select.toLong())
+        val since = touchedAt?.let { (SystemClock.uptimeMillis() - it).coerceAtLeast(0L) } ?: 0L
+        delay((select - since).coerceAtLeast(0L))
         glow.snapTo(1f)
-        if (deepen > select) deep.animateTo(1f, tween(deepen - select, easing = LinearEasing))
+        if (deepen > select) {
+            // An animation starts on the frame after it is asked for, and the long press lands
+            // between frames, so the build ends a little early to be whole when the menu opens.
+            val left = deepen - maxOf(select.toLong(), since) - DeepLead
+            if (left > 0) deep.animateTo(1f, tween(left.toInt(), easing = LinearEasing)) else deep.snapTo(1f)
+        }
     }
 
     /** Goes out over [settle] frames, or at once at zero; with [flash], from full, so a quick tap shows. */
@@ -50,6 +70,9 @@ class HoldState {
         if (settle == 0) glow.snapTo(0f) else glow.animateTo(0f, tween(GemMotion.frames(settle), easing = LinearEasing))
     }
 }
+
+/** How long before the menu opens the second stage is full, in millis: three frames, so a late frame still shows it whole. */
+private val DeepLead = GemMotion.frames(3).toLong()
 
 /**
  * The response of library rows to a finger. Nothing changes at the first touch, so scrolling
@@ -99,7 +122,17 @@ fun Modifier.gemHold(
     onClickLabel: String? = null,
     onLongClickLabel: String? = null,
     role: Role? = null,
-): Modifier = combinedClickable(
+): Modifier = pointerInput(state) {
+    // Notes when the finger touched, from the first pass and without taking the touch.
+    awaitEachGesture {
+        val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+        state.touchedAt = down.uptimeMillis
+        do {
+            val event = awaitPointerEvent(PointerEventPass.Initial)
+        } while (event.changes.any { it.pressed })
+        state.touchedAt = null
+    }
+}.combinedClickable(
     state.source,
     indication = null,
     enabled = enabled,

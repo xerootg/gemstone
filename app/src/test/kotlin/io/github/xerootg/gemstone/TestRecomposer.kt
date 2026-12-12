@@ -1,5 +1,6 @@
 package io.github.xerootg.gemstone
 
+import android.os.SystemClock
 import androidx.compose.runtime.MonotonicFrameClock
 import androidx.compose.runtime.Recomposer
 import kotlinx.coroutines.CoroutineScope
@@ -25,9 +26,9 @@ import org.junit.rules.ExternalResource
  * the test, on the main thread's plain dispatcher, so nothing an earlier test left behind
  * reaches them.
  */
-class TestRecomposer : ExternalResource() {
+class TestRecomposer(onClock: Boolean = false) : ExternalResource() {
     private val job = Job()
-    private val scope = CoroutineScope(Dispatchers.Main) + job + Frames()
+    private val scope = CoroutineScope(Dispatchers.Main) + job + Frames(onClock)
 
     val recomposer = Recomposer(scope.coroutineContext)
 
@@ -43,13 +44,18 @@ class TestRecomposer : ExternalResource() {
         job.cancel()
     }
 
-    /** Frames a sixtieth of a second apart, kept by the main thread's queue, so idling it for a time runs that time's frames. */
-    private class Frames : MonotonicFrameClock {
+    /**
+     * Frames a sixtieth of a second apart, kept by the main thread's queue, so idling it for a time
+     * runs that time's frames. Each frame moves animations on by a sixtieth of a second, so a test
+     * can count frames; with [onClock], each is stamped with the main thread's clock instead, so
+     * animations keep time with touches, delays and timeouts even when a frame comes late.
+     */
+    private class Frames(private val onClock: Boolean) : MonotonicFrameClock {
         private var time = 0L
 
         override suspend fun <R> withFrameNanos(onFrame: (frameTimeNanos: Long) -> R): R {
             delay(16)
-            time += 16_666_667L
+            time = if (onClock) maxOf(time + 1, SystemClock.uptimeMillis() * 1_000_000L) else time + 16_666_667L
             return onFrame(time)
         }
     }

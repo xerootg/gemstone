@@ -69,3 +69,18 @@ internal fun Modifier.menuRunOut(reveal: () -> Float, screenHeightPx: Float): Mo
     val placeable = measurable.measure(constraints.copy(minHeight = 0))
     layout(placeable.width, constraints.constrainHeight(placeable.height + extra)) { placeable.place(0, 0) }
 }
+
+/**
+ * Where the menu's layer takes a touch while it is at the back, for a target put after it: as
+ * wide as the node and, before its scale, the screen's height over the scale, centred on the
+ * node, so once shrunk about the screen's middle it still runs from the screen's top to its foot.
+ * The node itself stays the size it is offered, so the layer scales about the same point as the
+ * menu's.
+ */
+internal fun Modifier.menuReach(reveal: () -> Float, screenHeightPx: Float): Modifier = layout { measurable, constraints ->
+    val tall = HomeLayers.menuViewport(reveal(), screenHeightPx).roundToInt().coerceIn(0, Constraints.Infinity - 1)
+    val wide = if (constraints.hasBoundedWidth) constraints.maxWidth else constraints.minWidth
+    val placeable = measurable.measure(Constraints.fixed(wide, tall))
+    val height = constraints.constrainHeight(screenHeightPx.roundToInt())
+    layout(placeable.width, height) { placeable.place(0, (height - tall) / 2) }
+}
