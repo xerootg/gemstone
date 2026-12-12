@@ -85,6 +85,8 @@ import io.github.xerootg.gemstone.sources.fdroid.PhoneApps
 import io.github.xerootg.gemstone.sources.jellyfin.JellyfinClientInfo
 import io.github.xerootg.gemstone.sources.sameServerOnly
 import io.github.xerootg.gemstone.sources.sourceHttpClient
+import io.github.xerootg.gemstone.sources.youtube.YouTubeVideos
+import io.github.xerootg.gemstone.sources.youtube.youTubeVideos
 import io.github.xerootg.gemstone.sources.ytmusic.YtMusicAccount
 import io.github.xerootg.gemstone.sources.ytmusic.YtMusicSource
 import io.github.xerootg.gemstone.sources.ytmusic.clearBrowserData
@@ -113,6 +115,8 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -213,8 +217,12 @@ class GemApp : Application() {
     /** What the catalogues said of the artists whose pages were opened, kept in memory while the app runs. */
     val artistLookups = ArtistLookups()
 
-    /** The owner's optional sign-in to the YouTube Music catalogue, kept while the app runs whether it is on or off. */
+    /** The owner's optional sign-in to YouTube Music and YouTube videos, kept while the app runs whether they are on or off. */
     lateinit var ytMusicAccount: YtMusicAccount
+        private set
+
+    /** YouTube video browsing (subscriptions, channels, search) for the videos section. */
+    lateinit var youTubeVideos: YouTubeVideos
         private set
 
     /** The Immich account's pictures, and the folders opened lately. */
@@ -384,6 +392,7 @@ class GemApp : Application() {
             KeystoreSecretBox(),
             phoneRatings = { localMedia.phoneRatings(YtMusicSource.NAME) },
             clearBrowser = { CoroutineScope(Dispatchers.Main).launch { clearBrowserData(this@GemApp) } },
+            musicEnabled = { prefs.ytMusic.value },
         )
         // Its tokens are sealed beside the servers' sign-ins, so the backup rules leave them out too;
         // the notes read with them are kept outside backups, and wiped with the account.
@@ -444,8 +453,17 @@ class GemApp : Application() {
         // Made only while switched on in settings, so while off nothing is ever asked of the service.
         val switches = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         val ytMusic = CatalogueSwitch(prefs.ytMusic, switches) { ytMusicCatalogue(http, ytMusicAccount) }
-        // Switched off is signed out, however it came about; the settings page asks first.
-        switches.launch { prefs.ytMusic.collect { on -> if (!on) withContext(Dispatchers.IO) { ytMusicAccount.signOutIfSignedIn() } } }
+        youTubeVideos = youTubeVideos(http, ytMusicAccount, prefs.ytVideos)
+        // Switching YouTube Music on while already signed in loads its ratings and checks the phone-ratings offer.
+        switches.launch {
+            prefs.ytMusic.drop(1).collect { on -> if (on) ytMusicAccount.onMusicEnabled() }
+        }
+        // Switching both YouTube Music and YouTube videos off signs out, however it came about; the settings page asks first.
+        switches.launch {
+            combine(prefs.ytMusic, prefs.ytVideos) { music, videos -> music || videos }
+                .distinctUntilChanged()
+                .collect { anyOn -> if (!anyOn) withContext(Dispatchers.IO) { ytMusicAccount.signOutIfSignedIn() } }
+        }
         // Before the sources, whose lists fall back on what it keeps; it reads the library only as things load.
         offline = Offline(this, { sources.library }, accounts.accounts.map { list -> list.mapTo(HashSet()) { it.id } }, http)
         sources = Sources(localMedia, feeds, accounts, http, JellyfinClientInfo(version, Build.MODEL), ytMusic.catalogues) {

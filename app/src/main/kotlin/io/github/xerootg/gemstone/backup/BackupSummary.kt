@@ -66,6 +66,7 @@ object BackupSummary {
         ).filter { it.first > 0 }.joinToString(", ") { (n, words) -> countOf(n, words.first, words.second) }
 
         val ytOn = (settings[SettingValues.KEY_YT_MUSIC] as? Stored.Flag)?.value == true
+        val ytVideosOn = (settings[SettingValues.KEY_YT_VIDEOS] as? Stored.Flag)?.value == true
         val ytSignedIn = signIns[YtMusicAccount.KEY] != null
         val listens = (parse(snapshot.files[FileAreas.LISTENS]) as? JsonObject)?.get("listens")?.let { it as? JsonArray }?.size ?: 0
         val scrobbling = if (signIns[ScrobbleSettings.ACCOUNT] != null) "signed in, ${countOf(listens, "listen", "listens")} waiting" else "not signed in"
@@ -81,7 +82,7 @@ object BackupSummary {
         return listOfNotNull(
             servers,
             "automation: " + automation.ifEmpty { "nothing added" },
-            "youtube music: " + (if (ytOn) "on" else "off") + if (ytSignedIn) ", signed in" else "",
+            "youtube music: " + (if (ytOn) "on" else "off") + (if (ytVideosOn) ", videos: on" else "") + if (ytSignedIn) ", signed in" else "",
             "listenbrainz: $scrobbling",
             countOf(listSize(settings, PlaceStore.KEY), "saved place", "saved places"),
             // Said only when the file has some.

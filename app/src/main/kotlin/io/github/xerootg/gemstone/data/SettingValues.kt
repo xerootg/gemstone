@@ -43,6 +43,8 @@ data class SettingValues(
     val tilt: Boolean = true,
     /** Whether the YouTube Music catalogue is in the marketplace. Off until the owner turns it on. */
     val ytMusic: Boolean = false,
+    /** Whether YouTube videos (subscriptions, channels and search) show in the videos section. Off until the owner turns it on. */
+    val ytVideos: Boolean = false,
     /** Whether the owner's own font files draw the launcher's type instead of the bundled typeface. */
     val ownFonts: Boolean = false,
     /** The order of home's quick list parts, top to bottom. */
@@ -64,6 +66,7 @@ data class SettingValues(
         const val KEY_TRANSPORT_ALWAYS = "transportAlways"
         const val KEY_TILT = "tilt"
         const val KEY_YT_MUSIC = "ytMusic"
+        const val KEY_YT_VIDEOS = "ytVideos"
         const val KEY_OWN_FONTS = "ownFonts"
         const val KEY_HOME_ORDER = "homeOrder"
         const val KEY_HOME_FOLDED = "homeFolded"
@@ -83,6 +86,7 @@ data class SettingValues(
                 transportAlways = flag(KEY_TRANSPORT_ALWAYS, defaults.transportAlways),
                 tilt = flag(KEY_TILT, defaults.tilt),
                 ytMusic = flag(KEY_YT_MUSIC, defaults.ytMusic),
+                ytVideos = flag(KEY_YT_VIDEOS, defaults.ytVideos),
                 ownFonts = flag(KEY_OWN_FONTS, defaults.ownFonts),
                 homeOrder = HomeSections.order(stored[KEY_HOME_ORDER] as? String),
                 homeFolded = HomeSections.folded(stored[KEY_HOME_FOLDED] as? String),

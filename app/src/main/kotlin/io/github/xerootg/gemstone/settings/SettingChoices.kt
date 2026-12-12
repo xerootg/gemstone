@@ -15,7 +15,7 @@ enum class SettingPage(val title: String) {
     Transport("now playing controls"),
     Tilt("tilt"),
     Earbuds("earbuds"),
-    YtMusic("youtube music"),
+    YtMusic("youtube"),
     Scrobbling("scrobbling"),
     Storage("storage"),
     Automation("automation"),
