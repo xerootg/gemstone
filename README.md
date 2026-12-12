@@ -142,7 +142,8 @@ with Jetpack Compose. Licensed under the GNU GPL v3.
   that has any (scenes, locks, web hooks, tasker, app shortcuts, links), each in your order.
   Choosing and setting up are in settings, automation: the Home Assistant server (signed in
   with its address and a long-lived access token made on your Home Assistant profile page, under
-  security; it is the same account media sources lists, so there is only ever one), "choose scenes" and "choose locks", which
+  security, and optionally a second address on the home network with the home Wi-Fi names it is
+  tried on; it is the same account media sources lists, so there is only ever one), "choose scenes" and "choose locks", which
   switch each one the server reports on or off and, holding one that is on, move it, and the web
   hooks, which are added, edited, moved and removed there. With nothing chosen yet the
   automation page holds one row that opens settings, automation. Holding an action on the page
@@ -153,9 +154,12 @@ with Jetpack Compose. Licensed under the GNU GPL v3.
   runs on a tap and its row says "done", or why not, in one line. A lock shows its state in
   words (locked, unlocked, locking, unlocking, jammed, unavailable), read when the page opens,
   after any action and every few seconds while the page is in front, never in the background.
-  While the server cannot be read, and while the last read is more than a few seconds old (the
-  page just opened, or the launcher back in front), a lock row says its state is not known and
-  why, and cannot be used, rather than showing the state last read. Locking is one tap. Unlocking is never one tap:
+  The page shows its scenes and locks at once from what the server last reported, kept on the
+  phone outside backups, so it never waits on the network and works with none. While the server
+  cannot be read, and while the last read is more than a few seconds old (the page just opened,
+  or the launcher back in front), a lock row shows the state last read marked "last known" with
+  how long ago, and the line above the rows says why; it can still be used, since every action
+  reads the lock first and is not sent when the lock no longer stands as the row said. Locking is one tap. Unlocking is never one tap:
   the tap opens a confirmation that names the door, and the door unlocks only once you press and
   hold the unlock control for a full second of real time while it fills (the system's animation
   speed, even animations turned off, does not shorten it); letting go sooner does nothing. A lock
@@ -175,7 +179,22 @@ with Jetpack Compose. Licensed under the GNU GPL v3.
   once per tap or completed hold, each on a fresh connection: nothing is ever retried or sent
   again (not even when a server answers "try again"). A failure before the request left says
   the server cannot be reached; a timeout or a connection dropped after it left says the action
-  may or may not have arrived. Nothing else in the launcher can fire an action.
+  may or may not have arrived. Every action and web hook ends in "done" or a one-line failure
+  within about eight seconds, both addresses and any redirects together; with no network at all
+  it is not tried and says so at once. An action fired on the page that fails opens a menu with
+  the reason, "try again" (through the same tap rule, a guarded one through its confirmation
+  again) and, for Home Assistant, "open home assistant app", which a lock row's hold menu also
+  always offers. Nothing else in the launcher can fire an action.
+  With a home network address, Home Assistant is tried there first (given a second and a half to
+  connect), then at the outside address; whichever answered last on the same networks goes first
+  next time, and after both failed, reads ask both at once. With home Wi-Fi names given and
+  location access allowed (Android reads a Wi-Fi name only with it), the home address is tried
+  only on those networks, matched whatever their case; "use this wi-fi" in the form adds the
+  network the phone is on, spelled as the phone reads it. A VPN running over the Wi-Fi is never
+  taken for the Wi-Fi itself. On a Wi-Fi network without internet, which is how a home whose internet
+  is down looks, requests to the home address go through that Wi-Fi rather than mobile data. An
+  action goes to the second address only when it surely never left the first, and once connected
+  at home it is given the rest of its time, since a lock answers only after it has moved.
   Three more kinds start things on the phone itself, each added in settings, automation, as plain
   or guarded, and moved, edited and removed there like the web hooks. Tasker tasks are added by
   their name in Tasker and sent to it once per tap; Tasker takes them only with "allow external
@@ -733,7 +752,10 @@ provider (`automation/homeassistant/`) uses the REST API: `GET /api/`, `GET /api
 this way) and `POST /api/services/<domain>/<service>`
 (scene `turn_on`, lock `lock` and `unlock`). Its server is an account like the media servers,
 its token sealed the same way; the chosen entities and their order are kept in preferences, and
-live states in memory only. Web hooks (`automation/webhooks/`) are kept as one sealed list beside
+the last full read (ids, states, names, whether a lock wants a code) in a no-backup file.
+`HaRoute` picks between the outside and home network addresses by `planRoute`, a pure rule
+over what `Networks` reports (`PhoneNetworks` on the phone), and holds every call to a
+`Deadline` shared by both addresses. Web hooks (`automation/webhooks/`) are kept as one sealed list beside
 the sign-ins, left out of backups with them.
 
 Pictures live in `pictures/`, fed by an Immich server (`sources/immich/`). Its account joins the

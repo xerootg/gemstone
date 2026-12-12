@@ -13,8 +13,11 @@ import java.util.Collections
 import java.util.WeakHashMap
 import java.util.concurrent.TimeUnit
 
-/** The ways a call to another system can fail, as the rows name them. */
-enum class Failure { Unreachable, TimedOut, Dropped, Untrusted, Refused, ServerError, Gone, Redirected, AskedAgain, Unexpected }
+/**
+ * The ways a call to another system can fail, as the rows name them. [NoNetwork] is the phone
+ * having no network at all, said before anything is tried.
+ */
+enum class Failure { NoNetwork, Unreachable, TimedOut, Dropped, Untrusted, Refused, ServerError, Gone, Redirected, AskedAgain, Unexpected }
 
 /**
  * A failed call. Its message names the kind of failure and the HTTP status only, never an
@@ -63,6 +66,7 @@ fun failureOfStatus(status: Int): Failure = when (status) {
  * what it asked.
  */
 fun fireLine(failure: Failure, status: Int?, refused: String = refusedLine(status)): String = when (failure) {
+    Failure.NoNetwork -> NO_NETWORK
     Failure.Unreachable -> "cannot be reached: check the address and that the phone is online"
     Failure.TimedOut -> "may or may not have arrived: timed out"
     Failure.Dropped -> "may or may not have arrived: the connection dropped"
@@ -74,6 +78,9 @@ fun fireLine(failure: Failure, status: Int?, refused: String = refusedLine(statu
     Failure.AskedAgain -> "may or may not have arrived: a resend was asked for, which is never done"
     Failure.Unexpected -> "the answer could not be read"
 }
+
+/** The line for a call not tried because the phone has no network at all. */
+const val NO_NETWORK = "not tried: the phone has no network"
 
 /** The plain refusal line, with the status in words. */
 fun refusedLine(status: Int?): String = "refused" + (status?.let { ": ${statusWords(it)}" } ?: "")

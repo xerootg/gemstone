@@ -65,6 +65,9 @@ import io.github.xerootg.gemstone.automation.Pinned
 import io.github.xerootg.gemstone.automation.actionLine
 import io.github.xerootg.gemstone.automation.pinTap
 import io.github.xerootg.gemstone.automation.pinnedLine
+import io.github.xerootg.gemstone.automation.rememberHaAppEntry
+import io.github.xerootg.gemstone.automation.homeassistant.HA_PROVIDER
+import io.github.xerootg.gemstone.automation.homeassistant.HaDomain
 import io.github.xerootg.gemstone.calendar.EventRow
 import io.github.xerootg.gemstone.calendar.rememberNow
 import io.github.xerootg.gemstone.calendar.rememberTimeSetting
@@ -710,6 +713,8 @@ private fun PinRows(
             maxLines = AllLines,
         )
     }
+    // Offered on Home Assistant lock pins, the likeliest thing tapped at the door.
+    val haApp = rememberHaAppEntry(app)
     // Each pin keeps its own state, so removing one never hands its icon to the next.
     for (pin in pins) key(pin.identity) {
         when (pin) {
@@ -768,7 +773,14 @@ private fun PinRows(
                     detail = line,
                     titleColor = if (what is Pinned.Unavailable) palette.faint else Color.Unspecified,
                     leading = { InitialTile(name) },
-                    onLongClick = { overlay.show(name, listOf(MenuAction("unpin from home") { app.prefs.togglePin(pin) })) },
+                    onLongClick = {
+                        // A firing that failed says why at the top, where the automation page
+                        // would have opened its menu; a lock offers Home Assistant's own app.
+                        val failed = fired[pin.id]?.takeIf { it.failed }
+                        val why = failed?.let { MenuAction("tried to ${it.action?.verb ?: "fire it"}", blocked = it.line, info = true) {} }
+                        val lock = pin.id.substringBefore(':') == HA_PROVIDER && pin.id.substringAfter(':').startsWith("${HaDomain.LOCK}.")
+                        overlay.show(name, listOfNotNull(why, haApp.takeIf { lock }, MenuAction("unpin from home") { app.prefs.togglePin(pin) }))
+                    },
                     onClick = {
                         // Only a plain action fires from here; anything else opens its page.
                         when (val decided = pinTap(known)) {
