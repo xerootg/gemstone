@@ -578,7 +578,8 @@ private fun GemRoot(
         applyHomePress(press, navigator, overlay, home, queuedKind(app.playback.current.value, app.playback.queue.value), scope)
     }
 
-    LaunchedEffect(shared) { shared?.let { navigator.push(it.form) } }
+    // A menu left open is closed first, so it never covers the form the share opens.
+    LaunchedEffect(shared) { shared?.let { overlay.dismiss(); navigator.push(it.form) } }
 
     BackHandler {
         if (overlay.dismiss()) return@BackHandler

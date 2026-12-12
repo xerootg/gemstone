@@ -140,6 +140,12 @@ class ChatLinksTest {
         // A host inside a longer name is not that host.
         assertNull(findChatLink("notwa.me/15551234567 and evilt.me/ana_b"))
         assertNull(findChatLink("https://t.me/ana_b/extra"))
+        // Cut short by a bracket or quote inside it, a link could name someone else: not taken.
+        assertNull(findChatLink("call wa.me/1555123)4567 now"))
+        assertNull(findChatLink("https://wa.me/15551234567\"89"))
+        assertNull(findChatLink("https://t.me/ana_b]extra"))
+        // A cut-short link is passed over for a whole one later in the text.
+        assertEquals("https://t.me/ana_b", findChatLink("wa.me/1555123)4567 or https://t.me/ana_b"))
         assertNull(findChatLink(""))
     }
 

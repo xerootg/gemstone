@@ -33,6 +33,18 @@ data class ChatLink(val id: String, val name: String, val app: String, val addre
     val target: ChatTarget? get() = readChatLink(address).target?.takeIf { it.app.id == app }
 }
 
+/** How a save went. */
+sealed interface ChatLinkSave {
+    /** Kept, and pinned or its pin renamed: [link] as kept. */
+    data class Kept(val link: ChatLink) : ChatLinkSave
+
+    /** It could not be sealed, and nothing was kept. */
+    data object NotSealed : ChatLinkSave
+
+    /** The link being edited was removed meanwhile, and nothing was kept. */
+    data object Gone : ChatLinkSave
+}
+
 /** Home's pins for conversation links, which the links' store keeps in step with the links. */
 interface ChatPins {
     /** Puts [link] on home when [adding]; otherwise renames its pin, if it has one, to [link]'s name. */
@@ -62,7 +74,7 @@ class ChatLinks(
 
     // Each form's draft, by its id: the id its link was kept under, and its latest save.
     private val kept = ConcurrentHashMap<String, String>()
-    private val saves = ConcurrentHashMap<String, Deferred<ChatLink?>>()
+    private val saves = ConcurrentHashMap<String, Deferred<ChatLinkSave>>()
 
     /** Reads the kept links if they are not read yet. */
     suspend fun load() = withContext(io) { store.load() }
@@ -70,17 +82,17 @@ class ChatLinks(
     /**
      * Keeps [link] for the form whose draft is [draft], as a new one when [adding] (under a new id)
      * or in place of the saved one with its id, and puts a new one on home or renames an edited
-     * one's pin. A draft saved before is changed in place, not added again. The result is the link
-     * as kept, or null when it could not be sealed and nothing was kept; see [saving].
+     * one's pin. A draft saved before is changed in place, not added again. The result says how it
+     * went (see [ChatLinkSave]); see [saving].
      */
-    fun save(draft: String, link: ChatLink, adding: Boolean): Deferred<ChatLink?> =
+    fun save(draft: String, link: ChatLink, adding: Boolean): Deferred<ChatLinkSave> =
         scope.async(start = CoroutineStart.LAZY) { withContext(NonCancellable) { changes.withLock { keep(draft, link, adding) } } }
             .also { saves[draft] = it; it.start() }
 
     /** The latest save of the form whose draft is [draft], running or done, or null when it has none. */
-    fun saving(draft: String): Deferred<ChatLink?>? = saves[draft]
+    fun saving(draft: String): Deferred<ChatLinkSave>? = saves[draft]
 
-    private suspend fun keep(draft: String, link: ChatLink, adding: Boolean): ChatLink? {
+    private suspend fun keep(draft: String, link: ChatLink, adding: Boolean): ChatLinkSave {
         // The id to change: the one this draft was kept under, or the edited link's.
         val id = kept[draft] ?: link.id.takeUnless { adding }
         var added = false
@@ -88,15 +100,22 @@ class ChatLinks(
             runCatching {
                 store.holding {
                     store.load()
+                    val there = id != null && store.items.value.orEmpty().any { it.id == id }
                     // A new link saved again is changed in place; one removed since is kept anew.
-                    added = adding && (id == null || store.items.value.orEmpty().none { it.id == id })
-                    if (added) store.add(link) else link.copy(id = id!!).also(store::edit)
+                    added = adding && !there
+                    when {
+                        added -> store.add(link)
+                        // An edited link removed meanwhile is not brought back, nor said to be kept.
+                        !there -> null
+                        else -> link.copy(id = id!!).also(store::edit)
+                    }
                 }
-            }.getOrNull()
-        } ?: return null
-        kept[draft] = saved.id
-        pins.pinned(saved, adding = added)
-        return saved
+            }
+        }
+        val kept = saved.getOrElse { return ChatLinkSave.NotSealed } ?: return ChatLinkSave.Gone
+        this.kept[draft] = kept.id
+        pins.pinned(kept, adding = added)
+        return ChatLinkSave.Kept(kept)
     }
 
     /** Forgets the link [id] and takes its pin off home, both or neither; false when the list could not be written. */

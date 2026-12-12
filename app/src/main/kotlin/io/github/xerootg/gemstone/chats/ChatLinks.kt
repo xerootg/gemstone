@@ -94,7 +94,8 @@ private const val TrailingMarks = ".,!?;:)]}\"'”’»"
  * The first conversation link in [text], as shared from another app with words around it, or
  * null. A link starts at a scheme or at one of the apps' hosts, whatever is joined on before it
  * ("chat:https://…"), but not partway through a longer name; it runs to a space or a bracket or
- * quote, and the sentence marks after it are left off.
+ * quote, and the sentence marks after it are left off. One with more than marks after such a
+ * bracket or quote, before the next space, is not taken, as cutting it there could change who it names.
  */
 fun findChatLink(text: String): String? {
     for (i in text.indices) {
@@ -106,7 +107,15 @@ fun findChatLink(text: String): String? {
         var end = i
         while (end < text.length && !endsLink(text[end])) end++
         val candidate = text.substring(i, end).trimEnd { it in TrailingMarks }
-        if (readChatLink(candidate).target != null) return candidate
+        // Only marks may follow it before the next space: a link cut short by a bracket or quote
+        // inside it ("wa.me/1555123)4567") could name someone else, so it is not taken.
+        var after = i + candidate.length
+        while (after < text.length && !text[after].isWhitespace()) {
+            if (text[after] !in TrailingMarks && !endsLink(text[after])) break
+            after++
+        }
+        val cutShort = after < text.length && !text[after].isWhitespace()
+        if (!cutShort && readChatLink(candidate).target != null) return candidate
     }
     return null
 }

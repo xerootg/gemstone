@@ -47,6 +47,9 @@ import java.util.UUID
 const val ADD = "add a conversation link"
 const val ADD_DETAIL = "paste a discord, signal, telegram or whatsapp conversation's link and name it"
 
+/** What a form says of a link removed while it was open. */
+const val GONE = "this link is no longer saved"
+
 /**
  * Settings, conversations: every saved conversation link in the owner's order, a tap opening its
  * form, holding one offering move and remove; then the row to add one. A list that cannot be read
@@ -111,7 +114,7 @@ fun ChatLinkFormScreen(app: GemApp, id: String?, shared: String, sharedText: Boo
     val list = links ?: return GemScreen(title) { LoadingLine() }
     if (unreadable) return GemScreen(title) { EmptyLine(ChatLinks.UNREADABLE) }
     val existing = remember(id) { list.firstOrNull { it.id == id } }
-    if (id != null && existing == null) return GemScreen(title) { EmptyLine("this link is no longer saved") }
+    if (id != null && existing == null) return GemScreen(title) { EmptyLine(GONE) }
     ChatLinkForm(app, existing, shared, sharedText, pkg, close)
 }
 
@@ -133,10 +136,14 @@ private fun ChatLinkForm(app: GemApp, existing: ChatLink?, shared: String, share
     var saving by remember(job) { mutableStateOf(job?.isCompleted == false) }
     LaunchedEffect(job) {
         val running = job ?: return@LaunchedEffect
-        val kept = running.await()
+        val result = running.await()
         saving = false
-        // Only while this form is the one in front: an equal form shared over it must not be closed by it.
-        if (kept == null) failed = CANNOT_SEAL else if (inFront()) close()
+        when (result) {
+            ChatLinkSave.NotSealed -> failed = CANNOT_SEAL
+            ChatLinkSave.Gone -> failed = GONE
+            // Only while this form is the one in front: an equal form shared over it must not be closed by it.
+            is ChatLinkSave.Kept -> if (inFront()) close()
+        }
     }
     val target = readChatLink(address).target
     val missing = chatLinkProblem(name, address)

@@ -10,6 +10,7 @@ import io.github.xerootg.gemstone.data.Prefs
 import io.github.xerootg.gemstone.data.StoredFiles
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
@@ -63,7 +64,9 @@ class ChatLinkStoreTest {
 
     private fun links(install: Install, pins: FakePins = FakePins()) = ChatLinks(install.signIns, install.box, appScope, pins)
 
-    private suspend fun ChatLinks.save(link: ChatLink, adding: Boolean) = save(UUID.randomUUID().toString(), link, adding).await()
+    private suspend fun ChatLinks.save(link: ChatLink, adding: Boolean) = save(UUID.randomUUID().toString(), link, adding).kept()
+
+    private suspend fun Deferred<ChatLinkSave>.kept() = (await() as? ChatLinkSave.Kept)?.link
 
     @Test
     fun linksAreKeptOnlySealedAndReadBack() = runTest {
@@ -137,12 +140,12 @@ class ChatLinkStoreTest {
         val draft = "draft-1"
         // The page waits on the save in its own scope, which closes partway through.
         val page = CoroutineScope(Job())
-        val waiting = page.async { store.save(draft, link, adding = true).await() }
+        val waiting = page.async { store.save(draft, link, adding = true).kept() }
         pins.reached.await()
         page.cancel()
         assertTrue(waiting.isCancelled)
         pins.gate!!.complete(Unit)
-        val kept = store.saving(draft)!!.await()!!
+        val kept = store.saving(draft)!!.kept()!!
         assertEquals(listOf(kept), store.store.items.value)
         assertEquals("kept and pinned together", listOf(chatPin(kept)), pins.pins)
     }
@@ -152,17 +155,17 @@ class ChatLinkStoreTest {
         val install = Install("a")
         val pins = FakePins()
         val store = links(install, pins)
-        val first = store.save("draft-1", link, adding = true).await()!!
-        val again = store.save("draft-1", link.copy(name = "ana b"), adding = true).await()!!
+        val first = store.save("draft-1", link, adding = true).kept()!!
+        val again = store.save("draft-1", link.copy(name = "ana b"), adding = true).kept()!!
         assertEquals(first.id, again.id)
         assertEquals(listOf("ana b"), store.store.items.value!!.map { it.name })
         assertEquals(listOf(chatPin(again)), pins.pins)
         // Two saves of one draft at once still keep one link.
-        val (a, b) = listOf(store.save("draft-2", link, adding = true), store.save("draft-2", link, adding = true)).map { it.await()!! }
+        val (a, b) = listOf(store.save("draft-2", link, adding = true), store.save("draft-2", link, adding = true)).map { it.kept()!! }
         assertEquals(a.id, b.id)
         assertEquals(2, store.store.items.value!!.size)
         // Another form adds its own.
-        store.save("draft-3", link, adding = true).await()
+        store.save("draft-3", link, adding = true).kept()
         assertEquals(3, store.store.items.value!!.size)
     }
 
@@ -171,9 +174,9 @@ class ChatLinkStoreTest {
         val install = Install("a")
         val pins = FakePins()
         val store = links(install, pins)
-        val first = store.save("draft-1", link, adding = true).await()!!
+        val first = store.save("draft-1", link, adding = true).kept()!!
         store.remove(first.id).await()
-        val again = store.save("draft-1", link, adding = true).await()!!
+        val again = store.save("draft-1", link, adding = true).kept()!!
         assertEquals(listOf(again), store.store.items.value)
         assertEquals(listOf(chatPin(again)), pins.pins)
     }
@@ -217,5 +220,17 @@ class ChatLinkStoreTest {
         val onlyBusiness = { pkg: String -> pkg == business }
         assertEquals(listOf(fromBusiness, older), linksFor(all, ChatApp.WhatsApp, business, onlyBusiness))
         assertEquals(listOf(other), linksFor(all, ChatApp.Discord, "com.discord", both))
+    }
+
+    @Test
+    fun anEditOfALinkRemovedMeanwhileSaysSoAndBringsNothingBack() = runTest {
+        val install = Install("a")
+        val pins = FakePins()
+        val store = links(install, pins)
+        val kept = store.save(link, adding = true)!!
+        store.remove(kept.id).await()
+        assertEquals(ChatLinkSave.Gone, store.save("edit-1", kept.copy(name = "ana b"), adding = false).await())
+        assertEquals(emptyList<ChatLink>(), store.store.items.value)
+        assertEquals(emptyList<Pin.ChatLink>(), pins.pins)
     }
 }
