@@ -1,5 +1,6 @@
 package io.github.xerootg.gemstone.ui
 
+import androidx.compose.runtime.saveable.SaverScope
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -167,5 +168,22 @@ class PivotLoopTest {
         // One whose repeat has gone is not mistaken for the first of its name.
         assertEquals(null, PivotLoop.find(listOf("all", "new"), "all", 1))
         assertEquals(null, PivotLoop.find(tabs, null, 0))
+    }
+
+    @Test
+    fun aSectionWithNoNameIsHeldByItsPlaceAlone() {
+        val held = HeldSection()
+        held.keep(listOf("all", "new"), 0)
+        held.keep(listOf("all", "new"), 2)
+        assertEquals(null, held.name)
+        assertEquals(2, held.section)
+        // Saved and brought back, it is still a section held, with no name to be found by.
+        val saved = with(HeldSection.Saver) { SaverScope { true }.save(held) }!!
+        val back = HeldSection.Saver.restore(saved)!!
+        assertTrue(back.ever)
+        assertEquals(null, back.name)
+        assertEquals(2, back.section)
+        // One never held saves nothing.
+        assertEquals(null, with(HeldSection.Saver) { SaverScope { true }.save(HeldSection()) })
     }
 }

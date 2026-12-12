@@ -21,26 +21,34 @@ class TestFinger(private val view: View) {
     private var x = 0f
     private var y = 0f
 
-    // The last move's step, which a lift carries on with, as a finger let go while moving does.
+    // The last move's step and how long it took, which a lift carries on with, as a finger let
+    // go while moving does.
     private var step = 0f
+    private var lastWait = Frame
 
     fun down(atX: Float, atY: Float) {
         x = atX
         y = atY
         step = 0f
+        lastWait = Frame
         now = SystemClock.uptimeMillis()
         down = now
         send(MotionEvent.ACTION_DOWN)
     }
 
     /**
-     * Moves [dx] pixels sideways over [frames] frames, in even steps, so the finger travels at
-     * dx / frames per sixtieth of a second.
+     * Moves [dx] pixels sideways in [frames] even steps over [millis], a frame each unless said
+     * otherwise, so the finger travels at dx / millis. The steps' times are rounded to whole
+     * milliseconds as they add up, so the whole move takes [millis] exactly.
      */
-    fun moveBy(dx: Float, frames: Int = 1) {
+    fun moveBy(dx: Float, frames: Int = 1, millis: Long = frames * Frame) {
         step = dx / frames
-        repeat(frames) {
-            pass(Frame)
+        var spent = 0L
+        for (frame in 1..frames) {
+            val at = millis * frame / frames
+            lastWait = at - spent
+            spent = at
+            pass(lastWait)
             x += step
             send(MotionEvent.ACTION_MOVE)
         }
@@ -49,6 +57,7 @@ class TestFinger(private val view: View) {
     /** Holds the finger still for [millis], long enough for a gesture's speed to come down to nothing. */
     fun hold(millis: Long) {
         step = 0f
+        lastWait = Frame
         var left = millis
         while (left > 0) {
             val wait = minOf(left, Frame)
@@ -58,9 +67,9 @@ class TestFinger(private val view: View) {
         }
     }
 
-    /** Lifts the finger a frame after the last event, still moving as it last moved. */
+    /** Lifts the finger as long after the last event as that one took, still moving as it last moved. */
     fun up() {
-        pass(Frame)
+        pass(lastWait)
         x += step
         send(MotionEvent.ACTION_UP)
     }

@@ -195,9 +195,9 @@ class PivotState internal constructor(
      * out, so the saved page is never shown first as whatever section it reads as now.
      */
     internal fun comeBack(names: List<String>) {
-        val name = held.name ?: return
+        if (!held.ever) return
         val sections = count()
-        val section = (PivotLoop.find(names, name, held.occurrence) ?: held.section).coerceIn(0, (sections - 1).coerceAtLeast(0))
+        val section = (PivotLoop.find(names, held.name, held.occurrence) ?: held.section).coerceIn(0, (sections - 1).coerceAtLeast(0))
         val target = PivotLoop.target(pager.currentPage, section, sections)
         if (target != pager.currentPage) pager.requestScrollToPage(target)
     }
@@ -229,7 +229,7 @@ class PivotState internal constructor(
             val section = when {
                 was != null -> PivotLoop.find(now.names, was.names.getOrNull(was.section), PivotLoop.occurrence(was.names, was.section))
                     ?: was.section
-                held.name != null -> PivotLoop.find(now.names, held.name, held.occurrence) ?: held.section
+                held.ever -> PivotLoop.find(now.names, held.name, held.occurrence) ?: held.section
                 else -> PivotLoop.sectionOf(now.page, sections)
             }.coerceIn(0, (sections - 1).coerceAtLeast(0))
             before = now.copy(section = section)
@@ -256,12 +256,14 @@ class PivotState internal constructor(
 
 /**
  * The section a twist last held, by name (with how many sections before it share that name) and
- * place in the list, as saved with the twist. Before
- * the twist has held anything (it has never been shown) there is no name, and the page it
- * starts on says the section. The place in the list is for a name that has gone meanwhile, as
- * the same place is what a twist on screen keeps then.
+ * place in the list, as saved with the twist. Before the twist has held anything (it has never
+ * been shown) [ever] is false, and the page it starts on says the section. The place in the list
+ * is for a name that has gone meanwhile, as the same place is what a twist on screen keeps then,
+ * and for a section with no name, which is held by its place alone.
  */
-internal class HeldSection(name: String? = null, section: Int = 0, occurrence: Int = 0) {
+internal class HeldSection(ever: Boolean = false, name: String? = null, section: Int = 0, occurrence: Int = 0) {
+    var ever: Boolean = ever
+        private set
     var name: String? = name
         private set
     var section: Int = section
@@ -270,17 +272,19 @@ internal class HeldSection(name: String? = null, section: Int = 0, occurrence: I
         private set
 
     fun keep(names: List<String>, section: Int) {
-        names.getOrNull(section)?.let {
-            name = it
-            occurrence = PivotLoop.occurrence(names, section)
-        }
+        ever = true
+        // A section with no name drops the last one held, so it is never found by that name.
+        name = names.getOrNull(section)
+        occurrence = PivotLoop.occurrence(names, section)
         this.section = section
     }
 
     companion object {
+        // A twist that has never held a section saves nothing (an empty list is not kept), and
+        // starts again with a fresh one.
         val Saver: Saver<HeldSection, Any> = listSaver(
-            save = { listOfNotNull(it.section, it.occurrence, it.name) },
-            restore = { HeldSection(it.getOrNull(2) as String?, it[0] as Int, it[1] as Int) },
+            save = { if (it.ever) listOfNotNull(it.section, it.occurrence, it.name) else emptyList() },
+            restore = { HeldSection(true, it.getOrNull(2) as String?, it[0] as Int, it[1] as Int) },
         )
     }
 }

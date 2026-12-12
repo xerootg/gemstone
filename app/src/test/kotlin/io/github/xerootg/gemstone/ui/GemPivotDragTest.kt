@@ -20,6 +20,7 @@ import org.robolectric.android.controller.ActivityController
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import kotlin.math.abs
+import kotlin.math.roundToLong
 
 /**
  * The twist's names dragged with a finger: the names keep up with it whatever their widths, a
@@ -161,11 +162,13 @@ class GemPivotDragTest {
      * speed that carries on to the next section, lets go while still moving, and lets it settle.
      */
     private fun Twist.drag(from: String, by: Float, speed: Float) {
-        val perFrame = fling * speed / 60f
-        val frames = (abs(by) / perFrame).toInt().coerceAtLeast(3)
+        // The move's whole time sets its speed, so it is not rounded to whole frames.
+        val millis = (abs(by) * 1000f / (fling * speed)).roundToLong()
+        assertEquals("the drag goes at the speed asked", speed, abs(by) * 1000f / millis / fling, speed * 0.02f)
+        val frames = (millis / 16).toInt().coerceAtLeast(3)
         val on = middle(from)
         finger.down(on.x, on.y)
-        finger.moveBy(by, frames)
+        finger.moveBy(by, frames, millis)
         finger.up()
         settle()
     }
