@@ -149,4 +149,14 @@ class NoiseToggleTest {
         assertEquals("noise cancelling", noiseToggleState(NoiseCancelling, changing = false))
         assertEquals("changing to transparency", noiseToggleState(Transparency, changing = true))
     }
+
+    @Test
+    fun roomForTheControlIsKeptForAConnectedSetThatMayOfferIt() {
+        // Before the set has said which mode it is in, so the page can settle its layout early.
+        assertEquals(true, noiseSetConnected(present = true, granted, EarbudModel.AirPodsPro2))
+        assertEquals(true, noiseSetConnected(present = true, granted, null))
+        assertEquals(false, noiseSetConnected(present = true, granted, EarbudModel.AirPods3))
+        assertEquals(false, noiseSetConnected(present = false, granted, EarbudModel.AirPodsPro2))
+        assertEquals(false, noiseSetConnected(present = true, EarbudsAccess.NotGranted, EarbudModel.AirPodsPro2))
+    }
 }

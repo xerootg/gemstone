@@ -1,6 +1,5 @@
 package io.github.xerootg.gemstone.pictures
 
-import android.content.res.Configuration
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
@@ -21,7 +20,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -89,10 +87,12 @@ private val StripLabel = GemType.Strong.copy(fontSize = 24.sp, fontWeight = Font
  * with share, greyed with [shareBlocked] saying why where the picture cannot be shared. [shareLine]
  * is how a share is going, above the strip. The canvas takes the whole screen at the usual unit,
  * so on a tall or wide phone play stays in the middle and the strip on the bottom edge; turned,
- * play moves to the middle of the wider screen and the strip keeps its width.
+ * play moves to the middle of the wider screen and the strip keeps its width. [upright] is the way
+ * up they lay out, which can lag the phone's for a moment as it turns (see DisplayTurn).
  */
 @Composable
 fun ViewerControls(
+    upright: Boolean,
     playing: Boolean,
     shareBlocked: String?,
     shareLine: String?,
@@ -103,7 +103,6 @@ fun ViewerControls(
 ) {
     val palette = LocalPalette.current
     val back = LocalBack.current
-    val upright = LocalConfiguration.current.orientation != Configuration.ORIENTATION_LANDSCAPE
     Box(
         modifier
             .fillMaxSize()

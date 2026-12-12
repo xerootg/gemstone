@@ -8,10 +8,11 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -30,8 +31,6 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.text.BasicText
-import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -66,14 +65,13 @@ import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.em
 import androidx.compose.ui.util.lerp
 import io.github.xerootg.gemstone.Screen
 import io.github.xerootg.gemstone.GemApp
 import io.github.xerootg.gemstone.earbuds.Earbuds
 import io.github.xerootg.gemstone.earbuds.EarbudsMark
 import io.github.xerootg.gemstone.earbuds.EarbudsNoiseToggle
+import io.github.xerootg.gemstone.earbuds.rememberNoiseSetConnected
 import io.github.xerootg.gemstone.earbuds.rememberNoiseToggle
 import io.github.xerootg.gemstone.media.MediaSource
 import io.github.xerootg.gemstone.media.PlayState
@@ -91,6 +89,7 @@ import io.github.xerootg.gemstone.motion.Moves
 import io.github.xerootg.gemstone.motion.Settle
 import io.github.xerootg.gemstone.motion.GemMotion
 import io.github.xerootg.gemstone.motion.GemRelease
+import io.github.xerootg.gemstone.motion.HoldTiming
 import io.github.xerootg.gemstone.motion.watchHeld
 import io.github.xerootg.gemstone.motion.gemMotion
 import io.github.xerootg.gemstone.ui.LocalPalette
@@ -98,25 +97,28 @@ import io.github.xerootg.gemstone.ui.RoundButton
 import io.github.xerootg.gemstone.ui.RoundSpec
 import io.github.xerootg.gemstone.ui.GemCanvas
 import io.github.xerootg.gemstone.ui.GemIcon
+import io.github.xerootg.gemstone.ui.ReasonLine
 import io.github.xerootg.gemstone.ui.Shaded
 import io.github.xerootg.gemstone.ui.WrapScrollText
 import io.github.xerootg.gemstone.ui.GemType
 import io.github.xerootg.gemstone.ui.rememberWrapLines
 import io.github.xerootg.gemstone.ui.gemFlingSpeed
 import io.github.xerootg.gemstone.ui.gemUnits
-import io.github.xerootg.gemstone.ui.onCanvas
 import io.github.xerootg.gemstone.ui.Status
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 // Every part arrives from behind. Going on to the song list the parts rush toward the viewer,
 // the text drifting up and right and the back button up and left, while the title vanishes
 // because the list's header grows out of it. Going back they fall away; the text keeps its
-// opacity as it falls. Coming back from the song list they settle from in front.
+// opacity as it falls. Coming back from the song list they settle from in front, the text and
+// the back button starting a little above their places so they land slightly downward.
 private val TextMoves = Moves(
     enterForward = Move(Away(z = 300f), Settle.Standard),
     exitForward = Move(Away(x = 10f, y = -20f, z = -300f), Settle.Standard),
-    enterBack = Move(Away(z = -300f), Settle.Standard),
+    enterBack = Move(Away(y = -10f, z = -300f), Settle.Standard),
     exitBack = Move(Away(z = 300f, opacity = 1f), Settle.Standard),
 )
 private val ArtMoves = Moves(
@@ -128,7 +130,7 @@ private val ArtMoves = Moves(
 private val BackMoves = Moves(
     enterForward = Move(Away(z = 300f), Settle.Soft),
     exitForward = Move(Away(x = -8f, y = -12f, z = -300f), Settle.Standard),
-    enterBack = Move(Away(z = -300f), Settle.Standard),
+    enterBack = Move(Away(y = -8f, z = -300f), Settle.Soft),
     exitBack = Move(Away(z = 300f), Settle.Soft),
 )
 private val TitleMoves = Moves(
@@ -205,9 +207,10 @@ fun NowPlayingScreen(app: GemApp, open: (Screen, HeroOrigin?) -> Unit) {
     // Read through a derived state, so each frame of the fade redraws only the overlay's layer.
     val present by remember { derivedStateOf { transport || shade.value > 0f } }
 
+    val actions = rememberMusicActions(app, open)
     Box(Modifier.fillMaxSize().pointerInput(Unit) { watchHeld { held = it } }) {
         ArtistBackdrop(rememberArtistPicture(app, current), Modifier.gemMotion(BackdropMoves))
-        NowPlayingPage(playback, app.library, app.ratingSaver, app.earbuds, app.prefs.transportAlways, app.prefs.spokenSpeed, { speed ->
+        NowPlayingPage(playback, app.library, actions, app.ratingSaver, app.earbuds, app.prefs.transportAlways, app.prefs.spokenSpeed, { speed ->
             app.prefs.chooseSpokenSpeed(speed)
             playback.setSpokenSpeed(speed)
         }, open) { transport = true }
@@ -237,12 +240,14 @@ private suspend fun PointerInputScope.swallowTouches() {
  * The page itself, under the transport; [showTransport] is called when the cover is tapped.
  * With [transportAlways] it carries the row of previous, play and next. While spoken word plays,
  * the rating's cell beside shuffle and repeat holds the listening speed, [spokenSpeed], which a
- * tap moves on through [setSpokenSpeed].
+ * tap moves on through [setSpokenSpeed]. The artist's name and the song's title light on a press
+ * and open the song's menu through [actions] when held; a tap on the name opens the artist's page.
  */
 @Composable
 private fun NowPlayingPage(
     playback: Playback,
     library: MediaSource,
+    actions: MusicActions,
     saver: RatingSaver,
     earbuds: Earbuds,
     transportAlways: Boolean,
@@ -264,6 +269,16 @@ private fun NowPlayingPage(
     val passedOver by playback.passedOver.collectAsState()
     val back = LocalBack.current
     val palette = LocalPalette.current
+    val scope = rememberCoroutineScope()
+    // Said for a moment in the reason line when a tap on the artist finds no page to open.
+    var artistLine by remember { mutableStateOf<String?>(null) }
+    var findingArtist by remember { mutableStateOf(false) }
+    LaunchedEffect(artistLine) {
+        if (artistLine == null) return@LaunchedEffect
+        delay(ArtistLineMs)
+        artistLine = null
+    }
+    LaunchedEffect(current?.id) { artistLine = null }
     GemCanvas(nowPlayingHeight(transportAlways), fillHeight = true) {
         // The block from the artist to the up-next lines moves down by the top share of the
         // spare height; the controls move down by both shares, to the foot of the screen.
@@ -287,9 +302,10 @@ private fun NowPlayingPage(
         EarbudsMark(earbuds, Modifier.offset(x = gemUnits(237f), y = gemUnits(2f)).size(gemUnits(22f), gemUnits(16f)))
         // Noise control stands under the strip's right end, on the rating's column, in the corner
         // the back button leaves free across from it: above a one-line artist's name, and clear of
-        // the cover, the title and the controls, whose touches it never takes. Its room reaches
-        // left of the button for the line that says why it is greyed.
+        // the cover, the title and the controls, whose touches it never takes. Why it is greyed is
+        // said in the reason line over the controls, so the top keeps to the button and the strip.
         val noise = rememberNoiseToggle(earbuds)
+        val noiseSet = rememberNoiseSetConnected(earbuds)
         EarbudsNoiseToggle(earbuds, noise, Modifier.offset(x = gemUnits(ToggleLeft), y = gemUnits(ToggleTop)).gemMotion(ToggleMoves))
         val item = current
         if (item == null) {
@@ -302,15 +318,44 @@ private fun NowPlayingPage(
         // place clear of the cover and the name stands directly above it (see [topLines]).
         // A two-line name grows up toward noise control; where it would reach it, its first line
         // wraps short of the control's column instead, and the second keeps the whole width.
+        // Whether it makes room is settled once for each song, from whether a set that may offer
+        // the control is connected as the song comes up, so the name does not wrap again as the
+        // control fades in or out while the song plays.
+        val makesRoom = remember(item.id) { noiseSet }
         val wide = rememberWrapLines(item.subtitle, GemType.BigHeavy, gemUnits(256f), maxLines = 2)
-        val artist = if (noise != null && artistMeetsToggle(wide.lines.size, top, ToggleBottom)) {
+        val artist = if (makesRoom && artistMeetsToggle(wide.lines.size, top, ToggleBottom)) {
             rememberWrapLines(item.subtitle, GemType.BigHeavy, gemUnits(256f), maxLines = 2, firstWidth = gemUnits(ArtistShortEnd - 16f))
         } else {
             wide
         }
         val lines = topLines(artist.lines.size)
+        val artistPlace = rememberPlace()
         Box(Modifier.offset(x = gemUnits(16f), y = gemUnits(ArtistTop + top)).width(gemUnits(256f)).gemMotion(TextMoves)) {
-            WrapScrollText(artist, item.subtitle, GemType.BigHeavy, palette.text, lines.artistBaselines.first(), ArtistLinePitch)
+            PressHold(
+                onTap = {
+                    if (!findingArtist) {
+                        findingArtist = true
+                        scope.launch {
+                            try {
+                                val found = withContext(Dispatchers.Default) { artistFor(item, library.artists()) }
+                                if (found == null) {
+                                    artistLine = NoArtistPageLine
+                                } else {
+                                    open(Screen.MusicArtist(found), HeroOrigin(found.id.encoded, artistPlace.rect))
+                                }
+                            } finally {
+                                findingArtist = false
+                            }
+                        }
+                    }
+                },
+                onHold = { actions.songMenu(item) },
+                tapLabel = "open the artist",
+                settle = ArtistGlowOut,
+                modifier = Modifier.fillMaxWidth(),
+            ) { glow ->
+                WrapScrollText(artist, item.subtitle, GemType.BigHeavy, palette.text, lines.artistBaselines.first(), ArtistLinePitch, Modifier.trackPlace(artistPlace), glow = glow)
+            }
             RowText(item.album.orEmpty(), GemType.Big.copy(shadow = Shaded), palette.text, Modifier.baselineAt(lines.albumBaseline))
         }
         ArtStrip(playback, queue, index, repeat, showTransport, Modifier.offset(y = gemUnits(160f + top)).gemMotion(ArtMoves))
@@ -323,6 +368,7 @@ private fun NowPlayingPage(
             upNext,
             title,
             Modifier.offset(x = gemUnits(16f), y = gemUnits(350f + top)).gemMotion(TitleMoves),
+            onHold = { actions.songMenu(item) },
         ) { open(Screen.NowPlayingList, HeroOrigin("now-playing-title", title.rect)) }
         // It moves with shuffle and repeat, as one group with them.
         places.transportTop?.let { TransportRow(playback, Modifier.offset(x = gemUnits(TransportRowLeft), y = gemUnits(it)).gemMotion(TextMoves)) }
@@ -331,35 +377,28 @@ private fun NowPlayingPage(
         val unratable = remember(ratings, item.id) { library.unratable(item.id) }
         // Spoken word plays in order and once, so shuffle and repeat stay greyed over a queue of it.
         val spokenQueue = PlaybackRules.isSpokenQueue(queue)
-        // A rating that was not saved says so for a moment, whichever song it was set on, and a
-        // song that cannot be rated says why for as long as it plays: one line in the strip at
-        // the top of the row, above the rings, ending above the heart's ring rather than at the
-        // screen's edge. The strip is the room the cells leave over their rings; the type steps
-        // down from its usual size until the line fits it, and a line too long even at the
-        // smallest step ends in an ellipsis, so it never runs into the icons. A screen reader
-        // says it as it appears, since focus stays on the heart. A book or episode shows the
-        // speed in the heart's cell, so it has no rating to explain; over a queue of them the
-        // line says instead why shuffle and repeat are greyed. A song just passed over because it
-        // could not be played says so while the one after it plays.
+        // The reason line, over the row: a tap on the artist that found no page says so for a
+        // moment, as does a rating that was not saved, whichever song it was set on. A song just
+        // passed over because it could not be played says so while the one after it plays.
+        // Greyed noise control says why while it is greyed, and a song that cannot be rated says
+        // why for as long as it plays. A book or episode shows the speed in the heart's cell, so
+        // it has no rating to explain; over a queue of them the line says instead why shuffle and
+        // repeat are greyed. It hangs from the left above the rings, its last baseline a unit
+        // above them, ending above the heart's ring; a longer reason wraps upward rather than
+        // shrinking. A screen reader says it as it appears, since focus stays where it was.
         val why = when {
             spokenQueue -> SpokenOrderLine
             item.spoken -> null
             else -> unratable?.let(::unratableLine)
         }
-        (notice?.line ?: passedOver?.let(::passedOverLine) ?: why)?.let { line ->
+        (artistLine ?: notice?.line ?: passedOver?.let(::passedOverLine) ?: noise?.blocked ?: why)?.let { line ->
             val strip = (RoundSpec.Control.cellHeight - RoundSpec.Control.ring) / 2
-            BasicText(
+            ReasonLine(
                 line,
-                Modifier.offset(x = gemUnits(16f), y = gemUnits(places.controlsTop))
-                    .size(gemUnits(ReasonLineEnd - 16f), gemUnits(strip)).gemMotion(TextMoves)
-                    // Its baseline a unit above the rings, whatever size it steps down to.
-                    .baselineAt(strip - 1f)
+                baseline = strip - 1f,
+                modifier = Modifier.offset(x = gemUnits(16f), y = gemUnits(places.controlsTop))
+                    .width(gemUnits(ReasonLineEnd - 16f)).gemMotion(TextMoves)
                     .semantics { liveRegion = LiveRegionMode.Polite },
-                // Drawn by BasicText for its step-down sizing, which draws no shade, so it asks for none.
-                style = GemType.Line.copy(color = palette.text, textAlign = TextAlign.End, lineHeight = 1.em, shadow = null).onCanvas(),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                autoSize = TextAutoSize.StepBased(minFontSize = GemType.Tiny.fontSize.onCanvas(), maxFontSize = GemType.Line.fontSize.onCanvas()),
             )
         }
         // Shuffle, repeat and the rating stand on the three columns ([ControlColumns]). A book
@@ -417,10 +456,15 @@ private const val BackRoom = 120f
 private const val BackShiftX = -10.2f
 private const val BackShiftY = -21.8f
 
-// Where noise control's room starts, in units: its button's cell ends 4 short of the right edge,
-// centred on the rating's column, and starts 2 below the status strip.
-private const val ToggleLeft = 96f
+// Where noise control's button stands, in units: its cell centred on the rating's column, so it
+// ends 4 short of the right edge, and starting 2 below the status strip.
+private val ToggleLeft = ControlColumns[2] - RoundSpec.Control.cellWidth / 2f
 private const val ToggleTop = 20f
+
+// How long the artist's name takes to go out after a press, in frames, and how long the line
+// saying it has no page stays.
+private const val ArtistGlowOut = 8
+private const val ArtistLineMs = 4000L
 
 // Where the halo noise control lights on press ends below, and where an artist's first line that
 // has to keep clear of it ends, 4 short of that halo's left side, in units.
@@ -702,26 +746,20 @@ private fun Progress(playback: Playback, playing: Boolean, modifier: Modifier) {
 
 /**
  * The song title and, indented under it, the next few songs. A press lights the title and
- * brings the small lines up to full; a tap opens the song list.
+ * brings the small lines up to full; a tap opens the song list, and holding it [onHold].
  */
 @Composable
-private fun TitleBlock(item: Playable, next: List<Playable>, place: Place, modifier: Modifier, onOpen: () -> Unit) {
+private fun TitleBlock(item: Playable, next: List<Playable>, place: Place, modifier: Modifier, onHold: () -> Unit, onOpen: () -> Unit) {
     val palette = LocalPalette.current
-    val source = remember { MutableInteractionSource() }
-    val pressed by source.collectIsPressedAsState()
-    val glow by animateFloatAsState(
-        if (pressed) 1f else 0f,
-        if (pressed) snap() else tween(GemMotion.frames(7), easing = LinearEasing),
-        label = "title glow",
-    )
-    Box(modifier.width(gemUnits(256f)).clickable(source, indication = null, onClick = onOpen)) {
+    PressHold(onTap = onOpen, onHold = onHold, tapLabel = null, settle = 7, modifier = modifier.width(gemUnits(256f))) { glow ->
         // The title keeps to 180 units, clear of the screen's edge; the small lines run on.
         RowText(
             item.title,
             GemType.Song.copy(shadow = Shaded),
             palette.text,
             Modifier.width(gemUnits(180f)).hangFrom(0f, GemType.Song).trackPlace(place),
-        ) { glow }
+            glow = glow,
+        )
         // Each line has a fixed place under the title, 14 units apart, whatever the type's own spacing.
         next.forEachIndexed { i, song ->
             RowText(
@@ -731,8 +769,44 @@ private fun TitleBlock(item: Playable, next: List<Playable>, place: Place, modif
                 Modifier
                     .padding(start = gemUnits(40f))
                     .hangFrom(30f + 14f * i, GemType.UpNext)
-                    .graphicsLayer { alpha = lerp(0.5f, 1f, glow) },
+                    .graphicsLayer { alpha = lerp(0.5f, 1f, glow()) },
             )
         }
+    }
+}
+
+/**
+ * Words that act on a tap and on a hold: [content] lights by the glow it is handed, at once on a
+ * press, going out over [settle] frames once let go. Held, the menu opens at the second stage of
+ * a row's hold rather than the system's own long press, so the press reads as one before the menu
+ * comes. [tapLabel] says what a tap does where the words do not.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun PressHold(
+    onTap: () -> Unit,
+    onHold: () -> Unit,
+    tapLabel: String?,
+    settle: Int,
+    modifier: Modifier = Modifier,
+    content: @Composable (glow: () -> Float) -> Unit,
+) {
+    val source = remember { MutableInteractionSource() }
+    val pressed by source.collectIsPressedAsState()
+    val glow = remember { Animatable(0f) }
+    LaunchedEffect(pressed) {
+        if (pressed) glow.snapTo(1f) else glow.animateTo(0f, tween(GemMotion.frames(settle), easing = LinearEasing))
+    }
+    HoldTiming {
+        Box(
+            modifier.combinedClickable(
+                source,
+                indication = null,
+                onClickLabel = tapLabel,
+                onLongClickLabel = "song menu",
+                onLongClick = onHold,
+                onClick = onTap,
+            ),
+        ) { content(glow::value) }
     }
 }

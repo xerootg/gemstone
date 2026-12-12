@@ -2,20 +2,24 @@ package io.github.xerootg.gemstone.earbuds
 
 import android.os.Build
 import android.os.SystemClock
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.size
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -28,7 +32,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.em
 import androidx.lifecycle.compose.LifecycleStartEffect
-import io.github.xerootg.gemstone.earbuds.capod.EarbudModel
 import io.github.xerootg.gemstone.earbuds.capod.ListeningMode
 import io.github.xerootg.gemstone.ui.LocalPalette
 import io.github.xerootg.gemstone.ui.RoundButton
@@ -38,7 +41,7 @@ import io.github.xerootg.gemstone.ui.GemRow
 import io.github.xerootg.gemstone.ui.GemType
 import io.github.xerootg.gemstone.ui.baselineAt
 import io.github.xerootg.gemstone.ui.onCanvas
-import io.github.xerootg.gemstone.ui.gemUnits
+import io.github.xerootg.gemstone.motion.GemMotion
 import kotlinx.coroutines.delay
 
 /**
@@ -108,10 +111,8 @@ fun modeIcon(mode: ListeningMode): GemIcon = when (mode) {
     ListeningMode.Adaptive -> GemIcon.NoiseAdaptive
 }
 
-// The room the control takes at the top right of now playing, in units: the button's cell at its
-// right end, and to its left the line that says why it is greyed, ending a little short of the ring.
-private const val ToggleRoomWidth = 172f
-private const val ToggleLineWidth = 114f
+/** Frames now playing's noise control takes to fade in as it comes, and out as it goes. */
+const val NoiseToggleFade = 8
 
 /**
  * What now playing's noise control shows, or null while it shows nothing (see [noiseToggle]). It
@@ -124,23 +125,33 @@ fun rememberNoiseToggle(earbuds: Earbuds): NoiseToggle? {
     val present by earbuds.present.collectAsState()
     val model by earbuds.model.collectAsState()
     val link by earbuds.link.state.collectAsState()
-    val takesNoise = model?.noise != EarbudModel.Noise.None
-    LifecycleStartEffect(present, access, takesNoise) {
+    val connected = noiseSetConnected(present, access, model)
+    LifecycleStartEffect(connected) {
         // Lets go only of a hold this effect took, so it never spends another copy's hold.
-        val held = present && access == EarbudsAccess.Granted && takesNoise
-        if (held) earbuds.openLink(LinkUser.NowPlaying)
-        onStopOrDispose { if (held) earbuds.closeLink(LinkUser.NowPlaying) }
+        if (connected) earbuds.openLink(LinkUser.NowPlaying)
+        onStopOrDispose { if (connected) earbuds.closeLink(LinkUser.NowPlaying) }
     }
     return noiseToggle(present, access, model, link, Build.VERSION.SDK_INT)
 }
 
+/** Whether a set that may offer noise control is connected right now; see [noiseSetConnected]. */
+@Composable
+fun rememberNoiseSetConnected(earbuds: Earbuds): Boolean {
+    val access by earbuds.access.collectAsState()
+    val present by earbuds.present.collectAsState()
+    val model by earbuds.model.collectAsState()
+    return noiseSetConnected(present, access, model)
+}
+
 /**
- * Now playing's noise control for [toggle] from [rememberNoiseToggle], in a room [ToggleRoomWidth]
- * by a control cell's height placed by [modifier]; it draws nothing, and takes no room or focus,
- * while [toggle] is null. A tap moves to the next mode of the set's press-and-hold cycle and shows
- * it at once; the icon then follows what the set reports, so a press on the stem shows here too.
- * While a tap waits for the set further taps are ignored, and one the set does not take goes back
- * to the mode it reports once the wait runs out.
+ * Now playing's noise control for [toggle] from [rememberNoiseToggle]: a control button placed by
+ * [modifier]. It fades in over [NoiseToggleFade] frames as [toggle] comes, and out over as many as
+ * it goes, taking no touch while it fades out and nothing at all once gone. Greyed, it
+ * says why through [NoiseToggle.blocked], which the page shows in its own reason line. A tap moves
+ * to the next mode of the set's press-and-hold cycle and shows it at once; the icon then follows
+ * what the set reports, so a press on the stem shows here too. While a tap waits for the set
+ * further taps are ignored, and one the set does not take goes back to the mode it reports once
+ * the wait runs out.
  */
 @Composable
 fun EarbudsNoiseToggle(earbuds: Earbuds, toggle: NoiseToggle?, modifier: Modifier) {
@@ -153,34 +164,37 @@ fun EarbudsNoiseToggle(earbuds: Earbuds, toggle: NoiseToggle?, modifier: Modifie
         if (!tap.settled(reported, SystemClock.uptimeMillis())) delay(tap.atMs + ModeTapWaitMs - SystemClock.uptimeMillis())
         pending = null
     }
-    if (toggle == null) return
-    val palette = LocalPalette.current
-    val shown = shownMode(pending, toggle.mode, SystemClock.uptimeMillis())
-    val changing = pending != null && shown != toggle.mode
-    Box(modifier.size(gemUnits(ToggleRoomWidth), gemUnits(RoundSpec.Control.cellHeight))) {
-        toggle.blocked?.let { why ->
-            BasicText(
-                why,
-                Modifier.align(Alignment.CenterStart).size(gemUnits(ToggleLineWidth), gemUnits(RoundSpec.Control.cellHeight)).clearAndSetSemantics {},
-                // Said by the control itself for a screen reader. Drawn by BasicText for its
-                // step-down sizing, which draws no shade, so it asks for none.
-                style = GemType.Line.copy(color = palette.text, textAlign = TextAlign.End, shadow = null).onCanvas(),
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                autoSize = TextAutoSize.StepBased(minFontSize = GemType.Tiny.fontSize.onCanvas(), maxFontSize = GemType.Line.fontSize.onCanvas()),
-            )
+    // The last control shown, kept while it fades out so it leaves looking as it was.
+    var last by remember { mutableStateOf(toggle) }
+    SideEffect { if (toggle != null) last = toggle }
+    val presence by animateFloatAsState(
+        if (toggle != null) 1f else 0f,
+        tween(GemMotion.frames(NoiseToggleFade), easing = LinearEasing),
+        label = "noise control",
+    )
+    val drawn = toggle ?: last?.takeIf { presence > 0f } ?: return
+    val shown = shownMode(pending, drawn.mode, SystemClock.uptimeMillis())
+    val changing = pending != null && shown != drawn.mode
+    RoundButton(
+        modeIcon(shown),
+        RoundSpec.Control,
+        modifier
+            .graphicsLayer { alpha = presence }
+            .then(if (toggle == null) Modifier.takesEveryTouch() else Modifier)
+            .semantics { stateDescription = noiseToggleState(shown, changing) },
+        enabled = drawn.blocked == null,
+        ringAlpha = 0.6f,
+        description = noiseToggleLabel(drawn),
+    ) {
+        toggle?.let { tapMode(pending, it, SystemClock.uptimeMillis()) }?.let { tap ->
+            if (earbuds.setMode(tap.target)) pending = tap
         }
-        RoundButton(
-            modeIcon(shown),
-            RoundSpec.Control,
-            Modifier.align(Alignment.CenterEnd).semantics { stateDescription = noiseToggleState(shown, changing) },
-            enabled = toggle.blocked == null,
-            ringAlpha = 0.6f,
-            description = noiseToggleLabel(toggle),
-        ) {
-            tapMode(pending, toggle, SystemClock.uptimeMillis())?.let { tap ->
-                if (earbuds.setMode(tap.target)) pending = tap
-            }
-        }
+    }
+}
+
+/** Takes every touch before anything inside sees it, so a control on its way out cannot be pressed. */
+private fun Modifier.takesEveryTouch(): Modifier = pointerInput(Unit) {
+    awaitPointerEventScope {
+        while (true) awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() }
     }
 }

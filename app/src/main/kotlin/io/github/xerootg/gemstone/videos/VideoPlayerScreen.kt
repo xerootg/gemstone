@@ -37,6 +37,9 @@ import io.github.xerootg.gemstone.motion.Settle
 import io.github.xerootg.gemstone.motion.GemMotion
 import io.github.xerootg.gemstone.motion.watchHeld
 import io.github.xerootg.gemstone.ui.FullScreenWindow
+import io.github.xerootg.gemstone.ui.heldTurn
+import io.github.xerootg.gemstone.ui.rememberDisplayTurn
+import io.github.xerootg.gemstone.ui.turning
 import io.github.xerootg.gemstone.ui.LocalPalette
 import kotlinx.coroutines.delay
 
@@ -100,15 +103,18 @@ fun VideoPlayerScreen(app: GemApp) {
     // Read through a derived state, so each frame of the fade redraws the controls' layer
     // without recomposing the whole screen.
     val present by remember { derivedStateOf { shown || controls.value > 0f } }
+    val turn = rememberDisplayTurn()
 
     // The picture and its surround follow the theme like every other page; in light mode the
     // bars around a picture of another shape are the light background, not black.
     Box(Modifier.fillMaxSize().background(palette.background).pointerInput(Unit) { watchHeld { held = it } }) {
-        VideoPicture(playback, aspect, filled)
+        // The picture turns into place with the phone; the controls jump.
+        Box(Modifier.fillMaxSize().turning(turn)) { VideoPicture(playback, aspect, filled) }
         // Only reached while the controls are up: taps that miss them hide them.
         TapCatcher("hide the controls") { shown = false }
         if (present) {
             VideoControls(
+                upright = turn.upright,
                 playback = playback,
                 item = current,
                 starting = starting,
@@ -118,7 +124,7 @@ fun VideoPlayerScreen(app: GemApp) {
                 filled = filled,
                 onZoom = { filled = !filled },
                 onTouch = { touches++ },
-                modifier = Modifier.graphicsLayer { alpha = controls.value },
+                modifier = Modifier.heldTurn(turn).graphicsLayer { alpha = controls.value },
             )
         }
         // Over the fading controls, so a tap while they go brings them back instead of pressing

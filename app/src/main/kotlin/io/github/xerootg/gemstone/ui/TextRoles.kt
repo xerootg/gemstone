@@ -34,7 +34,8 @@ import kotlinx.coroutines.delay
  * - [Heading] names a group: a short line in the heaviest weight, dimmed, with a larger gap
  *   before it than between the rows it names.
  * - [Explain] says what something does, why it cannot be used, or what to do next: the body type,
- *   semibold and dimmed, on as many lines as it needs.
+ *   semibold and dimmed, on as many lines as it needs. Over a fixed layout's buttons, where there
+ *   is no list to hold it, the same voice is a [ReasonLine].
  * - [Status] stands where content would be when there is none: nothing to list, still loading,
  *   or failed. One small bold voice for all three; while it waits its dots count.
  * - [busyLabel] is a button's label while what it started is under way, its dots counting too.
@@ -86,6 +87,9 @@ private const val StatusTop = 16f
 /** The status line's type: small and bold, its wrapped lines kept close. */
 internal val StatusType = GemType.Note.copy(lineHeight = 21.sp)
 
+/** The reason line's type: the explanation's semibold at a small line's size, shaded for a picture behind it. */
+internal val ReasonType = GemType.MenuLine.copy(shadow = Shaded)
+
 /**
  * A heading over a group: a block [room] units tall, heard as a heading, with the line hanging
  * [gap] down in it, 8 in. At the top of a list the gap is the list's own [HeadingGap]; after
@@ -136,6 +140,32 @@ fun Explain(text: CharSequence, modifier: Modifier = Modifier, form: Boolean = f
             .padding(bottom = gemUnits(if (form) FormGap else 0f))
             .padding(start = gemUnits(if (inset) 8f else 0f), end = gemUnits(8f))
             .hangFrom(top, GemType.InfoBody)
+            .then(line.spoken),
+        color = LocalPalette.current.text.copy(alpha = Dimmed),
+        maxLines = AllLines,
+    )
+}
+
+/**
+ * An explanation standing over a fixed layout's buttons, such as why one of them is greyed: the
+ * explanation's voice, dimmed, at a small line's size, so a sentence fits in the strip above the
+ * buttons. It hangs from the left of where it is placed and wraps within its width as often as it
+ * needs, its last line's baseline [baseline] units down, so a longer reason grows upward, away from
+ * the buttons, rather than being shrunk or cut. It takes no room of its own.
+ */
+@Composable
+fun ReasonLine(text: CharSequence, baseline: Float, modifier: Modifier = Modifier) {
+    val line = rememberWaitingLine(text, busy = false, holdBack = 0) ?: return
+    val bottom = gemUnits(baseline)
+    GemText(
+        line.shown,
+        ReasonType,
+        modifier
+            .layout { measurable, constraints ->
+                val placed = measurable.measure(constraints.copy(minHeight = 0, maxHeight = Constraints.Infinity))
+                val last = placed[LastBaseline].takeIf { it != AlignmentLine.Unspecified } ?: placed.height
+                layout(placed.width, 0) { placed.place(0, bottom.roundToPx() - last) }
+            }
             .then(line.spoken),
         color = LocalPalette.current.text.copy(alpha = Dimmed),
         maxLines = AllLines,

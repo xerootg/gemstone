@@ -90,7 +90,8 @@ private const val ScrollRounds = 3
  * and each next one [pitch] units lower. A last line that does not fit scrolls sideways a few
  * times round, after a moment's pause, then rests at its start; with the system's animations
  * removed it does not move at all. A screen reader hears [whole], the text as written, once,
- * so a word broken across lines is still read as one word.
+ * so a word broken across lines is still read as one word. [glow] lights every line as a pressed
+ * row's name lights.
  */
 @Composable
 fun WrapScrollText(
@@ -101,8 +102,8 @@ fun WrapScrollText(
     firstBaseline: Float,
     pitch: Float,
     modifier: Modifier = Modifier,
+    glow: (() -> Float)? = null,
 ) {
-    val drawn = style.copy(color = color)
     val speed = gemUnits(ScrollSpeed)
     val gap = gemUnits(ScrollGap)
     // The marquee runs on its own clock, which the system's animation setting does not slow.
@@ -116,7 +117,7 @@ fun WrapScrollText(
             } else {
                 Modifier
             }
-            TypeText(line, drawn, place.then(move))
+            RowText(line, style, color, place.then(move), glow = glow)
         }
     }
 }
