@@ -40,7 +40,8 @@ object GemMotion {
     /** Home waits for the header word to land, then fades up. */
     val HomeFadeIn = frames(14)
 
-    val HomeSwitch = frames(30)
+    /** Home's switch between the menu and the quick list, rest to rest, in frames. */
+    const val HomeSwitchFrames = 30
     val Overlay = frames(15)
 
     /** Now playing takes longer than an ordinary page, both ways. */
