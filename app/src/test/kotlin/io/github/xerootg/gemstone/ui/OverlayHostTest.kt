@@ -587,6 +587,54 @@ class OverlayHostTest {
     }
 
     @Test
+    fun aMenuClosedWhileItOpensHandsFocusBack() {
+        val state = OverlayState()
+        val keys = KeyboardPage()
+        val controller = launcher(state) { keys.Draw() }
+        layOut = { composeRoot(controller).measureAndLayoutForTest() }
+        try {
+            keys.trigger.requestFocus()
+            idle(50)
+            state.show("title", listOf(MenuAction("entry") {}))
+            idle(50)
+            assertFalse(keys.pageFocused)
+            controller.get().onBackPressedDispatcher.onBackPressed()
+            idle(500)
+            assertTrue("focus is back on the trigger", keys.triggerFocused)
+            press(controller, KeyEvent.KEYCODE_ENTER)
+            assertEquals(1, keys.presses)
+        } finally {
+            keys.useTouch()
+            controller.pause().stop().destroy()
+        }
+    }
+
+    @Test
+    fun aMenuWithNothingToFocusStillKeepsThePageOutAndHandsFocusBack() {
+        val state = OverlayState()
+        val keys = KeyboardPage()
+        val controller = launcher(state) { keys.Draw() }
+        layOut = { composeRoot(controller).measureAndLayoutForTest() }
+        try {
+            keys.trigger.requestFocus()
+            idle(50)
+            state.show("title", listOf(MenuAction("only a line", "why", info = true) {}, MenuAction("blocked", "how to unblock") {}))
+            idle(500)
+            press(controller, KeyEvent.KEYCODE_TAB, 3)
+            press(controller, KeyEvent.KEYCODE_DPAD_DOWN, 2)
+            press(controller, KeyEvent.KEYCODE_ENTER)
+            assertFalse(keys.pageFocused)
+            assertEquals("nothing behind the menu answers", 0, keys.presses)
+            controller.get().onBackPressedDispatcher.onBackPressed()
+            idle(500)
+            assertTrue("focus is back on the trigger", keys.triggerFocused)
+        } finally {
+            keys.useTouch()
+            controller.pause().stop().destroy()
+        }
+    }
+
+    @Test
     fun theKeyboardTakenUpUnderAnOverlayOpenedByTouchLandsOnIt() {
         val state = OverlayState()
         val keys = KeyboardPage(keyboard = false)
