@@ -44,6 +44,14 @@ fun nextMode(current: ListeningMode, cycle: List<ListeningMode>): ListeningMode?
 data class NoiseToggle(val mode: ListeningMode, val next: ListeningMode, val blocked: String?)
 
 /**
+ * Whether a set that may offer noise control is connected right now ([present]) with [access]:
+ * its model is not one known to have none. Now playing's control can show only then, so the page
+ * keeps room for it from this alone, before the set has said which mode it is in.
+ */
+fun noiseSetConnected(present: Boolean, access: EarbudsAccess, model: EarbudModel?): Boolean =
+    present && access == EarbudsAccess.Granted && model?.noise != EarbudModel.Noise.None
+
+/**
  * What now playing shows for noise control, or null for nothing at all: only while a supported
  * set is connected right now ([present]) with [access], its model is not one without noise
  * control, the direct connection ([link]) is open and the set has said which mode it is in, and a
@@ -51,7 +59,7 @@ data class NoiseToggle(val mode: ListeningMode, val next: ListeningMode, val blo
  * greyed with the reason.
  */
 fun noiseToggle(present: Boolean, access: EarbudsAccess, model: EarbudModel?, link: LinkState, sdk: Int): NoiseToggle? {
-    if (!present || access != EarbudsAccess.Granted || model?.noise == EarbudModel.Noise.None) return null
+    if (!noiseSetConnected(present, access, model)) return null
     val open = link as? LinkState.Open ?: return null
     val mode = open.mode ?: return null
     // One mode alone leaves nothing to toggle between, whichever mode the set reports now.

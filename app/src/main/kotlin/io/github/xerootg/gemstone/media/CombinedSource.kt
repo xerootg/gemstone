@@ -228,6 +228,9 @@ class CombinedSource(private val entries: StateFlow<List<LabelledSource>>, priva
 
     override suspend fun artists() = fromAll { artists() }.sortedBy { LocalLibrary.sortKey(it.name) }
 
+    /** The artists of the source named [source] alone, for finding one item's artist without asking every source. */
+    suspend fun artistsIn(source: String): List<Artist> = sourceOf(source)?.artists().orEmpty()
+
     override suspend fun albums(within: MediaId, limit: Int) = sourceOf(within.source)?.albums(within, limit).orEmpty()
 
     override suspend fun albumPage(from: Int, count: Int) = albumPages.get(from, count)

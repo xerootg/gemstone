@@ -138,10 +138,10 @@ fun linkBlocked(headset: Boolean, access: EarbudsAccess, connected: Boolean, lin
 /** The reason while the connection is still opening: the one reason that is a wait. */
 const val CONNECTING = "connecting to the earbuds…"
 
-/** Why the connection failed, in one line. */
+/** Why the connection failed, short enough for the two lines now playing gives a reason. */
 fun failureLine(why: LinkFailure): String = when (why) {
     LinkFailure.PhoneCannot -> "this phone's bluetooth refused the connection this needs."
-    LinkFailure.NoAnswer -> "the earbuds did not take the connection this needs. open this page again to retry."
+    LinkFailure.NoAnswer -> "the earbuds did not answer. open this page again to retry."
 }
 
 /** Why the pause-when-out setting cannot be used, or null when it can: the [model] must say when it is worn. */

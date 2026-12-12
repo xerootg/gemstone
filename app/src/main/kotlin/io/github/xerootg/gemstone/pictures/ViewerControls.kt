@@ -1,13 +1,8 @@
 package io.github.xerootg.gemstone.pictures
 
-import android.content.res.Configuration
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.offset
@@ -15,13 +10,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -30,7 +22,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.sp
 import io.github.xerootg.gemstone.motion.LocalBack
-import io.github.xerootg.gemstone.motion.GemMotion
 import io.github.xerootg.gemstone.ui.AllLines
 import io.github.xerootg.gemstone.ui.LocalPalette
 import io.github.xerootg.gemstone.ui.RoundButton
@@ -44,6 +35,7 @@ import io.github.xerootg.gemstone.ui.GemType
 import io.github.xerootg.gemstone.ui.hangFrom
 import io.github.xerootg.gemstone.ui.gemUnits
 import io.github.xerootg.gemstone.ui.rememberDotted
+import io.github.xerootg.gemstone.ui.rememberPressGlow
 import io.github.xerootg.gemstone.ui.waitingStem
 import io.github.xerootg.gemstone.ui.waiting
 import io.github.xerootg.gemstone.ui.heardAsWords
@@ -89,10 +81,12 @@ private val StripLabel = GemType.Strong.copy(fontSize = 24.sp, fontWeight = Font
  * with share, greyed with [shareBlocked] saying why where the picture cannot be shared. [shareLine]
  * is how a share is going, above the strip. The canvas takes the whole screen at the usual unit,
  * so on a tall or wide phone play stays in the middle and the strip on the bottom edge; turned,
- * play moves to the middle of the wider screen and the strip keeps its width.
+ * play moves to the middle of the wider screen and the strip keeps its width. [upright] is the way
+ * up they lay out, which can lag the phone's for a moment as it turns (see DisplayTurn).
  */
 @Composable
 fun ViewerControls(
+    upright: Boolean,
     playing: Boolean,
     shareBlocked: String?,
     shareLine: String?,
@@ -103,7 +97,6 @@ fun ViewerControls(
 ) {
     val palette = LocalPalette.current
     val back = LocalBack.current
-    val upright = LocalConfiguration.current.orientation != Configuration.ORIENTATION_LANDSCAPE
     Box(
         modifier
             .fillMaxSize()
@@ -160,16 +153,11 @@ fun ViewerControls(
 @Composable
 private fun ShareStrip(enabled: Boolean, modifier: Modifier, onClick: () -> Unit) {
     val palette = LocalPalette.current
-    val source = remember { MutableInteractionSource() }
-    val pressed by source.collectIsPressedAsState()
-    val glow = remember { Animatable(0f) }
-    LaunchedEffect(pressed) {
-        if (pressed) glow.snapTo(1f) else glow.animateTo(0f, tween(GemMotion.frames(8), easing = LinearEasing))
-    }
+    val glow = rememberPressGlow()
     Box(
         modifier
             .size(gemUnits(StripWidth), gemUnits(StripHeight))
-            .clickable(source, indication = null, enabled = enabled, role = Role.Button, onClick = onClick)
+            .clickable(glow.source, indication = null, enabled = enabled, role = Role.Button, onClick = onClick)
             .semantics { contentDescription = "share this picture" },
     ) {
         RowText(
@@ -177,7 +165,7 @@ private fun ShareStrip(enabled: Boolean, modifier: Modifier, onClick: () -> Unit
             StripLabel,
             palette.text.copy(alpha = if (enabled) 1f else 0.4f),
             Modifier.padding(start = gemUnits(LabelLeft)).width(gemUnits(LabelWidth)).hangFrom(LabelTop, StripLabel),
-            glow = glow::value,
+            glow = glow::level,
         )
     }
 }
