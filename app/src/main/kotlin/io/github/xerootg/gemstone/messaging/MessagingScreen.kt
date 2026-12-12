@@ -25,13 +25,13 @@ import io.github.xerootg.gemstone.data.NotificationService
 import io.github.xerootg.gemstone.motion.HeroOrigin
 import io.github.xerootg.gemstone.motion.HoldTiming
 import io.github.xerootg.gemstone.motion.GemMotion
-import io.github.xerootg.gemstone.music.EmptyLine
 import io.github.xerootg.gemstone.music.rememberPlace
 import io.github.xerootg.gemstone.ui.LocalOverlay
 import io.github.xerootg.gemstone.ui.GemPivot
 import io.github.xerootg.gemstone.ui.GemRow
 import io.github.xerootg.gemstone.ui.GemScreen
 import io.github.xerootg.gemstone.ui.gemUnits
+import io.github.xerootg.gemstone.ui.Status
 
 private const val NothingNew = "nothing new. a conversation shows here only while its notification is up; this page keeps no history"
 
@@ -79,8 +79,8 @@ private fun NewSection(app: GemApp, inbox: Inbox, open: (Screen, HeroOrigin?) ->
                     )
                 }
                 // After the list's own gap, as every list's first line is.
-                inbox.chosen.isEmpty() -> item { EmptyLine("no messaging apps chosen yet. choose them under apps", Modifier.padding(top = gemUnits(16f))) }
-                inbox.conversations.isEmpty() -> item { EmptyLine(NothingNew, Modifier.padding(top = gemUnits(16f))) }
+                inbox.chosen.isEmpty() -> item { Status("no messaging apps chosen yet. choose them under apps", Modifier.padding(top = gemUnits(16f))) }
+                inbox.conversations.isEmpty() -> item { Status(NothingNew, Modifier.padding(top = gemUnits(16f))) }
                 else -> {
                     item { Spacer(Modifier.height(gemUnits(16f))) }
                     items(inbox.conversations, key = { it.id }) { conversation ->

@@ -90,6 +90,8 @@ import io.github.xerootg.gemstone.ui.Shaded
 import io.github.xerootg.gemstone.ui.GemText
 import io.github.xerootg.gemstone.ui.RunOut
 import io.github.xerootg.gemstone.ui.listFoot
+import io.github.xerootg.gemstone.ui.SongHeadingRoom
+import io.github.xerootg.gemstone.ui.Status
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -243,7 +245,7 @@ private fun LazyListScope.toolbar(actions: MusicActions, artist: Artist, mixBloc
             // The heading over the list follows the toolbar directly.
             GemToolbar(listOf(mix) + playAndQueue(actions, artist.id), gap = 0f)
             // The greyed button already speaks the reason; the line is for the eye only, not read twice.
-            if (mixBlocked != null) EmptyLine(mixBlocked, Modifier.clearAndSetSemantics {}, color = LocalPalette.current.text.copy(alpha = 0.4f))
+            if (mixBlocked != null) Status(mixBlocked, Modifier.clearAndSetSemantics {}, color = LocalPalette.current.text.copy(alpha = 0.4f))
         }
     }
 }
@@ -290,11 +292,11 @@ private fun <T> Section(
                 }
                 when (fill) {
                     is Fill.Shown -> Unit
-                    Fill.Loading -> LoadingLine()
-                    is Fill.SourceFailed -> EmptyLine(fill.trouble?.let(::troubleLine) ?: CannotRead, Modifier.gemPress(highlight = palette.text, onClick = retrySource))
+                    Fill.Loading -> Status("loading", busy = true)
+                    is Fill.SourceFailed -> Status(fill.trouble?.let(::troubleLine) ?: CannotRead, Modifier.gemPress(highlight = palette.text, onClick = retrySource))
                     // These lines end with what to do, so they take every line they need.
                     is Fill.CatalogueFailed -> TroubleLine(fill.trouble, retryCatalogue, label = fill.name)
-                    is Fill.Missing -> EmptyLine(fill.line, color = palette.text.copy(alpha = 0.4f))
+                    is Fill.Missing -> Status(fill.line, color = palette.text.copy(alpha = 0.4f))
                 }
             }
         }
@@ -358,7 +360,7 @@ private fun <T> LazyListScope.storeRows(
 ) {
     when (store) {
         Store.None -> Unit
-        Store.Loading -> item(key = "store-loading") { LoadingLine() }
+        Store.Loading -> item(key = "store-loading") { Status("loading", busy = true) }
         is Store.Failed -> {
             item(key = "store-heading") { PartHeading(store.provider.name, room = headingRoom) }
             item(key = "store-trouble") { TroubleLine(store.trouble, retry) }

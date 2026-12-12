@@ -20,6 +20,7 @@ import io.github.xerootg.gemstone.updates.Obtainium
 import io.github.xerootg.gemstone.updates.ReleaseState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import io.github.xerootg.gemstone.ui.Explain
 
 /**
  * The launcher's own updates: asks GitHub for the newest release as the page opens, and says in
@@ -41,10 +42,10 @@ internal fun ColumnScope.UpdatesSettings(app: GemApp) {
     }
     val running = updates.runningName
     var failed by remember { mutableStateOf<String?>(null) }
-    SettingHint(releaseLine(state, running))
+    Explain(releaseLine(state, running))
     val newer = state as? ReleaseState.Newer
     if (newer != null) {
-        if (!releaseSigned) SettingHint("this copy was not signed with the release key, so a release can only replace it once this copy is uninstalled.", top = 8f)
+        if (!releaseSigned) Explain("this copy was not signed with the release key, so a release can only replace it once this copy is uninstalled.", top = 8f)
         SettingRow("update with obtainium", blocked = Obtainium.NotInstalled.takeUnless { obtainium }) {
             failed = if (Obtainium.add(context, LauncherRepo.ADDRESS)) null else "obtainium could not be opened"
         }
@@ -53,7 +54,7 @@ internal fun ColumnScope.UpdatesSettings(app: GemApp) {
         }
     }
     SettingRow("check again", blocked = "checking now".takeIf { state == ReleaseState.Checking }) { updates.check() }
-    failed?.let { SettingHint(it, top = 4f) }
+    failed?.let { Explain(it, top = 4f) }
 }
 
 /** How this copy, at version [running], stands against the newest release, in one line. */

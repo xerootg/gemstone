@@ -25,8 +25,6 @@ import io.github.xerootg.gemstone.keep.KeepAccount
 import io.github.xerootg.gemstone.keep.KeepItem
 import io.github.xerootg.gemstone.keep.KeepLists
 import io.github.xerootg.gemstone.keep.KeepNote
-import io.github.xerootg.gemstone.music.EmptyLine
-import io.github.xerootg.gemstone.music.LoadingLine
 import io.github.xerootg.gemstone.ui.AllLines
 import io.github.xerootg.gemstone.ui.GemRow
 import io.github.xerootg.gemstone.ui.GemType
@@ -34,6 +32,7 @@ import io.github.xerootg.gemstone.ui.LocalPalette
 import io.github.xerootg.gemstone.ui.NoteText
 import io.github.xerootg.gemstone.ui.gemUnits
 import io.github.xerootg.gemstone.ui.rememberPullDown
+import io.github.xerootg.gemstone.ui.Status
 
 // How far a line indented under another in its checklist stands in, in units.
 private const val IndentUnits = 16f
@@ -73,11 +72,11 @@ internal fun KeepSection(app: GemApp, shown: Boolean, openKeep: () -> Unit) {
     var opened by remember { mutableStateOf(emptySet<String>()) }
     val pull = rememberPullDown(lists::refresh)
     SectionList(top = 0f, Modifier.nestedScroll(pull)) {
-        view.line?.let { line -> item(key = "line") { EmptyLine(line, Modifier.semantics { liveRegion = LiveRegionMode.Polite }) } }
+        view.line?.let { line -> item(key = "line") { Status(line, Modifier.semantics { liveRegion = LiveRegionMode.Polite }) } }
         val notes = view.notes
         when {
-            notes.isNullOrEmpty() && view.reading -> item(key = "loading") { LoadingLine() }
-            notes?.isEmpty() == true && view.line == null -> item(key = "empty") { EmptyLine("no notes or lists in google keep") }
+            notes.isNullOrEmpty() && view.reading -> item(key = "loading") { Status("loading", busy = true) }
+            notes?.isEmpty() == true && view.line == null -> item(key = "empty") { Status("no notes or lists in google keep") }
         }
         for (note in notes.orEmpty()) {
             val open = note.id in opened

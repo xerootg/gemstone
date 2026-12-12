@@ -21,8 +21,6 @@ import io.github.xerootg.gemstone.GemApp
 import io.github.xerootg.gemstone.motion.HeroOrigin
 import io.github.xerootg.gemstone.motion.HoldTiming
 import io.github.xerootg.gemstone.motion.gemPress
-import io.github.xerootg.gemstone.music.EmptyLine
-import io.github.xerootg.gemstone.music.LoadingLine
 import io.github.xerootg.gemstone.sources.immich.ImmichSource
 import kotlinx.coroutines.flow.first
 import io.github.xerootg.gemstone.sources.immich.Picture
@@ -38,6 +36,8 @@ import io.github.xerootg.gemstone.ui.GemText
 import io.github.xerootg.gemstone.ui.GemType
 import io.github.xerootg.gemstone.ui.hangFrom
 import io.github.xerootg.gemstone.ui.gemUnits
+import io.github.xerootg.gemstone.ui.Status
+import io.github.xerootg.gemstone.ui.waiting
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import io.github.xerootg.gemstone.motion.gemHeader
@@ -70,7 +70,7 @@ fun PictureFolderScreen(app: GemApp, folder: PictureFolder, open: (Screen, HeroO
         )
         Box(Modifier.fillMaxSize().padding(top = gemUnits(ListTop)).gemContent()) {
             when (val built = source) {
-                null -> PictureGrid(0, line = { LoadingLine() }) {}
+                null -> PictureGrid(0, line = { Status("loading", busy = true) }) {}
                 else -> HoldTiming { FolderGrid(app, built, folder, open) }
             }
         }
@@ -113,10 +113,11 @@ private fun FolderGrid(app: GemApp, source: ImmichSource, folder: PictureFolder,
         shareLine = null
     }
     val line: (@Composable () -> Unit)? = when {
-        shareLine != null -> { { EmptyLine(shareLine.orEmpty()) } }
-        trouble != null -> { { EmptyLine(troubleLine(trouble), Modifier.gemPress(highlight = palette.text) { app.sources.retry(); failing.retry() }) } }
-        list.items == null -> { { LoadingLine() } }
-        items.isEmpty() && list.done -> { { EmptyLine("nothing in here") } }
+        shareLine == Sharing -> { { Status(waiting(Sharing)) } }
+        shareLine != null -> { { Status(shareLine.orEmpty()) } }
+        trouble != null -> { { Status(troubleLine(trouble), Modifier.gemPress(highlight = palette.text) { app.sources.retry(); failing.retry() }) } }
+        list.items == null -> { { Status("loading", busy = true) } }
+        items.isEmpty() && list.done -> { { Status("nothing in here") } }
         else -> null
     }
     PictureGrid(items.size, line, onNearEnd = list::more) { index ->

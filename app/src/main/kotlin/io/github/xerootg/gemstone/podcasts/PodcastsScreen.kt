@@ -21,8 +21,6 @@ import io.github.xerootg.gemstone.media.Shelf
 import io.github.xerootg.gemstone.motion.HeroOrigin
 import io.github.xerootg.gemstone.motion.HoldTiming
 import io.github.xerootg.gemstone.motion.gemPress
-import io.github.xerootg.gemstone.music.EmptyLine
-import io.github.xerootg.gemstone.music.LoadingLine
 import io.github.xerootg.gemstone.music.PictureRow
 import io.github.xerootg.gemstone.music.SongRow
 import io.github.xerootg.gemstone.offline.rememberOnPhone
@@ -40,6 +38,7 @@ import io.github.xerootg.gemstone.ui.GemPivot
 import io.github.xerootg.gemstone.ui.GemScreen
 import io.github.xerootg.gemstone.ui.groupLetter
 import io.github.xerootg.gemstone.ui.rememberPullDown
+import io.github.xerootg.gemstone.ui.Status
 
 /**
  * The podcasts page: a twist of podcasts and audiobooks, the podcasts subscribed to by feed
@@ -73,7 +72,7 @@ fun PodcastsScreen(app: GemApp, open: (Screen, HeroOrigin?) -> Unit) {
                 Column(Modifier.fillMaxSize().nestedScroll(pull)) {
                     // Tapping a server's line asks it again at once.
                     for (problem in listed) {
-                        EmptyLine(
+                        Status(
                             "${problem.label}: ${lineOf(problem)}",
                             Modifier.gemPress(highlight = palette.text, onClick = app.sources::retry),
                         )
@@ -111,9 +110,9 @@ private fun Podcasts(app: GemApp, open: (Screen, HeroOrigin?) -> Unit, troubled:
 @Composable
 private fun PodcastList(app: GemApp, open: (Screen, HeroOrigin?) -> Unit, troubled: Boolean) {
     val pages = rememberPages(app.library) { from, count -> podcastPage(from, count) }
-    val list = letteredPages(pages, Podcast::sortName) { it.id.encoded } ?: return LoadingLine()
+    val list = letteredPages(pages, Podcast::sortName) { it.id.encoded } ?: return Status("loading", busy = true)
     if (list.ordered.isEmpty()) {
-        Unlisted { if (!pages.done) LoadingLine() else if (!troubled) EmptyLine("no podcasts yet: add one by its feed address") }
+        Unlisted { if (!pages.done) Status("loading", busy = true) else if (!troubled) Status("no podcasts yet: add one by its feed address") }
         return
     }
     LetteredList(list, marker = MarkerShape.Picture, onNearEnd = pages::more, onSeek = { letter -> pages.seek(letter) { groupLetter(it.sortName) } }) { podcast ->
@@ -130,10 +129,10 @@ private fun PodcastList(app: GemApp, open: (Screen, HeroOrigin?) -> Unit, troubl
 @Composable
 private fun Books(app: GemApp, actions: SpokenActions, open: (Screen, HeroOrigin?) -> Unit, troubled: Boolean) {
     val pages = rememberPages(app.library) { from, count -> bookPage(from, count) }
-    val list = letteredPages(pages, Book::sortName) { it.id.encoded } ?: return LoadingLine()
+    val list = letteredPages(pages, Book::sortName) { it.id.encoded } ?: return Status("loading", busy = true)
     val onPhone = app.offline.rememberOnPhone()
     if (list.ordered.isEmpty()) {
-        Unlisted { if (!pages.done) LoadingLine() else if (!troubled) EmptyLine("no audiobooks on your servers yet") }
+        Unlisted { if (!pages.done) Status("loading", busy = true) else if (!troubled) Status("no audiobooks on your servers yet") }
         return
     }
     LetteredList(list, marker = MarkerShape.Picture, onNearEnd = pages::more, onSeek = { letter -> pages.seek(letter) { groupLetter(it.sortName) } }) { book ->

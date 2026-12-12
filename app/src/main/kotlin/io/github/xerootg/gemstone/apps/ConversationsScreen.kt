@@ -26,11 +26,10 @@ import io.github.xerootg.gemstone.chats.ChatLinkRow
 import io.github.xerootg.gemstone.chats.ChatLinks
 import io.github.xerootg.gemstone.ui.rememberReturns
 import io.github.xerootg.gemstone.contacts.ConversationRow
-import io.github.xerootg.gemstone.music.EmptyLine
-import io.github.xerootg.gemstone.music.LoadingLine
 import io.github.xerootg.gemstone.ui.GemRow
 import io.github.xerootg.gemstone.ui.GemScreen
 import io.github.xerootg.gemstone.ui.scrollBar
+import io.github.xerootg.gemstone.ui.Status
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -61,14 +60,14 @@ fun ConversationsScreen(app: GemApp, appKey: String) {
     }
     val open = LocalOpen.current
     GemScreen("conversations") {
-        if (entry == null) return@GemScreen EmptyLine("this app is no longer on the phone")
-        val found = read ?: return@GemScreen LoadingLine()
+        if (entry == null) return@GemScreen Status("this app is no longer on the phone")
+        val found = read ?: return@GemScreen Status("loading", busy = true)
         // Each of an app's packages lists only its own links, so each opens where it shows.
         val links = if (chatApp == null || saved == null) emptyList() else app.chatLinks.of(chatApp, entry.component.packageName) { entryOf(apps, it) != null }
         val offered = found.list.orEmpty()
         if (chatApp == null) {
-            if (found.list == null) return@GemScreen EmptyLine(shortcutBlockedLine(ShortcutState.NotHome, null).orEmpty())
-            if (offered.isEmpty()) return@GemScreen EmptyLine("${entry.label} offers no conversations just now")
+            if (found.list == null) return@GemScreen Status(shortcutBlockedLine(ShortcutState.NotHome, null).orEmpty())
+            if (offered.isEmpty()) return@GemScreen Status("${entry.label} offers no conversations just now")
         }
         // Said where the offered ones would be: why they cannot be read, or why the links cannot.
         val note = when {
@@ -85,7 +84,7 @@ fun ConversationsScreen(app: GemApp, appKey: String) {
             items(offered, key = { info -> "offered/" + info.id }) { info ->
                 ConversationRow(app, entry, info, showApp = false)
             }
-            if (note != null) item(key = "note") { EmptyLine(note) }
+            if (note != null) item(key = "note") { Status(note) }
             if (chatApp != null) {
                 item(key = "add") {
                     GemRow(ADD, detail = ADD_DETAIL) { open(Screen.ChatLinkForm(null, pkg = entry.component.packageName)) }

@@ -25,7 +25,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -48,9 +47,6 @@ import io.github.xerootg.gemstone.motion.HeroOrigin
 import io.github.xerootg.gemstone.motion.LocalEntryKeep
 import io.github.xerootg.gemstone.motion.gemPress
 import io.github.xerootg.gemstone.music.CroppedArt
-import io.github.xerootg.gemstone.music.EmptyLine
-import io.github.xerootg.gemstone.music.ListHeading
-import io.github.xerootg.gemstone.music.LoadingLine
 import io.github.xerootg.gemstone.ui.LocalPalette
 import io.github.xerootg.gemstone.ui.ToolbarAction
 import io.github.xerootg.gemstone.ui.TypeText
@@ -62,6 +58,9 @@ import io.github.xerootg.gemstone.ui.GemToolbar
 import io.github.xerootg.gemstone.ui.GemType
 import io.github.xerootg.gemstone.ui.gemUnits
 import io.github.xerootg.gemstone.ui.onCanvas
+import io.github.xerootg.gemstone.ui.Status
+import io.github.xerootg.gemstone.ui.waiting
+import io.github.xerootg.gemstone.ui.Heading
 import io.github.xerootg.gemstone.updates.Obtainium
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.awaitCancellation
@@ -95,7 +94,7 @@ fun MarketAppPage(app: GemApp, providerId: String, entry: MarketApp, open: (Scre
         MarketBackdrop(entry.icon)
         GemScreen(entry.name.lowercase(), contentTop = 65f) {
             val shelves = provider?.apps
-            if (provider == null || shelves == null) return@GemScreen StripPageLine { if (ready) EmptyLine(NoLongerSetUp) else LoadingLine() }
+            if (provider == null || shelves == null) return@GemScreen StripPageLine { if (ready) Status(NoLongerSetUp) else Status("loading", busy = true) }
             GemPivot(listOf("details", "screenshots"), caption = entry.name) { page ->
                 if (page == 0) Details(app, provider, shelves, entry, open) else Screenshots(app, provider, entry, open)
             }
@@ -158,14 +157,14 @@ private fun Details(app: GemApp, provider: MarketProvider, shelves: AppShelves, 
             GemToolbar(actions(details, step, launch != null, install) { launch?.let { launchApp(app, it) } } + listOfNotNull(follow), Modifier.padding(top = gemUnits(16f)), gap = 20f)
         }
         details?.let { blockedLine(it, launch != null) }
-        if (details?.source != null && obtainium == false) item { EmptyLine(Obtainium.NotInstalled, color = LocalPalette.current.text.copy(alpha = 0.6f)) }
-        if (obtainiumFailed) item { EmptyLine("obtainium could not be opened") }
-        if (askedToAllow && !allowed) item { EmptyLine("allow this launcher to install apps on the screen that opened, then tap install again") }
+        if (details?.source != null && obtainium == false) item { Status(Obtainium.NotInstalled, color = LocalPalette.current.text.copy(alpha = 0.6f)) }
+        if (obtainiumFailed) item { Status("obtainium could not be opened") }
+        if (askedToAllow && !allowed) item { Status("allow this launcher to install apps on the screen that opened, then tap install again") }
         stepLine(step, details?.installed, install)
         // Tapping the line tries the install again.
         refused?.let { trouble -> item { TroubleLine(trouble, install, recovery.signIn) } }
         when {
-            answer == null -> item { LoadingLine() }
+            answer == null -> item { Status("loading", busy = true) }
             answer is MarketResult.Refused -> item { TroubleLine(answer.trouble, { recovery.retry(); attempt++ }, recovery.signIn) }
         }
         if (details != null) facts(details)
@@ -219,7 +218,7 @@ private fun LazyListScope.blockedLine(details: MarketAppDetails, opens: Boolean)
         details.installed && !opens -> "it has nothing to open from here"
         else -> null
     } ?: return
-    item { EmptyLine(why, color = LocalPalette.current.text.copy(alpha = 0.6f)) }
+    item { Status(why, color = LocalPalette.current.text.copy(alpha = 0.6f)) }
 }
 
 /**
@@ -231,7 +230,9 @@ private fun LazyListScope.stepLine(step: InstallStep, installed: Boolean?, insta
     item {
         val palette = LocalPalette.current
         val tap = if (step is InstallStep.Failed) Modifier.gemPress(highlight = palette.text, role = Role.Button, onClick = install) else Modifier
-        EmptyLine(line, tap.spokenAsStage(line))
+        // Checking the download is a wait, and counts its dots.
+        val shown = if (step == InstallStep.Checking) waiting(line) else line
+        Status(shown, tap.spokenAsStage(shown))
     }
 }
 
@@ -240,7 +241,7 @@ internal fun stepWords(step: InstallStep, installed: Boolean?): String? = when (
     InstallStep.Idle -> null
     InstallStep.Done -> if (installed == true) "installed" else null
     is InstallStep.Downloading -> "downloading, ${step.percent}%"
-    InstallStep.Checking -> "checking the download"
+    InstallStep.Checking -> "checking the download…"
     InstallStep.Confirming -> "confirm in the phone's installer"
     is InstallStep.Failed -> step.line
 }
@@ -267,10 +268,6 @@ private fun LazyListScope.facts(details: MarketAppDetails) {
     if (details.copyright.isNotBlank()) item { Paragraph(details.copyright, top = 24f) }
     item { Gap(16f) }
 }
-
-/** A heading within the details, marked as one so a screen reader can move between them. */
-@Composable
-private fun Heading(text: String) = Box(Modifier.semantics { heading() }) { ListHeading(text) }
 
 @Composable
 private fun Gap(units: Float) = Box(Modifier.height(gemUnits(units)))

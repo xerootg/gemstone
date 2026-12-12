@@ -5,7 +5,6 @@ import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import android.accounts.AccountManager
 import android.content.Context
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
@@ -27,8 +26,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.semantics
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import io.github.xerootg.gemstone.GemApp
 import io.github.xerootg.gemstone.apps.launchApp
@@ -36,7 +33,7 @@ import io.github.xerootg.gemstone.Screen
 import io.github.xerootg.gemstone.home.QuickHeading
 import io.github.xerootg.gemstone.messaging.openNotificationAccess
 import io.github.xerootg.gemstone.messaging.requestListenerRebind
-import io.github.xerootg.gemstone.music.ListHeading
+import io.github.xerootg.gemstone.ui.Heading
 import io.github.xerootg.gemstone.ui.AllLines
 import io.github.xerootg.gemstone.ui.GemRow
 import io.github.xerootg.gemstone.ui.GemScreen
@@ -188,7 +185,7 @@ private fun pagePackages(view: MailView): List<String> {
 }
 
 private fun LazyListScope.heading(key: String, text: String) {
-    item(key = key) { Box(Modifier.semantics { heading() }) { ListHeading(text) } }
+    item(key = key) { Heading(text) }
 }
 
 /**

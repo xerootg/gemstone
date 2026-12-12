@@ -16,8 +16,6 @@ import io.github.xerootg.gemstone.media.MarketProvider
 import io.github.xerootg.gemstone.media.ShelfAsk
 import io.github.xerootg.gemstone.motion.HeroOrigin
 import io.github.xerootg.gemstone.motion.HoldTiming
-import io.github.xerootg.gemstone.music.EmptyLine
-import io.github.xerootg.gemstone.music.LoadingLine
 import io.github.xerootg.gemstone.music.PictureRow
 import io.github.xerootg.gemstone.music.SongRow
 import io.github.xerootg.gemstone.music.rememberPlace
@@ -26,6 +24,7 @@ import io.github.xerootg.gemstone.ui.rememberPivotState
 import io.github.xerootg.gemstone.ui.GemRow
 import io.github.xerootg.gemstone.ui.GemScreen
 import io.github.xerootg.gemstone.ui.rememberPullDown
+import io.github.xerootg.gemstone.ui.Status
 
 private const val NoSearch = "none of your catalogues can be searched: add a music server to search it"
 private const val NothingFound = "nothing found"
@@ -55,7 +54,7 @@ fun MarketSearchScreen(app: GemApp, query: String, open: (Screen, HeroOrigin?) -
     Box(Modifier.fillMaxSize()) {
         MarketBackdrop(rememberBackdropPicture(providers))
         GemScreen("search", contentTop = 65f, adjustContent = { if (sections.getOrNull(pivot.section) == "albums") it.stillLeavingForward() else it }) {
-            if (sections.isEmpty()) return@GemScreen StripPageLine { if (ready) NothingSearchable(open) else LoadingLine() }
+            if (sections.isEmpty()) return@GemScreen StripPageLine { if (ready) NothingSearchable(open) else Status("loading", busy = true) }
             HoldTiming {
                 GemPivot(sections, caption = query, pivot = pivot) { page ->
                     when (sections[page]) {
@@ -75,7 +74,7 @@ fun MarketSearchScreen(app: GemApp, query: String, open: (Screen, HeroOrigin?) -
 @Composable
 private fun NothingSearchable(open: (Screen, HeroOrigin?) -> Unit) {
     Column {
-        EmptyLine(NoSearch)
+        Status(NoSearch)
         GemRow(title = "add a music server", detail = "settings, under media sources") {
             open(Screen.Sources, null)
         }

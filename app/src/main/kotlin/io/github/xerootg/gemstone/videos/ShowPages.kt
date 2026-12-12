@@ -10,9 +10,6 @@ import io.github.xerootg.gemstone.media.Series
 import io.github.xerootg.gemstone.motion.HeroOrigin
 import io.github.xerootg.gemstone.motion.HoldTiming
 import io.github.xerootg.gemstone.music.AlbumArt
-import io.github.xerootg.gemstone.music.EmptyLine
-import io.github.xerootg.gemstone.music.ListHeading
-import io.github.xerootg.gemstone.music.ToolbarGapRoom
 import io.github.xerootg.gemstone.music.countOf
 import io.github.xerootg.gemstone.music.emptyOrTrouble
 import io.github.xerootg.gemstone.music.rememberMedia
@@ -22,6 +19,9 @@ import io.github.xerootg.gemstone.ui.GemIcon
 import io.github.xerootg.gemstone.ui.GemItemPage
 import io.github.xerootg.gemstone.ui.GemToolbar
 import io.github.xerootg.gemstone.ui.gemUnits
+import io.github.xerootg.gemstone.ui.Heading
+import io.github.xerootg.gemstone.ui.Status
+import io.github.xerootg.gemstone.ui.ToolbarGapRoom
 
 /** One show, as an item page: its poster behind the header, and its seasons. */
 @Composable
@@ -36,7 +36,7 @@ fun ShowPage(app: GemApp, show: Series, open: (Screen, HeroOrigin?) -> Unit) {
             picture = { AlbumArt(show.artwork, gemUnits(295f), placeholder = false) },
         ) {
             val list = seasons ?: return@GemItemPage
-            if (list.isEmpty()) item { EmptyLine(emptyOrTrouble(app, show.id.source, "no seasons of this show on the server")) }
+            if (list.isEmpty()) item { Status(emptyOrTrouble(app, show.id.source, "no seasons of this show on the server")) }
             items(list, key = { it.id.encoded }) { season ->
                 val name = rememberPlace()
                 val cover = rememberPlace()
@@ -69,10 +69,10 @@ fun SeasonPage(app: GemApp, season: Series, show: Series, open: (Screen, HeroOri
                 GemToolbar(listOf(ToolbarAction(GemIcon.Play, "play the season", enabled = list.isNotEmpty()) { actions.play(list, 0) }), gap = 0f)
             }
             if (list.isEmpty()) {
-                item { EmptyLine(emptyOrTrouble(app, season.id.source, "no episodes of this season on the server")) }
+                item { Status(emptyOrTrouble(app, season.id.source, "no episodes of this season on the server")) }
                 return@GemItemPage
             }
-            item { ListHeading(countOf(list.size, "episode", "episodes"), room = ToolbarGapRoom) }
+            item { Heading(countOf(list.size, "episode", "episodes"), room = ToolbarGapRoom) }
             itemsIndexed(list, key = { _, it -> it.id.encoded }) { index, episode ->
                 val name = rememberPlace()
                 val cover = rememberPlace()

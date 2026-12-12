@@ -319,8 +319,11 @@ fun GemRow(
                 )
                 if (detail != null) {
                     val placed = Modifier.padding(start = gemUnits(1f)).hangFrom(33f, GemType.Detail).brightenWith(hold)
-                    when (detail) {
-                        is AnnotatedString -> TypeText(detail, GemType.Detail.copy(color = palette.text), placed, detailLines)
+                    // A line marked as waiting, such as an action still sending, counts its dots.
+                    val stem = waitingStem(detail)
+                    when {
+                        stem != null -> TypeText(rememberDotted(stem), GemType.Detail.copy(color = palette.text), placed.heardAsWords(detail), detailLines)
+                        detail is AnnotatedString -> TypeText(detail, GemType.Detail.copy(color = palette.text), placed, detailLines)
                         else -> RowText(detail.toString(), GemType.Detail, palette.text, placed, maxLines = detailLines)
                     }
                 }

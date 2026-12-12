@@ -28,9 +28,7 @@ import io.github.xerootg.gemstone.motion.HeroOrigin
 import io.github.xerootg.gemstone.motion.HoldTiming
 import io.github.xerootg.gemstone.motion.LocalEntryKeep
 import io.github.xerootg.gemstone.motion.gemPress
-import io.github.xerootg.gemstone.music.EmptyLine
 import io.github.xerootg.gemstone.music.ListGap
-import io.github.xerootg.gemstone.music.LoadingLine
 import io.github.xerootg.gemstone.music.PictureRow
 import io.github.xerootg.gemstone.music.rememberPlace
 import io.github.xerootg.gemstone.ui.LocalPalette
@@ -39,6 +37,7 @@ import io.github.xerootg.gemstone.ui.GemScreen
 import io.github.xerootg.gemstone.ui.StripTop
 import io.github.xerootg.gemstone.ui.gemUnits
 import io.github.xerootg.gemstone.ui.rememberPullDown
+import io.github.xerootg.gemstone.ui.Status
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOf
@@ -94,8 +93,8 @@ fun MarketAppsScreen(app: GemApp, open: (Screen, HeroOrigin?) -> Unit) {
         // The lists hold still as an app's page arrives.
         GemScreen("apps", contentTop = StripTop) {
             when {
-                withApps.isEmpty() -> StripPageLine { if (ready) EmptyLine(NoAppCatalogue) else LoadingLine() }
-                all == null -> StripPageLine { LoadingLine() }
+                withApps.isEmpty() -> StripPageLine { if (ready) Status(NoAppCatalogue) else Status("loading", busy = true) }
+                all == null -> StripPageLine { Status("loading", busy = true) }
                 else -> HoldTiming {
                     val names = all.flatMap { it.lists.map(MarketAppList::name) }.distinct() + Categories + Updates
                     GemPivot(names) { page ->
@@ -151,7 +150,7 @@ internal fun CatalogueLines(providers: List<MarketProvider>) {
         if (note == null) continue
         val tap = if (note.failed) Modifier.gemPress(highlight = palette.text, role = Role.Button) { provider.apps?.freshen(force = true) } else Modifier
         val line = "${provider.name}: ${note.line}"
-        EmptyLine(line, tap.spokenAsStage(line))
+        Status(line, tap.spokenAsStage(line))
     }
 }
 
@@ -209,7 +208,7 @@ fun MarketAppCategoryPage(app: GemApp, providerId: String, list: MarketAppList, 
         MarketBackdrop(rememberBackdropPicture(rememberProviders(app)))
         GemScreen(list.name.lowercase()) {
             // A plain list page: its content already starts at the list's top.
-            if (provider == null) return@GemScreen if (ready) EmptyLine(NoLongerSetUp, Modifier.padding(top = gemUnits(ListGap))) else LoadingLine(Modifier.padding(top = gemUnits(ListGap)))
+            if (provider == null) return@GemScreen if (ready) Status(NoLongerSetUp, Modifier.padding(top = gemUnits(ListGap))) else Status("loading", Modifier.padding(top = gemUnits(ListGap)), busy = true)
             Column(Modifier.fillMaxSize().nestedScroll(pull)) {
                 CatalogueLines(providers)
                 HoldTiming {

@@ -14,12 +14,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import io.github.xerootg.gemstone.GemApp
 import io.github.xerootg.gemstone.data.OwnFonts
 import io.github.xerootg.gemstone.ui.FaceSlot
+import io.github.xerootg.gemstone.ui.Explain
+import io.github.xerootg.gemstone.ui.GroupGap
+import io.github.xerootg.gemstone.ui.Heading
 import kotlinx.coroutines.launch
 
 /**
@@ -56,16 +58,16 @@ internal fun ColumnScope.TypefaceSettings(app: GemApp) {
     val stored = fonts.stored
     if (prefs.ownFonts && fonts.ready) {
         when {
-            fonts.broken -> SettingHint("one of your fonts can no longer be loaded, so selawik is in use. pick it again or remove these fonts.")
-            stored.isEmpty() -> SettingHint("no fonts are picked yet, so selawik is in use.")
+            fonts.broken -> Explain("one of your fonts can no longer be loaded, so selawik is in use. pick it again or remove these fonts.")
+            stored.isEmpty() -> Explain("no fonts are picked yet, so selawik is in use.")
         }
     }
     Choices(TypefaceChoices, prefs.ownFonts, prefs::chooseOwnFonts)
 
-    SettingHint("your fonts", Modifier.semantics { heading() }, top = 24f)
-    SettingHint("a truetype or opentype file for each weight, from your phone. a weight left empty uses the nearest one picked.", top = 4f)
+    Heading("your fonts", gap = GroupGap)
+    Explain("a truetype or opentype file for each weight, from your phone. a weight left empty uses the nearest one picked.", top = 4f)
     // Read out when it appears, as the owner arrives back from the picker to find it.
-    refused?.let { SettingHint(it, Modifier.semantics { liveRegion = LiveRegionMode.Polite }, top = 4f) }
+    refused?.let { Explain(it, Modifier.semantics { liveRegion = LiveRegionMode.Polite }, top = 4f) }
     for (slot in FaceSlot.entries) {
         val font = stored[slot]
         val line = when {

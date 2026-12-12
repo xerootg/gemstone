@@ -1,7 +1,5 @@
 package io.github.xerootg.gemstone.messaging
 
-import io.github.xerootg.gemstone.ui.hangFrom
-import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -14,10 +12,9 @@ import io.github.xerootg.gemstone.ui.LocalPalette
 import io.github.xerootg.gemstone.ui.RowPictureLarge
 import io.github.xerootg.gemstone.ui.GemRow
 import io.github.xerootg.gemstone.ui.GemScreen
-import io.github.xerootg.gemstone.ui.GemText
-import io.github.xerootg.gemstone.ui.GemType
 import io.github.xerootg.gemstone.ui.lettered
 import io.github.xerootg.gemstone.ui.gemUnits
+import io.github.xerootg.gemstone.ui.Explain
 
 /**
  * Every installed app, each switched on or off for the messaging page. Until the owner first
@@ -28,16 +25,13 @@ fun AppPickerScreen(app: GemApp) {
     val inbox = rememberInbox(app)
     val palette = LocalPalette.current
     GemScreen("choose apps") {
-        GemText(
+        Explain(
             if (inbox.saved) {
                 "apps switched on show their new conversations under messaging"
             } else {
                 "apps switched on show their new conversations under messaging. these are suggestions and are not saved until you change one"
             },
-            GemType.Detail,
-            Modifier.padding(horizontal = gemUnits(8f)).hangFrom(8f, GemType.Detail).padding(bottom = gemUnits(8f)),
-            color = palette.dim,
-            maxLines = 4,
+            form = true,
         )
         val list = remember(inbox.apps) { lettered(inbox.apps, AppEntry::label) { it.owner } }
         LetteredList(list, Modifier.weight(1f)) { entry ->

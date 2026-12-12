@@ -51,10 +51,6 @@ import io.github.xerootg.gemstone.automation.commands.linkProblem
 import io.github.xerootg.gemstone.automation.commands.shownLink
 import io.github.xerootg.gemstone.automation.commands.taskerLine
 import io.github.xerootg.gemstone.data.AppEntry
-import io.github.xerootg.gemstone.music.EmptyLine
-import io.github.xerootg.gemstone.music.LoadingLine
-import io.github.xerootg.gemstone.settings.FormNote
-import io.github.xerootg.gemstone.settings.SettingHint
 import io.github.xerootg.gemstone.settings.SettingRow
 import io.github.xerootg.gemstone.ui.EntryKind
 import io.github.xerootg.gemstone.ui.LocalOverlay
@@ -65,6 +61,9 @@ import io.github.xerootg.gemstone.ui.GemScreen
 import io.github.xerootg.gemstone.ui.GemTextBox
 import io.github.xerootg.gemstone.ui.GemWideButton
 import io.github.xerootg.gemstone.ui.gemUnits
+import io.github.xerootg.gemstone.ui.Explain
+import io.github.xerootg.gemstone.ui.Status
+import io.github.xerootg.gemstone.ui.busyLabel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -103,13 +102,13 @@ private fun LookWhileInFront(app: GemApp, kind: CommandActions<*>, always: Boole
  */
 @Composable
 fun <T : Command> CommandSection(app: GemApp, kind: CommandActions<T>, focus: String?, open: (Screen) -> Unit, onConfirm: (Confirmation) -> Unit) {
-    val items = kind.store.items.collectAsState().value ?: return LoadingLine()
+    val items = kind.store.items.collectAsState().value ?: return Status("loading", busy = true)
     val unreadable by kind.store.unreadable.collectAsState()
     // Passed to each row, so a row greys or comes back as soon as a look says so.
     val look by kind.look.collectAsState()
     LookWhileInFront(app, kind)
     // Only for the moment the section takes to go: what to do about it is in settings.
-    if (unreadable) return EmptyLine(kind.unreadableLine)
+    if (unreadable) return Status(kind.unreadableLine)
     val focused = items.indexOfFirst { "${kind.id}:${it.id}" == focus }
     val state = rememberLazyListState(initialFirstVisibleItemIndex = focused.coerceAtLeast(0))
     LazyColumn(Modifier.fillMaxSize(), state, contentPadding = WindowInsets.navigationBars.asPaddingValues()) {
@@ -142,7 +141,7 @@ fun <T : Command> CommandSettings(app: GemApp, kind: CommandActions<T>, open: (S
         else -> null
     }
     when {
-        items == null -> SettingHint("reading the saved ${kind.title}…", top = 4f)
+        items == null -> Status("reading the saved ${kind.title}", busy = true)
         unreadable -> UnreadableList(
             kind.unreadableLine,
             words.add,
@@ -202,18 +201,18 @@ private fun TaskerAccess(app: GemApp, line: String?) {
             }
         }
         taskerLine(TaskerStatus.Off) -> {
-            SettingHint(line, top = 4f)
+            Explain(line, top = 4f)
             SettingRow("open tasker", detail = if (unopened) "tasker would not open: open it from its icon" else null) {
                 unopened = !openTasker(context, prefs = false)
             }
         }
         taskerLine(TaskerStatus.NoAccess) -> {
-            SettingHint(line, top = 4f)
+            Explain(line, top = 4f)
             SettingRow("open tasker's preferences", detail = if (unopened) "tasker would not open: open it from its icon" else null) {
                 unopened = !openTasker(context, prefs = true)
             }
         }
-        else -> SettingHint(line, top = 4f)
+        else -> Explain(line, top = 4f)
     }
 }
 
@@ -237,7 +236,7 @@ private fun openTasker(context: Context, prefs: Boolean): Boolean {
 @Composable
 fun UnreadableList(line: String, add: String, reload: () -> Unit, startOver: () -> Unit, lost: String) {
     val overlay = LocalOverlay.current
-    SettingHint(line, top = 4f)
+    Explain(line, top = 4f)
     SettingRow(add, blocked = "not until the saved ones are read again or dropped") {}
     SettingRow("read them again", onClick = reload)
     SettingRow("start a new list") {
@@ -270,9 +269,9 @@ fun ShortcutPickerScreen(app: GemApp, open: (Screen) -> Unit) {
         }
     }
     GemScreen("add an app shortcut") {
-        val read = offered ?: return@GemScreen LoadingLine()
-        val list = read.list ?: return@GemScreen EmptyLine(shortcutBlockedLine(ShortcutState.NotHome, null).orEmpty())
-        if (list.isEmpty()) return@GemScreen EmptyLine("no app on this phone offers a shortcut")
+        val read = offered ?: return@GemScreen Status("loading", busy = true)
+        val list = read.list ?: return@GemScreen Status(shortcutBlockedLine(ShortcutState.NotHome, null).orEmpty())
+        if (list.isEmpty()) return@GemScreen Status("no app on this phone offers a shortcut")
         LazyColumn(Modifier.fillMaxSize(), contentPadding = WindowInsets.navigationBars.asPaddingValues()) {
             items(list, key = { (entry, info) -> "${entry.key}|${info.id}" }) { (entry, info) ->
                 val label = info.shortLabel?.toString()?.takeIf { it.isNotBlank() } ?: info.id
@@ -309,7 +308,7 @@ private fun TaskerForm(app: GemApp, id: String?, close: () -> Unit) {
         about = "sends the task to tasker once each time you fire it",
         fields = listOf(
             { GemTextBox(task, { task = it }, "task name", kind = EntryKind.Label) },
-            { FormNote(if (task != task.trim()) CommandForm.EDGE_SPACE else "exactly as it is named in tasker: capitals, spaces and all") },
+            { Explain(if (task != task.trim()) CommandForm.EDGE_SPACE else "exactly as it is named in tasker: capitals, spaces and all", form = true) },
         ),
         typed = listOf(task, guarded),
         guarded = guarded, onGuarded = { guarded = it },
@@ -326,7 +325,7 @@ private fun ShortcutForm(app: GemApp, id: String?, pick: PickedShortcut?, close:
     val kind = app.automation.appShortcuts
     val existing = remember(id) { kind.store.items.value?.firstOrNull { it.id == id } }
     // Neither a pick nor a saved one (it was removed meanwhile): nothing to show.
-    val base = existing ?: pick?.let { ShortcutCommand("", it.label, it.appKey, it.appName, it.shortcutId) } ?: return GemScreen("app shortcut") { EmptyLine(CommandActions.GONE) }
+    val base = existing ?: pick?.let { ShortcutCommand("", it.label, it.appKey, it.appName, it.shortcutId) } ?: return GemScreen("app shortcut") { Status(CommandActions.GONE) }
     var name by remember { mutableStateOf(base.name) }
     var guarded by remember { mutableStateOf(base.guarded) }
     CommandFormFrame(
@@ -334,7 +333,7 @@ private fun ShortcutForm(app: GemApp, id: String?, pick: PickedShortcut?, close:
         about = "starts one of ${base.appName}'s shortcuts each time you fire it",
         fields = listOf(
             { GemTextBox(name, { name = it }, "name", kind = EntryKind.Line) },
-            { FormNote(pick?.let { "${it.appName} calls it \"${it.label}\"" }.orEmpty()) },
+            { Explain(pick?.let { "${it.appName} calls it \"${it.label}\"" }.orEmpty(), form = true) },
         ),
         typed = listOf(name, guarded),
         guarded = guarded, onGuarded = { guarded = it },
@@ -368,7 +367,7 @@ private fun LinkForm(app: GemApp, id: String?, close: () -> Unit) {
                 GemTextBox(address, { address = it }, "address, such as https:// or an app's own", kind = EntryKind.PrivateAddress)
             },
             // Always present, so nothing below jumps as the address is typed.
-            { FormNote(if (problem == null) "listed as ${shownLink(address)}" else "") },
+            { Explain(if (problem == null) "listed as ${shownLink(address)}" else "", form = true) },
         ),
         typed = listOf(name, address, guarded),
         guarded = guarded, onGuarded = { guarded = it },
@@ -405,16 +404,16 @@ private fun <T : Command> CommandFormFrame(
     val scope = rememberCoroutineScope()
     GemScreen(title) {
         LazyColumn(Modifier.fillMaxSize().imePadding(), contentPadding = WindowInsets.navigationBars.asPaddingValues()) {
-            item(key = "about") { FormNote(about) }
+            item(key = "about") { Explain(about, form = true) }
             fields.forEachIndexed { index, field -> item(key = "field$index") { field() } }
             item(key = "risk") { GuardedRow(guarded) { onGuarded(!guarded) } }
             item(key = "riskNote") {
-                FormNote("tap to change; guarded is for anything that should not fire by accident")
+                Explain("tap to change; guarded is for anything that should not fire by accident", form = true)
             }
-            item(key = "status") { FormNote(problem ?: missing.orEmpty()) }
+            item(key = "status") { Explain(problem ?: missing.orEmpty(), form = true) }
             item(key = "go") {
                 Spacer(Modifier.height(gemUnits(8f)))
-                GemWideButton(GemIcon.Add, if (saving) "saving…" else "save", enabled = missing == null && !saving) {
+                GemWideButton(GemIcon.Add, if (saving) busyLabel("saving") else "save", enabled = missing == null && !saving) {
                     saving = true
                     problem = null
                     scope.launch {

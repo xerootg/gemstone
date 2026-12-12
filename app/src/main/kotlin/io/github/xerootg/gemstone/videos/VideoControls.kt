@@ -47,7 +47,6 @@ import io.github.xerootg.gemstone.media.Playable
 import io.github.xerootg.gemstone.media.Playback
 import io.github.xerootg.gemstone.motion.LocalBack
 import io.github.xerootg.gemstone.motion.GemMotion
-import io.github.xerootg.gemstone.music.EmptyLine
 import io.github.xerootg.gemstone.ui.RowText
 import io.github.xerootg.gemstone.music.formatRemaining
 import io.github.xerootg.gemstone.music.formatTime
@@ -60,6 +59,7 @@ import io.github.xerootg.gemstone.ui.GemCanvas
 import io.github.xerootg.gemstone.ui.GemIcon
 import io.github.xerootg.gemstone.ui.GemType
 import io.github.xerootg.gemstone.ui.gemUnits
+import io.github.xerootg.gemstone.ui.Status
 import kotlinx.coroutines.delay
 
 /** The big transport buttons light a moment into the press, so a passing touch does not flash them. */
@@ -140,7 +140,7 @@ fun VideoControls(
                 }
                 // Just after a play command the player has not reported its item yet: say nothing.
                 // The line's own box starts 16 below and 9 in from where it is put.
-                !starting -> EmptyLine("nothing is playing", title.offset(x = gemUnits(-9f), y = gemUnits(-16f)))
+                !starting -> Status("nothing is playing", title.offset(x = gemUnits(-9f), y = gemUnits(-16f)))
             }
             val skip = if (upright) RoundSpec.VideoSkipUpright else RoundSpec.VideoSkip
             RoundButton(

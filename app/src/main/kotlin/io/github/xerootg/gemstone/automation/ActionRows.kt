@@ -16,6 +16,7 @@ import io.github.xerootg.gemstone.ui.LocalOverlay
 import io.github.xerootg.gemstone.ui.LocalPalette
 import io.github.xerootg.gemstone.ui.MenuAction
 import io.github.xerootg.gemstone.ui.GemRow
+import io.github.xerootg.gemstone.ui.waiting
 
 /** The pin for [action]; its name on one line, as the pins are kept a line each. */
 fun actionPin(action: AutomationAction) = Pin.Action(action.id, action.name.replace('\n', ' '))
@@ -41,11 +42,13 @@ fun moveEntries(index: Int, count: Int, move: (Int) -> Unit) = listOf(
 /**
  * The line under an action's row: what its latest firing said while that is shown, else
  * [line]. An action with a live state shows that state once a firing has gone through, since
- * the state says more than "done"; a failure or a firing under way is always said.
+ * the state says more than "done"; a failure or a firing under way is always said, a firing
+ * under way as a waiting line.
  */
-fun actionLine(action: AutomationAction, feedback: Feedback?, line: String?): String? = when {
+fun actionLine(action: AutomationAction, feedback: Feedback?, line: String?): CharSequence? = when {
     feedback == null -> line
-    feedback.failed || feedback.sending || action.state == null -> feedback.line
+    feedback.sending -> waiting(feedback.line)
+    feedback.failed || action.state == null -> feedback.line
     else -> line
 }
 
