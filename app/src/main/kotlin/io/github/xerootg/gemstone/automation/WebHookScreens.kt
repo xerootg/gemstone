@@ -96,7 +96,7 @@ fun WebHookSettings(app: GemApp, open: (Screen, HeroOrigin?) -> Unit) {
                         overlay.show("remove ${hook.name}?", listOf(MenuAction("remove it: its address, headers and body are lost") { app.automation.remove(hook.id) }))
                     }
                 key(hook.id) {
-                    SettingLink(hook.name, detail = shownAddress(hook.address) + if (hook.guarded) " · guarded" else " · plain", onLongClick = { overlay.show(hook.name, menu) }, holdLabel = "move or remove") {
+                    SettingLink(hook.name, key = hook.id, detail = shownAddress(hook.address) + if (hook.guarded) " · guarded" else " · plain", onLongClick = { overlay.show(hook.name, menu) }, holdLabel = "move or remove") {
                         open(Screen.WebHookForm(hook.id), it)
                     }
                 }

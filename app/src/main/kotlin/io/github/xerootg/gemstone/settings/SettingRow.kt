@@ -135,14 +135,20 @@ fun SettingRow(
 }
 
 /**
- * A [SettingRow] that opens a page: tapped, its name grows into that page's header word, and on
- * the way back it shrinks into the name again. [open] is handed where the name was, to push with
- * the page. The rest is as on [SettingRow].
+ * A [SettingRow] that opens a page. Where the page's header word is the row's name, the name
+ * grows into it when tapped and shrinks back into it on the way back: [open] is handed where the
+ * name was, to push with the page, and the name hides while the header stands in for it. Where
+ * the page is headed by another word ([title], when it is not [name]), a word taking the name's
+ * place would be seen to swap, so [open] is handed nothing and the header grows from its default
+ * place while the name stays put. [key] tells this name apart from others on the page that read
+ * the same (two accounts with one label). The rest is as on [SettingRow].
  */
 @Composable
 fun SettingLink(
     name: String,
     modifier: Modifier = Modifier,
+    title: String = name,
+    key: String = name,
     blocked: String? = null,
     nameLines: Int = 2,
     clickLabel: String? = null,
@@ -150,21 +156,21 @@ fun SettingLink(
     detail: String? = null,
     onLongClick: (() -> Unit)? = null,
     holdLabel: String? = null,
-    open: (HeroOrigin) -> Unit,
+    open: (HeroOrigin?) -> Unit,
 ) {
-    val word = rememberHeroWord(name)
+    val word = if (title == name) rememberHeroWord(key) else null
     SettingRow(
         name,
         modifier,
         blocked = blocked,
-        nameModifier = Modifier.heroWord(word, GemType.Setting),
+        nameModifier = word?.let { Modifier.heroWord(it, GemType.Setting) } ?: Modifier,
         nameLines = nameLines,
         clickLabel = clickLabel,
         showReason = showReason,
         detail = detail,
         onLongClick = onLongClick,
         holdLabel = holdLabel,
-    ) { open(word.origin()) }
+    ) { open(word?.origin()) }
 }
 
 /**

@@ -131,7 +131,7 @@ fun YtMusicWarningScreen(app: GemApp, open: (Screen, HeroOrigin?) -> Unit) {
     SettingPageFrame("sign in") {
         SettingHint(SignInWarning)
         Spacer(Modifier.height(gemUnits(16f)))
-        SettingLink("continue", blocked = if (on) null else SwitchOnFirst) { open(Screen.YtMusicSignIn, it) }
+        SettingLink("continue", title = "sign in", blocked = if (on) null else SwitchOnFirst) { open(Screen.YtMusicSignIn, it) }
     }
 }
 

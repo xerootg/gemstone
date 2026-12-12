@@ -33,6 +33,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
@@ -249,7 +250,14 @@ fun PageHeader(title: String) {
     val back = LocalBack.current
     val press = rememberHold(GemMotion.HeaderHold, GemMotion.HeaderSettle)
     GiantHeader(title, Modifier.offset(x = gemUnits(HeaderLeft)).baselineAt(HeaderBaseline), press)
-    Box(Modifier.fillMaxWidth().height(gemUnits(65f)).gemHold(press, onLongClick = null, onClick = back))
+    // The strip has no text of its own, so a screen reader is told what it is.
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .height(gemUnits(65f))
+            .semantics { contentDescription = "back" }
+            .gemHold(press, onLongClick = null, onClick = back, role = Role.Button),
+    )
 }
 
 /** A row's [GemRow] leading picture, an app's icon, a cover or an initial, in units square. */

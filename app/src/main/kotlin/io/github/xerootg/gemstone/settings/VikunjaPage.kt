@@ -167,10 +167,10 @@ private fun SignedOut(vikunja: Vikunja, state: VikunjaAccount.State.SignedOut, o
     found?.let { ways ->
         Spacer(Modifier.height(gemUnits(16f)))
         for (provider in ways.providers) {
-            SettingLink("sign in with ${provider.name.ifBlank { provider.key }}") { open(Screen.VikunjaSignIn(ways, provider), it) }
+            SettingLink("sign in with ${provider.name.ifBlank { provider.key }}", title = "sign in") { open(Screen.VikunjaSignIn(ways, provider), it) }
         }
         if (ways.local) {
-            SettingLink("sign in with a user name and password", detail = "typed here and sent to your server; neither is kept") {
+            SettingLink("sign in with a user name and password", title = "sign in", detail = "typed here and sent to your server; neither is kept") {
                 open(Screen.VikunjaPassword(ways), it)
             }
         }

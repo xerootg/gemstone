@@ -623,18 +623,19 @@ private fun GemRoot(
                         Screen.YtMusicWarning -> YtMusicWarningScreen(app, open)
                         // Done, it returns past the warning to the settings page it began on.
                         // Only from the top: a sign-in finishing as the owner backs out must not pop twice more.
-                        Screen.YtMusicSignIn -> YtMusicSignInScreen(app) { if (navigator.top.screen == Screen.YtMusicSignIn) navigator.pop(2) }
+                        // A sign-in that succeeded changes the page beneath, so the header goes back to its own place.
+                        Screen.YtMusicSignIn -> YtMusicSignInScreen(app) { if (navigator.top.screen == Screen.YtMusicSignIn) navigator.finish(2) }
                         Screen.KeepAccount -> KeepAccountScreen(app, open)
                         // Done, it returns to the Google Keep page, only from the top as above.
-                        Screen.KeepSignIn -> KeepSignInScreen(app) { if (navigator.top.screen == Screen.KeepSignIn) navigator.pop() }
+                        Screen.KeepSignIn -> KeepSignInScreen(app) { if (navigator.top.screen == Screen.KeepSignIn) navigator.finish() }
                         is Screen.MarketLibrary -> MarketLibraryScreen(app, screen.shelf, open)
                         Screen.Sources -> SourcesScreen(app, requestMusic, open)
                         is Screen.Account -> AccountScreen(app, screen.id, screen.kind)
                         Screen.ScrobbleAccount -> ScrobbleAccountScreen(app)
                         Screen.VikunjaAccount -> VikunjaAccountScreen(app, open)
                         // Done, each returns to Vikunja's page, only from the top: one finishing as the owner backs out must not pop again.
-                        is Screen.VikunjaSignIn -> VikunjaSignInScreen(app, screen.found, screen.provider) { if (navigator.top.screen == screen) navigator.pop() }
-                        is Screen.VikunjaPassword -> VikunjaPasswordScreen(app, screen.found) { if (navigator.top.screen == screen) navigator.pop() }
+                        is Screen.VikunjaSignIn -> VikunjaSignInScreen(app, screen.found, screen.provider) { if (navigator.top.screen == screen) navigator.finish() }
+                        is Screen.VikunjaPassword -> VikunjaPasswordScreen(app, screen.found) { if (navigator.top.screen == screen) navigator.finish() }
                         Screen.BackupExport -> ExportScreen(app)
                         Screen.BackupImport -> ImportScreen(app)
                         Screen.Music -> MusicScreen(app, requestMusic, open)

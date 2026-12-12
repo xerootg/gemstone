@@ -46,6 +46,10 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+
+/** The header word of the page that adds a server, whichever kind the row that opened it named. */
+internal const val AddServer = "add a server"
+
 /**
  * Signing in to a server of [kind]: its address, the user name, and a password, or for a
  * Subsonic server such as Navidrome or an Audiobookshelf server an API key instead. A Jellyfin
@@ -102,7 +106,7 @@ fun AccountScreen(app: GemApp, id: String?, kind: String) {
     val ready = !busy && missing == null
 
     // Opened from the media sources, it starts where every settings page does.
-    GemScreen(existing?.label ?: "add a server", contentTop = SettingsTop) {
+    GemScreen(existing?.label ?: AddServer, contentTop = SettingsTop) {
         val list = rememberLazyListState()
         LazyColumn(
             Modifier.fillMaxSize().imePadding().scrollBar(list),

@@ -47,29 +47,33 @@ fun SourcesScreen(app: GemApp, requestMusic: () -> Unit, onOpen: (Screen, HeroOr
                 val access = servers[account.id]?.access?.collectAsState()?.value
                 SettingLink(
                     account.label,
+                    key = account.id,
                     detail = account.summary(access?.trouble),
                     onLongClick = {
                         overlay.show(account.label, listOf(MenuAction("sign out") { app.sources.remove(account.id) }))
                     },
                 ) { onOpen(Screen.Account(account.id, account.kind), it) }
             }
-            SettingLink("add a music server", detail = "navidrome, or another server with the subsonic api") {
+            SettingLink("add a music server", title = AddServer, detail = "navidrome, or another server with the subsonic api") {
                 onOpen(Screen.Account(null, Account.SUBSONIC), it)
             }
-            SettingLink("add a film and television server", detail = "jellyfin") { onOpen(Screen.Account(null, Account.JELLYFIN), it) }
-            SettingLink("add an audiobook and podcast server", detail = "audiobookshelf") { onOpen(Screen.Account(null, Account.AUDIOBOOKSHELF), it) }
+            SettingLink("add a film and television server", title = AddServer, detail = "jellyfin") { onOpen(Screen.Account(null, Account.JELLYFIN), it) }
+            SettingLink("add an audiobook and podcast server", title = AddServer, detail = "audiobookshelf") { onOpen(Screen.Account(null, Account.AUDIOBOOKSHELF), it) }
             SettingLink(
                 "add a pictures server",
+                title = AddServer,
                 detail = if (immich == null) "immich, for the pictures page" else null,
                 blocked = immich?.let { "one immich server at a time: sign out of ${it.label} first" },
             ) { onOpen(Screen.Account(null, Account.IMMICH), it) }
             SettingLink(
                 "add a podcast sync server",
+                title = AddServer,
                 detail = if (sync == null) "gpodder.net, or another server with the gpodder api" else null,
                 blocked = sync?.let { "one sync account at a time: sign out of ${it.label} first" },
             ) { onOpen(Screen.Account(null, Account.GPODDER), it) }
             SettingLink(
                 "add a home assistant server",
+                title = AddServer,
                 detail = if (homeAssistant == null) "for its scenes and door locks on the automation page" else null,
                 blocked = homeAssistant?.let { "one home assistant server at a time: sign out of ${it.label} first" },
             ) { onOpen(Screen.Account(null, Account.HOME_ASSISTANT), it) }

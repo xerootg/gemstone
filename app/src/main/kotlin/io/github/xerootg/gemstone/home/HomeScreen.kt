@@ -1,5 +1,7 @@
 package io.github.xerootg.gemstone.home
 
+import io.github.xerootg.gemstone.ui.heroWord
+import io.github.xerootg.gemstone.ui.rememberHeroWord
 import io.github.xerootg.gemstone.ui.AllLines
 import io.github.xerootg.gemstone.ui.RowPicture
 import io.github.xerootg.gemstone.ui.hangFrom
@@ -36,20 +38,17 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.Layout
-import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.util.lerp
 import androidx.lifecycle.compose.LifecycleResumeEffect
@@ -99,9 +98,7 @@ import io.github.xerootg.gemstone.music.nowPlayingLine
 import io.github.xerootg.gemstone.navigation.PlaceWayRow
 import io.github.xerootg.gemstone.navigation.rememberNavigation
 import io.github.xerootg.gemstone.motion.LocalTilt
-import io.github.xerootg.gemstone.motion.LocalTransition
 import io.github.xerootg.gemstone.motion.turnInDepth
-import io.github.xerootg.gemstone.motion.Phase
 import io.github.xerootg.gemstone.motion.Settle
 import io.github.xerootg.gemstone.motion.GemMotion
 import io.github.xerootg.gemstone.motion.gemContent
@@ -114,7 +111,6 @@ import io.github.xerootg.gemstone.ui.rememberPullDown
 import io.github.xerootg.gemstone.ui.GemRow
 import io.github.xerootg.gemstone.ui.GemText
 import io.github.xerootg.gemstone.ui.GemType
-import io.github.xerootg.gemstone.ui.rootRect
 import kotlinx.coroutines.launch
 import androidx.compose.foundation.OverscrollEffect
 import androidx.compose.foundation.ScrollState
@@ -427,7 +423,6 @@ private fun MainMenu(
     modifier: Modifier,
 ) {
     val palette = LocalPalette.current
-    val transition = LocalTransition.current
     val density = LocalDensity.current
     // Pulling down past the top of the menu opens the notification shade.
     val pull = rememberPullDown(expandNotifications)
@@ -442,7 +437,7 @@ private fun MainMenu(
             .padding(top = top, bottom = gemUnits(MenuFoot)),
     ) {
         for (entry in entries) {
-            var bounds by remember { mutableStateOf(Rect.Zero) }
+            val word = rememberHeroWord(entry.key)
             val source = remember { MutableInteractionSource() }
             val pressed by source.collectIsPressedAsState()
             // The word's glow builds while it is held and dies away once let go.
@@ -467,7 +462,7 @@ private fun MainMenu(
                         onLongClick = entry.hold,
                     ) {
                         entry.action?.invoke()
-                        entry.target?.let { onOpen(it, HeroOrigin(entry.key, bounds)) }
+                        entry.target?.let { onOpen(it, word.origin()) }
                     },
                 content = {
                     RowText(
@@ -476,10 +471,9 @@ private fun MainMenu(
                         if (entry.blocked == null) palette.text else palette.faint,
                         Modifier
                             .hangFrom(0f, GemType.Menu)
-                            // The word's own box, where it hangs in the row, for the header to fly from.
-                            .onGloballyPositioned { bounds = it.rootRect() }
-                            // The flying header stands in for this word during its transition.
-                            .graphicsLayer { alpha = if (transition.phase != Phase.Idle && transition.hiddenHeroKey == entry.key) 0f else 1f },
+                            // The word's own box, where it hangs in the row, for the header to fly from;
+                            // the flying header stands in for it during its transition.
+                            .heroWord(word, GemType.Menu),
                         glow = { glow.value },
                         glowBlur = GlowSpread,
                     )

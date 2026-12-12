@@ -48,7 +48,7 @@ internal fun ColumnScope.ScrobblingSettings(app: GemApp, onOpen: (Screen, HeroOr
 
     SettingHint("reports the songs this launcher plays to your listenbrainz account. videos are never reported.")
     SettingHint(statusLine(account, refused, unreadable, stuck, on, waiting), top = 8f)
-    SettingLink("listenbrainz account") { onOpen(Screen.ScrobbleAccount, it) }
+    SettingLink("listenbrainz account", title = "listenbrainz") { onOpen(Screen.ScrobbleAccount, it) }
     Choices(ScrobbleChoices, on, settings::chooseOn, spoken = "scrobbling")
 
     val sources = scrobbleSources(

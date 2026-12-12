@@ -20,6 +20,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import io.github.xerootg.gemstone.settings.AddServer
 import io.github.xerootg.gemstone.settings.SettingLink
 import io.github.xerootg.gemstone.motion.HeroOrigin
 import io.github.xerootg.gemstone.Screen
@@ -195,7 +196,7 @@ fun HomeAssistantSettings(app: GemApp, open: (Screen, HeroOrigin?) -> Unit) {
     LaunchedEffect(server) { server?.refresh() }
     val saved = accounts.firstOrNull { it.kind == Account.HOME_ASSISTANT }
     if (saved == null) {
-        SettingLink("sign in to a server", detail = "for its scenes and door locks on the automation page") {
+        SettingLink("sign in to a server", title = AddServer, detail = "for its scenes and door locks on the automation page") {
             open(Screen.Account(null, Account.HOME_ASSISTANT), it)
         }
     } else {
@@ -215,6 +216,7 @@ fun HomeAssistantSettings(app: GemApp, open: (Screen, HeroOrigin?) -> Unit) {
         }
         SettingLink(
             saved.label,
+            key = saved.id,
             detail = "${saved.summary(null)} · $state",
             onLongClick = { overlay.show(saved.label, listOf(MenuAction("sign out") { app.sources.remove(saved.id) })) },
             holdLabel = "sign out",

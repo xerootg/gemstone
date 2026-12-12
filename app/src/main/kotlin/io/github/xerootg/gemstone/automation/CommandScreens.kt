@@ -163,6 +163,7 @@ fun <T : Command> CommandSettings(app: GemApp, kind: CommandActions<T>, open: (S
                 key(command.id) {
                     SettingLink(
                         command.name,
+                        key = command.id,
                         detail = listOfNotNull(lineOf(kind, command, plainToo = true), why).joinToString(" · "),
                         onLongClick = { overlay.show(command.name, menu) },
                         holdLabel = "move or remove",

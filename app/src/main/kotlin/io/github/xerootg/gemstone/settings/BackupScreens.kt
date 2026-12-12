@@ -74,8 +74,8 @@ internal fun ColumnScope.BackupSettings(app: GemApp, open: (Screen, HeroOrigin?)
     if (app.imported != null) Spacer(Modifier.height(gemUnits(8f)))
     SettingHint("an export holds every setting, server sign-in and automation action, sealed with a passphrase you choose. it goes only where you save it.")
     Spacer(Modifier.height(gemUnits(8f)))
-    SettingLink("export settings", detail = "to a file, sealed with a passphrase") { open(Screen.BackupExport, it) }
-    SettingLink("import settings", detail = "from an exported file, replacing what is set up here") { open(Screen.BackupImport, it) }
+    SettingLink("export settings", title = "export", detail = "to a file, sealed with a passphrase") { open(Screen.BackupExport, it) }
+    SettingLink("import settings", title = "import", detail = "from an exported file, replacing what is set up here") { open(Screen.BackupImport, it) }
 }
 
 /**

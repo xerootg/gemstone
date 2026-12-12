@@ -82,6 +82,7 @@ fun ChatLinkSettings(app: GemApp, open: (Screen, HeroOrigin?) -> Unit) {
                 key(link.id) {
                     SettingLink(
                         link.name,
+                        key = link.id,
                         detail = link.target?.let { "${it.app.id} · ${it.kind}" } ?: NOT_READ,
                         onLongClick = { overlay.show(link.name, menu) },
                         holdLabel = "move or remove",

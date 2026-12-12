@@ -1,5 +1,7 @@
 package io.github.xerootg.gemstone.market
 
+import io.github.xerootg.gemstone.ui.heroWord
+import io.github.xerootg.gemstone.ui.rememberHeroWord
 import io.github.xerootg.gemstone.ui.hangFrom
 import io.github.xerootg.gemstone.ui.AllLines
 import io.github.xerootg.gemstone.ui.scrollBar
@@ -22,15 +24,12 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.semantics
 import io.github.xerootg.gemstone.Screen
 import io.github.xerootg.gemstone.GemApp
 import io.github.xerootg.gemstone.motion.HeroOrigin
-import io.github.xerootg.gemstone.motion.LocalTransition
-import io.github.xerootg.gemstone.motion.Phase
 import io.github.xerootg.gemstone.ui.EntryKind
 import io.github.xerootg.gemstone.ui.LocalPalette
 import io.github.xerootg.gemstone.ui.PressText
@@ -108,8 +107,7 @@ fun MarketScreen(app: GemApp, open: (Screen, HeroOrigin?) -> Unit) {
 @Composable
 private fun Entry(word: String, key: String, blocked: String? = null, detail: String? = null, onOpen: (HeroOrigin) -> Unit) {
     val palette = LocalPalette.current
-    val transition = LocalTransition.current
-    var bounds by remember { mutableStateOf<Rect?>(null) }
+    val place = rememberHeroWord(key)
     Column(
         Modifier.fillMaxWidth().heightIn(min = gemUnits(64f))
             .semantics(mergeDescendants = true) { if (blocked != null) disabled() }
@@ -122,10 +120,9 @@ private fun Entry(word: String, key: String, blocked: String? = null, detail: St
             // Its line box at the entry's top, placed by its baseline.
             Modifier
                 .hangFrom(0f, GemType.StoreWord)
-                .onGloballyPositioned { bounds = it.rootRect() }
                 // The flying header stands in for this word while it grows into the next page.
-                .graphicsLayer { alpha = if (transition.phase != Phase.Idle && transition.hiddenHeroKey == key) 0f else 1f },
-            onClick = if (blocked == null) ({ onOpen(HeroOrigin(key, bounds)) }) else null,
+                .heroWord(place, GemType.StoreWord),
+            onClick = if (blocked == null) ({ onOpen(place.origin()) }) else null,
         )
         val line = blocked ?: detail
         if (line != null) GemText(line, GemType.Sub, Modifier.padding(bottom = gemUnits(4f)), color = palette.text.copy(alpha = ReasonAlpha), maxLines = AllLines)
