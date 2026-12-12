@@ -291,7 +291,7 @@ class Nextcloud(
             // Its grant is on the cleanup list already: the launcher closed before the wait was let go.
             owed.any { it.wait == id } -> {}
             // A sign-in stopped or replaced: a line on the cleanup list names the server and stays until dismissed.
-            draining && server != null -> remind(server)
+            draining && server != null -> remind(server, id)
             else -> {
                 if (!draining) lastServer = server ?: lastServer
                 ended = LOST
@@ -301,7 +301,8 @@ class Nextcloud(
     }
 
     // An app password that may exist at [server] with no copy here: only removing it by hand is left.
-    private fun remind(server: String) = write(owed + NextcloudCleanup.Entry("${wall()}-${++waits}", server, "", failed = true))
+    // Tied to wait [id], so a launcher closed before the wait is let go adds no second line.
+    private fun remind(server: String, id: String) = write(owed + NextcloudCleanup.Entry("${wall()}-${++waits}", server, "", failed = true, wait = id))
 
     private fun handle(event: Event) {
         when (event) {
@@ -336,7 +337,7 @@ class Nextcloud(
                 // One whose ask once went unanswered may have had its app password handed over and
                 // lost on the way, so the page keeps a line saying where to remove it by hand.
                 drains.remove(event.wait)?.let { drain ->
-                    if (event.wait in unsure) remind(drain.server.toString())
+                    if (event.wait in unsure) remind(drain.server.toString(), drain.id)
                     saved.clear(drain.id)
                 }
                 unsure.remove(event.wait)

@@ -293,6 +293,19 @@ class NextcloudSignInTest {
     }
 
     @Test
+    fun aWaitFoundBesideItsOwnRemovalLineAddsNoSecond(): TestResult = play {
+        // Closed after the line was written but before its wait was let go.
+        val kept = NextcloudWaiting(values, box)
+        kept.save(Started(home, "page", "poll-token"), WALL - 1, id = "a")
+        kept.drain("a")
+        NextcloudCleanup(values, box).write(listOf(NextcloudCleanup.Entry("1", "https://cloud.example/", "", failed = true, wait = "a")))
+        val nextcloud = rig()
+        advanceUntilIdle()
+        assertNull(values.map[NextcloudWaiting.KEY])
+        assertEquals(1, nextcloud.state.value.cleanups.size)
+    }
+
+    @Test
     fun aCurrentWaitPickedUpAfterARestartAndThenStoppedLeavesALine(): TestResult = play {
         NextcloudWaiting(values, box).save(Started(home, "page", "poll-token"), WALL + 60_000L)
         val nextcloud = rig()
