@@ -1,6 +1,5 @@
 package io.github.xerootg.gemstone.pictures
 
-import android.content.res.Configuration
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloatAsState
@@ -27,7 +26,6 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import io.github.xerootg.gemstone.Screen
 import io.github.xerootg.gemstone.GemApp
@@ -48,6 +46,9 @@ import io.github.xerootg.gemstone.ui.RoundSpec
 import io.github.xerootg.gemstone.ui.GemIcon
 import io.github.xerootg.gemstone.ui.gemFlingSpeed
 import io.github.xerootg.gemstone.ui.gemUnits
+import io.github.xerootg.gemstone.ui.heldTurn
+import io.github.xerootg.gemstone.ui.rememberDisplayTurn
+import io.github.xerootg.gemstone.ui.turning
 import io.github.xerootg.gemstone.ui.Status
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -76,7 +77,10 @@ const val ShareLineMs = 6000L
  * start when [slideshow] says so, shows each picture for a few seconds and crossfades to the next
  * in place, passing over videos and going round again after the last; zooming in stops it, and
  * the screen stays on while it plays. A video shows its poster with a play button that plays it
- * in the video player. Reading on as the end nears, and every failure, is the folder's list's.
+ * in the video player; it gives way to the slideshow's button while the controls are up, so the
+ * middle of the screen holds one round button at a time. Turning the phone turns the picture into
+ * place in its own frames ([rememberDisplayTurn]). Reading on as the end nears, and every failure,
+ * is the folder's list's.
  */
 @Composable
 fun PictureViewer(app: GemApp, folder: PictureFolder, start: Int, slideshow: Boolean, open: (Screen, HeroOrigin?) -> Unit) {
@@ -114,7 +118,7 @@ private fun BoxScope.PictureStrip(
     var zoomed by remember { mutableStateOf(false) }
     var shareLine by remember { mutableStateOf<String?>(null) }
     val context = LocalContext.current
-    val upright = LocalConfiguration.current.orientation != Configuration.ORIENTATION_LANDSCAPE
+    val turn = rememberDisplayTurn()
     LaunchedEffect(shareLine) {
         if (shareLine == null || shareLine == Sharing) return@LaunchedEffect
         delay(ShareLineMs)
@@ -153,45 +157,63 @@ private fun BoxScope.PictureStrip(
     }
     LaunchedEffect(zoomed) { if (zoomed) play(false) }
 
+    val controls by animateFloatAsState(
+        if (shown) 1f else 0f,
+        // A frame longer to show on a turned phone, the same to hide.
+        tween(GemMotion.frames(if (!shown) 9 else if (turn.upright) 10 else 11), easing = Settle.Standard),
+        label = "controls",
+    )
+    // A video's own play button stands where the slideshow's does, so it fades out as the controls
+    // fade in, and is gone while they are up.
+    val poster by remember { derivedStateOf { controls < 1f } }
+
     val loader = app.fullPictures
-    HorizontalPager(
-        pager,
-        Modifier.fillMaxSize(),
-        pageSpacing = gemUnits(4f),
-        beyondViewportPageCount = Neighbours,
-        userScrollEnabled = !zoomed,
-        key = { items.getOrNull(it)?.id ?: it },
-        // A let-go picture lands as every other release in the launcher does; past the first or
-        // last, the strip gives way as a whole and the picture keeps its shape.
-        flingBehavior = gemFlingSpeed().let { fling -> remember(pager, fling) { gemSnapFling(pager, fling) } },
-    ) { index ->
-        val picture = items.getOrNull(index) ?: return@HorizontalPager
-        val current = index == pager.currentPage
-        val zoom = remember(picture.id) { Zoom() }
-        LaunchedEffect(current) { if (!current) zoom.reset() }
-        if (current) LaunchedEffect(zoom) { snapshotFlow { zoom.zoomed }.collect { zoomed = it } }
-        // The incoming picture stays opaque under the outgoing one fading away, so the screen
-        // never dims between two pictures.
-        Box(Modifier.fillMaxSize()) {
-            ZoomPicture(
-                picture,
-                zoom,
-                full = if (picture.video) null else source.fullSize(picture.id),
-                loader = loader,
-                description = "${if (picture.video) "video" else "picture"} ${index + 1}${if (list.done) " of ${items.size}" else ""}",
-                onTap = { shown = true },
-            )
-            if (picture.video) {
-                RoundButton(GemIcon.Play, RoundSpec.TransportPlay, Modifier.align(Alignment.Center), description = "play this video") {
-                    app.playback.playVideos(listOf(source.video(picture, folder.name)))
-                    open(Screen.VideoPlayer, null)
+    // Turning with the phone, so the picture and the fade over it turn as one.
+    Box(Modifier.fillMaxSize().turning(turn)) {
+        HorizontalPager(
+            pager,
+            Modifier.fillMaxSize(),
+            pageSpacing = gemUnits(4f),
+            beyondViewportPageCount = Neighbours,
+            userScrollEnabled = !zoomed,
+            key = { items.getOrNull(it)?.id ?: it },
+            // A let-go picture lands as every other release in the launcher does; past the first or
+            // last, the strip gives way as a whole and the picture keeps its shape.
+            flingBehavior = gemFlingSpeed().let { fling -> remember(pager, fling) { gemSnapFling(pager, fling) } },
+        ) { index ->
+            val picture = items.getOrNull(index) ?: return@HorizontalPager
+            val current = index == pager.currentPage
+            val zoom = remember(picture.id) { Zoom() }
+            LaunchedEffect(current) { if (!current) zoom.reset() }
+            if (current) LaunchedEffect(zoom) { snapshotFlow { zoom.zoomed }.collect { zoomed = it } }
+            // The incoming picture stays opaque under the outgoing one fading away, so the screen
+            // never dims between two pictures.
+            Box(Modifier.fillMaxSize()) {
+                ZoomPicture(
+                    picture,
+                    zoom,
+                    full = if (picture.video) null else source.fullSize(picture.id),
+                    loader = loader,
+                    description = "${if (picture.video) "video" else "picture"} ${index + 1}${if (list.done) " of ${items.size}" else ""}",
+                    onTap = { shown = true },
+                )
+                if (picture.video && poster) {
+                    RoundButton(
+                        GemIcon.Play,
+                        RoundSpec.TransportPlay,
+                        Modifier.align(Alignment.Center).graphicsLayer { alpha = 1f - controls },
+                        description = "play this video",
+                    ) {
+                        app.playback.playVideos(listOf(source.video(picture, folder.name)))
+                        open(Screen.VideoPlayer, null)
+                    }
                 }
             }
         }
-    }
-    fadingFrom?.let { old ->
-        Box(Modifier.fillMaxSize().graphicsLayer { alpha = 1f - fade.value }) {
-            ZoomPicture(old, remember { Zoom() }, full = null, loader = loader, description = null, onTap = {})
+        fadingFrom?.let { old ->
+            Box(Modifier.fillMaxSize().graphicsLayer { alpha = 1f - fade.value }) {
+                ZoomPicture(old, remember { Zoom() }, full = null, loader = loader, description = null, onTap = {})
+            }
         }
     }
 
@@ -209,16 +231,11 @@ private fun BoxScope.PictureStrip(
         items.isEmpty() && list.done -> Box(Modifier.align(Alignment.Center)) { Status("nothing in here") }
     }
 
-    val controls by animateFloatAsState(
-        if (shown) 1f else 0f,
-        // A frame longer to show on a turned phone, the same to hide.
-        tween(GemMotion.frames(if (!shown) 9 else if (upright) 10 else 11), easing = Settle.Standard),
-        label = "controls",
-    )
     val present by remember { derivedStateOf { shown || controls > 0f } }
     if (present) {
         val picture = items.getOrNull(pager.currentPage)
         ViewerControls(
+            upright = turn.upright,
             playing = playing,
             shareBlocked = if (picture?.video == true) NoVideoShare else null,
             shareLine = shareLine,
@@ -235,7 +252,7 @@ private fun BoxScope.PictureStrip(
                 }
             },
             onHide = { shown = false },
-            modifier = Modifier.graphicsLayer { alpha = controls },
+            modifier = Modifier.heldTurn(turn).graphicsLayer { alpha = controls },
         )
     }
 }

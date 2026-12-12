@@ -1,7 +1,5 @@
 package io.github.xerootg.gemstone.videos
 
-import android.content.res.Configuration
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.unit.DpOffset
 import io.github.xerootg.gemstone.ui.GemCanvasScope
 import io.github.xerootg.gemstone.ui.hangFrom
@@ -81,10 +79,12 @@ private const val LineAt = 26f / 40f
  * those made through accessibility services, so the auto-hide can start its wait again. The big
  * button shows pause while [ongoing], since that is what a press will do; [failed] adds a line
  * saying the video could not be played. [filled] is whether the picture fills the screen, which
- * [onZoom] turns over.
+ * [onZoom] turns over. [upright] is the way up they lay out, which can lag the phone's for a
+ * moment as it turns (see DisplayTurn).
  */
 @Composable
 fun VideoControls(
+    upright: Boolean,
     playback: Playback,
     item: Playable?,
     starting: Boolean,
@@ -98,7 +98,6 @@ fun VideoControls(
 ) {
     val palette = LocalPalette.current
     val back = LocalBack.current
-    val upright = LocalConfiguration.current.orientation == Configuration.ORIENTATION_PORTRAIT
     Box(
         modifier.fillMaxSize().drawBehind {
             val shade = palette.background

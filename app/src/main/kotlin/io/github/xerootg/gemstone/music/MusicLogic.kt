@@ -1,5 +1,7 @@
 package io.github.xerootg.gemstone.music
 
+import io.github.xerootg.gemstone.media.Artist
+import io.github.xerootg.gemstone.media.ArtistNames
 import io.github.xerootg.gemstone.media.Playable
 import io.github.xerootg.gemstone.media.RepeatMode
 import io.github.xerootg.gemstone.media.SourceTrouble
@@ -66,6 +68,20 @@ fun unratableLine(why: Unratable): String = when (why) {
     Unratable.KeepsNone -> "its source keeps no ratings"
     Unratable.SignedOut -> "signed out: sign in again in settings"
 }
+
+/**
+ * The artist of [song] among [artists], for the artist page now playing opens: the one of its own
+ * source by that name, when exactly one is. Null for a book or an episode, a name standing for no
+ * one in particular, or a name no artist, or more than one, goes by.
+ */
+fun artistFor(song: Playable, artists: List<Artist>): Artist? {
+    val name = song.subtitle
+    if (song.spoken || ArtistNames.placeholder(name)) return null
+    return ArtistNames.pick(name, artists.filter { it.id.source == song.id.source }) { it.name }
+}
+
+/** What now playing says for a moment when its artist has no page to open. */
+const val NoArtistPageLine = "no page for this artist in the library"
 
 /** [text] with the name of its source after it, when there is one to show. */
 fun withLabel(text: String, label: String?): String = if (label == null) text else "$text · $label"
