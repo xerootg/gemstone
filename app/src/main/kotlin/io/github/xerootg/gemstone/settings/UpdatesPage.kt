@@ -71,7 +71,8 @@ internal fun releaseLine(state: ReleaseState, running: String): String = when (s
 /** The settings list's line under "updates", only while a newer version is out. */
 internal fun releaseRowLine(state: ReleaseState): String? = (state as? ReleaseState.Newer)?.let { "version ${it.release.versionName} is out" }
 
-private fun openPage(context: Context, address: String): Boolean = try {
+/** Opens [address] in the owner's browser; false when no app opens it. */
+internal fun openPage(context: Context, address: String): Boolean = try {
     context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(address)).addCategory(Intent.CATEGORY_BROWSABLE).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     true
 } catch (e: Exception) {

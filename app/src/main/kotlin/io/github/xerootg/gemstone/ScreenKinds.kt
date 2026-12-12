@@ -34,6 +34,6 @@ val Screen.motion: ScreenMotion
         Screen.Apps, is Screen.AppConversations, Screen.Contacts, is Screen.ContactDetail,
         Screen.MessagingApps, Screen.Calendar, Screen.Music, is Screen.MusicArtist, Screen.Videos,
         Screen.Podcasts, Screen.Navigation, Screen.NavigationApps, Screen.NavigationAppAdd,
-        is Screen.Automation, is Screen.AutomationChoose, Screen.ShortcutPicker, is Screen.MarketLibrary,
+        is Screen.Automation, is Screen.AutomationChoose, Screen.ShortcutPicker, is Screen.MarketLibrary, Screen.Email,
         -> ScreenMotion.LibraryList
     }

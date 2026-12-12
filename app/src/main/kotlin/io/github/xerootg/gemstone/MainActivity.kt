@@ -38,6 +38,8 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.lifecycleScope
+import io.github.xerootg.gemstone.email.EmailScreen
+import io.github.xerootg.gemstone.email.MailAccountFormScreen
 import io.github.xerootg.gemstone.apps.AppsScreen
 import io.github.xerootg.gemstone.apps.ConversationsScreen
 import io.github.xerootg.gemstone.apps.RenameAppScreen
@@ -126,6 +128,7 @@ import io.github.xerootg.gemstone.settings.ExportScreen
 import io.github.xerootg.gemstone.settings.ImportScreen
 import io.github.xerootg.gemstone.settings.KeepAccountScreen
 import io.github.xerootg.gemstone.settings.KeepSignInScreen
+import io.github.xerootg.gemstone.settings.NextcloudAccountScreen
 import io.github.xerootg.gemstone.settings.SettingPage
 import io.github.xerootg.gemstone.settings.SettingPageScreen
 import io.github.xerootg.gemstone.settings.SettingsScreen
@@ -174,6 +177,10 @@ sealed interface Screen {
     data object Messaging : Screen
     data object MessagingApps : Screen
 
+    /** The owner's mail accounts across their mail apps, and adding or renaming one ([MailAccountForm]). */
+    data object Email : Screen
+    data class MailAccountForm(val id: String?) : Form
+
     /** The phone's calendar: one day, the agenda ahead, and to-do. */
     data object Calendar : Screen
 
@@ -206,6 +213,9 @@ sealed interface Screen {
     data object VikunjaAccount : Form
     data class VikunjaSignIn(val found: Vikunja.LookUp.Found, val provider: OidcProvider) : Form
     data class VikunjaPassword(val found: Vikunja.LookUp.Found) : Form
+
+    /** The Nextcloud account: the server and signing in through the browser, or who is signed in. */
+    data object NextcloudAccount : Form
 
     /** Exporting every setting to a file sealed with a passphrase, and importing one. */
     data object BackupExport : Form
@@ -621,6 +631,8 @@ private fun GemRoot(
                         is Screen.ContactDetail -> ContactDetailScreen(app, screen.contact)
                         Screen.Messaging -> MessagingScreen(app, open)
                         Screen.MessagingApps -> AppPickerScreen(app)
+                        Screen.Email -> EmailScreen(app, openPlain)
+                        is Screen.MailAccountForm -> MailAccountFormScreen(app, screen.id)
                         Screen.Calendar -> CalendarScreen(app, requestCalendar) { navigator.push(Screen.KeepAccount) }
                         is Screen.Conversation -> ConversationScreen(app, screen)
                         Screen.Settings -> SettingsScreen(app, requestContacts, open)
@@ -640,6 +652,7 @@ private fun GemRoot(
                         // Done, each returns to Vikunja's page, only from the top: one finishing as the owner backs out must not pop again.
                         is Screen.VikunjaSignIn -> VikunjaSignInScreen(app, screen.found, screen.provider) { if (navigator.top.screen == screen) navigator.pop() }
                         is Screen.VikunjaPassword -> VikunjaPasswordScreen(app, screen.found) { if (navigator.top.screen == screen) navigator.pop() }
+                        Screen.NextcloudAccount -> NextcloudAccountScreen(app)
                         Screen.BackupExport -> ExportScreen(app)
                         Screen.BackupImport -> ImportScreen(app)
                         Screen.Music -> MusicScreen(app, requestMusic, open)
