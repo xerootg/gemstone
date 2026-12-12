@@ -156,7 +156,8 @@ fun ContactPicture(app: GemApp, contact: Contact, size: Float, large: Boolean = 
     // so coming back to the launcher does not flash the initial.
     val read by app.contacts.photosRead.collectAsState()
     LaunchedEffect(contact.id, large, read) {
-        if (app.contacts.cachedPhoto(contact.id, large) == null) photo.value = app.contacts.photo(contact.id, large)
+        // Taken from what is kept when another row read it first, and asked of the provider otherwise.
+        photo.value = app.contacts.photo(contact.id, large)
     }
     val shown = photo.value
     if (shown == null) {

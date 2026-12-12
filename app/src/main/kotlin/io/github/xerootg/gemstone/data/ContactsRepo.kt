@@ -59,9 +59,13 @@ class ContactsRepo(private val context: Context) {
     val photosRead: StateFlow<Int> = _photosRead
 
     fun refresh() {
-        photos.evictAll()
-        largePhotos.evictAll()
-        _photosRead.value++
+        // Under the same lock a finished read checks, so a read begun before this cannot put its
+        // older picture back once the pictures were let go.
+        synchronized(photos) {
+            photos.evictAll()
+            largePhotos.evictAll()
+            _photosRead.value++
+        }
         _granted.value = context.checkSelfPermission(Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED
         if (!_granted.value) return
         scope.launch {
@@ -104,6 +108,7 @@ class ContactsRepo(private val context: Context) {
      */
     suspend fun photo(contactId: Long, large: Boolean = false): ImageBitmap? = withContext(Dispatchers.IO) {
         kept(large)[contactId]?.let { return@withContext it.bitmap }
+        val began = _photosRead.value
         val read = try {
             val uri = ContentUris.withAppendedId(ContactsContract.Contacts.CONTENT_URI, contactId)
             ContactsContract.Contacts.openContactPhotoInputStream(context.contentResolver, uri, large)
@@ -113,7 +118,11 @@ class ContactsRepo(private val context: Context) {
             Log.w("ContactsRepo", "contact photo failed: ${e.javaClass.simpleName}")
             null
         }
-        kept(large).put(contactId, Photo(read))
+        // Kept only if the pictures were not let go while it was read; the caller that asked
+        // again after the refresh reads it afresh.
+        synchronized(photos) {
+            if (_photosRead.value == began) kept(large).put(contactId, Photo(read))
+        }
         read
     }
 
