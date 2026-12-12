@@ -94,6 +94,9 @@ fun <T : Any> ChoiceGroup(
         for (option in options) {
             SettingRow(
                 option.name,
+                // Heard as one of a set of radio buttons even while none is marked, so the rows
+                // do not change kind when the value arrives; this stands over the row's own role.
+                Modifier.semantics { role = Role.RadioButton },
                 selected = if (chosen == null) null else option.value == chosen,
                 blocked = option.blocked,
                 nameLines = nameLines,

@@ -86,6 +86,8 @@ class ChoiceTest {
     fun whileTheValueIsNotKnownNoneIsMarked() {
         compose { ChoiceGroup(listOf(ChoiceOption("a", "one"), ChoiceOption("b", "two")), chosen = null) {} }
         assertTrue(rows().none { SemanticsProperties.Selected in it.config })
+        // Still radio buttons, so they do not change kind once the value is known.
+        assertTrue(rows().all { it.config[SemanticsProperties.Role] == Role.RadioButton })
     }
 
     @Test
