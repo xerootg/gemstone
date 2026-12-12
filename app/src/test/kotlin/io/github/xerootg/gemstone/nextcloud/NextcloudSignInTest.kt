@@ -256,6 +256,25 @@ class NextcloudSignInTest {
     }
 
     @Test
+    fun aStoppedWaitPickedUpAfterARestartLeavesALineWhenItsTimeIsUp(): TestResult = play {
+        val first = process()
+        val closing = rig(first)
+        start(closing)
+        closing.stopSignIn()
+        runCurrent()
+        // Closed with an ask on its way: its answer is never seen.
+        first.cancel()
+
+        val reopened = rig()
+        runCurrent()
+        assertTrue((waits().single() as NextcloudWaiting.Found.Resumable).unsure)
+        advanceUntilIdle()
+        assertNull(values.map[NextcloudWaiting.KEY])
+        assertFalse(reopened.state.value.cleanups.single().canRetry)
+        assertTrue(fake.deletes.isEmpty())
+    }
+
+    @Test
     fun aStoppedWaitIsAskedSilentlyUntilItsTimeIsUp(): TestResult = play {
         val nextcloud = rig()
         start(nextcloud)
@@ -336,21 +355,25 @@ class NextcloudSignInTest {
     }
 
     @Test
-    fun theLauncherClosedWhileAStoppedGrantWasSealedSaysItWasLost(): TestResult = play {
+    fun theLauncherClosedWhileAStoppedGrantWasSealedLeavesALineToRemoveItByHand(): TestResult = play {
         val first = process()
         fake.onPoll = { Poll.Granted(grant) }
         val closing = rig(first, gate = CompletableDeferred())
         start(closing)
         closing.stopSignIn()
         runCurrent()
-        // The wait is still on disk, as its app password was not kept anywhere.
-        assertEquals(1, waits().size)
+        // The wait is still on disk, as its app password was not kept anywhere, and marked stopped.
+        assertTrue(waits().single().draining)
         first.cancel()
 
         val asked = fake.polls.size
         val reopened = rig()
         runCurrent()
-        assertEquals(Nextcloud.Snapshot(Nextcloud.Phase.SignedOut("https://cloud.example/"), ended = Nextcloud.LOST), reopened.state.value)
+        // Stopped, so no lost line, but one naming the server where the app password may be.
+        assertNull(reopened.state.value.ended)
+        val line = reopened.state.value.cleanups.single()
+        assertEquals("https://cloud.example/", line.server)
+        assertFalse(line.canRetry)
         // Its token was used up, so it is not asked again.
         assertEquals(asked, fake.polls.size)
         assertNull(values.map[NextcloudWaiting.KEY])

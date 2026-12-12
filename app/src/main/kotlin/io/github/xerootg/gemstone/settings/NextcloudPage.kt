@@ -42,6 +42,12 @@ internal fun nextcloudLine(phase: Nextcloud.Phase): String = when (phase) {
 }
 
 /**
+ * Whether editing the address in [phase] stops the sign-in: one waiting on the old address, or a
+ * start still being asked, so its answer can never open the old server's page.
+ */
+internal fun editStops(phase: Nextcloud.Phase): Boolean = phase is Nextcloud.Phase.Waiting || phase is Nextcloud.Phase.Starting
+
+/**
  * The address field as the page shows it, for [typed] in [phase]: what it reads, whether it can be
  * edited, and whether it warns of plain http. While a grant is being kept it reads the server
  * being finished, fixed, so the account cannot be kept under an address it did not come from;
@@ -128,7 +134,7 @@ private fun SignedOut(nextcloud: Nextcloud, snapshot: Nextcloud.Snapshot) {
             address = typed
             said = null
             nextcloud.dismissEnded()
-            if (nextcloud.state.value.phase is Nextcloud.Phase.Waiting) nextcloud.stopSignIn()
+            if (editStops(nextcloud.state.value.phase)) nextcloud.stopSignIn()
         }
     }
     GemTextBox(field.text, edit, "server address", kind = EntryKind.Address, readOnly = !field.editable)

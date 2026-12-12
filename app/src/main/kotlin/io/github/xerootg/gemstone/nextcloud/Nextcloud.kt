@@ -271,7 +271,12 @@ class Nextcloud(
                         }
                         else -> follow(found.id, found.started, asked)
                     }
-                    if (wait != null && found.unsure) unsure += wait
+                    // A stopped wait found again may have had an ask cut off with the launcher, its
+                    // answer never seen; it is treated as unsure, as one that went unanswered.
+                    if (wait != null && (found.unsure || wait in drains)) {
+                        if (!found.unsure) saved.unsure(found.id)
+                        unsure += wait
+                    }
                 }
                 is NextcloudWaiting.Found.Lost -> lost(found.id, found.server, found.draining)
             }
@@ -500,8 +505,10 @@ class Nextcloud(
                 saved.drain(now.id)
                 drains[now.wait] = Drain(now.id, now.poller, now.started.server)
             }
-            // The grant is being sealed; when it comes, it goes on the cleanup list, and then its wait.
-            is SignIn.Finishing, SignIn.None -> {}
+            // The grant is being sealed; when it comes, it goes on the cleanup list, and then its
+            // wait. Marked stopped on disk, so a launcher closed before then leaves a line naming its server.
+            is SignIn.Finishing -> saved.drain(now.id)
+            SignIn.None -> {}
         }
         signIn = SignIn.None
     }
