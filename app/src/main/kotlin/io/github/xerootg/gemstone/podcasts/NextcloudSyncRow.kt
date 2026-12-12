@@ -71,5 +71,6 @@ internal fun NextcloudSyncRow(app: GemApp, gpodder: Account?) {
 internal fun nextcloudSyncLine(trouble: SourceTrouble): String = when (trouble) {
     SourceTrouble.SignedOut, SourceTrouble.WrongSignIn -> NextcloudPodcasts.SIGN_IN_AGAIN
     SourceTrouble.Failed -> NextcloudPodcasts.NOT_ANSWERING
+    SourceTrouble.Missing -> NextcloudPodcasts.NO_APP
     else -> troubleLine(trouble)
 }

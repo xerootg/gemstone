@@ -55,7 +55,7 @@ class NextcloudPodcasts(private val values: KeyValues, private val account: Next
                 null
             } catch (e: GpodderException) {
                 when {
-                    e.status == 404 -> NO_APP
+                    e.trouble == SourceTrouble.Missing -> NO_APP
                     e.trouble == SourceTrouble.WrongSignIn || e.trouble == SourceTrouble.SignedOut -> SIGN_IN_AGAIN
                     e.trouble == SourceTrouble.Unreachable -> null
                     e.trouble == SourceTrouble.Untrusted -> UNTRUSTED

@@ -47,16 +47,17 @@ internal class GpodderSync(
 
     private suspend fun subscriptions() {
         val remote = client.subscriptions(store.sync().subscriptionsSince)
-        readNew(store.remoteSubscriptions(remote.add, remote.remove, remote.timestamp))
+        readNew(store.remoteSubscriptions(account, remote.add, remote.remove, remote.timestamp))
         val pending = store.sync()
         if (pending.added.isEmpty() && pending.removed.isEmpty()) return
         val reply = client.sendSubscriptions(pending.added, pending.removed)
-        store.subscriptionsSent(pending.added, pending.removed, reply.rewrites())
+        store.subscriptionsSent(account, pending.added, pending.removed, reply.rewrites())
     }
 
     private suspend fun actions() {
         val heard = client.actions(store.sync().actionsSince)
         store.remotePlays(
+            account,
             heard.actions.mapNotNull { action ->
                 if (action.episode.isBlank()) return@mapNotNull null
                 val at = FeedDates.dateMs(action.timestamp)
@@ -67,10 +68,10 @@ internal class GpodderSync(
                 }
             },
         )
-        store.actionsHeard(heard.timestamp)
+        store.actionsHeard(account, heard.timestamp)
         for (batch in store.pendingPlays().chunked(BATCH)) {
             client.sendActions(batch.map(::actionOf))
-            store.playsSent(batch)
+            store.playsSent(account, batch)
         }
     }
 

@@ -121,8 +121,8 @@ class NextcloudGpodderTest {
 
     @Test
     fun laterRoundsAskForActionsFromAWeekBeforeTheLastWordSoLateArrivalsAreHeard() = runBlocking {
-        store.subscriptionsSent(store.sync().added, emptySet(), emptyMap())
-        store.actionsHeard(1_000_000)
+        store.subscriptionsSent("nextcloud/phone", store.sync().added, emptySet(), emptyMap())
+        store.actionsHeard("nextcloud/phone", 1_000_000)
         answer("""{"add":[],"remove":[],"timestamp":1000005}""")
         // Made before the last round, sent after it: still taken, being newer than what is known here.
         answer(
@@ -137,7 +137,7 @@ class NextcloudGpodderTest {
 
     @Test
     fun anUploadIsSentOnceAndWhatItCarriedWaitsForTheNextRound() {
-        store.subscriptionsSent(store.sync().added, emptySet(), emptyMap())
+        store.subscriptionsSent("nextcloud/phone", store.sync().added, emptySet(), emptyMap())
         store.setPlay(showA, episode, PlayState(60_000, 200_000, false, now), startedMs = 0, save = true)
         answer("""{"add":[],"remove":[],"timestamp":3}""")
         answer("""{"actions":[],"timestamp":4}""")
@@ -161,7 +161,7 @@ class NextcloudGpodderTest {
         assertEquals(SourceTrouble.WrongSignIn, assertThrows(GpodderException::class.java) { runBlocking { sync().run() } }.trouble)
         answer("<html>not found</html>", code = 404)
         val missing = assertThrows(GpodderException::class.java) { runBlocking { sync().run() } }
-        assertEquals(SourceTrouble.Failed, missing.trouble)
+        assertEquals(SourceTrouble.Missing, missing.trouble)
         assertEquals(404, missing.status)
         assertEquals(setOf(showA), store.sync().added)
         assertEquals(0L, store.sync().subscriptionsSince)

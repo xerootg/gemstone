@@ -352,7 +352,8 @@ class FeedSourceTest {
         val first = "https://x.org/feed"
         val moved = "https://x.org/feed/"
         store.subscribe(first, Feed("moved"), null, null)
-        store.subscriptionsSent(emptySet(), emptySet(), mapOf(first to moved))
+        store.beginSync("gpodder-1/phone")
+        store.subscriptionsSent("gpodder-1/phone", emptySet(), emptySet(), mapOf(first to moved))
         // Subscribed again at the address the first show left.
         store.subscribe(first, Feed("again"), null, null)
         assertEquals(first, store.subscription(FeedStore.keyOf(first))?.url)
@@ -417,7 +418,7 @@ class FeedSourceTest {
         store.subscribe(old, Feed("old", episodes = listOf(episode)), null, null)
         store.beginSync("gpodder-1/phone")
         store.setPlay(old, episode, PlayState(10_000, 60_000, at = now), 0, save = true)
-        store.subscriptionsSent(emptySet(), emptySet(), mapOf(old to kept))
+        store.subscriptionsSent("gpodder-1/phone", emptySet(), emptySet(), mapOf(old to kept))
         assertEquals(listOf(kept), store.subscriptions().map { it.url })
         assertEquals(kept, store.subscription(FeedStore.keyOf(old))?.url)
         assertEquals(kept, store.pendingPlays().single().podcast)
@@ -428,7 +429,8 @@ class FeedSourceTest {
         val show = subscribed()
         val queued = source.episodes(show)[0].id
         val renamed = url("/feed.xml/")
-        store.subscriptionsSent(emptySet(), emptySet(), mapOf(url() to renamed))
+        store.beginSync("gpodder-1/phone")
+        store.subscriptionsSent("gpodder-1/phone", emptySet(), emptySet(), mapOf(url() to renamed))
         assertEquals(listOf(renamed), source.subscribed()!!.map { it.url })
         // The kept episode list moved with the show: nothing is read again to play it.
         assertTrue(store.hasList(renamed))

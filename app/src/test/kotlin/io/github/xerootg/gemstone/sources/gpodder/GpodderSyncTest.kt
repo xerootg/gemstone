@@ -101,8 +101,8 @@ class GpodderSyncTest {
     @Test
     fun playsFromOtherAppsAreTakenWhenNewerAndNewPutsAnEpisodeBack() = runBlocking {
         store.setPlay(showA, episode, PlayState(5_000, 200_000, false, now), startedMs = 0, save = true)
-        store.playsSent(store.pendingPlays())
-        store.subscriptionsSent(store.sync().added, emptySet(), emptyMap())
+        store.playsSent("gpodder-1/phone", store.pendingPlays())
+        store.subscriptionsSent("gpodder-1/phone", store.sync().added, emptySet(), emptyMap())
         introductions()
         answer("""{"add":[],"remove":[],"timestamp":6}""")
         answer(
@@ -139,7 +139,7 @@ class GpodderSyncTest {
 
     @Test
     fun aRoundsEpisodeActionsAreTakenInOneWriteAndOnlyForShowsSubscribedTo() = runBlocking {
-        store.subscriptionsSent(store.sync().added, emptySet(), emptyMap())
+        store.subscriptionsSent("gpodder-1/phone", store.sync().added, emptySet(), emptyMap())
         introductions()
         answer("""{"add":[],"remove":[],"timestamp":6}""")
         val plays = (1..300).joinToString(",") {
@@ -175,7 +175,7 @@ class GpodderSyncTest {
 
     @Test
     fun aRemovalFromTheServerUnsubscribesHere() = runBlocking {
-        store.subscriptionsSent(store.sync().added, emptySet(), emptyMap())
+        store.subscriptionsSent("gpodder-1/phone", store.sync().added, emptySet(), emptyMap())
         introductions()
         answer("""{"add":[],"remove":["$showA"],"timestamp":9}""")
         answer("""{"actions":[],"timestamp":1}""")
@@ -186,7 +186,7 @@ class GpodderSyncTest {
 
     @Test
     fun onlyWebAddressesFromTheServerAreSubscribedTo() {
-        val fresh = store.remoteSubscriptions(listOf("ftp://c.example/feed", "not an address", " ", "https://c.example/feed"), emptyList(), 5)
+        val fresh = store.remoteSubscriptions("gpodder-1/phone", listOf("ftp://c.example/feed", "not an address", " ", "https://c.example/feed"), emptyList(), 5)
         assertEquals(listOf("https://c.example/feed"), fresh)
         assertEquals(setOf(showA, "https://c.example/feed"), store.subscriptions().map { it.url }.toSet())
     }
@@ -220,6 +220,19 @@ class GpodderSyncTest {
         assertNull(store.sync().account)
         store.unsubscribe(showA)
         assertTrue(store.sync().removed.isEmpty())
+    }
+
+    @Test
+    fun aRoundStillFinishingForAReplacedAccountChangesNothingOfTheNewOne() {
+        store.beginSync("gpodder-2/phone")
+        store.setPlay(showA, episode, PlayState(60_000, 200_000, false, now), startedMs = 0, save = true)
+        val waiting = store.sync()
+        store.remoteSubscriptions("gpodder-1/phone", listOf("https://c.example/feed"), listOf(showA), 9)
+        store.subscriptionsSent("gpodder-1/phone", setOf(showA), emptySet(), emptyMap())
+        store.actionsHeard("gpodder-1/phone", 9)
+        store.playsSent("gpodder-1/phone", store.pendingPlays())
+        assertEquals(waiting, store.sync())
+        assertEquals(listOf(showA), store.subscriptions().map { it.url })
     }
 
     @Test

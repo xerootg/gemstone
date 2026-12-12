@@ -99,11 +99,13 @@ internal class NextcloudGpodderClient(
         }
     }
 
-    // A refusal says the app password is no longer good; anything else not a success (a missing
-    // app answers 404, a redirect is never followed) is a failure, with its status for the caller.
+    // A refusal says the app password is no longer good, and 404 that the app is not installed
+    // (or was removed since), which every round says too; anything else not a success (a redirect
+    // is never followed) is a failure, with its status for the caller.
     private fun read(reply: Response): String {
         when {
             reply.code == 401 || reply.code == 403 -> throw GpodderException(SourceTrouble.WrongSignIn, reply.code)
+            reply.code == 404 -> throw GpodderException(SourceTrouble.Missing, reply.code)
             !reply.isSuccessful -> throw GpodderException(SourceTrouble.Failed, reply.code)
         }
         val body = reply.body ?: throw GpodderException(SourceTrouble.Failed, reply.code)

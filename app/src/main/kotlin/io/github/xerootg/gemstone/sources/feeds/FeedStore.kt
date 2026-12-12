@@ -285,6 +285,10 @@ internal class FeedStore(private val state: Blobs, private val lists: Blobs, pri
         if (now.sync.account == account) now else now.copy(sync = SyncState(account = account, added = now.subscriptions.mapTo(LinkedHashSet()) { it.url }))
     }
 
+    // Every word of a round below names the account it is for, and is let go when that is no longer
+    // the account recorded for: a round still finishing after its account was replaced must not
+    // move the new account's timestamps or clear what waits for it.
+
     /** Stops recording changes for [account] and forgets what was waiting for it: it was signed out of. */
     fun endSync(account: String) = change(announce = false) { now ->
         if (now.sync.account == account) now.copy(sync = SyncState()) else now
@@ -295,11 +299,12 @@ internal class FeedStore(private val state: Blobs, private val lists: Blobs, pri
      * [since]. A change made here and not yet sent is newer, and wins. Returns the addresses
      * newly subscribed to, which have no episodes until they are read.
      */
-    fun remoteSubscriptions(added: List<String>, removed: List<String>, since: Long): List<String> {
+    fun remoteSubscriptions(account: String, added: List<String>, removed: List<String>, since: Long): List<String> {
         val fresh = ArrayList<String>()
         var dropped = false
         // Pages are told only when the list changed; most rounds bring nothing new.
         change(announce = false) { now ->
+            if (now.sync.account != account) return@change now
             val pending = now.sync
             val have = now.subscriptions.mapTo(HashSet()) { it.url }
             val drop = removed.filter { it !in pending.added && it in have }.toSet()
@@ -327,7 +332,8 @@ internal class FeedStore(private val state: Blobs, private val lists: Blobs, pri
      * changes nothing. A renamed show keeps answering to its old key, so episodes already queued
      * and pages already open still find it.
      */
-    fun subscriptionsSent(added: Set<String>, removed: Set<String>, rewrites: Map<String, String>) = change { now ->
+    fun subscriptionsSent(account: String, added: Set<String>, removed: Set<String>, rewrites: Map<String, String>) = change { now ->
+        if (now.sync.account != account) return@change now
         val renamed = rewrites.filter { (old, new) -> new.isNotBlank() && new != old }
         // The kept list moves to the new name, so the show keeps its episodes without reading its feed again.
         for ((old, new) in renamed) {
@@ -350,7 +356,8 @@ internal class FeedStore(private val state: Blobs, private val lists: Blobs, pri
     fun pendingPlays(): List<PendingPlay> = synchronized(lock) { now().sync.plays.values.sortedBy { it.at } }
 
     /** The server took [sent]; any of them played on since stays to be sent again. */
-    fun playsSent(sent: List<PendingPlay>) = change(announce = false) { now ->
+    fun playsSent(account: String, sent: List<PendingPlay>) = change(announce = false) { now ->
+        if (now.sync.account != account) return@change now
         now.copy(sync = now.sync.copy(plays = now.sync.plays.filter { (episode, play) -> sent.none { it.episode == episode && it.at == play.at } }))
     }
 
@@ -360,7 +367,8 @@ internal class FeedStore(private val state: Blobs, private val lists: Blobs, pri
      * than what is known here, waiting to be sent included. Written once, and pages told once, and
      * only when anything was taken: a first round can bring an account's whole history.
      */
-    fun remotePlays(heard: List<RemotePlay>) = change { now ->
+    fun remotePlays(account: String, heard: List<RemotePlay>) = change { now ->
+        if (now.sync.account != account) return@change now
         val shows = now.subscriptions.mapTo(HashSet()) { it.url }
         val plays = HashMap(now.plays)
         var taken = false
@@ -376,7 +384,9 @@ internal class FeedStore(private val state: Blobs, private val lists: Blobs, pri
     }
 
     /** Sets the timestamp of the episode actions heard so far. */
-    fun actionsHeard(since: Long) = change(announce = false) { it.copy(sync = it.sync.copy(actionsSince = since)) }
+    fun actionsHeard(account: String, since: Long) = change(announce = false) { now ->
+        if (now.sync.account != account) now else now.copy(sync = now.sync.copy(actionsSince = since))
+    }
 
     // Places are kept for episodes no longer listed too, should their show come back; only the
     // newest are kept, so the file does not grow without end.

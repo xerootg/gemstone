@@ -53,7 +53,7 @@ fun notSavedLine(trouble: SourceTrouble): String = "not saved: " + when (trouble
     SourceTrouble.WrongSignIn -> "sign-in turned down"
     SourceTrouble.Unreachable -> "server out of reach"
     SourceTrouble.Untrusted -> "certificate not trusted"
-    SourceTrouble.Failed -> "server error"
+    SourceTrouble.Failed, SourceTrouble.Missing -> "server error"
 }
 
 /**
