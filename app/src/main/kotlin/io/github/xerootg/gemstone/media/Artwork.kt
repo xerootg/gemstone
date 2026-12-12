@@ -7,6 +7,8 @@ import android.graphics.BitmapFactory
 import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.os.Build
+import android.os.CancellationSignal
+import android.os.OperationCanceledException
 import android.util.Log
 import android.util.LruCache
 import android.util.Size
@@ -20,6 +22,8 @@ import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.job
@@ -126,7 +130,9 @@ class Artwork(
                 Decode(scope.async(start = CoroutineStart.LAZY) {
                     try {
                         val bitmap = try {
-                            val picture = if (LateAddress.isLate(artwork) || isOpenPicture(artwork)) fetch(artwork, step) else decode(artwork.toUri(), step)
+                            val picture = if (LateAddress.isLate(artwork) || isOpenPicture(artwork)) fetch(artwork, step) else decodeUntilCalledOff(artwork.toUri(), step)
+                            // Called off meanwhile, a picture left unread is not one missing.
+                            coroutineContext.ensureActive()
                             picture?.asImageBitmap()
                         } catch (e: CancellationException) {
                             throw e
@@ -241,20 +247,43 @@ class Artwork(
         return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
     }
 
-    private fun decode(uri: Uri, size: Int): Bitmap? {
+    // A phone picture read blocks its thread, so the coroutine being called off cannot stop it by
+    // itself: a signal the provider watches is raised the moment it is, and the reads after the
+    // thumbnail look at it first. The watcher runs unconfined, so it acts on the cancelling
+    // thread even while every decode thread is busy.
+    private suspend fun decodeUntilCalledOff(uri: Uri, size: Int): Bitmap? = coroutineScope {
+        val signal = CancellationSignal()
+        val watcher = launch(Dispatchers.Unconfined) {
+            try {
+                awaitCancellation()
+            } finally {
+                signal.cancel()
+            }
+        }
+        try {
+            decode(uri, size, signal)
+        } finally {
+            watcher.cancel()
+        }
+    }
+
+    private fun decode(uri: Uri, size: Int, signal: CancellationSignal): Bitmap? {
         if (uri.scheme != ContentResolver.SCHEME_CONTENT) return null
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             try {
-                return resolver.loadThumbnail(uri, Size(size, size), null)
+                return resolver.loadThumbnail(uri, Size(size, size), signal)
             } catch (e: FileNotFoundException) {
                 return null // no art for this album: the ordinary case
+            } catch (e: OperationCanceledException) {
+                return null
             } catch (e: Exception) {
                 // Some providers serve the file but not a thumbnail of it; decode it directly.
                 Log.w(TAG, "no thumbnail for $uri", e)
             }
         }
+        if (signal.isCanceled) return null
         return try {
-            decodeSampled(uri, size) ?: videoFrame(uri, size)
+            decodeSampled(uri, size) ?: if (signal.isCanceled) null else videoFrame(uri, size)
         } catch (e: FileNotFoundException) {
             null
         } catch (e: Exception) {

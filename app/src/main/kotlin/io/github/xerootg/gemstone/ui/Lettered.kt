@@ -103,8 +103,7 @@ fun <T> LetteredList(
 /**
  * The index for [list], scrolling with [scrollTo] to the row of the letter touched. While a
  * paged list is incomplete every letter is offered, since any may still be on its way; one
- * not read yet is handed to [onSeek], and the list scrolls there once it arrives, or to the
- * next letter that has something if the list ends without it.
+ * not read yet is handed to [onSeek], and the list scrolls there once it arrives (see [landing]).
  */
 @Composable
 fun <T> LetterIndex(list: Lettered<T>, onSeek: ((String) -> Unit)?, modifier: Modifier, scrollTo: (Int) -> Unit) {
@@ -112,8 +111,8 @@ fun <T> LetterIndex(list: Lettered<T>, onSeek: ((String) -> Unit)?, modifier: Mo
     var wanted by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(list, wanted) {
         val letter = wanted ?: return@LaunchedEffect
-        val found = if (letter in list.letters) letter else if (list.complete) nearestLetter(letter, list.letters) else return@LaunchedEffect
-        found?.let { scrollTo(list.rowOf(it)) }
+        if (letter !in list.letters && !list.complete && !readPast(letter, list.letters)) return@LaunchedEffect
+        landing(letter, list.letters)?.let { scrollTo(list.rowOf(it)) }
         wanted = null
     }
     val present = if (seeking) AllLetters else list.letters
@@ -130,6 +129,20 @@ fun <T> LetterIndex(list: Lettered<T>, onSeek: ((String) -> Unit)?, modifier: Mo
 }
 
 private val AllLetters = IndexLetters.map { it.toString() }.toSet()
+
+/**
+ * Where a touch at [letter] lands among the [letters] read: itself, else the nearest one that
+ * has something. Asked once the letter has arrived, the list has ended, or the reads have gone
+ * past it ([readPast]), which is also where a seek stops reading. A name that sorts out of place
+ * (an accented title after Z) can still bring its letter in later; until then the touch lands
+ * on the next letter rather than waiting on a read that is not coming.
+ */
+internal fun landing(letter: String, letters: Set<String>): String? =
+    if (letter in letters) letter else nearestLetter(letter, letters)
+
+/** Whether the [letters] read include one after [letter], so names under it in place are all in. */
+internal fun readPast(letter: String, letters: Set<String>): Boolean =
+    letters.any { IndexLetters.indexOf(it) > IndexLetters.indexOf(letter) }
 
 private fun LazyListState.lastVisibleIndex() = layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
 

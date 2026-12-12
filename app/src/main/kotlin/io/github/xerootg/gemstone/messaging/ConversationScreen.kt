@@ -186,9 +186,10 @@ private fun WithLine(app: GemApp, entry: AppEntry?, title: String, group: Boolea
 private fun MessageBlock(message: Message, group: Boolean, faded: Boolean, gapBelow: Boolean) {
     val palette = LocalPalette.current
     val context = LocalContext.current
-    // Worked out once per message rather than on every pass, as typing above it recomposes the list.
-    val time = remember(message.time) {
-        val today = DateUtils.isToday(message.time)
+    // Worked out once per message rather than on every pass, as typing above it recomposes the list;
+    // again when midnight makes a message of today one of yesterday, which then shows its date.
+    val today = DateUtils.isToday(message.time)
+    val time = remember(message.time, today) {
         val flags = DateUtils.FORMAT_SHOW_TIME or if (today) 0 else DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_ABBREV_MONTH
         DateUtils.formatDateTime(context, message.time, flags).lowercase()
     }

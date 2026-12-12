@@ -137,8 +137,9 @@ class ServerCalls(
     suspend fun <R : Any> call(key: String, side: Boolean = false, market: Boolean = false, ask: suspend () -> R): R {
         val now = clock()
         synchronized(recent) {
-            val kept = recent[key] ?: sideRecent[key] ?: marketRecent[key]
-            kept?.takeIf { now - it.at < RECENT_MS }?.let { return it.answer as R }
+            // Each store is checked for a fresh answer, so one that has run out cannot hide another's.
+            val kept = listOf(recent[key], sideRecent[key], marketRecent[key]).firstOrNull { it != null && now - it.at < RECENT_MS }
+            kept?.let { return it.answer as R }
             if (side) sideFailed[key]?.takeIf { now - it.first < SIDE_FAIL_MS }?.let { throw it.second }
         }
         recentFailure()?.let { throw it }

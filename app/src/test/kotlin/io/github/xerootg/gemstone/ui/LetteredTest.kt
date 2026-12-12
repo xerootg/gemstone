@@ -1,9 +1,23 @@
 package io.github.xerootg.gemstone.ui
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class LetteredTest {
+    @Test
+    fun aTouchOnALetterReadPastLandsOnTheNextRatherThanWaiting() {
+        // Only an accented E title, which sorts after Z and is not read yet; F is in.
+        val read = setOf("A", "F")
+        assertTrue(readPast("E", read))
+        assertEquals("F", landing("E", read))
+        // Once it arrives, its own letter.
+        assertEquals("E", landing("E", read + "E"))
+        // Not read past yet: the touch waits for the seek.
+        assertFalse(readPast("M", read))
+    }
+
     private fun headers(list: Lettered<String>) = list.rows.filterIsInstance<LetterRow.Header>().map { it.letter }
 
     @Test

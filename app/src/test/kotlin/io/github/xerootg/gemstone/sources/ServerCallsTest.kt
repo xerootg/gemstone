@@ -96,4 +96,15 @@ class ServerCallsTest {
         assertEquals("answer to getArtists", ask("getArtists"))
         assertEquals(1, asked)
     }
+
+    @Test
+    fun anAnswerRunOutInOneStoreDoesNotHideAFreshOneInAnother() = runBlocking {
+        ask("getAlbum?id=7")
+        now += ServerCalls.RECENT_MS
+        // The lists' answer has run out; the marketplace asks afresh and keeps its own.
+        ask("getAlbum?id=7", market = true)
+        assertEquals(2, asked)
+        assertEquals("answer to getAlbum?id=7", ask("getAlbum?id=7", market = true))
+        assertEquals(2, asked)
+    }
 }
