@@ -189,6 +189,7 @@ fun HomeAssistantSettings(app: GemApp, open: (Screen) -> Unit) {
     val overlay = LocalOverlay.current
     val server = ha
     val view = server?.view?.collectAsState()?.value
+    val lastWay = server?.lastWay?.collectAsState()?.value
     // Read once each time the page opens, so the line under the server says how it is now.
     LaunchedEffect(server) { server?.refresh() }
     val saved = accounts.firstOrNull { it.kind == Account.HOME_ASSISTANT }
@@ -205,7 +206,7 @@ fun HomeAssistantSettings(app: GemApp, open: (Screen) -> Unit) {
             !view.read -> "reading…"
             saved.homeAddress.isEmpty() -> "signed in"
             // With two addresses, which one answered last.
-            else -> when (server.lastWay?.takeIf { !it.failed }?.way) {
+            else -> when (lastWay?.takeIf { !it.failed }?.way) {
                 Way.HOME -> "signed in, reached at home"
                 Way.OUTSIDE -> "signed in, reached from outside"
                 null -> "signed in"

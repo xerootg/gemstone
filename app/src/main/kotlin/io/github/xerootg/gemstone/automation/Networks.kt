@@ -31,6 +31,9 @@ fun interface Binding {
 fun interface Networks {
     fun now(): NetNow
 
+    /** Asks afresh for the Wi-Fi name, once the launcher has just been allowed to read it. */
+    fun readNamesAgain() {}
+
     companion object {
         /** For when the phone cannot say: never stops a request from being tried. */
         val Unknown = Networks { NetNow.UNKNOWN }

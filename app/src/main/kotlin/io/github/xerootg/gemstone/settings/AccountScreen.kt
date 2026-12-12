@@ -20,6 +20,8 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -39,7 +41,10 @@ import io.github.xerootg.gemstone.ui.GemTextBox
 import io.github.xerootg.gemstone.ui.GemWideButton
 import io.github.xerootg.gemstone.ui.listFoot
 import io.github.xerootg.gemstone.ui.gemUnits
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * Signing in to a server of [kind]: its address, the user name, and a password, or for a
@@ -96,7 +101,7 @@ fun AccountScreen(app: GemApp, id: String?, kind: String) {
     // many steps later where they are shown.
     val extra = when {
         gpodder -> 1
-        homeAssistant -> 4
+        homeAssistant -> 5
         else -> 0
     }
 
@@ -194,9 +199,15 @@ fun AccountScreen(app: GemApp, id: String?, kind: String) {
                     FormNote(homeNote(home, homeWifi), Modifier.gemItem(7))
                 }
                 item(key = "homeWifi") {
-                    GemTextBox(homeWifi, { homeWifi = it; problem = null }, "home wi-fi names, between commas (optional)", Modifier.gemItem(8), kind = EntryKind.Name)
+                    GemTextBox(homeWifi, { homeWifi = it; problem = null }, "home wi-fi names, between commas (optional)", Modifier.gemItem(8), kind = EntryKind.Exact)
                 }
                 item(key = "wifiAccess") { WifiNameAccessRow(app, named = wifiNames(homeWifi).isNotEmpty(), Modifier.gemItem(9)) }
+                item(key = "thisWifi") {
+                    ThisWifiRow(app, wifiNames(homeWifi), Modifier.gemItem(10)) { name ->
+                        homeWifi = (wifiNames(homeWifi) + name).joinToString(", ")
+                        problem = null
+                    }
+                }
             }
             item(key = "status") {
                 // Above the button, where it stays in sight with the keyboard up: why signing in
@@ -263,6 +274,12 @@ private fun WifiNameAccessRow(app: GemApp, named: Boolean, modifier: Modifier) {
     val context = LocalContext.current
     val activity = LocalActivity.current
     val allowed = readOnResume { PhoneNetworks.canReadNames(context) }
+    // Just allowed: the name is asked for afresh, or it would come only with the next change of network.
+    var wasAllowed by remember { mutableStateOf(allowed) }
+    LaunchedEffect(allowed) {
+        if (allowed && !wasAllowed) app.automation.networks.readNamesAgain()
+        wasAllowed = allowed
+    }
     // The answer is read on coming back, as the question's own screen closes.
     val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {}
     val permission = Manifest.permission.ACCESS_FINE_LOCATION
@@ -288,6 +305,38 @@ private fun WifiNameAccessRow(app: GemApp, named: Boolean, modifier: Modifier) {
             )
         }
     }
+}
+
+/**
+ * The row that adds the Wi-Fi network the phone is on now to the home Wi-Fi names, spelled
+ * exactly as the phone reads it, so a name typed slightly wrong does not keep the home network
+ * address from being tried at home. Its line shows the name read now; greyed, saying why, while
+ * no name can be read, or once it is among [named]. A name with a comma in it cannot be kept,
+ * since the names are kept between commas.
+ */
+@Composable
+private fun ThisWifiRow(app: GemApp, named: List<String>, modifier: Modifier, add: (String) -> Unit) {
+    val context = LocalContext.current
+    // Read again now and then: the phone may join another network, and a name just allowed comes a moment later.
+    val now by produceState<String?>(null) {
+        while (true) {
+            value = if (PhoneNetworks.canReadNames(context)) withContext(Dispatchers.IO) { app.automation.networks.now().wifi?.name } else null
+            delay(1000)
+        }
+    }
+    val name = now
+    SettingRow(
+        "use this wi-fi",
+        modifier,
+        detail = name?.let { "on $it now" },
+        blocked = when {
+            !PhoneNetworks.canReadNames(context) -> "allow reading the wi-fi name above first"
+            name == null -> "no wi-fi name can be read now: join the home wi-fi, with location on"
+            named.any { it.equals(name, ignoreCase = true) } -> "on $name now, which is already named"
+            ',' in name -> "on $name now, whose name has a comma, which cannot be kept here"
+            else -> null
+        },
+    ) { name?.let(add) }
 }
 
 /**

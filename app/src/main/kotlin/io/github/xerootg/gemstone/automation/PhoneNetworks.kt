@@ -30,22 +30,36 @@ class PhoneNetworks(context: Context) : Networks {
     // Wi-Fi names by network, as Android 12 and later report them.
     private val names = ConcurrentHashMap<Network, String>()
 
-    init {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && connectivity != null) {
-            // Every Wi-Fi network, the ones without internet too, which are what matter here.
-            val wifi = NetworkRequest.Builder().clearCapabilities().addTransportType(NetworkCapabilities.TRANSPORT_WIFI).build()
-            val watch = object : ConnectivityManager.NetworkCallback(FLAG_INCLUDE_LOCATION_INFO) {
-                override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
-                    val name = wifiName((capabilities.transportInfo as? WifiInfo)?.ssid)
-                    if (name == null) names.remove(network) else names[network] = name
-                }
+    // Asks for the Wi-Fi networks' own reports; see [readNamesAgain].
+    private var watch: ConnectivityManager.NetworkCallback? = null
 
-                override fun onLost(network: Network) {
-                    names.remove(network)
-                }
+    init {
+        readNamesAgain()
+    }
+
+    /**
+     * Asks Android 12 and later for every Wi-Fi network's reports, the name included. Asked again
+     * once location access is granted: reports already sent came without the name, and a new one
+     * comes only when the network changes, so asking afresh is what brings the name now.
+     */
+    override fun readNamesAgain() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S || connectivity == null) return
+        watch?.let { runCatching { connectivity.unregisterNetworkCallback(it) } }
+        names.clear()
+        // Every Wi-Fi network, the ones without internet too, which are what matter here.
+        val wifi = NetworkRequest.Builder().clearCapabilities().addTransportType(NetworkCapabilities.TRANSPORT_WIFI).build()
+        val callback = object : ConnectivityManager.NetworkCallback(FLAG_INCLUDE_LOCATION_INFO) {
+            override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
+                val name = wifiName((capabilities.transportInfo as? WifiInfo)?.ssid)
+                if (name == null) names.remove(network) else names[network] = name
             }
-            runCatching { connectivity.registerNetworkCallback(wifi, watch) }
+
+            override fun onLost(network: Network) {
+                names.remove(network)
+            }
         }
+        watch = callback
+        runCatching { connectivity.registerNetworkCallback(wifi, callback) }
     }
 
     override fun now(): NetNow {
@@ -57,7 +71,12 @@ class PhoneNetworks(context: Context) : Networks {
             val all = service.allNetworks.mapNotNull { network -> service.getNetworkCapabilities(network)?.let { network to it } }
             val active = service.activeNetwork
             if (all.isEmpty() && active == null) return NetNow(any = false, wifi = null, key = "none")
-            val wifi = all.firstOrNull { it.second.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) }
+            // The Wi-Fi network itself, never a VPN running over it, which reports Wi-Fi as well:
+            // its internet is the tunnel's, it has no name, and a request tied to it goes
+            // through the tunnel rather than straight onto the home network.
+            val wifi = all.firstOrNull { (_, capabilities) ->
+                capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) && !capabilities.hasTransport(NetworkCapabilities.TRANSPORT_VPN)
+            }
             val wifiNow = wifi?.let { (network, capabilities) ->
                 WifiNow(
                     internet = capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED),

@@ -53,7 +53,7 @@ internal object HaSignIn {
                 else -> fireLine(e.failure, e.status)
             }
             // Which address said no matters when the two lead to different servers.
-            val atHome = client.route.lastWay?.let { !it.failed && it.way == Way.HOME } == true
+            val atHome = client.route.lastWay.value?.let { !it.failed && it.way == Way.HOME } == true
             HaSignInResult.Refused(if (atHome) "the home network address: $line" else line)
         }
     }

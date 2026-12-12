@@ -169,9 +169,12 @@ with Jetpack Compose. Licensed under the GNU GPL v3.
   connect), then at the outside address; whichever answered last on the same networks goes first
   next time, and after both failed, reads ask both at once. With home Wi-Fi names given and
   location access allowed (Android reads a Wi-Fi name only with it), the home address is tried
-  only on those networks. On a Wi-Fi network without internet, which is how a home whose internet
+  only on those networks, matched whatever their case; "use this wi-fi" in the form adds the
+  network the phone is on, spelled as the phone reads it. A VPN running over the Wi-Fi is never
+  taken for the Wi-Fi itself. On a Wi-Fi network without internet, which is how a home whose internet
   is down looks, requests to the home address go through that Wi-Fi rather than mobile data. An
-  action goes to the second address only when it surely never left the first.
+  action goes to the second address only when it surely never left the first, and once connected
+  at home it is given the rest of its time, since a lock answers only after it has moved.
   Three more kinds start things on the phone itself, each added in settings, automation, as plain
   or guarded, and moved, edited and removed there like the web hooks. Tasker tasks are added by
   their name in Tasker and sent to it once per tap; Tasker takes them only with "allow external

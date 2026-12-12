@@ -62,7 +62,7 @@ class HomeAssistantActions internal constructor(
     val view: StateFlow<HaView> = _view
 
     /** Which address answered last, and on which networks, for settings to say. */
-    val lastWay: LastWay? get() = client.route.lastWay
+    val lastWay: StateFlow<LastWay?> get() = client.route.lastWay
 
     // What was last written to the cache, so an unchanged list is not written every poll.
     private var saved: Pair<List<HaEntity>, Long>? = null

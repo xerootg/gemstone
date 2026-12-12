@@ -9,6 +9,8 @@ import io.github.xerootg.gemstone.automation.timed
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import okhttp3.HttpUrl
 import okhttp3.OkHttpClient
@@ -57,18 +59,20 @@ fun planRoute(addresses: HaAddresses, net: NetNow, last: LastWay?): Plan {
     }
 }
 
-// Named home networks limit the home address only when the phone can tell where it is.
+// Named home networks limit the home address only when the phone can tell where it is. A name
+// matches whatever its case, so a name typed with the wrong case still finds the home network.
 private fun homeAllowed(names: List<String>, net: NetNow): Boolean {
     if (names.isEmpty()) return true
     val wifi = net.wifi ?: return false
     val name = wifi.name ?: return true
-    return name in names
+    return names.any { it.equals(name, ignoreCase = true) }
 }
 
 /**
  * Sends a server's requests to whichever of its addresses answers, by [planRoute], and remembers
  * how it went. Each try connects within [homeConnect] at home, where an address that is not there
- * should not be waited for, and every try of one call shares the call's [Deadline].
+ * should not be waited for, a read there takes at most [homeCall], and every try of one call
+ * shares the call's [Deadline].
  *
  * A read moves on to the next address on any failure to get an answer. An action moves on only
  * when it surely never left (no connection was made), so it never reaches the server twice; one
@@ -80,10 +84,17 @@ internal class HaRoute(
     private val homeConnect: Long = HOME_CONNECT_MS,
     private val homeCall: Long = HOME_CALL_MS,
 ) {
-    @Volatile private var last: LastWay? = null
+    // How the last call went: a flow, so the screens that say which address is in use follow it.
+    private val way = MutableStateFlow<LastWay?>(null)
 
     /** How the last call went, for the screens to say which address is in use. */
-    val lastWay: LastWay? get() = last
+    val lastWay: StateFlow<LastWay?> = way
+
+    private var last: LastWay?
+        get() = way.value
+        set(value) {
+            way.value = value
+        }
 
     /** Makes a read through [base], by the plan; [call] makes it at one address with a client set up for it. */
     suspend fun <T> read(base: OkHttpClient, deadline: Deadline, call: suspend (OkHttpClient, HttpUrl) -> T): T {
@@ -112,7 +123,7 @@ internal class HaRoute(
         var failure: ActionException? = null
         for (attempt in attempts) {
             try {
-                return once(attempt, base, deadline, net, call).also { remember(attempt.way, net) }
+                return once(attempt, base, deadline, net, action, call).also { remember(attempt.way, net) }
             } catch (e: ActionException) {
                 if (answered(e)) throw e.also { remember(attempt.way, net) }
                 if (action && !neverLeft(e.failure)) throw e.also { last = LastWay(last?.way, net.key, failed = true) }
@@ -130,7 +141,7 @@ internal class HaRoute(
         val tries = attempts.map { attempt ->
             launch {
                 val result = try {
-                    Result.success(once(attempt, base, deadline, net, call))
+                    Result.success(once(attempt, base, deadline, net, action = false, call))
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
@@ -154,11 +165,21 @@ internal class HaRoute(
         throw failure ?: ActionException(Failure.Unreachable)
     }
 
-    private suspend fun <T> once(attempt: Attempt, base: OkHttpClient, deadline: Deadline, net: NetNow, call: suspend (OkHttpClient, HttpUrl) -> T): T {
+    private suspend fun <T> once(
+        attempt: Attempt,
+        base: OkHttpClient,
+        deadline: Deadline,
+        net: NetNow,
+        action: Boolean,
+        call: suspend (OkHttpClient, HttpUrl) -> T,
+    ): T {
         // Nothing left of the time: never left, so the next address may still be tried by a read.
         if (deadline.left() <= 0) throw ActionException(Failure.Unreachable)
         val home = attempt.way == Way.HOME
-        val limit = if (home) deadline.part(homeCall) else deadline
+        // A read at home is cut short so the outside address still has time. An action is not:
+        // once connected it never moves on, and the server answers only when the lock has
+        // finished, which can take several seconds, so it runs on the call's whole time.
+        val limit = if (home && !action) deadline.part(homeCall) else deadline
         val client = timed(base, limit, if (home) homeConnect else Long.MAX_VALUE, net.wifi?.binding?.takeIf { attempt.throughWifi })
         return call(client, attempt.base)
     }
@@ -175,7 +196,7 @@ internal class HaRoute(
         /** How long the home address may take to connect before the outside one is tried. */
         const val HOME_CONNECT_MS = 1500L
 
-        /** The longest one call to the home address may take, so the outside one still has time. */
+        /** The longest one read from the home address may take, so the outside one still has time. */
         const val HOME_CALL_MS = 3000L
 
         // An action tries the next address only when it surely never left: no connection made, or

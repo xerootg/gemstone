@@ -13,6 +13,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.Lifecycle
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.lifecycle.compose.LifecycleEventEffect
 import io.github.xerootg.gemstone.Screen
 import io.github.xerootg.gemstone.GemApp
@@ -104,11 +106,14 @@ private fun NothingChosen(app: GemApp, haStatus: Automation.HaStatus, updates: L
 }
 
 /**
- * Opens a menu when an action fired from this page fails, titled with the action and why, so the
- * failure cannot pass unseen and the next step is one tap away: try it again, through the same
- * rule as a tap on its row (a guarded one opens its confirmation again; nothing is ever sent
- * again by itself), and for Home Assistant, open its own app instead. Only firings made while the
- * page is open ask: one from home says its result on its pin.
+ * Opens a menu when an action fired from this page fails, so the failure cannot pass unseen and
+ * the next step is one tap away. The menu is titled with the action's name; its first entry, not
+ * one to tap, is what was tried and why it failed, on as many lines as that takes. Then: try it
+ * again, through the same rule as a tap on its row (a guarded one opens its confirmation again;
+ * nothing is ever sent again by itself), and for Home Assistant, open its own app instead. Where
+ * the action has turned into another since (an unlock that may have arrived, the lock now
+ * reading unlocked), that entry is named by what a tap does now, not as trying again. Only
+ * firings made while the page is open ask: one from home says its result on its pin.
  */
 @Composable
 private fun FailurePrompts(app: GemApp, onConfirm: (Confirmation) -> Unit) {
@@ -121,12 +126,16 @@ private fun FailurePrompts(app: GemApp, onConfirm: (Confirmation) -> Unit) {
         asked = failed.firing
         val fired = failed.action ?: return@LaunchedEffect
         val now = app.automation.current(fired)
+        val label = if (now.verb == fired.verb) "try again: ${now.verb}" else now.verb
         val again = when (val decided = tap(now)) {
-            is Tap.Fire -> MenuAction("try again: ${now.verb}") { firer.fire(decided.request) }
-            is Confirmation -> MenuAction("try again: ${now.verb}") { onConfirm(decided) }
-            is Tap.Wait -> MenuAction("try again", blocked = decided.line) {}
+            is Tap.Fire -> MenuAction(label) { firer.fire(decided.request) }
+            is Confirmation -> MenuAction(label) { onConfirm(decided) }
+            is Tap.Wait -> MenuAction(label, blocked = decided.line) {}
         }
-        overlay.show("${fired.name.lowercase()}: ${failed.line}", listOfNotNull(again, haAppEntry(app).takeIf { fired.provider == HA_PROVIDER }))
+        // Off the main thread: whether the app is there is a package lookup.
+        val haApp = if (fired.provider == HA_PROVIDER) withContext(Dispatchers.IO) { haAppEntry(app) } else null
+        val why = MenuAction("tried to ${fired.verb}", blocked = failed.line) {}
+        overlay.show(fired.name.lowercase(), listOfNotNull(why, again, haApp))
     }
 }
 

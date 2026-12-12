@@ -72,7 +72,7 @@ class Automation(
     box: SecretBox,
     private val http: ActionHttp,
     openers: Openers,
-    private val networks: Networks = Networks.Unknown,
+    val networks: Networks = Networks.Unknown,
     private val kept: Blobs? = null,
     val haApp: HaApp = HaApp.None,
     private val dropPins: suspend ((String) -> Boolean) -> Unit,
