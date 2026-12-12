@@ -122,7 +122,7 @@ fun choiceAfter(saved: Set<String>?, standIn: Set<String>, pkg: String, on: Bool
 }
 
 /** Said where a place cannot be reached because the owner's chosen navigation apps are all gone. */
-const val NO_APP_CHOSEN = "no navigation app chosen: choose one under navigation apps"
+const val NO_APP_CHOSEN = "no navigation app chosen: choose one in settings, under navigation apps"
 
 /** What a tap on a place does. */
 sealed interface PlaceTap {
@@ -148,15 +148,4 @@ fun placeTap(own: Way?, offered: List<Way>, saved: Boolean, chooser: Boolean): P
         chooser -> PlaceTap.Chooser
         else -> PlaceTap.Blocked(NO_MAPS)
     }
-}
-
-/**
- * The navigation apps' line: the apps chosen, or until the owner chooses, the default maps app
- * that stands in for the choice.
- */
-fun navigationAppsLine(saved: Boolean, chosen: List<String>): String = when {
-    chosen.isEmpty() && saved -> "none chosen; tap to choose"
-    chosen.isEmpty() -> "tap to choose the apps you travel with"
-    saved -> chosen.joinToString(", ")
-    else -> "${chosen.joinToString(", ")}, your default maps app; tap to choose more"
 }

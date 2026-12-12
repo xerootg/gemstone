@@ -1,11 +1,6 @@
 package io.github.xerootg.gemstone.ui
 
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -16,7 +11,6 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -34,7 +28,6 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.TextStyle
-import io.github.xerootg.gemstone.motion.GemMotion
 
 /** What a box is for, which decides its keyboard and whether it shows what is typed. */
 enum class EntryKind(val options: KeyboardOptions, val oneLine: Boolean) {
@@ -117,13 +110,8 @@ fun GemTextBox(
     val lines = if (kind.oneLine) 1 else minLines
     val secret = kind == EntryKind.Secret
     val palette = LocalPalette.current
-    val source = remember { MutableInteractionSource() }
-    val pressed by source.collectIsPressedAsState()
-    val glow = remember { Animatable(0f) }
-    LaunchedEffect(pressed) {
-        if (pressed) glow.snapTo(1f) else glow.animateTo(0f, tween(GemMotion.frames(8), easing = LinearEasing))
-    }
-    val lit by remember { derivedStateOf { glow.value > 0f } }
+    val press = rememberPressGlow()
+    val lit by remember { derivedStateOf { press.level > 0f } }
     // The field takes the plain ramp style: it lays its text out at the density the app provides,
     // whose sp already follow the canvas. Only text drawn directly (the prompt, the glow copy)
     // takes the correction, so all three come out the same size.
@@ -145,7 +133,7 @@ fun GemTextBox(
             onSearch = { onSearch() },
             onDone = { onDone?.invoke() ?: defaultKeyboardAction(ImeAction.Done) },
         ),
-        interactionSource = source,
+        interactionSource = press.source,
         modifier = modifier.fillMaxWidth().padding(horizontal = gemUnits(inset), vertical = gemUnits(BoxClear)).formField(),
         decorationBox = { field ->
             Box(
@@ -153,7 +141,7 @@ fun GemTextBox(
                     .fillMaxWidth()
                     .drawBehind {
                         drawRoundRect(
-                            palette.text.copy(alpha = 0.4f + 0.4f * glow.value),
+                            palette.text.copy(alpha = 0.4f + 0.4f * press.level),
                             cornerRadius = CornerRadius(corner.toPx()),
                         )
                     }
@@ -165,7 +153,7 @@ fun GemTextBox(
                 if (lit && value.isNotEmpty() && !secret) {
                     BasicText(
                         value,
-                        Modifier.fillMaxWidth().graphicsLayer { alpha = glow.value },
+                        Modifier.fillMaxWidth().graphicsLayer { alpha = press.level },
                         shown.copy(shadow = Shadow(palette.text.copy(alpha = 0.8f), blurRadius = 24f)).onCanvas(),
                         softWrap = !kind.oneLine,
                         maxLines = if (kind.oneLine) 1 else Int.MAX_VALUE,

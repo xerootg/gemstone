@@ -6,12 +6,15 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.AlignmentLine
 import androidx.compose.ui.layout.FirstBaseline
 import androidx.compose.ui.layout.LastBaseline
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.heading
@@ -34,7 +37,8 @@ import kotlinx.coroutines.delay
  * - [Heading] names a group: a short line in the heaviest weight, dimmed, with a larger gap
  *   before it than between the rows it names.
  * - [Explain] says what something does, why it cannot be used, or what to do next: the body type,
- *   semibold and dimmed, on as many lines as it needs.
+ *   semibold and dimmed, on as many lines as it needs. Over a fixed layout's buttons, where there
+ *   is no list to hold it, the same voice is a [ReasonLine].
  * - [Status] stands where content would be when there is none: nothing to list, still loading,
  *   or failed. One small bold voice for all three; while it waits its dots count.
  * - [busyLabel] is a button's label while what it started is under way, its dots counting too.
@@ -85,6 +89,9 @@ private const val StatusTop = 16f
 
 /** The status line's type: small and bold, its wrapped lines kept close. */
 internal val StatusType = GemType.Note.copy(lineHeight = 21.sp)
+
+/** The reason line's type: the explanation's semibold at a small line's size, shaded for a picture behind it. */
+internal val ReasonType = GemType.MenuLine.copy(shadow = Shaded)
 
 /**
  * A heading over a group: a block [room] units tall, heard as a heading, with the line hanging
@@ -141,6 +148,65 @@ fun Explain(text: CharSequence, modifier: Modifier = Modifier, form: Boolean = f
         maxLines = AllLines,
     )
 }
+
+/**
+ * An explanation standing over a fixed layout's buttons, such as why one of them is greyed: the
+ * explanation's voice, dimmed, at a small line's size, so a sentence fits in the strip above the
+ * buttons. It hangs from the left of where it is placed and wraps within its width onto a second
+ * line, its last line's baseline [baseline] units down, so a longer reason grows upward, away from
+ * the buttons, rather than being shrunk. It never takes more than [ReasonLines] lines, so what
+ * stands above it can keep clear: a reason that would run longer ends in an ellipsis, so one that
+ * carries a name puts its fixed words first and only the name is cut. A screen reader hears it
+ * whole. It takes no room of its own; [inner] goes on the text itself, inside that, so a layer
+ * there, such as the page's motion fading it, is the text's own size and does not clip it away.
+ */
+@Composable
+fun ReasonLine(text: CharSequence, baseline: Float, modifier: Modifier = Modifier, inner: Modifier = Modifier) {
+    val line = rememberWaitingLine(text, busy = false, holdBack = 0) ?: return
+    val bottom = gemUnits(baseline)
+    GemText(
+        line.shown,
+        ReasonType,
+        modifier
+            .layout { measurable, constraints ->
+                val placed = measurable.measure(constraints.copy(minHeight = 0, maxHeight = Constraints.Infinity))
+                val last = placed[LastBaseline].takeIf { it != AlignmentLine.Unspecified } ?: placed.height
+                layout(placed.width, 0) { placed.place(0, bottom.roundToPx() - last) }
+            }
+            .then(inner)
+            .then(line.spoken),
+        color = LocalPalette.current.text.copy(alpha = Dimmed),
+        maxLines = ReasonLines,
+        overflow = TextOverflow.Ellipsis,
+    )
+}
+
+/** The most lines a [ReasonLine] takes. */
+const val ReasonLines = 2
+
+/**
+ * How far a [ReasonLine] of [text], [width] units wide, reaches above its last baseline, in units:
+ * up to the tops of its first line's capitals and tall letters, shade included. What stands above
+ * a reason can keep clear of one that has grown upward.
+ */
+@Composable
+fun reasonReach(text: CharSequence, width: Float): Float {
+    val measurer = rememberCanvasMeasurer()
+    val style = ReasonType.onCanvas()
+    val density = LocalDensity.current
+    val unit = with(density) { gemUnits(1f).toPx() }
+    val room = with(density) { gemUnits(width).roundToPx() }
+    // The em is the size the text draws at, as in hangFrom.
+    val em = with(density) { ReasonType.fontSize.toPx() }
+    return remember(measurer, text, style, room, unit, em) {
+        val words = text as? AnnotatedString ?: AnnotatedString(text.toString())
+        val layout = measurer.measure(words, style, overflow = TextOverflow.Ellipsis, maxLines = ReasonLines, constraints = Constraints(maxWidth = room))
+        (layout.lastBaseline - layout.firstBaseline + ReasonMarks * em) / unit
+    }
+}
+
+// How far a reason's capitals and tall letters, with their shade, reach above its baseline, in ems.
+private const val ReasonMarks = 0.75f
 
 /**
  * The line in place of content that is not there: 9 in, hanging 16 down, wrapping with its lines

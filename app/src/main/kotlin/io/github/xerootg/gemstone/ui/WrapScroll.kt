@@ -51,17 +51,12 @@ private val LineBreaks = Regex("""\s*[\r\n\u2028\u2029]+\s*""")
  * Lays [text] out in [style] across [width] and decides how it wraps and scrolls; see
  * [wrapThenScroll]. The first line alone may be held to a narrower [firstWidth], to keep it clear
  * of something beside it, and the rest then wraps across [width]. It measures the way drawn text
- * lays out: at the stock density from the provided numbers, in the style [onCanvas] corrects for
- * that, so the decision matches what is drawn whatever the font scale.
+ * lays out ([rememberCanvasMeasurer]), so the decision matches what is drawn.
  */
 @Composable
 fun rememberWrapLines(text: String, style: TextStyle, width: Dp, maxLines: Int, firstWidth: Dp = width): WrapLines {
-    val resolver = LocalFontFamilyResolver.current
     val density = LocalDensity.current
-    val direction = LocalLayoutDirection.current
-    val measurer = remember(resolver, density.density, density.fontScale, direction) {
-        TextMeasurer(resolver, Density(density.density, density.fontScale), direction)
-    }
+    val measurer = rememberCanvasMeasurer()
     val shown = style.onCanvas()
     val room = with(density) { width.roundToPx() }
     val firstRoom = with(density) { firstWidth.roundToPx() }
@@ -73,6 +68,21 @@ fun rememberWrapLines(text: String, style: TextStyle, width: Dp, maxLines: Int, 
         val first = ends(0, firstRoom)
         val all = if (firstRoom == room || first.size < 2) first else listOf(first[0]) + ends(first[0], room)
         wrapThenScroll(text, all, maxLines)
+    }
+}
+
+/**
+ * A text measurer that lays text out as drawn text lays out: at the stock density from the
+ * provided numbers, for a style that went through [onCanvas], so what it measures matches what is
+ * drawn whatever the font scale.
+ */
+@Composable
+internal fun rememberCanvasMeasurer(): TextMeasurer {
+    val resolver = LocalFontFamilyResolver.current
+    val density = LocalDensity.current
+    val direction = LocalLayoutDirection.current
+    return remember(resolver, density.density, density.fontScale, direction) {
+        TextMeasurer(resolver, Density(density.density, density.fontScale), direction)
     }
 }
 
@@ -90,7 +100,9 @@ private const val ScrollRounds = 3
  * and each next one [pitch] units lower. A last line that does not fit scrolls sideways a few
  * times round, after a moment's pause, then rests at its start; with the system's animations
  * removed it does not move at all. A screen reader hears [whole], the text as written, once,
- * so a word broken across lines is still read as one word.
+ * so a word broken across lines is still read as one word. [glow] lights every line as a pressed
+ * row's name lights. [firstLine] is the first drawn line's own, for whatever needs where that line
+ * alone sits rather than the whole block.
  */
 @Composable
 fun WrapScrollText(
@@ -101,8 +113,9 @@ fun WrapScrollText(
     firstBaseline: Float,
     pitch: Float,
     modifier: Modifier = Modifier,
+    glow: (() -> Float)? = null,
+    firstLine: Modifier = Modifier,
 ) {
-    val drawn = style.copy(color = color)
     val speed = gemUnits(ScrollSpeed)
     val gap = gemUnits(ScrollGap)
     // The marquee runs on its own clock, which the system's animation setting does not slow.
@@ -110,13 +123,13 @@ fun WrapScrollText(
     Box(modifier.clearAndSetSemantics { text = AnnotatedString(whole) }) {
         lines.lines.forEachIndexed { i, line ->
             val last = i == lines.lines.lastIndex
-            val place = Modifier.baselineAt(firstBaseline + pitch * i)
+            val place = Modifier.baselineAt(firstBaseline + pitch * i).then(if (i == 0) firstLine else Modifier)
             val move = if (last && lines.scrolls && !still) {
                 Modifier.basicMarquee(iterations = ScrollRounds, spacing = MarqueeSpacing(gap), velocity = speed)
             } else {
                 Modifier
             }
-            TypeText(line, drawn, place.then(move))
+            RowText(line, style, color, place.then(move), glow = glow)
         }
     }
 }

@@ -148,3 +148,16 @@ fun chooserLine(saved: Boolean, chosen: List<String>): String = when {
     chosen.isEmpty() -> "tap to choose the apps you message with"
     else -> "suggested: ${chosen.joinToString(", ")}; tap to choose"
 }
+
+/** Whether a conversation's "open in" button can be used, and if not, the line saying why. */
+class OpenButton(val enabled: Boolean, val why: String?)
+
+/**
+ * While the notification is [live] the button opens through the notification itself, which needs
+ * no launcher entry; after that only through the app, when it is [installed]. Until the apps list
+ * is [appsKnown] no reason is given, as an app not found yet is not an app gone.
+ */
+fun openButton(live: Boolean, installed: Boolean, appsKnown: Boolean): OpenButton {
+    val enabled = live || installed
+    return OpenButton(enabled, if (!enabled && appsKnown) "the app is no longer installed" else null)
+}

@@ -2,16 +2,11 @@ package io.github.xerootg.gemstone.ui
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredSize
-import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -136,24 +131,6 @@ fun ItemInfoLine(text: String, top: Float, faint: Boolean = false) {
     if (text.isEmpty()) return
     val colour = LocalPalette.current.text.let { if (faint) it.copy(alpha = 0.6f) else it }
     GemText(text, ItemInfo, Modifier.hangFrom(top, ItemInfo), color = colour)
-}
-
-/** One toolbar button. [description] is read out by screen readers. */
-class ToolbarAction(val icon: GemIcon, val description: String, val enabled: Boolean = true, val run: () -> Unit)
-
-/** The row of round buttons at the top of a list, and the gap of [gap] units that follows it. */
-@Composable
-fun GemToolbar(actions: List<ToolbarAction>, modifier: Modifier = Modifier, gap: Float = 29f) {
-    Column(modifier) {
-        // Three 100-unit cells are wider than the canvas: measure unbounded so the last is not
-        // squeezed into what is left.
-        Row(Modifier.wrapContentWidth(Alignment.Start, unbounded = true).offset(x = gemUnits(-14f))) {
-            for (action in actions) {
-                RoundButton(action.icon, RoundSpec.Toolbar, enabled = action.enabled, description = action.description, onClick = action.run)
-            }
-        }
-        Spacer(Modifier.height(gemUnits(gap)))
-    }
 }
 
 private class RestHolder(var rect: Rect? = null)

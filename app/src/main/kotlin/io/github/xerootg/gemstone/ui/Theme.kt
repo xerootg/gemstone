@@ -256,11 +256,14 @@ fun TypeText(text: String, style: TextStyle, modifier: Modifier = Modifier, maxL
     }
 }
 
-/** [TypeText] for styled text, whose spans may set their own colours over the style's. */
+/**
+ * [TypeText] for styled text, whose spans may set their own colours over the style's. [overflow]
+ * says how text past its last line ends; a screen reader hears it whole either way.
+ */
 @Composable
-fun TypeText(text: AnnotatedString, style: TextStyle, modifier: Modifier = Modifier, maxLines: Int = 1) {
+fun TypeText(text: AnnotatedString, style: TextStyle, modifier: Modifier = Modifier, maxLines: Int = 1, overflow: TextOverflow = TextOverflow.Clip) {
     TypeRun(style, modifier) { drawn, shown ->
-        BasicText(text, drawn, shown, maxLines = maxLines, softWrap = maxLines > 1, overflow = TextOverflow.Clip)
+        BasicText(text, drawn, shown, maxLines = maxLines, softWrap = maxLines > 1, overflow = overflow)
     }
 }
 
@@ -304,6 +307,7 @@ fun GemText(
     modifier: Modifier = Modifier,
     color: Color = LocalPalette.current.text,
     maxLines: Int = 1,
+    overflow: TextOverflow = TextOverflow.Clip,
 ) {
-    TypeText(text, style.copy(color = color), modifier, maxLines)
+    TypeText(text, style.copy(color = color), modifier, maxLines, overflow)
 }

@@ -40,14 +40,12 @@ class TextRolesRuleTest {
     @Test
     fun theDetailSecondAndNoteTypesStayOnRowsTitlesAndLabels() {
         val allowed = setOf(
-            "calendar/CalendarScreen.kt#DateHeading", // a day's date under its name
             "market/MarketRows.kt#PictureSongRow", // a row's second line
             "market/MarketRows.kt#SongStandIn", // the name drawn in place of a missing picture
             "market/MarketRows.kt#NameRow", // a row's reason, as a row's second line
             "market/MarketItemPages.kt#MarketAlbumPage", // the artist under an album's title
             "market/MarketItemPages.kt#SongAlbum", // a song's album, as a title's second line
             "messaging/InboxRow.kt#InboxRow", // a row's second line
-            "messaging/ConversationScreen.kt#WithLine", // who a conversation is with, under its title
             "messaging/ConversationScreen.kt#MessageBlock", // a message's sender beside its time
             "music/ArtistPage.kt#FromLine", // the catalogue a section came from
             "music/MusicRows.kt#SongRow", // a row's second line
@@ -55,6 +53,7 @@ class TextRolesRuleTest {
             "music/MusicRows.kt#TileTitle", // a tile's name
             "pictures/ViewerControls.kt#ViewerControls", // the share strip's line, placed over the picture
             "ui/Components.kt#GemRow", // a row's second line
+            "ui/IdentityRow.kt#IdentityRow", // the dim line under who a page is about
             "ui/ItemPage.kt#GemItemPage", // an item page's second title line
             "ui/TextRoles.kt#StatusType", // the status role's own type
         )

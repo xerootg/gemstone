@@ -55,6 +55,8 @@ import io.github.xerootg.gemstone.motion.canvasPx
 import io.github.xerootg.gemstone.motion.gemContentTaken
 import io.github.xerootg.gemstone.motion.gemStrip
 import io.github.xerootg.gemstone.motion.gemStripLine
+import io.github.xerootg.gemstone.motion.gemHold
+import io.github.xerootg.gemstone.motion.rememberHold
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -63,8 +65,10 @@ import kotlin.math.roundToInt
  * Twist navigation: a strip of section names above swipeable pages. The current name sits at
  * the left edge in full colour and every other follows it to the right in order, dimmed, going
  * round past the last to the first; [caption] is one small line tucked under them that moves
- * with them. The sections loop: swiping on past the last comes to the first, and back past the
- * first comes to the last. The names can be dragged sideways too, and a tapped name is reached
+ * with them, which a page that says what the line is about there (the day a calendar shows) may
+ * make tappable with [onCaption], [captionLabel] telling a screen reader what a tap does. The
+ * sections loop: swiping on past the last comes to the first, and back past the first comes to
+ * the last. The names can be dragged sideways too, and a tapped name is reached
  * the shortest way round. Changing section does not slide whole pages: the old content moves a
  * short way toward the side it leaves by and fades while the new content comes in the same
  * short way from the other side, the same timed move however the change started (see
@@ -81,6 +85,8 @@ fun GemPivot(
     tabs: List<String>,
     modifier: Modifier = Modifier,
     caption: String? = null,
+    onCaption: (() -> Unit)? = null,
+    captionLabel: String? = null,
     pivot: PivotState = rememberPivotState { tabs.size },
     sectionMoves: (Int) -> SectionMoves = { SectionMoves.Standard },
     page: @Composable (Int) -> Unit,
@@ -119,9 +125,7 @@ fun GemPivot(
         // adds nothing to the strip's height. Each moves on its own, outside the sections' move.
         Box(Modifier.height(gemUnits(StripHeight)).padding(start = gemUnits(StripLeft))) {
             PivotStrip(tabs, pivot, Modifier.fillMaxHeight().gemStrip())
-            if (caption != null) {
-                GemText(caption, GemType.Heading, Modifier.padding(start = gemUnits(1f)).baselineAt(CaptionBaseline).gemStripLine())
-            }
+            if (caption != null) PivotCaption(caption, onCaption, captionLabel)
         }
         // The pages never follow a finger themselves: only the timed change and the strip move them.
         HorizontalPager(
@@ -158,6 +162,24 @@ fun GemPivot(
             }
         }
     }
+}
+
+/**
+ * The strip's small line, placed by its baseline below the strip's foot. With [onClick] it glows
+ * while held, as a row's name does, and a tap does what [onClick] says.
+ */
+@Composable
+private fun PivotCaption(caption: String, onClick: (() -> Unit)?, label: String?) {
+    val placed = Modifier.padding(start = gemUnits(1f)).baselineAt(CaptionBaseline).gemStripLine()
+    if (onClick == null) return GemText(caption, GemType.Heading, placed)
+    val hold = rememberHold()
+    RowText(
+        caption,
+        GemType.Heading,
+        LocalPalette.current.text,
+        placed.gemHold(hold, onLongClick = null, onClick = onClick, onClickLabel = label),
+        glow = hold::level,
+    )
 }
 
 /**

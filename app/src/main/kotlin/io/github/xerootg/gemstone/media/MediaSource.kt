@@ -319,6 +319,10 @@ interface Playable {
      * leaving it, so a stray press never loses the place in a long book.
      */
     val spoken: Boolean get() = false
+
+    /** The artist and album its source links it to, where it does; null for anything else. */
+    val artistId: MediaId? get() = null
+    val albumId: MediaId? get() = null
 }
 
 data class Artist(val id: MediaId, val name: String, val albumCount: Int, val trackCount: Int)
@@ -350,9 +354,9 @@ data class Track(
     override val id: MediaId,
     override val title: String,
     val artist: String,
-    val artistId: MediaId?,
+    override val artistId: MediaId?,
     override val album: String,
-    val albumId: MediaId?,
+    override val albumId: MediaId?,
     /** Disc and position on that disc; null when untagged. */
     val disc: Int?,
     val trackNumber: Int?,
