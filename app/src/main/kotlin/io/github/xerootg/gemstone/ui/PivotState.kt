@@ -1,21 +1,34 @@
 package io.github.xerootg.gemstone.ui
 
-import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.animate
+import androidx.compose.foundation.MutatePriority
+import androidx.compose.foundation.MutatorMutex
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import io.github.xerootg.gemstone.motion.GemMotion
-import io.github.xerootg.gemstone.motion.Settle
+import io.github.xerootg.gemstone.motion.GemRelease
+import io.github.xerootg.gemstone.motion.RubberBand
+import io.github.xerootg.gemstone.motion.SectionMoves
+import io.github.xerootg.gemstone.motion.SectionPull
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.first
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.floor
@@ -158,11 +171,15 @@ internal object PivotLoop {
  * Which section of a [GemPivot] is in view, and the way to move it. A page that moves to a
  * section by itself (after a choice in another) keeps one of these and passes it to the twist.
  * Sections are counted from 0 in the order the twist names them.
+ *
+ * It is the one owner of section changes: every change, however it started, is the timed move
+ * of [toPage] (see [SectionMoves]), and a finger on the content only pulls the section in view
+ * until it is let go (see [SectionPull]).
  */
 @Stable
 class PivotState internal constructor(
     internal val pager: PagerState,
-    private val held: HeldSection = HeldSection(),
+    private val kept: HeldSection = HeldSection(),
     private val count: () -> Int,
 ) {
     val sections: Int get() = count()
@@ -185,8 +202,182 @@ class PivotState internal constructor(
         toPage(PivotLoop.target(pager.currentPage, section, count()))
     }
 
+    /**
+     * The section a timed change moving on is bringing in from the right, while it runs, so that
+     * section can arrive on its own curve; and where it stood when that change was cut short.
+     */
+    internal var arrival by mutableStateOf<Arrival?>(null)
+        private set
+
+    // Counts timed changes, so only the latest one settles [arrival] when it ends.
+    private var changes = 0
+
+    /**
+     * The one timed change of section, to [page]. Only a change that starts from rest brings a
+     * section in on its own curve: one started part way (a strip let go mid-drag, or a change
+     * taking over from another) would make that section jump to the other curve, so it keeps
+     * the curves already in use and the new section comes in on the change's own. A change cut
+     * short (the strip grabbed) leaves its section where it stood, handing it over to the
+     * change's curve from there on, and the next change that comes to rest ends the arrival.
+     * Rest means exactly on a page with nothing moving: an arrival a hair short of its place is
+     * still drawn on its own curve, which can stand well apart from the change's there.
+     */
     internal suspend fun toPage(page: Int) {
-        pager.animateScrollToPage(page, animationSpec = tween(GemMotion.SectionChange, easing = Settle.Soft))
+        val change = ++changes
+        arrival = Arrival.starting(arrival, page, pager.currentPage, pager.currentPageOffsetFraction, pager.isScrollInProgress)
+        try {
+            pager.animateScrollToPage(page, animationSpec = SectionMoves.change())
+        } finally {
+            if (change == changes) arrival = arrival?.let { it.cut(placeOf(it.page)) }
+        }
+    }
+
+    /** Where [page] stands, in pages from the place in view. */
+    private fun placeOf(page: Int): Float = page - pager.currentPage - pager.currentPageOffsetFraction
+
+    /** How far a finger holds the content of [heldPage] off its place, in pixels, negative to the left. */
+    internal var held by mutableFloatStateOf(0f)
+        private set
+
+    internal var heldPage by mutableIntStateOf(0)
+        private set
+
+    // How far the content of each page a pull sent away still stands off its place, by page, as
+    // it eases out on its own clock, apart from whatever a finger or the pages do meanwhile.
+    private val leaves = mutableStateMapOf<Int, Float>()
+    private val leaveRuns = HashMap<Int, Leave>()
+
+    /** How far the content of [page] still stands off its place from pulls that sent it away. */
+    internal fun leaving(page: Int): Float = leaves[page] ?: 0f
+
+    /** Whether any page is still easing back from a pull that sent it away. */
+    internal val anyLeaving: Boolean get() = leaves.isNotEmpty()
+
+    /**
+     * Lets the pull of [offset] pixels on [page] ease out on its own, on top of whatever that page
+     * still had easing out, so nothing it shows jumps when the finger's pull moves to another page.
+     */
+    private fun leave(page: Int, offset: Float) {
+        if (offset == 0f) return
+        val from = leaving(page) + offset
+        leaves[page] = from
+        leaveRuns[page] = Leave(from)
+    }
+
+    /**
+     * Eases out every page's leftover pull over a section change, each from when it was sent
+     * away. It runs for as long as the twist is shown; leftovers wait while it is not, and go on
+     * from where they stood when it is shown again.
+     */
+    internal suspend fun easeLeaves() {
+        // Leftovers that waited while the twist was not shown go on from where they stand, on a
+        // fresh clock, so none ends at once on the time that passed meanwhile.
+        for (page in leaveRuns.keys.toList()) leaveRuns[page] = Leave(leaving(page))
+        while (true) {
+            snapshotFlow { leaves.isNotEmpty() }.first { it }
+            while (leaveRuns.isNotEmpty()) {
+                withFrameNanos { now ->
+                    val done = mutableListOf<Int>()
+                    for ((page, run) in leaveRuns) {
+                        if (run.start < 0L) run.start = now
+                        val through = (now - run.start) / (GemMotion.SectionChange * 1_000_000f)
+                        if (through >= 1f) done += page else leaves[page] = run.from * (1f - SectionMoves.Ease.transform(through))
+                    }
+                    done.forEach {
+                        leaveRuns.remove(it)
+                        leaves.remove(it)
+                    }
+                }
+            }
+        }
+    }
+
+    // A finger takes the pull from a settle still running, and a settle waits for no finger.
+    private val pull = MutatorMutex()
+
+    /**
+     * Runs [block] while it holds the pull, with [priority] against what holds it already. A
+     * finger's pull is on the section the twist is in or on its way to, so one put down while a
+     * change runs takes hold of the section arriving, never the one fading out.
+     */
+    internal suspend fun pulling(priority: MutatePriority, block: suspend () -> Unit) {
+        pull.mutate(priority) {
+            if (priority == MutatePriority.UserInput) anchor()
+            block()
+        }
+    }
+
+    /**
+     * Puts the pull on the section in view or arriving. A pull still settling on another page
+     * (the strip moved the twist under it) eases out on its own as that page leaves view.
+     */
+    private fun anchor() {
+        val page = pager.targetPage
+        if (page != heldPage) {
+            leave(heldPage, held)
+            held = 0f
+            heldPage = page
+        }
+    }
+
+    /**
+     * A finger moving [delta] pixels along the content: the section in view gives way on the
+     * edge's curve toward [reach] pixels. A pull caught on its way back goes on from where it is.
+     * If the twist sets off for another section under the finger (a name tapped meanwhile), the
+     * finger goes on to pull that one from its place, and the pull on the section left behind
+     * eases out as it leaves.
+     */
+    internal fun pullBy(delta: Float, reach: Float) {
+        anchor()
+        held = RubberBand.offset(RubberBand.pull(held, reach) + delta, reach)
+    }
+
+    /**
+     * A move of [delta] pixels from outside a drag (an accessibility service, say): it pulls only
+     * while nothing else holds the pull, so it never writes over a settle or a finger's drag.
+     */
+    internal fun pullOutside(delta: Float, reach: Float) {
+        pull.tryMutate { pullBy(delta, reach) }
+    }
+
+    /**
+     * The finger let go, moving at [velocity] pixels a second: on to the next or back to the one
+     * before with the timed change when the pull reached [breakPx] or the release was a flick
+     * past [fling], otherwise back into place. With one section there is nowhere to go. The step
+     * is taken from the section in view or already arriving, so flicks quicker than a change each
+     * go one further. A change already running is not stopped by a pull: the pull rides on the
+     * section arriving, and only a let-go that steps again retargets the change from where it is.
+     *
+     * The pull is first put on that section, as a finger put down meanwhile would: if the twist
+     * set off for another section since the finger last moved (a name tapped), the pull left on
+     * the section it is leaving eases out, and the step comes from the arriving section's pull,
+     * which is none yet, so the twist goes where it was sent and no further.
+     */
+    internal suspend fun letGo(velocity: Float, breakPx: Float, fling: Float) {
+        var target: Int? = null
+        pull.mutate(MutatePriority.Default) {
+            anchor()
+            val step = if (count() > 1) SectionPull.step(held, velocity, breakPx, fling) else 0
+            if (step == 0) {
+                animate(held, 0f, animationSpec = GemRelease.settle()) { value, _ -> held = value }
+                return@mutate
+            }
+            val to = pager.targetPage + step
+            // The pull goes with the section it sends away and eases out as it leaves, on top of
+            // any pull still easing out of a section sent away before, so the hand-over from
+            // finger to change is unbroken for every section in view and the next finger starts
+            // clean.
+            leave(heldPage, held)
+            held = 0f
+            heldPage = to
+            target = to
+        }
+        target?.let { toPage(it) }
+    }
+
+    /** To the section [by] sections on from the one in view or arriving, with the timed change. */
+    internal suspend fun stepBy(by: Int) {
+        if (count() > 1) toPage(pager.targetPage + by)
     }
 
     /**
@@ -195,9 +386,9 @@ class PivotState internal constructor(
      * out, so the saved page is never shown first as whatever section it reads as now.
      */
     internal fun comeBack(names: List<String>) {
-        if (!held.ever) return
+        if (!kept.ever) return
         val sections = count()
-        val section = (PivotLoop.find(names, held.name, held.occurrence) ?: held.section).coerceIn(0, (sections - 1).coerceAtLeast(0))
+        val section = (PivotLoop.find(names, kept.name, kept.occurrence) ?: kept.section).coerceIn(0, (sections - 1).coerceAtLeast(0))
         val target = PivotLoop.target(pager.currentPage, section, sections)
         if (target != pager.currentPage) pager.requestScrollToPage(target)
     }
@@ -223,17 +414,17 @@ class PivotState internal constructor(
             if (was != null && was.names == now.names && was.sections == sections) {
                 val shown = PivotLoop.sectionOf(now.page, sections)
                 before = now.copy(section = shown)
-                held.keep(now.names, shown)
+                kept.keep(now.names, shown)
                 return@collect
             }
             val section = when {
                 was != null -> PivotLoop.find(now.names, was.names.getOrNull(was.section), PivotLoop.occurrence(was.names, was.section))
                     ?: was.section
-                held.ever -> PivotLoop.find(now.names, held.name, held.occurrence) ?: held.section
+                kept.ever -> PivotLoop.find(now.names, kept.name, kept.occurrence) ?: kept.section
                 else -> PivotLoop.sectionOf(now.page, sections)
             }.coerceIn(0, (sections - 1).coerceAtLeast(0))
             before = now.copy(section = section)
-            held.keep(now.names, section)
+            kept.keep(now.names, section)
             val target = PivotLoop.target(now.page, section, sections)
             if (target != now.page) {
                 try {
@@ -244,10 +435,48 @@ class PivotState internal constructor(
                     currentCoroutineContext().ensureActive()
                     val shown = PivotLoop.sectionOf(now.page, sections)
                     before = now.copy(section = shown)
-                    held.keep(now.names, shown)
+                    kept.keep(now.names, shown)
                 }
             }
         }
+    }
+
+    /**
+     * The section a timed change is bringing in from the right on its own curve, at [page], and
+     * where it stood ([cutAt], in pages from the place in view) if that change was cut short.
+     */
+    internal data class Arrival(val page: Int, val cutAt: Float? = null) {
+        /**
+         * This arrival once its change stops with the section [away] pages from view: it holds
+         * the first place it was cut at, so its placement never moves when it is cut again. One
+         * no longer on its way in (exactly in view, gone past, or not yet started), where every
+         * curve draws it alike, has nothing to hand over and ends.
+         */
+        fun cut(away: Float): Arrival? = when {
+            away <= 0f || away >= 1f -> null
+            cutAt != null -> this
+            else -> copy(cutAt = away)
+        }
+
+        companion object {
+            /**
+             * The arrival a change to [page] starts with, from [current] and its [fraction] while
+             * the pages are [moving] or not, given the one [now]. Only from rest, exactly on a
+             * page with nothing moving, does the section coming in from the right take its own
+             * curve; from anywhere else every section keeps the curve it is drawn on, an arrival
+             * a hair short of its place included.
+             */
+            fun starting(now: Arrival?, page: Int, current: Int, fraction: Float, moving: Boolean): Arrival? = when {
+                moving || fraction != 0f -> now
+                page > current -> Arrival(page)
+                else -> null
+            }
+        }
+    }
+
+    /** A pull easing out from [from] pixels, from the first frame after it was sent away. */
+    private class Leave(val from: Float) {
+        var start = -1L
     }
 
     /** The sections' names and count, the page in view, and the section held against them. */
