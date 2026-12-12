@@ -16,6 +16,19 @@ import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.focus.FocusManager
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.unit.dp
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import io.github.xerootg.gemstone.TestRecomposer
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -31,7 +44,8 @@ import java.time.Duration
 /**
  * A part waiting hidden on a return takes no taps where it is drawn, and leaves taps on what lies
  * beside it alone, even when it sits over that in layout and steps aside by its own movement, as
- * home's menu does next to the open quick list.
+ * home's menu does next to the open quick list. Keyboard focus cannot move into it either, and
+ * lets go of it when it turns hidden.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = Application::class, qualifiers = "w411dp-h891dp")
@@ -39,14 +53,16 @@ class HiddenInputTest {
     @get:Rule
     val screen = TestRecomposer()
 
-    private val returning = TransitionScope(
+    private fun returning(waiting: () -> Boolean = { true }) = TransitionScope(
         Phase.EnterBack,
         { 0.1f },
         phaseMillis = 300,
         runProgress = { 0.1f },
         runMillis = 600,
-        waiting = { true },
+        waiting = waiting,
     )
+
+    private val moves = Moves(enterBack = Move(Away(opacity = 0.4f)))
 
     private fun settle() {
         repeat(3) {
@@ -70,14 +86,14 @@ class HiddenInputTest {
         val controller = Robolectric.buildActivity(ComponentActivity::class.java).setup()
         try {
             controller.get().setContent(screen.recomposer) {
-                CompositionLocalProvider(LocalTransition provides returning) {
+                CompositionLocalProvider(LocalTransition provides returning()) {
                     Box(Modifier.fillMaxSize()) {
                         // What stays usable beside the hidden part, under it in layout.
                         Box(Modifier.fillMaxSize().clickable { below++ })
                         // Laid out over the whole screen, drawn on its right half only.
                         Box(
                             Modifier.fillMaxSize().gemMotion(
-                                Moves(enterBack = Move(Away(opacity = 0.4f))),
+                                moves,
                                 inner = Modifier.graphicsLayer {
                                     transformOrigin = TransformOrigin(1f, 0.5f)
                                     scaleX = 0.5f
@@ -97,6 +113,66 @@ class HiddenInputTest {
             assertEquals("a tap beside the hidden part lands", 1, below)
             tap(controller, w * 0.75f, h / 2f)
             assertEquals("a tap on the hidden part is swallowed", 1, below)
+        } finally {
+            controller.pause().stop().destroy()
+        }
+    }
+
+    @Test
+    fun focusCannotMoveIntoAHiddenPart() {
+        var focusManager: FocusManager? = null
+        val outside = FocusRequester()
+        var insideFocused = false
+        val controller = Robolectric.buildActivity(ComponentActivity::class.java).setup()
+        try {
+            controller.get().setContent(screen.recomposer) {
+                focusManager = LocalFocusManager.current
+                CompositionLocalProvider(LocalTransition provides returning()) {
+                    Column {
+                        Box(Modifier.size(40.dp).focusRequester(outside).focusable())
+                        Box(Modifier.gemMotion(moves)) {
+                            Box(Modifier.size(40.dp).onFocusChanged { insideFocused = it.isFocused }.focusable())
+                        }
+                    }
+                }
+            }
+            settle()
+            outside.requestFocus()
+            settle()
+            focusManager!!.moveFocus(FocusDirection.Next)
+            settle()
+            assertFalse("focus moved into the hidden part", insideFocused)
+        } finally {
+            controller.pause().stop().destroy()
+        }
+    }
+
+    @Test
+    fun focusLeavesAPartThatTurnsHidden() {
+        val waiting = mutableStateOf(false)
+        val inside = FocusRequester()
+        var insideFocused = false
+        val controller = Robolectric.buildActivity(ComponentActivity::class.java).setup()
+        try {
+            controller.get().setContent(screen.recomposer) {
+                CompositionLocalProvider(LocalTransition provides returning { waiting.value }) {
+                    Box(Modifier.gemMotion(moves)) {
+                        Box(
+                            Modifier.size(40.dp)
+                                .focusRequester(inside)
+                                .onFocusChanged { insideFocused = it.isFocused }
+                                .focusable(),
+                        )
+                    }
+                }
+            }
+            settle()
+            inside.requestFocus()
+            settle()
+            assertTrue("the visible part takes focus", insideFocused)
+            waiting.value = true
+            settle()
+            assertFalse("the hidden part still holds focus", insideFocused)
         } finally {
             controller.pause().stop().destroy()
         }

@@ -19,7 +19,12 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.foundation.focusGroup
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
@@ -176,12 +181,19 @@ class GemNavigator<S>(
 /**
  * Makes a page that must not act ignore every way in: touches are swallowed before the content
  * sees them, the page leaves the accessibility tree so a screen reader or switch cannot press
- * it, and keys meant for something on it stop here (back still goes through, so it can cancel
- * the transition). The leaving screen gets this: touches fall through the arriving screen's
- * empty parts, and a second tap there would act twice. Both pages of a flip get it too, and so
- * does any part of a screen while it cannot be seen (see [gemMotion]).
+ * it, keyboard focus cannot move into it and lets go of anything on it that already held it,
+ * and keys meant for something on it stop here (back still goes through, so it can cancel the
+ * transition). The leaving screen gets this: touches fall through the arriving screen's empty
+ * parts, and a second tap there would act twice. Both pages of a flip get it too, and so does
+ * any part of a screen while it cannot be seen (see [gemMotion]).
  */
-internal fun Modifier.ignoreInput(): Modifier = this
+internal fun Modifier.ignoreInput(): Modifier = composed {
+    val focus = LocalFocusManager.current
+    // Seen when the block arrives as well as on later changes, so focus already inside goes too.
+    onFocusChanged { if (it.hasFocus) focus.clearFocus(force = true) }
+        .focusProperties { onEnter = { cancelFocusChange() } }
+        .focusGroup()
+}
     .clearAndSetSemantics {}
     .onPreviewKeyEvent { it.key != Key.Back }
     .pointerInput(Unit) {
