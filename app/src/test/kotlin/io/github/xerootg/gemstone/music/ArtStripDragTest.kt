@@ -50,4 +50,18 @@ class ArtStripDragTest {
         val shown = stripDrag(0.6f, hasNext = false, hasPrevious = false)
         assertEquals(0.6f, stripTravel(shown, hasNext = false, hasPrevious = false), 0.001f)
     }
+
+    @Test
+    fun aCoverCaughtFurtherOutThanItGivesMovesOneForOne() {
+        // Within the give, a caught cover is picked up where it shows.
+        val near = StripGive / 2f
+        assertTrue(!caughtBeyondGive(near))
+        assertEquals(near, stripDrag(stripTravel(near, hasNext = false, hasPrevious = false), hasNext = false, hasPrevious = false), 0.001f)
+        // A song still arriving can stand further out than giving way reaches: that drag is one for one.
+        assertTrue(caughtBeyondGive(0.6f))
+        assertTrue(caughtBeyondGive(-0.6f))
+        val travel = stripTravel(0.6f, hasNext = true, hasPrevious = true)
+        assertEquals(0.6f, stripDrag(travel, hasNext = true, hasPrevious = true), 0f)
+        assertEquals(0.59f, stripDrag(travel - 0.01f, hasNext = true, hasPrevious = true), 0.0001f)
+    }
 }

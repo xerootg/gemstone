@@ -494,6 +494,8 @@ private fun ArtStrip(
     var held by remember { mutableStateOf<Float?>(null) }
     // How far the finger has carried the strip, which toward no song is more than it shows.
     var travel by remember { mutableFloatStateOf(0f) }
+    // Set for a drag that caught the cover further out than giving way reaches; see caughtBeyondGive.
+    var free by remember { mutableStateOf(false) }
     val fling by rememberUpdatedState(gemFlingSpeed())
     val scope = rememberCoroutineScope()
     val latest by rememberUpdatedState(Triple(index, queue.size, repeat))
@@ -578,13 +580,13 @@ private fun ArtStrip(
                 .draggable(
                     rememberDraggableState { delta ->
                         travel = (travel + delta / widthPx).coerceIn(-1f, 1f)
-                        held = stripDrag(travel, hasNeighbour(1), hasNeighbour(-1))
+                        held = stripDrag(travel, free || hasNeighbour(1), free || hasNeighbour(-1))
                     },
                     Orientation.Horizontal,
                     onDragStarted = {
-                        travel = stripTravel(slide.value, hasNeighbour(1), hasNeighbour(-1))
-                        // Drawn from the travel at once, so the cover never jumps on the first move.
-                        held = stripDrag(travel, hasNeighbour(1), hasNeighbour(-1))
+                        held = slide.value
+                        free = caughtBeyondGive(slide.value)
+                        travel = stripTravel(slide.value, free || hasNeighbour(1), free || hasNeighbour(-1))
                         scope.launch { slide.stop() }
                     },
                     onDragStopped = { velocity ->

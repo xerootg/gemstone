@@ -2,6 +2,7 @@ package io.github.xerootg.gemstone.music
 
 import io.github.xerootg.gemstone.motion.GemRelease
 import io.github.xerootg.gemstone.motion.RubberBand
+import kotlin.math.abs
 
 // How the now-playing cover answers a finger. Places and travel are shares of the strip's width,
 // negative toward the next song (the finger moving left) and positive toward the previous one,
@@ -27,6 +28,13 @@ fun stripRelease(at: Float, velocity: Float, fling: Float): Int =
  */
 fun stripDrag(travel: Float, hasNext: Boolean, hasPrevious: Boolean): Float =
     if (if (travel < 0f) hasNext else hasPrevious) travel.coerceIn(-1f, 1f) else RubberBand.offset(travel, StripGive)
+
+/**
+ * Whether a cover caught at [shown] stands further out than giving way could ever draw it, as a
+ * song still arriving can. Such a drag moves the cover one for one, as toward a song, so it
+ * neither jumps on the touch nor sticks; let go, it settles back as usual.
+ */
+fun caughtBeyondGive(shown: Float): Boolean = abs(shown) >= StripGive
 
 /** The finger travel that draws the cover at [shown]: the inverse of [stripDrag], for a drag caught mid-move. */
 fun stripTravel(shown: Float, hasNext: Boolean, hasPrevious: Boolean): Float =

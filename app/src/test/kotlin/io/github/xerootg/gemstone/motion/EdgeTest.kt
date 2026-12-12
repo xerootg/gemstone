@@ -95,9 +95,9 @@ class EdgeTest {
         val edge = edge()
         edge.applyToScroll(Offset(0f, 100f), NestedScrollSource.UserInput) { Offset.Zero }
         var handed: Offset? = null
-        // Back by less than the pull: the list itself never hears it.
+        // Back by less than the pull: the list itself is offered nothing of it.
         edge.applyToScroll(Offset(0f, -60f), NestedScrollSource.UserInput) { handed = it; it }
-        assertEquals(null, handed)
+        assertEquals(Offset.Zero, handed)
         assertEquals(RubberBand.offset(40f, 2000f * RubberBand.ListReach), edge.offset.y, 0.01f)
         // Back by more: the rest scrolls the list, and the content is home.
         edge.applyToScroll(Offset(0f, -100f), NestedScrollSource.UserInput) { handed = it; it }

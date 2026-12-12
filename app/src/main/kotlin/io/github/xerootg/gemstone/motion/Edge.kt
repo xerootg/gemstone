@@ -162,7 +162,8 @@ internal class EdgeEffect : OverscrollEffect {
         val (relaxY, pullY) = relax(delta.y, offset.y, viewport.height)
         val relaxed = Offset(relaxX, relaxY)
         val rest = delta - relaxed
-        val left = if (rest == Offset.Zero) Offset.Zero else rest - performScroll(rest)
+        // Called even with nothing left, as every scroll must pass through it once.
+        val left = rest - performScroll(rest)
         offset = Offset(
             RubberBand.offset(pullX + left.x, limitOf(viewport.width)),
             RubberBand.offset(pullY + left.y, limitOf(viewport.height)),
