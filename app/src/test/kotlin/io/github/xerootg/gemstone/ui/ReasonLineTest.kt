@@ -15,6 +15,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.ViewRootForTest
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
@@ -74,6 +75,21 @@ class ReasonLineTest {
         assertTrue("its end gives way to an ellipsis", laid.layout.isLineEllipsized(ReasonLines - 1))
         // The fixed words come first, so they are all on the first line, whole.
         assertTrue(laid.layout.getLineEnd(0) >= "cannot be played right now:".length)
+    }
+
+    @Test
+    fun aFadeOnTheWordsDrawsThemRatherThanClippingThemToTheRoomTheyDoNotTake() {
+        compose {
+            Box(Modifier.offset(gemUnits(16f), gemUnits(300f)).width(gemUnits(200f))) {
+                ReasonLine("its source keeps no ratings", baseline = 13f, inner = Modifier.graphicsLayer { alpha = 0.5f })
+            }
+        }
+        val view = controller!!.get().window.decorView
+        val bitmap = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
+        (root() as View).draw(Canvas(bitmap))
+        val pixels = IntArray(bitmap.width * bitmap.height)
+        bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
+        assertTrue("the faded words are drawn", pixels.any { (it ushr 24) > 0x10 })
     }
 
     private class Laid(val bounds: Rect, val layout: TextLayoutResult)

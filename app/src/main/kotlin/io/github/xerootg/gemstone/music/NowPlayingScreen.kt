@@ -450,7 +450,8 @@ private fun NowPlayingPage(
 /**
  * The reason line over the group of controls laid out at [places]: hung from the left, its last
  * baseline a unit above the group's topmost rings ([reasonBaselineOf]), and ending above the
- * heart's ring. A screen reader says it as it appears, since focus stays where it was.
+ * heart's ring. [modifier] moves the words themselves, as the page's motion does. A screen reader
+ * says it as it appears, since focus stays where it was.
  */
 @Composable
 internal fun NowPlayingReason(line: String, places: NowPlayingPlaces, modifier: Modifier = Modifier) {
@@ -458,8 +459,9 @@ internal fun NowPlayingReason(line: String, places: NowPlayingPlaces, modifier: 
         line,
         baseline = 0f,
         modifier = Modifier.offset(x = gemUnits(16f), y = gemUnits(reasonBaselineOf(places)))
-            .width(gemUnits(ReasonLineEnd - 16f)).then(modifier)
+            .width(gemUnits(ReasonLineEnd - 16f))
             .semantics { liveRegion = LiveRegionMode.Polite },
+        inner = modifier,
     )
 }
 

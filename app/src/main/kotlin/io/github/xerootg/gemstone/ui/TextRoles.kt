@@ -157,10 +157,11 @@ fun Explain(text: CharSequence, modifier: Modifier = Modifier, form: Boolean = f
  * the buttons, rather than being shrunk. It never takes more than [ReasonLines] lines, so what
  * stands above it can keep clear: a reason that would run longer ends in an ellipsis, so one that
  * carries a name puts its fixed words first and only the name is cut. A screen reader hears it
- * whole. It takes no room of its own.
+ * whole. It takes no room of its own; [inner] goes on the text itself, inside that, so a layer
+ * there, such as the page's motion fading it, is the text's own size and does not clip it away.
  */
 @Composable
-fun ReasonLine(text: CharSequence, baseline: Float, modifier: Modifier = Modifier) {
+fun ReasonLine(text: CharSequence, baseline: Float, modifier: Modifier = Modifier, inner: Modifier = Modifier) {
     val line = rememberWaitingLine(text, busy = false, holdBack = 0) ?: return
     val bottom = gemUnits(baseline)
     GemText(
@@ -172,6 +173,7 @@ fun ReasonLine(text: CharSequence, baseline: Float, modifier: Modifier = Modifie
                 val last = placed[LastBaseline].takeIf { it != AlignmentLine.Unspecified } ?: placed.height
                 layout(placed.width, 0) { placed.place(0, bottom.roundToPx() - last) }
             }
+            .then(inner)
             .then(line.spoken),
         color = LocalPalette.current.text.copy(alpha = Dimmed),
         maxLines = ReasonLines,
