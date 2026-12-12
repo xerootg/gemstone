@@ -3,18 +3,17 @@ package io.github.xerootg.gemstone.apps
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import io.github.xerootg.gemstone.LocalOpen
 import io.github.xerootg.gemstone.GemApp
 import io.github.xerootg.gemstone.data.AppEntry
 import io.github.xerootg.gemstone.data.NotificationService
 import io.github.xerootg.gemstone.data.Note
 import io.github.xerootg.gemstone.ui.LocalOverlay
-import io.github.xerootg.gemstone.ui.LocalPalette
 import io.github.xerootg.gemstone.ui.RowPicture
 import io.github.xerootg.gemstone.ui.RowPictureLarge
 import io.github.xerootg.gemstone.ui.GemRow
 import io.github.xerootg.gemstone.ui.gemUnits
+import io.github.xerootg.gemstone.ui.TitleTone
 import kotlinx.coroutines.launch
 
 fun launchApp(app: GemApp, entry: AppEntry) {
@@ -50,7 +49,6 @@ fun AppListRow(
     val overlay = LocalOverlay.current
     val open = LocalOpen.current
     val scope = rememberCoroutineScope()
-    val palette = LocalPalette.current
     val current = notes.orEmpty()
     GemRow(
         title = entry.label,
@@ -60,11 +58,7 @@ fun AppListRow(
             current.isEmpty() -> null
             else -> noteLine(current)
         },
-        titleColor = when {
-            hidden -> palette.faint
-            current.isEmpty() -> Color.Unspecified
-            else -> palette.accent
-        },
+        tone = if (hidden) TitleTone.Greyed else TitleTone.Full,
         leading = if (app.prefs.showIcons) ({ AppIcon(app.apps, entry, gemUnits(if (largeIcon) RowPictureLarge else RowPicture)) }) else null,
         pictureRow = largeIcon,
         onLongClick = { scope.launch { showAppMenu(app, overlay, open, entry, current) } },

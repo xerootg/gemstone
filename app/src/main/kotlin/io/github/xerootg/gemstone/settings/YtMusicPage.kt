@@ -46,6 +46,12 @@ import io.github.xerootg.gemstone.ui.Explain
 import io.github.xerootg.gemstone.ui.waiting
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import io.github.xerootg.gemstone.ui.SettingRow
+import io.github.xerootg.gemstone.ui.SettingLink
+import io.github.xerootg.gemstone.ui.ChoiceGroup
+import io.github.xerootg.gemstone.ui.ChoiceOption
+import io.github.xerootg.gemstone.ui.SettingsTop
+import io.github.xerootg.gemstone.ui.SettingsLead
 
 /** What turning on YouTube Music or YouTube videos means, in plain sentences. */
 private const val YtHint = "youtube music and youtube videos use the service's unofficial web interfaces, so they can stop working " +
@@ -86,34 +92,28 @@ internal fun YtMusicSettings(app: GemApp, open: (Screen, HeroOrigin?) -> Unit) {
     Explain(YtHint)
     Spacer(Modifier.height(gemUnits(8f)))
     Explain(YtMusicDetail)
-    ChoiceGroup {
-        SettingRow("on", selected = musicOn, spoken = "youtube music, on") {
+    ChoiceGroup(
+        listOf(ChoiceOption(true, "on", spoken = "youtube music, on"), ChoiceOption(false, "off", spoken = "youtube music, off")),
+        musicOn,
+    ) { choice ->
+        if (!choice && musicOn && !videosOn && mayBeSignedIn) {
+            confirmOff = "music"
+        } else {
             confirmOff = null
-            prefs.chooseYtMusic(true)
-        }
-        SettingRow("off", selected = !musicOn, spoken = "youtube music, off") {
-            if (musicOn && !videosOn && mayBeSignedIn) {
-                confirmOff = "music"
-            } else {
-                confirmOff = null
-                prefs.chooseYtMusic(false)
-            }
+            prefs.chooseYtMusic(choice)
         }
     }
     Spacer(Modifier.height(gemUnits(12f)))
     Explain(YtVideosDetail)
-    ChoiceGroup {
-        SettingRow("on", selected = videosOn, spoken = "youtube videos, on") {
+    ChoiceGroup(
+        listOf(ChoiceOption(true, "on", spoken = "youtube videos, on"), ChoiceOption(false, "off", spoken = "youtube videos, off")),
+        videosOn,
+    ) { choice ->
+        if (!choice && videosOn && !musicOn && mayBeSignedIn) {
+            confirmOff = "videos"
+        } else {
             confirmOff = null
-            prefs.chooseYtVideos(true)
-        }
-        SettingRow("off", selected = !videosOn, spoken = "youtube videos, off") {
-            if (videosOn && !musicOn && mayBeSignedIn) {
-                confirmOff = "videos"
-            } else {
-                confirmOff = null
-                prefs.chooseYtVideos(false)
-            }
+            prefs.chooseYtVideos(choice)
         }
     }
     val pending = confirmOff

@@ -43,6 +43,7 @@ import io.github.xerootg.gemstone.ui.Explain
 import io.github.xerootg.gemstone.ui.GroupGap
 import io.github.xerootg.gemstone.ui.Heading
 import kotlinx.coroutines.delay
+import io.github.xerootg.gemstone.ui.SettingRow
 
 /** How often the room taken is read again while the page is open, so it follows downloads and playing. */
 private const val UsageEveryMs = 2_000L

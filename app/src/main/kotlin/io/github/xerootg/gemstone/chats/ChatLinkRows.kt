@@ -10,7 +10,6 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import io.github.xerootg.gemstone.GemApp
 import io.github.xerootg.gemstone.LocalOpen
@@ -34,6 +33,7 @@ import io.github.xerootg.gemstone.ui.RowPicture
 import io.github.xerootg.gemstone.ui.RowPictureLarge
 import io.github.xerootg.gemstone.ui.gemUnits
 import io.github.xerootg.gemstone.ui.rememberReturns
+import io.github.xerootg.gemstone.ui.TitleTone
 
 /** The owner's name for a link on its initial, with [entry]'s icon on the corner while app icons are on. */
 @Composable
@@ -86,7 +86,7 @@ fun ChatLinkPinRow(app: GemApp, pin: Pin.ChatLink) {
         title = title,
         detail = line,
         detailLines = if (blocked != null) AllLines else 2,
-        titleColor = if (blocked != null) palette.faint else Color.Unspecified,
+        tone = if (blocked != null) TitleTone.Greyed else TitleTone.Full,
         leading = { ChatPicture(app, name, entry, RowPicture) },
         onLongClick = menu,
         description = listOfNotNull(name, pin.app, line).joinToString(", "),
@@ -151,7 +151,7 @@ fun ChatLinkRow(app: GemApp, link: ChatLink, entry: AppEntry, modifier: Modifier
         modifier = modifier,
         detail = target?.kind ?: NOT_READ,
         detailLines = if (target == null) AllLines else 2,
-        titleColor = if (target == null) palette.faint else Color.Unspecified,
+        tone = if (target == null) TitleTone.Greyed else TitleTone.Full,
         leading = { ChatPicture(app, link.name, entry, RowPictureLarge) },
         pictureRow = true,
         quick = true,

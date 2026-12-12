@@ -19,6 +19,8 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import io.github.xerootg.gemstone.ui.Explain
 import io.github.xerootg.gemstone.ui.GroupGap
 import io.github.xerootg.gemstone.ui.Heading
+import io.github.xerootg.gemstone.ui.SettingRow
+import io.github.xerootg.gemstone.ui.SettingLink
 
 /**
  * The scrobbling page: what it does, how sending goes, a row to the ListenBrainz account, the

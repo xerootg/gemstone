@@ -50,6 +50,7 @@ import io.github.xerootg.gemstone.music.StandIn
 import androidx.compose.ui.unit.sp
 import io.github.xerootg.gemstone.ui.GemType
 import io.github.xerootg.gemstone.ui.gemUnits
+import io.github.xerootg.gemstone.ui.chosenAlpha
 
 /**
  * A held picture's look: a soft highlight over it and a thin frame just inside its edge, both
@@ -196,7 +197,7 @@ private val SongStandIn = GemType.Detail.copy(lineHeight = 20.sp)
 
 /**
  * A row of one name, such as a genre or an artist. A row that is one of a set of choices has
- * [selected] set, and the chosen one is marked in the accent; a row that cannot be used is greyed
+ * [selected] set, and the chosen one is at full brightness, the rest dimmed; a row that cannot be used is greyed
  * with [blocked] under it saying why. A screen reader hears either state.
  */
 @Composable
@@ -225,7 +226,7 @@ internal fun NameRow(
     ) {
         val color = when {
             !usable -> palette.text.copy(alpha = 0.4f)
-            selected == true -> palette.accent
+            selected != null -> palette.text.copy(alpha = chosenAlpha(selected))
             else -> palette.text
         }
         RowText(name, GemType.Name, color, Modifier.padding(start = gemUnits(8f)).hangFrom(10f, GemType.Name).trackPlace(place), glow = hold::level)

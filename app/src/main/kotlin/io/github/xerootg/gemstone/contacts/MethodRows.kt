@@ -15,7 +15,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.platform.LocalDensity
 import io.github.xerootg.gemstone.GemApp
@@ -38,6 +37,7 @@ import io.github.xerootg.gemstone.ui.BadgeShare
 import io.github.xerootg.gemstone.ui.Badged
 import io.github.xerootg.gemstone.ui.gemUnits
 import io.github.xerootg.gemstone.ui.rememberReturns
+import io.github.xerootg.gemstone.ui.TitleTone
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -74,7 +74,7 @@ fun MethodRow(app: GemApp, contact: Contact, method: AppMethod, methods: List<Ap
         title = title,
         detail = method.blocked ?: method.appName,
         detailLines = if (method.blocked != null) AllLines else 2,
-        titleColor = if (method.blocked != null) palette.faint else Color.Unspecified,
+        tone = if (method.blocked != null) TitleTone.Greyed else TitleTone.Full,
         leading = entry?.takeIf { app.prefs.showIcons }?.let { { AppIcon(app.apps, it) } },
         onLongClick = menu,
         quick = true,
@@ -126,7 +126,7 @@ fun MethodPinRow(app: GemApp, pin: Pin.Method, requestContacts: () -> Unit) {
         title = title,
         detail = blocked ?: words,
         detailLines = if (blocked != null) AllLines else 2,
-        titleColor = if (blocked != null) palette.faint else Color.Unspecified,
+        tone = if (blocked != null) TitleTone.Greyed else TitleTone.Full,
         leading = { Badged(RowPicture, { InitialTile(pin.name) }, entry?.takeIf { app.prefs.showIcons }?.let { { AppIcon(app.apps, it, gemUnits(RowPicture * BadgeShare)) } }) },
         onLongClick = menu,
         description = "${pin.name}, $appName, ${blocked ?: words}",

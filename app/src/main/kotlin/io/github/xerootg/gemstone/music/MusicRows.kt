@@ -57,6 +57,7 @@ import io.github.xerootg.gemstone.ui.brightenWith
 import io.github.xerootg.gemstone.ui.hangFrom
 import io.github.xerootg.gemstone.ui.rootRect
 import io.github.xerootg.gemstone.ui.gemUnits
+import io.github.xerootg.gemstone.ui.chosenAlpha
 
 /** Remembers where something was last laid out, for a hero to fly from; not state, so it never recomposes. */
 class Place {
@@ -67,8 +68,9 @@ fun Modifier.trackPlace(place: Place): Modifier = onGloballyPositioned { place.r
 
 /**
  * A song, or anything else listed the same way: its name and a detail line, 64 units tall. In
- * the song list of now playing the position in the queue stands at the left and [highlight]
- * marks the current song. A row with nothing to offer on a hold passes no [onLongClick]. With
+ * the song list of now playing the position in the queue stands at the left and [playing] marks
+ * the current song: it at full brightness, the others dimmed, and with no current song known
+ * ([playing] null) none is dimmed. A row with nothing to offer on a hold passes no [onLongClick]. With
  * no detail the name sits lower, where an album page's larger names sit. An item kept on the
  * phone ([onPhone]) has a small dimmed mark where the detail line starts, the line moved past it.
  */
@@ -78,7 +80,7 @@ fun SongRow(
     detail: String?,
     modifier: Modifier = Modifier,
     number: String? = null,
-    highlight: Boolean = false,
+    playing: Boolean? = null,
     style: TextStyle = GemType.Song,
     onPhone: Boolean = false,
     onLongClick: (() -> Unit)?,
@@ -99,7 +101,7 @@ fun SongRow(
         RowText(
             title,
             style,
-            if (highlight) palette.accent else palette.text,
+            palette.text.copy(alpha = playing?.let(::chosenAlpha) ?: 1f),
             Modifier.padding(start = gemUnits(left)).then(
                 // Alone, the name keeps one baseline whatever its size, so a smaller name sits
                 // where the album page's larger one does rather than riding up.

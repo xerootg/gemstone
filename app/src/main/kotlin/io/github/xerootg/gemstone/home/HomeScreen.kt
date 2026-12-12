@@ -142,6 +142,7 @@ import io.github.xerootg.gemstone.ui.RoundSpec
 import io.github.xerootg.gemstone.ui.RowText
 import io.github.xerootg.gemstone.ui.RunOut
 import io.github.xerootg.gemstone.ui.GemIcon
+import io.github.xerootg.gemstone.ui.TitleTone
 import kotlin.math.roundToInt
 
 /** 0 = main menu in front, 1 = quick list in front. */
@@ -742,7 +743,7 @@ private fun PinRows(
                     title = place.name,
                     detail = blocked ?: place.address,
                     detailLines = if (blocked != null) AllLines else 2,
-                    titleColor = if (blocked != null) palette.faint else Color.Unspecified,
+                    tone = if (blocked != null) TitleTone.Greyed else TitleTone.Full,
                     leading = { InitialTile(place.name) },
                     onLongClick = unpin,
                     onClick = { nav.go(app, context, place) },
@@ -766,7 +767,7 @@ private fun PinRows(
                 GemRow(
                     title = name,
                     detail = line,
-                    titleColor = if (what is Pinned.Unavailable) palette.faint else Color.Unspecified,
+                    tone = if (what is Pinned.Unavailable) TitleTone.Greyed else TitleTone.Full,
                     leading = { InitialTile(name) },
                     onLongClick = {
                         // A firing that failed says why at the top, where the automation page
