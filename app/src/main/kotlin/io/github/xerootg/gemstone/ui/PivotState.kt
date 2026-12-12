@@ -320,9 +320,12 @@ class PivotState internal constructor(
     /**
      * A finger moving [delta] pixels along the content: the section in view gives way on the
      * edge's curve toward [reach] pixels. A pull caught on its way back goes on from where it is.
+     * If the twist sets off for another section under the finger (a name tapped meanwhile), the
+     * finger goes on to pull that one from its place, and the pull on the section left behind
+     * eases out as it leaves.
      */
     internal fun pullBy(delta: Float, reach: Float) {
-        if (held == 0f) heldPage = pager.targetPage
+        anchor()
         held = RubberBand.offset(RubberBand.pull(held, reach) + delta, reach)
     }
 

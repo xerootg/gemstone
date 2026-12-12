@@ -300,6 +300,40 @@ class PivotPullTest {
         }
     }
 
+    /**
+     * A name tapped while a finger holds the content: the twist sets off for that section, the
+     * pull left on the old one eases out with it, and the finger goes on to pull the new one.
+     */
+    @Test
+    fun aChangeStartedUnderAHeldPullMovesThePullToTheArrivingSection() {
+        val (controller, seen) = compose()
+        try {
+            val start = seen.pivot.pager.currentPage
+            drag(controller, dx = -5f, steps = 4, stepMillis = 100, lift = false)
+            frame(controller)
+            val pulled = seen.pivot.held
+            assertTrue("pulled: $pulled", pulled < 0f)
+            assertEquals(start, seen.pivot.heldPage)
+            screen.launch { seen.pivot.toPage(start + 1) }
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(32))
+            frame(controller)
+            // The finger moves on a little.
+            val view = controller.get().window.decorView
+            view.dispatchTouchEvent(MotionEvent.obtain(lastDown, lastTouch + 100, MotionEvent.ACTION_MOVE, 300f - 25f, 500f, 0))
+            frame(controller)
+            assertEquals("the pull is on the arriving section", start + 1, seen.pivot.heldPage)
+            assertTrue("the old pull eases out", seen.pivot.leaving(start) != 0f)
+            assertTrue("and was not added to by the finger", abs(seen.pivot.leaving(start)) <= abs(pulled) + 0.01f)
+            view.dispatchTouchEvent(MotionEvent.obtain(lastDown, lastTouch + 400, MotionEvent.ACTION_UP, 300f - 25f, 500f, 0))
+            settle(controller)
+            assertEquals(1, seen.pivot.settledSection)
+            assertEquals(0f, seen.pivot.held, 0f)
+            assertFalse(seen.pivot.anyLeaving)
+        } finally {
+            controller.pause().stop().destroy()
+        }
+    }
+
     @Test
     fun aLongPullFlickedBackIsCalledOff() {
         val (controller, seen) = compose()
