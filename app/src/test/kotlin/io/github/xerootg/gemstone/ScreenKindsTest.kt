@@ -3,6 +3,7 @@ package io.github.xerootg.gemstone
 import io.github.xerootg.gemstone.motion.ScreenMotion
 import io.github.xerootg.gemstone.settings.SettingPage
 import io.github.xerootg.gemstone.sources.Account
+import io.github.xerootg.gemstone.videos.PlainListMoves
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -51,6 +52,13 @@ class ScreenKindsTest {
     fun libraryTwistPagesAreSectionLists() {
         listOf(Screen.Music, Screen.Contacts, Screen.Calendar, Screen.Podcasts, Screen.Videos, Screen.Automation())
             .forEach { assertEquals("$it", ScreenMotion.SectionList, it.motion) }
+    }
+
+    /** With no twist, the videos page is a plain list and still rises in and sinks back as one. */
+    @Test
+    fun thePlainVideosListKeepsAListsMoves() {
+        assertEquals(ScreenMotion.LibraryList.content, PlainListMoves)
+        assertEquals(65f, PlainListMoves.enterForward!!.away.y, 0f)
     }
 
     /**

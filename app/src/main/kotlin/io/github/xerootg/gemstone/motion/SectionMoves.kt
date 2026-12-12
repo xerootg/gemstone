@@ -66,8 +66,13 @@ object SectionPull {
      * Which way letting go with the content [shown] pixels off its place, the finger moving at
      * [velocity] pixels a second, changes section: 1 on to the next (the finger moving left), -1
      * back, 0 to settle. [breakPx] is [Break] in pixels and [fling] the strip's flick speed; a
-     * flick back against a pull calls it off.
+     * flick back against a pull calls it off, however far the pull went.
      */
-    fun step(shown: Float, velocity: Float, breakPx: Float, fling: Float): Int =
-        if (breakPx <= 0f) 0 else GemRelease.target(-shown / breakPx, -velocity, fling, reach = 1f).coerceIn(-1, 1)
+    fun step(shown: Float, velocity: Float, breakPx: Float, fling: Float): Int {
+        if (breakPx <= 0f) return 0
+        // A pull at or past the break counts as exactly one step out, so a flick back from any
+        // length of pull lands on the section it started from rather than going on.
+        val position = (-shown / breakPx).coerceIn(-1f, 1f)
+        return GemRelease.target(position, -velocity, fling, reach = 1f).coerceIn(-1, 1)
+    }
 }

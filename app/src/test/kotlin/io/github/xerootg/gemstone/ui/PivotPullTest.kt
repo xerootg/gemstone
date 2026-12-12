@@ -131,7 +131,8 @@ class PivotPullTest {
             settle(controller, millis = 50)
             val pulled = seen.shown(0)
             assertTrue("moved left, by ${rest.left - pulled.left}", rest.left - pulled.left > 10f)
-            assertTrue("less than half the finger", rest.left - pulled.left < 100f)
+            // The finger moved 60 pixels; the edge's curve gives at most half of that.
+            assertTrue("less than half the finger", rest.left - pulled.left <= 0.5f * 60f + 0.5f)
             assertEquals("its size kept", rest.width, pulled.width, 0.5f)
             assertEquals(0, seen.pivot.section)
             // No neighbour is brought in to show beside it.
@@ -176,6 +177,51 @@ class PivotPullTest {
             settle(controller)
             // Rightward goes back, round to the last.
             assertEquals(2, seen.pivot.settledSection)
+        } finally {
+            controller.pause().stop().destroy()
+        }
+    }
+
+    @Test
+    fun twoFlicksQuickerThanAChangeGoTwoSections() {
+        val (controller, seen) = compose()
+        try {
+            drag(controller, dx = -8f, steps = 8, stepMillis = 4, lift = true)
+            // Well inside the change's 14 frames, the next flick lands on the section arriving.
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(80))
+            assertTrue("the first change still running", seen.pivot.pager.isScrollInProgress)
+            drag(controller, dx = -8f, steps = 8, stepMillis = 4, lift = true)
+            settle(controller)
+            assertEquals(2, seen.pivot.settledSection)
+            assertEquals(0f, seen.pivot.held, 0f)
+            assertEquals(0f, seen.pivot.leaving, 0f)
+        } finally {
+            controller.pause().stop().destroy()
+        }
+    }
+
+    @Test
+    fun aLongPullFlickedBackIsCalledOff() {
+        val (controller, seen) = compose()
+        try {
+            val rest = seen.shown(0)
+            drag(controller, dx = -20f, steps = 12, stepMillis = 100, lift = false)
+            settle(controller, millis = 50)
+            assertTrue("pulled past the break", rest.left - seen.shown(0).left > 20f)
+            // Then a quick move back the other way before letting go.
+            val view = controller.get().window.decorView
+            var time = lastTouch
+            var x = 300f - 20f * 12
+            repeat(6) {
+                time += 4
+                x += 10f
+                view.dispatchTouchEvent(MotionEvent.obtain(lastDown, time, MotionEvent.ACTION_MOVE, x, 500f, 0))
+                shadowOf(Looper.getMainLooper()).idle()
+            }
+            view.dispatchTouchEvent(MotionEvent.obtain(lastDown, time, MotionEvent.ACTION_UP, x, 500f, 0))
+            settle(controller)
+            assertEquals(0, seen.pivot.settledSection)
+            assertEquals(rest.left, seen.shown(0).left, 0.5f)
         } finally {
             controller.pause().stop().destroy()
         }

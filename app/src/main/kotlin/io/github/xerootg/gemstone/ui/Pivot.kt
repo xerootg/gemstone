@@ -141,7 +141,11 @@ fun GemPivot(
                     // for it is taken back out, so only the section change and a pull move it.
                     val away = index - pager.currentPage - pager.currentPageOffsetFraction
                     val at = movesOf.value(pivot.sectionOf(index)).at(away, entering = index == pivot.arriving)
-                    val held = if (index == pivot.heldPage) pivot.held else 0f
+                    val held = when (index) {
+                        pivot.heldPage -> pivot.held
+                        pivot.leavingPage -> pivot.leaving
+                        else -> 0f
+                    }
                     translationX = -away * size.width + canvasPx(at.x, size.width) + held
                     alpha = at.alpha
                 },

@@ -24,6 +24,7 @@ import io.github.xerootg.gemstone.motion.RubberBand
 import io.github.xerootg.gemstone.motion.SectionMoves
 import io.github.xerootg.gemstone.motion.SectionPull
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.currentCoroutineContext
@@ -225,12 +226,44 @@ class PivotState internal constructor(
     internal var heldPage by mutableIntStateOf(0)
         private set
 
+    /**
+     * How far the content of [leavingPage] still stands off its place from the pull that sent it
+     * away: it eases out as that section leaves, apart from whatever a new finger does.
+     */
+    internal var leaving by mutableFloatStateOf(0f)
+        private set
+
+    internal var leavingPage by mutableIntStateOf(-1)
+        private set
+
     // A finger takes the pull from a settle still running, and a settle waits for no finger.
     private val pull = MutatorMutex()
 
-    /** Runs [block] while it holds the pull, with [priority] against what holds it already. */
+    // A newer leave takes over from an older one still easing out.
+    private val leave = MutatorMutex()
+
+    /**
+     * Runs [block] while it holds the pull, with [priority] against what holds it already. A
+     * finger's pull is on the section the twist is in or on its way to, so one put down while a
+     * change runs takes hold of the section arriving, never the one fading out.
+     */
     internal suspend fun pulling(priority: MutatePriority, block: suspend () -> Unit) {
-        pull.mutate(priority) { block() }
+        pull.mutate(priority) {
+            if (priority == MutatePriority.UserInput) anchor()
+            block()
+        }
+    }
+
+    /**
+     * Puts the pull on the section in view or arriving. A pull still settling on another page
+     * (the strip moved the twist under it) is dropped: that page is on its way out of view.
+     */
+    private fun anchor() {
+        val page = pager.targetPage
+        if (page != heldPage) {
+            held = 0f
+            heldPage = page
+        }
     }
 
     /**
@@ -238,22 +271,39 @@ class PivotState internal constructor(
      * edge's curve toward [reach] pixels. A pull caught on its way back goes on from where it is.
      */
     internal fun pullBy(delta: Float, reach: Float) {
-        if (held == 0f) heldPage = pager.currentPage
+        if (held == 0f) heldPage = pager.targetPage
         held = RubberBand.offset(RubberBand.pull(held, reach) + delta, reach)
     }
 
     /**
      * The finger let go, moving at [velocity] pixels a second: on to the next or back to the one
      * before with the timed change when the pull reached [breakPx] or the release was a flick
-     * past [fling], otherwise back into place. With one section there is nowhere to go.
+     * past [fling], otherwise back into place. With one section there is nowhere to go. The step
+     * is taken from the section in view or already arriving, so flicks quicker than a change each
+     * go one further. A change already running is not stopped by a pull: the pull rides on the
+     * section arriving, and only a let-go that steps again retargets the change from where it is.
      */
     internal suspend fun letGo(velocity: Float, breakPx: Float, fling: Float) {
         val step = if (count() > 1) SectionPull.step(held, velocity, breakPx, fling) else 0
         if (step == 0) return settlePull(GemRelease.settle())
+        val target = pager.targetPage + step
+        // The pull goes with the section it sends away and eases out as it leaves, so the
+        // hand-over from finger to change is unbroken and the next finger starts clean.
+        val from = held
+        pull.mutate(MutatePriority.Default) {
+            leavingPage = heldPage
+            leaving = from
+            held = 0f
+            heldPage = target
+        }
         coroutineScope {
-            // The pull eases out as the section leaves, so the hand-over from finger to change is unbroken.
-            launch { settlePull(SectionMoves.change()) }
-            toPage(heldPage + step)
+            // Started at once, so it stops an older leave before that can draw another frame.
+            launch(start = CoroutineStart.UNDISPATCHED) {
+                leave.mutate {
+                    animate(from, 0f, animationSpec = SectionMoves.change()) { value, _ -> leaving = value }
+                }
+            }
+            toPage(target)
         }
     }
 

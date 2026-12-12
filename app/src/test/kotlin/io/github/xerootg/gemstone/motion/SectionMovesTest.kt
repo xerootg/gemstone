@@ -74,6 +74,12 @@ class SectionMovesTest {
         assertEquals(-1, SectionPull.step(5f, 500f, breakPx, fling))
         // A flick back against a pull calls it off.
         assertEquals(0, SectionPull.step(-20f, 500f, breakPx, fling))
+        // Even from at or past the break, either way.
+        assertEquals(0, SectionPull.step(-60f, 500f, breakPx, fling))
+        assertEquals(0, SectionPull.step(60f, -500f, breakPx, fling))
+        assertEquals(0, SectionPull.step(-30f, 500f, breakPx, fling))
+        // Exactly at the break with no flick goes on.
+        assertEquals(1, SectionPull.step(-30f, 0f, breakPx, fling))
     }
 
     @Test
