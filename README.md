@@ -708,9 +708,8 @@ library like the media servers but lists no music or video there: it is there so
 load through the artwork loader and its videos play through the player by late address, so the
 key never reaches a queued item, the media session or the artwork cache's keys. The key goes
 only in the `x-api-key` header, and its own calls follow redirects only on the same server, so
-they never hand it to another host. Video playback is the exception for now: it goes through the
-player's shared transport, which every header-signed source uses and which follows a redirect
-anywhere with the header still on. It uses Immich's REST API as it stands from version 2 through the 3.4
+they never hand it to another host. Video playback and pictures follow a redirect anywhere, but
+the key goes along only on the same server (see below). It uses Immich's REST API as it stands from version 2 through the 3.4
 series: `GET /api/server/ping` and `GET /api/users/me` to sign in, `GET /api/albums`,
 `GET /api/timeline/buckets` and `GET /api/timeline/bucket` (the months, and each month's pictures,
 for the whole timeline or one album), `GET /api/assets/<id>` and `GET /api/assets/<id>/original`
@@ -723,7 +722,14 @@ is kept, in the app's no-backup storage, filed by each item's late address (its 
 item in several files, the file's place), so neither the cache's index nor the persisted
 download requests hold anything but the item's name; the real address is still made by the
 source only as a file loads, while playing or downloading, and the address the cache would note
-for a redirect is replaced by the late one. The player reads audio through the cache, writing
+for a redirect is replaced by the late one. Streams are read through OkHttp
+(`media/StreamHttp.kt`), as are the servers' own calls, covers and full-size pictures, all with
+one rule for redirects (`sources/Http.kt`): a redirect on the same server keeps the request whole;
+one to another host or port, or from https down to http, is followed with only the headers that
+name no one (the agent, the range wanted, what is accepted, the site a stream host expects), so a
+key or token in a header never reaches another server, and does not come back on a later hop.
+Immich's and Vikunja's calls do not follow those at all. A request with a body follows a redirect
+only on its own server, and only one that keeps its method. The player reads audio through the cache, writing
 what streams into it. Beside an item's first file the cache notes the lengths of its files (and
 nothing else), so an item whose every file is there plays without asking its source; with no
 answer from the source, what is there of it plays as far as it goes. Its own evictor holds what

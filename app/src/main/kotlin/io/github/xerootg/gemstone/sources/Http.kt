@@ -5,6 +5,7 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import okhttp3.Call
 import okhttp3.Callback
+import okhttp3.Headers
 import okhttp3.HttpUrl
 import okhttp3.Interceptor
 import okhttp3.OkHttpClient
@@ -40,33 +41,94 @@ fun redirectFollowable(from: HttpUrl, to: HttpUrl): Boolean = when {
 }
 
 /**
- * Follows a GET's redirects only where [redirectFollowable] allows, for a client built with
- * redirects off: OkHttp itself would carry every header but Authorization to whatever host a
- * redirect names, a key in a header of its own included, so a proxy sending the phone to a
- * sign-in page elsewhere would be handed the key. A redirect anywhere else comes back as the
- * answer, which callers treat as a failure.
+ * The headers a caller may set that say nothing about who is asking: the client's agent, which
+ * part of a file it wants, what it accepts, and the site a stream host expects the request from.
+ * Only these go along when a redirect leaves the server; any other header (Authorization, a key
+ * in a header of its own such as `x-api-key`, a cookie, a refresh token) may be a sign-in.
  */
-object SameServerRedirects : Interceptor {
-    private const val MOST = 5
+private val HARMLESS = setOf(
+    "accept", "accept-encoding", "accept-language", "cache-control", "icy-metadata",
+    "if-range", "origin", "pragma", "range", "referer", "user-agent",
+)
 
+/**
+ * Follows redirects for a client built with redirects off, so that a sign-in carried in a header
+ * never reaches another server: OkHttp itself would carry every header but Authorization to
+ * whatever host a redirect names, and Media3's own HTTP source carries every one. A redirect
+ * [redirectFollowable] allows keeps the request as it was. One to anywhere else is followed with
+ * only the [HARMLESS] headers when [elsewhere] is set, and comes back as the answer when it is
+ * not; once dropped, a header stays dropped for the rest of the chain, so a hop back to the first
+ * server does not bring it back.
+ *
+ * A GET or HEAD follows any redirect. Any other request follows only a 307 or 308, which keep the
+ * method and the body, and only on the same server: the body may be a sign-in form, and turning
+ * it into a GET, as OkHttp would on a 301 to 303, only ever lands on a page the caller cannot read.
+ */
+class SignedRedirects private constructor(private val elsewhere: Boolean) : Interceptor {
     override fun intercept(chain: Interceptor.Chain): Response {
         var request = chain.request()
         var response = chain.proceed(request)
         repeat(MOST) {
-            if (!response.isRedirect || request.method != "GET") return response
-            val target = response.header("Location")?.let(request.url::resolve) ?: return response
-            if (!redirectFollowable(request.url, target)) return response
+            if (!response.isRedirect) return response
+            val next = followUp(request, response) ?: return response
             response.close()
-            request = request.newBuilder().url(target).build()
+            request = next
             response = chain.proceed(request)
         }
         return response
     }
+
+    private fun followUp(request: Request, response: Response): Request? {
+        val target = response.header("Location")?.let(request.url::resolve) ?: return null
+        val home = redirectFollowable(request.url, target)
+        val plain = request.method == "GET" || request.method == "HEAD"
+        val keepsMethod = response.code == HTTP_TEMPORARY_REDIRECT || response.code == HTTP_PERMANENT_REDIRECT
+        when {
+            !home && !elsewhere -> return null
+            plain -> {}
+            !keepsMethod || !home || request.body?.isOneShot() == true -> return null
+        }
+        return request.newBuilder().url(target).apply {
+            if (!home) headers(request.headers.harmlessOnly())
+        }.build()
+    }
+
+    private fun Headers.harmlessOnly(): Headers =
+        Headers.Builder().also { kept -> forEach { (name, value) -> if (name.lowercase() in HARMLESS) kept.add(name, value) } }.build()
+
+    companion object {
+        private const val MOST = 5
+        private const val HTTP_TEMPORARY_REDIRECT = 307
+        private const val HTTP_PERMANENT_REDIRECT = 308
+
+        /** Redirects to another server come back as the answer; see [sameServerOnly]. */
+        val SameServer = SignedRedirects(elsewhere = false)
+
+        /** Redirects to another server are followed without a sign-in; see [signInStaysHome]. */
+        val SignInStaysHome = SignedRedirects(elsewhere = true)
+    }
 }
 
-/** [this] client made to follow redirects only on the same server; see [SameServerRedirects]. */
-fun OkHttpClient.sameServerOnly(): OkHttpClient =
-    newBuilder().followRedirects(false).followSslRedirects(false).addInterceptor(SameServerRedirects).build()
+/**
+ * [this] client made to follow redirects only on the same server, for API calls: an answer from
+ * another server (a proxy's sign-in page, say) is of no use to them, so it is not asked for.
+ */
+fun OkHttpClient.sameServerOnly(): OkHttpClient = withRedirects(SignedRedirects.SameServer)
+
+/**
+ * [this] client made to follow redirects anywhere, but with a sign-in only on the same server, for
+ * streams, pictures and the servers' own calls: a file the server hands to a store elsewhere still
+ * loads, and the store never sees the key.
+ */
+fun OkHttpClient.signInStaysHome(): OkHttpClient = withRedirects(SignedRedirects.SignInStaysHome)
+
+// A client has one rule for redirects: the last one set replaces any it had.
+private fun OkHttpClient.withRedirects(rule: SignedRedirects): OkHttpClient = newBuilder()
+    .followRedirects(false)
+    .followSslRedirects(false)
+    .apply { interceptors().removeAll { it is SignedRedirects } }
+    .addInterceptor(rule)
+    .build()
 
 /**
  * Makes [request] and hands the answer to [read], which runs on the IO dispatcher and may

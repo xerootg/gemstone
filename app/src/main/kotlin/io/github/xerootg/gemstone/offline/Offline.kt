@@ -13,7 +13,6 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.database.StandaloneDatabaseProvider
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DefaultDataSource
-import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.datasource.ResolvingDataSource
 import androidx.media3.datasource.cache.CacheDataSource
 import androidx.media3.datasource.cache.ContentMetadata
@@ -31,6 +30,7 @@ import io.github.xerootg.gemstone.media.MediaId
 import io.github.xerootg.gemstone.media.Playable
 import io.github.xerootg.gemstone.media.Stream
 import io.github.xerootg.gemstone.media.StreamShape
+import io.github.xerootg.gemstone.media.streamHttp
 import io.github.xerootg.gemstone.sources.feeds.FileBlobs
 import io.github.xerootg.gemstone.sources.PreferenceValues
 import kotlinx.coroutines.CoroutineScope
@@ -43,6 +43,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import okhttp3.OkHttpClient
 import java.io.File
 import java.io.FileNotFoundException
 import java.util.concurrent.Executors
@@ -59,13 +60,15 @@ data class OfflineUsage(val cachedBytes: Long, val keptBytes: Long, val freeByte
  * the player or the download, as each file loads, and goes nowhere.
  *
  * [library] is every source as one (the same the player reads); [accountIds] the saved accounts,
- * whose kept items go when the account does. Made once, on the main thread, with the app.
+ * whose kept items go when the account does; [http] the app's client, whose connections streams
+ * share. Made once, on the main thread, with the app.
  */
 @OptIn(UnstableApi::class)
 class Offline(
     context: Context,
     private val library: () -> CombinedSource,
     accountIds: Flow<Set<String>>,
+    http: OkHttpClient,
 ) : KeptStreams {
     private val context = context.applicationContext
     private val main = Handler(Looper.getMainLooper())
@@ -81,18 +84,8 @@ class Offline(
     private val database = StandaloneDatabaseProvider(context)
     private val cache = SimpleCache(File(context.noBackupFilesDir, "media"), evictor, database)
 
-    /**
-     * How every stream is opened. Redirects between http and https are followed, as the API calls
-     * follow them: a server typed as http behind a proxy that moves it to https must play as it
-     * lists. A stream's headers (a server's bearer token, say) go with the redirected request too;
-     * sources give sign-in headers only for files on their own server, and the servers used here do
-     * not send their own files elsewhere. A catalogue's stream carries no sign-in, only the agent
-     * its host expects.
-     */
-    private val http: DefaultHttpDataSource.Factory = DefaultHttpDataSource.Factory()
-        .setAllowCrossProtocolRedirects(true)
-        .setConnectTimeoutMs(NETWORK_TIMEOUT_MS)
-        .setReadTimeoutMs(NETWORK_TIMEOUT_MS)
+    // How every stream is opened from the network; see [streamHttp] for where its sign-in may go.
+    private val http = streamHttp(http)
 
     // Reads an item's files from its source, asking for each real address only as it opens.
     private fun fromSource() = ResolvingDataSource.Factory(DefaultDataSource.Factory(context, http), LateStreamResolver(library, this))
@@ -553,7 +546,6 @@ class Offline(
 
     private companion object {
         const val TAG = "Offline"
-        const val NETWORK_TIMEOUT_MS = 20_000
         const val PROGRESS_MS = 1_000L
         const val DOWNLOAD_THREADS = 2
         const val PARALLEL_DOWNLOADS = 2

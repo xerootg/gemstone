@@ -6,7 +6,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import io.github.xerootg.gemstone.media.Stream
 import io.github.xerootg.gemstone.sources.fetch
-import io.github.xerootg.gemstone.sources.sameServerOnly
+import io.github.xerootg.gemstone.sources.signInStaysHome
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -24,8 +24,8 @@ import java.util.concurrent.TimeUnit
  */
 class FullPictures(http: OkHttpClient) {
     // A full-size picture is larger than a server call's answer: it gets longer to arrive. The
-    // address carries the key in a header, so redirects are followed on the same server only.
-    private val http = http.newBuilder().callTimeout(60, TimeUnit.SECONDS).build().sameServerOnly()
+    // address carries the key in a header, which goes along on a redirect only on the same server.
+    private val http = http.newBuilder().callTimeout(60, TimeUnit.SECONDS).build().signInStaysHome()
 
     suspend fun load(stream: Stream): ImageBitmap? = try {
         val request = Request.Builder().url(stream.uri).apply { stream.headers.forEach { (k, v) -> header(k, v) } }.build()
