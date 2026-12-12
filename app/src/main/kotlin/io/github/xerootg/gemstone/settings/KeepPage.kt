@@ -28,6 +28,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import io.github.xerootg.gemstone.motion.HeroOrigin
 import io.github.xerootg.gemstone.GemApp
 import io.github.xerootg.gemstone.Screen
 import io.github.xerootg.gemstone.keep.KeepAccount
@@ -65,7 +66,7 @@ internal fun keepLine(state: KeepAccount.State): String? = when (state) {
 
 /** Google Keep's page: what signing in means, read before anything else, then sign in, or the account signed in and sign out. */
 @Composable
-fun KeepAccountScreen(app: GemApp, open: (Screen) -> Unit) {
+fun KeepAccountScreen(app: GemApp, open: (Screen, HeroOrigin?) -> Unit) {
     val account = app.keepAccount
     val state by account.state.collectAsState()
     val scope = rememberCoroutineScope()
@@ -80,7 +81,7 @@ fun KeepAccountScreen(app: GemApp, open: (Screen) -> Unit) {
             }
             is KeepAccount.State.SignedOut -> {
                 now.line?.let { Explain(it, Modifier.announced()) }
-                SettingRow("sign in") { open(Screen.KeepSignIn) }
+                SettingLink("sign in") { open(Screen.KeepSignIn, it) }
             }
         }
     }

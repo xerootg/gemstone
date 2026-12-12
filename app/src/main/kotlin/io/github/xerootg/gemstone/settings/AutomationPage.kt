@@ -1,6 +1,7 @@
 package io.github.xerootg.gemstone.settings
 
 import androidx.compose.runtime.Composable
+import io.github.xerootg.gemstone.motion.HeroOrigin
 import io.github.xerootg.gemstone.Screen
 import io.github.xerootg.gemstone.GemApp
 import io.github.xerootg.gemstone.automation.CommandSettings
@@ -20,7 +21,7 @@ import io.github.xerootg.gemstone.ui.Heading
  * named with a line saying there is nothing to set up for it.
  */
 @Composable
-internal fun AutomationPage(app: GemApp, open: (Screen) -> Unit) {
+internal fun AutomationPage(app: GemApp, open: (Screen, HeroOrigin?) -> Unit) {
     // Its rows have hold menus, so the selected glow shows before one opens, as on the page.
     HoldTiming {
         SettingPageFrame(SettingPage.Automation.title) {

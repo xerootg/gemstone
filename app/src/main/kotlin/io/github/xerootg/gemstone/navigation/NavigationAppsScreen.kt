@@ -9,7 +9,7 @@ import io.github.xerootg.gemstone.Screen
 import io.github.xerootg.gemstone.GemApp
 import io.github.xerootg.gemstone.apps.AppIcon
 import io.github.xerootg.gemstone.data.AppEntry
-import io.github.xerootg.gemstone.motion.LocalBack
+import io.github.xerootg.gemstone.motion.LocalFinish
 import io.github.xerootg.gemstone.ui.LetteredList
 import io.github.xerootg.gemstone.ui.LocalPalette
 import io.github.xerootg.gemstone.ui.RowPictureLarge
@@ -73,7 +73,7 @@ private fun appLine(on: Boolean, default: Boolean, modes: List<Mode>): String =
 fun NavigationAppAddScreen(app: GemApp) {
     val nav = rememberNavigation(app)
     val self = LocalContext.current.packageName
-    val back = LocalBack.current
+    val finish = LocalFinish.current
     val palette = LocalPalette.current
     val on = nav.chosen.mapTo(HashSet()) { it.component.packageName }
     GemScreen("add an app") {
@@ -90,7 +90,7 @@ fun NavigationAppAddScreen(app: GemApp) {
                 pictureRow = true,
                 onClick = {
                     app.places.chooseApp(entry.component.packageName, true, nav.standIn)
-                    back()
+                    finish()
                 },
             )
         }

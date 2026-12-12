@@ -13,6 +13,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.platform.LocalViewConfiguration
@@ -64,12 +65,14 @@ fun Modifier.gemHold(
     enabled: Boolean = true,
     onClickLabel: String? = null,
     onLongClickLabel: String? = null,
+    role: Role? = null,
 ): Modifier = combinedClickable(
     state.source,
     indication = null,
     enabled = enabled,
     onClickLabel = onClickLabel,
     onLongClickLabel = onLongClickLabel,
+    role = role,
     onLongClick = onLongClick,
     onClick = onClick,
 )

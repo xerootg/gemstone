@@ -31,6 +31,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import io.github.xerootg.gemstone.settings.SettingLink
+import io.github.xerootg.gemstone.motion.HeroOrigin
 import io.github.xerootg.gemstone.Screen
 import io.github.xerootg.gemstone.GemApp
 import io.github.xerootg.gemstone.apps.ShortcutState
@@ -127,7 +129,7 @@ fun <T : Command> CommandSection(app: GemApp, kind: CommandActions<T>, focus: St
  * not the home app). Tasker's part first says what to switch on, where something is missing.
  */
 @Composable
-fun <T : Command> CommandSettings(app: GemApp, kind: CommandActions<T>, open: (Screen) -> Unit) {
+fun <T : Command> CommandSettings(app: GemApp, kind: CommandActions<T>, open: (Screen, HeroOrigin?) -> Unit) {
     val items = kind.store.items.collectAsState().value
     val unreadable by kind.store.unreadable.collectAsState()
     val look by kind.look.collectAsState()
@@ -158,17 +160,18 @@ fun <T : Command> CommandSettings(app: GemApp, kind: CommandActions<T>, open: (S
                 // Why it cannot be started, for one alone (a shortcut gone); a reason for the whole kind is said once above.
                 val why = look?.each?.get(command.id)
                 key(command.id) {
-                    SettingRow(
+                    SettingLink(
                         command.name,
+                        key = command.id,
                         detail = listOfNotNull(lineOf(kind, command, plainToo = true), why).joinToString(" · "),
                         onLongClick = { overlay.show(command.name, menu) },
                         holdLabel = "move or remove",
-                    ) { open(Screen.CommandForm(kind.id, command.id)) }
+                    ) { open(Screen.CommandForm(kind.id, command.id), it) }
                 }
             }
             // Tasker's reason is already said above, by what it needs.
-            SettingRow(words.add, detail = words.addDetail, blocked = addBlocked, showReason = kind.id != TASKER_PROVIDER) {
-                open(if (kind.id == SHORTCUT_PROVIDER) Screen.ShortcutPicker else Screen.CommandForm(kind.id, null))
+            SettingLink(words.add, detail = words.addDetail, blocked = addBlocked, showReason = kind.id != TASKER_PROVIDER) {
+                open(if (kind.id == SHORTCUT_PROVIDER) Screen.ShortcutPicker else Screen.CommandForm(kind.id, null), it)
             }
         }
     }
