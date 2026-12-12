@@ -130,7 +130,15 @@ private fun Modifier.holdOnly(glow: PressGlow, holdLabel: String, onHold: () -> 
                 onPress = { at ->
                     val press = PressInteraction.Press(at)
                     glow.source.emit(press)
-                    glow.source.emit(if (tryAwaitRelease()) PressInteraction.Release(press) else PressInteraction.Cancel(press))
+                    // The detector can be cancelled mid-press (the area turns tappable and swaps
+                    // in a clickable); the press must still end, or a shared glow stays lit. A
+                    // cancelled coroutine cannot suspend, so the end is sent without waiting.
+                    var released = false
+                    try {
+                        released = tryAwaitRelease()
+                    } finally {
+                        glow.source.tryEmit(if (released) PressInteraction.Release(press) else PressInteraction.Cancel(press))
+                    }
                 },
                 onLongPress = {
                     haptics.performHapticFeedback(HapticFeedbackType.LongPress)
