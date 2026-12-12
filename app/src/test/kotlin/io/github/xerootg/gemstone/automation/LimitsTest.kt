@@ -14,6 +14,7 @@ import okhttp3.mockwebserver.RecordedRequest
 import okhttp3.mockwebserver.SocketPolicy
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -28,6 +29,7 @@ import java.net.SocketTimeoutException
 import java.util.Collections
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import javax.net.SocketFactory
 
 /**
@@ -216,5 +218,25 @@ class LimitsTest {
         val bound = Binding { builder -> builder.dns(both) }
         assertEquals("hello", send(timed(http.send, Deadline(10_000, http.time), connect = 3000, binding = bound)))
         assertEquals(listOf(silent, answering), connects.map { it.first })
+    }
+
+    @Test
+    fun aBodyStillBeingReadEndsWithTheDeadline() {
+        // The headers come at once and the body a byte a second, so it is still being read.
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest) = MockResponse().setBody("hello").throttleBody(1, 1, TimeUnit.SECONDS)
+        }
+        val time = HandTime()
+        val response = timed(http.read, Deadline(5000, time)).newCall(Request.Builder().url(server.url("/")).build()).execute()
+        val failure = CompletableFuture.supplyAsync { runCatching { response.body!!.string() }.exceptionOrNull() }
+        time.advance(5000)
+        assertTrue(failure.get() is InterruptedIOException)
+    }
+
+    @Test
+    fun theLimitIsLetGoOnceTheBodyIsClosed() {
+        val time = HandTime()
+        timed(http.read, Deadline(5000, time)).newCall(Request.Builder().url(server.url("/")).build()).execute().use { it.body!!.string() }
+        assertNull(time.soonest())
     }
 }
