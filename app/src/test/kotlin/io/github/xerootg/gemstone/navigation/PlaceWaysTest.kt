@@ -1,5 +1,6 @@
 package io.github.xerootg.gemstone.navigation
 
+import io.github.xerootg.gemstone.contacts.AppPresence
 import io.github.xerootg.gemstone.data.Pin
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -16,8 +17,8 @@ class PlaceWaysTest {
     private val installed = setOf(GOOGLE_MAPS, WAZE, osm, bus)
     private val takesGeo = setOf(GOOGLE_MAPS, WAZE, osm)
 
-    private fun state(pin: Pin.PlaceWay, places: List<Place> = listOf(work, home), unreadable: Boolean = false, known: Boolean = true, apps: Set<String> = installed, geo: Set<String> = takesGeo, off: Boolean? = false) =
-        wayPinState(pin, places, unreadable, known, apps, geo, off)
+    private fun state(pin: Pin.PlaceWay, places: List<Place> = listOf(work, home), unreadable: Boolean = false, known: Boolean = true, apps: Set<String> = installed, geo: Set<String> = takesGeo, presence: AppPresence? = AppPresence.Missing) =
+        wayPinState(pin, places, unreadable, known, apps, geo, presence)
 
     /** What the pin opens: the way it takes, the app it is held to and the addresses tried in turn. */
     private fun opens(pin: Pin.PlaceWay): Pair<Way, List<String>> {
@@ -102,19 +103,39 @@ class PlaceWaysTest {
         assertEquals("the saved places could not be read on this phone", wayPinLine(WayPinState.Unreadable, transit))
         // Until the apps list has arrived the app is taken as there.
         assertEquals(WayPinState.Ready(work, Way(GOOGLE_MAPS, Mode.Transit)), state(transit, known = false, apps = emptySet()))
-        // Nor is an app missing from the list before the phone has said whether it is only turned off.
-        assertEquals(WayPinState.Ready(work, Way(GOOGLE_MAPS, Mode.Transit)), state(transit, apps = emptySet(), off = null))
+    }
+
+    @Test
+    fun anAppNotYetAskedAboutSaysItIsBeingChecked() {
+        val transit = wayPin(work, Way(GOOGLE_MAPS, Mode.Transit), "Maps")
+        // Missing from the list, and the phone has not yet said why: not gone, but not ready
+        // either, as there is no entry a tap could open.
+        assertSame(WayPinState.Checking, state(transit, apps = emptySet(), presence = null))
+        assertEquals("checking whether Maps is on this phone; tap to check again", wayPinLine(WayPinState.Checking, transit))
+        // An app in the list needs no asking.
+        assertEquals(WayPinState.Ready(work, Way(GOOGLE_MAPS, Mode.Transit)), state(transit, presence = null))
+        // The place is still asked about first.
+        assertSame(WayPinState.PlaceGone, state(transit, places = listOf(home), apps = emptySet(), presence = null))
+    }
+
+    @Test
+    fun anAppInstalledButNotInTheAppsListIsNotCalledUninstalled() {
+        val transit = wayPin(work, Way(GOOGLE_MAPS, Mode.Transit), "Maps")
+        assertSame(WayPinState.AppUnlisted, state(transit, apps = setOf(WAZE), presence = AppPresence.Ready))
+        val line = wayPinLine(WayPinState.AppUnlisted, transit)
+        assertEquals("hold to remove: Maps is installed but not in the apps list", line)
+        assertNotEquals(wayPinLine(WayPinState.AppGone, transit), line)
     }
 
     @Test
     fun anAppTurnedOffIsNotCalledGone() {
         val transit = wayPin(work, Way(GOOGLE_MAPS, Mode.Transit), "Maps")
-        assertSame(WayPinState.AppOff, state(transit, apps = setOf(WAZE), off = true))
+        assertSame(WayPinState.AppOff, state(transit, apps = setOf(WAZE), presence = AppPresence.Off))
         assertEquals("opens once Maps is turned on again", wayPinLine(WayPinState.AppOff, transit))
         // The place is still asked about first.
-        assertSame(WayPinState.PlaceGone, state(transit, places = listOf(home), apps = setOf(WAZE), off = true))
+        assertSame(WayPinState.PlaceGone, state(transit, places = listOf(home), apps = setOf(WAZE), presence = AppPresence.Off))
         // An app in the list is used whatever was last said about it.
-        assertEquals(WayPinState.Ready(work, Way(GOOGLE_MAPS, Mode.Transit)), state(transit, off = true))
+        assertEquals(WayPinState.Ready(work, Way(GOOGLE_MAPS, Mode.Transit)), state(transit, presence = AppPresence.Off))
     }
 
     @Test

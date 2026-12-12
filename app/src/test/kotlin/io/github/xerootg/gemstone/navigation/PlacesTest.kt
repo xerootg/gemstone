@@ -110,6 +110,20 @@ class PlacesTest {
     }
 
     @Test
+    fun aQuickWayKeptTwiceReadsOnce() {
+        // As a hand-edited or merged settings file may hold: the page keys its rows by the way.
+        val values = MapValues()
+        val transit = Pin.PlaceWay("a", Mode.Transit.key, GOOGLE_MAPS, "work", "Maps")
+        val bus = Pin.PlaceWay("b", Mode.Open.key, "org.onebusaway.android", "home", "OneBusAway")
+        values.put(PlaceStore.KEY_QUICK_WAYS, listOf(transit, bus, transit.copy(placeName = "office")).joinToString("\n") { it.encoded })
+        val places = PlaceStore(values)
+        assertEquals(listOf(transit, bus), places.quickWays.value)
+        // Taking it off takes it off for good, with no second copy left behind.
+        places.toggleQuickWay(transit)
+        assertEquals(listOf(bus), PlaceStore(values).quickWays.value)
+    }
+
+    @Test
     fun aSecondStoreReadsTheSameList() {
         val values = MapValues()
         val first = store(values)
