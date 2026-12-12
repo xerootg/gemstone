@@ -8,7 +8,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -30,7 +30,7 @@ import io.github.xerootg.gemstone.media.Genre
 import io.github.xerootg.gemstone.media.Shelf
 import io.github.xerootg.gemstone.motion.HeroOrigin
 import io.github.xerootg.gemstone.motion.HoldTiming
-import io.github.xerootg.gemstone.motion.gemItem
+import io.github.xerootg.gemstone.motion.ScreenMotion
 import io.github.xerootg.gemstone.motion.gemPress
 import io.github.xerootg.gemstone.sources.Account
 import io.github.xerootg.gemstone.sources.troubleLine
@@ -53,6 +53,7 @@ import io.github.xerootg.gemstone.ui.GemScreen
 import io.github.xerootg.gemstone.ui.groupLetter
 import io.github.xerootg.gemstone.ui.lettered
 import io.github.xerootg.gemstone.ui.rememberPullDown
+import io.github.xerootg.gemstone.ui.rememberPivotState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -79,21 +80,23 @@ fun MusicScreen(app: GemApp, requestAccess: () -> Unit, open: (Screen, HeroOrigi
     val palette = LocalPalette.current
     LaunchedEffect(Unit) { app.library.loadRatings() }
     val pull = rememberPullDown { app.library.loadRatings() }
-    GemScreen("music", contentTop = 65f) {
+    val pivot = rememberPivotState { MusicSections.size }
+    // The artists and the genres come back from barely in front; the songs and albums from further.
+    val shallow = ScreenMotion.ShallowList.content
+    GemScreen("music", contentTop = 65f, adjustContent = { if (MusicSections.getOrNull(pivot.section) in ShallowSections) shallow else it }) {
         // With no server the page is the phone's library alone, and asks for it first.
         if (!local.audio && accounts.isEmpty()) {
             GemRow(
                 title = "allow music access",
                 detail = "needed to list the music on this phone",
                 detailLines = AllLines,
-                modifier = Modifier.gemItem(0),
                 onClick = requestAccess,
             )
             return@GemScreen
         }
         val empty = if (accounts.isEmpty()) NoMusic else NoMusicAnywhere
         HoldTiming {
-            GemPivot(listOf("artists", "albums", "songs", "genres")) { page ->
+            GemPivot(MusicSections, pivot = pivot) { page ->
                 Column(Modifier.fillMaxSize().nestedScroll(pull)) {
                     if (!local.audio) {
                         GemRow(title = "allow music access", detail = "to list the music on this phone too", onClick = requestAccess)
@@ -124,6 +127,10 @@ fun MusicScreen(app: GemApp, requestAccess: () -> Unit, open: (Screen, HeroOrigi
 // Blank units above the grid's first tile; a list's first row has the [ListGap] every list has.
 private const val GridGap = 20f
 
+/** The music page's sections, and those of them (the artists and the genres) that return from barely in front. */
+private val MusicSections = listOf("artists", "albums", "songs", "genres")
+private val ShallowSections = setOf("artists", "genres")
+
 /** The empty and loading lines stand where a list's first row would, after its gap. */
 private val AfterGap: Modifier @Composable get() = Modifier.padding(top = gemUnits(ListGap))
 
@@ -131,7 +138,7 @@ private val AfterGap: Modifier @Composable get() = Modifier.padding(top = gemUni
 private fun Artists(actions: MusicActions, empty: String) {
     val list = rememberMedia(actions.source) { lettered(artists(), Artist::name) { it.id.encoded } } ?: return LoadingLine(AfterGap)
     if (list.ordered.isEmpty()) return EmptyLine(empty, AfterGap)
-    LetteredList(list, topGap = ListGap) { artist, slot ->
+    LetteredList(list, topGap = ListGap) { artist ->
         val covers = rememberMedia(actions.source, artist.id) { albums(artist.id, COVERS).map(Album::artwork) }.orEmpty()
         val name = rememberPlace()
         ArtistRow(
@@ -139,7 +146,6 @@ private fun Artists(actions: MusicActions, empty: String) {
             covers = covers,
             name = name,
             label = actions.labelOf(artist.id),
-            modifier = slot,
             onPlay = { actions.playAll(artist.id) },
             onLongClick = { actions.menuFor(artist.name, artist.id) },
             onClick = { actions.open(Screen.MusicArtist(artist), HeroOrigin(artist.id.encoded, name.rect)) },
@@ -157,11 +163,10 @@ private fun Songs(actions: MusicActions, empty: String) {
     // so a second one does not start a second play.
     var starting by remember { mutableStateOf(false) }
     val onPhone = actions.offline.rememberOnPhone()
-    LetteredList(list, topGap = ListGap, onNearEnd = pages::more, onSeek = { letter -> pages.seek(letter) { groupLetter(it.title) } }) { track, slot ->
+    LetteredList(list, topGap = ListGap, onNearEnd = pages::more, onSeek = { letter -> pages.seek(letter) { groupLetter(it.title) } }) { track ->
         SongRow(
             title = track.title,
             detail = withLabel(track.artist, actions.labelOf(track.id)),
-            modifier = slot,
             onPhone = onPhone(track.id),
             onLongClick = { actions.songMenu(track) },
             onClick = {
@@ -193,7 +198,7 @@ private fun Genres(actions: MusicActions, empty: String) {
         lettered(genres, Genre::name) { it.id.encoded } to (genres.isNotEmpty() || trackPage(0, 1).isNotEmpty())
     } ?: return LoadingLine(AfterGap)
     if (list.ordered.isEmpty()) return EmptyLine(if (anyMusic) "none of your music is tagged with a genre" else empty, AfterGap)
-    LetteredList(list, topGap = ListGap) { genre, slot ->
+    LetteredList(list, topGap = ListGap) { genre ->
         val covers = rememberMedia(actions.source, genre.id) { albums(genre.id, COVERS).map(Album::artwork) }.orEmpty()
         val name = rememberPlace()
         ArtistRow(
@@ -201,7 +206,6 @@ private fun Genres(actions: MusicActions, empty: String) {
             covers = covers,
             name = name,
             label = actions.labelOf(genre.id),
-            modifier = slot,
             onPlay = { actions.playAll(genre.id) },
             onLongClick = { actions.menuFor(genre.name, genre.id) },
             onClick = { actions.open(Screen.MusicGenre(genre), HeroOrigin(genre.id.encoded, name.rect)) },
@@ -239,14 +243,13 @@ private fun AlbumGrid(list: Lettered<Album>, actions: MusicActions, onNearEnd: (
             modifier = Modifier.fillMaxSize().padding(end = scrubberWidth()),
             contentPadding = PaddingValues(top = gemUnits(GridGap), bottom = listFoot() + gemUnits(RunOut)),
         ) {
-            itemsIndexed(
+            items(
                 list.rows,
-                key = { _, row -> row.key },
-            ) { index, row ->
-                val slot = Modifier.gemItem { (index - state.firstVisibleItemIndex) / 3 + 1 }
+                key = { row -> row.key },
+            ) { row ->
                 when (row) {
                     // A marker takes one tile, its square where a cover would be.
-                    is LetterRow.Header -> LetterMarker(row.letter, MarkerShape.Grid, slot, unit = tile / 91f)
+                    is LetterRow.Header -> LetterMarker(row.letter, MarkerShape.Grid, unit = tile / 91f)
                     is LetterRow.Item -> {
                         val album = row.item
                         val cover = rememberPlace()
@@ -255,7 +258,6 @@ private fun AlbumGrid(list: Lettered<Album>, actions: MusicActions, onNearEnd: (
                             label = actions.labelOf(album.id),
                             tile = tile,
                             cover = cover,
-                            modifier = slot,
                             onLongClick = { actions.menuFor(album.title, album.id, keptAlbum(album)) },
                             onClick = { actions.open(Screen.MusicAlbum(album), HeroOrigin(album.id.encoded, null, cover.rect)) },
                         )

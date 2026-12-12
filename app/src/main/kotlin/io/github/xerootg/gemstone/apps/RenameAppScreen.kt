@@ -20,7 +20,6 @@ import androidx.compose.ui.semantics.semantics
 import io.github.xerootg.gemstone.GemApp
 import io.github.xerootg.gemstone.data.AppChoices
 import io.github.xerootg.gemstone.motion.LocalBack
-import io.github.xerootg.gemstone.motion.gemItem
 import io.github.xerootg.gemstone.settings.FormNote
 import io.github.xerootg.gemstone.ui.EntryKind
 import io.github.xerootg.gemstone.ui.GemIcon
@@ -44,21 +43,20 @@ fun RenameAppScreen(app: GemApp, key: String) {
             item(key = "about") {
                 FormNote(
                     if (entry == null) "this app is no longer installed" else "the name this launcher shows for ${entry.ownLabel}. the app itself is not changed.",
-                    Modifier.gemItem(0),
                 )
             }
             if (entry != null) {
-                item(key = "empty") { FormNote("leave it empty for the app's own name.", Modifier.gemItem(1)) }
+                item(key = "empty") { FormNote("leave it empty for the app's own name.") }
             }
             item(key = "name") {
                 // The prompt shows only while the box is empty, and it starts filled: a screen
                 // reader is told what the box is for here.
                 val described = Modifier.semantics { contentDescription = "name for ${entry?.ownLabel ?: "this app"}" }
-                GemTextBox(name, { name = it }, entry?.ownLabel ?: "name", Modifier.gemItem(2).then(described), kind = EntryKind.Label)
+                GemTextBox(name, { name = it }, entry?.ownLabel ?: "name", described, kind = EntryKind.Label)
             }
             item(key = "go") {
                 Spacer(Modifier.height(gemUnits(8f)))
-                GemWideButton(GemIcon.Add, "save", Modifier.gemItem(3), enabled = entry != null) {
+                GemWideButton(GemIcon.Add, "save", enabled = entry != null) {
                     if (entry != null) app.prefs.renameApp(key, AppChoices.cleanName(name, entry.ownLabel))
                     back()
                 }

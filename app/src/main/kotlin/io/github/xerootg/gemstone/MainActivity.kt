@@ -92,7 +92,6 @@ import io.github.xerootg.gemstone.motion.GemOverscrollFactory
 import io.github.xerootg.gemstone.motion.LocalBack
 import io.github.xerootg.gemstone.motion.LocalAnimationsRemoved
 import io.github.xerootg.gemstone.motion.LocalTilt
-import io.github.xerootg.gemstone.motion.NavTiming
 import io.github.xerootg.gemstone.motion.gemCard
 import io.github.xerootg.gemstone.music.AlbumPage
 import io.github.xerootg.gemstone.music.ArtistPage
@@ -158,7 +157,7 @@ sealed interface Screen {
      * app, so a press of it that brings the launcher back from another app (where the owner went
      * to copy an address or a token, say) leaves a form in place, with what was typed, rather
      * than going back to the menu. A press while the launcher is in front still goes to the menu.
-     * Each form opts in by being one; see [applyHomePress].
+     * Each form opts in by being one; see [applyHomePress]. A form moves as a setting's page does.
      */
     sealed interface Form : Screen
 
@@ -554,19 +553,7 @@ private fun GemRoot(
     LaunchedEffect(prefs.ownFonts) { if (prefs.ownFonts) app.ownFonts.load() }
 
     val scope = rememberCoroutineScope()
-    val navigator = remember {
-        GemNavigator<Screen>(scope, Screen.Home) {
-            when (it) {
-                Screen.NowPlaying, Screen.NowPlayingList -> NavTiming.NowPlaying
-                Screen.Messaging -> NavTiming.Social
-                // The settings list fades up late on a return, as home does.
-                Screen.Settings -> NavTiming.FadeUpOnReturn
-                // The player and the picture viewer turn over like a card rather than moving in depth.
-                Screen.VideoPlayer, is Screen.PictureViewer -> NavTiming.Flip
-                else -> NavTiming.Page
-            }
-        }
-    }
+    val navigator = remember { GemNavigator<Screen>(scope, Screen.Home) { it.motion } }
     // Straight after an import's restart, the backup page says how it went.
     LaunchedEffect(Unit) { if (app.showImported()) navigator.push(Screen.Setting(SettingPage.Backup)) }
     val open: (Screen, HeroOrigin?) -> Unit = { target, hero -> navigator.push(target, hero) }

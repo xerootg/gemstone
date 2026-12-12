@@ -28,7 +28,6 @@ import io.github.xerootg.gemstone.media.ShelfPart
 import io.github.xerootg.gemstone.motion.HeroOrigin
 import io.github.xerootg.gemstone.motion.HoldTiming
 import io.github.xerootg.gemstone.motion.GemMotion
-import io.github.xerootg.gemstone.motion.gemContent
 import io.github.xerootg.gemstone.music.PictureRow
 import io.github.xerootg.gemstone.music.ListGap
 import io.github.xerootg.gemstone.music.rememberPlace
@@ -146,9 +145,9 @@ private fun ChartPage(
     }
     Box(Modifier.fillMaxSize()) {
         MarketBackdrop(rememberBackdropPicture(providers))
-        GemScreen(title, contentTop = 65f, contentMotion = { gemContent(0f, stillLeavingForward = { pivot.section == 0 }) }) {
+        GemScreen(title, contentTop = 65f, adjustContent = { if (pivot.section == 0) it.stillLeavingForward() else it }) {
             HoldTiming {
-                GemPivot(listOf(title, "genres"), stripMoves = ChartStripMoves, caption = chosen?.genre?.name, pivot = pivot) { page ->
+                GemPivot(listOf(title, "genres"), caption = chosen?.genre?.name, pivot = pivot) { page ->
                     if (page == 0) {
                         chart(chosen?.let { listOf(it.provider) } ?: withMusic, chosen)
                     } else {

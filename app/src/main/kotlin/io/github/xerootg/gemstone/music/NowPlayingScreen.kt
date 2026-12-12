@@ -116,7 +116,7 @@ private val TextMoves = Moves(
     enterForward = Move(Away(z = 300f), Settle.Standard),
     exitForward = Move(Away(x = 10f, y = -20f, z = -300f), Settle.Standard),
     enterBack = Move(Away(z = -300f), Settle.Standard),
-    exitBack = Move(Away(z = 300f, fade = false), Settle.Standard),
+    exitBack = Move(Away(z = 300f, opacity = 1f), Settle.Standard),
 )
 private val ArtMoves = Moves(
     enterForward = Move(Away(z = 300f), Settle.Soft),

@@ -21,7 +21,7 @@ import androidx.compose.ui.platform.LocalDensity
 import io.github.xerootg.gemstone.ui.PressText
 import io.github.xerootg.gemstone.ui.hangFrom
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
@@ -47,7 +47,6 @@ import io.github.xerootg.gemstone.ui.AlphabetScrubber
 import io.github.xerootg.gemstone.ui.IndexLetters
 import io.github.xerootg.gemstone.ui.LetterRow
 import io.github.xerootg.gemstone.motion.rememberArrival
-import io.github.xerootg.gemstone.motion.gemItem
 import io.github.xerootg.gemstone.ui.LetterMarker
 import io.github.xerootg.gemstone.ui.MarkerShape
 import io.github.xerootg.gemstone.ui.LocalPalette
@@ -111,14 +110,13 @@ fun AppsScreen(app: GemApp) {
                     modifier = Modifier.fillMaxSize().padding(end = scrubberWidth()),
                     contentPadding = WindowInsets.navigationBars.asPaddingValues(),
                 ) {
-                    itemsIndexed(list.rows, key = { _, row -> row.key }) { index, row ->
-                        val slot = Modifier.gemItem { index - listState.firstVisibleItemIndex + 1 }
+                    items(list.rows, key = { row -> row.key }) { row ->
                         when (row) {
-                            is LetterRow.Header -> LetterMarker(row.letter, MarkerShape.Row, slot, onClickLabel = "choose a letter") { jumping = true }
+                            is LetterRow.Header -> LetterMarker(row.letter, MarkerShape.Row, onClickLabel = "choose a letter") { jumping = true }
                             is LetterRow.Item -> {
                                 // A hidden app's row says so in place of its notification, so a tap opens the app.
                                 val shown = row.item
-                                AppListRow(app, shown.item, notes[shown.item.owner], slot, opensNotification = !shown.hidden, hidden = shown.hidden)
+                                AppListRow(app, shown.item, notes[shown.item.owner], opensNotification = !shown.hidden, hidden = shown.hidden)
                             }
                         }
                     }

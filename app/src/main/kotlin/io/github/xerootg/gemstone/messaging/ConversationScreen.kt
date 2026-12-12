@@ -38,8 +38,6 @@ import io.github.xerootg.gemstone.data.AppEntry
 import io.github.xerootg.gemstone.data.Message
 import io.github.xerootg.gemstone.data.NotificationService
 import io.github.xerootg.gemstone.data.ReplyResult
-import io.github.xerootg.gemstone.motion.Moves
-import io.github.xerootg.gemstone.motion.gemMotion
 import io.github.xerootg.gemstone.music.EmptyLine
 import io.github.xerootg.gemstone.ui.Hairline
 import io.github.xerootg.gemstone.ui.LocalPalette
@@ -52,6 +50,8 @@ import io.github.xerootg.gemstone.ui.GemType
 import io.github.xerootg.gemstone.ui.GemWideButton
 import io.github.xerootg.gemstone.ui.gemUnits
 import io.github.xerootg.gemstone.ui.onCanvas
+import io.github.xerootg.gemstone.motion.gemHeader
+import io.github.xerootg.gemstone.motion.gemContent
 
 /**
  * One conversation: who it is with and in which app, then the messages its notification
@@ -78,12 +78,12 @@ fun ConversationScreen(app: GemApp, screen: Screen.Conversation) {
 
     Box(Modifier.fillMaxSize()) {
         PageHeader(titleOf(screen.who, entry).lowercase())
-        WithLine(app, entry, titleOf(shown?.title ?: screen.who, entry), shown?.group == true, Modifier.padding(top = gemUnits(74f)).gemMotion(Moves.Content))
+        WithLine(app, entry, titleOf(shown?.title ?: screen.who, entry), shown?.group == true, Modifier.padding(top = gemUnits(74f)).gemHeader())
         // Every item is keyed, so a message arriving above the reply box moves the box instead of
         // rebuilding it, which would close the keyboard in the middle of typing.
         val list = rememberLazyListState()
         LazyColumn(
-            Modifier.fillMaxSize().padding(top = gemUnits(140f)).imePadding().gemMotion(Moves.Content).scrollBar(list),
+            Modifier.fillMaxSize().padding(top = gemUnits(140f)).imePadding().gemContent().scrollBar(list),
             list,
             contentPadding = PaddingValues(top = gemUnits(16f), bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()),
         ) {

@@ -39,8 +39,6 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import io.github.xerootg.gemstone.GemApp
 import io.github.xerootg.gemstone.Screen
 import io.github.xerootg.gemstone.motion.LocalTransition
-import io.github.xerootg.gemstone.motion.gemItem
-import io.github.xerootg.gemstone.motion.gemMotion
 import io.github.xerootg.gemstone.sources.ServerAddress
 import io.github.xerootg.gemstone.sources.ytmusic.browserMayHoldData
 import io.github.xerootg.gemstone.sources.ytmusic.clearBrowserData
@@ -105,16 +103,13 @@ private fun SignedIn(vikunja: Vikunja, state: VikunjaAccount.State.SignedIn) {
     // The projects and the default project are read with the tasks.
     LaunchedEffect(Unit) { todo.refresh(manual = false) }
     val host = state.server.toHttpUrlOrNull()?.host ?: state.server
-    // Every part takes the next arrival slot, so the page comes in as one move.
-    var slot = 0
-    FormNote("signed in as ${state.user} through ${state.via}, at $host. your open tasks show under to-do on the calendar page, and those due today in home's today.", Modifier.gemItem(slot++))
-    SettingHint("new tasks go to", Modifier.gemItem(slot++), top = 8f)
+    FormNote("signed in as ${state.user} through ${state.via}, at $host. your open tasks show under to-do on the calendar page, and those due today in home's today.")
+    SettingHint("new tasks go to", top = 8f)
     Spacer(Modifier.height(gemUnits(8f)))
     ChoiceGroup {
         // Blocked only once vikunja has said none is set, not while that is still being read.
         SettingRow(
             "your default project",
-            Modifier.gemItem(slot++),
             selected = state.project == 0L,
             blocked = if (default == 0L) "none is set in vikunja's own settings; pick a project below" else null,
             detail = if (default == null) "read from vikunja with your tasks" else projects.firstOrNull { it.id == default }?.title,
@@ -123,14 +118,14 @@ private fun SignedIn(vikunja: Vikunja, state: VikunjaAccount.State.SignedIn) {
             scope.launch(Dispatchers.IO) { vikunja.account.chooseProject(0) }
         }
         for (project in projects) {
-            SettingRow(VikunjaTodo.pathOf(project, projects), Modifier.gemItem(slot++), selected = state.project == project.id) {
+            SettingRow(VikunjaTodo.pathOf(project, projects), selected = state.project == project.id) {
                 scope.launch(Dispatchers.IO) { vikunja.account.chooseProject(project.id) }
             }
         }
     }
-    if (projects.isEmpty()) SettingHint("your projects show here once they have been read.", Modifier.gemItem(slot++))
+    if (projects.isEmpty()) SettingHint("your projects show here once they have been read.")
     Spacer(Modifier.height(gemUnits(16f)))
-    SettingRow("sign out", Modifier.gemItem(slot), detail = "ends this session at the server and forgets your tasks on this phone") {
+    SettingRow("sign out", detail = "ends this session at the server and forgets your tasks on this phone") {
         // Started even if the page goes in the same instant. Signing out turns this page into
         // the signed-out form, where signing in again starts.
         scope.launch(start = CoroutineStart.ATOMIC) { vikunja.signOut() }
@@ -144,15 +139,14 @@ private fun SignedOut(vikunja: Vikunja, state: VikunjaAccount.State.SignedOut, o
     var found by remember { mutableStateOf<Vikunja.LookUp.Found?>(null) }
     var said by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
-    var slot = 0
-    state.line?.let { FormNote(it, Modifier.gemItem(slot++).announced()) }
-    FormNote("type the address of your vikunja server, then sign in the way it offers.", Modifier.gemItem(slot++))
-    GemTextBox(address, { address = it; found = null; said = null }, "server address", Modifier.gemItem(slot++), kind = EntryKind.Address)
+    state.line?.let { FormNote(it, Modifier.announced()) }
+    FormNote("type the address of your vikunja server, then sign in the way it offers.")
+    GemTextBox(address, { address = it; found = null; said = null }, "server address", kind = EntryKind.Address)
     // Always present, so what is below does not jump as the address is typed.
-    FormNote(if (address.isNotBlank() && ServerAddress.isPlain(address)) "not https: your sign-in and tasks cross the network unencrypted" else "", Modifier.gemItem(slot++))
-    FormNote(said.orEmpty(), Modifier.gemItem(slot++).announced())
+    FormNote(if (address.isNotBlank() && ServerAddress.isPlain(address)) "not https: your sign-in and tasks cross the network unencrypted" else "")
+    FormNote(said.orEmpty(), Modifier.announced())
     Spacer(Modifier.height(gemUnits(8f)))
-    GemWideButton(GemIcon.Forward, if (busy) "asking the server…" else "find how to sign in", Modifier.gemItem(slot++), enabled = !busy && address.isNotBlank()) {
+    GemWideButton(GemIcon.Forward, if (busy) "asking the server…" else "find how to sign in", enabled = !busy && address.isNotBlank()) {
         busy = true
         said = null
         val asked = address
@@ -172,10 +166,10 @@ private fun SignedOut(vikunja: Vikunja, state: VikunjaAccount.State.SignedOut, o
     found?.let { ways ->
         Spacer(Modifier.height(gemUnits(16f)))
         for (provider in ways.providers) {
-            SettingRow("sign in with ${provider.name.ifBlank { provider.key }}", Modifier.gemItem(slot++)) { open(Screen.VikunjaSignIn(ways, provider)) }
+            SettingRow("sign in with ${provider.name.ifBlank { provider.key }}") { open(Screen.VikunjaSignIn(ways, provider)) }
         }
         if (ways.local) {
-            SettingRow("sign in with a user name and password", Modifier.gemItem(slot), detail = "typed here and sent to your server; neither is kept") {
+            SettingRow("sign in with a user name and password", detail = "typed here and sent to your server; neither is kept") {
                 open(Screen.VikunjaPassword(ways))
             }
         }
@@ -202,14 +196,14 @@ fun VikunjaPasswordScreen(app: GemApp, found: Vikunja.LookUp.Found, done: () -> 
             list,
             contentPadding = PaddingValues(top = gemUnits(SettingsLead), bottom = listFoot() + gemUnits(SettingsTail)),
         ) {
-            item(key = "about") { FormNote("your vikunja user name and password, as on its own sign-in page.", Modifier.gemItem(0)) }
-            item(key = "user") { GemTextBox(user, { user = it; said = null }, "user name", Modifier.gemItem(1), kind = EntryKind.Name) }
-            item(key = "password") { GemTextBox(password, { password = it; said = null }, "password", Modifier.gemItem(2), kind = EntryKind.Secret) }
-            item(key = "code") { GemTextBox(code, { code = it; said = null }, "two-factor code, if your account uses one", Modifier.gemItem(3), kind = EntryKind.Secret) }
-            item(key = "status") { FormNote(said.orEmpty(), Modifier.gemItem(4).announced()) }
+            item(key = "about") { FormNote("your vikunja user name and password, as on its own sign-in page.") }
+            item(key = "user") { GemTextBox(user, { user = it; said = null }, "user name", kind = EntryKind.Name) }
+            item(key = "password") { GemTextBox(password, { password = it; said = null }, "password", kind = EntryKind.Secret) }
+            item(key = "code") { GemTextBox(code, { code = it; said = null }, "two-factor code, if your account uses one", kind = EntryKind.Secret) }
+            item(key = "status") { FormNote(said.orEmpty(), Modifier.announced()) }
             item(key = "go") {
                 Spacer(Modifier.height(gemUnits(8f)))
-                GemWideButton(GemIcon.Forward, if (busy) "signing in…" else "sign in", Modifier.gemItem(5), enabled = !busy && user.isNotBlank() && password.isNotEmpty()) {
+                GemWideButton(GemIcon.Forward, if (busy) "signing in…" else "sign in", enabled = !busy && user.isNotBlank() && password.isNotEmpty()) {
                     busy = true
                     said = null
                     scope.launch {
@@ -290,7 +284,7 @@ fun VikunjaSignInScreen(app: GemApp, found: Vikunja.LookUp.Found, provider: Oidc
         return true
     }
 
-    GemScreen("sign in", contentTop = SettingsTop, contentMotion = { gemMotion(SettingPageMoves) }) {
+    GemScreen("sign in", contentTop = SettingsTop) {
         Spacer(Modifier.height(gemUnits(SettingsLead)))
         SettingHint(
             if (checking) "signing in…" else line ?: "sign in on ${provider.name.ifBlank { provider.key }}'s own page below.",

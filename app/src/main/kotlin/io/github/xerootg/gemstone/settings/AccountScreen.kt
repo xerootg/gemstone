@@ -20,7 +20,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import io.github.xerootg.gemstone.GemApp
 import io.github.xerootg.gemstone.motion.LocalBack
-import io.github.xerootg.gemstone.motion.gemItem
 import io.github.xerootg.gemstone.sources.Account
 import io.github.xerootg.gemstone.sources.ServerAddress
 import io.github.xerootg.gemstone.ui.EntryKind
@@ -79,8 +78,6 @@ fun AccountScreen(app: GemApp, id: String?, kind: String) {
         else -> null
     }
     val ready = !busy && missing == null
-    // The rows after the device name's box arrive one step later where it is shown.
-    val extra = if (gpodder) 1 else 0
 
     // Opened from the media sources, it starts where every settings page does.
     GemScreen(existing?.label ?: "add a server", contentTop = SettingsTop) {
@@ -100,11 +97,10 @@ fun AccountScreen(app: GemApp, id: String?, kind: String) {
                         immich -> "an immich server, for your albums and timeline on the pictures page"
                         else -> "a server with the subsonic api, such as navidrome"
                     },
-                    Modifier.gemItem(0),
                 )
             }
             item(key = "address") {
-                GemTextBox(address, { address = it; problem = null }, "server address", Modifier.gemItem(1), kind = EntryKind.Address)
+                GemTextBox(address, { address = it; problem = null }, "server address", kind = EntryKind.Address)
             }
             item(key = "plain") {
                 // Always present, so the boxes below do not jump as the address is typed.
@@ -115,7 +111,6 @@ fun AccountScreen(app: GemApp, id: String?, kind: String) {
                         immich -> "not https: the key and your pictures cross the network unencrypted"
                         else -> "not https: the sign-in and what you play cross the network unencrypted"
                     },
-                    Modifier.gemItem(2),
                 )
             }
             if (!homeAssistant && !immich) item(key = "user") {
@@ -123,7 +118,6 @@ fun AccountScreen(app: GemApp, id: String?, kind: String) {
                     user,
                     { user = it; problem = null },
                     if (useKey) "user name, only to show beside the server" else "user name",
-                    Modifier.gemItem(3),
                     kind = EntryKind.Name,
                 )
             }
@@ -143,7 +137,6 @@ fun AccountScreen(app: GemApp, id: String?, kind: String) {
                 val fixed = jellyfin || gpodder || homeAssistant || immich
                 SettingRow(
                     "sign in with",
-                    Modifier.gemItem(4),
                     detail = way.takeUnless { fixed },
                     blocked = way.takeIf { fixed },
                 ) { useKey = !useKey; problem = null }
@@ -156,25 +149,24 @@ fun AccountScreen(app: GemApp, id: String?, kind: String) {
                         immich -> "make one in immich under account settings, api keys, and paste it below"
                         else -> "the gpodder api signs every call with it and has no lasting token"
                     },
-                    Modifier.gemItem(4),
                 )
             }
             item(key = "secret") {
-                GemTextBox(secret, { secret = it; problem = null }, secretName, Modifier.gemItem(5), kind = EntryKind.Secret)
+                GemTextBox(secret, { secret = it; problem = null }, secretName, kind = EntryKind.Secret)
             }
             if (gpodder) {
                 item(key = "device") {
-                    GemTextBox(device, { device = it; problem = null }, "device name, as this phone shows on the server", Modifier.gemItem(6), kind = EntryKind.Name)
+                    GemTextBox(device, { device = it; problem = null }, "device name, as this phone shows on the server", kind = EntryKind.Name)
                 }
             }
             item(key = "status") {
                 // Above the button, where it stays in sight with the keyboard up: why signing in
                 // failed, or what it still needs. Always present, so the button does not jump.
-                FormNote(problem ?: missing.takeUnless { busy }.orEmpty(), Modifier.gemItem(6 + extra))
+                FormNote(problem ?: missing.takeUnless { busy }.orEmpty())
             }
             item(key = "go") {
                 Spacer(Modifier.height(gemUnits(8f)))
-                GemWideButton(GemIcon.Add, if (busy) "signing in…" else "sign in", Modifier.gemItem(7 + extra), enabled = ready) {
+                GemWideButton(GemIcon.Add, if (busy) "signing in…" else "sign in", enabled = ready) {
                     busy = true
                     problem = null
                     scope.launch {
@@ -196,7 +188,7 @@ fun AccountScreen(app: GemApp, id: String?, kind: String) {
             }
             if (existing != null) {
                 item(key = "out") {
-                    SettingRow("sign out", Modifier.gemItem(8 + extra), detail = "forgets this server and its sign-in on this phone") {
+                    SettingRow("sign out", detail = "forgets this server and its sign-in on this phone") {
                         app.sources.remove(existing.id)
                         back()
                     }

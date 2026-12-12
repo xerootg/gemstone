@@ -22,7 +22,6 @@ import io.github.xerootg.gemstone.media.MarketProvider
 import io.github.xerootg.gemstone.media.ShelfAsk
 import io.github.xerootg.gemstone.motion.HeroOrigin
 import io.github.xerootg.gemstone.motion.HoldTiming
-import io.github.xerootg.gemstone.motion.gemItem
 import io.github.xerootg.gemstone.music.EmptyLine
 import io.github.xerootg.gemstone.music.ListGap
 import io.github.xerootg.gemstone.music.LoadingLine
@@ -58,13 +57,13 @@ fun MarketMusicScreen(app: GemApp, open: (Screen, HeroOrigin?) -> Unit) {
     val pivot = rememberSectionPivot(sections)
     Box(Modifier.fillMaxSize()) {
         MarketBackdrop(rememberBackdropPicture(providers))
-        GemScreen("music", contentTop = 65f, contentRise = 0f) {
+        GemScreen("music", contentTop = 65f) {
             if (withMusic.isEmpty()) {
                 StripPageLine {
                     if (!ready) return@StripPageLine LoadingLine()
                     Column {
-                        EmptyLine(NoMusicCatalogue, Modifier.gemItem(0))
-                        GemRow(title = "add a music server", detail = "settings, under media sources", modifier = Modifier.gemItem(1)) {
+                        EmptyLine(NoMusicCatalogue)
+                        GemRow(title = "add a music server", detail = "settings, under media sources") {
                             open(Screen.Sources, null)
                         }
                     }
@@ -72,7 +71,7 @@ fun MarketMusicScreen(app: GemApp, open: (Screen, HeroOrigin?) -> Unit) {
                 return@GemScreen
             }
             HoldTiming {
-                GemPivot(sections, stripMoves = StoreStripMoves, pivot = pivot) { page ->
+                GemPivot(sections, pivot = pivot) { page ->
                     when (sections[page]) {
                         "new releases" -> CoverGrid(app, "new releases", "nothing new here", withMusic, actions) { provider, ask -> provider.music?.newReleases(ask) }
                         // Picks and playlists come from a home page made for whoever is signed in.

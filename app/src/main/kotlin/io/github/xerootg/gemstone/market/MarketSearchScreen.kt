@@ -16,8 +16,6 @@ import io.github.xerootg.gemstone.media.MarketProvider
 import io.github.xerootg.gemstone.media.ShelfAsk
 import io.github.xerootg.gemstone.motion.HeroOrigin
 import io.github.xerootg.gemstone.motion.HoldTiming
-import io.github.xerootg.gemstone.motion.gemContent
-import io.github.xerootg.gemstone.motion.gemItem
 import io.github.xerootg.gemstone.music.EmptyLine
 import io.github.xerootg.gemstone.music.LoadingLine
 import io.github.xerootg.gemstone.music.PictureRow
@@ -56,10 +54,10 @@ fun MarketSearchScreen(app: GemApp, query: String, open: (Screen, HeroOrigin?) -
     val pivot = rememberPivotState { sections.size }
     Box(Modifier.fillMaxSize()) {
         MarketBackdrop(rememberBackdropPicture(providers))
-        GemScreen("search", contentTop = 65f, contentMotion = { gemContent(0f, stillLeavingForward = { sections.getOrNull(pivot.section) == "albums" }) }) {
+        GemScreen("search", contentTop = 65f, adjustContent = { if (sections.getOrNull(pivot.section) == "albums") it.stillLeavingForward() else it }) {
             if (sections.isEmpty()) return@GemScreen StripPageLine { if (ready) NothingSearchable(open) else LoadingLine() }
             HoldTiming {
-                GemPivot(sections, stripMoves = StoreStripMoves, caption = query, pivot = pivot) { page ->
+                GemPivot(sections, caption = query, pivot = pivot) { page ->
                     when (sections[page]) {
                         "albums" -> Albums(app, "albums", searchable, query, actions) { provider, page -> provider.search?.albums(query, page) }
                         "playlists" -> Albums(app, "playlists", playlistSearchable, query, actions) { provider, page -> provider.search?.playlists(query, page) }
@@ -77,8 +75,8 @@ fun MarketSearchScreen(app: GemApp, query: String, open: (Screen, HeroOrigin?) -
 @Composable
 private fun NothingSearchable(open: (Screen, HeroOrigin?) -> Unit) {
     Column {
-        EmptyLine(NoSearch, Modifier.gemItem(0))
-        GemRow(title = "add a music server", detail = "settings, under media sources", modifier = Modifier.gemItem(1)) {
+        EmptyLine(NoSearch)
+        GemRow(title = "add a music server", detail = "settings, under media sources") {
             open(Screen.Sources, null)
         }
     }
