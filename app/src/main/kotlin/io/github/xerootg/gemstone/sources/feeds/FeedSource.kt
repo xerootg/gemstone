@@ -45,8 +45,8 @@ interface FeedSync {
     fun changed()
 }
 
-/** One feed subscribed to, as the subscriptions page lists it. */
-data class Subscribed(val url: String, val title: String)
+/** One feed subscribed to, as the subscriptions page lists it, with the show it is, to open its episodes. */
+data class Subscribed(val url: String, val title: String, val podcast: Podcast)
 
 /**
  * Podcasts subscribed to by pasting a feed address, kept on this phone: the shows in name
@@ -123,7 +123,7 @@ class FeedSource internal constructor(
 
     /** The feeds subscribed to, in name order; null when the phone's storage could not be read. */
     suspend fun subscribed(): List<Subscribed>? = withContext(Dispatchers.IO) {
-        shows()?.sortedBy { LocalLibrary.sortKey(titleOf(it)) }?.map { Subscribed(it.url, titleOf(it)) }
+        shows()?.sortedBy { LocalLibrary.sortKey(titleOf(it)) }?.map { Subscribed(it.url, titleOf(it), podcastOf(it)) }
     }
 
     // The subscriptions, or null when the file they are kept in could not be read; every caller
@@ -289,17 +289,20 @@ class FeedSource internal constructor(
             return emptyList()
         }
         val shows = kept.sortedBy { LocalLibrary.sortKey(titleOf(it)) }
-        return LocalLibrary.pageOf(shows, from, count).map { subscription ->
-            val key = subscription.key
-            Podcast(
-                id = MediaId(name, MediaId.Kind.Podcast, key),
-                title = titleOf(subscription),
-                author = subscription.author,
-                episodeCount = subscription.episodeCount,
-                artwork = subscription.image?.let { LateAddress.art(name, key) },
-                sortName = titleOf(subscription),
-            )
-        }
+        return LocalLibrary.pageOf(shows, from, count).map(::podcastOf)
+    }
+
+    // The show a subscription is, named by its address's hash and never the address itself.
+    private fun podcastOf(subscription: Subscription): Podcast {
+        val key = subscription.key
+        return Podcast(
+            id = MediaId(name, MediaId.Kind.Podcast, key),
+            title = titleOf(subscription),
+            author = subscription.author,
+            episodeCount = subscription.episodeCount,
+            artwork = subscription.image?.let { LateAddress.art(name, key) },
+            sortName = titleOf(subscription),
+        )
     }
 
     override suspend fun episodes(podcast: MediaId): List<Episode> {

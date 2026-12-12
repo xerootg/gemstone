@@ -165,16 +165,8 @@ object CalendarDays {
     fun longDate(date: LocalDate, today: LocalDate, locale: Locale): String =
         DateTimeFormatter.ofPattern(if (date.year == today.year) "EEEE, MMMM d" else "EEEE, MMMM d, yyyy", locale).format(date).lowercase(locale)
 
-    /**
-     * The day page's title: the month and day, its year only when it is not this year's. The
-     * weekday goes on the line under it, so the day number is never the part cut at the edge.
-     */
-    fun titleDate(date: LocalDate, today: LocalDate, locale: Locale): String =
-        DateTimeFormatter.ofPattern(if (date.year == today.year) "MMMM d" else "MMMM d, yyyy", locale).format(date).lowercase(locale)
-
-    /** The line under the day page's title: the weekday, then how far the day is from today. */
-    fun dayLine(date: LocalDate, today: LocalDate, locale: Locale): String =
-        DateTimeFormatter.ofPattern("EEEE", locale).format(date).lowercase(locale) + " · " + relative(date, today)
+    /** The day section's line under the strip: the date in full, then how far it is from today. */
+    fun caption(date: LocalDate, today: LocalDate, locale: Locale): String = longDate(date, today, locale) + " · " + relative(date, today)
 
     /** How far [date] is from [today], in words. */
     fun relative(date: LocalDate, today: LocalDate): String = when (val days = ChronoUnit.DAYS.between(today, date)) {

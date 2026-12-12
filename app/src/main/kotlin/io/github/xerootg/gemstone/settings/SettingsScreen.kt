@@ -9,6 +9,8 @@ import androidx.compose.ui.platform.LocalContext
 import io.github.xerootg.gemstone.Screen
 import io.github.xerootg.gemstone.GemApp
 import io.github.xerootg.gemstone.motion.HeroOrigin
+import io.github.xerootg.gemstone.navigation.navigationAppsLine
+import io.github.xerootg.gemstone.navigation.rememberNavigation
 import io.github.xerootg.gemstone.ui.GemScreen
 import io.github.xerootg.gemstone.ui.SettingRow
 import io.github.xerootg.gemstone.ui.SettingLink
@@ -22,7 +24,7 @@ internal sealed class SettingsEntry(val name: String) {
 
 private fun page(page: SettingPage) = SettingsEntry.Opens(page.title, Screen.Setting(page))
 
-/** The settings list from top to bottom: the settings, media sources, other accounts, backup, updates, then about. */
+/** The settings list from top to bottom: the settings (navigation apps among them), media sources, other accounts, backup, updates, then about. */
 internal val SettingsEntries: List<SettingsEntry> = listOf(
     SettingsEntry.Acts(SystemSetting.HomeScreen),
     page(SettingPage.Theme),
@@ -41,6 +43,7 @@ internal val SettingsEntries: List<SettingsEntry> = listOf(
     page(SettingPage.Storage),
     page(SettingPage.Automation),
     page(SettingPage.Conversations),
+    SettingsEntry.Opens("navigation apps", Screen.NavigationApps),
     SettingsEntry.Opens("media sources", Screen.Sources),
     page(SettingPage.Accounts),
     page(SettingPage.Backup),
@@ -66,7 +69,11 @@ fun SettingsScreen(app: GemApp, requestContacts: () -> Unit, open: (Screen, Hero
                     is SettingsEntry.Opens -> SettingLink(
                         entry.name,
                         nameLines = 1,
-                        detail = if (entry.screen == Screen.Setting(SettingPage.Updates)) releaseRowLine(release) else null,
+                        detail = when (entry.screen) {
+                            Screen.Setting(SettingPage.Updates) -> releaseRowLine(release)
+                            Screen.NavigationApps -> rememberNavigation(app).let { nav -> navigationAppsLine(nav.saved != null, nav.chosen.map { it.label }) }
+                            else -> null
+                        },
                     ) { open(entry.screen, it) }
                 }
             }

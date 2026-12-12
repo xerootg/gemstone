@@ -1,20 +1,19 @@
 package io.github.xerootg.gemstone.messaging
 
-import io.github.xerootg.gemstone.ui.GemList
+import androidx.compose.foundation.lazy.itemsIndexed
+import io.github.xerootg.gemstone.ui.GemToolbar
+import io.github.xerootg.gemstone.ui.IdentityPage
+import io.github.xerootg.gemstone.ui.IdentityPicture
+import io.github.xerootg.gemstone.ui.ToolbarAction
 import io.github.xerootg.gemstone.ui.formField
-import io.github.xerootg.gemstone.ui.AllLines
 import io.github.xerootg.gemstone.ui.hangFrom
 import androidx.compose.foundation.lazy.rememberLazyListState
 import android.text.format.DateUtils
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.runtime.Composable
@@ -31,36 +30,27 @@ import io.github.xerootg.gemstone.calendar.TimeSetting
 import io.github.xerootg.gemstone.calendar.rememberNow
 import io.github.xerootg.gemstone.calendar.rememberTimeSetting
 import io.github.xerootg.gemstone.GemApp
-import io.github.xerootg.gemstone.apps.launchApp
-import io.github.xerootg.gemstone.data.AppEntry
 import io.github.xerootg.gemstone.data.Message
 import io.github.xerootg.gemstone.data.NotificationService
 import io.github.xerootg.gemstone.data.ReplyResult
 import io.github.xerootg.gemstone.ui.Hairline
 import io.github.xerootg.gemstone.ui.LocalPalette
-import io.github.xerootg.gemstone.ui.PageHeader
 import io.github.xerootg.gemstone.ui.GemIcon
-import io.github.xerootg.gemstone.ui.GemRow
 import io.github.xerootg.gemstone.ui.GemText
 import io.github.xerootg.gemstone.ui.GemTextBox
 import io.github.xerootg.gemstone.ui.GemType
 import io.github.xerootg.gemstone.ui.GemWideButton
 import io.github.xerootg.gemstone.ui.gemUnits
 import io.github.xerootg.gemstone.ui.onCanvas
-import io.github.xerootg.gemstone.motion.gemHeader
-import io.github.xerootg.gemstone.motion.gemContent
 import io.github.xerootg.gemstone.ui.Status
 import io.github.xerootg.gemstone.ui.Explain
 
-/** Where a conversation's messages start, under who it is with, in units. */
-private const val ConversationTop = 140f
-
 /**
- * One conversation: who it is with and in which app, then the messages its notification
- * carries, oldest first. Under them, a box to reply in when the app put a reply action on the
- * notification, a row that opens the conversation in the app, and mark as read. When the
+ * One conversation: who it is with and in which app, then its toolbar (open it in the app, mark
+ * as read), then the messages its notification carries, oldest first, and under the line after
+ * them a box to reply in when the app put a reply action on the notification. When the
  * notification goes away, or comes back for someone else, the page says it has gone, keeps what
- * it last showed, dimmed, and offers the app.
+ * it last showed, dimmed, and the toolbar still opens the app.
  */
 @Composable
 fun ConversationScreen(app: GemApp, screen: Screen.Conversation) {
@@ -77,106 +67,95 @@ fun ConversationScreen(app: GemApp, screen: Screen.Conversation) {
     var draft by remember { mutableStateOf("") }
     var problem by remember { mutableStateOf<String?>(null) }
     var readProblem by remember { mutableStateOf<String?>(null) }
+    // Every item is keyed, so a message arriving above the reply box moves the box instead of
+    // rebuilding it, which would close the keyboard in the middle of typing.
+    val list = rememberLazyListState()
+    // Read once for the whole list: the minute, so midnight turns today's times into dates, and
+    // the zone and 12/24-hour choice, so changing either in the system's settings shows at once.
+    val now = rememberNow()
+    val clock = rememberTimeSetting(now)
+    val group = shown?.group == true
 
-    Box(Modifier.fillMaxSize()) {
-        PageHeader(titleOf(screen.who, entry).lowercase())
-        WithLine(app, entry, titleOf(shown?.title ?: screen.who, entry), shown?.group == true, Modifier.padding(top = gemUnits(74f)).gemHeader())
-        // Every item is keyed, so a message arriving above the reply box moves the box instead of
-        // rebuilding it, which would close the keyboard in the middle of typing.
-        val list = rememberLazyListState()
-        // Read once for the whole list: the minute, so midnight turns today's times into dates, and
-        // the zone and 12/24-hour choice, so changing either in the system's settings shows at once.
-        val now = rememberNow()
-        val clock = rememberTimeSetting(now)
-        // A form: the list keeps its foot above the keyboard, and the navigation bar's room is left
-        // out while the keyboard covers it; see [GemList].
-        GemList(Modifier.gemContent(), list, top = ConversationTop, form = true) {
-            if (live == null) {
-                item(key = "gone") { Status("the notification has gone: nothing newer shows here and replies have stopped") }
-                item(key = "openApp") {
-                    GemRow(
-                        title = "open $name",
-                        modifier = Modifier.padding(top = gemUnits(8f)),
-                        enabled = entry != null,
-                        detail = if (entry == null) "the app is no longer installed" else null,
-                        detailLines = AllLines,
-                        onClick = { entry?.let { launchApp(app, it) } },
-                    )
-                }
-            }
-            val conversation = shown ?: return@GemList
-            val keys = messageKeys(conversation.messages)
-            itemsIndexed(conversation.messages, key = { index, _ -> keys[index] }, contentType = { _, _ -> "message" }) { index, message ->
-                MessageBlock(message, conversation.group, now, clock, faded = live == null, gapBelow = index < conversation.messages.lastIndex)
-            }
-            item(key = "line") { Hairline(Modifier.padding(vertical = gemUnits(10f))) }
-            if (live == null) {
-                // The box went with the notification; what was typed stays readable and can be
-                // copied into the app, but there is nothing to send it with here.
-                if (draft.isNotBlank()) item(key = "draft") { UnsentDraft(draft, name) }
-                return@GemList
-            }
-            item(key = "reply") {
-                val key = live.replyKey
-                if (key == null) {
-                    Explain("$name does not offer replies on its notification; open it to reply", form = true)
-                } else {
-                    Reply(draft, { draft = it; problem = null }, name, problem) {
-                        val text = draft
-                        if (text.isBlank()) return@Reply
-                        // Cleared before sending, so a second tap finds nothing to send.
-                        draft = ""
-                        // The page's own identity goes with the send, so the service can refuse
-                        // when the app has since moved this notification onto someone else.
-                        problem = when (NotificationService.reply(key, screen.id, screen.who, text)) {
-                            ReplyResult.Sent -> null
-                            ReplyResult.Gone -> "not sent: the notification has gone. open $name to reply"
-                            ReplyResult.Failed -> "not sent: $name did not take the reply. open it to reply"
+    // A form: the list keeps its foot above the keyboard, and the navigation bar's room is left
+    // out while the keyboard covers it; see [GemList].
+    IdentityPage(
+        header = titleOf(screen.who, entry).lowercase(),
+        form = true,
+        name = titleOf(shown?.title ?: screen.who, entry),
+        detail = if (group) "$name · group" else name,
+        listState = list,
+        picture = { AppPicture(app, entry, gemUnits(IdentityPicture)) },
+    ) {
+        item(key = "toolbar") {
+            val readKey = live?.markReadKey
+            GemToolbar(
+                listOf(
+                    // The notification's own way in while it is up, else the app itself.
+                    ToolbarAction(GemIcon.Open, "open in $name", enabled = entry != null, why = "the app is no longer installed") {
+                        openIn(app, live, entry)
+                    },
+                    ToolbarAction(
+                        GemIcon.Done,
+                        "mark as read",
+                        enabled = readKey != null,
+                        // Once the notification has gone, the line under the toolbar says so.
+                        why = if (live != null) "mark as read only when $name offers it on its notification" else null,
+                    ) {
+                        readProblem = when (readKey?.let { NotificationService.markRead(it, screen.id, screen.who) }) {
+                            ReplyResult.Gone -> "not marked as read: the notification has gone. open $name to read it there"
+                            ReplyResult.Failed -> "not marked as read: $name did not take it. open it to read it there"
+                            else -> null
                         }
-                        // Not sent: give the words back, to send again by hand or to copy.
-                        if (problem != null) draft = text
-                    }
-                }
+                    },
+                ),
+                gap = MessagesGap,
+            )
+        }
+        readProblem?.let { line -> item(key = "readProblem") { Explain(line, Modifier.padding(bottom = gemUnits(MessagesGap))) } }
+        if (live == null) {
+            item(key = "gone") {
+                Status("the notification has gone: nothing newer shows here and replies have stopped", Modifier.padding(bottom = gemUnits(MessagesGap)))
             }
-            item(key = "open") { GemRow("open in $name", onClick = { openIn(app, live, entry) }) }
-            item(key = "read") {
-                Column {
-                    val key = live.markReadKey
-                    GemRow(
-                        title = "mark as read",
-                        enabled = key != null,
-                        detail = if (key == null) "only when $name offers it on its notification" else null,
-                        detailLines = AllLines,
-                        onClick = {
-                            readProblem = when (key?.let { NotificationService.markRead(it, screen.id, screen.who) }) {
-                                ReplyResult.Gone -> "not marked as read: the notification has gone. open $name to read it there"
-                                ReplyResult.Failed -> "not marked as read: $name did not take it. open it to read it there"
-                                else -> null
-                            }
-                        },
-                    )
-                    readProblem?.let { Explain(it, form = true) }
+        }
+        val conversation = shown ?: return@IdentityPage
+        val keys = messageKeys(conversation.messages)
+        itemsIndexed(conversation.messages, key = { index, _ -> keys[index] }, contentType = { _, _ -> "message" }) { index, message ->
+            MessageBlock(message, conversation.group, now, clock, faded = live == null, gapBelow = index < conversation.messages.lastIndex)
+        }
+        item(key = "line") { Hairline(Modifier.padding(vertical = gemUnits(10f))) }
+        if (live == null) {
+            // The box went with the notification; what was typed stays readable and can be
+            // copied into the app, but there is nothing to send it with here.
+            if (draft.isNotBlank()) item(key = "draft") { UnsentDraft(draft, name) }
+            return@IdentityPage
+        }
+        item(key = "reply") {
+            val key = live.replyKey
+            if (key == null) {
+                Explain("$name does not offer replies on its notification; open it to reply", form = true)
+            } else {
+                Reply(draft, { draft = it; problem = null }, name, problem) {
+                    val text = draft
+                    if (text.isBlank()) return@Reply
+                    // Cleared before sending, so a second tap finds nothing to send.
+                    draft = ""
+                    // The page's own identity goes with the send, so the service can refuse
+                    // when the app has since moved this notification onto someone else.
+                    problem = when (NotificationService.reply(key, screen.id, screen.who, text)) {
+                        ReplyResult.Sent -> null
+                        ReplyResult.Gone -> "not sent: the notification has gone. open $name to reply"
+                        ReplyResult.Failed -> "not sent: $name did not take the reply. open it to reply"
+                    }
+                    // Not sent: give the words back, to send again by hand or to copy.
+                    if (problem != null) draft = text
                 }
             }
         }
     }
 }
 
-/** Who the conversation is with, and in which app, 64 units tall under the header. */
-@Composable
-private fun WithLine(app: GemApp, entry: AppEntry?, title: String, group: Boolean, modifier: Modifier) {
-    val palette = LocalPalette.current
-    Box(modifier.fillMaxWidth().height(gemUnits(64f))) {
-        AppPicture(app, entry, gemUnits(48f), modifier = Modifier.padding(start = gemUnits(8f), top = gemUnits(8f)))
-        GemText(title, GemType.Song, Modifier.padding(start = gemUnits(68f)).hangFrom(10f, GemType.Song))
-        GemText(
-            if (group) "${appName(entry)} · group" else appName(entry),
-            GemType.Detail,
-            Modifier.padding(start = gemUnits(68f)).hangFrom(35f, GemType.Detail),
-            color = palette.text.copy(alpha = 0.6f),
-        )
-    }
-}
+/** The gap between the toolbar, or a line under it, and the first message, in units. */
+private const val MessagesGap = 24f
 
 /**
  * One message: who wrote it where that matters, when, and its text in full. [now] and [clock]

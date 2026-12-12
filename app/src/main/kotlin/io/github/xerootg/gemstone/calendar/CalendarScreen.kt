@@ -1,10 +1,6 @@
 package io.github.xerootg.gemstone.calendar
 
 import io.github.xerootg.gemstone.ui.GemList
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
@@ -20,11 +16,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.semantics
 import io.github.xerootg.gemstone.GemApp
-import io.github.xerootg.gemstone.motion.gemHold
-import io.github.xerootg.gemstone.motion.rememberHold
 import io.github.xerootg.gemstone.todo.TodoList
 import io.github.xerootg.gemstone.todo.TodoSource
 import io.github.xerootg.gemstone.todo.Todos
@@ -35,12 +27,7 @@ import io.github.xerootg.gemstone.ui.rememberPivotState
 import io.github.xerootg.gemstone.ui.GemRow
 import io.github.xerootg.gemstone.ui.GemScreen
 import io.github.xerootg.gemstone.ui.GemToolbar
-import io.github.xerootg.gemstone.ui.GemType
-import io.github.xerootg.gemstone.ui.LocalPalette
-import io.github.xerootg.gemstone.ui.RowText
 import io.github.xerootg.gemstone.ui.ToolbarAction
-import io.github.xerootg.gemstone.ui.gemUnits
-import io.github.xerootg.gemstone.ui.hangFrom
 import io.github.xerootg.gemstone.ui.Heading
 import io.github.xerootg.gemstone.ui.Status
 import java.time.LocalDate
@@ -77,11 +64,25 @@ fun CalendarScreen(app: GemApp, requestAccess: () -> Unit, openKeep: () -> Unit)
         val setting = rememberTimeSetting(now)
         val todo by app.todo.collectAsState()
         RefreshWhenShown(todo)
+        // The day stepped to, as an epoch day; none while on today, so today is followed past
+        // midnight while a day stepped to stays put. Kept here, as the strip's line names it.
+        var picked by rememberSaveable { mutableStateOf<Long?>(null) }
+        val today = dateOf(now, setting)
+        val day = picked?.let(LocalDate::ofEpochDay) ?: today
+        val step = { by: Long -> picked = day.plusDays(by).takeIf { it != today }?.toEpochDay() }
         val tabs = listOf("day", "agenda", "to-do", "lists")
         val pivot = rememberPivotState { tabs.size }
-        GemPivot(tabs, pivot = pivot) { page ->
+        // The day section's subject goes in the strip's line, which a tap takes back to today.
+        val onDay = pivot.section == DaySectionIndex
+        GemPivot(
+            tabs,
+            caption = if (onDay) CalendarDays.caption(day, today, setting.locale) else null,
+            onCaption = if (onDay && day != today) ({ picked = null }) else null,
+            captionLabel = "go to today",
+            pivot = pivot,
+        ) { page ->
             when (page) {
-                0 -> DaySection(app, setting, now, todo)
+                DaySectionIndex -> DaySection(app, setting, now, day, step, todo)
                 1 -> AgendaSection(app, setting, now)
                 2 -> TodoSection(todo, setting, now)
                 else -> KeepSection(app, shown = pivot.settledSection == page, openKeep = openKeep)
@@ -98,21 +99,16 @@ fun CalendarScreen(app: GemApp, requestAccess: () -> Unit, openKeep: () -> Unit)
 internal fun SectionList(modifier: Modifier = Modifier, form: Boolean = false, content: LazyListScope.() -> Unit) =
     GemList(modifier, form = form, content = content)
 
-// The date heading's block, and where its date and the line under it hang in it, in units: the
-// title and second line of an item page, so the toolbar under them stands as far below as it
-// does there, and the list under the toolbar as far below that.
-private const val DateBlock = 66f
-private const val DateTop = 4f
-private const val DateLineTop = 26f
+/** Where the day section stands among the calendar's sections. */
+private const val DaySectionIndex = 0
 
+/**
+ * One [day]'s toolbar (the day before, a new event, the day after, each through [step]), its
+ * events with where now stands among today's, and the to-do due that day.
+ */
 @Composable
-private fun DaySection(app: GemApp, setting: TimeSetting, now: Long, todoSource: TodoSource?) {
-    // The day stepped to, as an epoch day; none while on today, so today is followed past
-    // midnight while a day stepped to stays put.
-    var picked by rememberSaveable { mutableStateOf<Long?>(null) }
+private fun DaySection(app: GemApp, setting: TimeSetting, now: Long, day: LocalDate, step: (Long) -> Unit, todoSource: TodoSource?) {
     val today = dateOf(now, setting)
-    val day = picked?.let(LocalDate::ofEpochDay) ?: today
-    val step = { by: Long -> picked = day.plusDays(by).takeIf { it != today }?.toEpochDay() }
     val (from, to) = remember(day, setting.zone) { readSpan(day, day.plusDays(1), setting.zone) }
     val window = rememberEvents(app.calendar, from, to)
     val plan = remember(window, day, setting.zone) { window?.let { CalendarDays.plan(it.events, day, setting.zone) } }
@@ -130,17 +126,20 @@ private fun DaySection(app: GemApp, setting: TimeSetting, now: Long, todoSource:
         ticked.keep(Todos.dueOn(todo, day, today, setting.zone), todo.flatMap { it.items })
     }
     SectionList {
-        item(key = "date") { DateHeading(day, today, setting) { picked = null } }
         item(key = "toolbar") {
             GemToolbar(
                 listOf(
                     ToolbarAction(GemIcon.Back, "previous day") { step(-1) },
-                    ToolbarAction(GemIcon.Add, "new event", enabled = hasApp != false) { app.calendar.add(CalendarDays.newEventStart(day, now, setting.zone)) },
+                    ToolbarAction(
+                        GemIcon.Add,
+                        "new event",
+                        enabled = hasApp != false,
+                        why = "no calendar app is installed, so events cannot be opened or added",
+                    ) { app.calendar.add(CalendarDays.newEventStart(day, now, setting.zone)) },
                     ToolbarAction(GemIcon.Forward, "next day") { step(1) },
                 ),
             )
         }
-        if (hasApp == false) item(key = "no app") { Status("no calendar app is installed, so events cannot be opened or added", Modifier.padding(bottom = gemUnits(16f))) }
         if (plan == null) return@SectionList
         if (plan.isEmpty) item(key = "empty") { Status(if (day == today) "nothing on your calendars today" else "nothing on your calendars this day") }
         for (event in plan.allDay) {
@@ -160,25 +159,6 @@ private fun DaySection(app: GemApp, setting: TimeSetting, now: Long, todoSource:
             due.isEmpty() -> item(key = "todo empty") { Status(if (day == today) "nothing due today" else "nothing due this day") }
             else -> for (entry in due) item(key = "todo/" + entry.id) { TaskRow(todoSource, entry, setting, day, today, ticked, scope) }
         }
-    }
-}
-
-/**
- * The day shown, as an item page's title, and its weekday and how far it is from today under it. Held, the date
- * glows as a row's name does; a tap goes back to today.
- */
-@Composable
-private fun DateHeading(day: LocalDate, today: LocalDate, setting: TimeSetting, onToday: () -> Unit) {
-    val palette = LocalPalette.current
-    val hold = rememberHold()
-    Box(
-        Modifier.fillMaxWidth().height(gemUnits(DateBlock))
-            .gemHold(hold, null, onToday, onClickLabel = "go to today")
-            .semantics(mergeDescendants = true) { heading() }
-            .padding(horizontal = gemUnits(8f)),
-    ) {
-        RowText(CalendarDays.titleDate(day, today, setting.locale), GemType.Title, palette.text, Modifier.hangFrom(DateTop, GemType.Title), glow = hold::level)
-        RowText(CalendarDays.dayLine(day, today, setting.locale), GemType.Second, palette.text.copy(alpha = 0.6f), Modifier.hangFrom(DateLineTop, GemType.Second))
     }
 }
 

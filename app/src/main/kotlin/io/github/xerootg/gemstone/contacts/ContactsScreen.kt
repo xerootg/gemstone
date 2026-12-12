@@ -1,5 +1,17 @@
 package io.github.xerootg.gemstone.contacts
 
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import io.github.xerootg.gemstone.home.InitialTile
+import io.github.xerootg.gemstone.ui.GemIcon
+import io.github.xerootg.gemstone.ui.GemToolbar
+import io.github.xerootg.gemstone.ui.IdentityPage
+import io.github.xerootg.gemstone.ui.IdentityPicture
+import io.github.xerootg.gemstone.ui.RowPictureLarge
+import io.github.xerootg.gemstone.ui.ToolbarAction
+import io.github.xerootg.gemstone.ui.gemUnits
 import io.github.xerootg.gemstone.ui.GemList
 import androidx.compose.foundation.layout.padding
 import io.github.xerootg.gemstone.ui.AllLines
@@ -107,8 +119,11 @@ private fun ContactList(app: GemApp, contacts: List<Contact>, grouped: Boolean, 
                     is LetterRow.Header -> JumpMarker(row.letter, MarkerShape.Row, jump)
                     is LetterRow.Item -> {
                         val contact = row.item
+                        // A picture row, as tall as a letter marker, so the list keeps one beat.
                         GemRow(
                             title = contact.name,
+                            leading = { ContactPicture(app, contact, RowPictureLarge) },
+                            pictureRow = true,
                             onLongClick = { contactActions(app, overlay, contact) },
                             quick = true,
                             onClick = { onOpen(contact) },
@@ -123,9 +138,32 @@ private fun ContactList(app: GemApp, contacts: List<Contact>, grouped: Boolean, 
 }
 
 /**
- * A contact's page: call, text and email rows, then the ways apps reach them (a chat or a call
- * an app added to the contact, and the conversations apps offer with them), then pinning and
- * the contact card. The apps' ways are read again on each return, as an app may have changed them meanwhile.
+ * A contact's own picture, [size] units square, or their initial while they have none or it is
+ * still being read.
+ */
+@Composable
+fun ContactPicture(app: GemApp, contact: Contact, size: Float) {
+    val photo by produceState<ImageBitmap?>(null, contact.id) { value = app.contacts.photo(contact.id) }
+    val shown = photo
+    if (shown == null) {
+        InitialTile(contact.name, size)
+    } else {
+        Image(shown, contentDescription = null, modifier = Modifier.size(gemUnits(size)), contentScale = ContentScale.Crop)
+    }
+}
+
+/**
+ * The dim line under a contact's name on their page: their first number, else their first
+ * address, else nothing.
+ */
+internal fun identityLine(methods: ContactMethods?): String? =
+    methods?.let { it.phones.firstOrNull()?.second ?: it.emails.firstOrNull()?.second }
+
+/**
+ * A contact's page: who it is (their picture, name and first number or address), a toolbar to
+ * pin them to home and open their contact card, then call, text and email rows, then the ways
+ * apps reach them (a chat or a call an app added to the contact, and the conversations apps offer
+ * with them). The apps' ways are read again on each return, as an app may have changed them meanwhile.
  */
 @Composable
 fun ContactDetailScreen(app: GemApp, contact: Contact) {
@@ -144,47 +182,52 @@ fun ContactDetailScreen(app: GemApp, contact: Contact) {
     val mail = rememberMail(app)
     val overlay = LocalOverlay.current
     val context = LocalContext.current
-    GemScreen(contact.name.lowercase()) {
-        val loaded = methods
-        val viaApps = appMethods
-        val conversations = talks
-        // The page comes in whole once every part is read, fading in as one.
-        GemList(loading = loaded == null || viaApps == null || conversations == null) {
-            if (loaded == null || viaApps == null || conversations == null) return@GemList
-            for ((label, number) in loaded.phones) {
-                item {
-                    GemRow("call $label", detail = number) { app.contacts.dial(number) }
-                }
-                item {
-                    GemRow("text $label", detail = number) { app.contacts.text(number) }
-                }
-            }
-            for ((label, address) in loaded.emails) {
-                item {
-                    // Held, each mail account offers to write to the address from it.
-                    GemRow(
-                        "email $label",
-                        detail = address,
-                        onLongClick = mail.shown.takeIf { it.isNotEmpty() }?.let { accounts ->
-                            { overlay.show(address, writeFromMenu(app, context, mail, accounts, address)) }
-                        },
-                    ) { app.contacts.email(address) }
-                }
-            }
-            for (method in viaApps) {
-                item(key = "m${method.dataId}") { MethodRow(app, contact, method, viaApps) }
-            }
-            for ((entry, info) in conversations) {
-                item(key = "s${entry.key}|${info.id}") { ConversationRow(app, entry, info) }
+    val loaded = methods
+    val viaApps = appMethods
+    val conversations = talks
+    // The toolbar stands at once; the rows come in together once every part is read, fading in as one.
+    IdentityPage(
+        header = contact.name.lowercase(),
+        name = contact.name,
+        detail = identityLine(loaded),
+        picture = { ContactPicture(app, contact, IdentityPicture) },
+        loading = loaded == null || viaApps == null || conversations == null,
+    ) {
+        item(key = "toolbar") {
+            val pinned = app.prefs.isPinned(pin)
+            GemToolbar(
+                listOf(
+                    ToolbarAction(if (pinned) GemIcon.Remove else GemIcon.Add, if (pinned) "unpin from home" else "pin to home") { app.prefs.togglePin(pin) },
+                    ToolbarAction(GemIcon.Open, "open contact card") { app.contacts.openCard(contact) },
+                ),
+            )
+        }
+        if (loaded == null || viaApps == null || conversations == null) return@IdentityPage
+        for ((label, number) in loaded.phones) {
+            item {
+                GemRow("call $label", detail = number) { app.contacts.dial(number) }
             }
             item {
+                GemRow("text $label", detail = number) { app.contacts.text(number) }
+            }
+        }
+        for ((label, address) in loaded.emails) {
+            item {
+                // Held, each mail account offers to write to the address from it.
                 GemRow(
-                    if (app.prefs.isPinned(pin)) "unpin from home" else "pin to home",
-                ) { app.prefs.togglePin(pin) }
+                    "email $label",
+                    detail = address,
+                    onLongClick = mail.shown.takeIf { it.isNotEmpty() }?.let { accounts ->
+                        { overlay.show(address, writeFromMenu(app, context, mail, accounts, address)) }
+                    },
+                ) { app.contacts.email(address) }
             }
-            item {
-                GemRow("open contact card") { app.contacts.openCard(contact) }
-            }
+        }
+        for (method in viaApps) {
+            item(key = "m${method.dataId}") { MethodRow(app, contact, method, viaApps) }
+        }
+        for ((entry, info) in conversations) {
+            item(key = "s${entry.key}|${info.id}") { ConversationRow(app, entry, info) }
         }
     }
 }

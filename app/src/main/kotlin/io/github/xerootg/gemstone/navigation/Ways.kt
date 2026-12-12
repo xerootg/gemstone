@@ -122,7 +122,7 @@ fun choiceAfter(saved: Set<String>?, standIn: Set<String>, pkg: String, on: Bool
 }
 
 /** Said where a place cannot be reached because the owner's chosen navigation apps are all gone. */
-const val NO_APP_CHOSEN = "no navigation app chosen: choose one under navigation apps"
+const val NO_APP_CHOSEN = "no navigation app chosen: choose one in settings, under navigation apps"
 
 /** What a tap on a place does. */
 sealed interface PlaceTap {

@@ -162,11 +162,11 @@ class CalendarDaysTest {
     }
 
     @Test
-    fun dayPageTitleKeepsTheDayNumberAndMovesTheWeekdayUnder() {
-        assertEquals("december 9", CalendarDays.titleDate(day.plusDays(2), day, Locale.US))
-        assertEquals("january 1, 2027", CalendarDays.titleDate(LocalDate.of(2027, 1, 1), day, Locale.US))
-        assertEquals("wednesday · in 2 days", CalendarDays.dayLine(day.plusDays(2), day, Locale.US))
-        assertEquals("monday · today", CalendarDays.dayLine(day, day, Locale.US))
+    fun dayCaptionNamesTheDateAndHowFarItIsFromToday() {
+        assertEquals("monday, december 7 · today", CalendarDays.caption(day, day, Locale.US))
+        assertEquals("wednesday, december 9 · in 2 days", CalendarDays.caption(day.plusDays(2), day, Locale.US))
+        assertEquals("sunday, december 6 · yesterday", CalendarDays.caption(day.minusDays(1), day, Locale.US))
+        assertEquals("friday, january 1, 2027 · in 25 days", CalendarDays.caption(LocalDate.of(2027, 1, 1), day, Locale.US))
     }
 
     @Test
