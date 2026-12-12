@@ -47,6 +47,10 @@ class ScreenKindsTest {
     fun listPagesAreLibraryLists() {
         listOf(Screen.Apps, Screen.Navigation, Screen.MessagingApps, Screen.ShortcutPicker)
             .forEach { assertEquals("$it", ScreenMotion.LibraryList, it.motion) }
+        assertEquals(
+            ScreenMotion.ItemPage,
+            Screen.YouTubeChannel(io.github.xerootg.gemstone.sources.youtube.YouTubeChannel("UC123", "Test", "@test", "", null)).motion,
+        )
     }
 
     @Test

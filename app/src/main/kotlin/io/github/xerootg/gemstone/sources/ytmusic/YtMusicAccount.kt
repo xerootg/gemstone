@@ -42,6 +42,7 @@ class YtMusicAccount internal constructor(
     private val phoneRatings: suspend () -> Map<String, Rating>,
     private val clearBrowser: () -> Unit,
     private val scope: CoroutineScope,
+    private val musicEnabled: () -> Boolean = { true },
     private val clock: () -> Long = System::currentTimeMillis,
 ) {
     /** Where the sign-in stands, for the settings page. */
@@ -137,10 +138,9 @@ class YtMusicAccount internal constructor(
             }
             session
         }
-        // Opened from storage for the first time this run: the account's likes are read now,
-        // whoever asked for them before the session was open, and an offer left unanswered when the
-        // app last stopped is asked again.
-        if (first) {
+        // Opened from storage for the first time this run: the account's likes are read now only
+        // while YouTube Music itself is on, so YouTube videos alone never calls music.youtube.com.
+        if (first && musicEnabled()) {
             loadVotes(again = false)
             if (values.get(OFFER_ANSWERED) == OFFER_PENDING) askOffer()
         }
@@ -186,8 +186,10 @@ class YtMusicAccount internal constructor(
                 opened = true
                 changed(State.SignedIn(name))
             }
-            askOffer()
-            loadVotes(again = true)
+            if (musicEnabled()) {
+                askOffer()
+                loadVotes(again = true)
+            }
             null
         }
     }
@@ -203,6 +205,16 @@ class YtMusicAccount internal constructor(
             changed(State.SignedOut())
         }
         clearBrowser()
+    }
+
+    /** Called when YouTube Music is switched on while already signed in, to load likes and offer phone ratings. */
+    fun onMusicEnabled() {
+        if (!musicEnabled()) return
+        scope.launch {
+            if (session() == null) return@launch
+            loadVotes(again = false)
+            askOffer()
+        }
     }
 
     /** Signs out only where there is something to sign out of: the catalogue was switched off. */

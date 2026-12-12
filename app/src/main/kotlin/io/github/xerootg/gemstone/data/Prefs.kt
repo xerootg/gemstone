@@ -199,6 +199,15 @@ class Prefs(context: Context) {
      */
     val ytMusic: StateFlow<Boolean> = _ytMusic
 
+    private val _ytVideos = MutableStateFlow(stored.ytVideos)
+
+    /**
+     * Whether YouTube videos (subscriptions, channels and search) show in the videos section.
+     * Off by default: it uses the service's unofficial web interface, and while off nothing is
+     * asked of the service.
+     */
+    val ytVideos: StateFlow<Boolean> = _ytVideos
+
     /**
      * The apps (owner keys) whose conversations the messaging page shows, or null until the
      * owner has chosen; until then the page uses its suggestions.
@@ -269,6 +278,11 @@ class Prefs(context: Context) {
     fun chooseYtMusic(value: Boolean) {
         _ytMusic.value = value
         store.edit { putBoolean(SettingValues.KEY_YT_MUSIC, value) }
+    }
+
+    fun chooseYtVideos(value: Boolean) {
+        _ytVideos.value = value
+        store.edit { putBoolean(SettingValues.KEY_YT_VIDEOS, value) }
     }
 
     fun moveHomeSection(section: HomeSection, by: Int) {
