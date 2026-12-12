@@ -4,6 +4,7 @@ import android.Manifest
 import android.annotation.SuppressLint
 import android.content.ActivityNotFoundException
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.drawable.ColorDrawable
 import android.net.Uri
 import android.os.Bundle
@@ -135,7 +136,10 @@ import io.github.xerootg.gemstone.settings.SettingsScreen
 import io.github.xerootg.gemstone.settings.SourcesScreen
 import io.github.xerootg.gemstone.settings.YtMusicSignInScreen
 import io.github.xerootg.gemstone.settings.YtMusicWarningScreen
+import io.github.xerootg.gemstone.settings.PermissionStanding
+import io.github.xerootg.gemstone.settings.answersFor
 import io.github.xerootg.gemstone.settings.contactsTap
+import io.github.xerootg.gemstone.settings.permissionsTap
 import io.github.xerootg.gemstone.ui.LocalOverlay
 import io.github.xerootg.gemstone.ui.LocalPalette
 import io.github.xerootg.gemstone.ui.LocalGemFace
@@ -347,8 +351,8 @@ class MainActivity : ComponentActivity() {
     }
 
     private val earbudsPermissions = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { answers ->
-        val main = app.earbuds.permissions.first()
-        markAnswer(main, answers[main] == true)
+        // Every permission the earbuds need is kept, so a later tap can tell any one refused for good.
+        answersFor(app.earbuds.permissions, answers, ::grantedNow).forEach { (permission, granted) -> markAnswer(permission, granted) }
         app.earbuds.refresh()
     }
 
@@ -492,17 +496,21 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    // Asked only from the earbuds page. Refused for good, as with music, the switches are on this
-    // app's page in system settings.
+    // Asked only from the earbuds page. With any of its permissions refused for good, as with
+    // music, the switches are on this app's page in system settings.
     private fun requestEarbuds() {
         val permissions = app.earbuds.permissions
-        val main = permissions.first()
-        if (app.prefs.hasRefused(main) && !shouldShowRequestPermissionRationale(main)) {
-            openAppSettings()
-        } else {
-            earbudsPermissions.launch(permissions.toTypedArray())
+        val standings = permissions.map {
+            PermissionStanding(grantedNow(it), app.prefs.hasRefused(it), shouldShowRequestPermissionRationale(it))
+        }
+        when (permissionsTap(standings)) {
+            ContactsTap.AppSettings -> openAppSettings()
+            ContactsTap.Ask -> earbudsPermissions.launch(permissions.toTypedArray())
         }
     }
+
+    private fun grantedNow(permission: String) =
+        ContextCompat.checkSelfPermission(this, permission) == PackageManager.PERMISSION_GRANTED
 
     private fun openAppSettings() {
         try {

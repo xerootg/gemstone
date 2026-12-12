@@ -34,6 +34,33 @@ class SystemSettingsTest {
     }
 
     @Test
+    fun severalPermissionsGoToSettingsWhenAnyMissingOneIsRefusedForGood() {
+        val allowed = PermissionStanding(granted = true, refused = false, rationale = false)
+        val forGood = PermissionStanding(granted = false, refused = true, rationale = false)
+        val askable = PermissionStanding(granted = false, refused = true, rationale = true)
+        val never = PermissionStanding(granted = false, refused = false, rationale = false)
+        // The first allowed, the second refused for good: asking would bring nothing back.
+        assertEquals(ContactsTap.AppSettings, permissionsTap(listOf(allowed, forGood)))
+        assertEquals(ContactsTap.AppSettings, permissionsTap(listOf(forGood, allowed)))
+        assertEquals(ContactsTap.AppSettings, permissionsTap(listOf(askable, forGood)))
+        // Still askable, or never asked: the question.
+        assertEquals(ContactsTap.Ask, permissionsTap(listOf(allowed, askable)))
+        assertEquals(ContactsTap.Ask, permissionsTap(listOf(never, never)))
+        // An old refusal of one since allowed in settings does not count.
+        assertEquals(ContactsTap.Ask, permissionsTap(listOf(forGood.copy(granted = true), never)))
+    }
+
+    @Test
+    fun everyRequestedPermissionGetsItsOwnAnswer() {
+        val scan = "scan"
+        val connect = "connect"
+        // The second refused while the first is allowed: each is kept as it came back.
+        assertEquals(mapOf(scan to true, connect to false), answersFor(listOf(scan, connect), mapOf(scan to true, connect to false)) { false })
+        // Called off with no answers: each keeps how it stood, so one allowed is not a refusal.
+        assertEquals(mapOf(scan to true, connect to false), answersFor(listOf(scan, connect), emptyMap()) { it == scan })
+    }
+
+    @Test
     fun aRefusalCountsAndOneUnansweredQuestionIsForgiven() {
         // Refused: the system has reasons to offer, so the refusal is kept.
         assertTrue(refusedOnce(granted = false, rationale = true, askedBefore = false))

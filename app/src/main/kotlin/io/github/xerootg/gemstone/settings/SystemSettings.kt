@@ -57,6 +57,26 @@ enum class ContactsTap { Ask, AppSettings }
 fun contactsTap(granted: Boolean, refused: Boolean, rationale: Boolean): ContactsTap =
     if (granted || (refused && !rationale)) ContactsTap.AppSettings else ContactsTap.Ask
 
+/** How one of several permissions a feature needs stands just before a tap asks for them. */
+data class PermissionStanding(val granted: Boolean, val refused: Boolean, val rationale: Boolean)
+
+/**
+ * What a tap does for a feature that needs several permissions together. If any one still
+ * missing is refused for good, asking would never bring it back, so the feature cannot work
+ * until the switch on this app's page is turned on: that page. Otherwise the system's question,
+ * which shows for each one still missing.
+ */
+fun permissionsTap(standings: Collection<PermissionStanding>): ContactsTap =
+    if (standings.any { !it.granted && it.refused && !it.rationale }) ContactsTap.AppSettings else ContactsTap.Ask
+
+/**
+ * Each requested permission's answer from a multiple-permission question. One left out of the
+ * answers (the question called off) keeps how it stood before ([grantedNow]), so a permission
+ * already allowed is not counted as refused.
+ */
+fun answersFor(permissions: List<String>, answers: Map<String, Boolean>, grantedNow: (String) -> Boolean): Map<String, Boolean> =
+    permissions.associateWith { answers[it] ?: grantedNow(it) }
+
 /**
  * Whether the answer to a permission question counts as a refusal, read just after it. A real
  * refusal has the system offer its reasons ([rationale] true). A question dismissed without an
