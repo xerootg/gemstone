@@ -59,7 +59,10 @@ class HttpNextcloudServer(private val client: NextcloudClient) : NextcloudServer
  * current, and the page shows one the server did not hear.
  *
  * The wait for access runs in [scope], so it carries on while the browser is in front, and is
- * kept in [saved] so it is picked up again after the phone closes the launcher. [clock] times the
+ * kept in [saved] so it is picked up again after the phone closes the launcher. A wait stopped or
+ * replaced is not dropped: it is asked on, silently, until the server lets its token go, so
+ * access granted for it after all is collected and deleted. [keep] seals a grant for the account
+ * (the key store's work, off the actor). [clock] times the
  * wait while the launcher runs and is not moved by the phone's clock; [wall] dates the wait kept,
  * as it must still mean something after a restart. [client] is what later Nextcloud features call
  * with [NextcloudAccount.login].
@@ -74,6 +77,7 @@ class Nextcloud(
     private val wall: () -> Long,
     private val server: NextcloudServer = HttpNextcloudServer(client),
     private val pause: suspend (Long) -> Unit = { delay(it) },
+    private val keep: suspend (NextcloudLogin) -> NextcloudAccount.Sealed = { account.seal(it) },
 ) {
     /** Where the account stands, for the page. */
     sealed interface Phase {
@@ -135,7 +139,7 @@ class Nextcloud(
 
         class TimedOut(val wait: Long) : Event
 
-        class Sealed(val wait: Long, val login: NextcloudLogin, val sealed: NextcloudAccount.Sealed?) : Event
+        class Sealed(val wait: Long, val id: String, val login: NextcloudLogin, val sealed: NextcloudAccount.Sealed?) : Event
 
         class Unopenable(val kept: NextcloudAccount.Sealed) : Event
 
@@ -147,16 +151,22 @@ class Nextcloud(
         class Revoked(val id: String, val gone: Boolean?) : Event
     }
 
-    /** The sign-in under way, as only the actor sees it; each one has its own [wait] number. */
+    /**
+     * The sign-in under way, as only the actor sees it; each one has its own [wait] number, and
+     * once the server has started it, the [id] it is kept on disk under.
+     */
     private sealed interface SignIn {
         data object None : SignIn
 
         class Starting(val wait: Long, val server: HttpUrl, val typed: String, val reply: CompletableDeferred<Start>) : SignIn
 
-        class Waiting(val wait: Long, val started: NextcloudLoginFlow.Started, val poller: Job) : SignIn
+        class Waiting(val wait: Long, val id: String, val started: NextcloudLoginFlow.Started, val poller: Job) : SignIn
 
-        class Finishing(val wait: Long, val server: HttpUrl) : SignIn
+        class Finishing(val wait: Long, val id: String, val server: HttpUrl) : SignIn
     }
+
+    /** A wait stopped or replaced, still asked by [poller] until the server lets its token go; kept on disk as [id]. */
+    private class Drain(val id: String, val poller: Job)
 
     private val events = Channel<Event>(Channel.UNLIMITED)
 
@@ -168,6 +178,9 @@ class Nextcloud(
     private var trouble: String? = null
     private var owed: List<NextcloudCleanup.Entry> = emptyList()
     private var reading = false
+
+    // Waits stopped or replaced, by wait number, asked silently until their time is up.
+    private val drains = HashMap<Long, Drain>()
 
     // App passwords on the cleanup list held in memory: the key store has not sealed them (yet).
     private val held = HashMap<String, NextcloudLogin>()
@@ -197,7 +210,10 @@ class Nextcloud(
         return reply.await()
     }
 
-    /** Stops a sign-in under way, and forgets it on disk; the server lets it run out on its own. */
+    /**
+     * Stops a sign-in under way. Its wait is still asked, silently, until the server lets its
+     * token go, so access granted after all is collected and its app password deleted.
+     */
     fun stopSignIn() = post(Event.Stop)
 
     /** Lets go of why the last sign-in ended, once the owner has moved on (typing a new address). */
@@ -230,26 +246,30 @@ class Nextcloud(
                 account.forget()
             }
         }
-        when (val found = saved.read()) {
-            null -> {}
-            is NextcloudWaiting.Found.Resumable -> {
-                val left = found.until - wall()
-                // A wall clock set back can only stretch it; the server keeps it no longer than this.
-                if (left > 0) {
-                    follow(found.started, left.coerceAtMost(NextcloudLoginFlow.LIFETIME_MS))
-                } else {
-                    lost(found.started.server.toString())
+        for (found in saved.read()) {
+            when (found) {
+                is NextcloudWaiting.Found.Resumable -> {
+                    val left = found.until - wall()
+                    // A wall clock set back can only stretch it; the server keeps it no longer than this.
+                    val asked = left.coerceAtMost(NextcloudLoginFlow.LIFETIME_MS)
+                    when {
+                        left <= 0 -> lost(found.id, found.started.server.toString(), found.draining)
+                        // Only one wait is ever current; any other found so is asked as stopped.
+                        found.draining || signIn != SignIn.None -> drain(found.id, found.started, asked)
+                        else -> follow(found.id, found.started, asked)
+                    }
                 }
+                is NextcloudWaiting.Found.Lost -> lost(found.id, found.server, found.draining)
             }
-            is NextcloudWaiting.Found.Lost -> lost(found.server)
         }
         owed.forEach(::revoke)
     }
 
-    // A wait that cannot be picked up: it may have been granted with no one to collect the app password.
-    private fun lost(server: String?) {
-        saved.clear()
-        lastServer = server ?: lastServer
+    // A wait that cannot be picked up: it may have been granted with no one to collect the app
+    // password, stopped or not, so the page says where to remove one.
+    private fun lost(id: String, server: String?, draining: Boolean) {
+        saved.clear(id)
+        if (!draining) lastServer = server ?: lastServer
         ended = LOST
     }
 
@@ -279,9 +299,11 @@ class Nextcloud(
                 val now = signIn
                 if (now is SignIn.Waiting && now.wait == event.wait) {
                     signIn = SignIn.None
-                    saved.clear()
+                    saved.clear(now.id)
                     ended = RAN_OUT
                 }
+                // A wait stopped and never granted: the server has let its token go, so it is done.
+                drains.remove(event.wait)?.let { saved.clear(it.id) }
             }
             is Event.Sealed -> sealed(event)
             is Event.Unopenable -> account.dropUnopenable(event.kept)
@@ -321,54 +343,77 @@ class Nextcloud(
         signIn = SignIn.None
         event.answer.fold(
             onSuccess = { started ->
-                saved.save(started, event.token, wall() + NextcloudLoginFlow.LIFETIME_MS)
-                follow(started, NextcloudLoginFlow.LIFETIME_MS)
+                val id = "${wall()}-${event.wait}"
+                saved.save(id, started, event.token, wall() + NextcloudLoginFlow.LIFETIME_MS)
+                follow(id, started, NextcloudLoginFlow.LIFETIME_MS)
                 now.reply.complete(Start.Open(started.login))
             },
             onFailure = { now.reply.complete(Start.Problem(problemLine(it, now.typed))) },
         )
     }
 
+    /** Waits for [started], kept as [id], to be granted, for up to [left], as the sign-in current. */
+    private fun follow(id: String, started: NextcloudLoginFlow.Started, left: Long) {
+        val (wait, poller) = ask(started, left)
+        signIn = SignIn.Waiting(wait, id, started, poller)
+        lastServer = started.server.toString()
+    }
+
+    /** Asks [started], kept as [id], for up to [left], as a wait stopped or replaced: silently, its grant to be deleted. */
+    private fun drain(id: String, started: NextcloudLoginFlow.Started, left: Long) {
+        val (wait, poller) = ask(started, left)
+        drains[wait] = Drain(id, poller)
+    }
+
     /**
-     * Waits, for up to [left], for [started] to be granted, as the sign-in current: asks every
-     * [NextcloudLoginFlow.EVERY_MS] and sends each answer as an event. An ask, once sent, is
-     * never cut off: the server hands the app password over only once, so an answer that comes
-     * after the wait was stopped still reaches the actor, which puts its grant on the cleanup list.
+     * Asks the server whether [started] was granted every [NextcloudLoginFlow.EVERY_MS], for up
+     * to [left], and sends each answer as an event under a new wait number, then that the time
+     * is up. An ask, once sent, is never cut off: the server hands the app password over only
+     * once, so every answer reaches the actor, which keeps its grant or puts it on the cleanup list.
      */
-    private fun follow(started: NextcloudLoginFlow.Started, left: Long) {
+    private fun ask(started: NextcloudLoginFlow.Started, left: Long): Pair<Long, Job> {
         val wait = ++waits
         val until = clock() + left
         val poller = scope.launch {
             while (clock() < until) {
-                // Sent from inside, as leaving NonCancellable in a stopped wait would drop the answer.
+                // Sent from inside, as leaving NonCancellable in a wait cut off would drop the answer.
                 withContext(NonCancellable) { post(Event.Polled(wait, attempt { server.poll(started) })) }
                 pause(NextcloudLoginFlow.EVERY_MS)
             }
             post(Event.TimedOut(wait))
         }
-        signIn = SignIn.Waiting(wait, started, poller)
-        lastServer = started.server.toString()
+        return wait to poller
     }
 
     private fun polled(event: Event.Polled) {
         val granted = (event.answer.getOrNull() as? NextcloudLoginFlow.Poll.Granted)?.login
+        // No network or a server error for a moment is asked through: the owner may be switching networks in the browser.
+        if (granted == null) return
         val now = signIn
-        if (now is SignIn.Waiting && now.wait == event.wait) {
-            // No network or a server error for a moment is asked through: the owner may be switching networks in the browser.
-            if (granted == null) return
-            now.poller.cancel()
-            signIn = SignIn.Finishing(event.wait, granted.server)
-            scope.launch {
-                val sealed = try {
-                    account.seal(granted)
-                } catch (e: Exception) {
-                    null
+        val drain = drains.remove(event.wait)
+        when {
+            now is SignIn.Waiting && now.wait == event.wait -> {
+                now.poller.cancel()
+                // Its token is used up: found after a restart, the wait says the app password was lost.
+                saved.collected(now.id)
+                signIn = SignIn.Finishing(event.wait, now.id, granted.server)
+                scope.launch {
+                    val sealed = try {
+                        keep(granted)
+                    } catch (e: Exception) {
+                        null
+                    }
+                    post(Event.Sealed(event.wait, now.id, granted, sealed))
                 }
-                post(Event.Sealed(event.wait, granted, sealed))
             }
-        } else if (granted != null) {
-            // Granted for a sign-in stopped or replaced: no one else holds it, so it is deleted.
-            oblige(granted.server.toString(), granted.loginName, null, granted)
+            drain != null -> {
+                drain.poller.cancel()
+                // Granted for a sign-in stopped or replaced: no one else holds it, so it is deleted.
+                // On the cleanup list on disk before the wait goes, so the launcher closing in between loses neither.
+                oblige(granted.server.toString(), granted.loginName, null, granted)
+                saved.clear(drain.id)
+            }
+            else -> oblige(granted.server.toString(), granted.loginName, null, granted)
         }
     }
 
@@ -392,19 +437,24 @@ class Nextcloud(
             }
             else -> oblige(event.login.server.toString(), event.login.loginName, sealed?.appPassword, event.login.takeIf { sealed == null })
         }
-        // Its token has been used, so picking the wait up again could only run out. Cleared only
-        // once the grant is kept, so the launcher closing in between still finds the wait.
-        if (current) saved.clear()
+        // Cleared only once the grant is kept, as the account or on the cleanup list, so the
+        // launcher closing in between still finds the wait and says the app password was lost;
+        // by its own id, so a sign-in started since keeps its wait.
+        saved.clear(event.id)
     }
 
     private fun stop() {
         when (val now = signIn) {
+            // Not yet started at the server, so nothing can be granted for it; it runs out there.
             is SignIn.Starting -> now.reply.complete(Start.Dropped)
-            is SignIn.Waiting -> now.poller.cancel()
-            // The grant is being sealed; when it comes, it goes on the cleanup list.
+            // Asked on, silently, until the server lets its token go.
+            is SignIn.Waiting -> {
+                saved.drain(now.id)
+                drains[now.wait] = Drain(now.id, now.poller)
+            }
+            // The grant is being sealed; when it comes, it goes on the cleanup list, and then its wait.
             is SignIn.Finishing, SignIn.None -> {}
         }
-        if (signIn != SignIn.None) saved.clear()
         signIn = SignIn.None
     }
 

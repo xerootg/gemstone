@@ -76,11 +76,19 @@ class NextcloudSignInTest {
         scope: CoroutineScope = root,
         keys: SecretBox = box,
         file: MapFile = values,
-    ) = Nextcloud(
-        NextcloudAccount(file, keys), NextcloudWaiting(file, keys), NextcloudCleanup(file, keys),
-        NextcloudClient(NextcloudCalls(OkHttpClient())), scope,
-        { testScheduler.currentTime }, { WALL + testScheduler.currentTime }, fake,
-    )
+        // When given, keeping a grant for the account waits for it.
+        gate: CompletableDeferred<Unit>? = null,
+    ): Nextcloud {
+        val account = NextcloudAccount(file, keys)
+        return Nextcloud(
+            account, NextcloudWaiting(file, keys), NextcloudCleanup(file, keys),
+            NextcloudClient(NextcloudCalls(OkHttpClient())), scope,
+            { testScheduler.currentTime }, { WALL + testScheduler.currentTime }, fake,
+            keep = { gate?.await(); account.seal(it) },
+        )
+    }
+
+    private fun waits() = NextcloudWaiting(values, box).read()
 
     // A process of its own, to be closed by the phone with nothing else running.
     private fun process() = CoroutineScope(root.coroutineContext + Job(root.coroutineContext[Job]))
@@ -144,7 +152,8 @@ class NextcloudSignInTest {
         nextcloud.stopSignIn()
         runCurrent()
         assertEquals(Nextcloud.Phase.SignedOut("https://cloud.example/"), nextcloud.state.value.phase)
-        assertNull(values.map[NextcloudWaiting.KEY])
+        // Kept on disk as stopped, still to be asked.
+        assertTrue(waits().single().draining)
         answer.complete(Poll.Granted(grant))
         advanceUntilIdle()
         assertEquals(listOf(grant), fake.deletes)
@@ -152,8 +161,132 @@ class NextcloudSignInTest {
         assertEquals(Nextcloud.Phase.SignedOut("https://cloud.example/"), nextcloud.state.value.phase)
         assertTrue(nextcloud.state.value.cleanups.isEmpty())
         assertNull(values.map[NextcloudCleanup.KEY])
-        // Nothing asked after the stop.
+        // Nothing asked once its grant was collected, and nothing left on disk.
         assertEquals(1, fake.polls.size)
+        assertNull(values.map[NextcloudWaiting.KEY])
+    }
+
+    @Test
+    fun aGrantMadeAfterTheWaitWasStoppedIsCollectedAndDeleted(): TestResult = play {
+        var granted = false
+        fake.onPoll = { if (granted) Poll.Granted(grant) else Poll.Pending }
+        val nextcloud = rig()
+        start(nextcloud)
+        testScheduler.advanceTimeBy(30_000L)
+        nextcloud.stopSignIn()
+        runCurrent()
+        val asked = fake.polls.size
+        // The owner grants access in the browser between two asks, after the stop.
+        granted = true
+        advanceUntilIdle()
+        assertEquals(asked + 1, fake.polls.size)
+        assertEquals(listOf(grant), fake.deletes)
+        assertNull(nextcloud.account.login())
+        // Silent: the page shows the sign-in as stopped, with nothing to say.
+        assertEquals(Nextcloud.Snapshot(Nextcloud.Phase.SignedOut("https://cloud.example/")), nextcloud.state.value)
+        assertNull(values.map[NextcloudWaiting.KEY])
+        assertNull(values.map[NextcloudCleanup.KEY])
+    }
+
+    @Test
+    fun aStoppedWaitIsAskedSilentlyUntilItsTimeIsUp(): TestResult = play {
+        val nextcloud = rig()
+        start(nextcloud)
+        testScheduler.advanceTimeBy(5 * 60_000L)
+        nextcloud.stopSignIn()
+        advanceUntilIdle()
+        // Asked over the whole twenty minutes from the start, and no longer.
+        assertEquals((NextcloudLoginFlow.LIFETIME_MS / NextcloudLoginFlow.EVERY_MS).toInt(), fake.polls.size)
+        assertEquals(NextcloudLoginFlow.LIFETIME_MS, testScheduler.currentTime)
+        assertEquals(Nextcloud.Snapshot(Nextcloud.Phase.SignedOut("https://cloud.example/")), nextcloud.state.value)
+        assertNull(values.map[NextcloudWaiting.KEY])
+        assertTrue(fake.deletes.isEmpty())
+    }
+
+    @Test
+    fun aStoppedWaitIsStillAskedAfterTheLauncherWasClosed(): TestResult = play {
+        val first = process()
+        val closing = rig(first)
+        start(closing)
+        closing.stopSignIn()
+        runCurrent()
+        first.cancel()
+
+        testScheduler.advanceTimeBy(60_000L)
+        val gate = CompletableDeferred<Poll>()
+        fake.onPoll = { gate.await() }
+        val asked = fake.polls.size
+        val reopened = rig()
+        runCurrent()
+        // Asked again, but not shown as a sign-in under way.
+        assertEquals(asked + 1, fake.polls.size)
+        assertEquals(Nextcloud.Snapshot(Nextcloud.Phase.SignedOut()), reopened.state.value)
+        gate.complete(Poll.Granted(grant))
+        advanceUntilIdle()
+        assertEquals(listOf(grant), fake.deletes)
+        assertNull(reopened.account.login())
+        assertNull(values.map[NextcloudWaiting.KEY])
+    }
+
+    @Test
+    fun aGrantKeptAfterAReplacementStartedLeavesTheReplacementsWait(): TestResult = play {
+        val gate = CompletableDeferred<Unit>()
+        fake.onPoll = { if (it.server == home) Poll.Granted(grant) else Poll.Pending }
+        val nextcloud = rig(gate = gate)
+        start(nextcloud)
+        assertEquals(Nextcloud.Phase.Finishing("https://cloud.example/"), nextcloud.state.value.phase)
+        // Replaced while the app password is being sealed; the new wait is kept on disk.
+        assertTrue(start(nextcloud, "other.example") is Nextcloud.Start.Open)
+        assertEquals(2, waits().size)
+        gate.complete(Unit)
+        runCurrent()
+        assertEquals(listOf(grant), fake.deletes)
+        assertNull(nextcloud.account.login())
+        val left = waits().single() as NextcloudWaiting.Found.Resumable
+        assertEquals("https://other.example/", left.started.server.toString())
+        assertFalse(left.draining)
+        assertEquals("https://other.example/", (nextcloud.state.value.phase as Nextcloud.Phase.Waiting).server)
+    }
+
+    @Test
+    fun aGrantKeptBeforeAReplacementWasStartedLeavesTheReplacementsWaitToo(): TestResult = play {
+        val gate = CompletableDeferred<Unit>()
+        val other = CompletableDeferred<Started>()
+        fake.onPoll = { if (it.server == home) Poll.Granted(grant) else Poll.Pending }
+        fake.onStart = { if (it == home) Started(it, "https://cloud.example/page", "poll-token-home") else other.await() }
+        val nextcloud = rig(gate = gate)
+        start(nextcloud)
+        val replacing = async { nextcloud.startSignIn("other.example") }
+        runCurrent()
+        gate.complete(Unit)
+        runCurrent()
+        assertEquals(listOf(grant), fake.deletes)
+        assertTrue(waits().isEmpty())
+        other.complete(Started("https://other.example/".toHttpUrl(), "https://other.example/page", "poll-token-other"))
+        runCurrent()
+        assertTrue(replacing.getCompleted() is Nextcloud.Start.Open)
+        assertEquals("https://other.example/", (waits().single() as NextcloudWaiting.Found.Resumable).started.server.toString())
+    }
+
+    @Test
+    fun theLauncherClosedWhileAStoppedGrantWasSealedSaysItWasLost(): TestResult = play {
+        val first = process()
+        fake.onPoll = { Poll.Granted(grant) }
+        val closing = rig(first, gate = CompletableDeferred())
+        start(closing)
+        closing.stopSignIn()
+        runCurrent()
+        // The wait is still on disk, as its app password was not kept anywhere.
+        assertEquals(1, waits().size)
+        first.cancel()
+
+        val asked = fake.polls.size
+        val reopened = rig()
+        runCurrent()
+        assertEquals(Nextcloud.Snapshot(Nextcloud.Phase.SignedOut("https://cloud.example/"), ended = Nextcloud.LOST), reopened.state.value)
+        // Its token was used up, so it is not asked again.
+        assertEquals(asked, fake.polls.size)
+        assertNull(values.map[NextcloudWaiting.KEY])
     }
 
     @Test
@@ -289,6 +422,8 @@ class NextcloudSignInTest {
         reopened.stopSignIn()
         runCurrent()
         assertEquals(Nextcloud.Phase.SignedOut("https://cloud.example/"), reopened.state.value.phase)
+        assertTrue(waits().single().draining)
+        advanceUntilIdle()
         assertNull(values.map[NextcloudWaiting.KEY])
     }
 
@@ -475,6 +610,26 @@ class NextcloudSignInTest {
         nextcloud.signOut()
         advanceUntilIdle()
         assertTrue(nextcloud.state.value.cleanups.isEmpty())
+    }
+
+    @Test
+    fun waitsOnDiskLeaveOnlyByTheirOwnIdAndAnEarlierSingleWaitReadsAsOne(): TestResult = play {
+        val kept = NextcloudWaiting(values, box)
+        val token = kept.seal(Started(home, "page", "poll-token"))
+        values.put(NextcloudWaiting.KEY, """{"server":"https://cloud.example/","page":"page","token":"$token","until":5}""")
+        val earlier = kept.read().single() as NextcloudWaiting.Found.Resumable
+        assertEquals("poll-token", earlier.started.token)
+        assertFalse(earlier.draining)
+        kept.save(Started("https://other.example/".toHttpUrl(), "page", "other-token"), 9, id = "b")
+        kept.drain(earlier.id)
+        kept.clear("missing")
+        assertEquals(listOf(true, false), kept.read().map { it.draining })
+        kept.clear(earlier.id)
+        assertEquals(listOf("b"), kept.read().map { it.id })
+        kept.collected("b")
+        assertTrue(kept.read().single() is NextcloudWaiting.Found.Lost)
+        kept.clear("b")
+        assertNull(values.map[NextcloudWaiting.KEY])
     }
 
     private companion object {

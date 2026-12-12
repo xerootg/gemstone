@@ -43,6 +43,20 @@ internal fun nextcloudLine(phase: Nextcloud.Phase): String = when (phase) {
 }
 
 /**
+ * The address field as the page shows it, for [typed] in [phase]: what it reads, whether it can be
+ * edited, and whether it warns of plain http. While a grant is being kept it reads the server
+ * being finished, fixed, so the account cannot be kept under an address it did not come from;
+ * while waiting the warning follows the server asked; otherwise the field is the owner's.
+ */
+internal data class AddressField(val text: String, val editable: Boolean, val plainHttp: Boolean)
+
+internal fun addressField(phase: Nextcloud.Phase, typed: String): AddressField = when (phase) {
+    is Nextcloud.Phase.Finishing -> AddressField(phase.server, false, ServerAddress.isPlain(phase.server))
+    is Nextcloud.Phase.Waiting -> AddressField(typed, true, phase.plainHttp)
+    else -> AddressField(typed, true, typed.isNotBlank() && ServerAddress.isPlain(typed))
+}
+
+/**
  * Nextcloud's page, drawn from one snapshot of the account. Signed out: the server's address, and
  * signing in on the server's own page in the owner's browser, which may go through whatever
  * sign-in the server uses; the page waits there until access is granted. Signed in: who, at which
@@ -90,14 +104,16 @@ private fun SignedOut(nextcloud: Nextcloud, snapshot: Nextcloud.Snapshot) {
     val scope = rememberCoroutineScope()
     val phase = snapshot.phase
     val waiting = phase as? Nextcloud.Phase.Waiting
+    val finishing = phase as? Nextcloud.Phase.Finishing
     val signedOut = phase as? Nextcloud.Phase.SignedOut
     var address by rememberSaveable { mutableStateOf(signedOut?.server ?: waiting?.server.orEmpty()) }
     var said by remember { mutableStateOf<String?>(null) }
     val noBrowser = "no app on this phone opens web pages, so the server's sign-in page cannot be shown"
     // A wait picked up after the launcher was closed shows the server it is asking, with its
-    // plain-http warning; one the owner typed is left as typed.
-    LaunchedEffect(waiting?.server) {
-        val server = waiting?.server ?: return@LaunchedEffect
+    // plain-http warning; one the owner typed is left as typed. A grant being kept leaves the
+    // field on its server, so it still reads that if keeping it fails.
+    LaunchedEffect(waiting?.server ?: finishing?.server) {
+        val server = waiting?.server ?: finishing?.server ?: return@LaunchedEffect
         if (NextcloudLoginFlow.server(address)?.toString() != server) address = server
     }
     var slot = 0
@@ -109,16 +125,19 @@ private fun SignedOut(nextcloud: Nextcloud, snapshot: Nextcloud.Snapshot) {
     )
     // A new address lets go of any line about the last try, and stops a sign-in waiting on the
     // old one, so neither the lines nor the plain-http warning speak of an address no longer shown.
+    val field = addressField(phase, address)
     val edit = { typed: String ->
-        address = typed
-        said = null
-        nextcloud.dismissEnded()
-        if (nextcloud.state.value.phase is Nextcloud.Phase.Waiting) nextcloud.stopSignIn()
+        // Read-only while a grant is kept; checked again here, as a key may still arrive.
+        if (addressField(nextcloud.state.value.phase, typed).editable) {
+            address = typed
+            said = null
+            nextcloud.dismissEnded()
+            if (nextcloud.state.value.phase is Nextcloud.Phase.Waiting) nextcloud.stopSignIn()
+        }
     }
-    GemTextBox(address, edit, "server address", Modifier.gemItem(slot++), kind = EntryKind.Address)
+    GemTextBox(field.text, edit, "server address", Modifier.gemItem(slot++), kind = EntryKind.Address, readOnly = !field.editable)
     // Always present, so what is below does not jump as the address is typed.
-    val plain = waiting?.plainHttp ?: (address.isNotBlank() && ServerAddress.isPlain(address))
-    FormNote(if (plain) "not https: your app password crosses the network unencrypted" else "", Modifier.gemItem(slot++))
+    FormNote(if (field.plainHttp) "not https: your app password crosses the network unencrypted" else "", Modifier.gemItem(slot++))
     FormNote((said ?: snapshot.ended).orEmpty(), Modifier.gemItem(slot++).announced())
     Spacer(Modifier.height(gemUnits(8f)))
     when (phase) {

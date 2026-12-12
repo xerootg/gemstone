@@ -92,7 +92,7 @@ class NextcloudBackupTest {
         NextcloudWaiting(new.signIns, new.box).save(started, 1_000L)
         new.backup.stage(restore.snapshot)
         assertEquals(Applied.Done, new.backup.applyStaged())
-        assertTrue(NextcloudWaiting(new.signIns, new.box).read() is NextcloudWaiting.Found.Resumable)
+        assertTrue(NextcloudWaiting(new.signIns, new.box).read().single() is NextcloudWaiting.Found.Resumable)
     }
 
     @Test

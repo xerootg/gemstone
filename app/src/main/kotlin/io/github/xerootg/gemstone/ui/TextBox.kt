@@ -104,6 +104,7 @@ fun GemTextBox(
     inset: Float = 8f,
     style: TextStyle = GemType.Entry,
     onSearch: () -> Unit = {},
+    readOnly: Boolean = false,
 ) {
     val lines = if (kind.oneLine) 1 else minLines
     val secret = kind == EntryKind.Secret
@@ -124,6 +125,7 @@ fun GemTextBox(
     BasicTextField(
         value = value,
         onValueChange = onValueChange,
+        readOnly = readOnly,
         textStyle = shown.forField(),
         cursorBrush = SolidColor(palette.accent),
         minLines = lines,
