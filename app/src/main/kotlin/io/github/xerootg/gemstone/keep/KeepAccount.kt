@@ -117,6 +117,7 @@ class KeepAccount(
         } catch (e: GoogleAuth.Failure) {
             return@withContext when (e.kind) {
                 GoogleAuth.Failure.Kind.Unreachable -> if (e.trouble == SourceTrouble.Offline) SIGN_IN_OFFLINE else UNREACHABLE
+                GoogleAuth.Failure.Kind.Untrusted -> troubleWords(SourceTrouble.Untrusted, SERVICE)
                 GoogleAuth.Failure.Kind.Refused, GoogleAuth.Failure.Kind.NeedsSignIn -> DID_NOT_TAKE
                 GoogleAuth.Failure.Kind.Changed -> NEEDS_UPDATE
             }
@@ -163,6 +164,8 @@ class KeepAccount(
             } catch (e: GoogleAuth.Failure) {
                 throw when (e.kind) {
                     GoogleAuth.Failure.Kind.Unreachable -> Trouble(troubleWords(e.trouble, SERVICE), unreached = e.trouble)
+                    // Not a matter of reach: nothing waits for it, and the line names the certificate.
+                    GoogleAuth.Failure.Kind.Untrusted -> Trouble(troubleWords(SourceTrouble.Untrusted, SERVICE))
                     GoogleAuth.Failure.Kind.Changed -> Trouble(NEEDS_UPDATE)
                     GoogleAuth.Failure.Kind.Refused -> Trouble(DROPPED, signedOut = true).also { dropIf(account, DROPPED) }
                     GoogleAuth.Failure.Kind.NeedsSignIn -> Trouble(SIGN_IN_AGAIN, signedOut = true).also { dropIf(account, SIGN_IN_AGAIN) }

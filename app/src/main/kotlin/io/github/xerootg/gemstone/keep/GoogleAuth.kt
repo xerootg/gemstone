@@ -33,6 +33,9 @@ class GoogleAuth(private val http: NoAlpnHttps, private val address: String = AD
             /** No answer: the phone is offline or the service cannot be reached. */
             Unreachable,
 
+            /** The service's certificate is not one the phone trusts: nothing was sent, and trying again will not help. */
+            Untrusted,
+
             /** The token was turned down: Google signed this phone out, or the sign-in was not finished. */
             Refused,
 
@@ -96,7 +99,8 @@ class GoogleAuth(private val http: NoAlpnHttps, private val address: String = AD
         val answer = try {
             http.post(address, fields, listOf("Accept-Encoding" to "identity", "User-Agent" to USER_AGENT))
         } catch (e: IOException) {
-            throw Failure(Failure.Kind.Unreachable, classify(e))
+            val trouble = classify(e)
+            throw Failure(if (trouble == SourceTrouble.Untrusted) Failure.Kind.Untrusted else Failure.Kind.Unreachable, trouble)
         }
         return parse(answer.body)
     }

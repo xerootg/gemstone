@@ -1,6 +1,8 @@
 package io.github.xerootg.gemstone.todo.vikunja
 
+import io.github.xerootg.gemstone.media.SourceTrouble
 import io.github.xerootg.gemstone.net.Outboxes
+import io.github.xerootg.gemstone.net.troubleWords
 import io.github.xerootg.gemstone.sources.ServerAddress
 import io.github.xerootg.gemstone.sources.feeds.Blobs
 import kotlinx.coroutines.Dispatchers
@@ -37,6 +39,7 @@ class Vikunja(val account: VikunjaAccount, private val api: VikunjaApi, cache: B
             LookUp.Problem(
                 when (e.kind) {
                     VikunjaException.Kind.Offline -> if (ServerAddress.guessedHttps(typed)) ServerAddress.NO_HTTPS else "cannot reach the server: check the address and that the phone is online"
+                    VikunjaException.Kind.Untrusted -> troubleWords(SourceTrouble.Untrusted, "the server")
                     else -> "that address does not answer as a vikunja server"
                 },
             )
@@ -102,6 +105,7 @@ class Vikunja(val account: VikunjaAccount, private val api: VikunjaApi, cache: B
     } catch (e: VikunjaException) {
         when (e.kind) {
             VikunjaException.Kind.Offline -> "cannot reach the server: check that the phone is online, then try again"
+            VikunjaException.Kind.Untrusted -> troubleWords(SourceTrouble.Untrusted, "vikunja")
             VikunjaException.Kind.SignedOut -> "vikunja turned the sign-in down"
             // The server's own two-factor code is missing or wrong.
             else -> if (e.status == 412) twoFactor else if (e.status in 400..499) "vikunja turned the sign-in down" else "vikunja answered with an error"

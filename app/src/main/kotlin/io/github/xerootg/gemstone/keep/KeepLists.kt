@@ -8,6 +8,7 @@ import io.github.xerootg.gemstone.net.OutboxEntry
 import io.github.xerootg.gemstone.net.Outboxes
 import io.github.xerootg.gemstone.net.Outcome
 import io.github.xerootg.gemstone.net.savedWords
+import io.github.xerootg.gemstone.net.outOfReach
 import io.github.xerootg.gemstone.net.troubleWords
 import io.github.xerootg.gemstone.sources.feeds.Blobs
 import kotlinx.coroutines.CoroutineScope
@@ -197,6 +198,12 @@ class KeepLists(
                 // Held back before it left, it waits; gone with no answer, it is checked before it goes again.
                 return if (e.notSent) Outcome.NotSent else Outcome.Unknown
             }
+            if (e.kind == KeepApi.Failure.Kind.Untrusted) {
+                // Nothing went, and nothing waits: sending again will not help until the owner deals with it.
+                val line = troubleWords(SourceTrouble.Untrusted, KeepAccount.SERVICE)
+                say(line)
+                return Outcome.Refused(line)
+            }
             // The service refused it: what it holds is read again, never assumed.
             say(CHANGE_FAILED)
             read(keepLine = true)
@@ -285,6 +292,7 @@ class KeepLists(
     } catch (e: KeepApi.Failure) {
         when (e.kind) {
             KeepApi.Failure.Kind.Unreachable -> sayUnreached(e.trouble)
+            KeepApi.Failure.Kind.Untrusted -> say(troubleWords(SourceTrouble.Untrusted, KeepAccount.SERVICE))
             KeepApi.Failure.Kind.Unauthorized -> say(KeepAccount.SIGN_IN_AGAIN)
             KeepApi.Failure.Kind.Refused -> say(REFUSED)
             KeepApi.Failure.Kind.Changed -> say(KeepAccount.NEEDS_UPDATE)
@@ -345,8 +353,14 @@ class KeepLists(
     }
 
     // Google could not be reached for [trouble]: the line says whether the phone or Google is at
-    // fault, and, with lists read before, how old the ones shown are.
+    // fault, and, with lists read before, how old the ones shown are. Only being out of reach is
+    // waited out: any other trouble is named as it is, with nothing left waiting for it.
     private fun sayUnreached(trouble: SourceTrouble) {
+        if (!outOfReach(trouble)) {
+            unreached = null
+            say(troubleWords(trouble, KeepAccount.SERVICE))
+            return
+        }
         unreached = trouble
         _view.value = _view.value.copy(
             line = if (version == null) troubleWords(trouble, KeepAccount.SERVICE) else savedWords(trouble, KeepAccount.SERVICE, savedAt, clock().toEpochMilli()),

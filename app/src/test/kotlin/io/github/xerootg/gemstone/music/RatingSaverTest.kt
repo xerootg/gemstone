@@ -12,9 +12,11 @@ import io.github.xerootg.gemstone.media.SourceAccess
 import io.github.xerootg.gemstone.media.SourceTrouble
 import io.github.xerootg.gemstone.media.Track
 import io.github.xerootg.gemstone.backup.MapBlobs
+import io.github.xerootg.gemstone.net.HeldDispatcher
 import io.github.xerootg.gemstone.net.Identity
 import io.github.xerootg.gemstone.net.Outboxes
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.Dispatchers
@@ -141,6 +143,35 @@ class RatingSaverTest {
         // Its own job on the test's thread: the saver listens to its outboxes for as long as it lives, which a test need not wait for.
         val life = CoroutineScope(coroutineContext + Job())
         return RatingSaver(source, life, holdMs = 200, settleMs = 0, outboxes = outboxes, identityOf = { identity() }, io = Dispatchers.Unconfined)
+    }
+
+    @Test
+    fun aTapPausedOnTheDiskNeverTakesTheNumberOfALaterTap() = runBlocking {
+        val source = Slow()
+        val blobs = MapBlobs()
+        val io = HeldDispatcher()
+        val life = CoroutineScope(coroutineContext + Job())
+        val saver = RatingSaver(
+            source, life, holdMs = 200, settleMs = 0,
+            outboxes = Outboxes(blobs, "ratings", Rating.serializer()), identityOf = { ID }, io = io,
+        )
+        // The first tap stops on the disk; the second is kept and goes, ending its tap.
+        saver.set(song, Rating.Liked)
+        saver.set(song, Rating.Disliked)
+        while (io.queue.size > 1) {
+            io.run(1)
+            settle()
+        }
+        assertEquals(listOf(Rating.Disliked), source.asked.map { it.first })
+        // A third tap, then the first wakes: it is not the latest, so it is never kept.
+        saver.set(song, Rating.Neutral)
+        while (io.queue.isNotEmpty()) {
+            io.run(0)
+            settle()
+        }
+        assertEquals(listOf(song.encoded to Rating.Neutral), waiting(blobs))
+        assertEquals(Rating.Neutral, saver.pending.value[song])
+        life.cancel()
     }
 
     private fun waiting(blobs: MapBlobs, identity: Identity = ID) = Outboxes(blobs, "ratings", Rating.serializer()).of(identity).waiting().map { it.target to it.value }

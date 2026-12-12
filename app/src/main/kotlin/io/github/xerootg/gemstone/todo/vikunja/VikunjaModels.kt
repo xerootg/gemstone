@@ -98,6 +98,7 @@ internal data class VikunjaTask(
     @SerialName("project_id") val projectId: Long = 0,
     val labels: List<VikunjaLabel>? = null,
     val created: String? = null,
+    val description: String? = null,
 ) {
     /** The due instant in milliseconds, or null without one. */
     val dueMillis: Long? get() = dueOf(dueDate)

@@ -9,7 +9,9 @@ import io.github.xerootg.gemstone.net.FakeNetwork
 import io.github.xerootg.gemstone.net.Reach
 import io.github.xerootg.gemstone.net.Gate
 import io.github.xerootg.gemstone.net.Identity
+import io.github.xerootg.gemstone.net.Outbox
 import io.github.xerootg.gemstone.net.Outboxes
+import io.github.xerootg.gemstone.sources.feeds.Blobs
 import io.github.xerootg.gemstone.net.gatedClient
 import io.github.xerootg.gemstone.net.SavedAnswers
 import kotlinx.coroutines.Dispatchers
@@ -48,6 +50,7 @@ class AbsOfflineTest {
     private val network = FakeNetwork()
     private val blobs = MapBlobs()
     private val places = Outboxes(blobs, "places", WaitingPlace.serializer()).of(Identity("https://books.example/", "owner", "abs-1"))
+    @Volatile
     private var now = 1_000_000L
 
     @Before
@@ -61,12 +64,12 @@ class AbsOfflineTest {
     // A gate that lets a server that just failed be asked again at once, as the app's does once the network is back.
     private val gate = Gate(network, restMs = 0)
 
-    private fun source(kept: SavedAnswers? = null, address: HttpUrl = server.url("/")) = AudiobookshelfSource(
+    private fun source(kept: SavedAnswers? = null, address: HttpUrl = server.url("/"), box: Outbox<WaitingPlace> = places) = AudiobookshelfSource(
         "abs-1",
         AbsClient(gatedClient(network, gate), address, AbsAuth("acc-1", "ref-1", "dev-1"), {}, kept) { now },
         AbsDevice("1.2.3", "Test Phone"),
         {},
-        places,
+        box,
     ) { now }
 
     private fun answer(body: String, code: Int = 200) = server.enqueue(MockResponse().setResponseCode(code).setBody(body).setHeader("Content-Type", "application/json"))
@@ -235,6 +238,43 @@ class AbsOfflineTest {
         val writes = requests.filter { it.startsWith("PATCH") || it.contains("/sync") }
         assertEquals(listOf("PATCH /api/me/progress/li-p0/ep-2 700", "POST /api/session/play-2/sync 800"), writes.takeLast(2))
         assertTrue(places.waiting().isEmpty())
+    }
+
+    @Test
+    fun aPlaceThatWaitsIsStampedWhenItWasReportedNotWhenItsReportFailed() = runBlocking {
+        server.dispatcher = object : okhttp3.mockwebserver.Dispatcher() {
+            override fun dispatch(request: okhttp3.mockwebserver.RecordedRequest): MockResponse {
+                val path = request.requestUrl!!.encodedPath
+                if (path.endsWith("/play/ep-2")) return MockResponse().setBody(AbsCanned.episodeSession).setHeader("Content-Type", "application/json")
+                if (!path.contains("/session/")) return MockResponse().setBody("{}")
+                // The report takes a minute to fail, and another device may tell the server a place meanwhile.
+                now += 60_000
+                return MockResponse().setSocketPolicy(okhttp3.mockwebserver.SocketPolicy.DISCONNECT_AFTER_REQUEST)
+            }
+        }
+        val source = source()
+        source.stream(episode)
+        source.report(episode, PlayReport(PlayReport.Stage.Started, 0, paused = false))
+        val reported = now
+        source.report(episode, PlayReport(PlayReport.Stage.Progress, 700_000, paused = true))
+        val waiting = places.waiting().single().value
+        assertEquals(700_000L, waiting.positionMs)
+        assertEquals(reported, waiting.at)
+    }
+
+    @Test
+    fun aPlaceThePhoneCannotWriteDownIsNeverSentAroundTheOutbox() = runBlocking {
+        var full = false
+        val filling = object : Blobs by blobs {
+            override fun write(name: String, text: String?) = if (full) throw java.io.IOException("no space") else blobs.write(name, text)
+        }
+        val box = Outboxes(filling, "places", WaitingPlace.serializer()).of(Identity("https://books.example/", "owner", "abs-1"))
+        val source = source(box = box)
+        full = true
+        // No session for it, so the place would go straight to the owner's progress.
+        source.report(episode, PlayReport(PlayReport.Stage.Progress, 700_000, paused = true))
+        assertEquals(0, server.requestCount)
+        assertTrue(box.waiting().isEmpty())
     }
 
     private suspend fun waitUntil(what: () -> Boolean) = withTimeout(5_000) {

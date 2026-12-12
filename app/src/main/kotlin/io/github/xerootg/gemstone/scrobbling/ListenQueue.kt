@@ -19,7 +19,10 @@ import kotlinx.serialization.json.Json
  * here, even one sent at once, so it is on the phone before any attempt to send it.
  *
  * Sending goes in two steps, in the outbox's turn ([turn]): [out] writes down that the oldest few
- * are on their way before they go, and [settle] says what became of them. A batch the outbox says
+ * are on their way before they go, and [settle] says what became of them. A turn is one
+ * account's from start to end: [turn] names the account whose outbox it holds, and [out] gives
+ * listens only of that account, so a sender holding that account's token never sends another
+ * account's listens, however the settings change meanwhile. A batch the outbox says
  * was on its way when it is first read was left by a process killed meanwhile, and is taken to
  * have arrived and dropped: it may have reached the service, and a listen counted twice stays on
  * the owner's profile while one lost goes unnoticed. A batch this process gave out is never
@@ -39,9 +42,10 @@ class ListenQueue(private val blobs: Blobs, private val account: () -> ScrobbleA
     // The outbox in use, and whose it is.
     private var box: Outbox<Listen>? = null
 
-    // The batch [out] gave that is still on its way in this process, waiting for its [settle].
-    // Kept only in memory: after a restart nothing is on its way, whatever the outbox says.
-    private var inFlight: List<OutboxEntry<Listen>>? = null
+    // The batch [out] gave that is still on its way in this process, waiting for its [settle],
+    // with the outbox it came from. Kept only in memory: after a restart nothing is on its way,
+    // whatever the outbox says.
+    private var inFlight: Pair<Outbox<Listen>, List<OutboxEntry<Listen>>>? = null
 
     private val _count = MutableStateFlow(0)
 
@@ -69,17 +73,19 @@ class ListenQueue(private val blobs: Blobs, private val account: () -> ScrobbleA
     }
 
     /**
-     * The oldest [most] waiting, in the order they were heard, written down as on their way before
-     * they are given: if that cannot be written they are not given, so nothing goes out that the
-     * phone could send again after a restart. Nothing while an earlier batch is still on its way.
+     * The oldest [most] waiting for [sentAs], in the order they were heard, written down as on
+     * their way before they are given: if that cannot be written they are not given, so nothing
+     * goes out that the phone could send again after a restart. Nothing while an earlier batch is
+     * still on its way, and nothing when the account signed in now is not [sentAs]: the sender
+     * holds that account's token, and another account's listens never go with it.
      */
     @Synchronized
-    fun out(most: Int): List<Listen> {
+    fun out(most: Int, sentAs: ScrobbleAccount): List<Listen> {
         if (inFlight != null) return emptyList()
-        val keep = current() ?: return emptyList()
+        val keep = current()?.takeIf { it.identity == identityOf(sentAs) } ?: return emptyList()
         val batch = keep.waiting().filter { it.state == EntryState.Queued }.take(most)
         if (batch.isEmpty() || !keep.sending(batch)) return emptyList()
-        inFlight = batch
+        inFlight = keep to batch
         return batch.map { it.value }
     }
 
@@ -92,18 +98,23 @@ class ListenQueue(private val blobs: Blobs, private val account: () -> ScrobbleA
      */
     @Synchronized
     fun settle(gone: Boolean) {
-        val batch = inFlight ?: return
+        val (from, batch) = inFlight ?: return
         inFlight = null
-        box?.settle(batch, if (gone) Outcome.Sent else Outcome.NotSent)
+        // Settled in the outbox it came from; one let go meanwhile keeps nothing.
+        from.settle(batch, if (gone) Outcome.Sent else Outcome.NotSent)
         publish()
     }
 
-    /** Lets every listen waiting go, for every account. */
+    /**
+     * Lets every listen waiting go, for every account, and the single file an earlier version
+     * kept them in too, so none of them is ever moved into the next account signed in.
+     */
     @Synchronized
     fun clear() {
         inFlight = null
         box = null
         outboxes.keepOnly(emptySet()) { true }
+        runCatching { blobs.write(OLD_NAME, null) }
         publish()
     }
 
@@ -111,10 +122,15 @@ class ListenQueue(private val blobs: Blobs, private val account: () -> ScrobbleA
     @Synchronized
     fun oldest(most: Int): List<Listen> = current()?.waiting().orEmpty().filter { it.state == EntryState.Queued }.take(most).map { it.value }
 
-    /** Runs [block] in the turn of the outbox in use: one sending at a time, in order. */
-    suspend fun <R> turn(block: suspend () -> R): R {
-        val keep = synchronized(this) { current() } ?: return block()
-        return keep.turn { block() }
+    /**
+     * Runs [block] in the turn of the outbox of the account signed in now, named to [block]: one
+     * sending at a time, in order. That account stays the turn's to its end; null when none is
+     * signed in.
+     */
+    suspend fun <R> turn(block: suspend (ScrobbleAccount?) -> R): R {
+        val (keep, signed) = synchronized(this) { current() to account() }
+        if (keep == null || signed == null || keep.identity != identityOf(signed)) return block(null)
+        return keep.turn { block(signed) }
     }
 
     // The outbox of the account signed in now, read on first use; another account's, and any
@@ -125,7 +141,7 @@ class ListenQueue(private val blobs: Blobs, private val account: () -> ScrobbleA
             box = null
             publish()
         }
-        val identity = Identity(signed.address, signed.user, LANE)
+        val identity = identityOf(signed)
         box?.takeIf { it.identity == identity }?.let { found ->
             // A settings import may have put an earlier version's file back meanwhile.
             if (blobs.has(OLD_NAME)) moveOld(found)
@@ -153,6 +169,8 @@ class ListenQueue(private val blobs: Blobs, private val account: () -> ScrobbleA
         old.listens.drop(old.out).forEach { into.put(TARGET, it, coalesce = false) }
         runCatching { blobs.write(OLD_NAME, null) }
     }
+
+    private fun identityOf(account: ScrobbleAccount) = Identity(account.address, account.user, LANE)
 
     private fun publish() {
         _count.value = box?.entries?.value?.size ?: 0

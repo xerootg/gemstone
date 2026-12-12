@@ -178,11 +178,16 @@ class Outbox<T> internal constructor(
         if (held.any { it.target == target && it.state != EntryState.Sending }) store(next, held.filter { it.target != target || it.state == EntryState.Sending })
     }
 
-    /** Puts every entry waiting for the owner back in line: the owner did what it needed (chose a project, signed in again). */
-    fun retryNeedsYou() = synchronized(lock) {
+    /**
+     * Puts every entry waiting for the owner back in line: the owner did what it needed (chose a
+     * project, signed in again). [edit] gives each its value as it goes back, for an owner's
+     * choice that changes it (a new project for a task the old one refused); it keeps its place,
+     * its target and its mark that it may have arrived, so its sender still checks first.
+     */
+    fun retryNeedsYou(edit: (OutboxEntry<T>) -> T = { it.value }) = synchronized(lock) {
         ensure()
         if (held.any { it.state == EntryState.NeedsYou }) {
-            store(next, held.map { if (it.state == EntryState.NeedsYou) it.copy(state = backInLine(it), line = null) else it })
+            store(next, held.map { if (it.state == EntryState.NeedsYou) it.copy(value = edit(it), state = backInLine(it), line = null) else it })
         }
     }
 

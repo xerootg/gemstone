@@ -71,15 +71,15 @@ class NoAlpnHttps(
             headers.forEach { (name, value) -> append(name).append(": ").append(value).append("\r\n") }
             append("\r\n")
         }
-        val call = suspend {
-            try {
-                withTimeout(callMillis) { exchange(url.host, url.port, head.toByteArray(Charsets.ISO_8859_1) + body) }
-            } catch (e: TimeoutCancellationException) {
-                throw SocketTimeoutException("timed out")
-            }
+        val request = head.toByteArray(Charsets.ISO_8859_1) + body
+        // Google's sign-in is on the internet: refused at once over a local network only. The
+        // gate holds the whole call to its limit, the wait for a turn included.
+        if (gate != null) return gate.around(url.host, needsInternet = true, withinMs = callMillis) { exchange(url.host, url.port, request) }
+        return try {
+            withTimeout(callMillis) { exchange(url.host, url.port, request) }
+        } catch (e: TimeoutCancellationException) {
+            throw SocketTimeoutException("timed out")
         }
-        // Google's sign-in is on the internet: refused at once over a local network only.
-        return gate?.around(url.host, needsInternet = true, call) ?: call()
     }
 
     // A cancelled or timed-out call closes the socket, which ends whatever read is blocked on it.

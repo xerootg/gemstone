@@ -59,6 +59,9 @@ class KeepApi(
             /** No answer, or the connection broke: a change sent may or may not have arrived, unless [notSent]. */
             Unreachable,
 
+            /** The service's certificate is not one the phone trusts: nothing was sent, and sending again will not help. */
+            Untrusted,
+
             /** The access token was turned down. */
             Unauthorized,
 
@@ -85,7 +88,10 @@ class KeepApi(
         val (code, text) = try {
             (if (nodes.isEmpty()) clients.read else clients.send).fetch(request) { it.code to it.body?.string().orEmpty() }
         } catch (e: IOException) {
-            throw Failure(Failure.Kind.Unreachable, classify(e), neverLeft(e))
+            val trouble = classify(e)
+            // A certificate turned down is its own trouble, never the network's: nothing waits for it.
+            if (trouble == SourceTrouble.Untrusted) throw Failure(Failure.Kind.Untrusted, trouble, notSent = true)
+            throw Failure(Failure.Kind.Unreachable, trouble, neverLeft(e))
         }
         val answer = try {
             json.parseToJsonElement(text) as? JsonObject

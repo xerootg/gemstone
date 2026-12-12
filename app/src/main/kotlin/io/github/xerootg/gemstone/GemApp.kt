@@ -655,7 +655,7 @@ class GemApp : Application() {
         }
     }
 
-    // The hosts of the owner's own servers: the media servers, Home Assistant and Vikunja.
+    // The hosts of the owner's own servers: the media servers, Home Assistant, Vikunja and Nextcloud.
     private fun homeHosts(accounts: AccountStore): Set<String> {
         val vikunjaServer = if (::vikunja.isInitialized) {
             when (val state = vikunja.account.state.value) {
@@ -665,7 +665,15 @@ class GemApp : Application() {
         } else {
             null
         }
-        return (accounts.accounts.value.map { it.address } + listOfNotNull(vikunjaServer)).mapNotNullTo(HashSet()) { it.toHttpUrlOrNull()?.host?.lowercase() }
+        val nextcloudServer = if (::nextcloud.isInitialized) {
+            when (val state = nextcloud.account.state.value) {
+                is NextcloudAccount.State.SignedIn -> state.server
+                is NextcloudAccount.State.SignedOut -> state.server
+            }
+        } else {
+            null
+        }
+        return (accounts.accounts.value.map { it.address } + listOfNotNull(vikunjaServer, nextcloudServer)).mapNotNullTo(HashSet()) { it.toHttpUrlOrNull()?.host?.lowercase() }
     }
 
     private companion object {

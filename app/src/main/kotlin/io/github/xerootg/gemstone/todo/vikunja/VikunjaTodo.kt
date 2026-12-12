@@ -8,6 +8,7 @@ import io.github.xerootg.gemstone.net.OutboxEntry
 import io.github.xerootg.gemstone.net.Outboxes
 import io.github.xerootg.gemstone.net.Outcome
 import io.github.xerootg.gemstone.net.savedWords
+import io.github.xerootg.gemstone.net.troubleWords
 import io.github.xerootg.gemstone.sources.feeds.Blobs
 import io.github.xerootg.gemstone.todo.TodoItem
 import io.github.xerootg.gemstone.todo.TodoList
@@ -44,6 +45,7 @@ import java.time.LocalTime
 import java.time.OffsetDateTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import java.util.UUID
 
 /** The tasks last read, as kept on the phone: the server and user they were read for, and the open tasks by project. */
 @Serializable
@@ -60,6 +62,10 @@ private data class Kept(
  * A change waiting in the account's outbox: a tick ([item] as the tap left it), or a new task
  * ([add]; [item] then stands for it until the server lists it, [project] where it goes, 0 for the
  * default one, and [due] the due date it was given). The outbox it waits in names the account.
+ *
+ * A new task carries a [marker] of its own, made once when it is typed and sent with it, hidden
+ * in its description: when its answer never comes, the server's copy is known by that mark alone,
+ * never by its title, so two tasks of one title are never taken for each other.
  */
 @Serializable
 data class Held(
@@ -67,6 +73,7 @@ data class Held(
     val add: Boolean = false,
     val project: Long = 0,
     val due: String? = null,
+    val marker: String? = null,
 )
 
 /** A change the server took since the latest read began: a tick, or a task [added]. */
@@ -161,7 +168,7 @@ class VikunjaTodo internal constructor(
         suspend fun user(guard: () -> Unit): VikunjaUser
         suspend fun projects(guard: () -> Unit): List<VikunjaProject>
         suspend fun openTasks(guard: () -> Unit): List<VikunjaTask>
-        suspend fun recentTasks(guard: () -> Unit): List<VikunjaTask>
+        suspend fun tasksMadeSince(guard: () -> Unit, since: Long): List<VikunjaTask>
         suspend fun task(guard: () -> Unit, id: Long): JsonObject
         suspend fun update(guard: () -> Unit, id: Long, task: JsonObject)
         suspend fun create(guard: () -> Unit, project: Long, body: JsonObject): VikunjaTask
@@ -290,9 +297,15 @@ class VikunjaTodo internal constructor(
         val before = seenState
         seenState = now
         val retry = before != null && before != now && now is VikunjaAccount.State.SignedIn
+        // A project the owner chose just now: new tasks waiting for them go there, whatever
+        // project they were typed for (one deleted since, say). A sign-in again alone keeps
+        // where each was going.
+        val chosen = (now as? VikunjaAccount.State.SignedIn)?.project?.takeIf { project ->
+            project != 0L && before is VikunjaAccount.State.SignedIn && before.project != project
+        }
         val waiting = ask {
             republish()
-            if (retry) box()?.retryNeedsYou()
+            if (retry) box()?.retryNeedsYou { entry -> if (chosen != null && entry.value.add) retarget(entry.value, chosen) else entry.value }
             syncHeld()
             retry && model.held.any { it.waiting }
         }
@@ -401,7 +414,7 @@ class VikunjaTodo internal constructor(
             _lists.value = shown(now)
             _projects.value = now.projects
             _defaultProject.value = now.defaultProject
-            _line.value = now.line
+            _line.value = lineShown(now)
             _reading.value = now.reading
             _addBlocked.value = blockedLine(now)
         }
@@ -457,7 +470,13 @@ class VikunjaTodo internal constructor(
             val listName = model.projects.firstOrNull { it.id == target }?.title.orEmpty()
             val dueMillis = due?.let { runCatching { OffsetDateTime.parse(it).toInstant().toEpochMilli() }.getOrNull() }
             val item = TodoItem("$WAITING_ITEM$key", target.toString(), title, checked = false, dueMillis = dueMillis, listName = listName)
-            return Held(item, add = true, project = target, due = due)
+            return Held(item, add = true, project = target, due = due, marker = UUID.randomUUID().toString())
+        }
+
+        // A step. [held], a new task waiting for the owner, sent to [project] instead, and shown in its list.
+        fun retarget(held: Held, project: Long): Held {
+            val listName = model.projects.firstOrNull { it.id == project }?.title.orEmpty()
+            return held.copy(project = project, item = held.item.copy(listId = project.toString(), listName = listName))
         }
 
         /** What became of the change at [seq]: sent through the outbox's lane now, or waiting there. */
@@ -535,6 +554,7 @@ class VikunjaTodo internal constructor(
                 val body = buildJsonObject {
                     put("title", title)
                     if (held.due != null) put("due_date", held.due)
+                    if (held.marker != null) put("description", markOf(held.marker))
                 }
                 notSent = false
                 val task = calls.create(::guard, project, body)
@@ -557,14 +577,15 @@ class VikunjaTodo internal constructor(
             }
         }
 
-        // Whether a new task sent with no answer was made after all: a task of its title in its
-        // project, made since it was sent (the clocks allowed to differ a little), among those made
-        // last, done or not: one ticked done elsewhere since was still made.
+        // Whether a new task sent with no answer was made after all: a task carrying its mark,
+        // among every task made since it was typed (the clocks allowed to differ a little), in any
+        // project, done or not: one moved or ticked done elsewhere since was still made. Only the
+        // mark says it is this one. Without a mark, or when the server's lists are too long to
+        // read them all, nothing can be told, and it fails as unsure: it waits for the owner
+        // rather than being sent again.
         private suspend fun madeAlready(held: Held, madeAt: Long): Boolean {
-            val found = calls.recentTasks(::guard).firstOrNull { task ->
-                task.title == held.item.text && (held.project == 0L || task.projectId == held.project) &&
-                    (task.createdMillis ?: Long.MAX_VALUE) >= madeAt - CLOCKS_APART_MS
-            } ?: return false
+            val mark = held.marker?.let(::markOf) ?: throw VikunjaException(VikunjaException.Kind.Unsure)
+            val found = calls.tasksMadeSince(::guard, madeAt - CLOCKS_APART_MS).firstOrNull { it.description?.contains(mark) == true } ?: return false
             ask {
                 val added = itemOf(found, model.projects.firstOrNull { it.id == found.projectId }?.title.orEmpty())
                 change { it.copy(server = place(withListOf(it.server, added), added), taken = it.taken + Taken(added, true), line = null) }
@@ -686,6 +707,10 @@ class VikunjaTodo internal constructor(
         }
     }
 
+    // The line the pages show: the latest one said, or else why a change waits for the owner, as
+    // kept with it in the outbox, so the reason outlives a restart and a read that went well.
+    private fun lineShown(model: Model): String? = model.line ?: model.held.firstOrNull { it.state == EntryState.NeedsYou }?.line
+
     // The project new tasks go to: the one picked in settings, else the default in Vikunja (0 when
     // none is set); null while that default has not been read.
     private fun target(model: Model): Long? = (account.state.value as? VikunjaAccount.State.SignedIn)?.project?.takeIf { it != 0L } ?: model.defaultProject
@@ -723,7 +748,7 @@ class VikunjaTodo internal constructor(
 
         override suspend fun openTasks(guard: () -> Unit) = authed(guard) { server, jwt -> api.openTasks(server, jwt) }
 
-        override suspend fun recentTasks(guard: () -> Unit) = authed(guard) { server, jwt -> api.recentTasks(server, jwt) }
+        override suspend fun tasksMadeSince(guard: () -> Unit, since: Long) = authed(guard) { server, jwt -> api.tasksMadeSince(server, jwt, since) }
 
         override suspend fun task(guard: () -> Unit, id: Long) = authed(guard) { server, jwt -> api.task(server, jwt, id) }
 
@@ -834,7 +859,16 @@ class VikunjaTodo internal constructor(
         fun lineOf(e: Throwable): String = when ((e as? VikunjaException)?.kind) {
             VikunjaException.Kind.SignedOut -> VikunjaAccount.SIGN_IN_AGAIN
             VikunjaException.Kind.Offline -> "cannot reach vikunja"
+            VikunjaException.Kind.Untrusted -> troubleWords(SourceTrouble.Untrusted, "vikunja")
+            VikunjaException.Kind.Unsure -> "it may be in vikunja already, and this phone cannot tell: look there, then tick it here to let it go"
             else -> "vikunja answered with an error"
         }
+
+        /**
+         * The mark a new task carries in its description, by which the server's copy is known: an
+         * HTML comment, which Vikunja's pages do not show.
+         */
+        internal fun markOf(marker: String) = "<!-- gemstone request $marker -->"
+
     }
 }

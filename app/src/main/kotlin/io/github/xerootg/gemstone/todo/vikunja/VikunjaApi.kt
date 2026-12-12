@@ -34,6 +34,12 @@ class VikunjaException(val kind: Kind, val status: Int = 0, val notSent: Boolean
         /** It has no such call: an older or newer version. */
         Missing,
 
+        /** Its certificate is not one this phone trusts: nothing was sent, and sending again will not help. */
+        Untrusted,
+
+        /** Its lists were too long to tell whether a task is there: nothing can be concluded from them. */
+        Unsure,
+
         /** Any other error, or an answer that is not Vikunja's. */
         Failed,
     }
@@ -117,18 +123,24 @@ class VikunjaApi(private val http: OkHttpClient, private val once: OkHttpClient)
     }
 
     /**
-     * The tasks made last, newest first, done or not: one page, enough to find a task this phone
-     * made moments ago, even one ticked done elsewhere since.
+     * Every task made at [since] or after, done or not, in every project: read newest first, page
+     * after page, until a page reaches back before [since] or the last page is read. One ticked
+     * done elsewhere since was still made, so done ones are kept. When the pages run out first
+     * (the bound on how many are read) it fails as [VikunjaException.Kind.Unsure]: part of the
+     * tasks never stands in for all of them.
      */
-    internal suspend fun recentTasks(server: HttpUrl, jwt: String): List<VikunjaTask> {
+    internal suspend fun tasksMadeSince(server: HttpUrl, jwt: String, since: Long): List<VikunjaTask> {
         val query = mapOf("sort_by" to "created", "order_by" to "desc")
+        // A page whose oldest task was made before [since] holds the last of those wanted.
+        val enough = { page: List<VikunjaTask> -> page.lastOrNull()?.createdMillis?.let { it < since } == true }
         val tasks = try {
-            pages(server, jwt, listOf("tasks"), query, VikunjaTask.serializer(), most = 1)
+            pages(server, jwt, listOf("tasks"), query, VikunjaTask.serializer(), enough, VikunjaException.Kind.Unsure)
         } catch (e: VikunjaException) {
             if (e.kind != VikunjaException.Kind.Missing) throw e
-            pages(server, jwt, listOf("tasks", "all"), query, VikunjaTask.serializer(), most = 1)
+            pages(server, jwt, listOf("tasks", "all"), query, VikunjaTask.serializer(), enough, VikunjaException.Kind.Unsure)
         }
-        return tasks.distinctBy { it.id }
+        // A task that does not say when it was made may be one of them.
+        return tasks.filter { (it.createdMillis ?: Long.MAX_VALUE) >= since }.distinctBy { it.id }
     }
 
     /** One task whole, as the server keeps it. */
@@ -142,13 +154,20 @@ class VikunjaApi(private val http: OkHttpClient, private val once: OkHttpClient)
     internal suspend fun create(server: HttpUrl, jwt: String, project: Long, body: JsonObject): VikunjaTask =
         call(put(api(server, "projects", project.toString(), "tasks"), body, jwt), VikunjaTask.serializer(), once)
 
-    // Pages of [perPage] until one comes back short or the server says it was the last; capped,
-    // so a server that never says stops being asked. Reaching the cap first fails the read, so a
-    // part of the tasks never stands in for all of them.
-    // Every page, or the first [most] of them when fewer are wanted.
-    private suspend fun <T> pages(server: HttpUrl, jwt: String, path: List<String>, query: Map<String, String>, item: KSerializer<T>, most: Int = MOST_PAGES): List<T> {
+    // Pages of [PER_PAGE] until one comes back short, the server says it was the last, or a page
+    // is [enough]; capped, so a server that never says stops being asked. Reaching the cap first
+    // fails the read as [capped], so a part of the tasks never stands in for all of them.
+    private suspend fun <T> pages(
+        server: HttpUrl,
+        jwt: String,
+        path: List<String>,
+        query: Map<String, String>,
+        item: KSerializer<T>,
+        enough: (List<T>) -> Boolean = { false },
+        capped: VikunjaException.Kind = VikunjaException.Kind.Failed,
+    ): List<T> {
         val all = ArrayList<T>()
-        for (page in 1..most) {
+        for (page in 1..MOST_PAGES) {
             val url = api(server, *path.toTypedArray()).newBuilder().apply {
                 query.forEach { (key, value) -> addQueryParameter(key, value) }
                 addQueryParameter("page", page.toString())
@@ -163,9 +182,9 @@ class VikunjaApi(private val http: OkHttpClient, private val once: OkHttpClient)
                 items to (items.isEmpty() || if (total != null) page >= total else items.size < PER_PAGE)
             }
             all += items
-            if (last || most < MOST_PAGES && page == most) return all
+            if (last || enough(items)) return all
         }
-        throw VikunjaException(VikunjaException.Kind.Failed)
+        throw VikunjaException(capped)
     }
 
     // Sign-ins and renewals, each sent once.
@@ -182,11 +201,15 @@ class VikunjaApi(private val http: OkHttpClient, private val once: OkHttpClient)
     }
 
     // A call, with no answer at all turned into the kind that says so, and whether it is certain
-    // the request never left: held back with no network, or no connection made at all.
+    // the request never left: held back with no network, or no connection made at all. A
+    // certificate the phone will not take is its own kind, never the network's: the request was
+    // not sent, and sending it again will not help until the owner deals with it.
     private suspend fun <T> send(request: Request, client: OkHttpClient = http, read: (Response) -> T): T = try {
         client.fetch(request, read)
     } catch (e: IOException) {
-        throw VikunjaException(VikunjaException.Kind.Offline, notSent = neverLeft(e), noNetwork = classify(e) == SourceTrouble.Offline)
+        val trouble = classify(e)
+        if (trouble == SourceTrouble.Untrusted) throw VikunjaException(VikunjaException.Kind.Untrusted, notSent = true)
+        throw VikunjaException(VikunjaException.Kind.Offline, notSent = neverLeft(e), noNetwork = trouble == SourceTrouble.Offline)
     }
 
     private fun check(response: Response) {

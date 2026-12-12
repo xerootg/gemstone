@@ -93,6 +93,51 @@ class GateTest {
     }
 
     @Test
+    fun aRequestTaggedForTheInternetIsNotTriedOverALocalNetworkOnlyThroughTheSharedClient() {
+        network.reach.value = Reach.Local
+        val tagged = Request.Builder().url(server.url("/")).needsInternet().build()
+        val error = failure { runBlocking { gatedClient(network, gate).fetch(tagged) { it.body!!.string() } } }
+        assertTrue(error is NoInternet)
+        assertEquals(0, server.requestCount)
+        // The same client still reaches a server at home with a request not tagged.
+        server.enqueue(MockResponse().setBody("hello"))
+        assertEquals("hello", get(gatedClient(network, gate)))
+    }
+
+    @Test
+    fun aCallMadeAroundTheGateIsHeldToItsLimitWhileWaitingForATurnTooAndItsServerDoesNotRest() = runBlocking {
+        // Both turns are taken by calls that do not end.
+        val held = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val busy = List(2) { async(Dispatchers.IO) { gate.around("busy.example", needsInternet = false) { held.await() } } }
+        while (gate.turnsTaken() < 2) kotlinx.coroutines.delay(10)
+        val began = System.nanoTime()
+        val error = try {
+            gate.around("signin.example", needsInternet = true, withinMs = 300) { "never" }
+            null
+        } catch (e: IOException) {
+            e
+        }
+        assertTrue(error is SocketTimeoutException)
+        assertTrue((System.nanoTime() - began) / 1_000_000 < 2_000)
+        // Waiting for a turn says nothing of the server: it is asked at once next time.
+        assertFalse(gate.resting("signin.example"))
+        held.complete(Unit)
+        busy.awaitAll()
+        assertEquals("asked", gate.around("signin.example", needsInternet = true, withinMs = 300) { "asked" })
+    }
+
+    @Test
+    fun aCallMadeAroundTheGateThatRunsPastItsLimitFailsAsATimeout() = runBlocking {
+        val error = try {
+            gate.around("slow.example", needsInternet = false, withinMs = 100) { kotlinx.coroutines.awaitCancellation() }
+        } catch (e: IOException) {
+            e
+        }
+        assertTrue(error is SocketTimeoutException)
+        assertTrue(gate.resting("slow.example"))
+    }
+
+    @Test
     fun everyCallIsHeldToBoundedTimes() {
         val client = sourceHttpClient(gate)
         assertEquals(TimeUnit.SECONDS.toMillis(CONNECT_SECONDS).toInt(), client.connectTimeoutMillis)

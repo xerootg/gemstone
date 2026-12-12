@@ -84,8 +84,11 @@ class RatingSaver(
     // One queue of saves per source without an outbox, by source name; guarded by itself.
     private val locks = HashMap<String, Mutex>()
 
-    // How many ratings have been set for each song still settling or saving, so only the last reports.
-    private val latest = HashMap<MediaId, Int>()
+    // The latest tap of each song still settling or saving, so only the last reports. Taps are
+    // numbered from one counter that only goes up, never from what is in this map, so a tap that
+    // ended can never share its number with a later one. Both guarded by [latest].
+    private val latest = HashMap<MediaId, Long>()
+    private var lastTap = 0L
 
     // For each entry put by a tap in this run, by its outbox's identity and its place there, that
     // tap's own `onTrouble`; it says how its first attempt went. A rating sent again later from
@@ -109,7 +112,7 @@ class RatingSaver(
         // Who the song's account is as it is tapped: a tap saved after the account was signed in
         // again as someone else is not saved at all.
         val tappedAs = identityOf(id.source)
-        val mine = synchronized(latest) { ((latest[id] ?: 0) + 1).also { latest[id] = it } }
+        val mine = synchronized(latest) { (++lastTap).also { latest[id] = it } }
         taps.update { it + (id to rating) }
         recompute()
         // Started at once on the caller's thread, and every one waits as long, so each joins
@@ -126,7 +129,7 @@ class RatingSaver(
         scope.launch { for (box in boxes.loaded()) launch { deliver(box) } }
     }
 
-    private suspend fun save(id: MediaId, rating: Rating, mine: Int, tappedAs: Identity?, onTrouble: (SourceTrouble) -> Unit) {
+    private suspend fun save(id: MediaId, rating: Rating, mine: Long, tappedAs: Identity?, onTrouble: (SourceTrouble) -> Unit) {
         if (!isLatest(id, mine)) return
         if (identityOf(id.source) != tappedAs) {
             // Signed in again as someone else while it settled: it was set for the account before.
@@ -161,7 +164,7 @@ class RatingSaver(
     private suspend fun deliver(box: Outbox<Rating>) = box.deliver({ send(box, it) }, { entry, outcome -> settled(box, entry, outcome) })
 
     // Ends tap [mine] of [id]: shown no longer as a tap, unless set again meanwhile.
-    private fun finish(id: MediaId, mine: Int) {
+    private fun finish(id: MediaId, mine: Long) {
         synchronized(latest) {
             if (latest[id] == mine) {
                 latest.remove(id)
@@ -205,7 +208,7 @@ class RatingSaver(
 
     // Saves the rating set as turn [mine] for [id], if it is still the latest, and says how it went,
     // for a source with no outbox: each source's saves go one at a time, in the order set.
-    private suspend fun saveNow(id: MediaId, rating: Rating, mine: Int, onTrouble: (SourceTrouble) -> Unit) {
+    private suspend fun saveNow(id: MediaId, rating: Rating, mine: Long, onTrouble: (SourceTrouble) -> Unit) {
         val lock = synchronized(locks) { locks.getOrPut(id.source) { Mutex() } }
         val trouble = lock.withLock {
             val trouble = if (isLatest(id, mine)) source.rate(id, rating) else null
@@ -243,7 +246,7 @@ class RatingSaver(
         _notice.compareAndSet(notice, null)
     }
 
-    private fun isLatest(id: MediaId, mine: Int) = synchronized(latest) { latest[id] == mine }
+    private fun isLatest(id: MediaId, mine: Long) = synchronized(latest) { latest[id] == mine }
 
     private companion object {
         const val NOT_KEPT = "not saved: this phone could not keep it"

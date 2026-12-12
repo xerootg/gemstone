@@ -274,6 +274,9 @@ class AudiobookshelfSource internal constructor(
         if (client.auth == null || id.source != name) return
         val stopped = report.stage == PlayReport.Stage.Stopped
         val started = report.stage == PlayReport.Stage.Started
+        // When the place was reported: what it is weighed against on the server, however long
+        // the report then takes to go or fail.
+        val reportedAt = clock()
         // A stopped play is let go before the report goes out, so the item opened again while
         // it is on its way opens a session of its own rather than reusing this one.
         val play = synchronized(plays) {
@@ -286,13 +289,12 @@ class AudiobookshelfSource internal constructor(
             if (play != null) return@let play
             // No session for it: the server closed it and the player has not loaded the item
             // again since. The place still goes straight to the owner's progress.
-            if (!started) keepPlace(id, report.positionMs, length)
+            if (!started) keepPlace(id, report.positionMs, length, reportedAt)
             if (stopped) calls.changed()
             return
         }
-        val now = clock()
-        val heard = listenedSeconds(play.listening, play.reportedAt, now)
-        play.reportedAt = now
+        val heard = listenedSeconds(play.listening, play.reportedAt, reportedAt)
+        play.reportedAt = reportedAt
         play.listening = !stopped && !report.paused
         if (started) {
             play.started = true
@@ -306,8 +308,9 @@ class AudiobookshelfSource internal constructor(
         val box = places
         val path = progressPath(id)
         // In the outbox's turn, so no place waiting is written between this report and the next.
-        val gone = if (box != null && path != null) box.turn { sync(id, play, body, stopped, report.positionMs, path, this) } else sync(id, play, body, stopped, report.positionMs, path, null)
-        if (gone) keepPlace(id, report.positionMs, play.durationMs)
+        val place = WaitingPlace(report.positionMs, play.durationMs, reportedAt)
+        val gone = if (box != null && path != null) box.turn { sync(id, play, body, stopped, place, path, this) } else sync(id, play, body, stopped, place, path, null)
+        if (gone) keepPlace(id, report.positionMs, play.durationMs, reportedAt)
         // Lists show where this play was left.
         if (stopped) calls.changed()
     }
@@ -365,8 +368,8 @@ class AudiobookshelfSource internal constructor(
     // Reports a play's place to its session; true when the server had closed the session, so the
     // place must go straight to the owner's progress instead. Run in the outbox's [turn] when
     // there is one: a report that lands lets go of any place still waiting for the item, and one
-    // the server could not be reached for waits in its place.
-    private suspend fun sync(id: MediaId, play: Play, body: JsonObject, stopped: Boolean, positionMs: Long, path: String?, turn: Outbox<WaitingPlace>.Turn?): Boolean {
+    // the server could not be reached for waits in its place as [place], stamped when reported.
+    private suspend fun sync(id: MediaId, play: Play, body: JsonObject, stopped: Boolean, place: WaitingPlace, path: String?, turn: Outbox<WaitingPlace>.Turn?): Boolean {
         try {
             client.post<Unit>("api/session/${play.session}/${if (stopped) "close" else "sync"}", body, null)
             if (path != null) turn?.forget(path)
@@ -383,18 +386,25 @@ class AudiobookshelfSource internal constructor(
             // A missed report only leaves the place a little behind; not worth troubling the owner.
             warn("could not report listening: ${e.message}")
             // Out of reach, the place waits on the phone to be written when the server is back.
-            if (outOfReach(e.trouble) && path != null) turn?.put(path, WaitingPlace(positionMs, play.durationMs, clock()), coalesce = true)
+            if (outOfReach(e.trouble) && path != null) turn?.put(path, place, coalesce = true)
         }
         return false
     }
 
-    // Where a session that went away left the item: written to the owner's progress through the
-    // outbox, which asks the server first and waits while it cannot be reached. A length of zero
-    // is not known, and then only the place is sent. With no outbox it is written at once.
-    private suspend fun keepPlace(id: MediaId, positionMs: Long, durationMs: Long) {
+    // Where a session that went away left the item, as reported at [reportedAt]: written to the
+    // owner's progress through the outbox, which asks the server first and waits while it cannot
+    // be reached. A length of zero is not known, and then only the place is sent. Only with no
+    // outbox at all is it written at once: with one, every place goes through its actor, so one
+    // the phone cannot write down is not sent around it, where it could land before an older
+    // place the actor is sending and be overwritten by it.
+    private suspend fun keepPlace(id: MediaId, positionMs: Long, durationMs: Long, reportedAt: Long) {
         val path = progressPath(id) ?: return
         val box = places
-        if (box != null && withContext(Dispatchers.IO) { box.put(path, WaitingPlace(positionMs, durationMs, clock()), coalesce = true) } != null) {
+        if (box != null) {
+            if (withContext(Dispatchers.IO) { box.put(path, WaitingPlace(positionMs, durationMs, reportedAt), coalesce = true) } == null) {
+                warn("could not keep the place: this phone could not write it down")
+                return
+            }
             box.deliver(::sendPlace)
             return
         }

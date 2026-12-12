@@ -3,13 +3,17 @@ package io.github.xerootg.gemstone.net
 import io.github.xerootg.gemstone.data.HashedFiles
 import io.github.xerootg.gemstone.media.SourceTrouble
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.runInterruptible
+import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerializationException
 import okhttp3.Call
 import okhttp3.Interceptor
 import okhttp3.OkHttpClient
+import okhttp3.Request
 import okhttp3.Response
 import java.io.IOException
 import java.io.InterruptedIOException
@@ -99,7 +103,7 @@ fun outOfReach(trouble: SourceTrouble) = trouble == SourceTrouble.Offline || tro
 class Gate(
     /** The phone's network, which every request is held to. */
     val network: NetworkState,
-    limit: Int = LIMIT,
+    private val limit: Int = LIMIT,
     private val restMs: Long = REST_MS,
     private val clock: () -> Long = { System.nanoTime() / 1_000_000 },
 ) {
@@ -147,11 +151,17 @@ class Gate(
         synchronized(failedAt) { failedAt.clear() }
     }
 
+    /** How many turns are taken now. */
+    internal fun turnsTaken(): Int = limit - permits.availablePermits()
+
     /** Whether [host] is resting now. */
     fun resting(host: String): Boolean = synchronized(failedAt) { failedAt[host]?.let { clock() - it < restMs } == true }
 
-    /** The gate as OkHttp sees it, for every client built on the shared one. */
-    val interceptor: Interceptor = Interceptor { chain -> pass(chain, needsInternet = false) }
+    /**
+     * The gate as OkHttp sees it, for every client built on the shared one. A request tagged
+     * [NeedsInternet] is held to the internet as a client made [internetOnly] would be.
+     */
+    val interceptor: Interceptor = Interceptor { chain -> pass(chain, needsInternet = chain.request().tag(NeedsInternet::class.java) != null) }
 
     /** Added to a client for services only on the internet: it fails at once over a local network only. */
     val internetOnly: Interceptor = Interceptor { chain ->
@@ -192,14 +202,28 @@ class Gate(
     /**
      * Runs [block], a request made without OkHttp to [host] (a sign-in that must not offer ALPN,
      * say), through the same gate: refused at once as any request would be, holding a turn, and
-     * telling the gate how it went.
+     * telling the gate how it went. The whole of it, the wait for a turn included, is held to
+     * [withinMs]: past it, it fails as a [SocketTimeoutException]. A turn that did not come in
+     * time says nothing of the server, so only a [block] that ran out of time has its host rest.
      */
-    suspend fun <T> around(host: String, needsInternet: Boolean, block: suspend () -> T): T {
+    suspend fun <T> around(host: String, needsInternet: Boolean, withinMs: Long = Long.MAX_VALUE, block: suspend () -> T): T {
+        val began = System.nanoTime()
         admit(host, needsInternet)
-        runInterruptible(Dispatchers.IO) { permits.acquire() }
+        // Waits on the permits themselves, so no turn is ever taken and then lost to a timeout.
+        if (!runInterruptible(Dispatchers.IO) { permits.tryAcquire(withinMs, TimeUnit.MILLISECONDS) }) throw SocketTimeoutException("no turn in time")
+        val left = if (withinMs == Long.MAX_VALUE) Long.MAX_VALUE else withinMs - (System.nanoTime() - began) / 1_000_000
+        if (left <= 0) {
+            permits.release()
+            throw SocketTimeoutException("no time left after waiting for a turn")
+        }
         try {
             admit(host, needsInternet)
-            return block().also { answered(host) }
+            val answer = try {
+                withTimeout(left) { block() }
+            } catch (e: TimeoutCancellationException) {
+                throw SocketTimeoutException("timed out")
+            }
+            return answer.also { answered(host) }
         } catch (e: CancellationException) {
             throw e
         } catch (e: IOException) {
@@ -237,6 +261,16 @@ class Gate(
 fun OkHttpClient.internetOnly(gate: Gate): OkHttpClient = newBuilder().addInterceptor(gate.internetOnly).build()
 
 /**
+ * The tag on a request for a service only on the internet, made through a client that also
+ * reaches the owner's own servers (a cover, say): the gate holds it back at once ([NoInternet])
+ * while only a local network is there, as it does every request of an [internetOnly] client.
+ */
+object NeedsInternet
+
+/** Tags the request as one for a service only on the internet; see [NeedsInternet]. */
+fun Request.Builder.needsInternet(): Request.Builder = tag(NeedsInternet::class.java, NeedsInternet)
+
+/**
  * Answers as last received, kept on the phone so a feature can show them while their server
  * cannot be reached: the phone offline, or the server down. Only answers that hold no sign-in
  * are kept. Each is kept with when it came, so a screen can say how old it is.
@@ -245,7 +279,12 @@ fun OkHttpClient.internetOnly(gate: Gate): OkHttpClient = newBuilder().addInterc
  * under, so an answer still on its way when everything is let go (the account gone, or signed in
  * again elsewhere) can never bring a file back. Storage is only touched off the main thread.
  */
-class SavedAnswers(private val files: HashedFiles, private val clock: () -> Long = System::currentTimeMillis) {
+class SavedAnswers(
+    private val files: HashedFiles,
+    /** Where storage is touched. */
+    val io: CoroutineDispatcher = Dispatchers.IO,
+    private val clock: () -> Long = System::currentTimeMillis,
+) {
     /** An answer as it was saved, and when it came. */
     class Saved(val bytes: ByteArray, val savedAt: Long) {
         val text: String get() = bytes.toString(Charsets.UTF_8)
@@ -304,7 +343,9 @@ class Read<T>(val value: T, val savedAt: Long? = null, val trouble: SourceTroubl
  * asking nothing, for a server known to be out of reach this moment.
  *
  * What [fetch] brings is only saved once [parse] has read it, so a bad answer never replaces a
- * good one. Storage is touched on the IO dispatcher.
+ * good one. The generation it is saved under is taken before anything else, the read of what
+ * is saved included, so an answer asked for before a [SavedAnswers.clear] is never saved after
+ * it. Storage is touched on [SavedAnswers.io].
  */
 suspend fun <T> SavedAnswers.cacheFirst(
     key: String,
@@ -314,19 +355,19 @@ suspend fun <T> SavedAnswers.cacheFirst(
     savedOnly: SourceTrouble? = null,
     refreshLater: ((savedAt: Long, refresh: suspend () -> Boolean) -> Unit)? = null,
 ): Read<T> {
-    val saved = withContext(Dispatchers.IO) { read(key) }
+    val asked = generation
+    val saved = withContext(io) { read(key) }
     if (savedOnly != null) {
         val value = saved?.let { runCatching { parse(it.bytes) }.getOrNull() } ?: throw Unanswered(savedOnly)
         return Read(value, saved.savedAt, savedOnly)
     }
-    val asked = generation
     if (refreshLater != null && saved != null && saved.savedAt >= notBefore) {
         val shown = runCatching { parse(saved.bytes) }
         if (shown.isSuccess) {
             refreshLater(saved.savedAt) {
                 val bytes = fetch()
                 parse(bytes)
-                withContext(Dispatchers.IO) { write(key, bytes, asked) }
+                withContext(io) { write(key, bytes, asked) }
                 !bytes.contentEquals(saved.bytes)
             }
             return Read(shown.getOrThrow(), shownSaved = saved.savedAt)
@@ -343,7 +384,7 @@ suspend fun <T> SavedAnswers.cacheFirst(
         return Read(standIn, saved.savedAt, trouble)
     }
     val value = parse(bytes)
-    withContext(Dispatchers.IO) { write(key, bytes, asked) }
+    withContext(io) { write(key, bytes, asked) }
     return Read(value)
 }
 

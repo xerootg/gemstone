@@ -204,6 +204,10 @@ interface MediaSource {
  * non-secret mark such as the format and its length, never anything from the address. Bytes kept
  * on the phone from one revision are never joined to bytes of another. Null when the source
  * always serves the same file for an item.
+ *
+ * [needsInternet] says the address is on a service only on the internet, never on the owner's
+ * own servers: a load of it is held back at once while the phone reaches only a local network,
+ * rather than waiting out a timeout.
  */
 class Stream(
     val uri: String,
@@ -211,6 +215,7 @@ class Stream(
     val type: String? = null,
     val parts: List<StreamPart> = emptyList(),
     val revision: String? = null,
+    val needsInternet: Boolean = false,
 ) {
     // A stream address may carry a token; keep it out of anything that prints this object.
     override fun toString() = "Stream"

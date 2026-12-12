@@ -79,7 +79,7 @@ class KeepListsTest {
 
     private fun signIn() = runBlocking { assertNull(account.signIn("oauth2_4/one-time")) }
 
-    private fun items() = lists.view.value.notes!!.single { it.id == "list-1" }.items.associate { it.text to it.checked }
+    private fun items(of: KeepLists = lists) = of.view.value.notes!!.single { it.id == "list-1" }.items.associate { it.text to it.checked }
 
     private fun notesCalls() = google.bodies("/notes/v1/changes").map { Json.parseToJsonElement(it).jsonObject }
 
@@ -490,6 +490,32 @@ class KeepListsTest {
         unreachable.setChecked("eggs", true)
         settle()
         assertEquals(KeepLists.WAITING_UNREACHABLE, unreachable.view.value.line)
+    }
+
+    @Test
+    fun `a certificate the phone will not take is named as such, and a tick is not left waiting for it`() {
+        signIn()
+        var trusted = true
+        val checked = http.newBuilder().addInterceptor { chain ->
+            if (!trusted) throw javax.net.ssl.SSLHandshakeException("not trusted").apply { initCause(java.security.cert.CertificateException("unknown issuer")) }
+            chain.proceed(chain.request())
+        }.build()
+        val lists = KeepLists(account, KeepApi(checked, google.url("/notes/v1/"), clock = { now.toEpochMilli() }), cache, scope, outboxes()) { now }
+        google.reads[null] = first
+        lists.refresh()
+        settle()
+        trusted = false
+        val untrusted = io.github.xerootg.gemstone.net.troubleWords(io.github.xerootg.gemstone.media.SourceTrouble.Untrusted, KeepAccount.SERVICE)
+        // A read: not shown as lists saved while google keep is out of reach.
+        lists.refresh()
+        settle()
+        assertEquals(untrusted, lists.view.value.line)
+        // A tick: undone, with the same line, and nothing left to go again by itself.
+        lists.setChecked("eggs", true)
+        settle()
+        assertEquals(untrusted, lists.view.value.line)
+        assertEquals(false, items(lists)["eggs"])
+        assertTrue(waiting.map.isEmpty())
     }
 
     @Test

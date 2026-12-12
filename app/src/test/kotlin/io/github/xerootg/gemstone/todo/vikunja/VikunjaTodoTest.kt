@@ -425,7 +425,10 @@ class VikunjaTodoTest {
         assertNull(runBlocking { todo.add("Paint", dueToday = false) })
         val put = server.takeRequest()
         assertEquals("/api/v1/projects/4/tasks", put.requestUrl!!.encodedPath)
-        assertEquals(setOf("title"), Json.parseToJsonElement(put.body.readUtf8()).jsonObject.keys)
+        val sent = Json.parseToJsonElement(put.body.readUtf8()).jsonObject
+        // No due date: only the title, and the hidden mark the task is known by if its answer never comes.
+        assertEquals(setOf("title", "description"), sent.keys)
+        assertTrue(Regex("<!-- gemstone request [0-9a-f-]{36} -->").matches(sent["description"]!!.jsonPrimitive.content))
     }
 
     @Test

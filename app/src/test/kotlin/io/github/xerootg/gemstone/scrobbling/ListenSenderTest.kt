@@ -4,6 +4,7 @@ import io.github.xerootg.gemstone.net.FakeNetwork
 import io.github.xerootg.gemstone.net.Gate
 import io.github.xerootg.gemstone.net.Reach
 import io.github.xerootg.gemstone.sources.SecretBox
+import io.github.xerootg.gemstone.sources.feeds.Blobs
 import io.github.xerootg.gemstone.sources.feeds.MemoryBlobs
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.TimeUnit
@@ -30,8 +31,11 @@ import org.junit.Test
 class ListenSenderTest {
     private val server = MockWebServer().apply { start() }
     private val blobs = MemoryBlobs()
-    private val queue = listenQueue(blobs)
     private val settings = signedInSettings(server)
+
+    // The queue reads the account signed in from the same settings the sender reads its token from, as in the app.
+    private fun queue(store: Blobs = blobs) = listenQueue(store) { settings.signedIn.value }
+    private val queue = queue()
 
     @After
     fun stop() = server.shutdown()
@@ -114,7 +118,7 @@ class ListenSenderTest {
         sender(settings, queue).flush()
         assertEquals(1, server.requestCount)
         assertEquals(70, queue.count.value)
-        assertEquals((51..120).map(::listen), listenQueue(blobs).oldest(100))
+        assertEquals((51..120).map(::listen), queue(blobs).oldest(100))
     }
 
     @Test
@@ -159,7 +163,7 @@ class ListenSenderTest {
         server.shutdown()
         sender(settings, queue).flush()
         assertEquals(3, queue.count.value)
-        assertEquals((1..3).map(::listen), listenQueue(blobs).oldest(10))
+        assertEquals((1..3).map(::listen), queue(blobs).oldest(10))
     }
 
     @Test
@@ -298,7 +302,7 @@ class ListenSenderTest {
         server.takeRequest()
         flushing.cancelAndJoin()
         assertEquals(0, queue.count.value)
-        assertEquals(0, listenQueue(blobs).oldest(10).size)
+        assertEquals(0, queue(blobs).oldest(10).size)
         sending.flush()
         assertEquals(1, server.requestCount)
     }
@@ -334,8 +338,8 @@ class ListenSenderTest {
     fun aBatchOutWhenTheProcessDiedIsNeverPostedAfterARestart() = runBlocking {
         (1..5).forEach { queue.add(listen(it)) }
         // A flush wrote the first two down as out and sent them; the process was killed before the answer.
-        assertEquals(2, queue.out(2).size)
-        val restarted = listenQueue(blobs)
+        assertEquals(2, queue.out(2, settings.signedIn.value!!).size)
+        val restarted = queue(blobs)
         server.enqueue(ok())
         sender(settings, restarted).flush()
         assertEquals(1, server.requestCount)
@@ -392,7 +396,7 @@ class ListenSenderTest {
         sender(settings, queue).flush()
         assertEquals(1, server.requestCount)
         assertEquals(60, queue.count.value)
-        assertEquals((1..50).map(::listen), queue.out(50))
+        assertEquals((1..50).map(::listen), queue.out(50, settings.signedIn.value!!))
     }
 
     @Test
@@ -452,5 +456,17 @@ class ListenSenderTest {
         } finally {
             newer.shutdown()
         }
+    }
+
+    @Test
+    fun listensOfAnotherAccountNeverGoWithTheTokenTheSenderHolds() = runBlocking {
+        // The queue already reads another account signed in while the settings still hold the token before.
+        val other = ScrobbleAccount("https://other.example/", "someone")
+        val theirs = listenQueue(blobs) { other }
+        (1..3).forEach { theirs.add(listen(it)) }
+        server.enqueue(ok())
+        sender(settings, theirs).flush()
+        assertEquals(0, server.requestCount)
+        assertEquals((1..3).map(::listen), theirs.oldest(10))
     }
 }

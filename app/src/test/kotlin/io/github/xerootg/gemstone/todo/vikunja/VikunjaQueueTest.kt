@@ -53,13 +53,19 @@ internal class FakeCalls(private val account: VikunjaAccount) : VikunjaTodo.Call
 
     override suspend fun openTasks(guard: () -> Unit): List<VikunjaTask> = send(guard, "tasks")
 
-    override suspend fun recentTasks(guard: () -> Unit): List<VikunjaTask> = send(guard, "recent")
+    override suspend fun tasksMadeSince(guard: () -> Unit, since: Long): List<VikunjaTask> = send(guard, "recent")
 
     override suspend fun task(guard: () -> Unit, id: Long): JsonObject = send(guard, "task $id")
 
     override suspend fun update(guard: () -> Unit, id: Long, task: JsonObject) = send<Unit>(guard, "update $id ${task["done"]!!.jsonPrimitive.content}")
 
-    override suspend fun create(guard: () -> Unit, project: Long, body: JsonObject): VikunjaTask = send(guard, "create $project")
+    /** What each task made was sent with, in order. */
+    val made = ArrayList<JsonObject>()
+
+    override suspend fun create(guard: () -> Unit, project: Long, body: JsonObject): VikunjaTask {
+        made += body
+        return send(guard, "create $project")
+    }
 }
 
 class VikunjaQueueTest {
@@ -347,13 +353,64 @@ class VikunjaQueueTest {
         fake.waiting("recent").answer.completeExceptionally(VikunjaException(VikunjaException.Kind.Offline, notSent = true, noNetwork = true))
         advanceUntilIdle()
         launch { todo.sendWaiting() }
-        answer("recent", tasks + VikunjaTask(15, "Call back", done = true, projectId = 3, created = "2027-01-15T08:00:00Z"))
+        // Known by the mark it was sent with, not by its title.
+        val mark = fake.made.single()["description"]!!.jsonPrimitive.content
+        answer("recent", tasks + VikunjaTask(15, "Call back", done = true, projectId = 3, created = "2027-01-15T08:00:00Z", description = mark))
         advanceUntilIdle()
         assertEquals(1, fake.sent.count { it.what == "create 3" })
         // Taken as the server's: nothing of it waits any more.
         launch { todo.sendWaiting() }
         advanceUntilIdle()
         assertEquals(1, fake.sent.count { it.what == "create 3" })
+        assertFalse(fake.sent.any { !it.answer.isCompleted })
+    }
+
+    @Test
+    fun aSecondTaskOfTheSameTitleWhoseAnswerNeverCameIsNotTakenForTheFirst() = runTest {
+        signIn(7)
+        val todo = source()
+        read(todo)
+        // Two tasks of one title, on purpose: the first is made, the second's answer never comes.
+        val first = async { todo.add("Call back", dueToday = false) }
+        answer("create 3", VikunjaTask(15, "Call back", projectId = 3, created = "2027-01-15T08:00:00Z"))
+        assertNull(first.await())
+        val second = async { todo.add("Call back", dueToday = false) }
+        runCurrent()
+        fake.waiting("create 3").answer.completeExceptionally(VikunjaException(VikunjaException.Kind.Offline))
+        advanceUntilIdle()
+        assertNull(second.await())
+        val (firstMark, secondMark) = fake.made.map { it["description"]!!.jsonPrimitive.content }
+        assertTrue(firstMark != secondMark)
+        // Looked for: only the first is there, carrying its own mark, so the second is made now.
+        launch { todo.sendWaiting() }
+        answer("recent", tasks + VikunjaTask(15, "Call back", projectId = 3, created = "2027-01-15T08:00:00Z", description = firstMark))
+        answer("create 3", VikunjaTask(16, "Call back", projectId = 3))
+        advanceUntilIdle()
+        assertEquals(3, fake.sent.count { it.what == "create 3" })
+        assertEquals(secondMark, fake.made.last()["description"]!!.jsonPrimitive.content)
+        assertEquals(listOf("15", "16"), todo.lists.value.flatMap { it.items }.filter { it.text == "Call back" }.map { it.id })
+    }
+
+    @Test
+    fun aNewTaskWhoseLookCannotTellWaitsForTheOwnerRatherThanGoingAgain() = runTest {
+        signIn(7)
+        val todo = source()
+        read(todo)
+        val adding = async { todo.add("Call back", dueToday = false) }
+        runCurrent()
+        fake.waiting("create 3").answer.completeExceptionally(VikunjaException(VikunjaException.Kind.Offline))
+        advanceUntilIdle()
+        assertNull(adding.await())
+        launch { todo.sendWaiting() }
+        runCurrent()
+        // The server's lists are longer than are read: whether it is there cannot be told.
+        fake.waiting("recent").answer.completeExceptionally(VikunjaException(VikunjaException.Kind.Unsure))
+        advanceUntilIdle()
+        assertEquals(1, fake.sent.count { it.what == "create 3" })
+        assertEquals("“Call back” not added yet: " + VikunjaTodo.lineOf(VikunjaException(VikunjaException.Kind.Unsure)), todo.line.value)
+        // Not tried again by itself.
+        launch { todo.sendWaiting() }
+        advanceUntilIdle()
         assertFalse(fake.sent.any { !it.answer.isCompleted })
     }
 

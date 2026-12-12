@@ -16,6 +16,8 @@ import okhttp3.mockwebserver.SocketPolicy
 import io.github.xerootg.gemstone.data.HashedFiles
 import io.github.xerootg.gemstone.net.FakeNetwork
 import io.github.xerootg.gemstone.net.Gate
+import io.github.xerootg.gemstone.net.Reach
+import io.github.xerootg.gemstone.net.gatedClient
 import io.github.xerootg.gemstone.net.SavedAnswers
 import okio.Buffer
 import org.junit.After
@@ -77,6 +79,21 @@ class ArtworkOfflineTest {
     }
 
     private fun picture(bytes: ByteArray) = MockResponse().setBody(Buffer().write(bytes)).setHeader("Content-Type", "image/png")
+
+    @Test
+    fun aCoverOnlyOnTheInternetIsNotAskedForOverALocalNetworkOnly() = runBlocking {
+        val network = FakeNetwork(Reach.Local)
+        val art = Artwork(
+            RuntimeEnvironment.getApplication(),
+            emptyFlow(),
+            emptyFlow(),
+            { artwork, _ -> Stream(server.url("/cover/" + LateAddress.artKeyOf(artwork)).toString(), needsInternet = true) },
+            gatedClient(network, Gate(network)),
+            files,
+        )
+        assertNull(art.load(cover, 64))
+        assertEquals(0, server.requestCount)
+    }
 
     @Test
     fun aKeptCoverShowsAtOnceWhileItsServerDoesNotAnswer() = runBlocking {

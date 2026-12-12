@@ -29,6 +29,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import io.github.xerootg.gemstone.net.SavedAnswers
 import io.github.xerootg.gemstone.net.cacheFirst
+import io.github.xerootg.gemstone.net.needsInternet
 import io.github.xerootg.gemstone.sources.fetch
 import io.github.xerootg.gemstone.sources.signInStaysHome
 import okhttp3.Dispatcher
@@ -291,7 +292,11 @@ class Artwork(
     private suspend fun streamOf(artwork: String, size: Int): Stream? = if (isOpenPicture(artwork)) Stream(artwork) else resolve(artwork, size)
 
     private suspend fun fetchFrom(stream: Stream): ByteArray? {
-        val request = Request.Builder().url(stream.uri).apply { stream.headers.forEach { (k, v) -> header(k, v) } }.build()
+        val request = Request.Builder().url(stream.uri).apply {
+            stream.headers.forEach { (k, v) -> header(k, v) }
+            // A cover only on the internet is held to it by the gate; one on a home server goes over the local network.
+            if (stream.needsInternet) needsInternet()
+        }.build()
         return try {
             http.fetch(request) { reply ->
                 val body = reply.body

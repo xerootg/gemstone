@@ -5,6 +5,7 @@ import io.github.xerootg.gemstone.sources.feeds.MemoryBlobs
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import kotlinx.coroutines.runBlocking
 import org.junit.Test
 import java.io.IOException
 
@@ -32,7 +33,7 @@ class ListenQueueTest {
     fun settlingTakesOutWhatWasSentWhereverItIsNow() {
         val queue = listenQueue(MemoryBlobs(), cap = 3)
         (1..3).forEach { queue.add(listen(it)) }
-        assertEquals(listOf(listen(1), listen(2)), queue.out(2))
+        assertEquals(listOf(listen(1), listen(2)), queue.out(2, listener))
         // While those were out, a new listen pushed the oldest off.
         queue.add(listen(4))
         queue.settle(gone = true)
@@ -43,9 +44,9 @@ class ListenQueueTest {
     fun whatDidNotGoStaysInOrder() {
         val queue = listenQueue(MemoryBlobs())
         (1..3).forEach { queue.add(listen(it)) }
-        queue.out(2)
+        queue.out(2, listener)
         queue.settle(gone = false)
-        assertEquals((1..3).map(::listen), queue.out(10))
+        assertEquals((1..3).map(::listen), queue.out(10, listener))
     }
 
     @Test
@@ -58,7 +59,7 @@ class ListenQueueTest {
         assertTrue(text.contains(""""user":"owner""""))
         // A file name never says whose it is.
         assertFalse(blobs.texts.keys.single().contains("owner"))
-        queue.out(1)
+        queue.out(1, listener)
         // Written down as on its way before it goes.
         assertTrue(blobs.texts.values.single().contains(""""state":"Sending""""))
     }
@@ -71,10 +72,10 @@ class ListenQueueTest {
         (1..3).forEach { queue.add(listen(it)) }
         // Signed in again as someone else: what waited for the account before is let go, unsent.
         who = ScrobbleAccount("https://listens.example/", "someone")
-        assertEquals(emptyList<Listen>(), queue.out(10))
+        assertEquals(emptyList<Listen>(), queue.out(10, listener))
         assertEquals(0, queue.count.value)
         who = listener
-        assertEquals(emptyList<Listen>(), listenQueue(blobs) { who }.out(10))
+        assertEquals(emptyList<Listen>(), listenQueue(blobs) { who }.out(10, listener))
     }
 
     @Test
@@ -108,37 +109,37 @@ class ListenQueueTest {
         val blobs = MemoryBlobs()
         val queue = listenQueue(blobs)
         (1..5).forEach { queue.add(listen(it)) }
-        queue.out(2)
+        queue.out(2, listener)
         // The process is killed before the answer: a new run reads the same file.
         val again = listenQueue(blobs)
         again.load()
         assertEquals(3, again.count.value)
-        assertEquals((3..5).map(::listen), again.out(10))
+        assertEquals((3..5).map(::listen), again.out(10, listener))
     }
 
     @Test
     fun nothingMoreGoesOutWhileABatchIsOnItsWay() {
         val queue = listenQueue(MemoryBlobs())
         (1..5).forEach { queue.add(listen(it)) }
-        queue.out(2)
+        queue.out(2, listener)
         // Not settled yet: giving those again, or the next ones, would put a listen on its way twice.
-        assertEquals(emptyList<Listen>(), queue.out(10))
+        assertEquals(emptyList<Listen>(), queue.out(10, listener))
         queue.settle(gone = true)
-        assertEquals((3..5).map(::listen), queue.out(10))
+        assertEquals((3..5).map(::listen), queue.out(10, listener))
     }
 
     @Test
     fun readingTheQueueWhileABatchIsOnItsWayKeepsIt() {
         val queue = listenQueue(MemoryBlobs())
         (1..60).forEach { queue.add(listen(it)) }
-        assertEquals(50, queue.out(50).size)
+        assertEquals(50, queue.out(50, listener).size)
         // The scrobbling page opens, or a playback service starts, during the send.
         queue.load()
         assertEquals(60, queue.count.value)
         // The service said it did not take them.
         queue.settle(gone = false)
         assertEquals(60, queue.count.value)
-        assertEquals((1..50).map(::listen), queue.out(50))
+        assertEquals((1..50).map(::listen), queue.out(50, listener))
     }
 
     @Test
@@ -146,7 +147,7 @@ class ListenQueueTest {
         val blobs = MemoryBlobs()
         val before = listenQueue(blobs)
         (1..60).forEach { before.add(listen(it)) }
-        before.out(50)
+        before.out(50, listener)
         val again = listenQueue(blobs)
         again.load()
         assertEquals(10, again.count.value)
@@ -165,13 +166,13 @@ class ListenQueueTest {
             override fun write(name: String, text: String?) = if (full) throw IOException("no space") else blobs.write(name, text)
         }
         val queue = listenQueue(filling)
-        queue.out(2)
+        queue.out(2, listener)
         full = true
         // The service took them, but storage filled up before the file could say so: they are
         // gone from memory all the same, and storage still says they were on their way.
         queue.settle(gone = true)
         assertEquals(listOf(listen(3)), queue.oldest(10))
-        assertEquals(listOf(listen(3)), listenQueue(blobs).out(10))
+        assertEquals(listOf(listen(3)), listenQueue(blobs).out(10, listener))
     }
 
     @Test
@@ -182,8 +183,8 @@ class ListenQueueTest {
             override fun write(name: String, text: String?) = throw IOException("no space")
         }
         val queue = listenQueue(full)
-        assertEquals(emptyList<Listen>(), queue.out(10))
-        assertEquals(listOf(listen(1)), listenQueue(blobs).out(10))
+        assertEquals(emptyList<Listen>(), queue.out(10, listener))
+        assertEquals(listOf(listen(1)), listenQueue(blobs).out(10, listener))
     }
 
     @Test
@@ -198,5 +199,38 @@ class ListenQueueTest {
         failing.load()
         failing.add(listen(2))
         assertEquals(listOf(listen(1)), failing.oldest(10))
+    }
+
+    @Test
+    fun clearingLetsGoTheFileOfAnEarlierVersionSoTheNextAccountNeverGetsItsListens() {
+        val blobs = MemoryBlobs()
+        blobs.write(ListenQueue.OLD_NAME, """{"listens":[{"track":"a","artist":"x","listenedAt":1}],"out":0}""")
+        var who: ScrobbleAccount? = null
+        val queue = listenQueue(blobs) { who }
+        // Signed out before the file was ever moved in.
+        queue.clear()
+        assertFalse(blobs.has(ListenQueue.OLD_NAME))
+        who = ScrobbleAccount("https://listens.example/", "next")
+        queue.load()
+        assertEquals(emptyList<Listen>(), queue.oldest(10))
+    }
+
+    @Test
+    fun aTurnGivesOnlyTheListensOfTheAccountItBeganWith() = runBlocking {
+        val blobs = MemoryBlobs()
+        val first = listener
+        val second = ScrobbleAccount("https://listens.example/", "someone")
+        var who: ScrobbleAccount? = first
+        val queue = listenQueue(blobs) { who }
+        queue.add(listen(1))
+        val given = queue.turn { account ->
+            assertEquals(first, account)
+            // The settings change to another account midway through the turn, which has listens of its own.
+            who = second
+            queue.add(listen(2))
+            queue.out(10, account!!)
+        }
+        assertEquals(emptyList<Listen>(), given)
+        assertEquals(listOf(listen(2)), queue.oldest(10))
     }
 }
