@@ -20,6 +20,8 @@ import java.util.UUID
  * owner picked the account from the app's shortcut list, which opens it and writes from it. Both
  * belong to the app as set up on this phone, so they are kept apart from the rest (see
  * [MailAccounts.KEY_IDS]). A [hidden] account stays saved but leaves the page and home's count.
+ * [named] is whether the owner chose [name], so a rename in the app never replaces it; null for an
+ * account kept before that was saved, whose name counts as chosen when it is not [match].
  */
 @Serializable
 data class MailAccount(
@@ -30,8 +32,12 @@ data class MailAccount(
     @Transient val accountId: String? = null,
     val hidden: Boolean = false,
     @Transient val accountRef: String? = null,
+    val named: Boolean? = null,
 ) {
     val app: MailApp get() = MailApp.of(pkg)
+
+    /** Whether the owner chose the shown name, rather than taking the app's. */
+    val nameChosen: Boolean get() = named ?: (name != match)
 
     /** The account's name as its app gives it, compared as [accountKey] does. */
     val key: String? get() = accountKey(match)
@@ -94,7 +100,8 @@ class MailAccounts(
     /**
      * Adds every account in [found] not already here and not removed. One already here by identity
      * follows a rename in its app; one here told only by its name is tied to the identity found
-     * for that name, rather than added twice.
+     * for that name, rather than added twice, but only when exactly one such row has that name:
+     * with more, which is which cannot be told, so none is tied and none added.
      */
     @Synchronized
     fun discover(found: List<FoundAccount>) {
@@ -119,7 +126,9 @@ class MailAccounts(
                 continue
             }
             if (isRemoved(each.pkg, ref, key, kind)) continue
-            val loose = if (kind == MailApp.Identity.AccountId) list.firstOrNull { it.pkg == each.pkg && it.ref == null && it.key == key } else null
+            val looseRows = if (kind == MailApp.Identity.AccountId) list.filter { it.pkg == each.pkg && it.ref == null && it.key == key } else emptyList()
+            if (looseRows.size > 1) continue
+            val loose = looseRows.singleOrNull()
             list = if (loose != null) {
                 list.map { if (it.id == loose.id) it.copy(accountRef = ref) else it }
             } else {
@@ -134,7 +143,8 @@ class MailAccounts(
      * [accountId] when it was picked from the app's shortcut list. An account already here by
      * identity (by [accountId] in K-9 and Thunderbird, by address in Gmail and Proton Mail) is
      * shown again and updated rather than added twice; one told only by its name is tied to
-     * [accountId] when its name is [match]. It takes [name] only when one is given, so an app's own
+     * [accountId] when it is the only such row named [match], and with more a new row is added
+     * rather than tying the id to a row that may be another account. It takes [name] only when one is given, so an app's own
      * name for it never replaces one the owner chose. Returns the account.
      */
     @Synchronized
@@ -151,7 +161,7 @@ class MailAccounts(
         val own = _accounts.value.filter { it.pkg == pkg }
         val byName = own.filter { key != null && it.key == key }
         val existing = when {
-            ref != null -> own.firstOrNull { it.ref == ref } ?: byName.firstOrNull { it.ref == null }
+            ref != null -> own.firstOrNull { it.ref == ref } ?: byName.filter { it.ref == null }.singleOrNull()
             else -> byName.firstOrNull { it.ref == null } ?: byName.singleOrNull()
         }
         val given = name?.trim()?.takeIf { it.isNotEmpty() }
@@ -159,6 +169,7 @@ class MailAccounts(
             val followed = followRename(existing, match)
             val changed = followed.copy(
                 name = given ?: followed.name,
+                named = if (given != null) true else followed.named,
                 accountId = id ?: existing.accountId,
                 accountRef = id ?: existing.accountRef,
                 hidden = false,
@@ -166,7 +177,7 @@ class MailAccounts(
             write(_accounts.value.map { if (it.id == existing.id) changed else it })
             return changed
         }
-        val account = MailAccount(newId(), pkg, given ?: match.trim(), match.trim(), id, accountRef = id)
+        val account = MailAccount(newId(), pkg, given ?: match.trim(), match.trim(), id, accountRef = id, named = given?.let { true })
         write(_accounts.value + account)
         return account
     }
@@ -192,7 +203,7 @@ class MailAccounts(
     private fun followRename(account: MailAccount, appName: String): MailAccount {
         val trimmed = appName.trim()
         if (trimmed.isEmpty() || accountKey(trimmed) == account.key) return account
-        return account.copy(match = trimmed, name = if (account.name == account.match) trimmed else account.name)
+        return account.copy(match = trimmed, name = if (account.nameChosen) account.name else trimmed)
     }
 
     private fun isRemoved(pkg: String, ref: String, key: String, kind: MailApp.Identity): Boolean = when (kind) {
@@ -204,7 +215,7 @@ class MailAccounts(
     @Synchronized
     fun rename(id: String, name: String) {
         val shown = name.trim()
-        write(_accounts.value.map { if (it.id == id) it.copy(name = shown.ifEmpty { it.match }) else it })
+        write(_accounts.value.map { if (it.id == id) it.copy(name = shown.ifEmpty { it.match }, named = shown.isNotEmpty()) else it })
     }
 
     @Synchronized

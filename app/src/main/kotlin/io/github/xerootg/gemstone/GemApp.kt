@@ -277,6 +277,10 @@ class GemApp : Application() {
             // ones' apps are told at every start anyway, when their list is first read.
             backup.applyStaged {
                 waitingToPin.addAllNow(Prefs.shortcutApps(getSharedPreferences(StoredFiles.SETTINGS, MODE_PRIVATE)))
+                // The mail apps' ids belong to this phone's accounts, not the imported ones, which
+                // may share their keys: kept, one would open, or write from, this phone's account
+                // under an imported row's name. Written now, before the import is let go.
+                getSharedPreferences(StoredFiles.MAIL_IDS, MODE_PRIVATE).edit().clear().commit()
             }
         } catch (e: Exception) {
             Log.w("SettingsBackup", "an import waiting could not be written: ${e.javaClass.simpleName}")

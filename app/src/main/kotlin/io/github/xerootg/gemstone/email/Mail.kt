@@ -148,7 +148,9 @@ fun rememberMail(app: GemApp): MailView {
     val shortcuts by produceState(emptyMap<String, String>(), accounts, installed, changed, resumes) {
         value = withContext(Dispatchers.IO) { accountShortcuts(app, accounts, installed) }
     }
+    // Cleared first, so no account opens or writes from an id that is no longer checked meanwhile.
     val current by produceState<Map<String, Set<String>>?>(null, accounts, installed, changed, resumes) {
+        value = null
         value = withContext(Dispatchers.IO) { pickedShortcuts(app, accounts, installed) }
     }
     val checked = remember(accounts, current) { verified(accounts, current) }

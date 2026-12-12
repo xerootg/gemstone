@@ -35,7 +35,7 @@ class MailBackupTest {
         // picked again from the app's shortcut list rather than opening another account.
         val withoutIds = before.map { it.copy(accountId = null, accountRef = null) }
         assertEquals(withoutIds, after.accounts.value)
-        assertEquals(MailAccount(before[2].id, "com.fsck.k9", "home", "personal"), after.accounts.value[2])
+        assertEquals(MailAccount(before[2].id, "com.fsck.k9", "home", "personal", named = true), after.accounts.value[2])
         assertEquals(listOf("com.fsck.k9", "com.google.android.gm"), after.appOrder.value)
         assertEquals(setOf("ch.protonmail.android"), after.folded.value)
         // What was removed stays removed in the new install.

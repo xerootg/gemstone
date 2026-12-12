@@ -59,7 +59,7 @@ class MailAccountsTest {
         mail.discover(listOf(FoundAccount(k9, "Personal")))
         mail.setHidden("id0", true)
         mail.add(k9, "home mail", "personal", accountId = "uuid-1")
-        assertEquals(listOf(MailAccount("id0", k9, "home mail", "Personal", "uuid-1", accountRef = "uuid-1")), mail.accounts.value)
+        assertEquals(listOf(MailAccount("id0", k9, "home mail", "Personal", "uuid-1", accountRef = "uuid-1", named = true)), mail.accounts.value)
     }
 
     @Test
@@ -106,7 +106,7 @@ class MailAccountsTest {
         mail.add(k9, "home mail", "personal")
         mail.setHidden("id0", true)
         mail.add(k9, null, "Personal", accountId = "uuid-1")
-        assertEquals(listOf(MailAccount("id0", k9, "home mail", "personal", "uuid-1", accountRef = "uuid-1")), mail.accounts.value)
+        assertEquals(listOf(MailAccount("id0", k9, "home mail", "personal", "uuid-1", accountRef = "uuid-1", named = true)), mail.accounts.value)
         mail.add(gmail, null, " sam@example.com ")
         assertEquals("sam@example.com", mail.accounts.value[1].name)
     }
@@ -232,6 +232,40 @@ class MailAccountsTest {
         // Set up again, the app's new id for the account ties to the row by its name.
         mail.discover(listOf(FoundAccount(k9, "personal", "1a2b3c4d-5e6f-4a1b-8c2d-3e4f5a6b7c8d")))
         assertEquals(listOf("home", "sam@example.com"), mail.names())
+    }
+
+    @Test
+    fun twoSameNameRowsWithoutIdsAreNeverTiedByGuess() {
+        // As after an import: two K-9 accounts named alike, neither tied to its id here.
+        val values = MapValues().apply {
+            map[MailAccounts.KEY] = """[{"id":"a","pkg":"$k9","name":"home","match":"personal"},""" +
+                """{"id":"b","pkg":"$k9","name":"work","match":"personal"}]"""
+        }
+        val mail = store(values)
+        // The notifications name one of them: which row it is cannot be told, so neither is tied.
+        mail.discover(listOf(FoundAccount(k9, "personal", uuidA)))
+        assertEquals(listOf(null, null), mail.accounts.value.map { it.ref })
+        assertEquals(listOf("home", "work"), mail.names())
+        // Picked from the shortcut list, it is added as its own row rather than tied to either.
+        mail.add(k9, null, "personal", accountId = uuidB)
+        assertEquals(listOf(null, null, uuidB), mail.accounts.value.map { it.ref })
+        assertEquals(listOf(null, null, uuidB), mail.accounts.value.map { it.accountId })
+    }
+
+    @Test
+    fun aNameTheOwnerChoseSurvivesTheAppTakingTheSameName() {
+        val mail = store()
+        mail.discover(listOf(FoundAccount(k9, "personal", uuidA)))
+        mail.rename("id0", "work")
+        // The app renames the account to the very name the owner chose, then on to another.
+        mail.discover(listOf(FoundAccount(k9, "work", uuidA)))
+        mail.discover(listOf(FoundAccount(k9, "business", uuidA)))
+        assertEquals(listOf("work"), mail.names())
+        assertEquals("business", mail.accounts.value.single().match)
+        // Cleared, the name follows the app's again.
+        mail.rename("id0", " ")
+        mail.discover(listOf(FoundAccount(k9, "office", uuidA)))
+        assertEquals(listOf("office"), mail.names())
     }
 
     @Test
