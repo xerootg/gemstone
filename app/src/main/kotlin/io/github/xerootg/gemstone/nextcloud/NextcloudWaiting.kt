@@ -27,8 +27,17 @@ class NextcloudWaiting(private val values: KeyValues, private val box: SecretBox
         val id: String
         val draining: Boolean
 
-        /** A wait to pick up, until [until] on the wall clock. */
-        class Resumable(override val id: String, val started: NextcloudLoginFlow.Started, val until: Long, override val draining: Boolean = false) : Found
+        /**
+         * A wait to pick up, until [until] on the wall clock; [unsure] when an ask went unanswered,
+         * so a grant may have been handed over and lost on the way.
+         */
+        class Resumable(
+            override val id: String,
+            val started: NextcloudLoginFlow.Started,
+            val until: Long,
+            override val draining: Boolean = false,
+            val unsure: Boolean = false,
+        ) : Found
 
         /**
          * A wait that cannot be picked up: its token cannot be opened, or was used for an app
@@ -49,6 +58,7 @@ class NextcloudWaiting(private val values: KeyValues, private val box: SecretBox
         val id: String = FIRST,
         val draining: Boolean = false,
         val collected: Boolean = false,
+        val unsure: Boolean = false,
     )
 
     /** [started]'s token sealed, for [save]; null when the key store cannot seal it. Key store work: off the main thread. */
@@ -68,6 +78,9 @@ class NextcloudWaiting(private val values: KeyValues, private val box: SecretBox
 
     /** Wait [id] was stopped or replaced: it is still asked, silently, until its time is up. */
     fun drain(id: String) = change(id) { it.copy(draining = true) }
+
+    /** An ask for wait [id] went unanswered: the server may have handed its app password over then. */
+    fun unsure(id: String) = change(id) { it.copy(unsure = true) }
 
     /** Wait [id]'s app password was handed over, which uses its token up; kept until that app password is. */
     fun collected(id: String) = change(id) { it.copy(collected = true) }
@@ -89,7 +102,7 @@ class NextcloudWaiting(private val values: KeyValues, private val box: SecretBox
             when {
                 server == null -> Found.Lost(stored.id, null, stored.draining)
                 token == null -> Found.Lost(stored.id, server.toString(), stored.draining)
-                else -> Found.Resumable(stored.id, NextcloudLoginFlow.Started(server, stored.page, token), stored.until, stored.draining)
+                else -> Found.Resumable(stored.id, NextcloudLoginFlow.Started(server, stored.page, token), stored.until, stored.draining, stored.unsure)
             }
         }
     }

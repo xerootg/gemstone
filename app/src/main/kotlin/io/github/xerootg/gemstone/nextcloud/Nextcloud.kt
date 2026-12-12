@@ -166,7 +166,7 @@ class Nextcloud(
     }
 
     /** A wait stopped or replaced, still asked by [poller] until the server lets its token go; kept on disk as [id]. */
-    private class Drain(val id: String, val poller: Job)
+    private class Drain(val id: String, val poller: Job, val server: HttpUrl)
 
     private val events = Channel<Event>(Channel.UNLIMITED)
 
@@ -181,6 +181,12 @@ class Nextcloud(
 
     // Waits stopped or replaced, by wait number, asked silently until their time is up.
     private val drains = HashMap<Long, Drain>()
+
+    // Waits, by wait number, with an ask that went unanswered: a grant may have been lost on the way.
+    private val unsure = HashSet<Long>()
+
+    // Waits on disk, by the cleanup entry their grant went to, cleared once that entry holds its app password sealed.
+    private val clearing = HashMap<String, String>()
 
     // App passwords on the cleanup list held in memory: the key store has not sealed them (yet).
     private val held = HashMap<String, NextcloudLogin>()
@@ -252,8 +258,8 @@ class Nextcloud(
                     val left = found.until - wall()
                     // A wall clock set back can only stretch it; the server keeps it no longer than this.
                     val asked = left.coerceAtMost(NextcloudLoginFlow.LIFETIME_MS)
-                    when {
-                        left <= 0 -> lost(found.id, found.started.server.toString(), found.draining)
+                    val wait = when {
+                        left <= 0 -> null.also { lost(found.id, found.started.server.toString(), found.draining) }
                         // Only one wait is ever current; any other found so is asked as stopped.
                         found.draining -> drain(found.id, found.started, asked)
                         signIn != SignIn.None -> {
@@ -262,6 +268,7 @@ class Nextcloud(
                         }
                         else -> follow(found.id, found.started, asked)
                     }
+                    if (wait != null && found.unsure) unsure += wait
                 }
                 is NextcloudWaiting.Found.Lost -> lost(found.id, found.server, found.draining)
             }
@@ -307,16 +314,26 @@ class Nextcloud(
                     ended = RAN_OUT
                 }
                 // A wait stopped and never granted: the server has let its token go, so it is done.
-                drains.remove(event.wait)?.let { saved.clear(it.id) }
+                // One whose ask once went unanswered may have had its app password handed over and
+                // lost on the way, so the page keeps a line saying where to remove it by hand.
+                drains.remove(event.wait)?.let { drain ->
+                    if (event.wait in unsure) write(owed + NextcloudCleanup.Entry("${wall()}-${++waits}", drain.server.toString(), "", failed = true))
+                    saved.clear(drain.id)
+                }
+                unsure.remove(event.wait)
             }
             is Event.Sealed -> sealed(event)
             is Event.Unopenable -> account.dropUnopenable(event.kept)
             is Event.Read -> described(event)
-            is Event.CleanupSealed -> owed.find { it.id == event.id }?.let { entry ->
-                if (event.sealed != null && entry.appPassword == null) {
-                    write(owed.map { if (it.id == entry.id) it.copy(appPassword = event.sealed) else it })
-                    held.remove(entry.id)
+            is Event.CleanupSealed -> {
+                owed.find { it.id == event.id }?.let { entry ->
+                    if (event.sealed != null && entry.appPassword == null) {
+                        write(owed.map { if (it.id == entry.id) it.copy(appPassword = event.sealed) else it })
+                        held.remove(entry.id)
+                    }
                 }
+                // Sealed on the list, or the key store cannot seal it: either way the wait is done.
+                clearing.remove(event.id)?.let(saved::clear)
             }
             is Event.Revoked -> revoked(event)
         }
@@ -356,17 +373,19 @@ class Nextcloud(
         )
     }
 
-    /** Waits for [started], kept as [id], to be granted, for up to [left], as the sign-in current. */
-    private fun follow(id: String, started: NextcloudLoginFlow.Started, left: Long) {
+    /** Waits for [started], kept as [id], to be granted, for up to [left], as the sign-in current; returns its wait number. */
+    private fun follow(id: String, started: NextcloudLoginFlow.Started, left: Long): Long {
         val (wait, poller) = ask(started, left)
         signIn = SignIn.Waiting(wait, id, started, poller)
         lastServer = started.server.toString()
+        return wait
     }
 
     /** Asks [started], kept as [id], for up to [left], as a wait stopped or replaced: silently, its grant to be deleted. */
-    private fun drain(id: String, started: NextcloudLoginFlow.Started, left: Long) {
+    private fun drain(id: String, started: NextcloudLoginFlow.Started, left: Long): Long {
         val (wait, poller) = ask(started, left)
-        drains[wait] = Drain(id, poller)
+        drains[wait] = Drain(id, poller, started.server)
+        return wait
     }
 
     /**
@@ -391,8 +410,17 @@ class Nextcloud(
 
     private fun polled(event: Event.Polled) {
         val granted = (event.answer.getOrNull() as? NextcloudLoginFlow.Poll.Granted)?.login
-        // No network or a server error for a moment is asked through: the owner may be switching networks in the browser.
-        if (granted == null) return
+        // No network or a server error for a moment is asked through: the owner may be switching
+        // networks in the browser. The server may have handed the app password over all the same.
+        if (granted == null) {
+            if (event.answer.isFailure && unsure.add(event.wait)) {
+                val now = signIn
+                val id = if (now is SignIn.Waiting && now.wait == event.wait) now.id else drains[event.wait]?.id
+                id?.let(saved::unsure)
+            }
+            return
+        }
+        unsure.remove(event.wait)
         val now = signIn
         val drain = drains.remove(event.wait)
         when {
@@ -413,9 +441,11 @@ class Nextcloud(
             drain != null -> {
                 drain.poller.cancel()
                 // Granted for a sign-in stopped or replaced: no one else holds it, so it is deleted.
-                // On the cleanup list on disk before the wait goes, so the launcher closing in between loses neither.
-                oblige(granted.server.toString(), granted.loginName, null, granted)
-                saved.clear(drain.id)
+                // Its token is used up, so the wait is marked collected and stays on disk until the
+                // app password is sealed on the cleanup list: the launcher closing before then
+                // finds the wait at the next start and says the sign-in was lost.
+                saved.collected(drain.id)
+                clearing[oblige(granted.server.toString(), granted.loginName, null, granted)] = drain.id
             }
             else -> oblige(granted.server.toString(), granted.loginName, null, granted)
         }
@@ -454,7 +484,7 @@ class Nextcloud(
             // Asked on, silently, until the server lets its token go.
             is SignIn.Waiting -> {
                 saved.drain(now.id)
-                drains[now.wait] = Drain(now.id, now.poller)
+                drains[now.wait] = Drain(now.id, now.poller, now.started.server)
             }
             // The grant is being sealed; when it comes, it goes on the cleanup list, and then its wait.
             is SignIn.Finishing, SignIn.None -> {}
@@ -507,11 +537,12 @@ class Nextcloud(
     }
 
     // Puts an app password on the cleanup list, kept on disk at once, and asks the server to delete it.
-    private fun oblige(server: String, loginName: String, sealed: String?, plain: NextcloudLogin?) {
+    private fun oblige(server: String, loginName: String, sealed: String?, plain: NextcloudLogin?): String {
         val entry = NextcloudCleanup.Entry("${wall()}-${++waits}", server, loginName, sealed)
         if (plain != null) held[entry.id] = plain
         write(owed + entry)
         revoke(entry)
+        return entry.id
     }
 
     private fun revoke(entry: NextcloudCleanup.Entry) {

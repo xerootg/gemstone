@@ -189,6 +189,73 @@ class NextcloudSignInTest {
     }
 
     @Test
+    fun aStoppedWaitsGrantLeavesItsWaitOnlyOnceTheAppPasswordIsSealedOnTheList(): TestResult = play {
+        val order = mutableListOf<String>()
+        val file = object : KeyValues {
+            override fun get(key: String) = values.get(key)
+
+            override fun put(key: String, value: String?) {
+                if (key == NextcloudCleanup.KEY && value?.contains("appPassword") == true) order += "sealed"
+                if (key == NextcloudWaiting.KEY && value == null) order += "cleared"
+                values.put(key, value)
+            }
+        }
+        var granted = false
+        fake.onPoll = { if (granted) Poll.Granted(grant) else Poll.Pending }
+        val nextcloud = Nextcloud(
+            NextcloudAccount(file, box), NextcloudWaiting(file, box), NextcloudCleanup(file, box),
+            NextcloudClient(NextcloudCalls(OkHttpClient())), root,
+            { testScheduler.currentTime }, { WALL + testScheduler.currentTime }, fake,
+        )
+        start(nextcloud)
+        nextcloud.stopSignIn()
+        runCurrent()
+        granted = true
+        advanceUntilIdle()
+        assertEquals(listOf(grant), fake.deletes)
+        assertEquals(listOf("sealed", "cleared"), order)
+        assertNull(values.map[NextcloudWaiting.KEY])
+    }
+
+    @Test
+    fun aStoppedWaitWithAnUnansweredAskLeavesALineToRemoveItByHand(): TestResult = play {
+        var calls = 0
+        val nextcloud = rig()
+        start(nextcloud)
+        nextcloud.stopSignIn()
+        runCurrent()
+        // One ask after the stop is lost on the way; the server may have handed the app password over then.
+        fake.onPoll = { if (++calls == 1) offline() else Poll.Pending }
+        testScheduler.advanceTimeBy(NextcloudLoginFlow.EVERY_MS + 1)
+        assertTrue((waits().single() as NextcloudWaiting.Found.Resumable).unsure)
+        advanceUntilIdle()
+        assertNull(values.map[NextcloudWaiting.KEY])
+        assertEquals(1, nextcloud.state.value.cleanups.size)
+        val line = nextcloud.state.value.cleanups.single()
+        assertEquals("https://cloud.example/", line.server)
+        assertFalse(line.canRetry)
+        assertTrue(fake.deletes.isEmpty())
+    }
+
+    @Test
+    fun anUnansweredAskIsRememberedAcrossARestart(): TestResult = play {
+        val first = process()
+        val closing = rig(first)
+        start(closing)
+        closing.stopSignIn()
+        runCurrent()
+        fake.onPoll = { offline() }
+        testScheduler.advanceTimeBy(NextcloudLoginFlow.EVERY_MS + 1)
+        first.cancel()
+
+        fake.onPoll = { Poll.Pending }
+        val reopened = rig()
+        advanceUntilIdle()
+        assertNull(values.map[NextcloudWaiting.KEY])
+        assertFalse(reopened.state.value.cleanups.single().canRetry)
+    }
+
+    @Test
     fun aStoppedWaitIsAskedSilentlyUntilItsTimeIsUp(): TestResult = play {
         val nextcloud = rig()
         start(nextcloud)

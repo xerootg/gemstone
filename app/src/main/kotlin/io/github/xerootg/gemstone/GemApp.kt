@@ -387,10 +387,13 @@ class GemApp : Application() {
         // A sign-in waiting is kept there as well, so one the phone cut off by closing the
         // launcher while the owner was in the browser is picked up again as it starts, and so is
         // the list of app passwords still to be deleted at a server.
+        // Written durably: a grant collected is the server's only copy of that app password, and
+        // a sign-out offline must not come back after an abrupt close. The actor runs off the main thread.
+        val nextcloudPrefs = PreferenceValues(getSharedPreferences(StoredFiles.SIGN_INS, MODE_PRIVATE), durable = true)
         nextcloud = Nextcloud(
-            NextcloudAccount(sealedPrefs, secrets),
-            NextcloudWaiting(sealedPrefs, secrets),
-            NextcloudCleanup(sealedPrefs, secrets),
+            NextcloudAccount(nextcloudPrefs, secrets),
+            NextcloudWaiting(nextcloudPrefs, secrets),
+            NextcloudCleanup(nextcloudPrefs, secrets),
             NextcloudClient(NextcloudCalls(http)),
             CoroutineScope(SupervisorJob() + Dispatchers.IO),
             // Time since boot, so changing the phone's clock neither stretches nor cuts the sign-in's wait.

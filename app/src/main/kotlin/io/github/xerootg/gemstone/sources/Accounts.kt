@@ -47,10 +47,15 @@ interface KeyValues {
     fun put(key: String, value: String?)
 }
 
-class PreferenceValues(private val prefs: SharedPreferences) : KeyValues {
+/**
+ * Preferences as [KeyValues]. Writes are handed to the disk in the background unless [durable],
+ * when each write is on disk before it returns: for records whose loss on an abrupt close would
+ * lose a one-use credential. Durable writes block, so they are made off the main thread.
+ */
+class PreferenceValues(private val prefs: SharedPreferences, private val durable: Boolean = false) : KeyValues {
     override fun get(key: String): String? = prefs.getString(key, null)
 
-    override fun put(key: String, value: String?) = prefs.edit { if (value == null) remove(key) else putString(key, value) }
+    override fun put(key: String, value: String?) = prefs.edit(commit = durable) { if (value == null) remove(key) else putString(key, value) }
 }
 
 /** Seals and opens secrets with a key the app cannot read out; see KeystoreSecretBox. */
