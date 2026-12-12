@@ -3,6 +3,7 @@ package io.github.xerootg.gemstone.sources.gpodder
 import io.github.xerootg.gemstone.media.SourceTrouble
 import io.github.xerootg.gemstone.sources.ServerException
 import io.github.xerootg.gemstone.sources.fetch
+import io.github.xerootg.gemstone.sources.sameServerOnly
 import io.github.xerootg.gemstone.sources.troubleOf
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.KSerializer
@@ -36,7 +37,10 @@ internal class GpodderException(trouble: SourceTrouble, val status: Int? = null)
  * timeouts and fail only as a [GpodderException].
  */
 internal class GpodderClient(http: OkHttpClient, val base: HttpUrl, val user: String, private val password: String, val device: String) {
-    private val http = http.newBuilder().cookieJar(SessionCookies()).build()
+    // Same server only: OkHttp adds the jar's cookies to every hop itself, and cookies ignore the
+    // port, so a redirect followed to another server on this host would carry the session along.
+    // No call here has a use for an answer from elsewhere anyway.
+    private val http = http.newBuilder().cookieJar(SessionCookies()).build().sameServerOnly()
 
     /** Proves the user name and password, and starts a session where the server keeps them. */
     suspend fun login() = send<Unit>(post(listOf("auth", user, "login.json"), EMPTY), null)
