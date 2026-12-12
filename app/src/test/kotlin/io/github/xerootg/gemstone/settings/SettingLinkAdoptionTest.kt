@@ -11,7 +11,7 @@ import java.io.File
  * grows out of the tapped name where that name is its header word; the pages pass on an opener
  * that keeps the place rather than one that drops it; and a link whose name is not the header
  * word of any page says which word heads the page it opens, so its name is never swapped for
- * another word.
+ * another word, and a link named by a value opens a page headed by that same value.
  */
 class SettingLinkAdoptionTest {
     private val root = File("src/main/kotlin/io/github/xerootg/gemstone")
@@ -31,7 +31,8 @@ class SettingLinkAdoptionTest {
         while (at >= 0) {
             val start = at + name.length + 1
             val end = closing(source, start)
-            found += source.substring(start, end - 1) to source.substring(end).trimStart().take(120)
+            // Its own declaration is not a call.
+            if (!source.substring(0, at).endsWith("fun ")) found += source.substring(start, end - 1) to source.substring(end).trimStart().take(120)
             at = source.indexOf("$name(", end)
         }
         return found
@@ -70,6 +71,51 @@ class SettingLinkAdoptionTest {
                 .map { "${file.name}: $it" }
         }
         assertEquals(emptyList<String>(), offenders)
+    }
+
+    /**
+     * For each link named by a value rather than written out, what heads the page it opens: the
+     * file that page is in and the text that heads it, which must name it by the same value. A
+     * new link named by a value fails until it is added here, so its pairing is looked at.
+     */
+    private val valueNamed: Map<String, List<Pair<String, String>>> = mapOf(
+        // A saved conversation link, web hook or command is headed by its own name once open.
+        "link.name" to listOf("chats/ChatLinkScreens.kt" to "GemScreen(existing?.name ?: ADD)"),
+        "ADD" to listOf("chats/ChatLinkScreens.kt" to "if (id == null) ADD", "chats/ChatLinkScreens.kt" to "existing?.name ?: ADD"),
+        "hook.name" to listOf("automation/WebHookScreens.kt" to "GemScreen(existing?.name ?: "),
+        "command.name" to listOf(
+            "automation/CommandScreens.kt" to "existing?.name ?: \"add a tasker task\"",
+            "automation/CommandScreens.kt" to "existing?.name ?: \"add an app shortcut\"",
+            "automation/CommandScreens.kt" to "existing?.name ?: \"add a link\"",
+        ),
+        // Each kind's add row is named as its form, or the shortcut picker, is headed.
+        "words.add" to listOf(
+            "automation/CommandScreens.kt" to "Words(\"add a tasker task\"",
+            "automation/CommandScreens.kt" to "Words(\"add an app shortcut\"",
+            "automation/CommandScreens.kt" to "Words(\"add a link\"",
+            "automation/CommandScreens.kt" to "GemScreen(\"add an app shortcut\")",
+        ),
+        // A server's account page is headed by the server's label.
+        "account.label" to listOf("settings/AccountScreen.kt" to "GemScreen(existing?.label ?: AddServer"),
+        "saved.label" to listOf("settings/AccountScreen.kt" to "GemScreen(existing?.label ?: AddServer"),
+        "FeedSource.LABEL" to listOf("podcasts/FeedsScreen.kt" to "GemScreen(FeedSource.LABEL)"),
+        // Checked against each page's title by the test of the settings list below.
+        "entry.name" to emptyList(),
+    )
+
+    @Test
+    fun aLinkNamedByAValueOpensAPageHeadedByThatValue() {
+        val unknown = pages.flatMap { file ->
+            linkCalls(file.readText())
+                .filter { "title =" !in it && !it.trimStart().startsWith("\"") }
+                .map { Regex("""^\s*([\w.?]+)\s*(,|$)""").find(it)?.groupValues?.get(1) ?: it.trim().take(40) }
+                .filter { it !in valueNamed }
+                .map { "${file.name}: $it" }
+        }
+        assertEquals(emptyList<String>(), unknown)
+        for ((name, heads) in valueNamed) for ((path, head) in heads) {
+            assertTrue("$name: $path is no longer headed by $head", head in root.resolve(path).readText())
+        }
     }
 
     @Test

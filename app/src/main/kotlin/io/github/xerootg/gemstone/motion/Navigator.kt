@@ -35,7 +35,15 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
-class NavEntry<S>(val id: Int, val screen: S, val hero: HeroOrigin?)
+/**
+ * A screen on the back stack, and the tapped word it was opened from. [hero] is only read when a
+ * transition starts, and goes once the word's place is no longer where it was (see
+ * [GemNavigator.forgetPlaces]).
+ */
+class NavEntry<S>(val id: Int, val screen: S, hero: HeroOrigin?) {
+    var hero: HeroOrigin? = hero
+        internal set
+}
 
 /**
  * How long transitions into and out of a screen run. Between two screens the longer one wins,
@@ -153,6 +161,16 @@ class GemNavigator<S>(
      * somewhere else: the header shrinks to the default place rather than to where it was.
      */
     fun finish(levels: Int = 1): Boolean = back(levels, toTapped = false)
+
+    /**
+     * Forgets where every tapped word on the stack was. Their places were taken on a screen of
+     * another size (the phone turned, or the window was resized), so a header returning to one
+     * would fly to a spot where nothing is: it goes to the default place instead, and nothing
+     * beneath is hidden for it. A transition already running keeps its word.
+     */
+    fun forgetPlaces() {
+        for (entry in stack) entry.hero = null
+    }
 
     fun popToRoot() {
         if (stack.size <= 1) return
@@ -302,6 +320,15 @@ fun <S> GemNavHost(navigator: GemNavigator<S>, modifier: Modifier = Modifier, co
     BoxWithConstraints(modifier.fillMaxSize()) {
         val widthPx = constraints.maxWidth.toFloat()
         val heightPx = constraints.maxHeight.toFloat()
+        // The size the words on the stack were placed on; not state, as nothing draws from it.
+        val placedOn = remember { floatArrayOf(widthPx, heightPx) }
+        SideEffect {
+            if (placedOn[0] != widthPx || placedOn[1] != heightPx) {
+                navigator.forgetPlaces()
+                placedOn[0] = widthPx
+                placedOn[1] = heightPx
+            }
+        }
         for (entry in visible) {
             key(entry.id) {
                 val scope = navigator.transitionScope(entry, widthPx, heightPx)

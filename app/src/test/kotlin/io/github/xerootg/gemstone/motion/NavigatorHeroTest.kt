@@ -90,4 +90,20 @@ class NavigatorHeroTest {
         assertEquals("to c", nav.leaving().hiddenHeroKey)
         assertNull(nav.leaving().hero)
     }
+
+    @Test
+    fun onceTheScreenChangesSizeTheHeaderReturnsToTheDefaultPlace() {
+        val nav = deep()
+        nav.forgetPlaces()
+        nav.pop()
+        assertNull(nav.leaving().hero)
+        assertNull(nav.arriving().hiddenHeroKey)
+    }
+
+    @Test
+    fun aTransitionAlreadyRunningKeepsItsWordWhenPlacesAreForgotten() {
+        val nav = deep()
+        nav.forgetPlaces()
+        assertEquals("to c", nav.arriving().hero?.key)
+    }
 }
