@@ -14,10 +14,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.runtime.MonotonicFrameClock
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.Recomposer
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
@@ -31,13 +29,11 @@ import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.text.AnnotatedString
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
+import io.github.xerootg.gemstone.TestRecomposer
 import kotlinx.coroutines.awaitCancellation
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
@@ -55,9 +51,11 @@ import java.time.Duration
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = Application::class, qualifiers = "w411dp-h891dp")
 class GemPivotTest {
+    @get:Rule
+    val screen = TestRecomposer()
+
     private class Seen {
         lateinit var pivot: PivotState
-        lateinit var recomposer: Recomposer
         lateinit var tabs: MutableState<List<String>>
         val focus = FocusRequester()
         var focused = false
@@ -82,10 +80,7 @@ class GemPivotTest {
         val seen = Seen()
         seen.tabs = mutableStateOf(tabs)
         val controller = Robolectric.buildActivity(ComponentActivity::class.java).setup()
-        val recomposer = Recomposer(Dispatchers.Main + Frames)
-        CoroutineScope(Dispatchers.Main + Frames).launch { recomposer.runRecomposeAndApplyChanges() }
-        seen.recomposer = recomposer
-        controller.get().setContent(recomposer) {
+        controller.get().setContent(screen.recomposer) {
             seen.pivot = rememberPivotState { seen.tabs.value.size }
             Box(Modifier.fillMaxSize()) {
                 GemPivot(seen.tabs.value, pivot = seen.pivot) { section ->
@@ -107,23 +102,8 @@ class GemPivotTest {
         return controller to seen
     }
 
-    /**
-     * Frames a sixtieth of a second apart, kept by the main thread's queue. Under Robolectric the
-     * screen's own frame clock stops ticking for every test after the first in a process, so the
-     * composition here runs on its own recomposer that keeps this clock, and so do the moves.
-     */
-    private object Frames : MonotonicFrameClock {
-        private var time = 0L
-
-        override suspend fun <R> withFrameNanos(onFrame: (frameTimeNanos: Long) -> R): R {
-            delay(16)
-            time += 16_666_667L
-            return onFrame(time)
-        }
-    }
-
     private fun move(controller: ActivityController<ComponentActivity>, seen: Seen, to: suspend PivotState.() -> Unit) {
-        CoroutineScope(Dispatchers.Main + Frames).launch { seen.pivot.to() }
+        screen.launch { seen.pivot.to() }
         settle(controller)
     }
 
@@ -144,7 +124,6 @@ class GemPivotTest {
             assertEquals(before - 1, seen.pivot.pager.currentPage)
         } finally {
             controller.pause().stop().destroy()
-            seen.recomposer.cancel()
         }
     }
 
@@ -171,7 +150,6 @@ class GemPivotTest {
             assertEquals(listOf(last), seen.marks.getValue(2))
         } finally {
             controller.pause().stop().destroy()
-            seen.recomposer.cancel()
         }
     }
 
@@ -192,7 +170,6 @@ class GemPivotTest {
             assertEquals(1, seen.marks.getValue(1).distinct().size)
         } finally {
             controller.pause().stop().destroy()
-            seen.recomposer.cancel()
         }
     }
 
@@ -211,7 +188,6 @@ class GemPivotTest {
             assertEquals(null, tab.config.getOrNull(SemanticsActions.CustomActions))
         } finally {
             controller.pause().stop().destroy()
-            seen.recomposer.cancel()
         }
     }
 
@@ -234,7 +210,6 @@ class GemPivotTest {
             assertEquals(2, seen.pivot.section)
         } finally {
             controller.pause().stop().destroy()
-            seen.recomposer.cancel()
         }
     }
 
@@ -262,7 +237,6 @@ class GemPivotTest {
             assertEquals(listOf(first), seen.marks.getValue(0))
         } finally {
             controller.pause().stop().destroy()
-            seen.recomposer.cancel()
         }
     }
 
@@ -301,7 +275,6 @@ class GemPivotTest {
             assertEquals(2, seen.pivot.settledSection)
         } finally {
             controller.pause().stop().destroy()
-            seen.recomposer.cancel()
         }
     }
 
@@ -313,7 +286,7 @@ class GemPivotTest {
             move(controller, seen) { toPage(start + 4) }
             assertEquals(1, seen.pivot.section)
             // A finger holds the pages while a section is added, so the twist is not moved under it.
-            val drag = CoroutineScope(Dispatchers.Main + Frames).launch {
+            val drag = screen.launch {
                 seen.pivot.pager.scroll(MutatePriority.UserInput) { awaitCancellation() }
             }
             settle(controller)
@@ -331,7 +304,6 @@ class GemPivotTest {
             assertEquals(shown + 1, seen.pivot.settledSection)
         } finally {
             controller.pause().stop().destroy()
-            seen.recomposer.cancel()
         }
     }
 
@@ -341,20 +313,17 @@ class GemPivotTest {
         // own so nothing moves it back to the middle first.
         val pivot = PivotState(PagerState(0) { PivotLoop.pageCount(3) }) { 3 }
         val controller = Robolectric.buildActivity(ComponentActivity::class.java).setup()
-        val recomposer = Recomposer(Dispatchers.Main + Frames)
-        CoroutineScope(Dispatchers.Main + Frames).launch { recomposer.runRecomposeAndApplyChanges() }
         try {
-            controller.get().setContent(recomposer) {
+            controller.get().setContent(screen.recomposer) {
                 HorizontalPager(pivot.pager, Modifier.fillMaxSize()) { Box(Modifier.fillMaxSize()) }
             }
             settle(controller)
-            CoroutineScope(Dispatchers.Main + Frames).launch { pivot.scrollTo(2) }
+            screen.launch { pivot.scrollTo(2) }
             settle(controller)
             assertEquals(2, pivot.section)
             assertTrue(PivotLoop.nearMiddle(pivot.pager.currentPage, 3))
         } finally {
             controller.pause().stop().destroy()
-            recomposer.cancel()
         }
     }
 
@@ -366,7 +335,6 @@ class GemPivotTest {
             assertEquals(emptyList<SemanticsNode>(), tabs(controller))
         } finally {
             controller.pause().stop().destroy()
-            seen.recomposer.cancel()
         }
     }
 
