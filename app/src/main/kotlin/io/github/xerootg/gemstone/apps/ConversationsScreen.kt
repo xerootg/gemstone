@@ -82,7 +82,8 @@ fun ConversationsScreen(app: GemApp, appKey: String) {
             itemsIndexed(links, key = { _, link -> "link/" + link.id }) { index, link ->
                 ChatLinkRow(app, link, entry, Modifier.gemItem(index))
             }
-            itemsIndexed(offered, key = { _, info -> info.id }) { index, info ->
+            // Each kind of row keyed apart, as an app may name a shortcut anything, "add" included.
+            itemsIndexed(offered, key = { _, info -> "offered/" + info.id }) { index, info ->
                 ConversationRow(app, entry, info, Modifier.gemItem(links.size + index), showApp = false)
             }
             val after = links.size + offered.size
