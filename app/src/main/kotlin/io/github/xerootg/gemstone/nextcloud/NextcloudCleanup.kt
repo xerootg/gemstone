@@ -19,7 +19,8 @@ class NextcloudCleanup(private val values: KeyValues, private val box: SecretBox
      * One app password to delete at [server]. [appPassword] is sealed, and null when the key
      * store could not seal it or can no longer open it, so it can only be removed by hand.
      * [failed] is set once a deletion has been tried and the server did not hear it, which is
-     * when the page shows it. Never printed whole.
+     * when the page shows it. [wait] is the id of the sign-in's wait it was granted for, if any,
+     * so a wait still found beside it after a restart is known to be kept here. Never printed whole.
      */
     @Serializable
     data class Entry(
@@ -28,6 +29,7 @@ class NextcloudCleanup(private val values: KeyValues, private val box: SecretBox
         val loginName: String,
         val appPassword: String? = null,
         val failed: Boolean = false,
+        val wait: String? = null,
     ) {
         override fun toString() = "Entry($id, password hidden)"
     }

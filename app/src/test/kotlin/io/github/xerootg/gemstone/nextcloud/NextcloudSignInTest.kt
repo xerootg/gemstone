@@ -275,6 +275,36 @@ class NextcloudSignInTest {
     }
 
     @Test
+    fun aWaitFoundBesideItsGrantOnTheCleanupListLeavesNoOtherLine(): TestResult = play {
+        // Closed after the grant was sealed on the list but before its wait was let go.
+        val kept = NextcloudWaiting(values, box)
+        kept.save(Started(home, "page", "poll-token"), WALL + 60_000L, id = "a")
+        kept.drain("a")
+        kept.collected("a")
+        val list = NextcloudCleanup(values, box)
+        list.write(listOf(NextcloudCleanup.Entry("1", "https://cloud.example/", "sam@example.org", list.seal("app-pass-123"), wait = "a")))
+        val nextcloud = rig()
+        advanceUntilIdle()
+        assertNull(values.map[NextcloudWaiting.KEY])
+        assertNull(nextcloud.state.value.ended)
+        assertEquals(listOf(grant), fake.deletes)
+        assertTrue(nextcloud.state.value.cleanups.isEmpty())
+        assertNull(values.map[NextcloudCleanup.KEY])
+    }
+
+    @Test
+    fun aCurrentWaitPickedUpAfterARestartAndThenStoppedLeavesALine(): TestResult = play {
+        NextcloudWaiting(values, box).save(Started(home, "page", "poll-token"), WALL + 60_000L)
+        val nextcloud = rig()
+        runCurrent()
+        assertTrue(nextcloud.state.value.phase is Nextcloud.Phase.Waiting)
+        nextcloud.stopSignIn()
+        advanceUntilIdle()
+        assertNull(values.map[NextcloudWaiting.KEY])
+        assertFalse(nextcloud.state.value.cleanups.single().canRetry)
+    }
+
+    @Test
     fun aStoppedWaitIsAskedSilentlyUntilItsTimeIsUp(): TestResult = play {
         val nextcloud = rig()
         start(nextcloud)

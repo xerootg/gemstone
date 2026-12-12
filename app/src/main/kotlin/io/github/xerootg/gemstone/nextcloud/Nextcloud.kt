@@ -271,9 +271,9 @@ class Nextcloud(
                         }
                         else -> follow(found.id, found.started, asked)
                     }
-                    // A stopped wait found again may have had an ask cut off with the launcher, its
-                    // answer never seen; it is treated as unsure, as one that went unanswered.
-                    if (wait != null && (found.unsure || wait in drains)) {
+                    // Any wait found again may have had an ask cut off with the launcher, its answer
+                    // never seen; it is treated as unsure, as one that went unanswered.
+                    if (wait != null) {
                         if (!found.unsure) saved.unsure(found.id)
                         unsure += wait
                     }
@@ -287,12 +287,15 @@ class Nextcloud(
     // A wait that cannot be picked up: it may have been granted with no one to collect the app
     // password, stopped or not, so the page says where to remove one.
     private fun lost(id: String, server: String?, draining: Boolean) {
-        if (draining && server != null) {
+        when {
+            // Its grant is on the cleanup list already: the launcher closed before the wait was let go.
+            owed.any { it.wait == id } -> {}
             // A sign-in stopped or replaced: a line on the cleanup list names the server and stays until dismissed.
-            remind(server)
-        } else {
-            if (!draining) lastServer = server ?: lastServer
-            ended = LOST
+            draining && server != null -> remind(server)
+            else -> {
+                if (!draining) lastServer = server ?: lastServer
+                ended = LOST
+            }
         }
         saved.clear(id)
     }
@@ -464,7 +467,7 @@ class Nextcloud(
                 // app password is sealed on the cleanup list: the launcher closing before then
                 // finds the wait at the next start and says the sign-in was lost.
                 saved.collected(drain.id)
-                clearing[oblige(granted.server.toString(), granted.loginName, null, granted)] = drain.id
+                clearing[oblige(granted.server.toString(), granted.loginName, null, granted, drain.id)] = drain.id
             }
             else -> oblige(granted.server.toString(), granted.loginName, null, granted)
         }
@@ -486,9 +489,9 @@ class Nextcloud(
             }
             current -> {
                 ended = NOT_SEALED
-                oblige(event.login.server.toString(), event.login.loginName, null, event.login)
+                oblige(event.login.server.toString(), event.login.loginName, null, event.login, event.id)
             }
-            else -> oblige(event.login.server.toString(), event.login.loginName, sealed?.appPassword, event.login.takeIf { sealed == null })
+            else -> oblige(event.login.server.toString(), event.login.loginName, sealed?.appPassword, event.login.takeIf { sealed == null }, event.id)
         }
         // Cleared only once the grant is kept, as the account or on the cleanup list, so the
         // launcher closing in between still finds the wait and says the app password was lost;
@@ -558,8 +561,8 @@ class Nextcloud(
     }
 
     // Puts an app password on the cleanup list, kept on disk at once, and asks the server to delete it.
-    private fun oblige(server: String, loginName: String, sealed: String?, plain: NextcloudLogin?): String {
-        val entry = NextcloudCleanup.Entry("${wall()}-${++waits}", server, loginName, sealed)
+    private fun oblige(server: String, loginName: String, sealed: String?, plain: NextcloudLogin?, wait: String? = null): String {
+        val entry = NextcloudCleanup.Entry("${wall()}-${++waits}", server, loginName, sealed, wait = wait)
         if (plain != null) held[entry.id] = plain
         write(owed + entry)
         revoke(entry)
