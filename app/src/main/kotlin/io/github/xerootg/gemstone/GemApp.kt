@@ -4,6 +4,7 @@ import android.app.Application
 import android.os.Build
 import android.os.LocaleList
 import android.os.Process
+import android.os.SystemClock
 import android.os.UserManager
 import android.util.Log
 import android.util.Xml
@@ -91,6 +92,12 @@ import io.github.xerootg.gemstone.sources.ytmusic.clearBrowserDataLeftBehind
 import io.github.xerootg.gemstone.sources.ytmusic.ytMusicAccount
 import io.github.xerootg.gemstone.sources.ytmusic.ytMusicCatalogue
 import io.github.xerootg.gemstone.todo.TodoSource
+import io.github.xerootg.gemstone.nextcloud.Nextcloud
+import io.github.xerootg.gemstone.nextcloud.NextcloudAccount
+import io.github.xerootg.gemstone.nextcloud.NextcloudCalls
+import io.github.xerootg.gemstone.nextcloud.NextcloudCleanup
+import io.github.xerootg.gemstone.nextcloud.NextcloudClient
+import io.github.xerootg.gemstone.nextcloud.NextcloudWaiting
 import io.github.xerootg.gemstone.todo.vikunja.Vikunja
 import io.github.xerootg.gemstone.todo.vikunja.VikunjaAccount
 import io.github.xerootg.gemstone.todo.vikunja.VikunjaApi
@@ -151,6 +158,10 @@ class GemApp : Application() {
 
     /** The owner's Vikunja account, the calendar's to-do source once signed in. */
     lateinit var vikunja: Vikunja
+        private set
+
+    /** The owner's Nextcloud account, and the client the Nextcloud features call with it. */
+    lateinit var nextcloud: Nextcloud
         private set
 
     /** The places saved for directions. */
@@ -412,6 +423,24 @@ class GemApp : Application() {
                 vikunja.todo.accountChanged()
             }
         }
+        // Its app password is sealed beside the servers' sign-ins, so the backup rules leave it out
+        // too; it never follows a redirect to another host, and the sign-in's answer is asked once.
+        // A sign-in waiting is kept there as well, so one the phone cut off by closing the
+        // launcher while the owner was in the browser is picked up again as it starts, and so is
+        // the list of app passwords still to be deleted at a server.
+        // Written durably: a grant collected is the server's only copy of that app password, and
+        // a sign-out offline must not come back after an abrupt close. The actor runs off the main thread.
+        val nextcloudPrefs = PreferenceValues(getSharedPreferences(StoredFiles.SIGN_INS, MODE_PRIVATE), durable = true)
+        nextcloud = Nextcloud(
+            NextcloudAccount(nextcloudPrefs, secrets),
+            NextcloudWaiting(nextcloudPrefs, secrets),
+            NextcloudCleanup(nextcloudPrefs, secrets),
+            NextcloudClient(NextcloudCalls(http)),
+            CoroutineScope(SupervisorJob() + Dispatchers.IO),
+            // Time since boot, so changing the phone's clock neither stretches nor cuts the sign-in's wait.
+            SystemClock::elapsedRealtime,
+            System::currentTimeMillis,
+        )
         // Made only while switched on in settings, so while off nothing is ever asked of the service.
         val switches = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         val ytMusic = CatalogueSwitch(prefs.ytMusic, switches) { ytMusicCatalogue(http, ytMusicAccount) }

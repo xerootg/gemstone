@@ -125,6 +125,16 @@ fun OkHttpClient.sameServerOnly(): OkHttpClient = withRedirects(SignedRedirects.
  */
 fun OkHttpClient.signInStaysHome(): OkHttpClient = withRedirects(SignedRedirects.SignInStaysHome)
 
+/**
+ * [this] client made to follow no redirect at all, for calls whose redirect the caller reads
+ * itself or that must reach the network only once: the redirect comes back as the answer.
+ */
+fun OkHttpClient.followsNoRedirects(): OkHttpClient = newBuilder()
+    .followRedirects(false)
+    .followSslRedirects(false)
+    .apply { interceptors().removeAll { it is SignedRedirects } }
+    .build()
+
 // A client has one rule for redirects: the last one set replaces any it had.
 private fun OkHttpClient.withRedirects(rule: SignedRedirects): OkHttpClient = newBuilder()
     .followRedirects(false)

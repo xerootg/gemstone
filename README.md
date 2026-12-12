@@ -630,7 +630,7 @@ with Jetpack Compose. Licensed under the GNU GPL v3.
   Android 12 and later, or one of six fixed colours), typeface, app icons, hidden apps, now playing
   controls (always shown, or on touch), tilt (on or off), contacts access, notifications,
   earbuds, youtube music (on or off), scrobbling, storage, automation, media sources, accounts
-  (vikunja, google keep), backup, updates and about. A page of choices
+  (vikunja, nextcloud, google keep), backup, updates and about. A page of choices
   marks the current one by showing it at full brightness and the others dimmed; picking one
   applies it at once. Home screen, contacts access and notifications have no page: one tap on
   the row opens the system's choice of home app, asks for contacts (or, once allowed or refused
@@ -652,12 +652,28 @@ with Jetpack Compose. Licensed under the GNU GPL v3.
   sign in again. Signed in, the page shows who you are, where new tasks go (your default project in
   Vikunja, or a project you pick) and sign out, which ends the session at the server and deletes
   the tasks kept on the phone.
+  Accounts, nextcloud signs in to your own Nextcloud server, the account later Nextcloud features
+  use. Type the server's address and tap sign in in the browser: the launcher starts Nextcloud's
+  login flow and opens the server's own sign-in page in your browser, so whatever the server signs
+  in through (its OpenID Connect provider included) works as it does on the web, and no password
+  passes through the launcher. The page waits while you grant access (up to the twenty minutes the
+  server keeps the sign-in open), with open the sign-in page again and stop signing in, then signs
+  in by itself. The server gives an app password for this phone alone, listed as gemstone under
+  devices & sessions in Nextcloud's security settings; it is kept sealed with the Android Keystore
+  and never logged or shown. Signed in, the page shows your display name, the server and its
+  Nextcloud version, read again each time it opens, and sign out, which deletes the app password
+  at the server and on the phone. An app password the server has not yet heard deleted (signed out
+  offline, or granted for a sign-in you stopped) stays listed on the page, survives the launcher
+  being closed, and is asked again each time the page opens, with ask the server again and removed
+  by hand. A sign-in waiting when the phone closes the launcher is picked up again, showing the
+  server it is asking. A server that no longer takes the app password leaves one line asking to
+  sign in again.
 - **Backup**: settings, backup, exports every setting to one file and imports it again, on this
   phone or another, into this build or one with another application id. Export asks for a
   passphrase twice (at least 12 characters, with a line on how hard it is to guess), seals the
   file, then asks where to save it through the system's file picker, under the day's date. The
   file holds the server sign-ins (Immich, Home Assistant and the media servers), the YouTube
-  Music session, the Google Keep master token, the Vikunja account and its session (the tasks are read again), the ListenBrainz token and its listens waiting, every automation action and
+  Music session, the Google Keep master token, the Vikunja account and its session (the tasks are read again), the Nextcloud account and its app password, the ListenBrainz token and its listens waiting, every automation action and
   chosen scene and lock, saved places and navigation apps, mail accounts, pins, app names and hiding, the look,
   podcast subscriptions with the places in their episodes, ratings (which match songs only on
   the phone they were made on), what is kept offline (the audio is downloaded again), the offline
