@@ -217,7 +217,8 @@ const val StripTop = 65f
  * search box); twist pages pass 65 to put their section strip there instead. The content moves
  * as the screen's kind declares (see [gemContent]); a page whose content moves differently for
  * the section in view passes [adjustContent], which is read as the content is drawn. A twist in
- * the content takes that move onto its sections alone, so its strip moves on its own.
+ * the content takes that move onto its sections alone, so its strip moves on its own. Lists on
+ * the page start at its list line (see [listLineFor] and [GemList]).
  */
 @Composable
 fun GemScreen(
@@ -233,13 +234,25 @@ fun GemScreen(
         val top = if (titleSlot != null) minOf(TitleSlotTop, contentTop) else contentTop
         val layer = rememberContentLayer(adjustContent)
         Column(Modifier.fillMaxSize().padding(top = gemUnits(top)).gemContent(layer)) {
-            CompositionLocalProvider(LocalContentLayer provides layer) {
+            CompositionLocalProvider(
+                LocalContentLayer provides layer,
+                LocalContentStart provides contentTop,
+                LocalListLine provides listLineFor(contentTop),
+            ) {
                 if (titleSlot != null) Box(Modifier.fillMaxWidth().height(gemUnits(contentTop - top))) { titleSlot() }
                 content()
             }
         }
     }
 }
+
+/**
+ * Where the lists of a page whose content starts at [contentTop] start, in units: a page that
+ * starts its content at the strip's height holds a twist, whose sections start at [ListTop] under
+ * the strip, and anything shown there in the twist's place (a row asking for access, a loading
+ * line) lays out from that line too; any other page's lists start where its content does.
+ */
+fun listLineFor(contentTop: Float): Float = if (contentTop == StripTop) ListTop else contentTop
 
 /** Where the giant header rests: its left edge and its baseline, in units from the screen's corner. */
 private const val HeaderLeft = -35f

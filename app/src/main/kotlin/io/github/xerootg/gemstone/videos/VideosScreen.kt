@@ -1,10 +1,10 @@
 package io.github.xerootg.gemstone.videos
 
+import io.github.xerootg.gemstone.ui.GemList
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -36,7 +36,6 @@ import io.github.xerootg.gemstone.ui.GemRow
 import io.github.xerootg.gemstone.ui.GemScreen
 import io.github.xerootg.gemstone.ui.groupLetter
 import io.github.xerootg.gemstone.ui.lettered
-import io.github.xerootg.gemstone.ui.gemUnits
 import io.github.xerootg.gemstone.ui.troubleLineNow
 import io.github.xerootg.gemstone.ui.Seek
 import io.github.xerootg.gemstone.ui.Status
@@ -128,9 +127,6 @@ fun VideosScreen(app: GemApp, requestAccess: () -> Unit, open: (Screen, HeroOrig
 /** The videos page's moves when it is one plain list rather than a twist. */
 internal val PlainListMoves = ScreenMotion.LibraryList.content
 
-/** Blank units above the first row of a list of videos, and where its empty line stands in that gap. */
-private const val ListGap = 16f
-
 /**
  * Films by name; tapping one opens its page, its corner button plays it from where it was left.
  * While a server is [troubled] its line above says why the list may be short, so an empty list
@@ -139,12 +135,8 @@ private const val ListGap = 16f
 @Composable
 private fun Films(app: GemApp, actions: VideoActions, open: (Screen, HeroOrigin?) -> Unit, troubled: Boolean) {
     val pages = rememberPages(app.library) { from, count -> videoPage(Shelf.Films, from, count) }
-    val list = letteredPages(pages, Video::sortName) { it.id.encoded } ?: return VideoLoadingLine()
-    if (list.ordered.isEmpty()) {
-        if (!pages.done) VideoLoadingLine() else if (!troubled) VideoEmptyLine("no films on your servers yet")
-        return
-    }
-    VideoList(list, onNearEnd = pages::more, onSeek = { letter -> pages.seek(letter) { groupLetter(it.sortName) } }) { film ->
+    val list = letteredPages(pages, Video::sortName) { it.id.encoded }
+    VideoList(list, empty = "no films on your servers yet".takeIf { !troubled }, onNearEnd = pages::more, onSeek = { letter -> pages.seek(letter) { groupLetter(it.sortName) } }) { film ->
         val one = listOf(film)
         val name = rememberPlace()
         val cover = rememberPlace()
@@ -158,12 +150,8 @@ private fun Films(app: GemApp, actions: VideoActions, open: (Screen, HeroOrigin?
 @Composable
 private fun Shows(app: GemApp, open: (Screen, HeroOrigin?) -> Unit, troubled: Boolean) {
     val pages = rememberPages(app.library) { from, count -> showPage(from, count) }
-    val list = letteredPages(pages, Series::sortName) { it.id.encoded } ?: return VideoLoadingLine()
-    if (list.ordered.isEmpty()) {
-        if (!pages.done) VideoLoadingLine() else if (!troubled) VideoEmptyLine("no television on your servers yet")
-        return
-    }
-    VideoList(list, onNearEnd = pages::more, onSeek = { letter -> pages.seek(letter) { groupLetter(it.sortName) } }) { show ->
+    val list = letteredPages(pages, Series::sortName) { it.id.encoded }
+    VideoList(list, empty = "no television on your servers yet".takeIf { !troubled }, onNearEnd = pages::more, onSeek = { letter -> pages.seek(letter) { groupLetter(it.sortName) } }) { show ->
         val name = rememberPlace()
         val cover = rememberPlace()
         SeriesRow(show, name, cover) { open(Screen.VideoShow(show), HeroOrigin(show.id.encoded, name.rect, cover.rect)) }
@@ -179,12 +167,16 @@ private fun Shows(app: GemApp, open: (Screen, HeroOrigin?) -> Unit, troubled: Bo
 private fun ColumnScope.PhoneVideos(app: GemApp, actions: VideoActions, requestAccess: () -> Unit) {
     val access by app.localMedia.access.collectAsState()
     if (!access.video) {
-        GemRow(
-            title = "allow video access",
-            detail = "needed to list the videos on this phone",
-            detailLines = AllLines,
-            onClick = requestAccess,
-        )
+        GemList {
+            item {
+                GemRow(
+                    title = "allow video access",
+                    detail = "needed to list the videos on this phone",
+                    detailLines = AllLines,
+                    onClick = requestAccess,
+                )
+            }
+        }
         return
     }
     if (access.videoLimited) {
@@ -196,15 +188,12 @@ private fun ColumnScope.PhoneVideos(app: GemApp, actions: VideoActions, requestA
         )
     }
     val pages = rememberPages(app.library) { from, count -> videoPage(Shelf.Clips, from, count) }
-    val list = letteredPages(pages, Video::sortName) { it.id.encoded } ?: return VideoLoadingLine()
-    if (list.ordered.isEmpty()) {
-        if (!pages.done) return VideoLoadingLine()
-        return VideoEmptyLine(if (access.videoLimited) "no videos among what you picked" else "no videos on this phone yet")
-    }
+    val list = letteredPages(pages, Video::sortName) { it.id.encoded }
+    val empty = if (access.videoLimited) "no videos among what you picked" else "no videos on this phone yet"
     val scope = rememberCoroutineScope()
     // Reading the rest of a long list takes a moment; a second tap meanwhile is dropped.
     var starting by remember { mutableStateOf(false) }
-    VideoList(list, Modifier.weight(1f), onNearEnd = pages::more, onSeek = { letter -> pages.seek(letter) { groupLetter(it.sortName) } }) { video ->
+    VideoList(list, Modifier.weight(1f), empty, onNearEnd = pages::more, onSeek = { letter -> pages.seek(letter) { groupLetter(it.sortName) } }) { video ->
         VideoRow(video) {
             if (starting) return@VideoRow
             starting = true
@@ -221,28 +210,17 @@ private fun ColumnScope.PhoneVideos(app: GemApp, actions: VideoActions, requestA
     }
 }
 
-/** A list of videos in picture rows: markers as tall as the rows, and a gap above the first. */
+/** A list of videos in picture rows, with markers as tall as the rows; null while it is read, and [empty] when there is nothing. */
 @Composable
 private fun <T> VideoList(
-    list: Lettered<T>,
+    list: Lettered<T>?,
     modifier: Modifier = Modifier,
+    empty: String?,
     onNearEnd: () -> Unit,
     onSeek: suspend (String) -> Seek,
     row: @Composable (item: T) -> Unit,
 ) {
-    LetteredList(list, modifier, MarkerShape.Picture, ListGap, onNearEnd, onSeek, row)
-}
-
-/** The empty line of a list of videos, standing in the gap above where the first row would be. */
-@Composable
-private fun VideoEmptyLine(text: String) {
-    Status(text, Modifier.padding(top = gemUnits(ListGap)))
-}
-
-/** The loading line in the empty line's place, so the line does not jump when a list comes back empty. */
-@Composable
-private fun VideoLoadingLine() {
-    Status("loading", Modifier.padding(top = gemUnits(ListGap)), busy = true)
+    LetteredList(list, modifier, MarkerShape.Picture, empty, onNearEnd, onSeek, row)
 }
 
 /** The most videos playing from the phone's list queues. */

@@ -1,10 +1,9 @@
 package io.github.xerootg.gemstone.market
 
+import io.github.xerootg.gemstone.ui.GemList
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
@@ -16,12 +15,10 @@ import io.github.xerootg.gemstone.media.MarketProvider
 import io.github.xerootg.gemstone.media.ShelfAsk
 import io.github.xerootg.gemstone.motion.HeroOrigin
 import io.github.xerootg.gemstone.motion.HoldTiming
-import io.github.xerootg.gemstone.music.ListGap
 import io.github.xerootg.gemstone.music.rememberPlace
 import io.github.xerootg.gemstone.ui.GemPivot
 import io.github.xerootg.gemstone.ui.GemRow
 import io.github.xerootg.gemstone.ui.GemScreen
-import io.github.xerootg.gemstone.ui.gemUnits
 import io.github.xerootg.gemstone.ui.Status
 import io.github.xerootg.gemstone.ui.rememberPivotState
 
@@ -84,7 +81,7 @@ fun MarketMusicScreen(app: GemApp, open: (Screen, HeroOrigin?) -> Unit) {
 private fun CoverGrid(app: GemApp, name: String, empty: String, providers: List<MarketProvider>, actions: MarketActions, copy: Any? = null, ask: ShelfAsk<MarketAlbum>) {
     val shelf = rememberShelf(name, providers, copy = copy, ask = ask)
     val recovery = rememberRecovery(app, actions.open)
-    Listing {
+    GemList(loading = shelf.parts == null) {
         shelfParts(shelf, empty = empty, none = NoMusicCatalogue, recovery = recovery) { part ->
             items(part.items.chunked(2)) { pair ->
                 Row {
@@ -104,7 +101,7 @@ private fun CoverGrid(app: GemApp, name: String, empty: String, providers: List<
 private fun Picks(app: GemApp, providers: List<MarketProvider>, actions: MarketActions, copy: Any?) {
     val shelf = rememberShelf("picks", providers, copy = copy) { provider, page -> provider.music?.picks(page) }
     val recovery = rememberRecovery(app, actions.open)
-    Listing {
+    GemList(loading = shelf.parts == null) {
         shelfParts(shelf, empty = "no picks here", none = NoMusicCatalogue, recovery = recovery) { part ->
             items(part.items) { album ->
                 val name = rememberPlace()
@@ -121,8 +118,7 @@ private fun Picks(app: GemApp, providers: List<MarketProvider>, actions: MarketA
 private fun Charts(open: (Screen, HeroOrigin?) -> Unit) {
     val albums = rememberPlace()
     val songs = rememberPlace()
-    Listing {
-        item { Spacer(Modifier.height(gemUnits(ListGap))) }
+    GemList {
         item { NameRow("top albums", albums) { open(Screen.MarketTopAlbums, HeroOrigin("market-top-albums", albums.rect)) } }
         item { NameRow("top songs", songs) { open(Screen.MarketTopSongs, HeroOrigin("market-top-songs", songs.rect)) } }
     }

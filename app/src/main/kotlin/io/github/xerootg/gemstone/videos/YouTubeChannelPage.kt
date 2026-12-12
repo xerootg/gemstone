@@ -1,6 +1,5 @@
 package io.github.xerootg.gemstone.videos
 
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -17,7 +16,6 @@ import io.github.xerootg.gemstone.GemApp
 import io.github.xerootg.gemstone.Screen
 import io.github.xerootg.gemstone.motion.HeroOrigin
 import io.github.xerootg.gemstone.motion.HoldTiming
-import io.github.xerootg.gemstone.motion.gemPress
 import io.github.xerootg.gemstone.music.AlbumArt
 import io.github.xerootg.gemstone.sources.youtube.YouTubeChannel
 import io.github.xerootg.gemstone.sources.youtube.YouTubeInterface
@@ -25,8 +23,6 @@ import io.github.xerootg.gemstone.sources.youtube.YouTubeVideo
 import io.github.xerootg.gemstone.ui.GemIcon
 import io.github.xerootg.gemstone.ui.GemItemPage
 import io.github.xerootg.gemstone.ui.GemToolbar
-import io.github.xerootg.gemstone.ui.LocalPalette
-import io.github.xerootg.gemstone.ui.Status
 import io.github.xerootg.gemstone.ui.ToolbarAction
 import io.github.xerootg.gemstone.ui.gemUnits
 import io.github.xerootg.gemstone.ui.rememberPullDown
@@ -42,7 +38,6 @@ private const val NoChannelLinkHandler = "no app on this phone can open youtube 
 fun YouTubeChannelPage(app: GemApp, channel: YouTubeChannel, open: (Screen, HeroOrigin?) -> Unit) {
     val yt = app.youTubeVideos
     val context = LocalContext.current
-    val palette = LocalPalette.current
     val scope = rememberCoroutineScope()
     val feed = remember(yt, channel.channelId) {
         YouTubeFeedState(scope, YouTubeVideo::videoId) { token, fresh -> yt.channelVideos(channel, token, fresh) }
@@ -69,6 +64,8 @@ fun YouTubeChannelPage(app: GemApp, channel: YouTubeChannel, open: (Screen, Hero
             picture = channel.thumbnailUrl?.let { url ->
                 { AlbumArt(url, gemUnits(295f), placeholder = false) }
             },
+            loading = feed.waiting,
+            empty = feed.emptyLine("no videos on this channel yet"),
             listModifier = Modifier.nestedScroll(pull),
             listState = listState,
         ) {
@@ -83,24 +80,7 @@ fun YouTubeChannelPage(app: GemApp, channel: YouTubeChannel, open: (Screen, Hero
                     ),
                 )
             }
-            linkError?.let { line ->
-                item(key = "link-error") { Status(line) }
-            }
-            feed.trouble?.let { problem ->
-                item(key = "trouble") {
-                    Status(
-                        yt.troubleLine(problem),
-                        Modifier.gemPress(highlight = palette.text) { feed.load(fresh = true) },
-                    )
-                }
-            }
-            if (feed.items.isEmpty()) {
-                when {
-                    feed.loading || !feed.loadedOnce -> item(key = "loading") { Status("loading", busy = true) }
-                    feed.trouble == null -> item(key = "empty") { Status("no videos on this channel yet") }
-                }
-            }
-            items(feed.items, key = { it.videoId }) { video ->
+            feedRows(feed, yt::troubleLine, linkError, signIn = null, key = YouTubeVideo::videoId) { video ->
                 YouTubeVideoRow(
                     video = video,
                     detail = video.channelDetail,
@@ -108,17 +88,6 @@ fun YouTubeChannelPage(app: GemApp, channel: YouTubeChannel, open: (Screen, Hero
                     showGoToChannel = false,
                     onOpenFailed = { linkError = NoChannelLinkHandler },
                 )
-            }
-            if (feed.loadingMore) {
-                item(key = "loading-more") { Status("loading", busy = true) }
-            }
-            feed.moreTrouble?.let { problem ->
-                item(key = "more-trouble") {
-                    Status(
-                        yt.troubleLine(problem),
-                        Modifier.gemPress(highlight = palette.text, onClick = feed::loadMore),
-                    )
-                }
             }
         }
     }

@@ -1,11 +1,8 @@
 package io.github.xerootg.gemstone.podcasts
 
-import io.github.xerootg.gemstone.ui.scrollBar
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -110,12 +107,9 @@ private fun Podcasts(app: GemApp, open: (Screen, HeroOrigin?) -> Unit, troubled:
 @Composable
 private fun PodcastList(app: GemApp, open: (Screen, HeroOrigin?) -> Unit, troubled: Boolean) {
     val pages = rememberPages(app.library) { from, count -> podcastPage(from, count) }
-    val list = letteredPages(pages, Podcast::sortName) { it.id.encoded } ?: return Status("loading", busy = true)
-    if (list.ordered.isEmpty()) {
-        Unlisted { if (!pages.done) Status("loading", busy = true) else if (!troubled) Status("no podcasts yet: add one by its feed address") }
-        return
-    }
-    LetteredList(list, marker = MarkerShape.Picture, onNearEnd = pages::more, onSeek = { letter -> pages.seek(letter) { groupLetter(it.sortName) } }) { podcast ->
+    val list = letteredPages(pages, Podcast::sortName) { it.id.encoded }
+    val empty = "no podcasts yet: add one by its feed address".takeIf { !troubled }
+    LetteredList(list, marker = MarkerShape.Picture, empty = empty, onNearEnd = pages::more, onSeek = { letter -> pages.seek(letter) { groupLetter(it.sortName) } }) { podcast ->
         val name = rememberPlace()
         val cover = rememberPlace()
         val line = listOf(podcast.author, countOf(podcast.episodeCount, "episode", "episodes")).filter { it.isNotEmpty() }.joinToString(" · ")
@@ -129,13 +123,10 @@ private fun PodcastList(app: GemApp, open: (Screen, HeroOrigin?) -> Unit, troubl
 @Composable
 private fun Books(app: GemApp, actions: SpokenActions, open: (Screen, HeroOrigin?) -> Unit, troubled: Boolean) {
     val pages = rememberPages(app.library) { from, count -> bookPage(from, count) }
-    val list = letteredPages(pages, Book::sortName) { it.id.encoded } ?: return Status("loading", busy = true)
+    val list = letteredPages(pages, Book::sortName) { it.id.encoded }
     val onPhone = app.offline.rememberOnPhone()
-    if (list.ordered.isEmpty()) {
-        Unlisted { if (!pages.done) Status("loading", busy = true) else if (!troubled) Status("no audiobooks on your servers yet") }
-        return
-    }
-    LetteredList(list, marker = MarkerShape.Picture, onNearEnd = pages::more, onSeek = { letter -> pages.seek(letter) { groupLetter(it.sortName) } }) { book ->
+    val empty = "no audiobooks on your servers yet".takeIf { !troubled }
+    LetteredList(list, marker = MarkerShape.Picture, empty = empty, onNearEnd = pages::more, onSeek = { letter -> pages.seek(letter) { groupLetter(it.sortName) } }) { book ->
         val name = rememberPlace()
         val cover = rememberPlace()
         val one = listOf(book)
@@ -149,13 +140,3 @@ private fun Books(app: GemApp, actions: SpokenActions, open: (Screen, HeroOrigin
 @Composable
 private fun lineOf(problem: SourceProblem) =
     if (problem.source == FeedSource.NAME) FeedSource.everyFeedLine(problem.trouble) else troubleLineNow(problem.trouble, problem.keptAt)
-
-/**
- * Holds what stands in for an empty list. It scrolls nowhere, but taking drags as a list would
- * passes a pull down on to the page, so an empty list can still be pulled to read everything again.
- */
-@Composable
-private fun Unlisted(content: @Composable () -> Unit) {
-    val scroll = rememberScrollState()
-    Box(Modifier.fillMaxSize().scrollBar(scroll).verticalScroll(scroll)) { content() }
-}

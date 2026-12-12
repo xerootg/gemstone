@@ -1,8 +1,8 @@
 package io.github.xerootg.gemstone.market
 
+import io.github.xerootg.gemstone.ui.GemList
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -26,7 +26,6 @@ import io.github.xerootg.gemstone.ui.ToolbarAction
 import io.github.xerootg.gemstone.ui.GemIcon
 import io.github.xerootg.gemstone.ui.GemScreen
 import io.github.xerootg.gemstone.ui.GemToolbar
-import io.github.xerootg.gemstone.ui.gemUnits
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOf
 
@@ -77,7 +76,7 @@ internal fun rememberLibraries(providers: List<MarketProvider>): Libraries {
 /** The library section of the music twist: a row for each shelf, its name growing into the shelf's page header. */
 @Composable
 internal fun LibraryRows(open: (Screen, HeroOrigin?) -> Unit) {
-    Listing {
+    GemList {
         for (shelf in LibraryShelf.entries) {
             item {
                 val place = rememberPlace()
@@ -110,11 +109,10 @@ fun MarketLibraryScreen(app: GemApp, shelf: LibraryShelf, open: (Screen, HeroOri
                         val listed = songs.parts.orEmpty().flatMap(ShelfPart<MarketSong>::items)
                         val onPhone = app.offline.rememberOnPhone()
                         HoldTiming(GemMotion.SocialHoldMenu) {
-                            Listing {
+                            GemList(loading = songs.parts == null) {
                                 item {
                                     GemToolbar(
                                         listOf(ToolbarAction(GemIcon.Play, "play these songs", enabled = listed.any { it.track != null }) { actions.play(listed) }),
-                                        Modifier.padding(top = gemUnits(16f)),
                                         gap = 16f,
                                     )
                                 }
@@ -133,7 +131,7 @@ fun MarketLibraryScreen(app: GemApp, shelf: LibraryShelf, open: (Screen, HeroOri
                         val albums = rememberShelf("library-${shelf.name}", mine, copy = libraries.revision) { provider, page ->
                             if (shelf == LibraryShelf.Playlists) provider.library?.savedPlaylists(page) else provider.library?.savedAlbums(page)
                         }
-                        Listing {
+                        GemList(loading = albums.parts == null) {
                             shelfParts(albums, empty = if (shelf == LibraryShelf.Playlists) "no playlists" else "no saved albums", none = NoLibrary, recovery = recovery) { part ->
                                 items(part.items) { album ->
                                     val name = rememberPlace()
@@ -149,7 +147,7 @@ fun MarketLibraryScreen(app: GemApp, shelf: LibraryShelf, open: (Screen, HeroOri
                         val artists = rememberShelf("library-artists", mine, copy = libraries.revision) { provider, page -> provider.library?.followedArtists(page) }
                         // A catalogue that names no artist of the owner's is matched by name, as related artists are.
                         val owned = rememberMedia(app.library) { artists() }.orEmpty()
-                        Listing {
+                        GemList(loading = artists.parts == null) {
                             shelfParts(artists, empty = "no followed artists", none = NoLibrary, recovery = recovery) { part ->
                                 items(part.items) { found ->
                                     val place = rememberPlace()

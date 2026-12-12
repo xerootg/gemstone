@@ -1,5 +1,6 @@
 package io.github.xerootg.gemstone.pictures
 
+import io.github.xerootg.gemstone.ui.GemList
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -48,20 +49,21 @@ fun PicturesScreen(app: GemApp, open: (Screen, HeroOrigin?) -> Unit) {
     val source by app.pictures.source.collectAsState()
     GemScreen("pictures", contentTop = 65f) {
         if (account == null) {
-            GemRow(
-                title = "add an immich server",
-                detail = "your albums and timeline from immich show here",
-                detailLines = AllLines,
-            ) { open(Screen.Account(null, Account.IMMICH), null) }
+            GemList {
+                item {
+                    GemRow(
+                        title = "add an immich server",
+                        detail = "your albums and timeline from immich show here",
+                        detailLines = AllLines,
+                    ) { open(Screen.Account(null, Account.IMMICH), null) }
+                }
+            }
             return@GemScreen
         }
         HoldTiming {
             GemPivot(Sections) { page ->
                 // The account's source is built off the main thread; until then the section is loading.
-                when (val built = source) {
-                    null -> PictureGrid(0, line = { Status("loading", busy = true) }) {}
-                    else -> FolderSection(app, built, albums = page == 0, open)
-                }
+                FolderSection(app, source, albums = page == 0, open)
             }
         }
     }
@@ -74,16 +76,25 @@ private sealed interface Folders {
     class Failed(val trouble: SourceTrouble) : Folders
 }
 
-/** One section's grid of folders: the albums, or the months of the timeline. */
+/** What [read] holds if it was read from [source], the one now in use; otherwise none. */
+internal fun <S : Any, T> readFrom(read: Pair<S, T>?, source: S?): T? = read?.takeIf { source != null && it.first === source }?.second
+
+/** One section's grid of folders: the albums, or the months of the timeline; loading while there is no [source] yet. */
 @Composable
-private fun FolderSection(app: GemApp, source: ImmichSource, albums: Boolean, open: (Screen, HeroOrigin?) -> Unit) {
+private fun FolderSection(app: GemApp, source: ImmichSource?, albums: Boolean, open: (Screen, HeroOrigin?) -> Unit) {
     val palette = LocalPalette.current
     val overlay = LocalOverlay.current
-    val revision by source.revision.collectAsState()
-    val access by source.access.collectAsState()
+    val revision = source?.revision?.collectAsState()?.value
+    val access = source?.access?.collectAsState()?.value
     var attempt by remember { mutableIntStateOf(0) }
-    val folders by produceState<Folders>(Folders.Loading, source, revision, attempt) {
-        value = try {
+    // Each read is kept with the source it came from: a refresh keeps the folders on screen, but
+    // folders read from another source (or before the source went) are never shown for this one.
+    val read by produceState<Pair<ImmichSource, Folders>?>(null, source, revision, attempt) {
+        if (source == null) {
+            value = null
+            return@produceState
+        }
+        value = source to try {
             Folders.Shown(if (albums) source.albums() else source.months())
         } catch (e: CancellationException) {
             throw e
@@ -91,53 +102,47 @@ private fun FolderSection(app: GemApp, source: ImmichSource, albums: Boolean, op
             Folders.Failed(e.trouble)
         }
     }
+    val folders = readFrom(read, source) ?: Folders.Loading
     val retry: () -> Unit = {
         app.sources.retry()
         attempt++
     }
-    when (val shown = folders) {
-        Folders.Loading -> PictureGrid(0, line = { Status("loading", busy = true) }) {}
-        is Folders.Failed -> PictureGrid(0, line = {
-            Status(troubleLine(shown.trouble), Modifier.gemPress(highlight = palette.text, onClick = retry))
-        }) {}
-        is Folders.Shown -> {
-            val list = shown.folders
-            val empty = when {
-                list.isNotEmpty() -> null
-                albums -> "no albums on the server yet"
-                else -> "no pictures on the server yet"
-            }
-            // Shown from what was kept, the line says so and how old it is; a tap asks again.
-            val kept = keptLineNow(access)
-            val line: (@Composable () -> Unit)? = when {
-                kept != null -> { { Status(kept, Modifier.gemPress(highlight = palette.text, onClick = retry)) } }
-                empty != null -> { { Status(empty) } }
-                else -> null
-            }
-            PictureGrid(list.size, line = line) { index ->
-                val folder = list[index]
-                val name = rememberPlace()
-                // Started afresh for each folder and cover, as a row may be reused for another
-                // folder and a refresh may bring a new cover.
-                var cover by remember(source, folder.key, folder.cover) { mutableStateOf(folder.cover) }
-                LaunchedEffect(source, folder.key, folder.cover) {
-                    if (cover == null) cover = try {
-                        source.coverOf(folder)
-                    } catch (e: ServerException) {
-                        null
-                    }
-                }
-                PictureTile(
-                    cover,
-                    description = "${folder.name}, ${folder.count} ${if (folder.count == 1) "picture" else "pictures"}",
-                    count = folder.count,
-                    name = folder.name,
-                    namePlace = name,
-                    onLongClick = {
-                        overlay.show(folder.name, listOf(MenuAction("slideshow") { open(Screen.PictureViewer(folder, 0, slideshow = true), null) }))
-                    },
-                ) { open(Screen.PictureFolder(folder), HeroOrigin(folder.key, name.rect)) }
+    // One grid through every state, so the folders that end a wait fade in where its line stood.
+    val list = (folders as? Folders.Shown)?.folders.orEmpty()
+    // Shown from what was kept, the line says so and how old it is; a tap asks again.
+    val kept = access?.let { keptLineNow(it) }
+    val line: (@Composable () -> Unit)? = when (val now = folders) {
+        Folders.Loading -> null
+        is Folders.Failed -> { { Status(troubleLine(now.trouble), Modifier.gemPress(highlight = palette.text, onClick = retry)) } }
+        is Folders.Shown -> when {
+            kept != null -> { { Status(kept, Modifier.gemPress(highlight = palette.text, onClick = retry)) } }
+            list.isNotEmpty() -> null
+            albums -> { { Status("no albums on the server yet") } }
+            else -> { { Status("no pictures on the server yet") } }
+        }
+    }
+    PictureGrid(list.size, line, loading = folders == Folders.Loading) { index ->
+        val folder = list[index]
+        val name = rememberPlace()
+        // Started afresh for each folder and cover, as a row may be reused for another
+        // folder and a refresh may bring a new cover.
+        var cover by remember(source, folder.key, folder.cover) { mutableStateOf(folder.cover) }
+        LaunchedEffect(source, folder.key, folder.cover) {
+            if (cover == null) cover = try {
+                source?.coverOf(folder)
+            } catch (e: ServerException) {
+                null
             }
         }
+        PictureTile(
+            cover,
+            description = "${folder.name}, ${folder.count} ${if (folder.count == 1) "picture" else "pictures"}",
+            count = folder.count,
+            name = folder.name,
+            namePlace = name,
+            onLongClick = {
+                overlay.show(folder.name, listOf(MenuAction("slideshow") { open(Screen.PictureViewer(folder, 0, slideshow = true), null) }))
+            },
+        ) { open(Screen.PictureFolder(folder), HeroOrigin(folder.key, name.rect)) }
     }
 }

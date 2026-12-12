@@ -1,5 +1,6 @@
 package io.github.xerootg.gemstone.music
 
+import io.github.xerootg.gemstone.ui.LoadingLook
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -22,6 +23,8 @@ import io.github.xerootg.gemstone.ui.GemToolbar
 import io.github.xerootg.gemstone.ui.GemType
 import io.github.xerootg.gemstone.ui.gemUnits
 import io.github.xerootg.gemstone.ui.Heading
+import io.github.xerootg.gemstone.ui.HeadingBelow
+import io.github.xerootg.gemstone.ui.HeadingGap
 import io.github.xerootg.gemstone.ui.SongHeadingRoom
 import androidx.compose.ui.unit.sp
 
@@ -47,6 +50,7 @@ fun AlbumPage(app: GemApp, album: Album, open: (Screen, HeroOrigin?) -> Unit) {
             title = album.title,
             subtitle = listOfNotNull(album.artist, album.year?.toString()).joinToString(" · "),
             picture = { AlbumArt(album.artwork, gemUnits(295f), placeholder = false) },
+            loading = tracks == null,
         ) {
             // The songs follow the toolbar directly.
             item { GemToolbar(playAndQueue(actions, album.id) + keep, gap = 0f) }
@@ -77,6 +81,9 @@ fun GenrePage(app: GemApp, genre: Genre, open: (Screen, HeroOrigin?) -> Unit) {
             // An empty line until the albums are counted, so the list does not jump down.
             subtitle = albums?.let { countOf(it.size, "album", "albums") } ?: "",
             titleStyle = GenreTitle,
+            // Faint covers stand where the first albums will be until they arrive.
+            loading = albums == null,
+            placeholder = LoadingLook.Covers,
         ) {
             item { GemToolbar(playAndQueue(actions, genre.id), gap = 0f) }
             albums?.let { albumRows(actions, it, heading = false) }
@@ -87,8 +94,11 @@ fun GenrePage(app: GemApp, genre: Genre, open: (Screen, HeroOrigin?) -> Unit) {
 /** A genre's title, set a size smaller than an album's. */
 private val GenreTitle = GemType.Title.copy(fontSize = 32.sp)
 
+/** The height of the heading over a list of albums, which a list still loading keeps free. */
+internal const val AlbumHeadingRoom = HeadingGap + HeadingBelow
+
 internal fun LazyListScope.albumRows(actions: MusicActions, albums: List<Album>, heading: Boolean = true) {
-    if (heading) item { Heading(countOf(albums.size, "album", "albums")) }
+    if (heading) item { Heading(countOf(albums.size, "album", "albums"), room = AlbumHeadingRoom) }
     items(albums, key = { it.id.encoded }) { album ->
         val songs = rememberMedia(actions.source, album.id) { tracks(album.id).map(Track::title) }.orEmpty()
         val name = rememberPlace()

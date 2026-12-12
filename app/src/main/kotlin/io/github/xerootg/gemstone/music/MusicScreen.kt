@@ -1,13 +1,16 @@
 package io.github.xerootg.gemstone.music
 
+import io.github.xerootg.gemstone.ui.GemList
+import io.github.xerootg.gemstone.ui.GemGrid
+import io.github.xerootg.gemstone.ui.ListLead
+import io.github.xerootg.gemstone.ui.emptyLine
+import io.github.xerootg.gemstone.ui.stillComing
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.runtime.Composable
@@ -45,9 +48,7 @@ import io.github.xerootg.gemstone.ui.Lettered
 import io.github.xerootg.gemstone.ui.LetteredList
 import io.github.xerootg.gemstone.ui.NearEnd
 import io.github.xerootg.gemstone.ui.scrubberWidth
-import io.github.xerootg.gemstone.ui.RunOut
 import io.github.xerootg.gemstone.ui.listFoot
-import io.github.xerootg.gemstone.ui.gemUnits
 import io.github.xerootg.gemstone.ui.GemPivot
 import io.github.xerootg.gemstone.ui.GemRow
 import io.github.xerootg.gemstone.ui.GemScreen
@@ -89,12 +90,16 @@ fun MusicScreen(app: GemApp, requestAccess: () -> Unit, open: (Screen, HeroOrigi
     GemScreen("music", contentTop = 65f, adjustContent = { if (MusicSections.getOrNull(pivot.section) in ShallowSections) shallow else it }) {
         // With no server the page is the phone's library alone, and asks for it first.
         if (!local.audio && accounts.isEmpty()) {
-            GemRow(
-                title = "allow music access",
-                detail = "needed to list the music on this phone",
-                detailLines = AllLines,
-                onClick = requestAccess,
-            )
+            GemList {
+                item {
+                    GemRow(
+                        title = "allow music access",
+                        detail = "needed to list the music on this phone",
+                        detailLines = AllLines,
+                        onClick = requestAccess,
+                    )
+                }
+            }
             return@GemScreen
         }
         val empty = if (accounts.isEmpty()) NoMusic else NoMusicAnywhere
@@ -127,7 +132,7 @@ fun MusicScreen(app: GemApp, requestAccess: () -> Unit, open: (Screen, HeroOrigi
     }
 }
 
-// Blank units above the grid's first tile; a list's first row has the [ListGap] every list has.
+// Blank units above the grid's first tile; a list's first row has the [ListLead] every list has.
 private const val GridGap = 20f
 
 /** The music page's sections, and those of them (the artists and the genres) that return from barely in front. */
@@ -137,14 +142,10 @@ private val ShallowSections = setOf("artists", "genres")
 /** The sections (the album grid and the genres) whose content starts slowly as it comes in from the right. */
 private val SlowSections = setOf("albums", "genres")
 
-/** The empty and loading lines stand where a list's first row would, after its gap. */
-private val AfterGap: Modifier @Composable get() = Modifier.padding(top = gemUnits(ListGap))
-
 @Composable
 private fun Artists(actions: MusicActions, empty: String) {
-    val list = rememberMedia(actions.source) { lettered(artists(), Artist::name) { it.id.encoded } } ?: return Status("loading", AfterGap, busy = true)
-    if (list.ordered.isEmpty()) return Status(empty, AfterGap)
-    LetteredList(list, topGap = ListGap) { artist ->
+    val list = rememberMedia(actions.source) { lettered(artists(), Artist::name) { it.id.encoded } }
+    LetteredList(list, empty = empty) { artist ->
         val covers = rememberMedia(actions.source, artist.id) { albums(artist.id, COVERS).map(Album::artwork) }.orEmpty()
         val name = rememberPlace()
         ArtistRow(
@@ -162,14 +163,13 @@ private fun Artists(actions: MusicActions, empty: String) {
 @Composable
 private fun Songs(actions: MusicActions, empty: String) {
     val pages = rememberPages(actions.source) { from, count -> trackPage(from, count) }
-    val list = letteredPages(pages, { it.title }) { it.id.encoded } ?: return Status("loading", AfterGap, busy = true)
-    if (list.ordered.isEmpty()) return if (pages.done) Status(empty, AfterGap) else Status("loading", AfterGap, busy = true)
+    val list = letteredPages(pages, { it.title }) { it.id.encoded }
     val scope = rememberCoroutineScope()
     // Gathering the queue can take a while on a big server library; taps meanwhile are dropped
     // so a second one does not start a second play.
     var starting by remember { mutableStateOf(false) }
     val onPhone = actions.offline.rememberOnPhone()
-    LetteredList(list, topGap = ListGap, onNearEnd = pages::more, onSeek = { letter -> pages.seek(letter) { groupLetter(it.title) } }) { track ->
+    LetteredList(list, empty = empty, onNearEnd = pages::more, onSeek = { letter -> pages.seek(letter) { groupLetter(it.title) } }) { track ->
         SongRow(
             title = track.title,
             detail = withLabel(track.artist, actions.labelOf(track.id)),
@@ -199,12 +199,12 @@ private fun Songs(actions: MusicActions, empty: String) {
 private fun Genres(actions: MusicActions, empty: String) {
     // Whether there is any music at all, so an empty library reads the same here as on the
     // other pages and the genre line is kept for music that is only missing its tags.
-    val (list, anyMusic) = rememberMedia(actions.source) {
+    val found = rememberMedia(actions.source) {
         val genres = genres()
         lettered(genres, Genre::name) { it.id.encoded } to (genres.isNotEmpty() || trackPage(0, 1).isNotEmpty())
-    } ?: return Status("loading", AfterGap, busy = true)
-    if (list.ordered.isEmpty()) return Status(if (anyMusic) "none of your music is tagged with a genre" else empty, AfterGap)
-    LetteredList(list, topGap = ListGap) { genre ->
+    }
+    val line = if (found?.second == true) "none of your music is tagged with a genre" else empty
+    LetteredList(found?.first, empty = line) { genre ->
         val covers = rememberMedia(actions.source, genre.id) { albums(genre.id, COVERS).map(Album::artwork) }.orEmpty()
         val name = rememberPlace()
         ArtistRow(
@@ -222,9 +222,8 @@ private fun Genres(actions: MusicActions, empty: String) {
 @Composable
 private fun Albums(actions: MusicActions, empty: String) {
     val pages = rememberPages(actions.source) { from, count -> albumPage(from, count) }
-    val list = letteredPages(pages, Album::title) { it.id.encoded } ?: return Status("loading", AfterGap, busy = true)
-    if (list.ordered.isEmpty()) return if (pages.done) Status(empty, AfterGap) else Status("loading", AfterGap, busy = true)
-    AlbumGrid(list, actions, pages::more) { letter -> pages.seek(letter) { groupLetter(it.title) } }
+    val list = letteredPages(pages, Album::title) { it.id.encoded }
+    AlbumGrid(list, empty, actions, pages::more) { letter -> pages.seek(letter) { groupLetter(it.title) } }
 }
 
 /** How many tiny covers an artist or genre row shows. */
@@ -235,22 +234,26 @@ private const val QUEUE_LIMIT = 5000
 
 /**
  * Albums three across, each letter group headed by a marker in a tile of its own. Opening
- * one grows its cover into the album page's header picture.
+ * one grows its cover into the album page's header picture. Null while it is being read, and
+ * [empty] when there turns out to be nothing, as for a [LetteredList].
  */
 @Composable
-private fun AlbumGrid(list: Lettered<Album>, actions: MusicActions, onNearEnd: () -> Unit, onSeek: suspend (String) -> Seek) {
+private fun AlbumGrid(list: Lettered<Album>?, empty: String, actions: MusicActions, onNearEnd: () -> Unit, onSeek: suspend (String) -> Seek) {
     val state = rememberLazyGridState()
-    NearEnd({ state.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0 }, list.rows.size, onNearEnd)
+    val rows = list?.rows.orEmpty()
+    NearEnd({ state.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0 }, rows.size, onNearEnd)
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val tile = (maxWidth - scrubberWidth()) / 3
-        LazyVerticalGrid(
-            columns = GridCells.Fixed(3),
+        GemGrid(
+            GridCells.Fixed(3),
             state = state,
-            modifier = Modifier.fillMaxSize().padding(end = scrubberWidth()),
-            contentPadding = PaddingValues(top = gemUnits(GridGap), bottom = listFoot() + gemUnits(RunOut)),
+            lead = GridGap,
+            loading = stillComing(list),
+            empty = emptyLine(list, empty),
+            index = true,
         ) {
             items(
-                list.rows,
+                rows,
                 key = { row -> row.key },
             ) { row ->
                 when (row) {
@@ -271,6 +274,6 @@ private fun AlbumGrid(list: Lettered<Album>, actions: MusicActions, onNearEnd: (
                 }
             }
         }
-        LetterIndex(list, onSeek, Modifier.align(Alignment.CenterEnd).padding(bottom = listFoot()), state::requestScrollToItem)
+        if (list != null) LetterIndex(list, onSeek, Modifier.align(Alignment.CenterEnd).padding(bottom = listFoot()), state::requestScrollToItem)
     }
 }

@@ -148,4 +148,38 @@ class VideosYouTubeTest {
         assertEquals(listOf("v1", "v2"), state.items.map { it.videoId })
         assertNull(state.moreTrouble)
     }
+
+    @Test
+    fun aFeedWaitsInTheListFrameUntilItsFirstPageAndThenSaysWhenItIsEmpty() = runTest {
+        var page = emptyList<YouTubeVideo>()
+        var fail: YouTubeTrouble? = null
+        val state = YouTubeFeedState<YouTubeVideo>(this, YouTubeVideo::videoId) { _, _ ->
+            fail?.let { YouTubeResult.Failed(it) } ?: YouTubeResult.Ok(YouTubePage(page, null))
+        }
+        // Not asked for yet: the frame's loading line stands in, and there is no empty line.
+        assertTrue(state.waiting)
+        assertNull(state.emptyLine("none"))
+        state.load(fresh = false)
+        assertTrue(state.waiting)
+        assertNull(state.emptyLine("none"))
+        advanceUntilIdle()
+        // Read and empty: the frame's empty line, no longer waiting.
+        assertFalse(state.waiting)
+        assertEquals("none", state.emptyLine("none"))
+        // A trouble line says what went wrong instead of the empty line.
+        fail = YouTubeTrouble.Unreachable
+        state.load(fresh = true)
+        advanceUntilIdle()
+        assertFalse(state.waiting)
+        assertNull(state.emptyLine("none"))
+        // With rows in, a refresh keeps them on screen rather than waiting again.
+        fail = null
+        page = listOf(YouTubeVideo("v1", "One", "Chan", "UC1", "5:00", "1h ago", "", null))
+        state.load(fresh = true)
+        advanceUntilIdle()
+        state.load(fresh = true)
+        assertFalse(state.waiting)
+        assertNull(state.emptyLine("none"))
+        advanceUntilIdle()
+    }
 }

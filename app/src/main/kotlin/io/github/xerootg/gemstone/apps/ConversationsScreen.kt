@@ -1,20 +1,14 @@
 package io.github.xerootg.gemstone.apps
 
+import io.github.xerootg.gemstone.ui.GemList
 import android.content.pm.ShortcutInfo
 import android.os.Process
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.asPaddingValues
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.navigationBars
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
-import androidx.compose.ui.Modifier
 import io.github.xerootg.gemstone.contacts.entryOf
 import io.github.xerootg.gemstone.GemApp
 import io.github.xerootg.gemstone.LocalOpen
@@ -28,7 +22,6 @@ import io.github.xerootg.gemstone.ui.rememberReturns
 import io.github.xerootg.gemstone.contacts.ConversationRow
 import io.github.xerootg.gemstone.ui.GemRow
 import io.github.xerootg.gemstone.ui.GemScreen
-import io.github.xerootg.gemstone.ui.scrollBar
 import io.github.xerootg.gemstone.ui.Status
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -60,23 +53,26 @@ fun ConversationsScreen(app: GemApp, appKey: String) {
     }
     val open = LocalOpen.current
     GemScreen("conversations") {
-        if (entry == null) return@GemScreen Status("this app is no longer on the phone")
-        val found = read ?: return@GemScreen Status("loading", busy = true)
+        if (entry == null) return@GemScreen GemList(empty = "this app is no longer on the phone")
+        val found = read
         // Each of an app's packages lists only its own links, so each opens where it shows.
         val links = if (chatApp == null || saved == null) emptyList() else app.chatLinks.of(chatApp, entry.component.packageName) { entryOf(apps, it) != null }
-        val offered = found.list.orEmpty()
-        if (chatApp == null) {
-            if (found.list == null) return@GemScreen Status(shortcutBlockedLine(ShortcutState.NotHome, null).orEmpty())
-            if (offered.isEmpty()) return@GemScreen Status("${entry.label} offers no conversations just now")
+        val offered = found?.list.orEmpty()
+        // Without links of its own, an app that offers none says why in the list's place.
+        val empty = when {
+            found == null || chatApp != null -> null
+            found.list == null -> shortcutBlockedLine(ShortcutState.NotHome, null).orEmpty()
+            offered.isEmpty() -> "${entry.label} offers no conversations just now"
+            else -> null
         }
         // Said where the offered ones would be: why they cannot be read, or why the links cannot.
         val note = when {
             unreadable && chatApp != null -> ChatLinks.UNREADABLE
-            found.list == null -> shortcutBlockedLine(ShortcutState.NotHome, null)
+            found?.list == null -> shortcutBlockedLine(ShortcutState.NotHome, null)
             else -> null
         }
-        val state = rememberLazyListState()
-        LazyColumn(Modifier.fillMaxSize().scrollBar(state), state, contentPadding = WindowInsets.navigationBars.asPaddingValues()) {
+        GemList(loading = found == null, empty = empty) {
+            if (found == null || empty != null) return@GemList
             items(links, key = { link -> "link/" + link.id }) { link ->
                 ChatLinkRow(app, link, entry)
             }

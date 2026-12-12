@@ -1,7 +1,6 @@
 package io.github.xerootg.gemstone.market
 
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.height
+import io.github.xerootg.gemstone.ui.GemList
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
@@ -96,8 +95,7 @@ internal fun UpdatesList(providers: List<MarketProvider>, open: (Screen, HeroOri
         count == 0 -> "every app from the catalogue is up to date"
         else -> null
     }
-    Listing {
-        item { Box(Modifier.height(gemUnits(16f))) }
+    GemList {
         item {
             val label = if (count > 1) "update all ${countWord(count)}" else "update all"
             GemWideButton(GemIcon.Install, label, enabled = why == null, height = 72f) {

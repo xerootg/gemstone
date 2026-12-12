@@ -1,28 +1,18 @@
 package io.github.xerootg.gemstone.settings
 
-import io.github.xerootg.gemstone.ui.scrollBar
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import io.github.xerootg.gemstone.ui.GemList
+import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import io.github.xerootg.gemstone.Screen
 import io.github.xerootg.gemstone.GemApp
 import io.github.xerootg.gemstone.motion.HeroOrigin
 import io.github.xerootg.gemstone.ui.GemScreen
-import io.github.xerootg.gemstone.ui.gemUnits
 import io.github.xerootg.gemstone.ui.SettingRow
 import io.github.xerootg.gemstone.ui.SettingLink
 import io.github.xerootg.gemstone.ui.SettingsTop
-import io.github.xerootg.gemstone.ui.SettingsLead
-import io.github.xerootg.gemstone.ui.SettingsTail
 
 /** One entry of the settings list: a page it opens, or a system setting it acts on at once. */
 internal sealed class SettingsEntry(val name: String) {
@@ -69,10 +59,8 @@ fun SettingsScreen(app: GemApp, requestContacts: () -> Unit, open: (Screen, Hero
     // The launcher's own update shows under its row once found, whether on the page or on coming back to the launcher.
     val release by app.launcherUpdates.state.collectAsState()
     GemScreen("settings", contentTop = SettingsTop) {
-        val scroll = rememberScrollState()
-        Column(Modifier.fillMaxSize().scrollBar(scroll).verticalScroll(scroll).navigationBarsPadding()) {
-            Spacer(Modifier.height(gemUnits(SettingsLead)))
-            for (entry in SettingsEntries) {
+        GemList {
+            items(SettingsEntries) { entry ->
                 when (entry) {
                     is SettingsEntry.Acts -> SystemSettingRow(app, entry.setting, requestContacts)
                     is SettingsEntry.Opens -> SettingLink(
@@ -82,7 +70,6 @@ fun SettingsScreen(app: GemApp, requestContacts: () -> Unit, open: (Screen, Hero
                     ) { open(entry.screen, it) }
                 }
             }
-            Spacer(Modifier.height(gemUnits(SettingsTail)))
         }
     }
 }
