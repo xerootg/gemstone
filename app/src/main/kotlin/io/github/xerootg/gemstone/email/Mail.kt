@@ -20,7 +20,9 @@ import io.github.xerootg.gemstone.GemApp
 import io.github.xerootg.gemstone.apps.launchApp
 import io.github.xerootg.gemstone.data.AppEntry
 import io.github.xerootg.gemstone.data.NotificationService
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 private const val Tag = "Mail"
@@ -192,11 +194,11 @@ private fun pickedShortcuts(app: GemApp, accounts: List<MailAccount>, installed:
  * Opens [account]'s inbox as closely as its app allows: the app's own shortcut for the account,
  * then the account's id handed to its inbox, then the app on whatever account it shows.
  */
-fun openInbox(app: GemApp, context: Context, view: MailView, account: MailAccount) {
-    val entry = view.installed[account.pkg] ?: return
-    val shortcut = view.appShortcuts[account.id] ?: account.accountId
-    if (shortcut != null && app.shortcuts.start(entry.key, shortcut)) return
-    inboxIntent(account)?.let { if (start(context, it)) return }
+fun openInbox(app: GemApp, context: Context, view: MailView, account: MailAccount) = withCurrent(app, view, account) { now ->
+    val entry = view.installed[now.pkg] ?: return@withCurrent
+    val shortcut = view.appShortcuts[now.id] ?: now.accountId
+    if (shortcut != null && app.shortcuts.start(entry.key, shortcut)) return@withCurrent
+    inboxIntent(now)?.let { if (start(context, it)) return@withCurrent }
     launchApp(app, entry)
 }
 
@@ -205,10 +207,27 @@ fun openInbox(app: GemApp, context: Context, view: MailView, account: MailAccoun
  * launcher say so, to [address] when there is one. Falls back to the app's plain compose screen,
  * then to the app itself. The owner writes and sends there; the launcher sends nothing.
  */
-fun writeFrom(app: GemApp, context: Context, view: MailView, account: MailAccount, address: String? = null) {
-    if (start(context, composeIntent(account.pkg, account.accountId, address))) return
-    if (account.accountId != null && start(context, composeIntent(account.pkg, null, address))) return
-    view.installed[account.pkg]?.let { launchApp(app, it) }
+fun writeFrom(app: GemApp, context: Context, view: MailView, account: MailAccount, address: String? = null) = withCurrent(app, view, account) { now ->
+    if (start(context, composeIntent(now.pkg, now.accountId, address))) return@withCurrent
+    if (now.accountId != null && start(context, composeIntent(now.pkg, null, address))) return@withCurrent
+    view.installed[now.pkg]?.let { launchApp(app, it) }
+}
+
+/**
+ * Runs [then] on the main thread with [account] as saved now, its app id kept only while the app
+ * still offers a shortcut with it, as [verified] checks the page's. A menu left open holds an
+ * older copy, whose id may since have been forgotten, or dropped by the app, and would then open,
+ * or write from, the app's default account. The app's shortcuts are asked off the main thread.
+ */
+private fun withCurrent(app: GemApp, view: MailView, account: MailAccount, then: (MailAccount) -> Unit) {
+    CoroutineScope(Dispatchers.Main.immediate).launch {
+        then(withContext(Dispatchers.IO) {
+            val now = app.mail.accounts.value.firstOrNull { it.id == account.id } ?: account.copy(accountId = null, accountRef = null)
+            val entry = view.installed[now.pkg]
+            if (now.accountId == null || entry == null) now
+            else verified(listOf(now), app.shortcuts.ids(entry).getOrNull()?.let { mapOf(now.pkg to it) }).single()
+        })
+    }
 }
 
 /** The Google accounts this launcher may see: those the owner picked in the system's chooser. */

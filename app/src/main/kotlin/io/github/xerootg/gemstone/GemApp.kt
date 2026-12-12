@@ -18,6 +18,7 @@ import io.github.xerootg.gemstone.automation.commands.PhoneShortcuts
 import io.github.xerootg.gemstone.automation.commands.ShortcutOpener
 import io.github.xerootg.gemstone.automation.commands.TaskerOpener
 import io.github.xerootg.gemstone.backup.Applied
+import io.github.xerootg.gemstone.backup.PreferenceFile
 import io.github.xerootg.gemstone.backup.SettingsBackup
 import io.github.xerootg.gemstone.backup.settingsBackup
 import io.github.xerootg.gemstone.calendar.CalendarRepo
@@ -279,8 +280,9 @@ class GemApp : Application() {
                 waitingToPin.addAllNow(Prefs.shortcutApps(getSharedPreferences(StoredFiles.SETTINGS, MODE_PRIVATE)))
                 // The mail apps' ids belong to this phone's accounts, not the imported ones, which
                 // may share their keys: kept, one would open, or write from, this phone's account
-                // under an imported row's name. Written now, before the import is let go.
-                getSharedPreferences(StoredFiles.MAIL_IDS, MODE_PRIVATE).edit().clear().commit()
+                // under an imported row's name. Committed now, before the import is let go; one
+                // that cannot be written throws, so the import stays waiting for the next start.
+                PreferenceFile(getSharedPreferences(StoredFiles.MAIL_IDS, MODE_PRIVATE)).replace(emptyMap())
             }
         } catch (e: Exception) {
             Log.w("SettingsBackup", "an import waiting could not be written: ${e.javaClass.simpleName}")
