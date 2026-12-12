@@ -93,10 +93,10 @@ fun MarketAppPage(app: GemApp, providerId: String, entry: MarketApp, open: (Scre
     }
     Box(Modifier.fillMaxSize()) {
         MarketBackdrop(entry.icon)
-        GemScreen(entry.name.lowercase(), contentTop = 65f, contentRise = 0f) {
+        GemScreen(entry.name.lowercase(), contentTop = 65f) {
             val shelves = provider?.apps
             if (provider == null || shelves == null) return@GemScreen StripPageLine { if (ready) EmptyLine(NoLongerSetUp) else LoadingLine() }
-            GemPivot(listOf("details", "screenshots"), stripMoves = StoreStripMoves, caption = entry.name) { page ->
+            GemPivot(listOf("details", "screenshots"), caption = entry.name) { page ->
                 if (page == 0) Details(app, provider, shelves, entry, open) else Screenshots(app, provider, entry, open)
             }
         }

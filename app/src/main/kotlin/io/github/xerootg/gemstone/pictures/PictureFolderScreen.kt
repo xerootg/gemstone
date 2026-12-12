@@ -18,13 +18,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.sp
 import io.github.xerootg.gemstone.Screen
 import io.github.xerootg.gemstone.GemApp
-import io.github.xerootg.gemstone.motion.Away
 import io.github.xerootg.gemstone.motion.HeroOrigin
 import io.github.xerootg.gemstone.motion.HoldTiming
-import io.github.xerootg.gemstone.motion.Move
-import io.github.xerootg.gemstone.motion.Moves
-import io.github.xerootg.gemstone.motion.Settle
-import io.github.xerootg.gemstone.motion.gemMotion
 import io.github.xerootg.gemstone.motion.gemPress
 import io.github.xerootg.gemstone.music.EmptyLine
 import io.github.xerootg.gemstone.music.LoadingLine
@@ -46,20 +41,11 @@ import io.github.xerootg.gemstone.ui.gemUnits
 import io.github.xerootg.gemstone.ui.keptLineNow
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import io.github.xerootg.gemstone.motion.gemHeader
+import io.github.xerootg.gemstone.motion.gemContent
 
 /** The folder's name under the header: a bold line a size below an item page's title. */
 private val FolderTitle = GemType.Title.copy(fontSize = 32.sp)
-
-/**
- * The title rises a little from just behind the page as it arrives, is gone the moment the owner
- * goes deeper, sinks back on the way out, and coming back simply appears once the return is over.
- */
-private val TitleMoves = Moves(
-    enterForward = Move(Away(y = 10f, z = 40f), Settle.Standard),
-    exitForward = Move.Vanish,
-    enterBack = Move.AtEnd,
-    exitBack = Move(Away(y = 10f, z = 40f), Settle.Firm),
-)
 
 /** The line a hold menu's share shows while the original is fetched. */
 const val Sharing = "getting the picture to share…"
@@ -81,9 +67,9 @@ fun PictureFolderScreen(app: GemApp, folder: PictureFolder, open: (Screen, HeroO
         GemText(
             folder.name,
             FolderTitle,
-            Modifier.padding(start = gemUnits(8f)).width(gemUnits(264f)).hangFrom(TitleSlotTop, FolderTitle).gemMotion(TitleMoves),
+            Modifier.padding(start = gemUnits(8f)).width(gemUnits(264f)).hangFrom(TitleSlotTop, FolderTitle).gemHeader(),
         )
-        Box(Modifier.fillMaxSize().padding(top = gemUnits(ListTop)).gemMotion(GridMoves)) {
+        Box(Modifier.fillMaxSize().padding(top = gemUnits(ListTop)).gemContent()) {
             when (val built = source) {
                 null -> PictureGrid(0, line = { LoadingLine() }) {}
                 else -> HoldTiming { FolderGrid(app, built, folder, open) }

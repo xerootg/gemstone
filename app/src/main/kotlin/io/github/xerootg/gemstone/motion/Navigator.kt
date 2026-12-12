@@ -19,7 +19,12 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.foundation.focusGroup
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
@@ -37,7 +42,9 @@ class NavEntry<S>(val id: Int, val screen: S, val hero: HeroOrigin?)
  * and a screen that [flips] makes every transition into or out of it a page flip. [leave] is
  * how long going forward from this screen takes, when that differs from arriving at it. A
  * screen that [fadesUpOnReturn] comes back as home does: hidden while the leaving screen goes,
- * then fading up.
+ * then fading up. Arriving at a screen with a [settle], the leaving screen and the header word
+ * are done after [forward] as usual, and the arriving screen's own part runs that much longer,
+ * for a part that comes in late.
  */
 class NavTiming(
     val forward: Int,
@@ -45,6 +52,7 @@ class NavTiming(
     val flips: Boolean = false,
     val leave: Int = forward,
     val fadesUpOnReturn: Boolean = false,
+    val settle: Int = 0,
 ) {
     companion object {
         val Page = NavTiming(GemMotion.Forward, GemMotion.Back)
@@ -59,12 +67,13 @@ class NavTiming(
 
 /**
  * A back stack whose transitions are driven by one 0..1 clock. Both screens stay composed while
- * the clock runs, and each element decides its own motion through [LocalTransition].
+ * the clock runs, and each element decides its own motion through [LocalTransition], following
+ * the [ScreenMotion] its screen declares through [motion].
  */
 class GemNavigator<S>(
     private val scope: CoroutineScope,
     root: S,
-    private val timing: (S) -> NavTiming = { NavTiming.Page },
+    val motion: (S) -> ScreenMotion = { ScreenMotion.LibraryList },
 ) {
     private var nextId = 1
     val stack = mutableStateListOf(NavEntry(0, root, null))
@@ -78,6 +87,8 @@ class GemNavigator<S>(
         millis: Int,
         /** The pages turn over as wholes; their parts stay still. */
         val flip: Boolean = false,
+        /** Going forward, how much longer the arriving screen's own part runs than the leaving one's. */
+        settle: Int = 0,
     ) {
         /** Share of the clock the leaving screen uses, and the point where the arriving one starts. */
         val leaveEnd: Float
@@ -90,6 +101,10 @@ class GemNavigator<S>(
                 totalMillis = millis + GemMotion.HomeFadeIn
                 leaveEnd = millis.toFloat() / totalMillis
                 arriveStart = leaveEnd
+            } else if (forward && settle > 0 && !flip) {
+                totalMillis = millis + settle
+                leaveEnd = millis.toFloat() / totalMillis
+                arriveStart = 0f
             } else {
                 totalMillis = millis
                 leaveEnd = 1f
@@ -112,7 +127,7 @@ class GemNavigator<S>(
         val from = top
         val to = NavEntry(nextId++, screen, hero)
         stack.add(to)
-        start(Running(from, to, forward = true, fadeUp = false, millis = millis(from, to, forward = true), flip = flips(from, to)))
+        start(Running(from, to, forward = true, fadeUp = false, millis = millis(from, to, forward = true), flip = flips(from, to), settle = timing(screen).settle))
     }
 
     fun pop(): Boolean = pop(1)
@@ -136,6 +151,8 @@ class GemNavigator<S>(
         // Only a screen that sits directly on the root can hand its header back to the menu.
         start(Running(from, top, forward = false, fadeUp = fadesUp(top), millis = millis(from, top, forward = false), flip = flips(from, top)))
     }
+
+    private fun timing(screen: S): NavTiming = motion(screen).timing
 
     private fun millis(from: NavEntry<S>, to: NavEntry<S>, forward: Boolean): Int {
         val a = timing(from.screen)
@@ -164,11 +181,19 @@ class GemNavigator<S>(
 /**
  * Makes a page that must not act ignore every way in: touches are swallowed before the content
  * sees them, the page leaves the accessibility tree so a screen reader or switch cannot press
- * it, and keys meant for something on it stop here (back still goes through, so it can cancel
- * the transition). The leaving screen gets this: touches fall through the arriving screen's
- * empty parts, and a second tap there would act twice. Both pages of a flip get it too.
+ * it, keyboard focus cannot move into it and lets go of anything on it that already held it,
+ * and keys meant for something on it stop here (back still goes through, so it can cancel the
+ * transition). The leaving screen gets this: touches fall through the arriving screen's empty
+ * parts, and a second tap there would act twice. Both pages of a flip get it too, and so does
+ * any part of a screen while it cannot be seen (see [gemMotion]).
  */
-private fun Modifier.ignoreInput(): Modifier = this
+internal fun Modifier.ignoreInput(): Modifier = composed {
+    val focus = LocalFocusManager.current
+    // Seen when the block arrives as well as on later changes, so focus already inside goes too.
+    onFocusChanged { if (it.hasFocus) focus.clearFocus(force = true) }
+        .focusProperties { onEnter = { cancelFocusChange() } }
+        .focusGroup()
+}
     .clearAndSetSemantics {}
     .onPreviewKeyEvent { it.key != Key.Back }
     .pointerInput(Unit) {
@@ -226,6 +251,8 @@ fun <S> GemNavHost(navigator: GemNavigator<S>, modifier: Modifier = Modifier, co
                             screenHeightPx = heightPx,
                             phaseMillis = (run.totalMillis * run.leaveEnd).toInt(),
                             departing = true,
+                            runProgress = { navigator.clock.value },
+                            runMillis = run.totalMillis,
                         )
                     }
                     else -> TransitionScope(
@@ -241,6 +268,9 @@ fun <S> GemNavHost(navigator: GemNavigator<S>, modifier: Modifier = Modifier, co
                         screenWidthPx = widthPx,
                         screenHeightPx = heightPx,
                         phaseMillis = (run.totalMillis * (1f - run.arriveStart)).toInt(),
+                        runProgress = { navigator.clock.value },
+                        runMillis = run.totalMillis,
+                        waiting = { navigator.clock.value < run.arriveStart },
                     )
                 }
                 val leaving = run != null && entry === run.from
@@ -255,6 +285,7 @@ fun <S> GemNavHost(navigator: GemNavigator<S>, modifier: Modifier = Modifier, co
                 val inFront = remember(entry) { { navigator.top === entry } }
                 CompositionLocalProvider(
                     LocalTransition provides scope,
+                    LocalScreenMotion provides navigator.motion(entry.screen),
                     LocalEntryKeep provides keeps.getOrPut(entry.id, ::EntryKeep),
                     LocalInFront provides inFront,
                 ) {

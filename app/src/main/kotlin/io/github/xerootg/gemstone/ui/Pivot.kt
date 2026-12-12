@@ -46,32 +46,12 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.util.lerp
-import io.github.xerootg.gemstone.motion.Away
 import io.github.xerootg.gemstone.motion.GemMotion
 import io.github.xerootg.gemstone.motion.GemRelease
-import io.github.xerootg.gemstone.motion.Move
-import io.github.xerootg.gemstone.motion.Moves
-import io.github.xerootg.gemstone.motion.Settle
-import io.github.xerootg.gemstone.motion.gemMotion
+import io.github.xerootg.gemstone.motion.gemStrip
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.roundToInt
-
-/** The strip waits while the page comes in, then grows into place from below and to the right. */
-private val StripMoves = Moves(
-    enterForward = Move(Away(x = 100f, y = 95f, scale = 0.2f), Settle.Standard, delay = 13, frames = 16),
-    exitBack = Move(Away(y = 10f, z = 400f), Settle(70), frames = 11),
-)
-
-/**
- * The messaging page's strip: it starts much further down and takes longer to grow into place,
- * and coming back to the page it simply appears once the return is over.
- */
-val SocialStripMoves = Moves(
-    enterForward = Move(Away(x = 87f, y = 175f, scale = 0.2f), Settle.Standard, delay = 13, frames = 26),
-    enterBack = Move.AtEnd,
-    exitBack = Move(Away(y = 10f, z = 400f), Settle(70), frames = 11),
-)
 
 /**
  * Twist navigation: a strip of section names above swipeable pages. The current name sits at
@@ -82,13 +62,13 @@ val SocialStripMoves = Moves(
  * the shortest way round. Changing section does not slide whole pages: the old content moves a
  * short way toward the side it leaves by and fades while the new content comes in the same
  * short way from the other side. [page] is given the section to show, counted from 0. A page
- * that moves to a section by itself (after a choice in another) passes its own [pivot].
+ * that moves to a section by itself (after a choice in another) passes its own [pivot]. The strip
+ * moves as its screen's kind declares (see [gemStrip]).
  */
 @Composable
 fun GemPivot(
     tabs: List<String>,
     modifier: Modifier = Modifier,
-    stripMoves: Moves = StripMoves,
     caption: String? = null,
     pivot: PivotState = rememberPivotState { tabs.size },
     page: @Composable (Int) -> Unit,
@@ -111,7 +91,7 @@ fun GemPivot(
         // a little in front of the page, so they show slightly larger and further out than the
         // content plane would put them; the numbers here are where they show. The caption is
         // placed by its baseline below the strip's foot, so it adds nothing to the strip's height.
-        Box(Modifier.height(gemUnits(45f)).padding(start = gemUnits(StripLeft)).gemMotion(stripMoves)) {
+        Box(Modifier.height(gemUnits(45f)).padding(start = gemUnits(StripLeft)).gemStrip()) {
             PivotStrip(tabs, pivot, Modifier.fillMaxHeight())
             if (caption != null) {
                 GemText(caption, GemType.Heading, Modifier.padding(start = gemUnits(1f)).baselineAt(CaptionBaseline))

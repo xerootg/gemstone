@@ -15,27 +15,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
-import io.github.xerootg.gemstone.motion.Away
-import io.github.xerootg.gemstone.motion.Move
-import io.github.xerootg.gemstone.motion.Moves
-import io.github.xerootg.gemstone.motion.Settle
 import io.github.xerootg.gemstone.music.ListGap
 import io.github.xerootg.gemstone.ui.RunOut
 import io.github.xerootg.gemstone.ui.listFoot
 import io.github.xerootg.gemstone.ui.scrollBar
 import io.github.xerootg.gemstone.ui.gemUnits
-
-/**
- * How a pictures grid moves with its page, more gently than other content: in from behind with a
- * softer settle, out toward the viewer or dropping back with a firmer one, and returning from in
- * front, all in depth and without rising or sinking.
- */
-val GridMoves = Moves(
-    enterForward = Move(Away(z = 300f), Settle(40)),
-    exitForward = Move(Away(z = -300f), Settle.Firm),
-    enterBack = Move(Away(z = -200f), Settle(40)),
-    exitBack = Move(Away(z = 200f), Settle.Firm),
-)
 
 /** Where the grid starts under the top of its area, the line above it keeping its room. */
 private const val GridTop = 45f

@@ -8,7 +8,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -28,7 +28,6 @@ import io.github.xerootg.gemstone.automation.webhooks.hookIsPlain
 import io.github.xerootg.gemstone.automation.webhooks.shownAddress
 import io.github.xerootg.gemstone.automation.webhooks.webHookActionId
 import io.github.xerootg.gemstone.motion.LocalBack
-import io.github.xerootg.gemstone.motion.gemItem
 import io.github.xerootg.gemstone.music.EmptyLine
 import io.github.xerootg.gemstone.music.LoadingLine
 import io.github.xerootg.gemstone.settings.FormNote
@@ -59,10 +58,10 @@ fun WebHookSection(app: GemApp, focus: String?, open: (Screen) -> Unit, onConfir
     val focused = hooks.indexOfFirst { webHookActionId(it.id) == focus }
     val state = rememberLazyListState(initialFirstVisibleItemIndex = focused.coerceAtLeast(0))
     LazyColumn(Modifier.fillMaxSize(), state, contentPadding = WindowInsets.navigationBars.asPaddingValues()) {
-        itemsIndexed(hooks, key = { _, it -> it.id }) { index, hook ->
+        items(hooks, key = { it.id }) { hook ->
             val action = hook.action
             val menu = listOf(pinEntry(app, action), settingsEntry(open, Screen.WebHookForm(hook.id)))
-            ActionRow(app, action, Modifier.gemItem(index), hookLine(hook), menu, onConfirm)
+            ActionRow(app, action, hookLine(hook), menu, onConfirm)
         }
     }
 }
@@ -131,45 +130,44 @@ fun WebHookFormScreen(app: GemApp, id: String?) {
     GemScreen(existing?.name ?: "add a web hook") {
         LazyColumn(Modifier.fillMaxSize().imePadding(), contentPadding = WindowInsets.navigationBars.asPaddingValues()) {
             item(key = "about") {
-                FormNote("sent once each time you fire it, exactly as written here; kept sealed on this phone", Modifier.gemItem(0))
+                FormNote("sent once each time you fire it, exactly as written here; kept sealed on this phone")
             }
             item(key = "name") {
-                GemTextBox(name, { name = it; problem = null }, "name", Modifier.gemItem(1), kind = EntryKind.Line)
+                GemTextBox(name, { name = it; problem = null }, "name", kind = EntryKind.Line)
             }
             item(key = "gap") { Spacer(Modifier.height(gemUnits(8f))) }
             item(key = "address") {
-                GemTextBox(address, { address = it; problem = null }, "address, http:// or https://", Modifier.gemItem(2), kind = EntryKind.Address)
+                GemTextBox(address, { address = it; problem = null }, "address, http:// or https://", kind = EntryKind.Address)
             }
             item(key = "plain") {
                 // Always present, so the boxes below do not jump as the address is typed.
-                FormNote(if (hookIsPlain(address)) "not https: the request, headers and body cross the network unencrypted" else "", Modifier.gemItem(3))
+                FormNote(if (hookIsPlain(address)) "not https: the request, headers and body cross the network unencrypted" else "")
             }
             item(key = "method") {
                 GemRow(
                     if (post) "post" else "get",
-                    Modifier.gemItem(4),
                     detail = if (post) "sends the body below; tap for get" else "sends no body; tap for post",
                 ) { post = !post }
             }
             item(key = "body") {
-                GemTextBox(body, { body = it; problem = null }, "body", Modifier.gemItem(5), minLines = 3, kind = EntryKind.Literal)
+                GemTextBox(body, { body = it; problem = null }, "body", minLines = 3, kind = EntryKind.Literal)
             }
             item(key = "bodyNote") {
-                FormNote(if (post) "json is sent as json, anything else as plain text, unless a header says otherwise" else "a get sends no body: this is kept, but sent only with post", Modifier.gemItem(6))
+                FormNote(if (post) "json is sent as json, anything else as plain text, unless a header says otherwise" else "a get sends no body: this is kept, but sent only with post")
             }
             item(key = "headers") {
-                GemTextBox(headers, { headers = it; problem = null }, "extra headers, one per line: name: value", Modifier.gemItem(7), minLines = 2, kind = EntryKind.Literal)
+                GemTextBox(headers, { headers = it; problem = null }, "extra headers, one per line: name: value", minLines = 2, kind = EntryKind.Literal)
             }
-            item(key = "risk") { GuardedRow(guarded, Modifier.gemItem(8)) { guarded = !guarded } }
+            item(key = "risk") { GuardedRow(guarded) { guarded = !guarded } }
             item(key = "riskNote") {
-                FormNote("tap to change; guarded is for anything that should not fire by accident", Modifier.gemItem(9))
+                FormNote("tap to change; guarded is for anything that should not fire by accident")
             }
             item(key = "status") {
-                FormNote(problem ?: missing.orEmpty(), Modifier.gemItem(10))
+                FormNote(problem ?: missing.orEmpty())
             }
             item(key = "go") {
                 Spacer(Modifier.height(gemUnits(8f)))
-                GemWideButton(GemIcon.Add, if (saving) "saving…" else "save", Modifier.gemItem(11), enabled = missing == null && !saving) {
+                GemWideButton(GemIcon.Add, if (saving) "saving…" else "save", enabled = missing == null && !saving) {
                     val hook = WebHook(
                         id = existing?.id.orEmpty(),
                         name = name.trim(),

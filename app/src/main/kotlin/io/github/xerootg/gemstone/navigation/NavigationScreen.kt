@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -22,7 +23,6 @@ import io.github.xerootg.gemstone.GemApp
 import io.github.xerootg.gemstone.apps.launchApp
 import io.github.xerootg.gemstone.apps.pinAction
 import io.github.xerootg.gemstone.data.Pin
-import io.github.xerootg.gemstone.motion.gemItem
 import io.github.xerootg.gemstone.ui.LocalOverlay
 import io.github.xerootg.gemstone.ui.LocalPalette
 import io.github.xerootg.gemstone.ui.MenuAction
@@ -87,7 +87,6 @@ fun NavigationScreen(app: GemApp, open: (Screen) -> Unit) {
                 val entry = (maps as? Maps.App)?.entry
                 GemRow(
                     "open maps",
-                    Modifier.gemItem(0),
                     enabled = !missing,
                     detail = when {
                         missing -> NO_MAPS
@@ -109,23 +108,20 @@ fun NavigationScreen(app: GemApp, open: (Screen) -> Unit) {
             item(key = "apps") {
                 GemRow(
                     "navigation apps",
-                    Modifier.gemItem(1),
                     detail = navigationAppsLine(nav.saved != null, nav.chosen.map { it.label }),
                     // It names every app chosen, so it shows whole.
                     detailLines = AllLines,
                 ) { open(Screen.NavigationApps) }
             }
             // The places by chosen ways, above the places, so a way taken often is one tap away.
-            itemsIndexed(quickWays, key = { _, it -> it.identity }) { index, pin ->
+            items(quickWays, key = { it.identity }) { pin ->
                 PlaceWayRow(
                     app,
                     pin,
                     nav,
                     listOf(pinAction(app, pin), MenuAction("remove from navigation") { app.places.toggleQuickWay(pin) }),
-                    Modifier.gemItem(index + 2),
                 )
             }
-            val placesFrom = quickWays.size + 2
             itemsIndexed(places, key = { _, it -> it.id }) { index, place ->
                 val pin = Pin.Place(place.id)
                 val blocked = nav.blocked(place)
@@ -151,7 +147,6 @@ fun NavigationScreen(app: GemApp, open: (Screen) -> Unit) {
                 // or a hold still offers its menu so it can be changed or removed.
                 GemRow(
                     place.name,
-                    Modifier.gemItem(index + placesFrom),
                     // The reason alone, as on the home pin: under an address it would be cut off.
                     detail = blocked ?: place.address,
                     detailLines = if (blocked != null) AllLines else 2,
@@ -162,8 +157,8 @@ fun NavigationScreen(app: GemApp, open: (Screen) -> Unit) {
                 }
             }
             if (places.isEmpty()) {
-                itemsIndexed(Suggested, key = { _, it -> "suggest-$it" }) { index, name ->
-                    GemRow(name, Modifier.gemItem(index + placesFrom), detail = "tap to give its address", detailLines = AllLines) {
+                items(Suggested, key = { "suggest-$it" }) { name ->
+                    GemRow(name, detail = "tap to give its address", detailLines = AllLines) {
                         open(Screen.PlaceForm(null, name))
                     }
                 }
@@ -171,7 +166,6 @@ fun NavigationScreen(app: GemApp, open: (Screen) -> Unit) {
             item(key = "add") {
                 GemRow(
                     "add a place",
-                    Modifier.gemItem((if (places.isEmpty()) Suggested.size else places.size) + placesFrom),
                     detail = "a name, and an address or coordinates",
                     detailLines = AllLines,
                 ) { open(Screen.PlaceForm(null)) }

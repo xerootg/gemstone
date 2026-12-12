@@ -7,7 +7,7 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -26,7 +26,6 @@ import io.github.xerootg.gemstone.chats.ChatLinkRow
 import io.github.xerootg.gemstone.chats.ChatLinks
 import io.github.xerootg.gemstone.ui.rememberReturns
 import io.github.xerootg.gemstone.contacts.ConversationRow
-import io.github.xerootg.gemstone.motion.gemItem
 import io.github.xerootg.gemstone.music.EmptyLine
 import io.github.xerootg.gemstone.music.LoadingLine
 import io.github.xerootg.gemstone.ui.GemRow
@@ -79,18 +78,17 @@ fun ConversationsScreen(app: GemApp, appKey: String) {
         }
         val state = rememberLazyListState()
         LazyColumn(Modifier.fillMaxSize().scrollBar(state), state, contentPadding = WindowInsets.navigationBars.asPaddingValues()) {
-            itemsIndexed(links, key = { _, link -> "link/" + link.id }) { index, link ->
-                ChatLinkRow(app, link, entry, Modifier.gemItem(index))
+            items(links, key = { link -> "link/" + link.id }) { link ->
+                ChatLinkRow(app, link, entry)
             }
             // Each kind of row keyed apart, as an app may name a shortcut anything, "add" included.
-            itemsIndexed(offered, key = { _, info -> "offered/" + info.id }) { index, info ->
-                ConversationRow(app, entry, info, Modifier.gemItem(links.size + index), showApp = false)
+            items(offered, key = { info -> "offered/" + info.id }) { info ->
+                ConversationRow(app, entry, info, showApp = false)
             }
-            val after = links.size + offered.size
-            if (note != null) item(key = "note") { EmptyLine(note, Modifier.gemItem(after)) }
+            if (note != null) item(key = "note") { EmptyLine(note) }
             if (chatApp != null) {
                 item(key = "add") {
-                    GemRow(ADD, Modifier.gemItem(after + 1), detail = ADD_DETAIL) { open(Screen.ChatLinkForm(null, pkg = entry.component.packageName)) }
+                    GemRow(ADD, detail = ADD_DETAIL) { open(Screen.ChatLinkForm(null, pkg = entry.component.packageName)) }
                 }
             }
         }

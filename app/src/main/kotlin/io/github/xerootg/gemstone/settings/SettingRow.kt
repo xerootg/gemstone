@@ -12,8 +12,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.composed
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.disabled
@@ -23,15 +21,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.toggleableState
 import androidx.compose.ui.state.ToggleableState
-import io.github.xerootg.gemstone.motion.Away
-import io.github.xerootg.gemstone.motion.LocalTransition
-import io.github.xerootg.gemstone.motion.Move
-import io.github.xerootg.gemstone.motion.Moves
-import io.github.xerootg.gemstone.motion.Phase
 import io.github.xerootg.gemstone.motion.rememberHold
-import io.github.xerootg.gemstone.motion.gemContent
 import io.github.xerootg.gemstone.motion.gemHold
-import io.github.xerootg.gemstone.motion.gemHomeContent
 import io.github.xerootg.gemstone.ui.LocalPalette
 import io.github.xerootg.gemstone.ui.RowText
 import io.github.xerootg.gemstone.ui.GemText
@@ -45,25 +36,6 @@ const val SettingsLead = 16f
 
 /** The empty room after the last row, so it can scroll clear of the bottom (units). */
 const val SettingsTail = 64f
-
-/**
- * The settings list: it arrives like any list, is gone at once when the user goes deeper (the
- * header word carries the move), and on a return stays hidden until the page that leaves has
- * gone, then fades up as home does.
- */
-fun Modifier.settingsListMotion(): Modifier = composed {
-    when (LocalTransition.current.phase) {
-        Phase.ExitForward -> graphicsLayer { alpha = 0f }
-        Phase.EnterBack -> gemHomeContent()
-        else -> gemContent()
-    }
-}
-
-/** A setting's own page neither rises nor sinks: it comes forward from behind, and drops back. */
-val SettingPageMoves = Moves(
-    enterForward = Move(Away(z = 300f)),
-    exitBack = Move(Away(z = 200f)),
-)
 
 /**
  * A row of the settings pages: one name, 48 units tall, 8 in, and nothing else on it. On a

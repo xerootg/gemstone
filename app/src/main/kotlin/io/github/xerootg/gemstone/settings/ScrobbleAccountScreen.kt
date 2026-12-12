@@ -21,7 +21,6 @@ import io.github.xerootg.gemstone.GemApp
 import io.github.xerootg.gemstone.motion.BackWhenDone
 import io.github.xerootg.gemstone.motion.LocalBack
 import io.github.xerootg.gemstone.motion.LocalInFront
-import io.github.xerootg.gemstone.motion.gemItem
 import io.github.xerootg.gemstone.scrobbling.ScrobbleSettings
 import io.github.xerootg.gemstone.sources.ServerAddress
 import io.github.xerootg.gemstone.ui.EntryKind
@@ -67,29 +66,28 @@ fun ScrobbleAccountScreen(app: GemApp) {
             contentPadding = PaddingValues(top = gemUnits(SettingsLead), bottom = listFoot() + gemUnits(SettingsTail)),
         ) {
             item(key = "about") {
-                FormNote("copy your user token from your profile page on listenbrainz.org and paste it here.", Modifier.gemItem(0))
+                FormNote("copy your user token from your profile page on listenbrainz.org and paste it here.")
             }
             item(key = "token") {
-                GemTextBox(token, { token = it; said = null }, "user token", Modifier.gemItem(1), kind = EntryKind.Secret)
+                GemTextBox(token, { token = it; said = null }, "user token", kind = EntryKind.Secret)
             }
             item(key = "address") {
-                GemTextBox(address, { address = it; said = null }, "server address, empty for listenbrainz.org", Modifier.gemItem(2), kind = EntryKind.Address)
+                GemTextBox(address, { address = it; said = null }, "server address, empty for listenbrainz.org", kind = EntryKind.Address)
             }
             item(key = "plain") {
                 // Always present, so what is below does not jump as the address is typed.
                 FormNote(
                     if (address.isNotBlank() && ServerAddress.isPlain(address)) "not https: the token and what you play cross the network unencrypted" else "",
-                    Modifier.gemItem(3),
                 )
             }
             item(key = "status") {
                 // Above the button, in sight with the keyboard up: whose the token is, why it was
                 // turned down, or what saving still needs. Always present, so the button stays put.
-                FormNote(said ?: missing.takeUnless { busy }.orEmpty(), Modifier.gemItem(4))
+                FormNote(said ?: missing.takeUnless { busy }.orEmpty())
             }
             item(key = "go") {
                 Spacer(Modifier.height(gemUnits(8f)))
-                GemWideButton(GemIcon.Add, if (busy) "checking…" else "save", Modifier.gemItem(5), enabled = !busy && !leave.leaving && missing == null) {
+                GemWideButton(GemIcon.Add, if (busy) "checking…" else "save", enabled = !busy && !leave.leaving && missing == null) {
                     busy = true
                     said = null
                     scope.launch {
@@ -104,7 +102,6 @@ fun ScrobbleAccountScreen(app: GemApp) {
                 item(key = "forget") {
                     SettingRow(
                         "forget the token",
-                        Modifier.gemItem(6),
                         // Not while a token is being checked, which could save it again just after.
                         detail = if (busy) null else "stops reporting and forgets the token and any listens waiting, on this phone",
                         blocked = if (busy) "waits for the token check to finish" else null,

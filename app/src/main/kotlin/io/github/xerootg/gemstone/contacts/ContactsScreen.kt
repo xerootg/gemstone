@@ -9,7 +9,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -32,7 +32,6 @@ import io.github.xerootg.gemstone.ui.groupLetter
 import io.github.xerootg.gemstone.data.Contact
 import io.github.xerootg.gemstone.data.ContactMethods
 import io.github.xerootg.gemstone.data.Pin
-import io.github.xerootg.gemstone.motion.gemItem
 import io.github.xerootg.gemstone.ui.LetterMarker
 import io.github.xerootg.gemstone.ui.MarkerShape
 import io.github.xerootg.gemstone.ui.LocalOverlay
@@ -70,7 +69,6 @@ fun ContactsScreen(app: GemApp, requestAccess: () -> Unit, onOpen: (Contact) -> 
                 title = "allow contacts access",
                 detail = "needed to list your contacts here",
                 detailLines = AllLines,
-                modifier = Modifier.gemItem(0),
                 onClick = requestAccess,
             )
             return@GemScreen
@@ -117,14 +115,12 @@ private fun ContactList(app: GemApp, contacts: List<Contact>, grouped: Boolean, 
             modifier = Modifier.fillMaxSize().padding(end = if (grouped) scrubberWidth() else 0.dp).then(if (grouped) Modifier else Modifier.scrollBar(listState)),
             contentPadding = WindowInsets.navigationBars.asPaddingValues(),
         ) {
-            itemsIndexed(rows, key = { _, row -> (row.first ?: "c") + row.second.id }) { index, (header, contact) ->
-                val slot = Modifier.gemItem { index - listState.firstVisibleItemIndex + 1 }
+            items(rows, key = { row -> (row.first ?: "c") + row.second.id }) { (header, contact) ->
                 if (header != null) {
-                    LetterMarker(header, MarkerShape.Row, slot)
+                    LetterMarker(header, MarkerShape.Row)
                 } else {
                     GemRow(
                         title = contact.name,
-                        modifier = slot,
                         onLongClick = { contactActions(app, overlay, contact) },
                         quick = true,
                         onClick = { onOpen(contact) },
@@ -166,40 +162,32 @@ fun ContactDetailScreen(app: GemApp, contact: Contact) {
             val loaded = methods ?: return@LazyColumn
             val viaApps = appMethods ?: return@LazyColumn
             val conversations = talks ?: return@LazyColumn
-            var slot = 0
             for ((label, number) in loaded.phones) {
-                val callSlot = slot++
-                val textSlot = slot++
                 item {
-                    GemRow("call $label", Modifier.gemItem(callSlot), detail = number) { app.contacts.dial(number) }
+                    GemRow("call $label", detail = number) { app.contacts.dial(number) }
                 }
                 item {
-                    GemRow("text $label", Modifier.gemItem(textSlot), detail = number) { app.contacts.text(number) }
+                    GemRow("text $label", detail = number) { app.contacts.text(number) }
                 }
             }
             for ((label, address) in loaded.emails) {
-                val emailSlot = slot++
                 item {
-                    GemRow("email $label", Modifier.gemItem(emailSlot), detail = address) { app.contacts.email(address) }
+                    GemRow("email $label", detail = address) { app.contacts.email(address) }
                 }
             }
             for (method in viaApps) {
-                val methodSlot = slot++
-                item(key = "m${method.dataId}") { MethodRow(app, contact, method, viaApps, Modifier.gemItem(methodSlot)) }
+                item(key = "m${method.dataId}") { MethodRow(app, contact, method, viaApps) }
             }
             for ((entry, info) in conversations) {
-                val talkSlot = slot++
-                item(key = "s${entry.key}|${info.id}") { ConversationRow(app, entry, info, Modifier.gemItem(talkSlot)) }
+                item(key = "s${entry.key}|${info.id}") { ConversationRow(app, entry, info) }
             }
-            val tail = slot
             item {
                 GemRow(
                     if (app.prefs.isPinned(pin)) "unpin from home" else "pin to home",
-                    Modifier.gemItem(tail),
                 ) { app.prefs.togglePin(pin) }
             }
             item {
-                GemRow("open contact card", Modifier.gemItem(tail + 1)) { app.contacts.openCard(contact) }
+                GemRow("open contact card") { app.contacts.openCard(contact) }
             }
         }
     }

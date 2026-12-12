@@ -15,7 +15,6 @@ import io.github.xerootg.gemstone.music.Place
 @Composable
 fun VideoRow(
     video: Video,
-    modifier: Modifier,
     name: Place? = null,
     cover: Place? = null,
     onPlay: (() -> Unit)? = null,
@@ -26,7 +25,7 @@ fun VideoRow(
         video.title,
         videoLine(video.line, video.durationMs, video.resumeMs),
         video.artwork,
-        modifier,
+        Modifier,
         name,
         cover,
         texture = video.overview.takeIf { onPlay != null },
@@ -38,6 +37,6 @@ fun VideoRow(
 
 /** A show or a season in the look of an album row; [name] and [cover] record where they sit, for the next page's header to grow out of. */
 @Composable
-fun SeriesRow(series: Series, name: Place, cover: Place, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    PictureRow(series.title, series.line, series.artwork, modifier, name, cover, onClick = onClick)
+fun SeriesRow(series: Series, name: Place, cover: Place, onClick: () -> Unit) {
+    PictureRow(series.title, series.line, series.artwork, Modifier, name, cover, onClick = onClick)
 }

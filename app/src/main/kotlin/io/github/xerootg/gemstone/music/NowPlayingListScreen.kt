@@ -25,12 +25,7 @@ import io.github.xerootg.gemstone.media.MediaId
 import io.github.xerootg.gemstone.media.MediaSource
 import io.github.xerootg.gemstone.media.Playable
 import io.github.xerootg.gemstone.media.Playback
-import io.github.xerootg.gemstone.motion.Away
 import io.github.xerootg.gemstone.motion.HoldTiming
-import io.github.xerootg.gemstone.motion.Move
-import io.github.xerootg.gemstone.motion.Moves
-import io.github.xerootg.gemstone.motion.Settle
-import io.github.xerootg.gemstone.motion.gemMotion
 import io.github.xerootg.gemstone.podcasts.chapterAt
 import io.github.xerootg.gemstone.podcasts.chapterDetail
 import io.github.xerootg.gemstone.podcasts.chapterLine
@@ -42,14 +37,8 @@ import io.github.xerootg.gemstone.ui.RunOut
 import io.github.xerootg.gemstone.ui.GemText
 import io.github.xerootg.gemstone.ui.GemType
 import io.github.xerootg.gemstone.ui.gemUnits
-
-// The list grows out of the lower left, small and deep, and shrinks back there on the way out.
-private val ListMoves = Moves(
-    enterForward = Move(Away(x = -100f, y = 300f, z = 200f, scale = 0.2f), Settle.Standard),
-    exitForward = Move(Away(z = -200f), Settle.Standard),
-    enterBack = Move(Away(z = -200f), Settle.Soft),
-    exitBack = Move(Away(x = -100f, y = 300f, z = 300f, scale = 0.4f), Settle.Firm),
-)
+import io.github.xerootg.gemstone.motion.gemHeader
+import io.github.xerootg.gemstone.motion.gemContent
 
 /**
  * The song list of now playing: the queue in order, with the current song marked. Its header
@@ -95,11 +84,11 @@ private fun ChapterList(playback: Playback, chapters: List<Chapter>) {
     GemText(
         chapterLine(at, chapters.size),
         GemType.Title,
-        Modifier.padding(start = gemUnits(52f)).width(gemUnits(220f)).hangFrom(70f, GemType.Title).gemMotion(ListMoves),
+        Modifier.padding(start = gemUnits(52f)).width(gemUnits(220f)).hangFrom(70f, GemType.Title).gemHeader(),
     )
     HoldTiming {
         LazyColumn(
-            Modifier.fillMaxSize().padding(top = gemUnits(116f)).gemMotion(ListMoves).scrollBar(list),
+            Modifier.fillMaxSize().padding(top = gemUnits(116f)).gemContent().scrollBar(list),
             state = list,
             contentPadding = PaddingValues(bottom = navigationBottom() + gemUnits(RunOut)),
         ) {
@@ -129,11 +118,11 @@ private fun QueueList(app: GemApp, playback: Playback) {
     GemText(
         positionLine(index, queue.size),
         GemType.Title,
-        Modifier.padding(start = gemUnits(52f)).width(gemUnits(220f)).hangFrom(70f, GemType.Title).gemMotion(ListMoves),
+        Modifier.padding(start = gemUnits(52f)).width(gemUnits(220f)).hangFrom(70f, GemType.Title).gemHeader(),
     )
     HoldTiming {
         LazyColumn(
-            Modifier.fillMaxSize().padding(top = gemUnits(116f)).gemMotion(ListMoves).scrollBar(list),
+            Modifier.fillMaxSize().padding(top = gemUnits(116f)).gemContent().scrollBar(list),
             state = list,
             contentPadding = PaddingValues(bottom = navigationBottom() + gemUnits(RunOut)),
         ) {

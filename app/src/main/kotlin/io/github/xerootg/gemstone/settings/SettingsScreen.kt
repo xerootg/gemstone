@@ -69,7 +69,7 @@ fun SettingsScreen(app: GemApp, requestContacts: () -> Unit, open: (Screen, Hero
     val transition = LocalTransition.current
     // The launcher's own update shows under its row once found, whether on the page or on coming back to the launcher.
     val release by app.launcherUpdates.state.collectAsState()
-    GemScreen("settings", contentTop = SettingsTop, contentMotion = { settingsListMotion() }) {
+    GemScreen("settings", contentTop = SettingsTop) {
         val scroll = rememberScrollState()
         Column(Modifier.fillMaxSize().scrollBar(scroll).verticalScroll(scroll).navigationBarsPadding()) {
             Spacer(Modifier.height(gemUnits(SettingsLead)))

@@ -20,7 +20,6 @@ import io.github.xerootg.gemstone.media.Shelf
 import io.github.xerootg.gemstone.media.Video
 import io.github.xerootg.gemstone.motion.HeroOrigin
 import io.github.xerootg.gemstone.motion.HoldTiming
-import io.github.xerootg.gemstone.motion.gemItem
 import io.github.xerootg.gemstone.motion.gemPress
 import io.github.xerootg.gemstone.music.EmptyLine
 import io.github.xerootg.gemstone.music.LoadingLine
@@ -110,11 +109,11 @@ private fun Films(app: GemApp, actions: VideoActions, open: (Screen, HeroOrigin?
         if (!pages.done) VideoLoadingLine() else if (!troubled) VideoEmptyLine("no films on your servers yet")
         return
     }
-    VideoList(list, onNearEnd = pages::more, onSeek = { letter -> pages.seek(letter) { groupLetter(it.sortName) } }) { film, slot ->
+    VideoList(list, onNearEnd = pages::more, onSeek = { letter -> pages.seek(letter) { groupLetter(it.sortName) } }) { film ->
         val one = listOf(film)
         val name = rememberPlace()
         val cover = rememberPlace()
-        VideoRow(film, slot, name, cover, onPlay = { actions.play(one, 0) }, onLongClick = { actions.menu(one, 0) }) {
+        VideoRow(film, name, cover, onPlay = { actions.play(one, 0) }, onLongClick = { actions.menu(one, 0) }) {
             open(Screen.VideoDetail(film), HeroOrigin(film.id.encoded, name.rect, cover.rect))
         }
     }
@@ -129,10 +128,10 @@ private fun Shows(app: GemApp, open: (Screen, HeroOrigin?) -> Unit, troubled: Bo
         if (!pages.done) VideoLoadingLine() else if (!troubled) VideoEmptyLine("no television on your servers yet")
         return
     }
-    VideoList(list, onNearEnd = pages::more, onSeek = { letter -> pages.seek(letter) { groupLetter(it.sortName) } }) { show, slot ->
+    VideoList(list, onNearEnd = pages::more, onSeek = { letter -> pages.seek(letter) { groupLetter(it.sortName) } }) { show ->
         val name = rememberPlace()
         val cover = rememberPlace()
-        SeriesRow(show, name, cover, slot) { open(Screen.VideoShow(show), HeroOrigin(show.id.encoded, name.rect, cover.rect)) }
+        SeriesRow(show, name, cover) { open(Screen.VideoShow(show), HeroOrigin(show.id.encoded, name.rect, cover.rect)) }
     }
 }
 
@@ -149,7 +148,6 @@ private fun ColumnScope.PhoneVideos(app: GemApp, actions: VideoActions, requestA
             title = "allow video access",
             detail = "needed to list the videos on this phone",
             detailLines = AllLines,
-            modifier = Modifier.gemItem(0),
             onClick = requestAccess,
         )
         return
@@ -159,7 +157,6 @@ private fun ColumnScope.PhoneVideos(app: GemApp, actions: VideoActions, requestA
             title = "showing the videos you picked",
             detail = "tap to pick others, or to allow all videos",
             detailLines = AllLines,
-            modifier = Modifier.gemItem(0),
             onClick = requestAccess,
         )
     }
@@ -172,8 +169,8 @@ private fun ColumnScope.PhoneVideos(app: GemApp, actions: VideoActions, requestA
     val scope = rememberCoroutineScope()
     // Reading the rest of a long list takes a moment; a second tap meanwhile is dropped.
     var starting by remember { mutableStateOf(false) }
-    VideoList(list, Modifier.weight(1f), onNearEnd = pages::more, onSeek = { letter -> pages.seek(letter) { groupLetter(it.sortName) } }) { video, slot ->
-        VideoRow(video, slot) {
+    VideoList(list, Modifier.weight(1f), onNearEnd = pages::more, onSeek = { letter -> pages.seek(letter) { groupLetter(it.sortName) } }) { video ->
+        VideoRow(video) {
             if (starting) return@VideoRow
             starting = true
             scope.launch {
@@ -196,7 +193,7 @@ private fun <T> VideoList(
     modifier: Modifier = Modifier,
     onNearEnd: () -> Unit,
     onSeek: (String) -> Unit,
-    row: @Composable (item: T, slot: Modifier) -> Unit,
+    row: @Composable (item: T) -> Unit,
 ) {
     LetteredList(list, modifier, MarkerShape.Picture, ListGap, onNearEnd, onSeek, row)
 }

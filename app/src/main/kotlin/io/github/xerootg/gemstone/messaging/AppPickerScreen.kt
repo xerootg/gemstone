@@ -40,11 +40,10 @@ fun AppPickerScreen(app: GemApp) {
             maxLines = 4,
         )
         val list = remember(inbox.apps) { lettered(inbox.apps, AppEntry::label) { it.owner } }
-        LetteredList(list, Modifier.weight(1f)) { entry, slot ->
+        LetteredList(list, Modifier.weight(1f)) { entry ->
             val on = entry.owner in inbox.chosen
             GemRow(
                 title = entry.label,
-                modifier = slot,
                 detail = pickerLine(on, entry.owner in inbox.suggested),
                 titleColor = if (on) palette.accent else Color.Unspecified,
                 leading = if (app.prefs.showIcons) ({ AppIcon(app.apps, entry, gemUnits(RowPictureLarge)) }) else null,

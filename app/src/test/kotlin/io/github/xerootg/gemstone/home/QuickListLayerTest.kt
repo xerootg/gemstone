@@ -19,7 +19,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntSize
-import io.github.xerootg.gemstone.motion.gemHomeContent
+import io.github.xerootg.gemstone.motion.gemStrip
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -68,7 +68,7 @@ class QuickListLayerTest {
                 Box(host) {
                     Box(
                         size
-                            .gemHomeContent()
+                            .gemStrip()
                             .quickListWindow({ reveal.floatValue }, screenW.toFloat())
                             .onSizeChanged { sizes.window = it },
                     ) {

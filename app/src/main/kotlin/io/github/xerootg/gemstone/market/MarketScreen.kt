@@ -28,13 +28,9 @@ import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.semantics
 import io.github.xerootg.gemstone.Screen
 import io.github.xerootg.gemstone.GemApp
-import io.github.xerootg.gemstone.motion.Away
 import io.github.xerootg.gemstone.motion.HeroOrigin
 import io.github.xerootg.gemstone.motion.LocalTransition
-import io.github.xerootg.gemstone.motion.Move
-import io.github.xerootg.gemstone.motion.Moves
 import io.github.xerootg.gemstone.motion.Phase
-import io.github.xerootg.gemstone.motion.gemMotion
 import io.github.xerootg.gemstone.ui.EntryKind
 import io.github.xerootg.gemstone.ui.LocalPalette
 import io.github.xerootg.gemstone.ui.PressText
@@ -59,17 +55,6 @@ private const val SearchInset = 4f
 private const val NoApps = "needs an app catalogue; none is set up yet"
 
 /**
- * The entries come up from behind and below; going back they sink away. They stay put while a
- * tapped word grows into the next page's header, and coming back they wait for the return to be
- * over and are simply there.
- */
-private val EntryMoves = Moves(
-    enterForward = Move(Away(y = 100f, z = 300f)),
-    enterBack = Move.AtEnd,
-    exitBack = Move(Away(y = 60f, z = 300f)),
-)
-
-/**
  * The marketplace's front page: music, apps and a box to search in, stacked on the bottom edge
  * of the screen over the marketplace's backdrop, however tall the screen. Apps stays in its place,
  * greyed with a line saying why, until some catalogue offers apps. Nothing is bought here, so
@@ -87,7 +72,7 @@ fun MarketScreen(app: GemApp, open: (Screen, HeroOrigin?) -> Unit) {
         // space above them is whatever is left over and never pushes them off the screen. With
         // the keyboard up they rise above it, and where even the room under the strip is too
         // short for them (a turned phone), they start at its top and scroll.
-        GemScreen("marketplace", contentTop = StripTop, contentMotion = { gemMotion(EntryMoves) }) {
+        GemScreen("marketplace", contentTop = StripTop) {
             val scroll = rememberScrollState()
             Box(Modifier.fillMaxSize().imePadding()) {
                 Column(Modifier.fillMaxWidth().restOnFoot().scrollBar(scroll).verticalScroll(scroll).navigationBarsPadding()) {

@@ -820,21 +820,30 @@ toward you), not sideways.
 - `GemNavigator` / `GemNavHost`: a back stack driven by one clock. Forward takes 29 frames,
   back 19; both screens stay on screen and each element animates itself. A screen whose
   `NavTiming` flips (the video player) instead turns over like a card with the page it
-  replaces, 40 frames each way (`PageFlip`).
+  replaces, 40 frames each way (`PageFlip`), seen from the same viewing distance as the tilt
+  and every move in depth (`Perspective`).
+- `ScreenMotion`: what kind of screen each one is (a library list, a setting's page, a form,
+  an item page, a genre's page, home and so on), declared once per screen in `Screen.motion`
+  (`ScreenKinds.kt`, which lists every screen with no catch-all). Each kind is one row of a
+  single table: its `NavTiming`, and the `Moves` of its content, its item title lines and its
+  section strip. The navigator provides the screen's kind to everything on it, so a screen
+  gets its motion by being of a kind rather than by passing numbers.
 - `GiantHeader`: the tapped menu word, grown to 3.75 times its size, dimmed, behind the top of
   the page and cropped by the screen. It flies from the word's place and back, and grows on
   and fades out when you go a level deeper.
-- `Modifier.gemContent()`: the page body, which rises out of the depth on the way in and
-  drops back on the way out.
+- `Modifier.gemContent()`, `gemHeader()`, `gemStrip()`: the page body, an item page's title
+  lines and a twist page's strip, each moving as its screen's kind declares. The body arrives
+  as one block; rows never fade in one by one.
 - `GemPivot`: the twist strip of section names over swipeable pages. The sections loop: the
   current name sits at the left and every other follows it in order, round past the last to
   the first, so a swipe either way always reaches the next one, and a tapped name is reached
   the shortest way round. The names can be dragged as well as the pages. A page that moves the
-  twist itself keeps a `PivotState`. The messaging page arrives more slowly
-  (`NavTiming.Social`), its strip growing from further down.
+  twist itself keeps a `PivotState`. The messaging page arrives more slowly, its strip
+  growing from further down.
 - `Modifier.gemMotion(Moves)`: one part's own move in depth for each kind of transition, with
-  its delay and length in frames, for screens whose parts move separately (item pages, now
-  playing). `NavTiming` lets a screen take longer transitions than an ordinary page.
+  its delay and length in frames; the kinds' tables are built from it, and now playing moves
+  its many parts with it directly. Every move is drawn by `Depth.at`: the distance is what is
+  eased, and the drawn scale follows from it, so a part swells as it nears the glass.
 - `GemCanvas`: a fixed layout fitted to whatever room the screen has, upright (now playing,
   272 units wide) or turned (the video controls, 480 wide), with type shrunk to match. A
   screen can ask for the height left over on a tall phone and share it out itself. Text it

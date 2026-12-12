@@ -64,17 +64,10 @@ fun PauseTilt() {
 }
 
 /**
- * The screen turning as one rigid card about its centre, seen from the same viewing distance
- * the depth model draws with, so the card and everything placed in depth share one vanishing
- * point at the middle of the screen.
+ * The screen turning as one rigid card about its centre, seen from the one [Perspective], so the
+ * card and everything placed in depth share one vanishing point at the middle of the screen.
  */
 object Card {
-    /**
-     * The layer camera distance for the viewing distance, given the screen's width in pixels.
-     * The platform counts camera distance in units of 72 pixels.
-     */
-    fun cameraDistance(screenWidthPx: Float): Float = canvasPx(GemMotion.ViewingDistance, screenWidthPx) / 72f
-
     /**
      * How far a part [depth] units behind the glass shifts across the card when the card turns
      * by [degrees], in its own depth before perspective draws it smaller. Behind the glass it
@@ -105,7 +98,7 @@ fun Modifier.gemCard(): Modifier = composed {
         rotationX = x
         rotationY = y
         // The layer fills the screen, so its own width is the screen's.
-        cameraDistance = Card.cameraDistance(size.width)
+        cameraDistance = Perspective.cameraDistance(size.width)
     }
 }
 
