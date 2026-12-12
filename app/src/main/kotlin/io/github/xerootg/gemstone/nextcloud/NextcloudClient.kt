@@ -111,20 +111,29 @@ class NextcloudClient(val calls: NextcloudCalls) {
 
     /**
      * Deletes [login]'s app password at the server, so it can never be used again. Sent once.
-     * Counted as deleted only when the answer is Nextcloud's own OCS success: a page some proxy
-     * answers with in its place leaves the app password to be asked about again.
+     * Counted as deleted only when the answer is Nextcloud's own OCS success, and as refused
+     * (already gone) only when the refusal is Nextcloud's own OCS answer: a page some proxy
+     * answers with in its place, success or refusal, leaves the app password to be asked about again.
      */
     suspend fun deleteAppPassword(login: NextcloudLogin) {
         val url = login.server.newBuilder().addPathSegment("ocs").addPathSegment("v2.php").addPathSegment("core").addPathSegment("apppassword")
             .addQueryParameter("format", "json").build()
-        val text = send(calls.send, ocsRequest(url, login).delete().build()) { check(it); body(it) }
-        val ok = try {
-            val meta = NextcloudJson.parseToJsonElement(text).jsonObject.getValue("ocs").jsonObject.getValue("meta").jsonObject
-            meta["status"]?.jsonPrimitive?.contentOrNull == "ok"
-        } catch (e: Exception) {
-            false
+        val (code, status) = send(calls.send, ocsRequest(url, login).delete().build()) { response ->
+            // A refusal is read too, to tell Nextcloud's own from a proxy's.
+            if (response.code != 401) check(response)
+            response.code to ocsStatus(body(response))
         }
-        if (!ok) throw NextcloudException(NextcloudException.Kind.Failed)
+        when {
+            code == 401 && status != null -> throw NextcloudException(NextcloudException.Kind.SignedOut, code)
+            status != "ok" -> throw NextcloudException(NextcloudException.Kind.Failed, code)
+        }
+    }
+
+    // The OCS envelope's status, or null when the text is not an OCS answer.
+    private fun ocsStatus(text: String): String? = try {
+        NextcloudJson.parseToJsonElement(text).jsonObject.getValue("ocs").jsonObject.getValue("meta").jsonObject["status"]?.jsonPrimitive?.contentOrNull
+    } catch (e: Exception) {
+        null
     }
 
     /**

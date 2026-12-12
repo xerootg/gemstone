@@ -147,10 +147,16 @@ class NextcloudTest {
     fun aDeleteAnsweredWithAnythingButOcsSuccessIsNotCountedAsDone() {
         server.enqueue(MockResponse().setResponseCode(200).setHeader("Content-Type", "text/html").setBody("<html>sign in</html>"))
         server.enqueue(json("""{"ocs":{"meta":{"status":"failure","statuscode":997},"data":[]}}"""))
-        for (attempt in 1..2) {
+        // A proxy's own refusal is not Nextcloud saying the app password is gone.
+        server.enqueue(MockResponse().setResponseCode(401).setHeader("Content-Type", "text/html").setBody("<html>who are you</html>"))
+        for (attempt in 1..3) {
             val e = runCatching { runBlocking { client.deleteAppPassword(NextcloudLogin(server.url("/"), "sam", "pass")) } }.exceptionOrNull()
             assertEquals(NextcloudException.Kind.Failed, (e as NextcloudException).kind)
         }
+        // Nextcloud's own refusal is: the app password is already gone.
+        server.enqueue(json("""{"ocs":{"meta":{"status":"failure","statuscode":997,"message":"Current user is not logged in"},"data":[]}}""", code = 401))
+        val gone = runCatching { runBlocking { client.deleteAppPassword(NextcloudLogin(server.url("/"), "sam", "pass")) } }.exceptionOrNull()
+        assertEquals(NextcloudException.Kind.SignedOut, (gone as NextcloudException).kind)
     }
 
     @Test
