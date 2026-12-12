@@ -115,6 +115,21 @@ class ChatLinksTest {
     }
 
     @Test
+    fun aLinkTheLengthCapCutsIntoIsNotTaken() {
+        // The cap falls inside the number: what is left would be someone else's.
+        val long = "x ".repeat(2040) + "https://wa.me/15551234567"
+        assertTrue(long.length > 4096)
+        assertEquals(Screen.ChatLinkForm(null, shared = "", sharedText = true), sharedLinkForm(long))
+        // A whole link before the cap is still found.
+        val early = "https://t.me/ana_b " + "x".repeat(5000)
+        assertEquals("https://t.me/ana_b", sharedLinkForm(early).shared)
+        // A cut that falls on a space keeps the word before it.
+        val onSpace = "y".repeat(4077) + " https://t.me/ana_b " + "z"
+        assertEquals(4096, onSpace.indexOf(" z"))
+        assertEquals("https://t.me/ana_b", sharedLinkForm(onSpace).shared)
+    }
+
+    @Test
     fun aLinkIsFoundInSharedTextWhateverIsJoinedOnAroundIt() {
         val cases = mapOf(
             "chat:https://t.me/ana_b" to "https://t.me/ana_b",
