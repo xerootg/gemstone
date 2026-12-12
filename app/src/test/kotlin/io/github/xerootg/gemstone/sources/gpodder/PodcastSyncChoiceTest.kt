@@ -33,6 +33,7 @@ import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.RecordedRequest
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -108,6 +109,22 @@ class PodcastSyncChoiceTest {
         sources.stopSyncingPodcastsWithNextcloud()
         withTimeout(5_000) { while (gpodder.requestCount < 2) delay(20) }
         assertTrue(NextcloudPodcasts.ID !in sources.servers.value)
+        assertEquals(null, prefs.get(NextcloudPodcasts.KEY))
+    }
+
+    @Test
+    fun anAnswerForAnAccountReplacedWhileItWasAskedChoosesNothing() = runBlocking {
+        val account = NextcloudAccount(prefs, FakeBox()).apply { save(NextcloudLogin(nextcloud.url("/"), "sam", "app-pass")) }
+        // The owner signs in as someone else while the first account's answer is on its way.
+        nextcloud.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                account.save(NextcloudLogin(nextcloud.url("/"), "kim", "other-pass"))
+                return MockResponse().setBody("""{"add":[],"remove":[],"timestamp":1}""")
+            }
+        }
+        val podcasts = NextcloudPodcasts(prefs, account, NextcloudCalls(http))
+        assertEquals(NextcloudPodcasts.CHANGED, podcasts.choose())
+        assertFalse(podcasts.chosen.value)
         assertEquals(null, prefs.get(NextcloudPodcasts.KEY))
     }
 

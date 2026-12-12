@@ -115,6 +115,19 @@ class NextcloudAccount(private val values: KeyValues, private val box: SecretBox
         if (isKept(kept)) write(now.copy(appPassword = null, keysReset = true))
     }
 
+    /**
+     * Runs [then] while [server] and [loginName] are still the account signed in, so no sign-in
+     * or sign-out can come between the check and what [then] does. False, and [then] not run,
+     * once they are not.
+     */
+    @Synchronized
+    fun whileSignedInAs(server: String, loginName: String, then: () -> Unit): Boolean {
+        val now = stored ?: return false
+        if (now.appPassword == null || now.server != server || now.loginName != loginName) return false
+        then()
+        return true
+    }
+
     /** Whether [sealed] is the sign-in kept: the same sealed app password, so no key store work. */
     fun isKept(sealed: Sealed): Boolean = stored?.appPassword != null && stored?.appPassword == sealed.appPassword
 

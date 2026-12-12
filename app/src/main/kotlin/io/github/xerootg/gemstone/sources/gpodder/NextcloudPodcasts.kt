@@ -63,8 +63,9 @@ class NextcloudPodcasts(private val values: KeyValues, private val account: Next
                 }
             }
         }
-        if (line == null) set(true)
-        return line
+        if (line != null) return line
+        // The answer is about the account asked: chosen only if that is still the one signed in.
+        return if (account.whileSignedInAs(state.server, state.loginName) { set(true) }) null else CHANGED
     }
 
     /** Stops using Nextcloud for podcast sync. */
@@ -101,6 +102,7 @@ class NextcloudPodcasts(private val values: KeyValues, private val account: Next
         const val SIGN_IN_AGAIN = "nextcloud turned down this phone's app password: sign in again in settings under accounts"
         const val NO_APP = "this nextcloud has no gpodder sync app: an admin can install it from nextcloud's app store"
         const val UNTRUSTED = "nextcloud's certificate is not trusted by this phone"
+        const val CHANGED = "the nextcloud account changed while it was being asked: try again"
         const val NOT_ANSWERING = "nextcloud's gpodder sync app answered with an error: try again later"
 
         /** Said of a gpodder account kept while Nextcloud keeps the podcasts in step. */
