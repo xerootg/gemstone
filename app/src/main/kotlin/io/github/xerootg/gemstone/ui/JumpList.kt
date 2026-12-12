@@ -22,6 +22,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.heading
@@ -142,6 +143,8 @@ internal fun JumpList(present: Set<String>, phase: OverlayPhase, progress: Overl
                 scaleY = ScrimOvershoot
             }
             .background(palette.background.copy(alpha = 0.92f))
+            // Touch and screen readers only: the keyboard closes the picker with back or its first slot.
+            .focusProperties { canFocus = false }
             .clickable(remember { MutableInteractionSource() }, indication = null, enabled = open, onClick = onDismiss),
     )
     Column(

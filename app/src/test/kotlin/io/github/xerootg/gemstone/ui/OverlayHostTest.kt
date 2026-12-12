@@ -7,6 +7,17 @@ import android.graphics.Color as AndroidColor
 import android.os.Looper
 import android.os.SystemClock
 import android.view.MotionEvent
+import android.view.KeyEvent
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.unit.dp
+import org.junit.Assert.assertFalse
 import android.view.View
 import android.view.ViewGroup
 import androidx.activity.ComponentActivity
@@ -39,6 +50,7 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.android.controller.ActivityController
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import org.robolectric.util.ReflectionHelpers
 import java.time.Duration
 
 /**
@@ -52,13 +64,29 @@ class OverlayHostTest {
     @get:Rule
     val screen = TestRecomposer()
 
+    // For a test that moves keyboard focus, which only reaches what has been laid out: lays the
+    // screen out as a frame on the phone would. The test's frame clock does not do that by itself.
+    private var layOut: (() -> Unit)? = null
+
     // Runs [millis] of frames, then lets what changed in the last of them reach the screen: state
-    // written by an animation is seen at the next frame.
+    // written by an animation is seen at the next frame. With [layOut] set, the screen is laid out
+    // between frames.
     private fun idle(millis: Long) {
-        Snapshot.sendApplyNotifications()
-        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(millis))
-        Snapshot.sendApplyNotifications()
-        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(34))
+        val step = layOut
+        if (step == null) {
+            Snapshot.sendApplyNotifications()
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(millis))
+            Snapshot.sendApplyNotifications()
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(34))
+            return
+        }
+        var left = millis + 34
+        while (left > 0) {
+            Snapshot.sendApplyNotifications()
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(minOf(8L, left)))
+            step()
+            left -= 8
+        }
     }
 
     private fun tap(controller: ActivityController<ComponentActivity>, x: Float, y: Float) {
@@ -79,8 +107,7 @@ class OverlayHostTest {
         try {
             controller.get().setContent(screen.recomposer) {
                 Box(Modifier.fillMaxSize()) {
-                    Box(Modifier.fillMaxSize().clickable { page++ })
-                    GemOverlayHost(value.value, OverlayKind.Menu) { _, phase, _ ->
+                    GemOverlayHost(value.value, OverlayKind.Menu, page = { Box(Modifier.fillMaxSize().clickable { page++ }) }) { _, phase, _ ->
                         if (phases.lastOrNull() != phase) phases += phase
                         // A scrim that takes every touch while the overlay is open.
                         Box(
@@ -126,7 +153,7 @@ class OverlayHostTest {
             controller.get().setContent(screen.recomposer) {
                 CompositionLocalProvider(LocalPalette provides gemPalette(true, GemAccents[0].second)) {
                     ProvideGemType(gemUnits(1f)) {
-                        Box(Modifier.fillMaxSize().background(Color.Black)) { GemOverlays(state) }
+                        Box(Modifier.fillMaxSize().background(Color.Black)) { GemOverlays(state) {} }
                     }
                 }
             }
@@ -155,7 +182,7 @@ class OverlayHostTest {
             controller.get().setContent(screen.recomposer) {
                 CompositionLocalProvider(LocalPalette provides gemPalette(true, GemAccents[0].second)) {
                     ProvideGemType(gemUnits(1f)) {
-                        Box(Modifier.fillMaxSize().background(Color.Black)) { GemOverlays(state) }
+                        Box(Modifier.fillMaxSize().background(Color.Black)) { GemOverlays(state) {} }
                     }
                 }
             }
@@ -181,10 +208,7 @@ class OverlayHostTest {
         controller.get().setContent(screen.recomposer) {
             CompositionLocalProvider(LocalPalette provides gemPalette(true, GemAccents[0].second), LocalOverlay provides state) {
                 ProvideGemType(gemUnits(1f)) {
-                    Box(Modifier.fillMaxSize().background(Color.Black)) {
-                        page()
-                        GemOverlays(state)
-                    }
+                    Box(Modifier.fillMaxSize().background(Color.Black)) { GemOverlays(state, page) }
                 }
             }
         }
@@ -253,7 +277,7 @@ class OverlayHostTest {
         var confirmed = 0
         var cancelled = 0
         val controller = launcher(OverlayState()) {
-            GemOverlayHost(asking.value, OverlayKind.Sheet) { _, phase, progress ->
+            GemOverlayHost(asking.value, OverlayKind.Sheet, page = {}) { _, phase, progress ->
                 GemHoldSheet(phase, progress, "unlock door?", "hold to unlock", "press and hold", askCode = false, onConfirmed = {
                     asking.value = null
                     confirmed++
@@ -455,7 +479,7 @@ class OverlayHostTest {
     fun theHoldSheetIsAnnouncedByItsTitle() {
         val asking = mutableStateOf<String?>(null)
         val controller = launcher(OverlayState()) {
-            GemOverlayHost(asking.value, OverlayKind.Sheet) { _, phase, progress ->
+            GemOverlayHost(asking.value, OverlayKind.Sheet, page = {}) { _, phase, progress ->
                 GemHoldSheet(phase, progress, "unlock door?", "hold to unlock", "press and hold", askCode = false, onConfirmed = {}, onCancel = {})
             }
         }
@@ -468,11 +492,179 @@ class OverlayHostTest {
         }
     }
 
-    // Every node of the composition's semantics, merged as a screen reader reads them.
-    private fun semantics(controller: ActivityController<ComponentActivity>): List<SemanticsNode> {
+    // A page of two rows that count their presses and say whether they hold focus, the first of
+    // which an overlay is opened from. With [keyboard] the phone has left touch mode from the start,
+    // as it does at a key press; otherwise [useKeyboard] leaves it later.
+    private inner class KeyboardPage(private val keyboard: Boolean = true) {
+        val trigger = FocusRequester()
+        var presses = 0
+        var triggerFocused = false
+        var otherFocused = false
+        private var view: View? = null
+
+        @Composable
+        fun Draw() {
+            val here = LocalView.current
+            SideEffect {
+                view = here
+                if (keyboard) useKeyboard()
+            }
+            Column {
+                Box(
+                    Modifier.size(100.dp).focusRequester(trigger).onFocusChanged { triggerFocused = it.isFocused }.clickable { presses++ },
+                )
+                Box(Modifier.size(100.dp).onFocusChanged { otherFocused = it.isFocused }.clickable { presses++ })
+            }
+        }
+
+        // What the window does as a key comes in while in touch mode.
+        fun useKeyboard() = touchMode(false)
+
+        // Back in touch mode, which outlasts the test's window and would reach the next test's.
+        fun useTouch() = touchMode(true)
+
+        private fun touchMode(on: Boolean) {
+            ReflectionHelpers.callInstanceMethod<Boolean>(
+                view!!.rootView.parent,
+                "ensureTouchModeLocally",
+                ReflectionHelpers.ClassParameter.from(Boolean::class.javaPrimitiveType, on),
+            )
+        }
+
+        val pageFocused get() = triggerFocused || otherFocused
+    }
+
+    private fun press(controller: ActivityController<ComponentActivity>, code: Int, times: Int = 1) {
+        val view = controller.get().window.decorView
+        repeat(times) {
+            view.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, code))
+            view.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, code))
+            idle(20)
+        }
+    }
+
+    // The text of whatever a screen reader would find focused, if anything is.
+    private fun focusedText(controller: ActivityController<ComponentActivity>): String? =
+        semantics(controller).firstOrNull { it.config.getOrNull(SemanticsProperties.Focused) == true }?.let { node ->
+            node.config.getOrNull(SemanticsProperties.Text)?.joinToString { it.text }
+                ?: node.children.flatMap { child -> child.config.getOrNull(SemanticsProperties.Text).orEmpty() }.joinToString { it.text }
+        }
+
+    @Test
+    fun anOpenMenuTakesFocusKeepsTabAndEnterOffThePageAndHandsFocusBack() {
+        val state = OverlayState()
+        val keys = KeyboardPage()
+        val ran = ArrayList<String>()
+        val controller = launcher(state) { keys.Draw() }
+        layOut = { composeRoot(controller).measureAndLayoutForTest() }
+        try {
+            keys.trigger.requestFocus()
+            idle(50)
+            assertTrue("the trigger holds focus to begin with", keys.triggerFocused)
+            state.show("title", listOf(MenuAction("entry") { ran += "entry" }, MenuAction("other") { ran += "other" }))
+            idle(16)
+            assertFalse("the page lets go as the menu opens", keys.pageFocused)
+            idle(500)
+            assertEquals("the open menu takes focus at its first entry", "entry", focusedText(controller))
+            // However often Tab or an arrow is pressed, focus stays in the menu.
+            press(controller, KeyEvent.KEYCODE_TAB, 5)
+            press(controller, KeyEvent.KEYCODE_DPAD_UP, 3)
+            assertFalse(keys.pageFocused)
+            val focused = focusedText(controller)
+            assertTrue("focus is on $focused", focused == "entry" || focused == "other")
+            press(controller, KeyEvent.KEYCODE_ENTER)
+            assertEquals("enter runs the focused entry, not a row behind", listOf(focused) to 0, ran to keys.presses)
+            idle(500)
+            assertTrue("focus returns to what the menu was opened from", keys.triggerFocused)
+            press(controller, KeyEvent.KEYCODE_ENTER)
+            assertEquals("with the menu gone the page answers again", 1, keys.presses)
+        } finally {
+            keys.useTouch()
+            controller.pause().stop().destroy()
+        }
+    }
+
+    @Test
+    fun theKeyboardTakenUpUnderAnOverlayOpenedByTouchLandsOnIt() {
+        val state = OverlayState()
+        val keys = KeyboardPage(keyboard = false)
+        val controller = launcher(state) { keys.Draw() }
+        layOut = { composeRoot(controller).measureAndLayoutForTest() }
+        try {
+            state.ask(Question("sure?", "do it") {})
+            idle(800)
+            assertEquals("a touch leaves focus alone", null, focusedText(controller))
+            keys.useKeyboard()
+            idle(50)
+            press(controller, KeyEvent.KEYCODE_TAB, 2)
+            assertFalse(keys.pageFocused)
+            assertEquals("do it", focusedText(controller))
+            press(controller, KeyEvent.KEYCODE_ENTER)
+            assertEquals(null to 0, state.question to keys.presses)
+        } finally {
+            keys.useTouch()
+            controller.pause().stop().destroy()
+        }
+    }
+
+    @Test
+    fun anOverlayReopenedPartWayThroughItsCloseOpensAgainAndStillHandsFocusBack() {
+        val value = mutableStateOf<String?>(null)
+        val keys = KeyboardPage()
+        var phase: OverlayPhase? = null
+        var taps = 0
+        val controller = launcher(OverlayState()) {
+            GemOverlayHost(value.value, OverlayKind.Sheet, page = { keys.Draw() }) { _, now, progress ->
+                phase = now
+                GemConfirmSheet("sure?", "do it", "cancel", now, progress, onCancel = { value.value = null }) {
+                    taps++
+                    value.value = null
+                }
+            }
+        }
+        layOut = { composeRoot(controller).measureAndLayoutForTest() }
+        try {
+            keys.trigger.requestFocus()
+            idle(50)
+            value.value = "one"
+            idle(800)
+            assertEquals("do it", focusedText(controller))
+            value.value = null
+            idle(100)
+            assertEquals("closing, it is still drawn", OverlayPhase.Closing, phase)
+            assertTrue("focus is back on the trigger as the close begins", keys.triggerFocused)
+            value.value = "two"
+            idle(16)
+            assertFalse("reopened, the page lets go again", keys.pageFocused)
+            idle(800)
+            assertEquals(OverlayPhase.Open, phase)
+            assertEquals("the reopened sheet takes focus", "do it", focusedText(controller))
+            // Two buttons: four Tabs bring focus round to the first again, never onto the page.
+            press(controller, KeyEvent.KEYCODE_TAB, 4)
+            assertFalse(keys.pageFocused)
+            assertEquals("do it", focusedText(controller))
+            press(controller, KeyEvent.KEYCODE_ENTER)
+            assertEquals(1 to 0, taps to keys.presses)
+            idle(800)
+            assertTrue(keys.triggerFocused)
+        } finally {
+            keys.useTouch()
+            controller.pause().stop().destroy()
+        }
+    }
+
+    private fun composeRoot(controller: ActivityController<ComponentActivity>): ViewRootForTest {
         fun find(view: View): ViewRootForTest? =
             view as? ViewRootForTest ?: (view as? ViewGroup)?.let { group -> (0 until group.childCount).firstNotNullOfOrNull { find(group.getChildAt(it)) } }
+        return find(controller.get().window.decorView)!!
+    }
+
+    // Every node of the composition's semantics, merged as a screen reader reads them.
+    private fun semantics(controller: ActivityController<ComponentActivity>): List<SemanticsNode> {
         fun walk(node: SemanticsNode): List<SemanticsNode> = listOf(node) + node.children.flatMap(::walk)
-        return walk(find(controller.get().window.decorView)!!.semanticsOwner.rootSemanticsNode)
+        val root = composeRoot(controller)
+        // Lays out what changed since the last frame first, as a frame would before anything reads it.
+        root.measureAndLayoutForTest()
+        return walk(root.semanticsOwner.rootSemanticsNode)
     }
 }

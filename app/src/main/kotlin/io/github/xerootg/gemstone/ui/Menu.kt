@@ -28,6 +28,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
@@ -106,6 +107,8 @@ internal fun MenuPanel(
             }
             // Light enough that the page stays readable behind the panel.
             .background(palette.background.copy(alpha = 0.4f))
+            // Touch and screen readers only: the keyboard closes the menu with back.
+            .focusProperties { canFocus = false }
             .clickable(remember { MutableInteractionSource() }, indication = null, enabled = open, onClickLabel = "close menu") { close {} },
     )
     Box(

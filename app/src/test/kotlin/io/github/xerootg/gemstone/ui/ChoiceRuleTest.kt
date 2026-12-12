@@ -26,9 +26,9 @@ class ChoiceRuleTest {
 
     /**
      * The accent is read only for marks that are not a list's words: a text cursor, a calendar's
-     * own colour mark, a tile's fill, the letter under the finger on the index, and the hold
-     * sheet's filling control and turned-over palette. Each place allowed is one declaration, so a
-     * new use elsewhere in the same file is still caught.
+     * own colour mark, a tile's fill, the letter under the finger on the index, a sheet's
+     * turned-over palette and the hold button's filling line. Each place allowed is one
+     * declaration, so a new use elsewhere in the same file is still caught.
      */
     @Test
     fun theAccentIsReadOnlyForLinesFillsAndThePressHighlight() {
@@ -38,8 +38,8 @@ class ChoiceRuleTest {
             "calendar/CalendarViews.kt#ColourMark", // a calendar without a colour of its own
             "home/HomeScreen.kt#InitialTile", // a tile's fill behind its initial
             "ui/AlphabetScrubber.kt#AlphabetScrubber", // the letter under the finger
-            "ui/HoldSheet.kt#GemHoldSheet", // the panel's palette, turned over
-            "ui/HoldSheet.kt#HoldControl", // the control filling while held
+            "ui/Sheet.kt#SheetPanel", // a sheet's palette, turned over
+            "ui/HoldSheet.kt#HoldButton", // the hold button's line filling while held
         )
         val read = Regex("""\b(?:palette|LocalPalette\.current|outer)\.accent\b""")
         val found = sources.flatMap { (path, text) ->
