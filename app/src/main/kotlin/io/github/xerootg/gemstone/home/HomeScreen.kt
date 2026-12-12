@@ -560,15 +560,27 @@ private fun NowPlayingTile(now: Playable, pauses: Boolean, onOpen: () -> Unit, o
     val hold = rememberHold(deepen = GemMotion.HoldMenu)
     val song = nowPlayingLine(now)
     val cover = gemUnits(TileCover)
-    val menu = {
-        overlay.show(
-            song,
-            listOf(
-                MenuAction("open now playing", run = onOpen),
-                MenuAction(if (pauses) "pause" else "play", run = onPlayPause),
-                MenuAction("clear queue", run = onClear),
-            ),
+    val actions = {
+        listOf(
+            MenuAction("open now playing", run = onOpen),
+            MenuAction(if (pauses) "pause" else "play", run = onPlayPause),
+            MenuAction("clear queue", run = onClear),
         )
+    }
+    // The entries this tile last showed, so a change of what play and pause will do renames the
+    // entry in place while its menu is open, and leaves any other overlay alone.
+    val shown = remember { arrayOfNulls<List<MenuAction>>(1) }
+    val menu = {
+        val entries = actions()
+        shown[0] = entries
+        overlay.show(song, entries)
+    }
+    LaunchedEffect(pauses) {
+        val open = shown[0] ?: return@LaunchedEffect
+        if (overlay.actions !== open) return@LaunchedEffect
+        val entries = actions()
+        shown[0] = entries
+        overlay.update(entries)
     }
     // The menu waits for the hold's second stage, so the frame has built up before it opens.
     HoldTiming {
