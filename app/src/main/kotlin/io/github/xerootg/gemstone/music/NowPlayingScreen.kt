@@ -364,7 +364,7 @@ private fun NowPlayingPage(
                 firstRoom,
                 onTap = openArtist,
                 onHold = { actions.songMenu(item) },
-                nameModifier = Modifier.trackPlace(artistPlace),
+                firstLine = Modifier.trackPlace(artistPlace),
             )
             RowText(item.album.orEmpty(), GemType.Big.copy(shadow = Shaded), palette.text, Modifier.baselineAt(lines.albumBaseline))
         }
@@ -849,7 +849,7 @@ internal fun TitleBlock(
  * lines grows upward past the top of its place, so the press area grows up with it, over the first
  * line's room alone ([firstRoom] units wide), and every drawn line takes the finger without the
  * area reaching across noise control's column beside a first line kept short of it.
- * [nameModifier] is the drawn lines'.
+ * [firstLine] is the first drawn line's own, which the artist page's header grows from.
  */
 @Composable
 internal fun ArtistName(
@@ -859,12 +859,12 @@ internal fun ArtistName(
     firstRoom: Float,
     onTap: (() -> Unit)?,
     onHold: () -> Unit,
-    nameModifier: Modifier = Modifier,
+    firstLine: Modifier = Modifier,
 ) {
     val palette = LocalPalette.current
     val press = rememberPressGlow(ArtistGlowOut)
     PressHold(press, onTap, onHold, tapLabel = "open the artist", holdLabel = SongMenuLabel, modifier = Modifier.fillMaxWidth()) {
-        WrapScrollText(lines, whole, GemType.BigHeavy, palette.text, firstBaseline, ArtistLinePitch, nameModifier, glow = press::level)
+        WrapScrollText(lines, whole, GemType.BigHeavy, palette.text, firstBaseline, ArtistLinePitch, glow = press::level, firstLine = firstLine)
     }
     val above = artistReachAbove(firstBaseline)
     if (above > 0f) {

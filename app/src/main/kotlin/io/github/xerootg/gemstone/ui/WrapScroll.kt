@@ -101,7 +101,8 @@ private const val ScrollRounds = 3
  * times round, after a moment's pause, then rests at its start; with the system's animations
  * removed it does not move at all. A screen reader hears [whole], the text as written, once,
  * so a word broken across lines is still read as one word. [glow] lights every line as a pressed
- * row's name lights.
+ * row's name lights. [firstLine] is the first drawn line's own, for whatever needs where that line
+ * alone sits rather than the whole block.
  */
 @Composable
 fun WrapScrollText(
@@ -113,6 +114,7 @@ fun WrapScrollText(
     pitch: Float,
     modifier: Modifier = Modifier,
     glow: (() -> Float)? = null,
+    firstLine: Modifier = Modifier,
 ) {
     val speed = gemUnits(ScrollSpeed)
     val gap = gemUnits(ScrollGap)
@@ -121,7 +123,7 @@ fun WrapScrollText(
     Box(modifier.clearAndSetSemantics { text = AnnotatedString(whole) }) {
         lines.lines.forEachIndexed { i, line ->
             val last = i == lines.lines.lastIndex
-            val place = Modifier.baselineAt(firstBaseline + pitch * i)
+            val place = Modifier.baselineAt(firstBaseline + pitch * i).then(if (i == 0) firstLine else Modifier)
             val move = if (last && lines.scrolls && !still) {
                 Modifier.basicMarquee(iterations = ScrollRounds, spacing = MarqueeSpacing(gap), velocity = speed)
             } else {

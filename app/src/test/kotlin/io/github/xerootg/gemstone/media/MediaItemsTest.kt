@@ -41,6 +41,13 @@ class MediaItemsTest {
         assertEquals(track.uri, back.uri)
         assertEquals(330_000L, back.durationMs)
         assertFalse(back.spoken)
+        assertNull(back.artistId)
+    }
+
+    @Test
+    fun aTracksLinkedArtistReadsBack() {
+        val artist = MediaId("subsonic-1", MediaId.Kind.Artist, "ar-9")
+        assertEquals(artist, track.copy(artistId = artist).toMediaItem().toPlayable()!!.artistId)
     }
 
     @Test

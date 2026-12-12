@@ -83,7 +83,7 @@ fun unratableLine(why: Unratable): String = when (why) {
 fun artistFor(song: Playable, artists: List<Artist>): Artist? {
     val name = song.subtitle
     if (song.spoken || ArtistNames.placeholder(name)) return null
-    (song as? Track)?.artistId?.let { linked -> artists.firstOrNull { it.id == linked }?.let { return it } }
+    song.artistId?.let { linked -> artists.firstOrNull { it.id == linked }?.let { return it } }
     return ArtistNames.pick(name, artists.filter { it.id.source == song.id.source }) { it.name }
 }
 
