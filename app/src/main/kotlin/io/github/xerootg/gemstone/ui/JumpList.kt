@@ -10,7 +10,10 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -143,11 +146,15 @@ internal fun JumpList(present: Set<String>, phase: OverlayPhase, progress: Overl
     )
     Column(
         Modifier
-            .padding(start = gemUnits(PickerLeft), top = top)
             .graphicsLayer {
                 translationY = unit.toPx() * pickerGridOffset(progress.arrival(), progress.departure())
                 alpha = pickerGridAlpha(progress.arrival(), progress.departure())
-            },
+            }
+            // On a short screen (a phone on its side) the grid is taller than the window, so it
+            // scrolls while open and every letter can still be reached.
+            .verticalScroll(rememberScrollState(), enabled = open)
+            .padding(start = gemUnits(PickerLeft), top = top)
+            .navigationBarsPadding(),
     ) {
         (listOf<String?>(null) + IndexLetters.map { it.toString() }).chunked(4).forEach { slots ->
             // Each tile's outline is smaller than its slot, which leaves the gaps between them.
