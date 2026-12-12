@@ -93,6 +93,7 @@ fun GemPivot(
         onDispose { }
     }
     LaunchedEffect(pivot) { pivot.holdSection { names.value } }
+    LaunchedEffect(pivot) { pivot.easeLeaves() }
     // A field has no business keeping the keyboard up for a section being left, so moving
     // between sections takes focus away first, and so does a pull on the content.
     val focus = LocalFocusManager.current
@@ -140,12 +141,10 @@ fun GemPivot(
                     // Where this page sits, in pages from the one in view; the pager's own place
                     // for it is taken back out, so only the section change and a pull move it.
                     val away = index - pager.currentPage - pager.currentPageOffsetFraction
-                    val at = movesOf.value(pivot.sectionOf(index)).at(away, entering = index == pivot.arriving)
-                    val held = when (index) {
-                        pivot.heldPage -> pivot.held
-                        pivot.leavingPage -> pivot.leaving
-                        else -> 0f
-                    }
+                    val arrival = pivot.arrival?.takeIf { it.page == index }
+                    val at = movesOf.value(pivot.sectionOf(index)).at(away, entering = arrival != null, cutAt = arrival?.cutAt)
+                    // A finger's pull and what is still easing out of pulls that sent it away.
+                    val held = (if (index == pivot.heldPage) pivot.held else 0f) + pivot.leaving(index)
                     translationX = -away * size.width + canvasPx(at.x, size.width) + held
                     alpha = at.alpha
                 },

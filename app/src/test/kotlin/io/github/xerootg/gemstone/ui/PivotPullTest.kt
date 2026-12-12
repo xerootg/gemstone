@@ -10,6 +10,7 @@ import android.view.View
 import android.view.ViewGroup
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.MutatePriority
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.CompositionLocalProvider
@@ -33,6 +34,7 @@ import io.github.xerootg.gemstone.motion.LocalScreenMotion
 import io.github.xerootg.gemstone.motion.LocalTransition
 import io.github.xerootg.gemstone.motion.Phase
 import io.github.xerootg.gemstone.motion.ScreenMotion
+import io.github.xerootg.gemstone.motion.SectionMoves
 import io.github.xerootg.gemstone.motion.TransitionScope
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -46,6 +48,7 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.android.controller.ActivityController
 import org.robolectric.annotation.Config
 import java.time.Duration
+import kotlin.math.abs
 
 /**
  * A twist on a page, composed for real: a finger on the content pulls only the section in view,
@@ -75,7 +78,16 @@ class PivotPullTest {
         shadowOf(Looper.getMainLooper()).idle()
     }
 
-    private fun compose(): Pair<ActivityController<ComponentActivity>, Seen> {
+    /** Draws a frame with no time passing, so nothing animating moves on. */
+    private fun frame(controller: ActivityController<ComponentActivity>) {
+        Snapshot.sendApplyNotifications()
+        shadowOf(Looper.getMainLooper()).idle()
+        val view = controller.get().window.decorView
+        view.draw(Canvas(Bitmap.createBitmap(view.width.coerceAtLeast(1), view.height.coerceAtLeast(1), Bitmap.Config.ARGB_8888)))
+        shadowOf(Looper.getMainLooper()).idle()
+    }
+
+    private fun compose(sectionMoves: (Int) -> SectionMoves = { SectionMoves.Standard }): Pair<ActivityController<ComponentActivity>, Seen> {
         val seen = Seen()
         val controller = Robolectric.buildActivity(ComponentActivity::class.java).setup()
         val tabs = listOf("artists", "albums", "songs")
@@ -83,7 +95,7 @@ class PivotPullTest {
             CompositionLocalProvider(LocalTransition provides seen.transition.value, LocalScreenMotion provides ScreenMotion.SectionList) {
                 GemScreen("music", contentTop = StripTop) {
                     seen.pivot = rememberPivotState { tabs.size }
-                    GemPivot(tabs, pivot = seen.pivot) { section ->
+                    GemPivot(tabs, pivot = seen.pivot, sectionMoves = sectionMoves) { section ->
                         seen.composed += section
                         Box(Modifier.fillMaxSize().onGloballyPositioned { seen.content[section] = it })
                     }
@@ -186,15 +198,36 @@ class PivotPullTest {
     fun twoFlicksQuickerThanAChangeGoTwoSections() {
         val (controller, seen) = compose()
         try {
+            val start = seen.pivot.pager.currentPage
             drag(controller, dx = -8f, steps = 8, stepMillis = 4, lift = true)
             // Well inside the change's 14 frames, the next flick lands on the section arriving.
             shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(80))
             assertTrue("the first change still running", seen.pivot.pager.isScrollInProgress)
-            drag(controller, dx = -8f, steps = 8, stepMillis = 4, lift = true)
+            drag(controller, dx = -8f, steps = 8, stepMillis = 4, lift = false)
+            frame(controller)
+            // Letting go hands both pulls on: the section sent away first is still easing out
+            // in view, and neither it nor the one now sent away moves at that moment beyond what
+            // its own easing out moves it (the test's clock runs on a little as the finger lifts).
+            val pager = seen.pivot.pager
+            val place = pager.currentPage + pager.currentPageOffsetFraction
+            val first = seen.shown(0).left
+            val second = seen.shown(1).left
+            val firstOff = seen.pivot.leaving(start)
+            val secondOff = seen.pivot.held + seen.pivot.leaving(start + 1)
+            assertTrue("the first is still easing out", firstOff != 0f)
+            val view = controller.get().window.decorView
+            view.dispatchTouchEvent(MotionEvent.obtain(lastDown, lastTouch, MotionEvent.ACTION_UP, 300f - 64f, 500f, 0))
+            frame(controller)
+            assertEquals("the pages have not moved yet", place, pager.currentPage + pager.currentPageOffsetFraction, 0.0001f)
+            assertTrue("the first still easing out", seen.pivot.leaving(start) != 0f)
+            assertEquals("the first section sent away moves only by its easing", first + seen.pivot.leaving(start) - firstOff, seen.shown(0).left, 0.5f)
+            assertEquals(0f, seen.pivot.held, 0f)
+            assertEquals("the second section sent away moves only by its easing", second + seen.pivot.leaving(start + 1) - secondOff, seen.shown(1).left, 0.5f)
+            assertTrue("and has hardly begun to", abs(seen.pivot.leaving(start + 1) - secondOff) < abs(secondOff) / 2f)
             settle(controller)
             assertEquals(2, seen.pivot.settledSection)
             assertEquals(0f, seen.pivot.held, 0f)
-            assertEquals(0f, seen.pivot.leaving, 0f)
+            assertFalse(seen.pivot.anyLeaving)
         } finally {
             controller.pause().stop().destroy()
         }
@@ -211,16 +244,57 @@ class PivotPullTest {
             val start = seen.pivot.pager.currentPage
             screen.launch { seen.pivot.toPage(start + 1) }
             shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(32))
-            assertEquals(start + 1, seen.pivot.arriving)
+            assertEquals(start + 1, seen.pivot.arrival?.page)
             settle(controller)
-            assertEquals(null, seen.pivot.arriving)
+            assertEquals(null, seen.pivot.arrival)
             screen.launch { seen.pivot.pager.scrollToPage(start + 1, 0.4f) }
             settle(controller)
             screen.launch { seen.pivot.toPage(start + 2) }
             shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(32))
-            assertEquals(null, seen.pivot.arriving)
+            assertEquals(null, seen.pivot.arrival)
             settle(controller)
             assertEquals(start + 2, seen.pivot.pager.currentPage)
+        } finally {
+            controller.pause().stop().destroy()
+        }
+    }
+
+    /**
+     * Grabbing the strip while a slow-start section is on its way in stops the change where it
+     * is; the section stays exactly where it was shown, and the change the strip lets go to
+     * carries it on from there without a jump back.
+     */
+    @Test
+    fun aSlowStartArrivalCutShortByTheStripStaysWhereItWas() {
+        val (controller, seen) = compose { if (it == 1) SectionMoves.SlowStart else SectionMoves.Standard }
+        try {
+            val rest = seen.shown(0).left
+            val start = seen.pivot.pager.currentPage
+            screen.launch { seen.pivot.toPage(start + 1) }
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(80))
+            frame(controller)
+            val away = start + 1 - seen.pivot.pager.currentPage - seen.pivot.pager.currentPageOffsetFraction
+            assertTrue("part way in: $away", away > 0.05f && away < 0.95f)
+            val before = seen.shown(1).left
+            // The strip takes the pages as a finger goes down on it, as its drag does.
+            screen.launch { seen.pivot.pager.scroll(MutatePriority.UserInput) { } }
+            frame(controller)
+            assertFalse(seen.pivot.pager.isScrollInProgress)
+            assertEquals(away, seen.pivot.arrival?.cutAt ?: Float.NaN, 0.0001f)
+            assertEquals("stays where it was shown", before, seen.shown(1).left, 0.5f)
+            // Let go, the strip's change carries it on toward its place without turning back.
+            screen.launch { seen.pivot.toPage(start + 1) }
+            var last = before
+            repeat(20) {
+                shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(16))
+                frame(controller)
+                val now = seen.shown(1).left
+                assertTrue("moving in, $now after $last", now <= last + 0.5f)
+                last = now
+            }
+            settle(controller)
+            assertEquals(rest, seen.shown(1).left, 0.5f)
+            assertEquals(null, seen.pivot.arrival)
         } finally {
             controller.pause().stop().destroy()
         }

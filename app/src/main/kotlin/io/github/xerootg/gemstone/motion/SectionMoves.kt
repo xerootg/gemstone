@@ -14,19 +14,32 @@ import kotlin.math.sign
  *
  * A section whose content should hold back as it arrives from the right (a grid of covers, say)
  * gives a slow-start [enterFromRight]; it is used only in a timed change, so content dragged by
- * the strip follows the finger directly.
+ * the strip follows the finger directly. A change cut short part way (the strip grabbed) hands
+ * that section over to the change's own curve gradually rather than all at once.
  */
 data class SectionMoves(val enterFromRight: Easing = Ease) {
     /**
      * Where content [away] sections from the place in view is drawn, as an offset in units and an
      * opacity. [entering] is true for the section a timed change moving on is bringing in from
      * the right, whose way in follows [enterFromRight] in place of the change's own curve.
+     * [cutAt] is where that section stood, in sections from the place in view, when its change
+     * was cut short: from there on it is drawn on a straight run from where it was shown then to
+     * fully in view one way and fully out the other, so it never jumps between the curves.
      */
-    fun at(away: Float, entering: Boolean = false): SectionPlacement {
+    fun at(away: Float, entering: Boolean = false, cutAt: Float? = null): SectionPlacement {
         val inView = 1f - abs(away).coerceIn(0f, 1f)
-        // The change runs the pages on [Ease]; undoing that recovers its clock for another curve.
-        val shown = if (entering && away > 0f && enterFromRight != Ease) enterFromRight.transform(Ease.inverse(inView)) else inView
+        val shown = if (entering && away > 0f && enterFromRight != Ease) arriving(inView, cutAt) else inView
         return SectionPlacement(x = away.sign * (1f - shown) * Slide, alpha = shown)
+    }
+
+    // The change runs the pages on [Ease]; undoing that recovers its clock for another curve.
+    private fun onOwnCurve(inView: Float): Float = enterFromRight.transform(Ease.inverse(inView))
+
+    private fun arriving(inView: Float, cutAt: Float?): Float {
+        val cut = cutAt?.let { 1f - it }?.takeIf { it > 0f && it < 1f } ?: return onOwnCurve(inView)
+        val then = onOwnCurve(cut)
+        val shown = if (inView <= cut) inView / cut * then else then + (inView - cut) / (1f - cut) * (1f - then)
+        return shown.coerceIn(0f, 1f)
     }
 
     companion object {

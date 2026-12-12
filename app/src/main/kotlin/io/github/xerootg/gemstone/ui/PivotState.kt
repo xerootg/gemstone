@@ -11,6 +11,7 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -19,16 +20,16 @@ import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
+import io.github.xerootg.gemstone.motion.GemMotion
 import io.github.xerootg.gemstone.motion.GemRelease
 import io.github.xerootg.gemstone.motion.RubberBand
 import io.github.xerootg.gemstone.motion.SectionMoves
 import io.github.xerootg.gemstone.motion.SectionPull
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CoroutineStart
-import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.first
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.floor
@@ -203,30 +204,37 @@ class PivotState internal constructor(
     }
 
     /**
-     * The page a timed change moving on is bringing in from the right, while it runs, so that
-     * section can arrive on its own curve.
+     * The section a timed change moving on is bringing in from the right, while it runs, so that
+     * section can arrive on its own curve; and where it stood when that change was cut short.
      */
-    internal var arriving by mutableStateOf<Int?>(null)
+    internal var arrival by mutableStateOf<Arrival?>(null)
         private set
 
-    // Counts timed changes, so only the latest one clears [arriving] when it ends.
+    // Counts timed changes, so only the latest one settles [arrival] when it ends.
     private var changes = 0
 
     /**
      * The one timed change of section, to [page]. Only a change that starts from rest brings a
      * section in on its own curve: one started part way (a strip let go mid-drag, or a change
      * taking over from another) would make that section jump to the other curve, so it keeps
-     * the curves already in use and the new section comes in on the change's own.
+     * the curves already in use and the new section comes in on the change's own. A change cut
+     * short (the strip grabbed) leaves its section where it stood, handing it over to the
+     * change's curve from there on, and the next change that comes to rest ends the arrival.
      */
     internal suspend fun toPage(page: Int) {
         val change = ++changes
-        if (abs(pager.currentPageOffsetFraction) < AtRest) arriving = page.takeIf { it > pager.currentPage }
+        if (atRest()) arrival = if (page > pager.currentPage) Arrival(page) else null
         try {
             pager.animateScrollToPage(page, animationSpec = SectionMoves.change())
         } finally {
-            if (change == changes) arriving = null
+            if (change == changes) arrival = arrival?.let { if (atRest()) null else it.cut(placeOf(it.page)) }
         }
     }
+
+    private fun atRest(): Boolean = abs(pager.currentPageOffsetFraction) < AtRest
+
+    /** Where [page] stands, in pages from the place in view. */
+    private fun placeOf(page: Int): Float = page - pager.currentPage - pager.currentPageOffsetFraction
 
     /** How far a finger holds the content of [heldPage] off its place, in pixels, negative to the left. */
     internal var held by mutableFloatStateOf(0f)
@@ -235,21 +243,54 @@ class PivotState internal constructor(
     internal var heldPage by mutableIntStateOf(0)
         private set
 
-    /**
-     * How far the content of [leavingPage] still stands off its place from the pull that sent it
-     * away: it eases out as that section leaves, apart from whatever a new finger does.
-     */
-    internal var leaving by mutableFloatStateOf(0f)
-        private set
+    // How far the content of each page a pull sent away still stands off its place, by page, as
+    // it eases out on its own clock, apart from whatever a finger or the pages do meanwhile.
+    private val leaves = mutableStateMapOf<Int, Float>()
+    private val leaveRuns = HashMap<Int, Leave>()
 
-    internal var leavingPage by mutableIntStateOf(-1)
-        private set
+    /** How far the content of [page] still stands off its place from pulls that sent it away. */
+    internal fun leaving(page: Int): Float = leaves[page] ?: 0f
+
+    /** Whether any page is still easing back from a pull that sent it away. */
+    internal val anyLeaving: Boolean get() = leaves.isNotEmpty()
+
+    /**
+     * Lets the pull of [offset] pixels on [page] ease out on its own, on top of whatever that page
+     * still had easing out, so nothing it shows jumps when the finger's pull moves to another page.
+     */
+    private fun leave(page: Int, offset: Float) {
+        if (offset == 0f) return
+        val from = leaving(page) + offset
+        leaves[page] = from
+        leaveRuns[page] = Leave(from)
+    }
+
+    /**
+     * Eases out every page's leftover pull over a section change, each from when it was sent
+     * away. It runs for as long as the twist is shown; leftovers wait while it is not.
+     */
+    internal suspend fun easeLeaves() {
+        while (true) {
+            snapshotFlow { leaves.isNotEmpty() }.first { it }
+            while (leaveRuns.isNotEmpty()) {
+                withFrameNanos { now ->
+                    val done = mutableListOf<Int>()
+                    for ((page, run) in leaveRuns) {
+                        if (run.start < 0L) run.start = now
+                        val through = (now - run.start) / (GemMotion.SectionChange * 1_000_000f)
+                        if (through >= 1f) done += page else leaves[page] = run.from * (1f - SectionMoves.Ease.transform(through))
+                    }
+                    done.forEach {
+                        leaveRuns.remove(it)
+                        leaves.remove(it)
+                    }
+                }
+            }
+        }
+    }
 
     // A finger takes the pull from a settle still running, and a settle waits for no finger.
     private val pull = MutatorMutex()
-
-    // A newer leave takes over from an older one still easing out.
-    private val leave = MutatorMutex()
 
     /**
      * Runs [block] while it holds the pull, with [priority] against what holds it already. A
@@ -265,11 +306,12 @@ class PivotState internal constructor(
 
     /**
      * Puts the pull on the section in view or arriving. A pull still settling on another page
-     * (the strip moved the twist under it) is dropped: that page is on its way out of view.
+     * (the strip moved the twist under it) eases out on its own as that page leaves view.
      */
     private fun anchor() {
         val page = pager.targetPage
         if (page != heldPage) {
+            leave(heldPage, held)
             held = 0f
             heldPage = page
         }
@@ -296,31 +338,15 @@ class PivotState internal constructor(
         val step = if (count() > 1) SectionPull.step(held, velocity, breakPx, fling) else 0
         if (step == 0) return settlePull(GemRelease.settle())
         val target = pager.targetPage + step
-        // The pull goes with the section it sends away and eases out as it leaves, so the
-        // hand-over from finger to change is unbroken and the next finger starts clean.
-        val from = held
+        // The pull goes with the section it sends away and eases out as it leaves, on top of any
+        // pull still easing out of a section sent away before, so the hand-over from finger to
+        // change is unbroken for every section in view and the next finger starts clean.
         pull.mutate(MutatePriority.Default) {
-            leavingPage = heldPage
-            leaving = from
+            leave(heldPage, held)
             held = 0f
             heldPage = target
         }
-        val sent = leavingPage
-        coroutineScope {
-            // Started at once, so it stops an older leave before that can draw another frame.
-            launch(start = CoroutineStart.UNDISPATCHED) {
-                leave.mutate {
-                    try {
-                        animate(from, 0f, animationSpec = SectionMoves.change()) { value, _ -> leaving = value }
-                    } finally {
-                        // Cut short by the strip taking over, the rest is dropped so it never shows
-                        // when that section comes round again; a newer leave has its own already.
-                        if (leavingPage == sent) leaving = 0f
-                    }
-                }
-            }
-            toPage(target)
-        }
+        toPage(target)
     }
 
     private suspend fun settlePull(spec: AnimationSpec<Float>) {
@@ -388,6 +414,29 @@ class PivotState internal constructor(
                 }
             }
         }
+    }
+
+    /**
+     * The section a timed change is bringing in from the right on its own curve, at [page], and
+     * where it stood ([cutAt], in pages from the place in view) if that change was cut short.
+     */
+    internal data class Arrival(val page: Int, val cutAt: Float? = null) {
+        /**
+         * This arrival once its change stops with the section [away] pages from view: it holds
+         * the first place it was cut at, so its placement never moves when it is cut again. One
+         * no longer on its way in (in view, gone past, or not yet started) has nothing to hand
+         * over and ends.
+         */
+        fun cut(away: Float): Arrival? = when {
+            cutAt != null -> this
+            away > 0f && away < 1f -> copy(cutAt = away)
+            else -> null
+        }
+    }
+
+    /** A pull easing out from [from] pixels, from the first frame after it was sent away. */
+    private class Leave(val from: Float) {
+        var start = -1L
     }
 
     private companion object {

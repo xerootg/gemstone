@@ -5,6 +5,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import kotlin.math.abs
 
 /** The one change of section, and how a pull on the content hands over to it. */
 class SectionMovesTest {
@@ -44,6 +45,34 @@ class SectionMovesTest {
         assertEquals(standard.at(early), slow.at(early))
         assertEquals(standard.at(-early, entering = true), slow.at(-early, entering = true))
         assertEquals(standard.at(early), standard.at(early, entering = true))
+    }
+
+    /**
+     * Cut short part way, a slow-start arrival stays exactly where it was shown and runs straight
+     * on from there to fully in view one way and fully out the other, never jumping to the change's
+     * own curve.
+     */
+    @Test
+    fun aSlowStartArrivalCutShortGoesOnFromWhereItWas() {
+        val slow = SectionMoves.SlowStart
+        val standard = SectionMoves.Standard
+        for (cut in listOf(0.2f, 0.5f, 0.8f)) {
+            // Where it stood when cut: unchanged, though the two curves are far apart there.
+            assertEquals(slow.at(cut, entering = true), slow.at(cut, entering = true, cutAt = cut))
+            assertTrue(abs(slow.at(cut, entering = true).x - standard.at(cut).x) > 5f)
+            // The ends are the change's own.
+            assertEquals(standard.at(0f), slow.at(0f, entering = true, cutAt = cut))
+            assertEquals(standard.at(1f), slow.at(1f, entering = true, cutAt = cut))
+            // In between it moves one way only, so a finger dragging it never sees it turn back.
+            var last = slow.at(1f, entering = true, cutAt = cut).alpha
+            for (step in 19 downTo 0) {
+                val now = slow.at(step / 20f, entering = true, cutAt = cut).alpha
+                assertTrue("at ${step / 20f} after a cut at $cut", now >= last)
+                last = now
+            }
+        }
+        // A standard section has nothing to hand over.
+        assertEquals(standard.at(0.5f), standard.at(0.5f, entering = true, cutAt = 0.3f))
     }
 
     @Test
