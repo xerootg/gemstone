@@ -93,9 +93,28 @@ class DisplayTurn internal constructor(val degrees: Float, private val uprightNo
     val upright: Boolean get() = uprightNow && !holding
 }
 
-/** The display's last rotation, so each new one is told as a turn from it. */
-private class RotationMemory(var last: Int) {
-    fun turnTo(rotation: Int): Float = turnBack(last, rotation).also { last = rotation }
+/**
+ * The display's last rotation and the way up the page last laid out, so each new rotation is told
+ * once, as a turn from the last. The display's notice of a quarter turn and the configuration that
+ * lays the page out the new way come in either order; the turn waits for both, so it starts on the
+ * frame laid out the new way and the second of them does not cut it short with a turn of nothing.
+ */
+internal class TurnMemory(private var rotation: Int, private var upright: Boolean) {
+    var turn = DisplayTurn(0f, upright, holds = false)
+        private set
+
+    /** The turn to [rotation] with the page laid out [upright], or the last one while there is no new turn to tell. */
+    fun next(rotation: Int, upright: Boolean, still: Boolean): DisplayTurn {
+        val degrees = turnBack(this.rotation, rotation)
+        val quarter = abs(degrees) == 90f
+        // A quarter turn always changes the way up, so one heard with the old way up is early,
+        // and nothing turned with the old way up is nothing to tell.
+        if (upright == this.upright && (quarter || degrees == 0f)) return turn
+        this.rotation = rotation
+        this.upright = upright
+        turn = DisplayTurn(degrees, upright, holds = upright && quarter && !still)
+        return turn
+    }
 }
 
 /**
@@ -108,11 +127,8 @@ fun rememberDisplayTurn(): DisplayTurn {
     val rotation = rememberDisplayRotation()
     val upright = LocalConfiguration.current.orientation != Configuration.ORIENTATION_LANDSCAPE
     val still = LocalAnimationsRemoved.current
-    val memory = remember { RotationMemory(rotation) }
-    val turn = remember(rotation, upright) {
-        val degrees = memory.turnTo(rotation)
-        DisplayTurn(degrees, upright, holds = upright && abs(degrees) == 90f && !still)
-    }
+    val memory = remember { TurnMemory(rotation, upright) }
+    val turn = remember(rotation, upright) { memory.next(rotation, upright, still) }
     LaunchedEffect(turn) {
         if (turn.degrees == 0f) return@LaunchedEffect
         launch {

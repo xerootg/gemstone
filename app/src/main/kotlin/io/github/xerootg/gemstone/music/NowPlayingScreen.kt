@@ -272,6 +272,7 @@ private fun NowPlayingPage(
     val palette = LocalPalette.current
     val scope = rememberCoroutineScope()
     val leaving by rememberUpdatedState(LocalTransition.current.departing)
+    val shownId by rememberUpdatedState(current?.id)
     // Said for a moment in the reason line when a tap on the artist finds no page to open.
     var artistLine by remember { mutableStateOf<String?>(null) }
     var findingArtist by remember { mutableStateOf(false) }
@@ -345,7 +346,8 @@ private fun NowPlayingPage(
                                 when {
                                     // A slow answer after back was pressed opens nothing on a page that is going.
                                     leaving -> Unit
-                                    found == null -> artistLine = NoArtistPageLine
+                                    // Nor does it say anything over a song that has come up since.
+                                    found == null -> if (shownId == item.id) artistLine = NoArtistPageLine
                                     else -> open(Screen.MusicArtist(found), HeroOrigin(found.id.encoded, artistPlace.rect))
                                 }
                             } finally {

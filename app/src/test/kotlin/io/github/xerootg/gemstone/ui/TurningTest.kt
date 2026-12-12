@@ -4,6 +4,7 @@ import android.view.Surface
 import androidx.compose.ui.unit.IntSize
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
@@ -46,6 +47,25 @@ class TurningTest {
     fun aHalfTurnKeepsTheRoomsShape() {
         assertEquals(IntSize(272, 480), turnedSize(272, 480, 180f, left = 1f))
         assertEquals(IntSize(272, 480), turnedSize(272, 480, 180f, left = 0.4f))
+    }
+
+    @Test
+    fun aQuarterTurnIsToldOnceWhicheverOfTheDisplayAndTheConfigurationComesFirst() {
+        // The display's notice first: nothing yet, then the turn with the new configuration.
+        val early = TurnMemory(Surface.ROTATION_0, upright = true)
+        val before = early.turn
+        assertSame(before, early.next(Surface.ROTATION_90, upright = true, still = false))
+        val turned = early.next(Surface.ROTATION_90, upright = false, still = false)
+        assertEquals(-90f, turned.degrees)
+        // The configuration first, read with the display's rotation: the turn at once, and the
+        // notice after it changes nothing.
+        val late = TurnMemory(Surface.ROTATION_0, upright = true)
+        val first = late.next(Surface.ROTATION_90, upright = false, still = false)
+        assertEquals(-90f, first.degrees)
+        assertSame(first, late.next(Surface.ROTATION_90, upright = false, still = false))
+        // Back upright, the controls hold; a half turn needs no new configuration.
+        assertTrue(late.next(Surface.ROTATION_0, upright = true, still = false).holding)
+        assertEquals(180f, late.next(Surface.ROTATION_180, upright = true, still = false).degrees)
     }
 
     @Test
