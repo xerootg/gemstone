@@ -458,31 +458,6 @@ fun PictureRow(
     }
 }
 
-/**
- * A small heading over a list, such as how many albums follow: a block [room] units tall with the
- * heading hanging 16 down in it. Right under a toolbar, the toolbar leaves no gap of its own; an
- * item page passes [ToolbarGapRoom] so the heading fills the toolbar's own gap and the list
- * starts where it would without it. Over song rows, which are shorter, the block is
- * [SongHeadingRoom] tall.
- */
-@Composable
-fun ListHeading(text: String, room: Float = 38f) {
-    Box(Modifier.fillMaxWidth().height(gemUnits(room))) {
-        RowText(
-            text,
-            GemType.Heading,
-            LocalPalette.current.text.copy(alpha = 0.6f),
-            Modifier.padding(start = gemUnits(8f)).hangFrom(16f, GemType.Heading),
-        )
-    }
-}
-
-/** The gap a toolbar leaves under itself on an item page, for a heading to stand in. */
-const val ToolbarGapRoom = 29f
-
-/** The height of the block a heading over song rows takes. */
-const val SongHeadingRoom = 34f
-
 /** A place to remember per row, kept across recomposition. */
 @Composable
 fun rememberPlace(): Place = remember { Place() }

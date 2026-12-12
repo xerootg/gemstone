@@ -48,14 +48,11 @@ object GemMotion {
     val NowPlayingForward = frames(34)
     val NowPlayingBack = frames(24)
 
-    /** Moving between sections of a twist page: the old one slides off as the new one slides in. */
+    /** Moving between sections of a twist page: the old one slides off as the new one slides in (see [SectionMoves]). */
     val SectionChange = frames(14)
 
     /** A part of a list folding away under its heading, or opening out again. */
     val Fold = frames(15)
-
-    /** How far section content slides when the section changes, in units. */
-    const val SectionSlide = 80f
 
     /** A row held this long lights up as selected; held to [HoldMenu] it opens its menu. */
     val HoldSelect = frames(28)
@@ -82,6 +79,9 @@ class Settle(strength: Int) : Easing {
     private val power = 1f + strength / 40f
 
     override fun transform(fraction: Float): Float = 1f - (1f - fraction.coerceIn(0f, 1f)).pow(power)
+
+    /** The share of the time at which the curve reaches [value]: the inverse of [transform]. */
+    fun inverse(value: Float): Float = 1f - (1f - value.coerceIn(0f, 1f)).pow(1f / power)
 
     companion object {
         val Soft = Settle(50)

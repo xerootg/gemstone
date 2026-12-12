@@ -28,10 +28,6 @@ import io.github.xerootg.gemstone.automation.webhooks.hookIsPlain
 import io.github.xerootg.gemstone.automation.webhooks.shownAddress
 import io.github.xerootg.gemstone.automation.webhooks.webHookActionId
 import io.github.xerootg.gemstone.motion.LocalBack
-import io.github.xerootg.gemstone.music.EmptyLine
-import io.github.xerootg.gemstone.music.LoadingLine
-import io.github.xerootg.gemstone.settings.FormNote
-import io.github.xerootg.gemstone.settings.SettingHint
 import io.github.xerootg.gemstone.settings.SettingRow
 import io.github.xerootg.gemstone.ui.EntryKind
 import io.github.xerootg.gemstone.ui.LocalOverlay
@@ -42,6 +38,9 @@ import io.github.xerootg.gemstone.ui.GemScreen
 import io.github.xerootg.gemstone.ui.GemTextBox
 import io.github.xerootg.gemstone.ui.GemWideButton
 import io.github.xerootg.gemstone.ui.gemUnits
+import io.github.xerootg.gemstone.ui.Explain
+import io.github.xerootg.gemstone.ui.Status
+import io.github.xerootg.gemstone.ui.busyLabel
 import kotlinx.coroutines.launch
 
 /**
@@ -51,10 +50,10 @@ import kotlinx.coroutines.launch
  */
 @Composable
 fun WebHookSection(app: GemApp, focus: String?, open: (Screen) -> Unit, onConfirm: (Confirmation) -> Unit) {
-    val hooks = app.automation.hooks.hooks.collectAsState().value ?: return LoadingLine()
+    val hooks = app.automation.hooks.hooks.collectAsState().value ?: return Status("loading", busy = true)
     val unreadable by app.automation.hooks.unreadable.collectAsState()
     // Only for the moment the section takes to go: what to do about it is in settings.
-    if (unreadable) return EmptyLine(WebHookStore.UNREADABLE)
+    if (unreadable) return Status(WebHookStore.UNREADABLE)
     val focused = hooks.indexOfFirst { webHookActionId(it.id) == focus }
     val state = rememberLazyListState(initialFirstVisibleItemIndex = focused.coerceAtLeast(0))
     LazyColumn(Modifier.fillMaxSize(), state, contentPadding = WindowInsets.navigationBars.asPaddingValues()) {
@@ -79,7 +78,7 @@ fun WebHookSettings(app: GemApp, open: (Screen) -> Unit) {
     val unreadable by app.automation.hooks.unreadable.collectAsState()
     val overlay = LocalOverlay.current
     when {
-        hooks == null -> SettingHint("reading the saved web hooks…", top = 4f)
+        hooks == null -> Status("reading the saved web hooks", busy = true)
         unreadable -> UnreadableList(
             WebHookStore.UNREADABLE,
             "add a web hook",
@@ -130,7 +129,7 @@ fun WebHookFormScreen(app: GemApp, id: String?) {
     GemScreen(existing?.name ?: "add a web hook") {
         LazyColumn(Modifier.fillMaxSize().imePadding(), contentPadding = WindowInsets.navigationBars.asPaddingValues()) {
             item(key = "about") {
-                FormNote("sent once each time you fire it, exactly as written here; kept sealed on this phone")
+                Explain("sent once each time you fire it, exactly as written here; kept sealed on this phone", form = true)
             }
             item(key = "name") {
                 GemTextBox(name, { name = it; problem = null }, "name", kind = EntryKind.Line)
@@ -141,7 +140,7 @@ fun WebHookFormScreen(app: GemApp, id: String?) {
             }
             item(key = "plain") {
                 // Always present, so the boxes below do not jump as the address is typed.
-                FormNote(if (hookIsPlain(address)) "not https: the request, headers and body cross the network unencrypted" else "")
+                Explain(if (hookIsPlain(address)) "not https: the request, headers and body cross the network unencrypted" else "", form = true)
             }
             item(key = "method") {
                 GemRow(
@@ -153,21 +152,21 @@ fun WebHookFormScreen(app: GemApp, id: String?) {
                 GemTextBox(body, { body = it; problem = null }, "body", minLines = 3, kind = EntryKind.Literal)
             }
             item(key = "bodyNote") {
-                FormNote(if (post) "json is sent as json, anything else as plain text, unless a header says otherwise" else "a get sends no body: this is kept, but sent only with post")
+                Explain(if (post) "json is sent as json, anything else as plain text, unless a header says otherwise" else "a get sends no body: this is kept, but sent only with post", form = true)
             }
             item(key = "headers") {
                 GemTextBox(headers, { headers = it; problem = null }, "extra headers, one per line: name: value", minLines = 2, kind = EntryKind.Literal)
             }
             item(key = "risk") { GuardedRow(guarded) { guarded = !guarded } }
             item(key = "riskNote") {
-                FormNote("tap to change; guarded is for anything that should not fire by accident")
+                Explain("tap to change; guarded is for anything that should not fire by accident", form = true)
             }
             item(key = "status") {
-                FormNote(problem ?: missing.orEmpty())
+                Explain(problem ?: missing.orEmpty(), form = true)
             }
             item(key = "go") {
                 Spacer(Modifier.height(gemUnits(8f)))
-                GemWideButton(GemIcon.Add, if (saving) "saving…" else "save", enabled = missing == null && !saving) {
+                GemWideButton(GemIcon.Add, if (saving) busyLabel("saving") else "save", enabled = missing == null && !saving) {
                     val hook = WebHook(
                         id = existing?.id.orEmpty(),
                         name = name.trim(),

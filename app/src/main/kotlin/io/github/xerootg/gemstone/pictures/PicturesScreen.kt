@@ -16,8 +16,6 @@ import io.github.xerootg.gemstone.media.SourceTrouble
 import io.github.xerootg.gemstone.motion.HeroOrigin
 import io.github.xerootg.gemstone.motion.HoldTiming
 import io.github.xerootg.gemstone.motion.gemPress
-import io.github.xerootg.gemstone.music.EmptyLine
-import io.github.xerootg.gemstone.music.LoadingLine
 import io.github.xerootg.gemstone.music.rememberPlace
 import io.github.xerootg.gemstone.sources.Account
 import io.github.xerootg.gemstone.sources.ServerException
@@ -32,6 +30,7 @@ import io.github.xerootg.gemstone.ui.GemPivot
 import io.github.xerootg.gemstone.ui.GemRow
 import io.github.xerootg.gemstone.ui.GemScreen
 import io.github.xerootg.gemstone.ui.keptLineNow
+import io.github.xerootg.gemstone.ui.Status
 import kotlinx.coroutines.CancellationException
 
 private val Sections = listOf("albums", "timeline")
@@ -60,7 +59,7 @@ fun PicturesScreen(app: GemApp, open: (Screen, HeroOrigin?) -> Unit) {
             GemPivot(Sections) { page ->
                 // The account's source is built off the main thread; until then the section is loading.
                 when (val built = source) {
-                    null -> PictureGrid(0, line = { LoadingLine() }) {}
+                    null -> PictureGrid(0, line = { Status("loading", busy = true) }) {}
                     else -> FolderSection(app, built, albums = page == 0, open)
                 }
             }
@@ -97,9 +96,9 @@ private fun FolderSection(app: GemApp, source: ImmichSource, albums: Boolean, op
         attempt++
     }
     when (val shown = folders) {
-        Folders.Loading -> PictureGrid(0, line = { LoadingLine() }) {}
+        Folders.Loading -> PictureGrid(0, line = { Status("loading", busy = true) }) {}
         is Folders.Failed -> PictureGrid(0, line = {
-            EmptyLine(troubleLine(shown.trouble), Modifier.gemPress(highlight = palette.text, onClick = retry))
+            Status(troubleLine(shown.trouble), Modifier.gemPress(highlight = palette.text, onClick = retry))
         }) {}
         is Folders.Shown -> {
             val list = shown.folders
@@ -111,8 +110,8 @@ private fun FolderSection(app: GemApp, source: ImmichSource, albums: Boolean, op
             // Shown from what was kept, the line says so and how old it is; a tap asks again.
             val kept = keptLineNow(access)
             val line: (@Composable () -> Unit)? = when {
-                kept != null -> { { EmptyLine(kept, Modifier.gemPress(highlight = palette.text, onClick = retry)) } }
-                empty != null -> { { EmptyLine(empty) } }
+                kept != null -> { { Status(kept, Modifier.gemPress(highlight = palette.text, onClick = retry)) } }
+                empty != null -> { { Status(empty) } }
                 else -> null
             }
             PictureGrid(list.size, line = line) { index ->

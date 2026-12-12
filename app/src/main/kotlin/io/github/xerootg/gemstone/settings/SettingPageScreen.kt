@@ -35,6 +35,7 @@ import io.github.xerootg.gemstone.ui.GemScreen
 import io.github.xerootg.gemstone.ui.hasSystemAccent
 import io.github.xerootg.gemstone.ui.systemAccent
 import io.github.xerootg.gemstone.ui.gemUnits
+import io.github.xerootg.gemstone.ui.Explain
 
 /**
  * One setting's own page. A setting with a few values lists them as rows, and picking one
@@ -60,11 +61,11 @@ fun SettingPageScreen(
             SettingPage.HiddenApps -> HiddenApps(app)
             SettingPage.HomeSections -> HomeSectionsSettings(prefs)
             SettingPage.Transport -> {
-                SettingHint("previous, play and next on now playing. on touch, a tap on the cover shows them.")
+                Explain("previous, play and next on now playing. on touch, a tap on the cover shows them.")
                 Choices(TransportChoices, prefs.transportAlways, prefs::chooseTransportAlways)
             }
             SettingPage.Tilt -> {
-                SettingHint(
+                Explain(
                     if (app.tilt.animationsRemoved) {
                         "stopped while animations are removed in android settings."
                     } else {
@@ -125,10 +126,10 @@ private fun HiddenApps(app: GemApp) {
     val hidden by app.prefs.hiddenApps.collectAsState()
     val shown = apps.filter { it.key in hidden }
     if (shown.isEmpty()) {
-        SettingHint("no apps are hidden. hold an app and choose hide to keep it out of the apps list, search and history.")
+        Explain("no apps are hidden. hold an app and choose hide to keep it out of the apps list, search and history.")
         return
     }
-    SettingHint("hidden apps stay installed and keep their notifications. tap one to show it in your lists again. a paused work profile's apps are listed once it is back.")
+    Explain("hidden apps stay installed and keep their notifications. tap one to show it in your lists again. a paused work profile's apps are listed once it is back.")
     // Two profiles' copies of one app are told apart by the icon's work badge, or with icons
     // off, by a word after the name.
     val me = remember { Process.myUserHandle() }

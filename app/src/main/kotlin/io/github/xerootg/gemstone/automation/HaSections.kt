@@ -31,8 +31,6 @@ import io.github.xerootg.gemstone.automation.homeassistant.Way
 import io.github.xerootg.gemstone.automation.homeassistant.HomeAssistantActions
 import io.github.xerootg.gemstone.automation.homeassistant.haActionId
 import io.github.xerootg.gemstone.motion.gemPress
-import io.github.xerootg.gemstone.music.EmptyLine
-import io.github.xerootg.gemstone.music.LoadingLine
 import io.github.xerootg.gemstone.settings.SettingRow
 import io.github.xerootg.gemstone.sources.Account
 import io.github.xerootg.gemstone.ui.LocalOverlay
@@ -40,6 +38,9 @@ import io.github.xerootg.gemstone.ui.LocalPalette
 import io.github.xerootg.gemstone.ui.MenuAction
 import io.github.xerootg.gemstone.ui.GemRow
 import io.github.xerootg.gemstone.ui.GemScreen
+import io.github.xerootg.gemstone.ui.Status
+import io.github.xerootg.gemstone.ui.Explain
+import io.github.xerootg.gemstone.ui.waiting
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -55,7 +56,7 @@ private const val LOCK_POLL_MS = 4000L
 @Composable
 fun HaPage(app: GemApp, title: String, focus: String?, open: (Screen) -> Unit, onConfirm: (Confirmation) -> Unit) {
     val ha by app.automation.homeAssistant.collectAsState()
-    val server = ha ?: return EmptyLine(NOT_SIGNED_IN)
+    val server = ha ?: return Status(NOT_SIGNED_IN)
     HaSection(app, server, if (title == HaSource.LOCKS) HaDomain.LOCK else HaDomain.SCENE, focus, open, onConfirm)
 }
 
@@ -134,14 +135,14 @@ private fun HaSection(app: GemApp, ha: HomeAssistantActions, domain: String, foc
     LazyColumn(Modifier.fillMaxSize(), state, contentPadding = WindowInsets.navigationBars.asPaddingValues()) {
         item(key = "problem") {
             // Tapping the line asks the server again at once.
-            view.problem?.let { EmptyLine(it, Modifier.gemPress(highlight = palette.text) { ha.refreshLater(app) }) }
+            view.problem?.let { Status(it, Modifier.gemPress(highlight = palette.text) { ha.refreshLater(app) }) }
         }
         val visitingAction = visiting?.let { actions[it.entityId] }
         // Opened from a pin to an entity that is not chosen, with nothing chosen beside it, the
         // section would otherwise be blank while the server is read, and after a read without it.
         val pinnedHere = focus?.removePrefix("$HA_PROVIDER:")?.startsWith("$domain.") == true
         if (list.isEmpty() && visitingAction == null && pinnedHere && view.problem == null) {
-            item(key = "pinned") { if (view.read) EmptyLine(HomeAssistantActions.GONE) else LoadingLine() }
+            item(key = "pinned") { if (view.read) Status(HomeAssistantActions.GONE) else Status("loading", busy = true) }
         }
         if (visitingAction != null) {
             item(key = "visiting") {
@@ -155,7 +156,7 @@ private fun HaSection(app: GemApp, ha: HomeAssistantActions, domain: String, foc
                 // Not reported: not read yet, the server out of reach, or gone from it. With
                 // nothing to use, a tap goes straight to its choice; the hold menu says the same.
                 val line = when {
-                    !view.read -> view.problem ?: "reading…"
+                    !view.read -> view.problem ?: waiting(HomeAssistantActions.READING)
                     view.problem != null -> view.problem
                     else -> HomeAssistantActions.GONE
                 }
@@ -201,9 +202,9 @@ fun HomeAssistantSettings(app: GemApp, open: (Screen) -> Unit) {
         val state = when {
             status == Automation.HaStatus.FAILED -> "its token could not be read on this phone: tap to sign in again"
             status == Automation.HaStatus.BAD_ADDRESS -> "its saved address could not be read: tap to sign in again"
-            server == null || view == null -> "reading…"
+            server == null || view == null -> null
             view.problem != null -> view.problem
-            !view.read -> "reading…"
+            !view.read -> null
             saved.homeAddress.isEmpty() -> "signed in"
             // With two addresses, which one answered last.
             else -> when (lastWay?.takeIf { !it.failed }?.way) {
@@ -212,9 +213,11 @@ fun HomeAssistantSettings(app: GemApp, open: (Screen) -> Unit) {
                 null -> "signed in"
             }
         }
+        val about = saved.summary(null)
         SettingRow(
             saved.label,
-            detail = "${saved.summary(null)} · $state",
+            // No state yet is a read still on its way.
+            detail = if (state == null) waiting("$about · ${HomeAssistantActions.READING}") else "$about · $state",
             onLongClick = { overlay.show(saved.label, listOf(MenuAction("sign out") { app.sources.remove(saved.id) })) },
             holdLabel = "sign out",
         ) { open(Screen.Account(saved.id, Account.HOME_ASSISTANT)) }
@@ -230,7 +233,7 @@ fun HomeAssistantSettings(app: GemApp, open: (Screen) -> Unit) {
             },
             blocked = when {
                 server != null -> null
-                saved != null && status == Automation.HaStatus.BUILDING -> "waiting for the server…"
+                saved != null && status == Automation.HaStatus.BUILDING -> waiting("waiting for the server…")
                 saved != null -> "home assistant cannot be used right now: see the server above"
                 else -> "sign in to a home assistant server first"
             },
@@ -270,7 +273,7 @@ private fun HomeAssistantActions.refreshLater(app: GemApp) = app.automation.laun
 fun HaChooseScreen(app: GemApp, domain: String) {
     val ha by app.automation.homeAssistant.collectAsState()
     GemScreen("choose ${plural(domain)}") {
-        val server = ha ?: return@GemScreen EmptyLine(NOT_SIGNED_IN)
+        val server = ha ?: return@GemScreen Status(NOT_SIGNED_IN)
         LaunchedEffect(server) { server.refresh() }
         EntityPicker(app, server, domain)
     }
@@ -296,13 +299,13 @@ private fun EntityPicker(app: GemApp, ha: HomeAssistantActions, domain: String) 
     val words = plural(domain)
     LazyColumn(Modifier.fillMaxSize(), contentPadding = WindowInsets.navigationBars.asPaddingValues()) {
         item(key = "about") {
-            EmptyLine("$words switched on show on the automation page, in this order; tap one to switch it, hold one to move it", color = palette.dim)
+            Explain("$words switched on show on the automation page, in this order; tap one to switch it, hold one to move it", form = true)
         }
         item(key = "state") {
             when {
-                view.problem != null -> EmptyLine(view.problem.orEmpty(), Modifier.gemPress(highlight = palette.text) { ha.refreshLater(app) })
-                !view.read -> LoadingLine()
-                rows.isEmpty() -> EmptyLine("the server reports no $words")
+                view.problem != null -> Status(view.problem.orEmpty(), Modifier.gemPress(highlight = palette.text) { ha.refreshLater(app) })
+                !view.read -> Status("loading", busy = true)
+                rows.isEmpty() -> Status("the server reports no $words")
             }
         }
         itemsIndexed(rows, key = { _, it -> it.first.id }) { index, (entity, on) ->

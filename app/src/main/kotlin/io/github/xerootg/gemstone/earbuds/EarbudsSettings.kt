@@ -38,11 +38,11 @@ fun settingName(setting: BudSetting): String = when (setting) {
     BudSetting.ChargeLimit -> "optimised charge limit"
 }
 
-/** What each setting's line on the page says. */
+/** What each setting's line on the page says, under its name. */
 fun settingAbout(setting: BudSetting): String = when (setting) {
-    BudSetting.AllowOff -> "off among the modes: whether noise control can be turned off, here and by pressing and holding."
+    BudSetting.AllowOff -> "whether noise control can be turned off, here and by pressing and holding."
     BudSetting.ModeCycle -> "pressing and holding moves through these modes, and noise control above offers only these. tap one to add it or take it out."
-    BudSetting.OneBudNoiseCancelling -> "noise cancelling with only one earbud in."
+    BudSetting.OneBudNoiseCancelling -> "keep noise cancelling on while only one earbud is in."
     BudSetting.AdaptiveStrength -> "in adaptive mode, how much of the noise around is kept out. the earbuds take a change only while one is in the ear, and none is kept here to send later."
     BudSetting.ConversationAwareness -> "lower the volume and let voices in while you speak."
     BudSetting.PersonalizedVolume -> "change the volume by what is around you."
@@ -54,7 +54,7 @@ fun settingAbout(setting: BudSetting): String = when (setting) {
     BudSetting.VolumeSwipeLength -> "how long the earbuds wait between volume swipes, so a stray touch does not change it."
     BudSetting.CallControls -> "what presses do during a call."
     BudSetting.SleepDetection -> "pause when you fall asleep."
-    BudSetting.ChargeLimit -> "optimised charge limit: learn your routine and stop charging at about four fifths, filling up before you usually need them."
+    BudSetting.ChargeLimit -> "learn your routine and stop charging at about four fifths, filling up before you usually need them."
 }
 
 /** The plain levels offered for adaptive strength (100 keeps out the most) and for the earbuds' own sounds. */

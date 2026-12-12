@@ -1,7 +1,5 @@
 package io.github.xerootg.gemstone.music
 
-import io.github.xerootg.gemstone.ui.AllLines
-import io.github.xerootg.gemstone.ui.hangFrom
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -23,7 +21,6 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.sp
 import io.github.xerootg.gemstone.Screen
 import io.github.xerootg.gemstone.GemApp
 import io.github.xerootg.gemstone.media.Artwork
@@ -34,7 +31,6 @@ import io.github.xerootg.gemstone.media.Mixes
 import io.github.xerootg.gemstone.media.Playable
 import io.github.xerootg.gemstone.media.Playback
 import io.github.xerootg.gemstone.motion.HeroOrigin
-import io.github.xerootg.gemstone.motion.GemMotion
 import io.github.xerootg.gemstone.offline.KeptGroup
 import io.github.xerootg.gemstone.offline.Offline
 import io.github.xerootg.gemstone.offline.groupEntries
@@ -44,12 +40,8 @@ import io.github.xerootg.gemstone.ui.LocalOverlay
 import io.github.xerootg.gemstone.ui.LocalPalette
 import io.github.xerootg.gemstone.ui.MenuAction
 import io.github.xerootg.gemstone.ui.OverlayState
-import io.github.xerootg.gemstone.ui.GemText
-import io.github.xerootg.gemstone.ui.GemType
-import io.github.xerootg.gemstone.ui.gemUnits
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -150,39 +142,6 @@ fun CroppedArt(
 
 /** The gap a list leaves above its first line, in units. */
 const val ListGap = 16f
-
-/**
- * The line a library page shows where its list would be when there is nothing to list: 9 units
- * in, 16 down, a sentence that wraps keeping its lines close. Standing alone at the top of a
- * list, it comes after the list's [ListGap].
- */
-@Composable
-fun EmptyLine(text: String, modifier: Modifier = Modifier, color: Color = LocalPalette.current.text) {
-    GemText(text, EmptyStyle, modifier.padding(start = gemUnits(9f)).hangFrom(16f, EmptyStyle), color = color, maxLines = AllLines)
-}
-
-private val EmptyStyle = GemType.Note.copy(lineHeight = 21.sp)
-
-/**
- * The empty line's place while a list is still being asked for, its trailing dots counting up
- * and starting over. It holds back for a moment first, so a list that comes at once (the
- * phone's own music, nearly always) does not flash it.
- */
-@Composable
-fun LoadingLine(modifier: Modifier = Modifier) {
-    val dots by produceState(-1) {
-        delay(GemMotion.frames(LOADING_DELAY).toLong())
-        while (true) {
-            value = (value + 1) % 4
-            delay(GemMotion.frames(LOADING_DOT).toLong())
-        }
-    }
-    if (dots >= 0) EmptyLine("loading" + ".".repeat(dots), modifier)
-}
-
-// Frames before the loading line shows, and between its dots.
-private const val LOADING_DELAY = 15
-private const val LOADING_DOT = 20
 
 /**
  * What library rows can do: play, queue, start a mix, keep on the phone, and open deeper pages.

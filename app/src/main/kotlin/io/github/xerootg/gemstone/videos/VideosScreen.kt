@@ -20,9 +20,8 @@ import io.github.xerootg.gemstone.media.Shelf
 import io.github.xerootg.gemstone.media.Video
 import io.github.xerootg.gemstone.motion.HeroOrigin
 import io.github.xerootg.gemstone.motion.HoldTiming
+import io.github.xerootg.gemstone.motion.ScreenMotion
 import io.github.xerootg.gemstone.motion.gemPress
-import io.github.xerootg.gemstone.music.EmptyLine
-import io.github.xerootg.gemstone.music.LoadingLine
 import io.github.xerootg.gemstone.music.letteredPages
 import io.github.xerootg.gemstone.music.rememberPages
 import io.github.xerootg.gemstone.music.rememberPlace
@@ -38,6 +37,7 @@ import io.github.xerootg.gemstone.ui.groupLetter
 import io.github.xerootg.gemstone.ui.lettered
 import io.github.xerootg.gemstone.ui.gemUnits
 import io.github.xerootg.gemstone.ui.troubleLineNow
+import io.github.xerootg.gemstone.ui.Status
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -60,8 +60,9 @@ fun VideosScreen(app: GemApp, requestAccess: () -> Unit, open: (Screen, HeroOrig
     if (!ready) return
     val shelves = app.library.shelves
     if (Shelf.Films !in shelves && Shelf.Television !in shelves) {
-        // A plain list page: the list starts where the twist page's sections do.
-        GemScreen("videos") { PhoneVideos(app, actions, requestAccess) }
+        // A plain list page: the list starts where the twist page's sections do, and with no
+        // twist it moves as any list page does, rising on the way in and sinking on the way back.
+        GemScreen("videos", adjustContent = { PlainListMoves }) { PhoneVideos(app, actions, requestAccess) }
         return
     }
     val troubles by app.library.troubles.collectAsState()
@@ -74,7 +75,7 @@ fun VideosScreen(app: GemApp, requestAccess: () -> Unit, open: (Screen, HeroOrig
                     if (page < 2) {
                         // Tapping a server's line asks it again at once.
                         for (problem in listed) {
-                            EmptyLine(
+                            Status(
                                 "${problem.label}: ${troubleLineNow(problem.trouble, problem.keptAt)}",
                                 Modifier.gemPress(highlight = palette.text, onClick = app.sources::retry),
                             )
@@ -92,6 +93,9 @@ fun VideosScreen(app: GemApp, requestAccess: () -> Unit, open: (Screen, HeroOrig
         }
     }
 }
+
+/** The videos page's moves when it is one plain list rather than a twist. */
+internal val PlainListMoves = ScreenMotion.LibraryList.content
 
 /** Blank units above the first row of a list of videos, and where its empty line stands in that gap. */
 private const val ListGap = 16f
@@ -201,13 +205,13 @@ private fun <T> VideoList(
 /** The empty line of a list of videos, standing in the gap above where the first row would be. */
 @Composable
 private fun VideoEmptyLine(text: String) {
-    EmptyLine(text, Modifier.padding(top = gemUnits(ListGap)))
+    Status(text, Modifier.padding(top = gemUnits(ListGap)))
 }
 
 /** The loading line in the empty line's place, so the line does not jump when a list comes back empty. */
 @Composable
 private fun VideoLoadingLine() {
-    LoadingLine(Modifier.padding(top = gemUnits(ListGap)))
+    Status("loading", Modifier.padding(top = gemUnits(ListGap)), busy = true)
 }
 
 /** The most videos playing from the phone's list queues. */

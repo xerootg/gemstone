@@ -129,11 +129,14 @@ fun linkBlocked(headset: Boolean, access: EarbudsAccess, connected: Boolean, lin
         access != EarbudsAccess.Granted -> accessLine(access, sdk)
         !connected -> "connect the earbuds to change $what."
         link is LinkState.Failed -> failureLine(link.why)
-        open == null -> "connecting to the earbuds…"
+        open == null -> CONNECTING
         needsEar && open.anyInEar == false -> if (headset) "put the headphones on to change $what." else "put an earbud in to change $what."
         else -> null
     }
 }
+
+/** The reason while the connection is still opening: the one reason that is a wait. */
+const val CONNECTING = "connecting to the earbuds…"
 
 /** Why the connection failed, in one line. */
 fun failureLine(why: LinkFailure): String = when (why) {

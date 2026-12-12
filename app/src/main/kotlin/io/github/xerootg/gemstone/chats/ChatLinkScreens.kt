@@ -26,14 +26,13 @@ import io.github.xerootg.gemstone.automation.moveEntries
 import io.github.xerootg.gemstone.contacts.entryOf
 import io.github.xerootg.gemstone.motion.LocalEntryKeep
 import io.github.xerootg.gemstone.motion.LocalInFront
-import io.github.xerootg.gemstone.music.EmptyLine
-import io.github.xerootg.gemstone.music.LoadingLine
-import io.github.xerootg.gemstone.settings.FormNote
-import io.github.xerootg.gemstone.settings.SettingHint
 import io.github.xerootg.gemstone.settings.SettingRow
 import io.github.xerootg.gemstone.ui.EntryKind
 import io.github.xerootg.gemstone.ui.GemIcon
+import io.github.xerootg.gemstone.ui.Explain
 import io.github.xerootg.gemstone.ui.GemScreen
+import io.github.xerootg.gemstone.ui.Status
+import io.github.xerootg.gemstone.ui.busyLabel
 import io.github.xerootg.gemstone.ui.GemTextBox
 import io.github.xerootg.gemstone.ui.GemWideButton
 import io.github.xerootg.gemstone.ui.LocalOverlay
@@ -61,10 +60,10 @@ fun ChatLinkSettings(app: GemApp, open: (Screen) -> Unit) {
     val overlay = LocalOverlay.current
     val scope = rememberCoroutineScope()
     LaunchedEffect(Unit) { app.chatLinks.load() }
-    SettingHint("a conversation pinned by its link opens straight into that chat or channel in its app. links are kept sealed on this phone.")
+    Explain("a conversation pinned by its link opens straight into that chat or channel in its app. links are kept sealed on this phone.")
     val list = links
     when {
-        list == null -> SettingHint("reading the saved conversation links…", top = 4f)
+        list == null -> Status("reading the saved conversation links", busy = true)
         unreadable -> UnreadableList(
             ChatLinks.UNREADABLE,
             ADD,
@@ -110,10 +109,10 @@ fun ChatLinkFormScreen(app: GemApp, id: String?, shared: String, sharedText: Boo
     val unreadable by app.chatLinks.store.unreadable.collectAsState()
     LaunchedEffect(Unit) { app.chatLinks.load() }
     val title = if (id == null) ADD else "conversation link"
-    val list = links ?: return GemScreen(title) { LoadingLine() }
-    if (unreadable) return GemScreen(title) { EmptyLine(ChatLinks.UNREADABLE) }
+    val list = links ?: return GemScreen(title) { Status("loading", busy = true) }
+    if (unreadable) return GemScreen(title) { Status(ChatLinks.UNREADABLE) }
     val existing = remember(id) { list.firstOrNull { it.id == id } }
-    if (id != null && existing == null) return GemScreen(title) { EmptyLine(GONE) }
+    if (id != null && existing == null) return GemScreen(title) { Status(GONE) }
     ChatLinkForm(app, existing, shared, sharedText, pkg, close)
 }
 
@@ -156,18 +155,18 @@ private fun ChatLinkForm(app: GemApp, existing: ChatLink?, shared: String, share
     }
     GemScreen(existing?.name ?: ADD) {
         LazyColumn(Modifier.fillMaxSize().imePadding(), contentPadding = WindowInsets.navigationBars.asPaddingValues()) {
-            item(key = "about") { FormNote("opens straight into the conversation in its app; kept sealed on this phone") }
+            item(key = "about") { Explain("opens straight into the conversation in its app; kept sealed on this phone", form = true) }
             item(key = "name") { GemTextBox(name, { name = it }, "name", kind = EntryKind.Line) }
             item(key = "link") {
                 // Two boxes in a row stand apart, as in the other forms.
                 Spacer(Modifier.height(gemUnits(8f)))
                 GemTextBox(address, { address = it }, promptFor(hinted), kind = EntryKind.PrivateAddress)
             }
-            item(key = "opens") { FormNote(opens) }
-            item(key = "status") { FormNote(failed ?: missing.orEmpty()) }
+            item(key = "opens") { Explain(opens, form = true) }
+            item(key = "status") { Explain(failed ?: missing.orEmpty(), form = true) }
             item(key = "go") {
                 Spacer(Modifier.height(gemUnits(8f)))
-                GemWideButton(GemIcon.Add, if (saving) "saving…" else "save", enabled = missing == null && target != null && !saving) {
+                GemWideButton(GemIcon.Add, if (saving) busyLabel("saving") else "save", enabled = missing == null && target != null && !saving) {
                     val read = target ?: return@GemWideButton
                     // The app it was added from, or kept from before while it is still that app's link.
                     val from = pkg?.takeIf { hinted == read.app } ?: existing?.pkg?.takeIf { existing.app == read.app.id }
