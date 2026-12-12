@@ -19,7 +19,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import io.github.xerootg.gemstone.GemApp
 import io.github.xerootg.gemstone.motion.BackWhenDone
-import io.github.xerootg.gemstone.motion.LocalBack
+import io.github.xerootg.gemstone.motion.LocalFinish
 import io.github.xerootg.gemstone.motion.LocalInFront
 import io.github.xerootg.gemstone.scrobbling.ScrobbleSettings
 import io.github.xerootg.gemstone.sources.ServerAddress
@@ -46,14 +46,14 @@ import kotlinx.coroutines.launch
 fun ScrobbleAccountScreen(app: GemApp) {
     val scrobbling = app.scrobbling
     val saved by scrobbling.settings.signedIn.collectAsState()
-    val back by rememberUpdatedState(LocalBack.current)
+    val finish by rememberUpdatedState(LocalFinish.current)
     val inFront = LocalInFront.current
     val scope = rememberCoroutineScope()
     // The public service's address is left out, so the box shows the empty default.
     var address by rememberSaveable { mutableStateOf(saved?.address?.takeIf { it != ScrobbleSettings.DEFAULT_ADDRESS }.orEmpty()) }
     var token by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
-    val leave = remember(inFront) { BackWhenDone(inFront) { back() } }
+    val leave = remember(inFront) { BackWhenDone(inFront) { finish() } }
     var said by remember { mutableStateOf<String?>(null) }
     val missing = if (token.isBlank()) "type the user token to save it" else null
 
