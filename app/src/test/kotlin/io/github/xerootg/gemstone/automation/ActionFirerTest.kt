@@ -138,6 +138,10 @@ class ActionFirerTest {
         val firer = ActionFirer(scope) { emptyList() }
         assertFalse(firer.fire(request()))
         assertEquals(ActionFirer.NO_PROVIDER, shown(firer)?.line)
+        // Numbered and named like any failure, so the page's failure menu can ask about it.
+        assertEquals(1L, shown(firer)?.firing)
+        assertEquals(action, shown(firer)?.action)
+        assertEquals(1L, firer.latest)
     }
 
     private companion object {

@@ -55,7 +55,8 @@ class ActionFirer(
         val id = request.action.id
         val provider = providers().firstOrNull { it.id == request.action.provider }
         if (provider == null) {
-            show(id, Feedback(NO_PROVIDER, sending = false, failed = true))
+            // Numbered like any firing, so a page that asks about failures asks about this one too.
+            show(id, Feedback(NO_PROVIDER, sending = false, failed = true, firing = firings.incrementAndGet(), action = request.action))
             return false
         }
         synchronized(inFlight) { if (!inFlight.add(id)) return false }

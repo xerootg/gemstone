@@ -197,11 +197,18 @@ internal class HaRouter(
          * from when one sent an error. An error sent back says more than no answer at all, and
          * the outside address's says more than the home one's, which away from home may be some
          * other device. None was Home Assistant's own answer, so none may say a thing is gone:
-         * a "not found" from them is only an answer that is not Home Assistant's.
+         * a "not found" from them is only an answer that is not Home Assistant's. A "not found"
+         * from the home address says least of all, being what any other device there may send,
+         * so even the outside address's failure to answer is said before it.
          */
         internal fun reported(failures: List<Pair<Attempt, ActionException>>): Pair<Way?, ActionException> {
             val (attempt, error) = failures.sortedBy { (attempt, error) ->
-                (if (error.status != null) 0 else 2) + (if (attempt.way == Way.OUTSIDE) 0 else 1)
+                val home = attempt.way != Way.OUTSIDE
+                when {
+                    home && error.failure == Failure.Gone -> 4
+                    error.status != null -> 0
+                    else -> 2
+                } + (if (home) 1 else 0)
             }.firstOrNull() ?: return null to ActionException(Failure.Unreachable)
             val said = if (error.failure == Failure.Gone) ActionException(Failure.Unexpected, error.status) else error
             return (if (error.status != null) attempt.way else null) to said

@@ -99,18 +99,30 @@ class HomeAssistantActions internal constructor(
      * no longer has drops out of [view]; any other failure is kept as the problem, and a full read of every
      * entity is made instead while none has been read yet.
      */
+    // Where in the list of locks the next poll starts.
+    private var pollFrom = 0
+
     suspend fun refreshLocks(entityIds: List<String>) {
         if (_view.value.entities == null) return refresh()
         // Nothing asked is nothing learned: a failure stands, and an old read stays old.
         if (entityIds.isEmpty()) return
         // One limit for the whole poll, however many locks it reads.
         val deadline = Deadline(HaClient.READ_MS)
+        // A poll cut short starts the next one where it stopped, so a lock late in the list is
+        // read in its turn rather than never.
+        val start = pollFrom % entityIds.size
+        val order = entityIds.drop(start) + entityIds.take(start)
         try {
-            for (entityId in entityIds) {
+            for ((i, entityId) in order.withIndex()) {
                 try {
                     keep(client.state(entityId, deadline))
                 } catch (e: ActionException) {
-                    if (e.failure != Failure.Gone) throw e
+                    if (e.failure != Failure.Gone) {
+                        // Out of time: that lock is read first next time. Any other failure is
+                        // its own, and the next poll starts after it.
+                        pollFrom = (start + i + if (e.failure == Failure.TimedOut) 0 else 1) % entityIds.size
+                        throw e
+                    }
                     _view.update { view -> view.copy(entities = view.entities?.filter { it.entityId != entityId }) }
                 }
             }

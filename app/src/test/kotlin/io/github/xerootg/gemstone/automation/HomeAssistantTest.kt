@@ -32,6 +32,7 @@ class HomeAssistantTest {
     @Volatile private var serviceStatus = 200
     @Volatile private var lockGone = false
     @Volatile private var askAgain = false
+    @Volatile private var brokenPath: String? = null
 
     private fun lockJson() = """{"entity_id":"lock.front_door","state":"$lockState","attributes":{"friendly_name":"Front door"${if (codeFormat) ""","code_format":"^\\d{4}$"""" else ""}}}"""
 
@@ -50,6 +51,7 @@ class HomeAssistantTest {
                 if (request.getHeader("Authorization") != "Bearer good-token") return MockResponse().setResponseCode(401)
                 val path = request.path.orEmpty()
                 return when {
+                    path == brokenPath -> MockResponse().setResponseCode(500)
                     path == "/api/" -> MockResponse().setBody("""{"message":"API running."}""")
                     path == "/api/config" -> MockResponse().setBody("""{"location_name":"Home"}""")
                     path == "/api/states" -> MockResponse().setBody(states())
@@ -232,6 +234,23 @@ class HomeAssistantTest {
         runBlocking { ha.refreshLocks(listOf("lock.front_door")) }
         assertNull(ha.view.value.problem)
         assertFalse(ha.view.value.entities!!.any { it.entityId == "lock.front_door" })
+    }
+
+    @Test
+    fun aPollCutShortStartsTheNextOneWhereItStopped() {
+        val ha = ha()
+        listed(ha)
+        brokenPath = "/api/states/lock.back_door"
+        val ids = listOf("lock.front_door", "lock.back_door", "lock.garage")
+        seen.clear()
+        runBlocking { ha.refreshLocks(ids) }
+        assertEquals(listOf("/api/states/lock.front_door", "/api/states/lock.back_door"), seen.map { it.path })
+        // The lock after the one that failed is read first next time, so none is left unread for good.
+        seen.clear()
+        brokenPath = null
+        runBlocking { ha.refreshLocks(ids) }
+        assertEquals("/api/states/lock.garage", seen.first().path)
+        assertEquals(3, seen.size)
     }
 
     @Test

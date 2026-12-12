@@ -390,6 +390,18 @@ class HomeAssistantOfflineTest {
     }
 
     @Test
+    fun aStrangersNotFoundAtHomeIsNotSaidOverTheOutsideAddressFailingToAnswer() {
+        val outsideDown = Attempt(Way.OUTSIDE, outsideUrl, throughWifi = false) to ActionException(Failure.TimedOut)
+        val strangerNotFound = Attempt(Way.HOME, homeUrl, throughWifi = true) to ActionException(Failure.Gone, 404)
+        val (way, said) = HaRouter.reported(listOf(strangerNotFound, outsideDown))
+        assertEquals(Failure.TimedOut, said.failure)
+        assertNull(way)
+        // A refusal from home is still said over the outside address not answering.
+        val refused = Attempt(Way.HOME, homeUrl, throughWifi = true) to ActionException(Failure.Refused, 401)
+        assertEquals(Way.HOME to Failure.Refused, HaRouter.reported(listOf(outsideDown, refused)).let { it.first to it.second.failure })
+    }
+
+    @Test
     fun anActionWithAStrangerAtHomeGoesOutsideExactlyOnce() {
         strangerAtHome()
         val client = client(route())
@@ -452,11 +464,14 @@ class HomeAssistantOfflineTest {
         // Stands for tying the request to the Wi-Fi network: marks what went through it.
         val wifi = Binding { builder -> builder.addInterceptor { chain -> chain.proceed(chain.request().newBuilder().header("X-Through", "wifi").build()) } }
         net = NetNow(any = true, wifi = WifiNow(internet = false, name = null, binding = wifi), key = "wifi")
+        // Outside stalls, so home answers first and its request is always there to look at.
+        outside.policy = SocketPolicy.NO_RESPONSE
         runBlocking { client(route()).states() }
         assertEquals("wifi", home.seen.single().getHeader("X-Through"))
         // The outside request, made beside it, goes the phone's default way.
         outside.seen.firstOrNull()?.let { assertNull(it.getHeader("X-Through")) }
         home.server.shutdown()
+        outside.policy = null
         outside.seen.clear()
         runBlocking { client(route()).states() }
         assertNull(outside.seen.single().getHeader("X-Through"))

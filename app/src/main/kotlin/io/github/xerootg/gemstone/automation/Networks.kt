@@ -94,5 +94,7 @@ fun privateAddress(host: String): Boolean {
     }
     val v6 = host.removeSurrounding("[", "]").lowercase()
     if (':' !in v6) return false
-    return v6.startsWith("fc") || v6.startsWith("fd") || v6.startsWith("fe8") || v6.startsWith("fe9") || v6.startsWith("fea") || v6.startsWith("feb")
+    // The first group by its value, not its text: "fd::1" starts with group 00fd, which is public.
+    val first = v6.substringBefore(':').takeIf { it.length in 1..4 }?.toIntOrNull(16) ?: return false
+    return first and 0xfe00 == 0xfc00 || first and 0xffc0 == 0xfe80
 }
