@@ -18,6 +18,7 @@ import io.github.xerootg.gemstone.sources.gpodder.GpodderClient
 import io.github.xerootg.gemstone.sources.gpodder.GpodderSignIn
 import io.github.xerootg.gemstone.sources.gpodder.GpodderSignInResult
 import io.github.xerootg.gemstone.sources.gpodder.GpodderSource
+import io.github.xerootg.gemstone.sources.gpodder.NextcloudPodcasts
 import io.github.xerootg.gemstone.sources.immich.ImmichClient
 import io.github.xerootg.gemstone.sources.immich.ImmichSignIn
 import io.github.xerootg.gemstone.sources.immich.ImmichSignInResult
@@ -69,6 +70,8 @@ class Sources(
     private val clientInfo: JellyfinClientInfo,
     /** The catalogues switched on now, for pages that list where music can come from. */
     val switched: StateFlow<List<SwitchedCatalogue>> = MutableStateFlow(emptyList()),
+    /** Podcast sync through the Nextcloud account, when the owner chooses it in place of a gpodder account. */
+    val nextcloudPodcasts: NextcloudPodcasts? = null,
     /**
      * Gives each server its place in the library: by default itself; offline listening wraps it
      * so its lists show what is kept while it cannot be reached. A catalogue keeps no lists of
@@ -94,6 +97,14 @@ class Sources(
 
     // The account each source was made for, so a changed account gets a new source.
     private val built = HashMap<String, Pair<Account, ServerSource>>()
+
+    // The Nextcloud account podcasts sync with, read now so the first build already knows a
+    // gpodder account is to wait: one attached even for a moment would start the record over.
+    @Volatile
+    private var podcastsWith: NextcloudPodcasts.Who? = nextcloudPodcasts?.syncingNow()
+
+    // Its sync account, made with [built] held.
+    private var podcastSync: GpodderSource? = null
 
     // What each source in the library stands as there, made once per source.
     private val placed = HashMap<MediaSource, MediaSource>()
@@ -136,6 +147,37 @@ class Sources(
         // Built once at the start, and again whenever a catalogue is switched on or off, so it
         // joins or leaves the library and the marketplace at once.
         scope.launch { switched.collect { rebuild() } }
+        nextcloudPodcasts?.let { chosen -> scope.launch { chosen.syncing.collect(::podcastsMoved) } }
+    }
+
+    /**
+     * Chooses Nextcloud for podcast sync, once its gpodder sync app is found there. Null when
+     * chosen, otherwise the one line saying why not, or that it waits for the server to answer.
+     */
+    suspend fun syncPodcastsWithNextcloud(): String? = nextcloudPodcasts?.choose()
+
+    /**
+     * Stops syncing podcasts with Nextcloud, letting go of what was waiting for it; a gpodder
+     * account kept beside it takes over.
+     */
+    fun stopSyncingPodcastsWithNextcloud() {
+        val leaving = synchronized(built) { podcastSync }
+        nextcloudPodcasts?.drop()
+        scope.launch { leaving?.signOut() }
+    }
+
+    // Nextcloud started or stopped being the account podcasts sync with: its sync account is made
+    // again, and so is every gpodder account, which waits while Nextcloud syncs.
+    private fun podcastsMoved(with: NextcloudPodcasts.Who?) {
+        synchronized(built) {
+            // The first word is what was read at the start, which the first build already used.
+            if (with == podcastsWith) return
+            podcastsWith = with
+            podcastSync?.close()
+            podcastSync = null
+            store.accounts.value.filter { it.kind == Account.GPODDER }.forEach { forget(it.id) }
+        }
+        rebuild()
     }
 
     /**
@@ -274,10 +316,13 @@ class Sources(
             if (kept == null) forget(account.id)
             (kept ?: create(account))?.also { built[account.id] = account to it }?.let { LabelledSource(place(it), account.label) }
         }
-        _servers.value = built.mapValues { it.value.second }
+        val podcasts = podcastsWith?.let { with -> podcastSync ?: nextcloudPodcasts?.source(with, feeds, deviceName(), warn = { Log.w("NextcloudPodcasts", it) }) }
+        podcastSync = podcasts
+        _servers.value = built.mapValues { it.value.second } + listOfNotNull(podcasts).associateBy { it.name }
         val catalogues = switched.value
         _market.value = accounts.mapNotNull { account -> built[account.id]?.second?.market(account.label) } + catalogues.map { it.provider }
-        entries.value = phone() + servers + catalogues.map { LabelledSource(it.source, it.label) }
+        val syncing = listOfNotNull(podcasts).map { LabelledSource(place(it), NEXTCLOUD_LABEL) }
+        entries.value = phone() + servers + syncing + catalogues.map { LabelledSource(it.source, it.label) }
         val there = entries.value.mapTo(HashSet()) { it.source }
         placed.entries.removeAll { (_, stands) -> (stands !in there).also { gone -> if (gone) (stands as? AutoCloseable)?.close() } }
         _ready.value = true
@@ -339,13 +384,18 @@ class Sources(
             }
         }
         val client = auth?.let { GpodderClient(http, base, account.user, it.password, it.device) }
-        return GpodderSource(account.id, client, feeds, account.device.ifEmpty { auth?.device.orEmpty() }, warn = { Log.w("GpodderSource", it) })
+        val caption = account.device.ifEmpty { auth?.device.orEmpty() }
+        // While Nextcloud keeps the podcasts in step, this account is kept but asks nothing.
+        return GpodderSource(account.id, client, feeds, caption, warn = { Log.w("GpodderSource", it) }, active = podcastsWith == null)
     }
 
     private fun immich(account: Account, secret: String?): ServerSource? {
         val base = account.address.toHttpUrlOrNull() ?: return null
         return ImmichSource(account.id, secret?.let { ImmichClient(http, base, it) })
     }
+
+    // The device id episode actions sent to Nextcloud go under; its app keeps no devices, so only other apps reading the actions see it.
+    private fun deviceName() = GpodderSignIn.deviceId(clientInfo.device)
 
     // The sources that are always there: the phone's own media and the feeds subscribed to on it.
     private fun phone() = listOf(LabelledSource(local, LOCAL_LABEL), LabelledSource(feeds, FeedSource.LABEL))
@@ -368,6 +418,7 @@ class Sources(
 
     companion object {
         const val LOCAL_LABEL = "this phone"
+        const val NEXTCLOUD_LABEL = "nextcloud"
         const val CANNOT_SAVE = "the sign-in worked, but this phone could not store it safely: try again"
         const val ONE_SYNC = "only one podcast sync account at a time: sign out of the one there first"
         const val ONE_IMMICH = "only one immich server at a time: sign out of the one there first"

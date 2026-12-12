@@ -36,7 +36,13 @@ internal class GpodderException(trouble: SourceTrouble, val status: Int? = null)
  * client too, for servers that prefer it, and never stored. Calls have the shared client's
  * timeouts and fail only as a [GpodderException].
  */
-internal class GpodderClient(http: OkHttpClient, val base: HttpUrl, val user: String, private val password: String, val device: String) {
+internal class GpodderClient(
+    http: OkHttpClient,
+    override val base: HttpUrl,
+    override val user: String,
+    private val password: String,
+    override val device: String,
+) : GpodderApi {
     // Same server only: OkHttp adds the jar's cookies to every hop itself, and cookies ignore the
     // port, so a redirect followed to another server on this host would carry the session along.
     // No call here has a use for an answer from elsewhere anyway.
@@ -48,6 +54,17 @@ internal class GpodderClient(http: OkHttpClient, val base: HttpUrl, val user: St
     /** Ends the session on the server; the password still works afterwards, so this is only tidiness. */
     suspend fun logout() = send<Unit>(post(listOf("auth", user, "logout.json"), EMPTY), null)
 
+    /**
+     * Signs in and names the device. Both are courtesies some servers lack (they came late to the
+     * API), so only a refused password or a server out of reach is reason to stop.
+     */
+    override suspend fun introduce(caption: String) {
+        optional { login() }
+        optional { nameDevice(caption) }
+    }
+
+    override suspend fun leave() = logout()
+
     /** Names this device to the server, so its lists show which phone did what. */
     suspend fun nameDevice(caption: String) {
         val body = buildJsonObject {
@@ -57,10 +74,10 @@ internal class GpodderClient(http: OkHttpClient, val base: HttpUrl, val user: St
         send<Unit>(post(listOf("devices", user, "$device.json"), body.toString().toRequestBody(JSON)), null)
     }
 
-    suspend fun subscriptions(since: Long): SubscriptionChanges =
+    override suspend fun subscriptions(since: Long): SubscriptionChanges =
         send(get(listOf("subscriptions", user, "$device.json"), "since" to "$since"), SubscriptionChanges.serializer())
 
-    suspend fun sendSubscriptions(add: Collection<String>, remove: Collection<String>): UploadReply {
+    override suspend fun sendSubscriptions(add: Collection<String>, remove: Collection<String>): UploadReply {
         val body = buildJsonObject {
             putJsonArray("add") { add.forEach { add(JsonPrimitive(it)) } }
             putJsonArray("remove") { remove.forEach { add(JsonPrimitive(it)) } }
@@ -69,12 +86,20 @@ internal class GpodderClient(http: OkHttpClient, val base: HttpUrl, val user: St
     }
 
     /** Every episode action since [since], only the latest for each episode. */
-    suspend fun actions(since: Long): ActionsReply =
+    override suspend fun actions(since: Long): ActionsReply =
         send(get(listOf("episodes", "$user.json"), "since" to "$since", "aggregated" to "true"), ActionsReply.serializer())
 
-    suspend fun sendActions(actions: List<ActionOut>): UploadReply {
+    override suspend fun sendActions(actions: List<ActionOut>): UploadReply {
         val body = json.encodeToString(ListSerializer(ActionOut.serializer()), actions)
         return send(post(listOf("episodes", "$user.json"), body.toRequestBody(JSON)), UploadReply.serializer())
+    }
+
+    private suspend fun optional(call: suspend () -> Unit) {
+        try {
+            call()
+        } catch (e: GpodderException) {
+            if (e.trouble != SourceTrouble.Failed) throw e
+        }
     }
 
     // An address under the API's own path; each segment is encoded whole, so a user name or

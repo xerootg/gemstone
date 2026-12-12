@@ -1,6 +1,5 @@
 package io.github.xerootg.gemstone.sources.gpodder
 
-import io.github.xerootg.gemstone.media.SourceTrouble
 import io.github.xerootg.gemstone.sources.feeds.FeedDates
 import io.github.xerootg.gemstone.sources.feeds.FeedStore
 import io.github.xerootg.gemstone.sources.feeds.PendingPlay
@@ -22,11 +21,11 @@ import java.time.format.DateTimeFormatter
  * plays go up. Each step moves the server's timestamps on only once it has worked, so a round
  * cut short by a dead link is simply done again next time; nothing waiting is lost.
  *
- * The first round signs in and names the device; a server that has neither call (they came
- * late to the API) is used without them.
+ * The first round introduces this phone to the server, in whatever way it asks (see
+ * [GpodderApi.introduce]).
  */
 internal class GpodderSync(
-    private val client: GpodderClient,
+    private val client: GpodderApi,
     private val store: FeedStore,
     private val account: String,
     private val caption: String,
@@ -39,8 +38,7 @@ internal class GpodderSync(
         // and a round must never mix this account's server with another's record.
         store.beginSync(account)
         if (!introduced) {
-            optional { client.login() }
-            optional { client.nameDevice(caption) }
+            client.introduce(caption)
             introduced = true
         }
         subscriptions()
@@ -90,16 +88,6 @@ internal class GpodderSync(
             position = play.positionS,
             total = play.totalS.takeIf { known },
         )
-    }
-
-    // Login and naming the device are courtesies some servers lack; only a refused password or
-    // a server out of reach is reason to stop.
-    private suspend fun optional(call: suspend () -> Unit) {
-        try {
-            call()
-        } catch (e: GpodderException) {
-            if (e.trouble != SourceTrouble.Failed) throw e
-        }
     }
 
     companion object {
