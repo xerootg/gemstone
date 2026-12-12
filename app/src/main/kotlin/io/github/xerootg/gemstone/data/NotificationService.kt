@@ -7,10 +7,13 @@ import android.app.RemoteInput
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
+import android.os.Process
 import android.os.UserManager
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import android.util.Log
+import io.github.xerootg.gemstone.email.MailApp
+import io.github.xerootg.gemstone.email.MailNote
 import io.github.xerootg.gemstone.messaging.noteIsFor
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -41,6 +44,7 @@ class NotificationService : NotificationListenerService() {
         _connected.value = false
         _notes.value = emptyMap()
         _messages.value = emptyList()
+        _mail.value = emptyList()
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification?) = publish()
@@ -52,6 +56,7 @@ class NotificationService : NotificationListenerService() {
         val grouped = HashMap<String, MutableList<Note>>()
         val messages = ArrayList<MessageNote>()
         val posting = HashSet<String>()
+        val mail = ArrayList<MailNote>()
         val active = try {
             activeNotifications
         } catch (e: Exception) {
@@ -62,17 +67,29 @@ class NotificationService : NotificationListenerService() {
             // Another app's notification can fail to read, a bundle that will not unpack for one;
             // that one is skipped so it cannot take the launcher down, now or on every reconnect.
             // Only the kind of failure is logged, never what the notification says.
+            // The mail count reads it apart, so a failure in one leaves the other whole.
             try {
                 read(sbn, users, grouped, messages, posting)
             } catch (e: Exception) {
                 Log.w(Tag, "skipped a notification (${e.javaClass.simpleName})")
+            }
+            try {
+                readMail(sbn, users)?.let(mail::add)
+            } catch (e: Exception) {
+                Log.w(Tag, "skipped a mail notification (${e.javaClass.simpleName})")
             }
         }
         for (list in grouped.values) list.sortByDescending { it.time }
         _notes.value = grouped
         _messages.value = messages
         _posters.value += posting
+        _mail.value = mail
     }
+
+    // Only the owner's own profile: the email page opens and lists the apps there, so mail from a
+    // work profile would land on the wrong app's rows.
+    private fun readMail(sbn: StatusBarNotification, users: UserManager): MailNote? =
+        if (sbn.user != Process.myUserHandle()) null else mailNoteOf(sbn.packageName, sbn.notification, sbn.isOngoing) { ownerOf(sbn, users) }
 
     private fun read(
         sbn: StatusBarNotification,
@@ -137,6 +154,7 @@ class NotificationService : NotificationListenerService() {
         private val _messages = MutableStateFlow<List<MessageNote>>(emptyList())
         private val _posters = MutableStateFlow<Set<String>>(emptySet())
         private val _connected = MutableStateFlow(false)
+        private val _mail = MutableStateFlow<List<MailNote>>(emptyList())
 
         /** Current notifications by app owner key (`package#userSerial`), newest first. */
         val notes: StateFlow<Map<String, List<Note>>> = _notes
@@ -149,6 +167,9 @@ class NotificationService : NotificationListenerService() {
 
         /** Apps (owner keys) seen posting a message since the launcher started. */
         val posters: StateFlow<Set<String>> = _posters
+
+        /** The current notifications from mail apps, by shape and account only, for the email page's counts. */
+        val mail: StateFlow<List<MailNote>> = _mail
 
         /** Whether the system has the service running, which it does only with access allowed. */
         val connected: StateFlow<Boolean> = _connected
@@ -234,4 +255,23 @@ class NotificationService : NotificationListenerService() {
             }
         }
     }
+}
+
+/**
+ * What the email page counts of a notification [pkg] posted, when it comes from a mail app or is
+ * marked as mail: its shape and the account it names, never who wrote or what. Group summaries
+ * are read too, as some apps put a single message or a count there. [owner] is asked only for a
+ * notification kept.
+ */
+internal fun mailNoteOf(pkg: String, notification: Notification, ongoing: Boolean, owner: () -> String): MailNote? {
+    if (pkg !in MailApp.knownPackages && notification.category != Notification.CATEGORY_EMAIL) return null
+    return MailNote(
+        owner = owner(),
+        account = notification.extras.getCharSequence(Notification.EXTRA_SUB_TEXT)?.toString(),
+        category = notification.category,
+        channel = notification.channelId,
+        summary = notification.flags and Notification.FLAG_GROUP_SUMMARY != 0,
+        number = notification.number,
+        ongoing = ongoing,
+    )
 }

@@ -9,9 +9,11 @@ import io.github.xerootg.gemstone.data.Prefs
 import io.github.xerootg.gemstone.data.SettingValues
 import io.github.xerootg.gemstone.data.StoredFiles
 import io.github.xerootg.gemstone.earbuds.EarbudsKeys
+import io.github.xerootg.gemstone.email.MailAccounts
 import io.github.xerootg.gemstone.keep.KeepAccount
 import io.github.xerootg.gemstone.music.countOf
 import io.github.xerootg.gemstone.navigation.PlaceStore
+import io.github.xerootg.gemstone.nextcloud.NextcloudAccount
 import io.github.xerootg.gemstone.scrobbling.ScrobbleSettings
 import io.github.xerootg.gemstone.sources.Account
 import io.github.xerootg.gemstone.sources.AccountStore
@@ -82,6 +84,8 @@ object BackupSummary {
             "youtube music: " + (if (ytOn) "on" else "off") + if (ytSignedIn) ", signed in" else "",
             "listenbrainz: $scrobbling",
             countOf(listSize(settings, PlaceStore.KEY), "saved place", "saved places"),
+            // Said only when the file has some.
+            listSize(settings, MailAccounts.KEY).takeIf { it > 0 }?.let { countOf(it, "mail account", "mail accounts") },
             listOf(
                 countOf(lines(settings, Prefs.KEY_PINS), "pin", "pins"),
                 countOf(AppChoices.names(names).size, "renamed app", "renamed apps"),
@@ -96,6 +100,8 @@ object BackupSummary {
             // Signed in only when the session came with it; one signed out comes as its address alone.
             // Said only when the file has a Vikunja account at all.
             signIns[VikunjaAccount.KEY]?.let { "vikunja: " + if (it is Stored.SecretIn) "signed in" else "not signed in" },
+            // The same for Nextcloud: signed in only when the app password came with it.
+            signIns[NextcloudAccount.KEY]?.let { "nextcloud: " + if (it is Stored.SecretIn) "signed in" else "not signed in" },
             // Said only when the file has some.
             listSize(signIns, ChatLinks.KEY).takeIf { it > 0 }?.let { countOf(it, "conversation link", "conversation links") },
             "theme, accent and every other choice",

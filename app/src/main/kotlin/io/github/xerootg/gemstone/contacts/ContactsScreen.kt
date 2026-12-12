@@ -23,6 +23,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import io.github.xerootg.gemstone.GemApp
+import android.content.Context
+import androidx.compose.ui.platform.LocalContext
+import io.github.xerootg.gemstone.email.MailAccount
+import io.github.xerootg.gemstone.email.MailView
+import io.github.xerootg.gemstone.email.writeEntries
+import io.github.xerootg.gemstone.email.rememberMail
+import io.github.xerootg.gemstone.email.writeFrom
 import io.github.xerootg.gemstone.ui.rememberReturns
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -156,6 +163,9 @@ fun ContactDetailScreen(app: GemApp, contact: Contact) {
         }
     }
     val pin = pinOf(contact)
+    val mail = rememberMail(app)
+    val overlay = LocalOverlay.current
+    val context = LocalContext.current
     GemScreen(contact.name.lowercase()) {
         val list = rememberLazyListState()
         LazyColumn(Modifier.fillMaxSize().scrollBar(list), list, contentPadding = WindowInsets.navigationBars.asPaddingValues()) {
@@ -172,7 +182,14 @@ fun ContactDetailScreen(app: GemApp, contact: Contact) {
             }
             for ((label, address) in loaded.emails) {
                 item {
-                    GemRow("email $label", detail = address) { app.contacts.email(address) }
+                    // Held, each mail account offers to write to the address from it.
+                    GemRow(
+                        "email $label",
+                        detail = address,
+                        onLongClick = mail.shown.takeIf { it.isNotEmpty() }?.let { accounts ->
+                            { overlay.show(address, writeFromMenu(app, context, mail, accounts, address)) }
+                        },
+                    ) { app.contacts.email(address) }
                 }
             }
             for (method in viaApps) {
@@ -192,3 +209,13 @@ fun ContactDetailScreen(app: GemApp, contact: Contact) {
         }
     }
 }
+
+/**
+ * The entries writing to [address] from [accounts], named with their apps: "write from" an
+ * account where its app is told the sender, else "write in" the app, saying it picks the sender.
+ * An entry whose app is gone stays, greyed, saying so.
+ */
+private fun writeFromMenu(app: GemApp, context: Context, mail: MailView, accounts: List<MailAccount>, address: String): List<MenuAction> =
+    writeEntries(accounts, mail::label).map { (title, account) ->
+        MenuAction(title, blocked = mail.missing(account)) { writeFrom(app, context, mail, account, address) }
+    }

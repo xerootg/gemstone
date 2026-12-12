@@ -102,10 +102,11 @@ internal fun QuickSection(
 /**
  * A heading over a part of the quick list: a large dim word in a tall band, the whole band a
  * button that folds the part or opens it. A chevron after the word points down while the part is
- * open and turns to point along the word while it is folded.
+ * open and turns to point along the word while it is folded. Other lists that fold in parts use
+ * it too, with [onHold] for the part's own menu.
  */
 @Composable
-private fun QuickHeading(text: String, count: Int?, folded: Boolean, onToggle: () -> Unit) {
+internal fun QuickHeading(text: String, count: Int?, folded: Boolean, onToggle: () -> Unit, modifier: Modifier = Modifier, onHold: (() -> Unit)? = null) {
     val hold = rememberHold()
     val dim = LocalPalette.current.text.copy(alpha = 0.4f)
     val turn by animateFloatAsState(if (folded) -90f else 0f, tween(GemMotion.Fold, easing = Settle.Standard), label = "fold")
@@ -114,10 +115,10 @@ private fun QuickHeading(text: String, count: Int?, folded: Boolean, onToggle: (
     val markMiddle = baseline - TypeRule.emUnits(GemType.QuickHeading.fontSize.value) * XHeight / 2f
     val unit = gemUnits(1f)
     Layout(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .height(gemUnits(HeadingBand))
-            .gemHold(hold, null, onToggle, onClickLabel = if (folded) "open" else "fold")
+            .gemHold(hold, onHold, onToggle, onClickLabel = if (folded) "open" else "fold", onLongClickLabel = onHold?.let { "menu" })
             .semantics(mergeDescendants = true) {
                 heading()
                 stateDescription = if (folded) "collapsed" else "expanded"
