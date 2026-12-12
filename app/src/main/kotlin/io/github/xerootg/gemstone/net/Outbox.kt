@@ -53,6 +53,11 @@ enum class EntryState {
  * One change waiting, of the feature's own type [T]: [target] names what it changes (a song, a
  * line, a task; a create has one of its own), [seq] is its place in line, [madeAt] when it was
  * made, and [line] why it needs the owner, when it does.
+ *
+ * [maybeArrived] says it once went with no answer, so it may be on the server already. It is a
+ * fact about the entry, not a step it is at: it outlives every later state (on its way again, not
+ * sent, waiting for the owner, put back in line) and goes only with the entry, so its sender
+ * always checks before sending it again.
  */
 @Serializable
 data class OutboxEntry<T>(
@@ -62,6 +67,7 @@ data class OutboxEntry<T>(
     val madeAt: Long,
     val state: EntryState = EntryState.Queued,
     val line: String? = null,
+    val maybeArrived: Boolean = false,
 ) {
     /** Whether it waits for its sender: queued, or sent with no answer. */
     val waiting: Boolean get() = state == EntryState.Queued || state == EntryState.Unknown
@@ -91,15 +97,18 @@ sealed interface Outcome {
  * so neither can land between the other's read and write. Each entry is read again under the
  * turn just before it goes, never from an older copy.
  *
- * A change to a target that coalesces (a rating, a place, a tick) replaces any still waiting for
- * it, so only the newest goes; one already on its way goes on, and the newest follows it. A create
+ * A change to a target that coalesces (a rating, a place, a tick) replaces any entry for it not
+ * waiting for the owner, so only the newest is kept: a request already in flight still finishes,
+ * its settling finds nothing left to settle, and the newest follows it. A create
  * keeps a target of its own and goes exactly once: never dropped, and when the server refuses it
  * for good it stays, waiting for the owner ([EntryState.NeedsYou]), until the owner acts.
  *
- * Each attempt ends one of four ways ([Outcome]): sent; not sent at all, which leaves it queued;
- * sent with no answer, which leaves it marked for its sender to check before sending again; or
- * refused. An entry on its way when the app died is found marked [EntryState.Unknown] the next
- * time, for the same reason.
+ * Each attempt ends one of four ways ([Outcome]): sent; not sent at all, which puts it back as it
+ * was; sent with no answer, which marks it [OutboxEntry.maybeArrived] for its sender to check
+ * before sending again; or refused. An entry on its way when the app died is found marked the
+ * same way the next time. Once marked, an entry stays marked until it goes: a later attempt that
+ * never left, or a refusal it waits on the owner for, leaves it [EntryState.Unknown] again when
+ * it is back in line.
  *
  * [drop] lets everything go and keeps nothing written after: the identity is gone. Storage is
  * touched under one lock, the generation checked inside it, so a send finishing after a drop
@@ -126,6 +135,7 @@ class Outbox<T> internal constructor(
     private var held = emptyList<OutboxEntry<T>>()
     private var generation = 0
     private var dropped = false
+    private var retiring = false
 
     private val turns = Mutex()
 
@@ -172,7 +182,7 @@ class Outbox<T> internal constructor(
     fun retryNeedsYou() = synchronized(lock) {
         ensure()
         if (held.any { it.state == EntryState.NeedsYou }) {
-            store(next, held.map { if (it.state == EntryState.NeedsYou) it.copy(state = EntryState.Queued, line = null) else it })
+            store(next, held.map { if (it.state == EntryState.NeedsYou) it.copy(state = backInLine(it), line = null) else it })
         }
     }
 
@@ -186,6 +196,17 @@ class Outbox<T> internal constructor(
         publish()
     }
 
+    /**
+     * Lets everything go as [drop] does, but only once the turn running now (a round with a change
+     * on its way, say) has ended: for an identity about to be replaced, so nothing of this outbox
+     * is still on its way when the new identity's sources are built. The running turn sends
+     * nothing more from the moment this is called.
+     */
+    suspend fun retire() {
+        synchronized(lock) { retiring = true }
+        turns.withLock { drop() }
+    }
+
     /** Runs [block] as one turn of the actor: alone, after every turn asked for before it. */
     suspend fun <R> turn(block: suspend Turn.() -> R): R = turns.withLock {
         Turn(synchronized(lock) { generation }).block()
@@ -194,7 +215,7 @@ class Outbox<T> internal constructor(
     /** What a turn may do, all of it checked against the generation the turn began in. */
     inner class Turn internal constructor(private val generation: Int) {
         /** Whether the outbox is still the one this turn began in. */
-        val open: Boolean get() = synchronized(lock) { !dropped && this.generation == this@Outbox.generation }
+        val open: Boolean get() = synchronized(lock) { !dropped && !retiring && this.generation == this@Outbox.generation }
 
         /** The entries waiting, in line, read now. */
         fun waiting(): List<OutboxEntry<T>> = this@Outbox.waiting()
@@ -234,8 +255,8 @@ class Outbox<T> internal constructor(
             val seqs = these.mapTo(HashSet()) { it.seq }
             val after = when (outcome) {
                 Outcome.Sent -> held.filter { it.seq !in seqs }
-                Outcome.NotSent -> held.map { if (it.seq in seqs) it.copy(state = if (it.state == EntryState.Sending) EntryState.Queued else it.state) else it }
-                Outcome.Unknown -> held.map { if (it.seq in seqs) it.copy(state = EntryState.Unknown) else it }
+                Outcome.NotSent -> held.map { if (it.seq in seqs && it.state == EntryState.Sending) it.copy(state = backInLine(it)) else it }
+                Outcome.Unknown -> held.map { if (it.seq in seqs) it.copy(state = EntryState.Unknown, maybeArrived = true) else it }
                 is Outcome.Refused -> if (outcome.keep) {
                     held.map { if (it.seq in seqs) it.copy(state = EntryState.NeedsYou, line = outcome.line) else it }
                 } else {
@@ -288,7 +309,14 @@ class Outbox<T> internal constructor(
         }?.takeIf { it.identity == identity }
         if (stored != null) {
             next = stored.next
-            held = stored.entries.map { if (it.state == EntryState.Sending) it.copy(state = EntryState.Unknown) else it }
+            held = stored.entries.map {
+                when {
+                    it.state == EntryState.Sending -> it.copy(state = EntryState.Unknown, maybeArrived = true)
+                    // Written by a version that kept the mark in the state alone.
+                    it.state == EntryState.Unknown && !it.maybeArrived -> it.copy(maybeArrived = true)
+                    else -> it
+                }
+            }
             if (held != stored.entries) runCatching { write(held) }
         }
         publish()
@@ -308,6 +336,9 @@ class Outbox<T> internal constructor(
         publish()
         return true
     }
+
+    // Where an entry goes when it is back in line: checked first if it may have arrived.
+    private fun backInLine(entry: OutboxEntry<T>) = if (entry.maybeArrived) EntryState.Unknown else EntryState.Queued
 
     private fun write(all: List<OutboxEntry<T>>) =
         blobs.write(name, if (all.isEmpty()) null else json.encodeToString(format, Stored(identity, next, all)))
@@ -358,6 +389,16 @@ class Outboxes<T>(
         val box = synchronized(boxes) { boxes.remove(identity) } ?: Outbox(identity, blobs, fileOf(identity), serializer, clock, cap) { _, _ -> }
         box.drop()
         _all.update { it - identity }
+    }
+
+    /**
+     * Lets [identity]'s outbox go, file and all, once its turn running now has ended
+     * ([Outbox.retire]): call before the identity's account is signed in as someone else.
+     */
+    suspend fun retire(identity: Identity) {
+        val box = synchronized(boxes) { boxes[identity] }
+        if (box != null) box.retire()
+        drop(identity)
     }
 
     /**

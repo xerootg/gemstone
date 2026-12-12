@@ -302,6 +302,56 @@ class VikunjaQueueTest {
     }
 
     @Test
+    fun aNewTaskSentWithNoAnswerIsLookedForAgainAfterACheckThatNeverLeftAndMadeOnce() = runTest {
+        signIn(7)
+        val todo = source()
+        read(todo)
+        val adding = async { todo.add("Call back", dueToday = false) }
+        runCurrent()
+        // The create went and no answer came back.
+        fake.waiting("create 3").answer.completeExceptionally(VikunjaException(VikunjaException.Kind.Offline))
+        advanceUntilIdle()
+        assertNull(adding.await())
+        // The next round looks for it first, and that look never leaves the phone.
+        launch { todo.sendWaiting() }
+        runCurrent()
+        fake.waiting("tasks").answer.completeExceptionally(VikunjaException(VikunjaException.Kind.Offline, notSent = true, noNetwork = true))
+        advanceUntilIdle()
+        // The round after still looks first, and only then makes it.
+        val before = fake.sent.size
+        launch { todo.sendWaiting() }
+        runCurrent()
+        assertEquals("tasks", fake.sent[before].what)
+        answer("tasks", tasks)
+        answer("create 3", VikunjaTask(15, "Call back", projectId = 3))
+        advanceUntilIdle()
+        assertEquals(2, fake.sent.count { it.what == "create 3" })
+        assertEquals(listOf("tasks", "create 3"), fake.sent.drop(before).map { it.what })
+        assertEquals("Call back", todo.item("15")!!.text)
+    }
+
+    @Test
+    fun aNewTaskSentWithNoAnswerThatArrivedIsNeverMadeAgain() = runTest {
+        signIn(7)
+        val todo = source()
+        read(todo)
+        val adding = async { todo.add("Call back", dueToday = false) }
+        runCurrent()
+        fake.waiting("create 3").answer.completeExceptionally(VikunjaException(VikunjaException.Kind.Offline))
+        advanceUntilIdle()
+        assertNull(adding.await())
+        launch { todo.sendWaiting() }
+        runCurrent()
+        fake.waiting("tasks").answer.completeExceptionally(VikunjaException(VikunjaException.Kind.Offline, notSent = true, noNetwork = true))
+        advanceUntilIdle()
+        launch { todo.sendWaiting() }
+        answer("tasks", tasks + VikunjaTask(15, "Call back", projectId = 3, created = "2027-01-15T08:00:00Z"))
+        advanceUntilIdle()
+        assertEquals(1, fake.sent.count { it.what == "create 3" })
+        assertEquals("Call back", todo.item("15")!!.text)
+    }
+
+    @Test
     fun aTaskAddedWhileATickIsOnItsWayShowsWithTheTickStillOverIt() = runTest {
         signIn(7)
         val todo = source()

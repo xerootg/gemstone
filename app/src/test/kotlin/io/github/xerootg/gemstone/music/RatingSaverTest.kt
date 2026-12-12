@@ -262,6 +262,34 @@ class RatingSaverTest {
         assertEquals(Rating.Neutral, after.shown(song, source.ratings.value))
     }
 
+    @Test
+    fun anAccountSignedInAsSomeoneElseDuringARoundSendsNothingMoreOfIt() = runBlocking {
+        val source = Slow()
+        val blobs = MapBlobs()
+        var who: Identity? = ID
+        val saver = saver(source, blobs) { who }
+        val other = MediaId("local", MediaId.Kind.Track, "2")
+        saver.set(song, Rating.Liked)
+        source.asked[0].second.complete(SourceTrouble.Offline)
+        settle()
+        saver.set(other, Rating.Liked)
+        settle()
+        // The second waits behind the first, which is still offline.
+        assertEquals(2, source.asked.size)
+        source.asked[1].second.complete(SourceTrouble.Offline)
+        settle()
+        assertEquals(2, source.asked.size)
+        // Back: a round starts, and while its first rating is on its way the account is signed in again as another user.
+        saver.sendWaiting()
+        settle()
+        assertEquals(3, source.asked.size)
+        who = Identity("https://music.example/", "someone", "local")
+        source.asked[2].second.complete(null)
+        settle()
+        // The one behind it never goes as the new user.
+        assertEquals(3, source.asked.size)
+    }
+
     private companion object {
         val ID = Identity("https://music.example/", "owner", "local")
     }

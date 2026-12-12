@@ -412,9 +412,12 @@ class GemApp : Application() {
         switches.launch { prefs.ytMusic.collect { on -> if (!on) withContext(Dispatchers.IO) { ytMusicAccount.signOutIfSignedIn() } } }
         // Before the sources, whose lists fall back on what it keeps; it reads the library only as things load.
         offline = Offline(this, { sources.library }, accounts.accounts.map { list -> list.mapTo(HashSet()) { it.id } }, http, network.reach)
+        val ratingOutboxes = Outboxes(waiting, "ratings", Rating.serializer())
         sources = Sources(
             localMedia, feeds, accounts, http, JellyfinClientInfo(version, Build.MODEL), ytMusic.catalogues,
             Outboxes(waiting, "places", WaitingPlace.serializer()), File(noBackupFilesDir, StoredFiles.ANSWERS_DIR),
+            // Ratings set as an account signed in again as someone else go with it, before its new source is built.
+            identityGone = ratingOutboxes::retire,
             forgive = gate::forgive,
         ) {
             KeptFallback(it, offline.kept, offline.online)
@@ -428,7 +431,6 @@ class GemApp : Application() {
             http,
             ClientInfo(PLAYER_NAME, version),
         )
-        val ratingOutboxes = Outboxes(waiting, "ratings", Rating.serializer())
         ratingSaver = RatingSaver(
             library,
             CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),

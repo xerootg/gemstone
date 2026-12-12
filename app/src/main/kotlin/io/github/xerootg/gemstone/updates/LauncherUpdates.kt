@@ -2,6 +2,7 @@ package io.github.xerootg.gemstone.updates
 
 import io.github.xerootg.gemstone.media.SourceTrouble
 import io.github.xerootg.gemstone.net.classify
+import io.github.xerootg.gemstone.net.reachWords
 import io.github.xerootg.gemstone.sources.KeyValues
 import io.github.xerootg.gemstone.sources.fetch
 import kotlinx.coroutines.CancellationException
@@ -99,7 +100,7 @@ class LauncherUpdates(
     } catch (e: CancellationException) {
         throw e
     } catch (e: IOException) {
-        if (classify(e) == SourceTrouble.Offline) OFFLINE else ReleaseState.Failed("github cannot be reached right now")
+        if (classify(e) == SourceTrouble.Offline) OFFLINE else ReleaseState.Failed(reachWords(SourceTrouble.Unreachable, "github"))
     } catch (e: Exception) {
         // Anything else stays a line on the page rather than ending the launcher.
         ReleaseState.Failed("github's answer could not be read")

@@ -143,11 +143,14 @@ class RatingSaver(
         deliver(box)
     }
 
-    private suspend fun deliver(box: Outbox<Rating>) = box.deliver(::send, ::settled)
+    private suspend fun deliver(box: Outbox<Rating>) = box.deliver({ send(box, it) }, ::settled)
 
-    // One attempt at a rating waiting in an outbox.
-    private suspend fun send(entry: OutboxEntry<Rating>): Outcome {
+    // One attempt at a rating waiting in [box]. It goes only while the song's account is still the
+    // box's identity: an account signed in again as someone else meanwhile sends nothing of it,
+    // and its box is let go.
+    private suspend fun send(box: Outbox<Rating>, entry: OutboxEntry<Rating>): Outcome {
         val id = MediaId.decode(entry.target) ?: return Outcome.Refused(notSavedLine(SourceTrouble.Failed))
+        if (identityOf(id.source) != box.identity) return Outcome.NotSent
         val trouble = source.rate(id, entry.value) ?: return Outcome.Sent
         synchronized(live) { why[entry.seq] = trouble }
         return when (trouble) {
@@ -164,7 +167,8 @@ class RatingSaver(
         val newer = synchronized(latest) { id in latest } || outboxes?.all?.value?.values?.any { list -> list.any { it.target == entry.target && it.seq > entry.seq } } == true
         when (outcome) {
             Outcome.Sent -> _notice.update { it?.takeUnless { notice -> notice.id == id } }
-            Outcome.NotSent, Outcome.Unknown -> if (onTrouble != null && !newer) scope.launch { show(Notice(id, waitingLine(trouble ?: SourceTrouble.Unreachable))) }
+            // Not sent with no trouble heard: its account is someone else now, and it says nothing.
+            Outcome.NotSent, Outcome.Unknown -> if (onTrouble != null && !newer && (trouble != null || outcome == Outcome.Unknown)) scope.launch { show(Notice(id, waitingLine(trouble ?: SourceTrouble.Unreachable))) }
             is Outcome.Refused -> if (!newer) {
                 trouble?.let { onTrouble?.invoke(it) }
                 scope.launch { show(Notice(id, outcome.line)) }

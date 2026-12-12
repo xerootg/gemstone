@@ -9,6 +9,7 @@ import io.github.xerootg.gemstone.media.LateAddress
 import io.github.xerootg.gemstone.media.MediaId
 import io.github.xerootg.gemstone.media.Stream
 import io.github.xerootg.gemstone.media.StreamShape
+import io.github.xerootg.gemstone.net.UNREACHABLE
 import java.io.FileNotFoundException
 import java.io.IOException
 import java.net.ConnectException
@@ -180,9 +181,9 @@ internal object OfflineRules {
                 }
                 at is StreamChanged -> return "its source changed the file; try again"
                 at is FileNotFoundException || at.message?.contains("cannot be played now") == true -> return "its source cannot offer it now"
-                at is UnknownHostException || at is ConnectException || at is SocketTimeoutException -> return "the server cannot be reached"
+                at is UnknownHostException || at is ConnectException || at is SocketTimeoutException -> return UNREACHABLE
                 at.message?.contains("ENOSPC") == true || at.message?.contains("No space") == true -> return "the phone is out of space"
-                at is HttpDataSource.HttpDataSourceException -> return "the server cannot be reached"
+                at is HttpDataSource.HttpDataSourceException -> return UNREACHABLE
             }
             at = at.cause
         }

@@ -136,7 +136,7 @@ class ListenQueue(private val blobs: Blobs, private val account: () -> ScrobbleA
         val found = outboxes.of(identity)
         moveOld(found)
         // On its way when an earlier run ended: it may have arrived, so it is never sent again.
-        found.entries.value.filter { it.state == EntryState.Unknown || it.state == EntryState.Sending }.forEach { found.dismiss(it.seq) }
+        found.entries.value.filter { it.maybeArrived || it.state == EntryState.Sending }.forEach { found.dismiss(it.seq) }
         box = found
         publish()
         return found

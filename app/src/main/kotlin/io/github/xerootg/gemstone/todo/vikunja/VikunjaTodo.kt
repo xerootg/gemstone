@@ -524,7 +524,7 @@ class VikunjaTodo internal constructor(
             val title = held.item.text
             var notSent = true
             val failed = try {
-                if (entry.state == EntryState.Unknown && madeAlready(held, entry.madeAt)) return Outcome.Sent
+                if (entry.maybeArrived && madeAlready(held, entry.madeAt)) return Outcome.Sent
                 val project = held.project.takeIf { it != 0L } ?: ask { target(model) } ?: calls.user(::guard).settings.defaultProject.also { found ->
                     ask { change { it.copy(defaultProject = found) } }
                 }

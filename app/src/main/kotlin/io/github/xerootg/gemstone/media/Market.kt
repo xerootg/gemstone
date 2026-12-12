@@ -1,5 +1,7 @@
 package io.github.xerootg.gemstone.media
 
+import io.github.xerootg.gemstone.net.OFFLINE
+import io.github.xerootg.gemstone.net.UNREACHABLE_WORD
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
@@ -238,8 +240,8 @@ val NotOffered = MarketResult.Refused(MarketTrouble.NotOffered)
 
 /** Why a provider could not answer; each is one plain line on screen, after the provider's name. */
 enum class MarketTrouble(val line: String) {
-    Offline("offline: no network reaches it now; tap to try again"),
-    Unreachable("cannot be reached right now; tap to try again"),
+    Offline("$OFFLINE; tap to try again"),
+    Unreachable("$UNREACHABLE_WORD; tap to try again"),
     SignedOut("not signed in: sign in again in settings, under media sources"),
     NotOffered("does not offer this"),
     Failed("answered with an error; tap to try again"),

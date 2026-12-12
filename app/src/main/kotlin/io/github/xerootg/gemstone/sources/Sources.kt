@@ -79,6 +79,12 @@ class Sources(
     private val placeOutboxes: Outboxes<WaitingPlace>? = null,
     /** Where each account's answers to its reads are kept, a folder per account, to show while its server cannot be reached; none kept when null. */
     private val answersDir: File? = null,
+    /**
+     * Lets go, before the sources are built again, everything else still waiting to be sent as an
+     * identity whose account has just been signed in as someone else (ratings, say): it returns
+     * once nothing of it is on its way, so nothing made as the old identity can go as the new one.
+     */
+    private val identityGone: suspend (Identity) -> Unit = {},
     /** Lets every resting server be asked again ([io.github.xerootg.gemstone.net.Gate.forgive]), for when the owner asks. */
     private val forgive: () -> Unit = {},
     /**
@@ -262,9 +268,14 @@ class Sources(
             // A new sign-in may be to another server: nothing saved from before stands for it.
             dropAnswers(account.id)
             // What waits goes only as the server and user it was made under; signing in again to
-            // the same one keeps it, and another identity's outbox is let go when the sources
-            // are built again.
-            if (before != null && identityOf(before) != identityOf(account)) placeOutboxes?.drop(identityOf(before))
+            // the same one keeps it. Another identity's outboxes are let go before the sources are
+            // built again, each once nothing of it is on its way: the old source is closed above,
+            // and the new one is only built after.
+            if (before != null && identityOf(before) != identityOf(account)) {
+                val gone = identityOf(before)
+                placeOutboxes?.retire(gone)
+                identityGone(gone)
+            }
             rebuild()
             null
         }

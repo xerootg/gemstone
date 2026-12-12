@@ -177,6 +177,67 @@ class OutboxTest {
     }
 
     @Test
+    fun aChangeThatMayHaveArrivedStaysMarkedThroughAnAttemptThatNeverLeft() = runBlocking {
+        val box = outboxes().of(me)
+        box.put("add-1", "milk", coalesce = false)
+        box.deliver({ Outcome.Unknown })
+        assertEquals(EntryState.Unknown, box.entries.value.single().state)
+        // The next attempt is checking whether it arrived, and that check never leaves the phone.
+        val seen = mutableListOf<Boolean>()
+        box.deliver({ seen += it.maybeArrived; Outcome.NotSent })
+        // The round after still knows to check first.
+        box.deliver({ seen += it.maybeArrived; Outcome.NotSent })
+        assertEquals(listOf(true, true), seen)
+        assertEquals(EntryState.Unknown, box.entries.value.single().state)
+        assertTrue(outboxes().of(me).entries.value.single().maybeArrived)
+    }
+
+    @Test
+    fun aChangeThatMayHaveArrivedStaysMarkedThroughWaitingForTheOwner() = runBlocking {
+        val box = outboxes().of(me)
+        box.put("add-1", "milk", coalesce = false)
+        box.deliver({ Outcome.Unknown })
+        box.deliver({ Outcome.Refused("signed out", keep = true) })
+        assertEquals(EntryState.NeedsYou, box.entries.value.single().state)
+        box.retryNeedsYou()
+        val entry = box.entries.value.single()
+        assertEquals(EntryState.Unknown, entry.state)
+        assertTrue(entry.maybeArrived)
+    }
+
+    @Test
+    fun aChangeOnItsWayWhenTheAppDiedIsMarkedAndStaysMarked() = runBlocking {
+        val box = outboxes().of(me)
+        box.put("add-1", "milk", coalesce = false)
+        box.turn { sending(waiting()) }
+        val again = outboxes().of(me)
+        assertTrue(again.entries.value.single().maybeArrived)
+        again.deliver({ Outcome.NotSent })
+        assertEquals(EntryState.Unknown, again.entries.value.single().state)
+    }
+
+    @Test
+    fun retiringAnIdentityWaitsForTheChangeOnItsWayAndSendsNothingAfter() = runBlocking {
+        val all = outboxes()
+        val box = all.of(me)
+        box.put("song-1", "liked", coalesce = true)
+        box.put("song-2", "liked", coalesce = true)
+        val answer = CompletableDeferred<Outcome>()
+        val sent = mutableListOf<String>()
+        val round = launch(Dispatchers.Default) { box.deliver({ sent += it.target; answer.await() }) }
+        withTimeout(5_000) { while (sent.isEmpty()) delay(5) }
+        val retiring = launch(Dispatchers.Default) { all.retire(me) }
+        delay(50)
+        // Still on its way: the identity is not let go under it.
+        assertTrue(retiring.isActive)
+        answer.complete(Outcome.Sent)
+        withTimeout(5_000) { retiring.join(); round.join() }
+        assertEquals(listOf("song-1"), sent)
+        assertTrue(blobs.map.isEmpty())
+        assertTrue(all.of(me).waiting().isEmpty())
+    }
+
+    @Test
     fun aRefusalThatIsNotKeptLetsTheChangeGo() = runBlocking {
         val box = outboxes().of(me)
         box.put("song-1", "liked", coalesce = true)
