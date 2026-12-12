@@ -78,9 +78,12 @@ const val ReasonAlpha = 0.8f
 /**
  * A context menu: the screen dims a little and a light panel slides up into place near the top
  * while it unrolls downward to the foot of the screen, its title and entries at its top and
- * empty panel below them. Closing runs it all back: the dimming lifts and the panel rolls up
- * while it slides down and fades. [close] closes it and runs what it is given at once, as the
- * close begins, so a chosen entry acts while its press still shows.
+ * empty panel below them. A tap on the panel, entries aside, does nothing; only the dimmed page
+ * around it closes the menu. Entries answer once the panel has fully unrolled, so none can be hit
+ * before it is drawn. Closing runs it all back: the dimming lifts and the panel rolls up while it
+ * slides down and fades, no longer scrolling, so a drag reaches the page. [close] closes it and
+ * runs what it is given at once, as the close begins, so a chosen entry acts while its press still
+ * shows.
  */
 @Composable
 internal fun MenuPanel(
@@ -121,11 +124,12 @@ internal fun MenuPanel(
                 val e = progress.shown(Settle.Standard)
                 clipRect(bottom = size.height * e) { this@drawWithContent.drawContent() }
             }
-            .lightPanel(palette),
+            .lightPanel(palette)
+            .swallowTaps(),
     ) {
         // On a short screen (a phone on its side) a long menu scrolls inside the panel, so every
         // action can still be reached.
-        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState(), enabled = open)) {
             Box(Modifier.fillMaxWidth().height(gemUnits(MenuTitleRoom))) {
                 GemText(
                     title,
@@ -134,7 +138,7 @@ internal fun MenuPanel(
                     color = palette.background,
                 )
             }
-            for (action in actions) MenuEntry(action, palette, open) { close(action.run) }
+            for (action in actions) MenuEntry(action, palette, phase == OverlayPhase.Open) { close(action.run) }
         }
     }
 }
@@ -143,12 +147,12 @@ internal fun MenuPanel(
  * One entry of the menu, 48 units tall, its name hanging 12 down. Pressed, the name dips to 0.2
  * at the touch and comes back over seven frames; nothing is drawn behind it. An entry that cannot
  * be used stays where it is, greyed, its reason hanging at a fixed place under the name so every
- * name keeps the same place in its entry; the entry grows below to hold the reason. Once the menu
- * is closing ([open] false) no entry answers.
+ * name keeps the same place in its entry; the entry grows below to hold the reason. Only while
+ * the menu stands open ([answers]) does an entry answer: not while it unrolls, nor once it closes.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun MenuEntry(action: MenuAction, palette: GemPalette, open: Boolean, choose: () -> Unit) {
+private fun MenuEntry(action: MenuAction, palette: GemPalette, answers: Boolean, choose: () -> Unit) {
     val usable = action.blocked == null && !action.info
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsPressedAsState()
@@ -167,7 +171,7 @@ private fun MenuEntry(action: MenuAction, palette: GemPalette, open: Boolean, ch
                     Modifier.combinedClickable(
                         interactionSource = source,
                         indication = null,
-                        enabled = usable && open,
+                        enabled = usable && answers,
                         onLongClickLabel = action.holdLabel,
                         onLongClick = action.hold,
                         onClick = choose,

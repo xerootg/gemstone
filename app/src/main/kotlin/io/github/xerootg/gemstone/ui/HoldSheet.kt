@@ -59,6 +59,7 @@ fun GemHoldSheet(
     var code by remember { mutableStateOf("") }
     val ready = !askCode || code.isNotEmpty()
     GemSheet(
+        title,
         phase,
         progress,
         onCancel,

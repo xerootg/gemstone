@@ -7,7 +7,10 @@ import android.graphics.Color as AndroidColor
 import android.os.Looper
 import android.os.SystemClock
 import android.view.MotionEvent
+import android.view.View
+import android.view.ViewGroup
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -20,6 +23,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.ViewRootForTest
+import androidx.compose.ui.semantics.SemanticsNode
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import io.github.xerootg.gemstone.TestRecomposer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -278,5 +285,118 @@ class OverlayHostTest {
         } finally {
             controller.pause().stop().destroy()
         }
+    }
+
+    @Test
+    fun backClosesTheOpenOverlayBeforeTheScreenHearsIt() {
+        val state = OverlayState()
+        var screenBacks = 0
+        // The screen's handler is registered first, as the launcher's root one is.
+        val controller = launcher(state) { BackHandler { screenBacks++ } }
+        try {
+            val back = controller.get().onBackPressedDispatcher
+            state.show("title", listOf(MenuAction("entry") {}))
+            idle(500)
+            back.onBackPressed()
+            idle(500)
+            assertEquals("back closes the menu", null to 0, state.actions to screenBacks)
+            back.onBackPressed()
+            idle(100)
+            assertEquals("the next back reaches the screen", 1, screenBacks)
+            state.ask(Question("sure?", "do it") {})
+            idle(800)
+            back.onBackPressed()
+            idle(800)
+            assertEquals("back cancels the question", null to 1, state.question to screenBacks)
+            back.onBackPressed()
+            idle(100)
+            assertEquals(2, screenBacks)
+        } finally {
+            controller.pause().stop().destroy()
+        }
+    }
+
+    @Test
+    fun aTapOnTheEmptyPanelKeepsTheMenuOpen() {
+        val state = OverlayState()
+        val controller = launcher(state)
+        try {
+            state.show("title", listOf(MenuAction("entry") {}))
+            idle(500)
+            val view = controller.get().window.decorView
+            tap(controller, view.width / 2f, view.height - view.height / 20f)
+            assertEquals(1, state.actions?.size)
+            // The dimmed page above the panel still closes it.
+            tap(controller, view.width / 2f, view.width / 272f * (MenuTop - 20f))
+            assertEquals(null, state.actions)
+        } finally {
+            controller.pause().stop().destroy()
+        }
+    }
+
+    @Test
+    fun noEntryAnswersWhileThePanelUnrolls() {
+        val state = OverlayState()
+        var ran = 0
+        val controller = launcher(state)
+        try {
+            state.show("title", listOf(MenuAction("entry") { ran++ }))
+            idle(16)
+            val view = controller.get().window.decorView
+            val unit = view.width / 272f
+            tap(controller, view.width / 2f, (MenuTop + 36f + 24f) * unit)
+            assertEquals(0, ran)
+            assertEquals(1, state.actions?.size)
+            idle(500)
+            tap(controller, view.width / 2f, (MenuTop + 36f + 24f) * unit)
+            assertEquals("open, it answers", 1, ran)
+        } finally {
+            controller.pause().stop().destroy()
+        }
+    }
+
+    @Test
+    fun anOpenSheetIsAnnouncedByItsPrompt() {
+        val state = OverlayState()
+        val controller = launcher(state)
+        try {
+            state.ask(Question("sign out of this server?", "sign out") {})
+            idle(800)
+            val nodes = semantics(controller)
+            assertTrue(nodes.any { it.config.getOrNull(SemanticsProperties.PaneTitle) == "sign out of this server?" })
+            // Only the sheet's own cancel button is offered as "cancel", not the clear area too.
+            val cancels = nodes.filter { node ->
+                node.config.getOrNull(SemanticsProperties.ContentDescription).orEmpty().contains("cancel") ||
+                    node.config.getOrNull(SemanticsProperties.Text).orEmpty().any { it.text == "cancel" }
+            }
+            assertEquals(1, cancels.size)
+        } finally {
+            controller.pause().stop().destroy()
+        }
+    }
+
+    @Test
+    fun theHoldSheetIsAnnouncedByItsTitle() {
+        val asking = mutableStateOf<String?>(null)
+        val controller = launcher(OverlayState()) {
+            GemOverlayHost(asking.value, OverlayKind.Sheet) { _, phase, progress ->
+                GemHoldSheet(phase, progress, "unlock door?", "hold to unlock", "press and hold", askCode = false, onConfirmed = {}, onCancel = {})
+            }
+        }
+        try {
+            asking.value = "door"
+            idle(800)
+            assertTrue(semantics(controller).any { it.config.getOrNull(SemanticsProperties.PaneTitle) == "unlock door?" })
+        } finally {
+            controller.pause().stop().destroy()
+        }
+    }
+
+    // Every node of the composition's semantics, merged as a screen reader reads them.
+    private fun semantics(controller: ActivityController<ComponentActivity>): List<SemanticsNode> {
+        fun find(view: View): ViewRootForTest? =
+            view as? ViewRootForTest ?: (view as? ViewGroup)?.let { group -> (0 until group.childCount).firstNotNullOfOrNull { find(group.getChildAt(it)) } }
+        fun walk(node: SemanticsNode): List<SemanticsNode> = listOf(node) + node.children.flatMap(::walk)
+        return walk(find(controller.get().window.decorView)!!.semanticsOwner.rootSemanticsNode)
     }
 }

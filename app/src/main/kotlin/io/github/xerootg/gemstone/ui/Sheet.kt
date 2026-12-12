@@ -4,6 +4,7 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -24,6 +25,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
@@ -31,8 +33,9 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
 import io.github.xerootg.gemstone.motion.GemMotion
 import io.github.xerootg.gemstone.motion.Settle
@@ -49,7 +52,9 @@ private const val SheetLabelTop = 38f
 
 /**
  * A light panel rising from the foot of the screen over a clear area that cancels when tapped: a
- * thin accent line along its top and a soft shadow above that. It stands [SheetHeight] units tall
+ * thin accent line along its top and a soft shadow above that. [title] names it to screen readers,
+ * which announce it as it opens; the clear area is not offered to them, as back and the sheet's
+ * own cancel button do the same. It stands [SheetHeight] units tall
  * and grows when it must, scrolling when the keyboard leaves it too little room. [top] stands at
  * its head; [foot] at its foot, the buttons. On it the palette turns over: dark type on light, or
  * light on dark. It rises into place while it fades in, and closing sinks the whole rise while it
@@ -57,6 +62,7 @@ private const val SheetLabelTop = 38f
  */
 @Composable
 internal fun GemSheet(
+    title: String,
     phase: OverlayPhase,
     progress: OverlayClock,
     onCancel: () -> Unit,
@@ -67,17 +73,14 @@ internal fun GemSheet(
     val open = phase != OverlayPhase.Closing
     val rise = gemUnits(SheetRise)
     val shadow = gemUnits(SheetShadow)
+    val cancel by rememberUpdatedState(onCancel)
     Box(Modifier.fillMaxSize()) {
-        Box(
-            Modifier
-                .fillMaxSize()
-                .semantics { contentDescription = "cancel" }
-                .clickable(remember { MutableInteractionSource() }, indication = null, enabled = open, onClick = onCancel),
-        )
+        Box(Modifier.fillMaxSize().pointerInput(open) { if (open) detectTapGestures { cancel() } })
         Column(
             Modifier
                 .align(Alignment.BottomStart)
                 .fillMaxWidth()
+                .semantics { paneTitle = title }
                 .graphicsLayer {
                     val e = progress.shown(Settle.Standard)
                     translationY = rise.toPx() * (1f - e)
@@ -93,8 +96,7 @@ internal fun GemSheet(
                     )
                 }
                 .lightPanel(outer)
-                // Swallows taps on the panel, so they do not reach the clear area and cancel.
-                .clickable(remember { MutableInteractionSource() }, indication = null, enabled = open) {}
+                .swallowTaps()
                 .navigationBarsPadding()
                 .imePadding()
                 .verticalScroll(rememberScrollState()),
@@ -173,6 +175,7 @@ fun GemConfirmSheet(
 ) {
     val open = phase != OverlayPhase.Closing
     GemSheet(
+        prompt,
         phase,
         progress,
         onCancel,
@@ -186,3 +189,10 @@ fun GemConfirmSheet(
         },
     )
 }
+
+/**
+ * Takes every tap on a panel, so a tap between its controls never reaches what lies beneath (the
+ * clear area that cancels). Its controls still answer first. Unlike a click it offers nothing to
+ * screen readers.
+ */
+internal fun Modifier.swallowTaps(): Modifier = pointerInput(Unit) { detectTapGestures { } }
