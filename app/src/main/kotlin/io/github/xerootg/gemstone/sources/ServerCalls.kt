@@ -2,6 +2,9 @@ package io.github.xerootg.gemstone.sources
 
 import io.github.xerootg.gemstone.media.SourceAccess
 import io.github.xerootg.gemstone.media.SourceTrouble
+import io.github.xerootg.gemstone.net.Classified
+import io.github.xerootg.gemstone.net.classify
+import io.github.xerootg.gemstone.net.outOfReach
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -19,9 +22,11 @@ import kotlinx.coroutines.withContext
  * A failed server call, as the screens will describe it. [aboutServer] says the whole server
  * cannot be used now (no answer, an untrusted certificate, a refused sign-in, an answer that is
  * not its API); an error about the one thing asked for is not. The message names only the kind
- * of trouble, never an address, so it is safe to log.
+ * of trouble, never an address, so it is safe to log; [cause] is what failed beneath, kept so the
+ * outbox can tell a request that never left ([io.github.xerootg.gemstone.net.neverLeft]), and never logged.
  */
-open class ServerException(val trouble: SourceTrouble, val aboutServer: Boolean, message: String) : Exception(message)
+open class ServerException(override val trouble: SourceTrouble, val aboutServer: Boolean, message: String, cause: Throwable? = null) :
+    Exception(message, cause), Classified
 
 /**
  * How one server source is doing, shared by every kind of server: its access and revision for
@@ -39,7 +44,7 @@ open class ServerException(val trouble: SourceTrouble, val aboutServer: Boolean,
  * out a timeout before the phone's own content shows; answers kept from before still serve, and
  * [retry] asks at once. [onAskAgain] lets the source drop what it worked out from old answers.
  *
- * A source whose client keeps its answers on the phone ([KeptAnswers], [keeps]) has a call the
+ * A source whose client keeps its answers on the phone ([io.github.xerootg.gemstone.net.SavedAnswers], [keeps]) has a call the
  * server could not take answered from what was kept instead; the source is then in trouble all
  * the same, its access saying since when the answers shown were saved, and while calls fail at
  * once only what is kept is read: every call such a client makes checks [KeptWatch] first. Answers from what is kept are not kept again in memory, so the server is asked anew
@@ -258,10 +263,24 @@ class ServerCalls(
             throw e
         } catch (e: Exception) {
             synchronized(recent) { (if (side) sideRecent else recent).remove(key) }
-            val failure = e as? ServerException
-            val trouble = failure?.trouble ?: sourceTroubleOf(e)
-            if (!side && (failure?.aboutServer == true || outOfReach(trouble))) {
-                servedKept(key, trouble, owed.minOf { it.savedAt }, fresh = true)
+            // Named as a call made now would be: an answer that cannot be read is the server's fault too.
+            val failure = e as? ServerException ?: ServerException(classify(e), aboutServer = true, "the answer could not be read")
+            if (side || !failure.aboutServer) return@withPermit
+            if (outOfReach(failure.trouble)) {
+                // Out of reach, the saved answers go on standing in, saying how old they are.
+                servedKept(key, failure.trouble, owed.minOf { it.savedAt }, fresh = true)
+            } else {
+                // A refused sign-in, an untrusted certificate or a bad answer is not covered by
+                // what was saved: the source says what it is, and the screens ask again, to be
+                // told that rather than go on showing the saved list.
+                synchronized(failing) {
+                    failing += key
+                    this.failure = failure
+                    failedAt = clock()
+                    keptAt = null
+                    _access.value = SourceAccess(audio = false, video = false, trouble = failure.trouble)
+                }
+                _revision.update { it + 1 }
             }
             return@withPermit
         }

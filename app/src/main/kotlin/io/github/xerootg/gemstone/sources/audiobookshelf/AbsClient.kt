@@ -1,12 +1,12 @@
 package io.github.xerootg.gemstone.sources.audiobookshelf
 
 import io.github.xerootg.gemstone.media.SourceTrouble
-import io.github.xerootg.gemstone.sources.KeptAnswers
+import io.github.xerootg.gemstone.net.SavedAnswers
 import io.github.xerootg.gemstone.sources.ServerException
 import io.github.xerootg.gemstone.sources.failFast
 import io.github.xerootg.gemstone.sources.fetch
 import io.github.xerootg.gemstone.sources.through
-import io.github.xerootg.gemstone.sources.sourceTroubleOf
+import io.github.xerootg.gemstone.net.classify
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -21,8 +21,8 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 
 /** A failed call. Its message names the kind of trouble and the HTTP status only, never an address. */
-internal class AbsException(trouble: SourceTrouble, aboutServer: Boolean = true, val status: Int? = null) :
-    ServerException(trouble, aboutServer, "audiobookshelf call failed: $trouble ${status ?: ""}")
+internal class AbsException(trouble: SourceTrouble, aboutServer: Boolean = true, val status: Int? = null, cause: Throwable? = null) :
+    ServerException(trouble, aboutServer, "audiobookshelf call failed: $trouble ${status ?: ""}", cause)
 
 /**
  * Builds and makes calls to one Audiobookshelf server. Every call has the shared client's
@@ -40,7 +40,7 @@ internal class AbsClient(
     auth: AbsAuth?,
     private val onRenewed: (AbsAuth) -> Unit,
     /** Where the answers to reads are kept, to stand in while the server cannot be reached; none when null. */
-    val kept: KeptAnswers? = null,
+    val kept: SavedAnswers? = null,
     private val clock: () -> Long,
 ) {
     @Volatile
@@ -87,7 +87,7 @@ internal class AbsClient(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            throw AbsException(sourceTroubleOf(e))
+            throw AbsException(classify(e), cause = e)
         }
     }
 
@@ -165,7 +165,7 @@ internal class AbsClient(
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
-        throw AbsException(sourceTroubleOf(e))
+        throw AbsException(classify(e), cause = e)
     }
 
     // Calls about one book, episode, cover or listening session, under whatever path the server lives at.

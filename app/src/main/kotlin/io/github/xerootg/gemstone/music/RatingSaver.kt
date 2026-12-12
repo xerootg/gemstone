@@ -5,12 +5,16 @@ import io.github.xerootg.gemstone.media.MediaSource
 import io.github.xerootg.gemstone.media.Rating
 import io.github.xerootg.gemstone.media.Ratings
 import io.github.xerootg.gemstone.media.SourceTrouble
-import io.github.xerootg.gemstone.net.WaitingWrites
+import io.github.xerootg.gemstone.net.EntryState
+import io.github.xerootg.gemstone.net.Identity
+import io.github.xerootg.gemstone.net.Outbox
+import io.github.xerootg.gemstone.net.OutboxEntry
+import io.github.xerootg.gemstone.net.Outboxes
+import io.github.xerootg.gemstone.net.Outcome
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -31,20 +35,24 @@ const val SettleMs = 500L
  * as the app, in [scope], so a slow save still reports how it went after the screen that asked
  * has gone.
  *
- * A new rating shows at once in [pending] while the source saves it. It waits [settleMs] first,
- * and one that a later tap for the same song has replaced by then is never saved: stepping
- * through a look on the way to another does not change the server for the look passed over.
- * Each source saves its ratings one at a time in the order they were set, so the last one set
- * is the one that stands; sources do not wait on each other, so a server timing out never holds
- * up a rating of the phone's own music. Only the last rating set for a song says how it went: an earlier one failing says nothing when a later one
- * saved, and once the last is done the song shows what the source holds. A failure becomes
- * [notice] for [holdMs], and goes to that rating's own `onTrouble`.
+ * A new rating shows at once in [pending] while it is saved. It waits [settleMs] first, and one
+ * that a later tap for the same song has replaced by then is never saved: stepping through a
+ * look on the way to another does not change the server for the look passed over.
  *
- * A rating its server could not be reached for (the phone offline, or the server out of reach)
- * is not lost: it is kept in [waiting], on the phone, and keeps showing, and [sendWaiting] sends
- * it once the network is back. Setting a rating is the same however often it is sent, so the
- * last one set is the one that stands; one that a newer rating of the song replaced meanwhile is
- * let go unsent.
+ * A rating of a server's song goes through that account's outbox ([outboxes], one per identity,
+ * as [identityOf] names it): written down on the phone first, then sent by the outbox's one
+ * actor, the newest rating of each song replacing any still waiting for it, and read again just
+ * before it goes, so an older rating can never land after a newer one. A rating its server could
+ * not be reached for waits there, still shown, and goes when the network is back ([sendWaiting]);
+ * setting a rating again changes nothing, so one that may have arrived is simply sent again. A
+ * rating the server refuses goes, and the song shows what the source holds. Signing an account in
+ * to another server or as another user is another identity: what waited for the old one is let
+ * go with its outbox, never sent as the new one.
+ *
+ * A rating of a source with no identity (the phone's own music) is saved at once, each source in
+ * turn and in the order set, so sources do not wait on each other. Only the last rating set for a
+ * song says how it went; a failure becomes [notice] for [holdMs], and goes to that rating's own
+ * `onTrouble`.
  *
  * A server that has just failed answers a rating at once with that failure; [retry] asks the
  * servers again first, for a rating the owner explicitly tried again.
@@ -55,7 +63,8 @@ class RatingSaver(
     private val retry: () -> Unit = {},
     private val holdMs: Long = NotSavedMs,
     private val settleMs: Long = SettleMs,
-    private val waiting: WaitingWrites<Rating>? = null,
+    private val outboxes: Outboxes<Rating>? = null,
+    private val identityOf: (String) -> Identity? = { null },
     private val io: CoroutineDispatcher = Dispatchers.IO,
 ) {
     /** The line saying the last rating set for [id] was not saved. */
@@ -69,23 +78,25 @@ class RatingSaver(
     private val _notice = MutableStateFlow<Notice?>(null)
     val notice: StateFlow<Notice?> = _notice
 
-    // One queue of saves per source, by source name; guarded by itself.
+    // Ratings tapped and not yet in an outbox (or, for a source without one, not yet saved).
+    private val taps = MutableStateFlow<Map<MediaId, Rating>>(emptyMap())
+
+    // One queue of saves per source without an outbox, by source name; guarded by itself.
     private val locks = HashMap<String, Mutex>()
 
-    // How many ratings have been set for each song still saving, so only the last reports.
+    // How many ratings have been set for each song still settling or saving, so only the last reports.
     private val latest = HashMap<MediaId, Int>()
 
-    // Held through each round of [sendWaiting].
-    private val sending = Mutex()
+    // For each entry put by a tap in this run, that tap's own `onTrouble`; it says how its first
+    // attempt went. A rating sent again later from the outbox goes quietly. Guarded by itself.
+    private val live = HashMap<Long, (SourceTrouble) -> Unit>()
+
+    // Why the last attempt at each entry did not go, for the line saying so. Guarded by [live].
+    private val why = HashMap<Long, SourceTrouble>()
 
     init {
         // Ratings left waiting when the app last closed show again, under any set since.
-        if (waiting != null) {
-            scope.launch {
-                val kept = runCatching { withContext(io) { waiting.all() } }.getOrDefault(emptyMap()).mapNotNull { (key, rating) -> MediaId.decode(key)?.let { it to rating } }.toMap()
-                _pending.update { kept + it }
-            }
-        }
+        if (outboxes != null) scope.launch { outboxes.all.collect { recompute() } }
     }
 
     /** What to show for [id]: a rating still saving, or else what the source knows. */
@@ -95,72 +106,104 @@ class RatingSaver(
     fun set(id: MediaId, rating: Rating, again: Boolean = false, onTrouble: (SourceTrouble) -> Unit = {}) {
         if (again) retry()
         val mine = synchronized(latest) { ((latest[id] ?: 0) + 1).also { latest[id] = it } }
-        _pending.update { it + (id to rating) }
+        taps.update { it + (id to rating) }
+        recompute()
         // Started at once on the caller's thread, and every one waits as long, so each joins
-        // its source's queue in the order it was set.
+        // its queue in the order it was set.
         scope.launch(start = CoroutineStart.UNDISPATCHED) {
             delay(settleMs)
-            save(id, rating, mine, onTrouble = onTrouble)
+            save(id, rating, mine, onTrouble)
         }
     }
 
-    /**
-     * Sends every rating left waiting, each once, for when the network is back. One the owner
-     * set again meanwhile is left to that newer one.
-     */
+    /** Has every outbox send what waits in it, each rating once, for when the network is back. */
     fun sendWaiting() {
-        val keep = waiting ?: return
-        scope.launch {
-            // One round at a time, each waiting for its saves to end: a second round asked for
-            // meanwhile (the network coming back in two steps) then reads only what is still waiting.
-            sending.withLock {
-                coroutineScope {
-                    val kept = runCatching { withContext(io) { keep.all() } }.getOrDefault(emptyMap())
-                    for ((key, rating) in kept) {
-                        val id = MediaId.decode(key) ?: continue
-                        val mine = synchronized(latest) {
-                            if (id in latest) return@synchronized null
-                            1.also { latest[id] = it }
-                        } ?: continue
-                        launch { save(id, rating, mine, again = true) {} }
-                    }
-                }
+        val boxes = outboxes ?: return
+        scope.launch { for (box in boxes.loaded()) launch { deliver(box) } }
+    }
+
+    private suspend fun save(id: MediaId, rating: Rating, mine: Int, onTrouble: (SourceTrouble) -> Unit) {
+        if (!isLatest(id, mine)) return
+        val box = outboxes?.let { all -> identityOf(id.source)?.let { withContext(io) { all.of(it) } } }
+        val entry = box?.let { withContext(io) { it.put(id.encoded, rating, coalesce = true) } }
+        if (box == null || entry == null) {
+            // No outbox for it, or storage refusing to keep it: saved now, as it always was.
+            saveNow(id, rating, mine, onTrouble)
+            return
+        }
+        synchronized(live) { live[entry.seq] = onTrouble }
+        // Now on the phone, the outbox shows it; the tap does no longer, unless set again meanwhile.
+        synchronized(latest) {
+            if (latest[id] == mine) {
+                latest.remove(id)
+                taps.update { it - id }
+            }
+        }
+        recompute()
+        deliver(box)
+    }
+
+    private suspend fun deliver(box: Outbox<Rating>) = box.deliver(::send, ::settled)
+
+    // One attempt at a rating waiting in an outbox.
+    private suspend fun send(entry: OutboxEntry<Rating>): Outcome {
+        val id = MediaId.decode(entry.target) ?: return Outcome.Refused(notSavedLine(SourceTrouble.Failed))
+        val trouble = source.rate(id, entry.value) ?: return Outcome.Sent
+        synchronized(live) { why[entry.seq] = trouble }
+        return when (trouble) {
+            // Setting a rating again changes nothing, so it waits and goes again whether it arrived or not.
+            SourceTrouble.Offline, SourceTrouble.Unreachable -> Outcome.NotSent
+            else -> Outcome.Refused(notSavedLine(trouble))
+        }
+    }
+
+    private fun settled(entry: OutboxEntry<Rating>, outcome: Outcome) {
+        val id = MediaId.decode(entry.target) ?: return
+        val (onTrouble, trouble) = synchronized(live) { live.remove(entry.seq) to why.remove(entry.seq) }
+        // A newer rating of the song set since says how it went itself.
+        val newer = synchronized(latest) { id in latest } || outboxes?.all?.value?.values?.any { list -> list.any { it.target == entry.target && it.seq > entry.seq } } == true
+        when (outcome) {
+            Outcome.Sent -> _notice.update { it?.takeUnless { notice -> notice.id == id } }
+            Outcome.NotSent, Outcome.Unknown -> if (onTrouble != null && !newer) scope.launch { show(Notice(id, waitingLine(trouble ?: SourceTrouble.Unreachable))) }
+            is Outcome.Refused -> if (!newer) {
+                trouble?.let { onTrouble?.invoke(it) }
+                scope.launch { show(Notice(id, outcome.line)) }
             }
         }
     }
 
-    // Saves the rating set as turn [mine] for [id], if it is still the latest, and says how it went.
-    // What is kept on the phone changes under the source's lock too, so an older save can never
-    // keep or drop a rating after a newer one of the same song has been saved. A rating sent
-    // [again] from the waiting list that still cannot go waits on quietly: it said so when first held.
-    private suspend fun save(id: MediaId, rating: Rating, mine: Int, again: Boolean = false, onTrouble: (SourceTrouble) -> Unit) {
+    // Saves the rating set as turn [mine] for [id], if it is still the latest, and says how it went,
+    // for a source with no outbox: each source's saves go one at a time, in the order set.
+    private suspend fun saveNow(id: MediaId, rating: Rating, mine: Int, onTrouble: (SourceTrouble) -> Unit) {
         val lock = synchronized(locks) { locks.getOrPut(id.source) { Mutex() } }
-        var held = false
         val trouble = lock.withLock {
             val trouble = if (isLatest(id, mine)) source.rate(id, rating) else null
             val last = synchronized(latest) { (latest[id] == mine).also { if (it) latest.remove(id) } }
             if (!last) return
-            val unreached = trouble == SourceTrouble.Offline || trouble == SourceTrouble.Unreachable
-            // Storage refusing to keep it, it cannot wait: it fails as it would have without a queue.
-            val keep = waiting
-            held = keep != null && unreached && runCatching { withContext(io) { keep.put(id.encoded, rating) } }.isSuccess
-            // Not kept, or let go: a copy left behind only means a rating sent again, which changes nothing.
-            if (!held && keep != null) runCatching { withContext(io) { keep.remove(id.encoded) } }
             trouble
         }
-        if (held && trouble != null) {
-            // Kept, and still shown, until it can be sent.
-            if (!again) show(Notice(id, waitingLine(trouble)))
-            return
-        }
         // Shown no longer, unless the owner has set the song again meanwhile.
-        _pending.update { if (synchronized(latest) { id in latest }) it else it - id }
+        taps.update { if (synchronized(latest) { id in latest }) it else it - id }
+        recompute()
         if (trouble == null) {
             _notice.update { it?.takeUnless { notice -> notice.id == id } }
             return
         }
         onTrouble(trouble)
         show(Notice(id, notSavedLine(trouble)))
+    }
+
+    // What shows: the ratings waiting in every outbox, under the taps not yet in one.
+    // Worked out and published under one lock, so an older picture is never published over a newer one.
+    private fun recompute() = synchronized(_pending) {
+        val waiting = HashMap<MediaId, Rating>()
+        outboxes?.all?.value?.values?.forEach { entries ->
+            for (entry in entries) {
+                if (entry.state == EntryState.NeedsYou) continue
+                MediaId.decode(entry.target)?.let { waiting[it] = entry.value }
+            }
+        }
+        _pending.value = waiting + taps.value
     }
 
     private suspend fun show(notice: Notice) {

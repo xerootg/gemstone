@@ -2,8 +2,7 @@ package io.github.xerootg.gemstone.sources
 
 import io.github.xerootg.gemstone.net.LanNames
 import io.github.xerootg.gemstone.net.LanSocketFactory
-import io.github.xerootg.gemstone.net.NetworkGate
-import io.github.xerootg.gemstone.net.NetworkState
+import io.github.xerootg.gemstone.net.Gate
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
@@ -26,22 +25,24 @@ import kotlin.coroutines.resumeWithException
  * merged library waits for a slow server before showing the phone's own music. Certificates
  * are checked as the phone checks them; see the network security config for which it trusts.
  *
- * Given the phone's [network], a call made with no network fails at once without trying, and a
- * server at home stays reachable through the local network while the default route is elsewhere
- * (see [LanSocketFactory]); [homeHosts] names the hosts of the owner's own servers, whose names
- * the local network is asked about first then.
+ * Given the app's one [gate], every call passes it (see [Gate]: no network fails at once, a
+ * server that just failed rests, and only so many calls are on their way at once), and a server
+ * at home stays reachable through the local network while the default route is elsewhere (see
+ * [LanSocketFactory]); [homeHosts] names the hosts of the owner's own servers, whose names the
+ * local network is asked about first then. Every client made from this one with newBuilder
+ * passes the same gate.
  */
-fun sourceHttpClient(network: NetworkState? = null, homeHosts: () -> Set<String> = { emptySet() }): OkHttpClient = OkHttpClient.Builder()
+fun sourceHttpClient(gate: Gate? = null, homeHosts: () -> Set<String> = { emptySet() }): OkHttpClient = OkHttpClient.Builder()
     .connectTimeout(CONNECT_SECONDS, TimeUnit.SECONDS)
     .readTimeout(READ_SECONDS, TimeUnit.SECONDS)
     .writeTimeout(READ_SECONDS, TimeUnit.SECONDS)
     .callTimeout(CALL_SECONDS, TimeUnit.SECONDS)
     .apply {
-        if (network != null) {
-            val names = LanNames(network, homeHosts)
-            addInterceptor(NetworkGate(network, needsInternet = false))
+        if (gate != null) {
+            val names = LanNames(gate.network, homeHosts)
+            addInterceptor(gate.interceptor)
             dns(names)
-            socketFactory(LanSocketFactory(network, names))
+            socketFactory(LanSocketFactory(gate.network, names))
         }
     }
     .build()

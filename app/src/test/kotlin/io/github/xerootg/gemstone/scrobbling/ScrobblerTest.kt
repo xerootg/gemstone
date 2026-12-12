@@ -17,7 +17,7 @@ import org.junit.Test
 class ScrobblerTest {
     private val server = MockWebServer().apply { start() }
     private val blobs = MemoryBlobs()
-    private val queue = ListenQueue(blobs)
+    private val queue = listenQueue(blobs)
     private val settings = signedInSettings(server)
 
     @After

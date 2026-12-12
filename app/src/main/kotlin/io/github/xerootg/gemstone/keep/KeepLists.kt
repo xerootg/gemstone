@@ -1,8 +1,14 @@
 package io.github.xerootg.gemstone.keep
 
-import io.github.xerootg.gemstone.net.OFFLINE
-import io.github.xerootg.gemstone.net.WaitingWrites
-import io.github.xerootg.gemstone.net.keptLine
+import io.github.xerootg.gemstone.media.SourceTrouble
+import io.github.xerootg.gemstone.net.EntryState
+import io.github.xerootg.gemstone.net.Identity
+import io.github.xerootg.gemstone.net.Outbox
+import io.github.xerootg.gemstone.net.OutboxEntry
+import io.github.xerootg.gemstone.net.Outboxes
+import io.github.xerootg.gemstone.net.Outcome
+import io.github.xerootg.gemstone.net.savedWords
+import io.github.xerootg.gemstone.net.troubleWords
 import io.github.xerootg.gemstone.sources.feeds.Blobs
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -25,27 +31,30 @@ import java.time.Instant
  * for showing between reads.
  *
  * Reading happens only when asked ([refresh]: the lists page opening, or a pull), never in the
- * background, and picks up from the version last read. Ticking a line shows at once, then reads
- * what changed since the last read and builds the tick from that, so it never carries words or
- * fields that another device has since changed; it is sent once, and if it does not go through it
- * is undone and the lists are read again. A tick is never sent again by itself. Nothing here is
- * logged: the notes are the owner's own words.
+ * background, and picks up from the version last read. Every request passes the app's one gate,
+ * so with no way to the internet nothing is tried and the line says offline at once; Google not
+ * answering says it is unreachable instead. Nothing here is logged: the notes are the owner's
+ * own words.
  *
- * A tick made while Google cannot be reached (offline, or the read before it fails to connect)
- * has not been sent at all, so it is kept in [waiting], keeps showing, and [sendWaiting] sends it
- * once the network is back, through the same read-then-tick as any tap. It leaves the waiting list
- * as it goes out, so even then it is sent at most once.
+ * Ticking a line shows at once and is written to the account's outbox ([outboxes], one per
+ * Google account) before anything is sent; the outbox's one actor then sends it, reading what
+ * changed since the last read first and building the tick from that, so it never carries words or
+ * fields that another device has since changed. A later tap of the same line replaces one still
+ * waiting. A tick that never left the phone (offline, Google resting, or the read before it not
+ * reaching Google) waits there, still shown, and goes once the network is back ([sendWaiting]).
+ * One that went with no answer is checked before it goes again: the read before it finds it
+ * there, and nothing more is sent. One the service refuses is undone, and the lists read again.
  *
  * What is kept ([cache], in storage outside every backup and the settings export) is tied to the
- * account it came from: another account's, or none, is dropped. Signing out drops it too.
+ * account it came from: another account's, or none, is dropped. Signing out drops it too, with
+ * every tick still waiting.
  */
 class KeepLists(
     private val account: KeepAccount,
     private val api: KeepApi,
     private val cache: Blobs,
-    private val online: () -> Boolean,
     private val scope: CoroutineScope,
-    private val waiting: WaitingWrites<Boolean>? = null,
+    private val outboxes: Outboxes<Boolean>? = null,
     private val clock: () -> Instant = Instant::now,
 ) {
     /** What the lists page shows: the notes (null until any are known), whether a read is under way, and one line about the last one. */
@@ -65,16 +74,18 @@ class KeepLists(
     @Volatile private var loadedFor: String? = null
     @Volatile private var generation = 0
 
-    // Lines ticked or unticked here and not yet saved, shown over what the server last said, each
-    // with the tap that set it, so a tap finishing never clears a later tap's state.
+    // Lines tapped here and not yet in the outbox, shown over what the server last said, each with
+    // the tap that set it, so a tap finishing never clears a later tap's state.
     private class Pending(val checked: Boolean, val tap: Long)
     private var ticks: Map<String, Pending> = emptyMap()
     private var taps = 0L
 
-    // Set by a read that could not reach Google, and [offline] when that was for want of the
-    // internet rather than Google not answering; both under [lock].
-    private var unreached = false
-    private var offline = false
+    // Taps join the outbox one at a time, in the order made.
+    private val putting = Mutex()
+
+    // Why the last read could not reach Google (the phone offline, or Google not answering), or
+    // null when it did; under [lock].
+    private var unreached: SourceTrouble? = null
 
     private val _view = MutableStateFlow(View())
     val view: StateFlow<View> = _view
@@ -83,123 +94,122 @@ class KeepLists(
         account.onSignOut(::forget)
     }
 
-    /** Reads what changed since the last read, in the background of the page that asked. */
+    /**
+     * Reads what changed since the last read, in the background of the page that asked; Google
+     * answering is the moment for ticks that waited for it, whatever the network did meanwhile.
+     */
     fun refresh() {
-        scope.launch { lock.withLock { read() } }
+        scope.launch { if (lock.withLock { read() }) sendWaiting() }
     }
 
-    /** Ticks or unticks the line [itemId]; see the class for what happens when it does not go through. */
+    /** Ticks or unticks the line [itemId]; see the class for how it is sent. */
     fun setChecked(itemId: String, checked: Boolean) {
         val at = generation
         val tap = synchronized(this) { (++taps).also { ticks = ticks + (itemId to Pending(checked, it)) } }
         publish()
-        // Joins the queue for the lock at once, on the tapping thread, so taps go out in the order
-        // they were made; the work itself runs off that thread.
+        // Joins the line for the outbox at once, on the tapping thread, so taps are written in
+        // the order they were made; the work itself runs off that thread.
         scope.launch(start = CoroutineStart.UNDISPATCHED) {
-            lock.withLock {
-                withContext(Dispatchers.IO) {
-                    if (at != generation) return@withContext
-                    var kept = false
-                    try {
-                        kept = sendOrKeep(itemId, checked)
-                    } finally {
-                        if (!kept) synchronized(this@KeepLists) { if (ticks[itemId]?.tap == tap) ticks = ticks - itemId }
+            if (outboxes == null) {
+                // No outbox to keep it in: sent at once, and undone when it does not go.
+                lock.withLock {
+                    withContext(Dispatchers.IO) {
+                        if (at == generation) send(itemId, checked)
+                        synchronized(this@KeepLists) { if (ticks[itemId]?.tap == tap) ticks = ticks - itemId }
                         publish()
                     }
                 }
+                return@launch
             }
+            val box = putting.withLock {
+                withContext(Dispatchers.IO) {
+                    val box = if (at == generation) outbox() else null
+                    val kept = box?.put(itemId, checked, coalesce = true)
+                    // Now in the outbox, it shows from there.
+                    synchronized(this@KeepLists) { if (ticks[itemId]?.tap == tap) ticks = ticks - itemId }
+                    if (box != null && kept == null) say(CHANGE_FAILED)
+                    publish()
+                    box?.takeIf { kept != null }
+                }
+            } ?: return@launch
+            box.deliver(::sendEntry, ::settled)
         }
     }
 
-    /**
-     * Sends each tick left waiting, once, for when the network is back: each leaves the waiting
-     * list before it goes out, and one that fails is undone as any tick is, never kept again.
-     */
+    /** Sends each tick left waiting, in turn, for when the network is back. */
     fun sendWaiting() {
-        val keep = waiting ?: return
-        val at = generation
+        if (outboxes == null) return
         scope.launch {
-            lock.withLock {
-                withContext(Dispatchers.IO) {
-                    if (runCatching { keep.all() }.getOrDefault(emptyMap()).isEmpty()) return@withContext
-                    if (!load() || at != generation) return@withContext
-                    val email = loadedFor ?: return@withContext
-                    for ((key, checked) in runCatching { keep.all() }.getOrDefault(emptyMap())) {
-                        val itemId = key.removePrefix("$email|").takeIf { it != key } ?: continue
-                        // Sent only once off the list: one that cannot be taken off stays, unsent.
-                        if (runCatching { keep.remove(key, checked) }.isFailure) return@withContext
-                        // Still out of reach, nothing was sent: it goes back to wait, and so do the rest.
-                        if (!send(itemId, checked)) {
-                            if (runCatching { keep.put(key, checked) }.isSuccess) {
-                                say(if (offline) WAITING else WAITING_UNREACHABLE)
-                            } else {
-                                // Storage refusing, it cannot wait any longer: undone, as a failed tick is.
-                                synchronized(this@KeepLists) { if (ticks[itemId]?.checked == checked) ticks = ticks - itemId }
-                                say(CHANGE_FAILED)
-                                publish()
-                            }
-                            return@withContext
-                        }
-                        synchronized(this@KeepLists) { if (ticks[itemId]?.checked == checked) ticks = ticks - itemId }
-                        publish()
-                        if (at != generation) return@withContext
-                    }
-                }
-            }
+            val box = withContext(Dispatchers.IO) { outbox() } ?: return@launch
+            if (box.waiting().isEmpty()) return@launch
+            box.deliver(::sendEntry, ::settled)
         }
     }
 
-    // Under [lock]. Sends the tick, or keeps it for later when the read before it could not reach
-    // Google, which means nothing was sent; true when kept.
-    private suspend fun sendOrKeep(itemId: String, checked: Boolean): Boolean {
-        val keep = waiting
-        if (keep == null || !load()) {
-            send(itemId, checked)
-            return false
-        }
-        val email = loadedFor ?: return false
-        // This tap replaces any tick of the line still waiting, which must never go out after it.
-        runCatching { keep.remove("$email|$itemId") }
-        if (send(itemId, checked)) return false
-        if (runCatching { keep.put("$email|$itemId", checked) }.isFailure) return false.also { say(CHANGE_FAILED) }
-        say(if (offline) WAITING else WAITING_UNREACHABLE)
-        return true
+    // The outbox of the account signed in, after what is kept for it was read; null while signed out.
+    private suspend fun outbox(): Outbox<Boolean>? {
+        val all = outboxes ?: return null
+        account.open()
+        val email = account.email() ?: return null
+        return all.of(identity(email)).also { publish() }
     }
 
-    // Under [lock]. Sends one tick, once, built from what the server holds now: the line may have
-    // been changed elsewhere since the page last read, and a tick must never write old words back.
-    // False only when the read before it, or the sign-in's renewal, could not reach Google, so
-    // nothing was sent.
-    private suspend fun send(itemId: String, checked: Boolean): Boolean {
-        if (!read()) return !unreached
-        // Already as asked (another app changed it meanwhile): nothing to send.
-        if (tree.checked(itemId) == checked) return true
-        val node = tree.tick(itemId, checked, clock()) ?: return true.also { say(CHANGE_FAILED) }
+    // One tick from the outbox, in its turn: read, then sent, under the lists' own lock. One that
+    // went with no answer before is sent the same way: the read before it finds whether it
+    // arrived, and then nothing more is sent.
+    private suspend fun sendEntry(entry: OutboxEntry<Boolean>): Outcome = lock.withLock {
+        withContext(Dispatchers.IO) { send(entry.target, entry.value) }
+    }
+
+    private fun settled(entry: OutboxEntry<Boolean>, outcome: Outcome) {
+        when (outcome) {
+            Outcome.NotSent, Outcome.Unknown -> say(if (unreached == SourceTrouble.Offline) WAITING else WAITING_UNREACHABLE)
+            // Refused, it goes from the outbox and the line already says why.
+            else -> Unit
+        }
+        publish()
+    }
+
+    // Under [lock]. Sends one tick, built from what the server holds now: the line may have been
+    // changed elsewhere since the page last read, and a tick must never write old words back.
+    private suspend fun send(itemId: String, checked: Boolean): Outcome {
+        if (!read()) {
+            // A read that could not reach Google sent nothing: the tick waits.
+            return if (unreached != null) Outcome.NotSent else Outcome.Refused(_view.value.line ?: CHANGE_FAILED)
+        }
+        // Already as asked (it arrived after all, or another app changed it meanwhile): nothing to send.
+        if (tree.checked(itemId) == checked) return Outcome.Sent
+        val node = tree.tick(itemId, checked, clock()) ?: return Outcome.Refused(CHANGE_FAILED).also { say(CHANGE_FAILED) }
         val at = generation
         val changes = try {
             api.changes(account.accessToken(), version, listOf(node))
         } catch (e: KeepAccount.Trouble) {
-            // A renewal that could not reach Google sent nothing: the tick may wait.
-            if (e.line == KeepAccount.OFFLINE) {
-                unreached = true
-                return false.also { say(e.line) }
+            // A renewal that could not reach Google sent nothing: the tick waits.
+            e.unreached?.let { trouble ->
+                unreached = trouble
+                return Outcome.NotSent
             }
-            return true.also { say(e.line) }
+            say(e.line)
+            return Outcome.Refused(e.line)
         } catch (e: KeepApi.Failure) {
-            // It may have arrived: what the server holds is read again, never assumed.
+            if (e.kind == KeepApi.Failure.Kind.Unreachable) {
+                unreached = e.trouble
+                // Held back before it left, it waits; gone with no answer, it is checked before it goes again.
+                return if (e.notSent) Outcome.NotSent else Outcome.Unknown
+            }
+            // The service refused it: what it holds is read again, never assumed.
             say(CHANGE_FAILED)
             read(keepLine = true)
-            return true
+            return Outcome.Refused(CHANGE_FAILED)
         }
-        if (at != generation) return true
+        if (at != generation) return Outcome.Sent
         // A line the server could not merge, or an answer that no longer follows from the version
-        // sent, did not go through as asked: what the server holds is read again, the tick never
-        // sent again.
-        if (changes.upgradeRecommended) return true.also { say(KeepAccount.NEEDS_UPDATE) }
+        // sent, did not go through as asked: what the server holds is read again.
+        if (changes.upgradeRecommended) return Outcome.Refused(KeepAccount.NEEDS_UPDATE).also { say(KeepAccount.NEEDS_UPDATE) }
         if (changes.forceFullResync || changes.nodes.any { (it["mergeConflict"] as? JsonPrimitive)?.booleanOrNull == true }) {
             say(CHANGE_FAILED)
             read(keepLine = true)
-            return true
+            return Outcome.Refused(CHANGE_FAILED)
         }
         // The answer brings the line back with its new version; until it does, it stands as sent.
         val echoed = changes.nodes.any { (it["id"] as? JsonPrimitive)?.content == itemId }
@@ -208,12 +218,12 @@ class KeepLists(
         // More to come: the read that fetches it shows its own line when it fails.
         if (changes.truncated) {
             read()
-            return true
+            return Outcome.Sent
         }
         save()
         _view.value = _view.value.copy(line = null)
         publish()
-        return true
+        return Outcome.Sent
     }
 
     /**
@@ -222,14 +232,8 @@ class KeepLists(
      * already shown in place when the read works.
      */
     private suspend fun read(keepLine: Boolean = false): Boolean {
-        unreached = false
-        offline = false
+        unreached = null
         if (!load()) return false
-        if (!online()) return false.also {
-            unreached = true
-            offline = true
-            say(KeepAccount.OFFLINE)
-        }
         val at = generation
         _view.value = _view.value.copy(reading = true)
         try {
@@ -275,25 +279,22 @@ class KeepLists(
             make(account.accessToken(renew = true))
         }
     } catch (e: KeepAccount.Trouble) {
-        // A renewal that could not reach Google sent nothing either: a tick behind it may wait.
-        if (e.line == KeepAccount.OFFLINE) unreached = true
-        say(e.line)
+        val trouble = e.unreached
+        if (trouble != null) sayUnreached(trouble) else say(e.line)
         null
     } catch (e: KeepApi.Failure) {
-        say(
-            when (e.kind) {
-                KeepApi.Failure.Kind.Unreachable -> KeepAccount.OFFLINE.also { unreached = true }
-                KeepApi.Failure.Kind.Unauthorized -> KeepAccount.SIGN_IN_AGAIN
-                KeepApi.Failure.Kind.Refused -> REFUSED
-                KeepApi.Failure.Kind.Changed -> KeepAccount.NEEDS_UPDATE
-            },
-        )
+        when (e.kind) {
+            KeepApi.Failure.Kind.Unreachable -> sayUnreached(e.trouble)
+            KeepApi.Failure.Kind.Unauthorized -> say(KeepAccount.SIGN_IN_AGAIN)
+            KeepApi.Failure.Kind.Refused -> say(REFUSED)
+            KeepApi.Failure.Kind.Changed -> say(KeepAccount.NEEDS_UPDATE)
+        }
         null
     }
 
     /**
      * Under [lock]. Brings in what is kept for the signed-in account, once; false while signed
-     * out. Kept notes of another account are dropped.
+     * out. Kept notes, and ticks waiting, of another account are dropped.
      */
     private suspend fun load(): Boolean {
         account.open()
@@ -316,14 +317,11 @@ class KeepLists(
                 savedAt = null
             }
             loadedFor = email
-            // Ticks left waiting when the app last closed show again, under any made since.
-            waiting?.all()?.forEach { (key, checked) ->
-                val itemId = key.removePrefix("$email|").takeIf { it != key } ?: return@forEach
-                if (itemId !in ticks) ticks = ticks + (itemId to Pending(checked, ++taps))
-            }
             true
         }
         if (!current) return false.also { say(KeepAccount.SIGNED_OUT) }
+        // Ticks left waiting when the app last closed show again; any made as another account go.
+        runCatching { outboxes?.keepOnly(setOf(identity(email))) { true } }
         publish()
         return true
     }
@@ -346,32 +344,39 @@ class KeepLists(
         }
     }
 
-    // Offline before anything was ever read, there are no lists "as last read" to speak of; with
-    // some, the line says how old they are.
-    private fun say(line: String) {
-        val shown = when {
-            line != KeepAccount.OFFLINE -> line
-            version == null -> OFFLINE_UNREAD
-            else -> savedAt?.let { keptLine(OFFLINE, it, clock().toEpochMilli()) } ?: line
-        }
-        _view.value = _view.value.copy(line = shown)
+    // Google could not be reached for [trouble]: the line says whether the phone or Google is at
+    // fault, and, with lists read before, how old the ones shown are.
+    private fun sayUnreached(trouble: SourceTrouble) {
+        unreached = trouble
+        _view.value = _view.value.copy(
+            line = if (version == null) troubleWords(trouble, KeepAccount.SERVICE) else savedWords(trouble, KeepAccount.SERVICE, savedAt, clock().toEpochMilli()),
+        )
     }
 
-    private fun notes(): List<KeepNote>? = if (loadedFor == null) null else tree.notes(synchronized(this) { ticks.mapValues { it.value.checked } })
+    private fun say(line: String) {
+        _view.value = _view.value.copy(line = line)
+    }
+
+    // The ticks shown over what the server last said: those waiting in the outbox, under the taps not yet in it.
+    private fun notes(): List<KeepNote>? {
+        val email = loadedFor ?: return null
+        val waiting = outboxes?.all?.value?.get(identity(email)).orEmpty().filter { it.state != EntryState.NeedsYou }.associate { it.target to it.value }
+        return tree.notes(waiting + synchronized(this) { ticks.mapValues { it.value.checked } })
+    }
 
     private fun publish() {
         _view.value = _view.value.copy(notes = notes())
     }
 
-    // The account went: everything kept for it goes, on the phone and in memory, and any read
-    // still under way finds its generation gone and keeps nothing.
+    // The account went: everything kept for it goes, on the phone and in memory, ticks waiting
+    // included, and any read still under way finds its generation gone and keeps nothing.
     private fun forget() {
         synchronized(this) {
             generation++
             ticks = emptyMap()
             loadedFor = null
             runCatching { cache.write(FILE, null) }
-            runCatching { waiting?.clear() }
+            runCatching { outboxes?.keepOnly(emptySet()) { true } }
         }
         tree = KeepTree()
         version = null
@@ -388,8 +393,12 @@ class KeepLists(
         const val WAITING = "offline: the tick is sent once back online"
         const val WAITING_UNREACHABLE = "google keep unreachable: the tick is sent once it answers"
         const val OFFLINE_UNREAD = "offline"
+        const val UNREACHABLE_UNREAD = "google keep unreachable"
         const val REFUSED = "google keep answered with an error: try again later"
         const val UNFINISHED = "not every change has been read yet: try again in a moment"
+
+        /** Who ticks are sent as: the Google account signed in. */
+        fun identity(email: String) = Identity("google keep", email, "keep")
 
         private val json = Json { ignoreUnknownKeys = true }
     }

@@ -6,6 +6,7 @@ import io.github.xerootg.gemstone.media.Rating
 import io.github.xerootg.gemstone.media.Shelf
 import io.github.xerootg.gemstone.media.SourceTrouble
 import io.github.xerootg.gemstone.net.FakeNetwork
+import io.github.xerootg.gemstone.net.SavedAnswers
 import io.github.xerootg.gemstone.net.Reach
 import io.github.xerootg.gemstone.net.gatedClient
 import io.github.xerootg.gemstone.sources.immich.ImmichClient
@@ -21,6 +22,8 @@ import io.github.xerootg.gemstone.sources.subsonic.SubsonicAuth
 import io.github.xerootg.gemstone.sources.subsonic.SubsonicClient
 import io.github.xerootg.gemstone.sources.subsonic.SubsonicSource
 import io.github.xerootg.gemstone.media.SourceAccess
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -40,7 +43,7 @@ import org.junit.rules.TemporaryFolder
 import java.util.concurrent.TimeUnit
 
 /** A music server's lists shown from what was kept while it cannot be reached, through its source. */
-class KeptAnswersTest {
+class SavedReadsTest {
     @get:Rule
     val folder = TemporaryFolder()
 
@@ -48,12 +51,12 @@ class KeptAnswersTest {
     private val network = FakeNetwork()
     private val auth = SubsonicAuth.Token("owner", "abcdef", SubsonicAuth.tokenFor("hunter2", "abcdef"))
     private var now = 1_000_000L
-    private lateinit var kept: KeptAnswers
+    private lateinit var kept: SavedAnswers
 
     @Before
     fun start() {
         server = MockWebServer().apply { start() }
-        kept = KeptAnswers(HashedFiles(folder.newFolder("answers"), KeptAnswers.LIMIT_BYTES)) { now }
+        kept = SavedAnswers(HashedFiles(folder.newFolder("answers"), SavedAnswers.LIMIT_BYTES)) { now }
     }
 
     @After
@@ -215,5 +218,46 @@ class KeptAnswersTest {
         // Asked again at once, the answer just fetched is not fetched a second time.
         assertEquals(2, server.requestCount)
         assertNull(restarted.access.value.trouble)
+    }
+
+    @Test
+    fun aRefreshTurnedDownSaysWhyAndStopsShowingTheSavedList() = runBlocking {
+        answer(Canned.artists)
+        source().artists()
+        val restarted = source()
+        server.enqueue(MockResponse().setResponseCode(401))
+        // Shown at once from what was saved; the refresh is turned down.
+        assertEquals(2, restarted.artists().size)
+        val access = troubled(restarted.access)
+        // Not "unreachable", and not over a saved list: the sign-in was refused.
+        assertEquals(SourceTrouble.WrongSignIn, access.trouble)
+        assertNull(access.keptAt)
+        assertTrue(restarted.artists().isEmpty())
+    }
+
+    @Test
+    fun aRefreshWhoseAnswerCannotBeReadIsNamedAsSuch() = runBlocking {
+        answer(Canned.artists)
+        source().artists()
+        val restarted = source()
+        answer("this is not the api")
+        assertEquals(2, restarted.artists().size)
+        val access = troubled(restarted.access)
+        assertEquals(SourceTrouble.Failed, access.trouble)
+        assertNull(access.keptAt)
+        // The bad answer never replaced the good one saved.
+        network.reach.value = Reach.None
+        assertEquals(2, source().artists().size)
+    }
+
+    @Test
+    fun anAnswerOnItsWayWhenEverythingIsLetGoIsNeverSaved() = runBlocking {
+        server.enqueue(MockResponse().setBody(Canned.artists).setHeader("Content-Type", "application/json").setBodyDelay(300, TimeUnit.MILLISECONDS))
+        val reading = async(Dispatchers.IO) { source().artists() }
+        server.takeRequest(1, TimeUnit.SECONDS)
+        // The account is let go while its answer is on its way.
+        kept.clear()
+        assertEquals(2, reading.await().size)
+        assertTrue(folder.root.walkTopDown().none { it.isFile })
     }
 }

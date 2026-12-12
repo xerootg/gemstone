@@ -12,7 +12,8 @@ import io.github.xerootg.gemstone.media.MarketResult
 import io.github.xerootg.gemstone.media.MarketTrouble
 import io.github.xerootg.gemstone.media.MarketUpdate
 import io.github.xerootg.gemstone.media.PageAsk
-import io.github.xerootg.gemstone.net.heldBack
+import io.github.xerootg.gemstone.media.SourceTrouble
+import io.github.xerootg.gemstone.net.classify
 import io.github.xerootg.gemstone.updates.githubRepository
 import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
@@ -368,7 +369,7 @@ class FdroidMarket(
                 is CatalogueRefused -> MarketTrouble.Failed to if (kept != null) "the new catalogue failed its check, so the last good one stays; tap to try again" else "the catalogue failed its check and was not used; tap to try again"
                 is ServerRefused -> MarketTrouble.Failed to MarketTrouble.Failed.line
                 // Held back for want of the internet: nothing was sent, and the line says offline.
-                is IOException -> if (heldBack(e)) MarketTrouble.Offline to MarketTrouble.Offline.line else MarketTrouble.Unreachable to MarketTrouble.Unreachable.line
+                is IOException -> if (classify(e) == SourceTrouble.Offline) MarketTrouble.Offline to MarketTrouble.Offline.line else MarketTrouble.Unreachable to MarketTrouble.Unreachable.line
                 else -> MarketTrouble.Failed to "the catalogue could not be read; tap to try again"
             }
             lastTrouble = trouble

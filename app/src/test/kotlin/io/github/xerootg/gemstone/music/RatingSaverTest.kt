@@ -12,8 +12,11 @@ import io.github.xerootg.gemstone.media.SourceAccess
 import io.github.xerootg.gemstone.media.SourceTrouble
 import io.github.xerootg.gemstone.media.Track
 import io.github.xerootg.gemstone.backup.MapBlobs
-import io.github.xerootg.gemstone.net.WaitingWrites
+import io.github.xerootg.gemstone.net.Identity
+import io.github.xerootg.gemstone.net.Outboxes
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -130,12 +133,23 @@ class RatingSaverTest {
         assertEquals(emptyMap<MediaId, Rating>(), saver.pending.value)
     }
 
+    // Ratings of the song go through the outbox of [identity], kept in [blobs].
+    // As the app starts it: the outboxes of the accounts there now are read, any other let go.
+    private fun CoroutineScope.saver(source: Slow, blobs: MapBlobs, identity: () -> Identity? = { ID }): RatingSaver {
+        val outboxes = Outboxes(blobs, "ratings", Rating.serializer())
+        outboxes.keepOnly(setOfNotNull(identity())) { true }
+        // Its own job on the test's thread: the saver listens to its outboxes for as long as it lives, which a test need not wait for.
+        val life = CoroutineScope(coroutineContext + Job())
+        return RatingSaver(source, life, holdMs = 200, settleMs = 0, outboxes = outboxes, identityOf = { identity() }, io = Dispatchers.Unconfined)
+    }
+
+    private fun waiting(blobs: MapBlobs, identity: Identity = ID) = Outboxes(blobs, "ratings", Rating.serializer()).of(identity).waiting().map { it.target to it.value }
+
     @Test
     fun aRatingOfflineWaitsOnThePhoneStillShownAndIsSentOnceWhenBack() = runBlocking {
         val source = Slow()
         val blobs = MapBlobs()
-        val waiting = WaitingWrites(blobs, "ratings.json", Rating.serializer())
-        val saver = RatingSaver(source, this, holdMs = 200, settleMs = 0, waiting = waiting, io = Dispatchers.Unconfined)
+        val saver = saver(source, blobs)
         var told: SourceTrouble? = null
         saver.set(song, Rating.Liked) { told = it }
         source.asked.single().second.complete(SourceTrouble.Offline)
@@ -144,20 +158,19 @@ class RatingSaverTest {
         assertEquals(Rating.Liked, saver.shown(song, source.ratings.value))
         assertEquals(waitingLine(SourceTrouble.Offline), saver.notice.value?.line)
         assertNull(told)
-        assertEquals(mapOf(song.encoded to Rating.Liked), waiting.all())
+        assertEquals(listOf(song.encoded to Rating.Liked), waiting(blobs))
 
-        // The app closed and opened again: it still shows.
-        val again = RatingSaver(source, this, holdMs = 200, settleMs = 0, waiting = waiting, io = Dispatchers.Unconfined)
+        // The app closed and opened again: it still shows, and goes when back.
+        val again = saver(source, blobs)
         settle()
         assertEquals(Rating.Liked, again.shown(song, source.ratings.value))
-
         again.sendWaiting()
         settle()
         assertEquals(2, source.asked.size)
         assertEquals(Rating.Liked, source.asked[1].first)
         source.asked[1].second.complete(null)
         settle()
-        assertEquals(emptyMap<String, Rating>(), waiting.all())
+        assertEquals(emptyList<Pair<String, Rating>>(), waiting(blobs))
         assertEquals(emptyMap<MediaId, Rating>(), again.pending.value)
         // Sent once: nothing is left to send again.
         again.sendWaiting()
@@ -168,8 +181,8 @@ class RatingSaverTest {
     @Test
     fun aRatingWaitingIsLetGoWhenTheServerTurnsItDownOnceBack() = runBlocking {
         val source = Slow()
-        val waiting = WaitingWrites(MapBlobs(), "ratings.json", Rating.serializer())
-        val saver = RatingSaver(source, this, holdMs = 200, settleMs = 0, waiting = waiting, io = Dispatchers.Unconfined)
+        val blobs = MapBlobs()
+        val saver = saver(source, blobs)
         saver.set(song, Rating.Liked)
         source.asked.single().second.complete(SourceTrouble.Unreachable)
         settle()
@@ -179,24 +192,77 @@ class RatingSaverTest {
         settle()
         assertEquals(Rating.Neutral, saver.shown(song, source.ratings.value))
         assertEquals(notSavedLine(SourceTrouble.SignedOut), saver.notice.value?.line)
-        assertEquals(emptyMap<String, Rating>(), waiting.all())
+        assertEquals(emptyList<Pair<String, Rating>>(), waiting(blobs))
     }
 
     @Test
     fun aNewerRatingSetWhileOneWaitsReplacesIt() = runBlocking {
         val source = Slow()
-        val waiting = WaitingWrites(MapBlobs(), "ratings.json", Rating.serializer())
-        val saver = RatingSaver(source, this, holdMs = 200, settleMs = 0, waiting = waiting, io = Dispatchers.Unconfined)
+        val blobs = MapBlobs()
+        val saver = saver(source, blobs)
         saver.set(song, Rating.Liked)
         source.asked.single().second.complete(SourceTrouble.Offline)
         settle()
         saver.set(song, Rating.Disliked)
+        settle()
+        assertEquals(Rating.Disliked, source.asked[1].first)
         source.asked[1].second.complete(null)
         settle()
         // The newer one saved: the older one waiting is gone and is never sent.
-        assertEquals(emptyMap<String, Rating>(), waiting.all())
+        assertEquals(emptyList<Pair<String, Rating>>(), waiting(blobs))
         saver.sendWaiting()
         settle()
         assertEquals(2, source.asked.size)
+    }
+
+    @Test
+    fun aReplayNeverSendsAnOlderRatingAfterANewerOneWasSaved() = runBlocking {
+        val source = Slow()
+        val blobs = MapBlobs()
+        val saver = saver(source, blobs)
+        saver.set(song, Rating.Liked)
+        source.asked.single().second.complete(SourceTrouble.Offline)
+        settle()
+        // The network comes back: a replay starts, and the owner taps a newer rating meanwhile.
+        saver.sendWaiting()
+        settle()
+        assertEquals(Rating.Liked, source.asked[1].first)
+        saver.set(song, Rating.Disliked)
+        settle()
+        // The replay's rating lands first; the newer one follows it and stands.
+        source.asked[1].second.complete(null)
+        settle()
+        assertEquals(listOf(Rating.Liked, Rating.Liked, Rating.Disliked), source.asked.map { it.first })
+        source.asked[2].second.complete(null)
+        settle()
+        saver.sendWaiting()
+        settle()
+        assertEquals(3, source.asked.size)
+        assertEquals(Rating.Disliked, source.ratings.value[song])
+        assertEquals(emptyMap<MediaId, Rating>(), saver.pending.value)
+    }
+
+    @Test
+    fun aRatingWaitingIsNeverSentAsAnotherServerOrUser() = runBlocking {
+        val source = Slow()
+        val blobs = MapBlobs()
+        var who: Identity? = ID
+        val saver = saver(source, blobs) { who }
+        saver.set(song, Rating.Liked)
+        source.asked.single().second.complete(SourceTrouble.Offline)
+        settle()
+        assertEquals(Rating.Liked, saver.shown(song, source.ratings.value))
+        // The same account signed in to another server: another identity, whose outbox holds nothing.
+        who = Identity("https://elsewhere.example/", "someone", "local")
+        val after = saver(source, blobs) { who }
+        after.sendWaiting()
+        settle()
+        assertEquals(1, source.asked.size)
+        assertEquals(emptyList<Pair<String, Rating>>(), waiting(blobs))
+        assertEquals(Rating.Neutral, after.shown(song, source.ratings.value))
+    }
+
+    private companion object {
+        val ID = Identity("https://music.example/", "owner", "local")
     }
 }

@@ -1,5 +1,7 @@
 package io.github.xerootg.gemstone.net
 
+import io.github.xerootg.gemstone.media.SourceTrouble
+
 /** The one line every screen uses to say the phone has no network. */
 const val OFFLINE = "offline"
 
@@ -24,3 +26,25 @@ fun agoWords(then: Long, now: Long): String {
  */
 fun keptLine(why: String, savedAt: Long?, now: Long): String =
     if (savedAt == null) why else "$why · showing what was saved ${agoWords(savedAt, now)} ago"
+
+/**
+ * The one short line every feature uses for a failure of [trouble] talking to [service] (named
+ * as the owner knows it: "google keep", "vikunja"), so every screen names the same trouble the
+ * same way: offline is the phone, unreachable is the server.
+ */
+fun troubleWords(trouble: SourceTrouble, service: String): String = when (trouble) {
+    SourceTrouble.Offline -> OFFLINE
+    SourceTrouble.Unreachable -> "$service unreachable"
+    SourceTrouble.SignedOut -> "not signed in to $service"
+    SourceTrouble.WrongSignIn -> "$service turned the sign-in down: sign in again"
+    SourceTrouble.Untrusted -> "$service's certificate is not trusted by this phone"
+    SourceTrouble.Failed -> "$service answered with an error"
+}
+
+/** The line for changes held on the phone because [service] could not be reached for [trouble]. */
+fun waitingWords(trouble: SourceTrouble, service: String): String =
+    if (trouble == SourceTrouble.Offline) "$OFFLINE: changes made here are sent once back online" else "$service unreachable: changes made here are sent once it answers"
+
+/** The line for a list shown from what was saved while [service] cannot be reached for [trouble]. */
+fun savedWords(trouble: SourceTrouble, service: String, savedAt: Long?, now: Long): String =
+    keptLine(if (trouble == SourceTrouble.Offline) OFFLINE else "$service unreachable", savedAt, now)

@@ -3,6 +3,7 @@ package io.github.xerootg.gemstone.todo.vikunja
 import io.github.xerootg.gemstone.backup.InstallBox
 import io.github.xerootg.gemstone.backup.MapBlobs
 import io.github.xerootg.gemstone.backup.MapFile
+import io.github.xerootg.gemstone.net.Outboxes
 import io.github.xerootg.gemstone.sources.feeds.Blobs
 import io.github.xerootg.gemstone.todo.TodoItem
 import kotlinx.coroutines.CompletableDeferred
@@ -70,8 +71,11 @@ class VikunjaQueueTest {
 
     private fun signIn(user: Long) = account.save("https://tasks.example/", "https://tasks.example/", "sam", "authentik", VikunjaSession("jwt-$user", "r-$user"), user)
 
+    // Where changes wait to be sent, shared by every source made in a test, as the app's is across starts.
+    private val waiting = MapBlobs()
+
     private fun TestScope.source(calls: VikunjaTodo.Calls = fake, kept: Blobs = cache) =
-        VikunjaTodo(account, calls, kept, { 1_800_000_000_000L }, { ZoneOffset.UTC }, StandardTestDispatcher(testScheduler))
+        VikunjaTodo(account, calls, kept, { 1_800_000_000_000L }, { ZoneOffset.UTC }, StandardTestDispatcher(testScheduler), Outboxes(waiting, "vikunja", Held.serializer()))
 
     private fun task(id: Long, done: Boolean) = JsonObject(mapOf("id" to JsonPrimitive(id), "done" to JsonPrimitive(done)))
 
@@ -169,8 +173,30 @@ class VikunjaQueueTest {
         assertNull(cache.read("tasks.json"))
     }
 
+    // Answers every tick of [id] on its way as a server holding [done] would, until none is left;
+    // the updates it took, in order.
+    private fun TestScope.serve(id: Long, done: Boolean): List<Boolean> {
+        var now = done
+        val taken = ArrayList<Boolean>()
+        while (true) {
+            runCurrent()
+            val call = fake.sent.firstOrNull { !it.answer.isCompleted } ?: break
+            when {
+                call.what == "task $id" -> call.answer.complete(task(id, now))
+                call.what.startsWith("update $id ") -> {
+                    now = call.what.substringAfterLast(' ').toBoolean()
+                    taken += now
+                    call.answer.complete(Unit)
+                }
+                else -> break
+            }
+        }
+        advanceUntilIdle()
+        return taken
+    }
+
     @Test
-    fun doneThenNotDoneAreTakenShownAndKeptInTheOrderMade() = runTest {
+    fun aNewerTickReplacesOneStillWaitingAndTheLastOneStands() = runTest {
         signIn(7)
         val todo = source()
         read(todo)
@@ -178,14 +204,11 @@ class VikunjaQueueTest {
         launch { todo.setChecked(bins, true) }
         launch { todo.setChecked(bins.copy(checked = true), false) }
         runCurrent()
+        // The newest shows at once.
         assertFalse(todo.item("11")!!.checked)
-        take(11, true)
-        // The second tick is still on its way, and still shown.
-        assertFalse(todo.item("11")!!.checked)
-        assertEquals(true, kept("11"))
-        take(11, false)
-        advanceUntilIdle()
-        assertEquals(listOf("update 11 true", "update 11 false"), fake.sent.map { it.what }.filter { it.startsWith("update") })
+        val taken = serve(11, done = false)
+        // Whatever went, nothing older landed after the newest: the server ends as last tapped.
+        assertTrue(taken.isEmpty() || taken.last() == false)
         assertFalse(todo.item("11")!!.checked)
         assertEquals(false, kept("11"))
     }
@@ -201,14 +224,28 @@ class VikunjaQueueTest {
         launch { todo.setChecked(bins, true) }
         runCurrent()
         assertTrue(todo.item("11")!!.checked)
-        take(11, true)
-        take(11, false)
-        assertTrue(todo.item("11")!!.checked)
-        take(11, true)
-        advanceUntilIdle()
-        assertEquals(listOf("update 11 true", "update 11 false", "update 11 true"), fake.sent.map { it.what }.filter { it.startsWith("update") })
+        val taken = serve(11, done = false)
+        assertEquals(true, taken.last())
         assertTrue(todo.item("11")!!.checked)
         assertEquals(true, kept("11"))
+    }
+
+    @Test
+    fun aTickOnItsWayGoesOnAndTheNewerOneFollowsIt() = runTest {
+        signIn(7)
+        val todo = source()
+        read(todo)
+        val bins = todo.item("11")!!
+        launch { todo.setChecked(bins, true) }
+        runCurrent()
+        // The first is on its way (its task read is out) when the owner taps again.
+        assertEquals("task 11", fake.sent.last().what)
+        launch { todo.setChecked(bins.copy(checked = true), false) }
+        runCurrent()
+        assertFalse(todo.item("11")!!.checked)
+        assertEquals(listOf(true, false), serve(11, done = false))
+        assertFalse(todo.item("11")!!.checked)
+        assertEquals(false, kept("11"))
     }
 
     @Test
@@ -328,7 +365,7 @@ class VikunjaQueueTest {
     }
 
     @Test
-    fun afterARestartTheCacheHoldsOnlyWhatTheServerTook() = runTest {
+    fun afterARestartTheCacheHoldsOnlyWhatTheServerTookAndWhatWaitsStillShows() = runTest {
         signIn(7)
         val todo = source()
         read(todo)
@@ -344,10 +381,15 @@ class VikunjaQueueTest {
         val again = source(FakeCalls(account))
         val reading = backgroundScope.launch { again.refresh(manual = false) }
         runCurrent()
+        // Kept for the next start: only what the server took.
+        assertEquals(true, kept("11"))
+        assertEquals(false, kept("12"))
+        assertNull(kept("15"))
+        // Shown: that, with the changes still waiting on the phone laid over it.
         val shown = again.lists.value.flatMap { it.items }
-        assertTrue(shown.single { it.id == "11" }.checked)
+        assertFalse(shown.single { it.id == "11" }.checked)
         assertFalse(shown.single { it.id == "12" }.checked)
-        assertTrue(shown.none { it.id == "15" })
+        assertTrue(shown.any { it.text == "Call back" })
         assertFalse(reading.isCompleted)
     }
 }

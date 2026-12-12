@@ -1,6 +1,7 @@
 package io.github.xerootg.gemstone.updates
 
 import io.github.xerootg.gemstone.net.FakeNetwork
+import io.github.xerootg.gemstone.net.Gate
 import io.github.xerootg.gemstone.net.Reach
 import io.github.xerootg.gemstone.net.internetOnly
 import io.github.xerootg.gemstone.sources.KeyValues
@@ -99,7 +100,7 @@ class LauncherUpdatesTest {
     @Test
     fun onANetworkThatReachesOnlyHomeGithubIsNotAskedAndTheDailyCheckStaysDue() = runBlocking {
         val network = FakeNetwork(Reach.Local)
-        val updates = LauncherUpdates(http.internetOnly(network), values, 90, "0.2.9", scope, { now }, server.url("/latest").toString())
+        val updates = LauncherUpdates(http.internetOnly(Gate(network)), values, 90, "0.2.9", scope, { now }, server.url("/latest").toString())
         updates.check()
         val failed = withTimeout(5_000) { updates.state.first { it is ReleaseState.Failed } }
         assertEquals(ReleaseState.Failed("offline: github is asked once the phone reaches the internet"), failed)

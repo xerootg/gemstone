@@ -1,6 +1,7 @@
 package io.github.xerootg.gemstone.todo.vikunja
 
-import io.github.xerootg.gemstone.net.heldBack
+import io.github.xerootg.gemstone.media.SourceTrouble
+import io.github.xerootg.gemstone.net.classify
 import io.github.xerootg.gemstone.net.neverLeft
 import io.github.xerootg.gemstone.sources.fetch
 import kotlinx.serialization.KSerializer
@@ -169,7 +170,7 @@ class VikunjaApi(private val http: OkHttpClient, private val once: OkHttpClient)
     private suspend fun <T> send(request: Request, client: OkHttpClient = http, read: (Response) -> T): T = try {
         client.fetch(request, read)
     } catch (e: IOException) {
-        throw VikunjaException(VikunjaException.Kind.Offline, notSent = neverLeft(e), noNetwork = heldBack(e))
+        throw VikunjaException(VikunjaException.Kind.Offline, notSent = neverLeft(e), noNetwork = classify(e) == SourceTrouble.Offline)
     }
 
     private fun check(response: Response) {

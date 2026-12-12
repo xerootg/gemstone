@@ -1,7 +1,8 @@
 package io.github.xerootg.gemstone.sources.ytmusic
 
 import io.github.xerootg.gemstone.media.Rating
-import io.github.xerootg.gemstone.net.heldBack
+import io.github.xerootg.gemstone.media.SourceTrouble
+import io.github.xerootg.gemstone.net.classify
 import io.github.xerootg.gemstone.sources.fetch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -294,7 +295,7 @@ internal class YtMusicClient(
                 }
             }
         } catch (e: IOException) {
-            val kind = if (heldBack(e)) YtMusicException.Kind.Offline else YtMusicException.Kind.Unreachable
+            val kind = if (classify(e) == SourceTrouble.Offline) YtMusicException.Kind.Offline else YtMusicException.Kind.Unreachable
             throw YtMusicException(kind, "no answer: ${e.javaClass.simpleName}")
         }
         val parsed = try {

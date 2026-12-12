@@ -4,8 +4,9 @@ import io.github.xerootg.gemstone.backup.InstallBox
 import io.github.xerootg.gemstone.backup.MapBlobs
 import io.github.xerootg.gemstone.backup.MapFile
 import io.github.xerootg.gemstone.net.FakeNetwork
+import io.github.xerootg.gemstone.net.Gate
+import io.github.xerootg.gemstone.net.Outboxes
 import io.github.xerootg.gemstone.net.Reach
-import io.github.xerootg.gemstone.net.WaitingWrites
 import io.github.xerootg.gemstone.net.internetOnly
 import java.time.Instant
 import kotlinx.coroutines.CoroutineScope
@@ -30,18 +31,29 @@ import org.junit.Test
 
 class KeepListsTest {
     private val google = FakeGoogle()
-    private val http = google.http
+    private val network = FakeNetwork()
+    private val gate = Gate(network)
+
+    // Held to the phone's network as the app's own client is.
+    private val http = google.http.newBuilder().addInterceptor(gate.interceptor).build()
     private val values = MapFile()
     private val box = InstallBox()
     private val cache = MapBlobs()
+    private val waiting = MapBlobs()
     private var cleared = 0
-    @Volatile private var online = true
+    private var online: Boolean
+        get() = network.reach.value != Reach.None
+        set(on) {
+            network.reach.value = if (on) Reach.Internet else Reach.None
+        }
     private var seconds = 1_000L
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val now = Instant.parse("2025-06-01T12:00:00Z")
 
     private val account = KeepAccount(values, box, GoogleAuth(google.auth, google.url("/auth")), { cleared++ }, { seconds }, { "0123456789abcdef" })
-    private val lists = KeepLists(account, KeepApi(http, google.url("/notes/v1/"), clock = { now.toEpochMilli() }), cache, { online }, scope) { now }
+    private fun outboxes() = Outboxes(waiting, "keep", Boolean.serializer())
+
+    private val lists = KeepLists(account, KeepApi(http, google.url("/notes/v1/"), clock = { now.toEpochMilli() }), cache, scope, outboxes()) { now }
 
     private val first = changes(
         "v1",
@@ -245,8 +257,10 @@ class KeepListsTest {
         assertEquals(false, items()["eggs"])
         settle()
         assertEquals(false, items()["eggs"])
+        // The untick replaced the tick if it was still waiting; whatever went, the untick went last.
         val sent = notesCalls().filter { it.sentNodes().isNotEmpty() }.map { it.sentNodes().single().jsonObject["checked"] }
-        assertEquals(listOf(JsonPrimitive(true), JsonPrimitive(false)), sent)
+        assertEquals(JsonPrimitive(false), sent.last())
+        assertTrue(sent.size in 1..2)
     }
 
     @Test
@@ -286,9 +300,8 @@ class KeepListsTest {
     fun `on a network that reaches only home, Google is never asked and the lists say offline`() {
         signIn()
         // Wired as the app wires it: through the client for internet services, the network
-        // turning local only after the lists last checked it.
-        val network = FakeNetwork()
-        val gated = KeepLists(account, KeepApi(http.internetOnly(network), google.url("/notes/v1/"), clock = { now.toEpochMilli() }), cache, { true }, scope) { now }
+        // turning local only after the lists were made.
+        val gated = KeepLists(account, KeepApi(http.internetOnly(gate), google.url("/notes/v1/"), clock = { now.toEpochMilli() }), cache, scope, outboxes()) { now }
         network.reach.value = Reach.Local
         gated.refresh()
         settle()
@@ -301,11 +314,16 @@ class KeepListsTest {
         signIn()
         online = false
         lists.refresh()
-        lists.setChecked("eggs", true)
         settle()
         // Nothing was ever read, so there are no lists as last read to fall back on.
         assertEquals(KeepLists.OFFLINE_UNREAD, lists.view.value.line)
+        lists.setChecked("eggs", true)
+        settle()
+        // The tick waits, and says so.
+        assertEquals(KeepLists.WAITING, lists.view.value.line)
         assertTrue(google.bodies("/notes/v1/changes").isEmpty())
+        runBlocking { account.signOut() }
+        signIn()
 
         online = true
         google.reads[null] = first
@@ -361,7 +379,7 @@ class KeepListsTest {
         val racing = object : io.github.xerootg.gemstone.sources.feeds.Blobs by cache {
             override fun read(name: String): String? = cache.read(name).also { runBlocking { account.signOut() } }
         }
-        val other = KeepLists(account, KeepApi(http, google.url("/notes/v1/")), racing, { online }, scope) { now }
+        val other = KeepLists(account, KeepApi(http, google.url("/notes/v1/")), racing, scope, outboxes()) { now }
         other.showKept()
         settle()
         assertNull(other.view.value.notes)
@@ -407,21 +425,17 @@ class KeepListsTest {
         google.reads[null] = first
         lists.refresh()
         settle()
-        val waiting = MapBlobs()
-        val kept = KeepLists(account, KeepApi(http, google.url("/notes/v1/"), clock = { now.toEpochMilli() }), cache, { online }, scope, WaitingWrites(waiting, "keep.json", Boolean.serializer())) { now }
-        kept.showKept()
-        settle()
         val before = notesCalls().size
         online = false
-        kept.setChecked("eggs", true)
+        lists.setChecked("eggs", true)
         settle()
         // Nothing asked of Google, the tick stands, and the line says it will go.
         assertEquals(before, notesCalls().size)
-        assertEquals(true, kept.view.value.notes!!.single { it.id == "list-1" }.items.single { it.text == "eggs" }.checked)
-        assertEquals(KeepLists.WAITING, kept.view.value.line)
+        assertEquals(true, items()["eggs"])
+        assertEquals(KeepLists.WAITING, lists.view.value.line)
 
         // The app closed and opened again: the tick still shows.
-        val again = KeepLists(account, KeepApi(http, google.url("/notes/v1/"), clock = { now.toEpochMilli() }), cache, { online }, scope, WaitingWrites(waiting, "keep.json", Boolean.serializer())) { now }
+        val again = KeepLists(account, KeepApi(http, google.url("/notes/v1/"), clock = { now.toEpochMilli() }), cache, scope, outboxes()) { now }
         again.showKept()
         settle()
         assertEquals(true, again.view.value.notes!!.single { it.id == "list-1" }.items.single { it.text == "eggs" }.checked)
@@ -437,6 +451,66 @@ class KeepListsTest {
         again.sendWaiting()
         settle()
         assertEquals(1, notesCalls().count { it.sentNodes().isNotEmpty() })
-        assertNull(waiting.read("keep.json"))
+        assertTrue(waiting.map.isEmpty())
+    }
+
+    @Test
+    fun `a tick held back after the read before it worked waits instead of being dropped`() {
+        signIn()
+        google.reads[null] = first
+        lists.refresh()
+        settle()
+        google.reads["v1"] = changes("v1")
+        google.write = { sent -> changes("v2", Json.encodeToString(JsonObject.serializer(), JsonObject(sent + ("baseVersion" to JsonPrimitive("2"))))) }
+        // The read before the tick reaches Google; the phone loses its network just after.
+        google.onRead = { online = false }
+        lists.setChecked("eggs", true)
+        settle()
+        google.onRead = null
+        // Never sent, so not undone: it waits, and goes once back.
+        assertEquals(0, notesCalls().count { it.sentNodes().isNotEmpty() })
+        assertEquals(true, items()["eggs"])
+        assertEquals(KeepLists.WAITING, lists.view.value.line)
+        online = true
+        lists.sendWaiting()
+        settle()
+        assertEquals(1, notesCalls().count { it.sentNodes().isNotEmpty() })
+        assertEquals(true, items()["eggs"])
+        assertTrue(waiting.map.isEmpty())
+    }
+
+    @Test
+    fun `google not answering while the phone is online says unreachable, not offline`() {
+        signIn()
+        val dead = java.net.ServerSocket(0).use { it.localPort }
+        val unreachable = KeepLists(account, KeepApi(http, "http://127.0.0.1:$dead/notes/v1/"), cache, scope, outboxes()) { now }
+        unreachable.refresh()
+        settle()
+        assertEquals(KeepLists.UNREACHABLE_UNREAD, unreachable.view.value.line)
+        unreachable.setChecked("eggs", true)
+        settle()
+        assertEquals(KeepLists.WAITING_UNREACHABLE, unreachable.view.value.line)
+    }
+
+    @Test
+    fun `signing in over a network that reaches only home fails at once without asking Google`() = runBlocking {
+        network.reach.value = Reach.Local
+        val gated = KeepAccount(MapFile(), InstallBox(), GoogleAuth(google.auth(gate), google.url("/auth")), {}, { seconds }, { "0123456789abcdef" })
+        assertEquals(KeepAccount.SIGN_IN_OFFLINE, gated.signIn("oauth2_4/one-time"))
+        assertTrue(google.seen.none { it.path == "/auth" })
+    }
+
+    @Test
+    fun `signing out lets every tick still waiting go`() {
+        signIn()
+        google.reads[null] = first
+        lists.refresh()
+        settle()
+        online = false
+        lists.setChecked("eggs", true)
+        settle()
+        assertTrue(waiting.map.isNotEmpty())
+        runBlocking { account.signOut() }
+        assertTrue(waiting.map.isEmpty())
     }
 }

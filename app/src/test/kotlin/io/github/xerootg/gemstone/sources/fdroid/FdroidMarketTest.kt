@@ -4,6 +4,7 @@ import io.github.xerootg.gemstone.media.InstallStep
 import io.github.xerootg.gemstone.media.MarketResult
 import io.github.xerootg.gemstone.media.MarketTrouble
 import io.github.xerootg.gemstone.net.FakeNetwork
+import io.github.xerootg.gemstone.net.Gate
 import io.github.xerootg.gemstone.net.Reach
 import io.github.xerootg.gemstone.net.internetOnly
 import java.io.File
@@ -155,7 +156,7 @@ class FdroidMarketTest {
 
     @Test
     fun onANetworkThatReachesOnlyHomeTheCatalogueIsNotAskedForAndTheShelfSaysOffline() = runBlocking {
-        val market = market(http = http.internetOnly(FakeNetwork(Reach.Local)))
+        val market = market(http = http.internetOnly(Gate(FakeNetwork(Reach.Local))))
         assertEquals(MarketResult.Refused(MarketTrouble.Preparing), market.app("org.example.notes"))
         val failed = market.status.first { it?.failed == true }!!
         assertEquals(MarketTrouble.Offline.line, failed.line)

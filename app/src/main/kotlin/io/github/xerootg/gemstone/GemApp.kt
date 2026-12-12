@@ -40,7 +40,6 @@ import io.github.xerootg.gemstone.keep.phoneSessionTickets
 import io.github.xerootg.gemstone.media.ArtistLookups
 import io.github.xerootg.gemstone.media.Artwork
 import io.github.xerootg.gemstone.media.CombinedSource
-import io.github.xerootg.gemstone.media.CoverFiles
 import io.github.xerootg.gemstone.media.LocalMediaSource
 import io.github.xerootg.gemstone.media.MarketProvider
 import io.github.xerootg.gemstone.media.Mixes
@@ -49,9 +48,12 @@ import io.github.xerootg.gemstone.media.Rating
 import io.github.xerootg.gemstone.motion.TiltSensor
 import io.github.xerootg.gemstone.music.RatingSaver
 import io.github.xerootg.gemstone.navigation.PlaceStore
+import io.github.xerootg.gemstone.data.HashedFiles
+import io.github.xerootg.gemstone.net.Gate
+import io.github.xerootg.gemstone.net.Identity
+import io.github.xerootg.gemstone.net.Outboxes
 import io.github.xerootg.gemstone.net.PhoneNetwork
-import io.github.xerootg.gemstone.net.Reach
-import io.github.xerootg.gemstone.net.WaitingWrites
+import io.github.xerootg.gemstone.net.SavedAnswers
 import io.github.xerootg.gemstone.net.internetOnly
 import io.github.xerootg.gemstone.net.sendWaitingNowAndThen
 import io.github.xerootg.gemstone.net.whenBack
@@ -84,6 +86,7 @@ import io.github.xerootg.gemstone.sources.fdroid.PhoneApps
 import io.github.xerootg.gemstone.sources.jellyfin.JellyfinClientInfo
 import io.github.xerootg.gemstone.sources.sameServerOnly
 import io.github.xerootg.gemstone.sources.sourceHttpClient
+import io.github.xerootg.gemstone.sources.audiobookshelf.WaitingPlace
 import io.github.xerootg.gemstone.sources.ytmusic.YtMusicAccount
 import io.github.xerootg.gemstone.sources.ytmusic.YtMusicSource
 import io.github.xerootg.gemstone.sources.ytmusic.clearBrowserData
@@ -222,6 +225,10 @@ class GemApp : Application() {
     lateinit var network: PhoneNetwork
         private set
 
+    /** The one gate every request passes; see [Gate]. */
+    lateinit var gate: Gate
+        private set
+
     /** Listens only while the activity is in front and asks for it. */
     lateinit var tilt: TiltSensor
         private set
@@ -305,10 +312,12 @@ class GemApp : Application() {
         // Every call knows the phone's network: none at all fails at once, and the owner's own
         // servers (their hosts read from what is already in memory) stay reachable at home while
         // mobile data carries the internet.
-        val http = sourceHttpClient(network) { homeHosts(accounts) }
+        gate = Gate(network)
+        val http = sourceHttpClient(gate) { homeHosts(accounts) }
         // Services only on the internet fail at once while the phone reaches only a local network.
-        val internet = http.internetOnly(network)
-        // Changes that could not reach their server wait here, outside backups, to be sent once back online.
+        val internet = http.internetOnly(gate)
+        // Every change that must reach a server is written here first, outside backups, one outbox
+        // per kind of change and account, and sent from there; see Outbox.
         val waiting = FileBlobs(File(noBackupFilesDir, StoredFiles.WAITING_DIR))
         // Beside the sign-ins, so the backup rules leave the sealed web hooks and commands out with them.
         val openers = Openers(TaskerOpener(this), ShortcutOpener(PhoneShortcuts(shortcuts)), LinkOpener(this))
@@ -364,16 +373,15 @@ class GemApp : Application() {
             secrets,
             // Google's sign-in service turns away a connection that offers ALPN, which OkHttp always does,
             // so it gets a connection of its own that offers none, with session tickets on.
-            GoogleAuth(NoAlpnHttps(tune = ::phoneSessionTickets)),
+            GoogleAuth(NoAlpnHttps(tune = ::phoneSessionTickets, gate = gate)),
             clearBrowser = { CoroutineScope(Dispatchers.Main).launch { clearBrowserData(this@GemApp) } },
         )
         keepLists = KeepLists(
             keepAccount,
             KeepApi(internet),
             FileBlobs(File(noBackupFilesDir, StoredFiles.KEEP_NOTES_DIR)),
-            online = { network.reach.value == Reach.Internet },
             scope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
-            waiting = WaitingWrites(waiting, "keep.json", Boolean.serializer()),
+            outboxes = Outboxes(waiting, "keep", Boolean.serializer()),
         )
         // Opened once here, after the lists listen for a sign-out, so every page finds it settled.
         CoroutineScope(Dispatchers.IO).launch { keepAccount.open() }
@@ -385,7 +393,7 @@ class GemApp : Application() {
             VikunjaAccount(sealedPrefs, secrets),
             VikunjaApi(vikunjaHttp.read, vikunjaHttp.send),
             FileBlobs(File(noBackupFilesDir, StoredFiles.VIKUNJA_DIR)),
-            WaitingWrites(waiting, "vikunja.json", Held.serializer()),
+            Outboxes(waiting, "vikunja", Held.serializer()),
             System::currentTimeMillis,
         )
         // The to-do source while there is an account, signed in or waiting to sign in again, so the
@@ -404,24 +412,32 @@ class GemApp : Application() {
         switches.launch { prefs.ytMusic.collect { on -> if (!on) withContext(Dispatchers.IO) { ytMusicAccount.signOutIfSignedIn() } } }
         // Before the sources, whose lists fall back on what it keeps; it reads the library only as things load.
         offline = Offline(this, { sources.library }, accounts.accounts.map { list -> list.mapTo(HashSet()) { it.id } }, http, network.reach)
-        sources = Sources(localMedia, feeds, accounts, http, JellyfinClientInfo(version, Build.MODEL), ytMusic.catalogues, waiting, File(noBackupFilesDir, StoredFiles.ANSWERS_DIR)) {
+        sources = Sources(
+            localMedia, feeds, accounts, http, JellyfinClientInfo(version, Build.MODEL), ytMusic.catalogues,
+            Outboxes(waiting, "places", WaitingPlace.serializer()), File(noBackupFilesDir, StoredFiles.ANSWERS_DIR),
+            forgive = gate::forgive,
+        ) {
             KeptFallback(it, offline.kept, offline.online)
         }
         // The ListenBrainz token sits with the servers' sign-ins, outside backups; the listens
         // waiting hold what was played, so they stay out of backups too.
+        val scrobbleSettings = ScrobbleSettings(PreferenceValues(getSharedPreferences(StoredFiles.SCROBBLING, MODE_PRIVATE)), sealedPrefs, secrets)
         scrobbling = Scrobbling(
-            ScrobbleSettings(PreferenceValues(getSharedPreferences(StoredFiles.SCROBBLING, MODE_PRIVATE)), sealedPrefs, secrets),
-            ListenQueue(FileBlobs(File(noBackupFilesDir, StoredFiles.LISTENS_DIR))),
+            scrobbleSettings,
+            ListenQueue(FileBlobs(File(noBackupFilesDir, StoredFiles.LISTENS_DIR)), { scrobbleSettings.signedIn.value }),
             http,
             ClientInfo(PLAYER_NAME, version),
         )
+        val ratingOutboxes = Outboxes(waiting, "ratings", Rating.serializer())
         ratingSaver = RatingSaver(
             library,
             CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
             retry = sources::retry,
-            waiting = WaitingWrites(waiting, "ratings.json", Rating.serializer()),
+            outboxes = ratingOutboxes,
+            identityOf = ::ratingIdentity,
         )
-        artwork = Artwork(this, sources.coversChanged, sources.coversReplaced, library::cover, http, CoverFiles(File(cacheDir, "covers")))
+        keepRatingOutboxes(ratingOutboxes)
+        artwork = Artwork(this, sources.coversChanged, sources.coversReplaced, library::cover, http, SavedAnswers(HashedFiles(File(cacheDir, "covers"), COVERS_LIMIT_BYTES)))
         pictures = Pictures(sources, CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate))
         fullPictures = FullPictures(http)
         pictureShare = PictureShare(this).also { share -> CoroutineScope(Dispatchers.IO).launch { share.cleanUp() } }
@@ -454,6 +470,8 @@ class GemApp : Application() {
         // waited for: the start and every screen go on from what is kept.
         val main = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
         network.whenBack(main) {
+            // A server that rested while the network was elsewhere may answer now.
+            gate.forgive()
             sources.retry()
             artwork.reconnected()
         }
@@ -506,6 +524,37 @@ class GemApp : Application() {
         return shortcuts.keepPinned(appKey, AppChoices.keptShortcuts(appKey, prefs.pins.filterIsInstance<Pin.Shortcut>(), chosen))
     }
 
+    // Who a rating of the source named [source] is sent as: the saved account it belongs to, or
+    // the YouTube Music account signed in; null for a source with no outbox (the phone's own music).
+    private fun ratingIdentity(source: String): Identity? =
+        if (source == YtMusicSource.NAME) {
+            (ytMusicAccount.state.value as? YtMusicAccount.State.SignedIn)?.let { Identity(YT_MUSIC_SERVER, it.name, YtMusicSource.NAME) }
+        } else {
+            sources.identityOf(source)
+        }
+
+    // Ratings waiting go only as the account they were set under: once the servers are built,
+    // every outbox whose account is gone, or now someone else, is let go, and the same for the
+    // YouTube Music account as it signs in and out.
+    private fun keepRatingOutboxes(outboxes: Outboxes<Rating>) {
+        val io = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        io.launch {
+            sources.ready.first { it }
+            sources.identities.collect { ids ->
+                outboxes.keepOnly(ids) { it.account != YtMusicSource.NAME }
+                // Those just read go out now if they can, rather than at the next offer.
+                ratingSaver.sendWaiting()
+            }
+        }
+        io.launch {
+            ytMusicAccount.state.collect { state ->
+                if (state is YtMusicAccount.State.Opening) return@collect
+                val signed = (state as? YtMusicAccount.State.SignedIn)?.let { Identity(YT_MUSIC_SERVER, it.name, YtMusicSource.NAME) }
+                outboxes.keepOnly(setOfNotNull(signed)) { it.account == YtMusicSource.NAME }
+            }
+        }
+    }
+
     // The hosts of the owner's own servers: the media servers, Home Assistant and Vikunja.
     private fun homeHosts(accounts: AccountStore): Set<String> {
         val vikunjaServer = if (::vikunja.isInitialized) {
@@ -525,6 +574,12 @@ class GemApp : Application() {
 
         /** How often what waited is offered again while the phone stays online. */
         const val SEND_WAITING_EVERY_MS = 3 * 60 * 1000L
+
+        /** How much room the saved covers take at most. */
+        const val COVERS_LIMIT_BYTES = 64L shl 20
+
+        /** Where a YouTube Music account's ratings are sent, as its identity names it. */
+        const val YT_MUSIC_SERVER = "music.youtube.com"
     }
 
     // The catalogue's updates are worked out again whenever its copy or the apps on the phone

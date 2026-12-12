@@ -173,7 +173,7 @@ class VikunjaTodoTest {
         assertEquals(51, ids.size)
         assertEquals(ids.toSet().size, ids.size)
         // Nor is it kept twice for the next start.
-        val again = VikunjaTodo(rig.account, rig.api, VikunjaTokens(rig.account, rig.api) { rig.now }, rig.cache, { rig.now })
+        val again = VikunjaTodo(rig.account, rig.api, VikunjaTokens(rig.account, rig.api) { rig.now }, rig.cache, rig.outboxes, { rig.now })
         server.enqueue(json("""{"message":"Internal error"}""", 500))
         runBlocking { again.refresh(manual = false) }
         assertEquals(ids, again.lists.value.flatMap { it.items }.map { it.id })
@@ -186,7 +186,7 @@ class VikunjaTodoTest {
             override fun has(name: String) = true
             override fun write(name: String, text: String?) = Unit
         }
-        val again = VikunjaTodo(rig.account, rig.api, VikunjaTokens(rig.account, rig.api) { rig.now }, unreadable, { rig.now })
+        val again = VikunjaTodo(rig.account, rig.api, VikunjaTokens(rig.account, rig.api) { rig.now }, unreadable, rig.outboxes, { rig.now })
         server.enqueue(json(user))
         server.enqueue(json(projects))
         server.enqueue(json(tasks))
@@ -218,7 +218,7 @@ class VikunjaTodoTest {
     @Test
     fun whatWasReadIsKeptForTheNextStartAndGoesWithSignOut() {
         read()
-        val again = VikunjaTodo(rig.account, rig.api, VikunjaTokens(rig.account, rig.api) { rig.now }, rig.cache, { rig.now })
+        val again = VikunjaTodo(rig.account, rig.api, VikunjaTokens(rig.account, rig.api) { rig.now }, rig.cache, rig.outboxes, { rig.now })
         // Nothing is read from storage when the app starts, only when a page first asks.
         assertTrue(again.lists.value.isEmpty())
         server.enqueue(json("""{"message":"Internal error"}""", 500))
@@ -242,7 +242,7 @@ class VikunjaTodoTest {
         server.enqueue(json("""{"id":15,"title":"Call back","done":false,"project_id":3}"""))
         assertNull(runBlocking { todo.add("Call back", dueToday = false) })
         // The next start is offline: what it shows is what was kept.
-        val again = VikunjaTodo(rig.account, rig.api, VikunjaTokens(rig.account, rig.api) { rig.now }, rig.cache, { rig.now })
+        val again = VikunjaTodo(rig.account, rig.api, VikunjaTokens(rig.account, rig.api) { rig.now }, rig.cache, rig.outboxes, { rig.now })
         server.enqueue(json("""{"message":"Internal error"}""", 500))
         runBlocking { again.refresh(manual = false) }
         val kept = again.lists.value.flatMap { it.items }
@@ -254,7 +254,7 @@ class VikunjaTodoTest {
     fun whatWasReadForAnotherUserOnTheSameServerIsNeverShown() {
         read()
         rig.signedIn(VikunjaSession(rig.freshJwt(), "r1"), userId = 8)
-        val again = VikunjaTodo(rig.account, rig.api, VikunjaTokens(rig.account, rig.api) { rig.now }, rig.cache, { rig.now })
+        val again = VikunjaTodo(rig.account, rig.api, VikunjaTokens(rig.account, rig.api) { rig.now }, rig.cache, rig.outboxes, { rig.now })
         server.enqueue(json("""{"message":"Internal error"}""", 500))
         runBlocking { again.refresh(manual = false) }
         assertTrue(again.lists.value.isEmpty())
@@ -458,7 +458,7 @@ class VikunjaTodoTest {
     @Test
     fun keptTasksOpenAddingBeforeTheReadAnswers() {
         read()
-        val again = VikunjaTodo(rig.account, rig.api, VikunjaTokens(rig.account, rig.api) { rig.now }, rig.cache, { rig.now })
+        val again = VikunjaTodo(rig.account, rig.api, VikunjaTokens(rig.account, rig.api) { rig.now }, rig.cache, rig.outboxes, { rig.now })
         assertNull(again.addBlocked.value)
         // The read hangs; what was kept already says where new tasks go.
         server.enqueue(json(user).setHeadersDelay(400, TimeUnit.MILLISECONDS))
@@ -535,6 +535,6 @@ class VikunjaTodoTest {
         runBlocking { todo.refresh(manual = true) }
         assertEquals(2, items().size)
         // A server that does not answer, with the phone online, is unreachable; the line says how old the tasks are.
-        assertEquals("server unreachable · showing what was saved 2 min ago", todo.line.value)
+        assertEquals("vikunja unreachable · showing what was saved 2 min ago", todo.line.value)
     }
 }

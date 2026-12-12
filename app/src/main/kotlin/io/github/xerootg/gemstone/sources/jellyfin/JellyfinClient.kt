@@ -1,11 +1,11 @@
 package io.github.xerootg.gemstone.sources.jellyfin
 
 import io.github.xerootg.gemstone.media.SourceTrouble
-import io.github.xerootg.gemstone.sources.KeptAnswers
+import io.github.xerootg.gemstone.net.SavedAnswers
 import io.github.xerootg.gemstone.sources.ServerException
 import io.github.xerootg.gemstone.sources.fetch
 import io.github.xerootg.gemstone.sources.through
-import io.github.xerootg.gemstone.sources.sourceTroubleOf
+import io.github.xerootg.gemstone.net.classify
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.json.Json
@@ -32,7 +32,7 @@ internal class JellyfinClient(
     private val info: JellyfinClientInfo,
     private val deviceId: String,
     val auth: JellyfinAuth?,
-    val kept: KeptAnswers? = null,
+    val kept: SavedAnswers? = null,
 ) {
     /** The address of [path] under the server's address, with [params]. Carries no sign-in. */
     fun url(path: String, params: List<Pair<String, String>> = emptyList()): HttpUrl =
@@ -72,7 +72,7 @@ internal class JellyfinClient(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            throw JellyfinException(sourceTroubleOf(e))
+            throw JellyfinException(classify(e))
         }
     }
 

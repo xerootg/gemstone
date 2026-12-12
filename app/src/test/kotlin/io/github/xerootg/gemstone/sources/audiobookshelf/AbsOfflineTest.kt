@@ -7,10 +7,15 @@ import io.github.xerootg.gemstone.media.PlayReport
 import io.github.xerootg.gemstone.media.SourceTrouble
 import io.github.xerootg.gemstone.net.FakeNetwork
 import io.github.xerootg.gemstone.net.Reach
-import io.github.xerootg.gemstone.net.WaitingWrites
+import io.github.xerootg.gemstone.net.Gate
+import io.github.xerootg.gemstone.net.Identity
+import io.github.xerootg.gemstone.net.Outboxes
 import io.github.xerootg.gemstone.net.gatedClient
-import io.github.xerootg.gemstone.sources.KeptAnswers
+import io.github.xerootg.gemstone.net.SavedAnswers
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.Json
@@ -42,7 +47,7 @@ class AbsOfflineTest {
     private lateinit var server: MockWebServer
     private val network = FakeNetwork()
     private val blobs = MapBlobs()
-    private val places = WaitingWrites(blobs, "places.json", WaitingPlace.serializer())
+    private val places = Outboxes(blobs, "places", WaitingPlace.serializer()).of(Identity("https://books.example/", "owner", "abs-1"))
     private var now = 1_000_000L
 
     @Before
@@ -53,9 +58,12 @@ class AbsOfflineTest {
     @After
     fun stop() = server.shutdown()
 
-    private fun source(kept: KeptAnswers? = null, address: HttpUrl = server.url("/")) = AudiobookshelfSource(
+    // A gate that lets a server that just failed be asked again at once, as the app's does once the network is back.
+    private val gate = Gate(network, restMs = 0)
+
+    private fun source(kept: SavedAnswers? = null, address: HttpUrl = server.url("/")) = AudiobookshelfSource(
         "abs-1",
-        AbsClient(gatedClient(network), address, AbsAuth("acc-1", "ref-1", "dev-1"), {}, kept) { now },
+        AbsClient(gatedClient(network, gate), address, AbsAuth("acc-1", "ref-1", "dev-1"), {}, kept) { now },
         AbsDevice("1.2.3", "Test Phone"),
         {},
         places,
@@ -71,7 +79,7 @@ class AbsOfflineTest {
         network.reach.value = Reach.None
         source.report(episode, PlayReport(PlayReport.Stage.Progress, 700_000, paused = true))
         assertEquals(0, server.requestCount)
-        assertEquals(700_000L, places.all().values.single().positionMs)
+        assertEquals(700_000L, places.waiting().single().value.positionMs)
 
         network.reach.value = Reach.Internet
         // The server has no place of its own for it yet.
@@ -83,7 +91,7 @@ class AbsOfflineTest {
         assertEquals("PATCH", written.method)
         assertEquals("/api/me/progress/li-p0/ep-2", written.requestUrl!!.encodedPath)
         assertEquals(700.0, Json.parseToJsonElement(written.body.readUtf8()).jsonObject["currentTime"]!!.jsonPrimitive.double, 0.001)
-        assertTrue(places.all().isEmpty())
+        assertTrue(places.waiting().isEmpty())
         source.sendPlaces()?.join()
         assertNull(server.takeRequest(200, TimeUnit.MILLISECONDS))
     }
@@ -95,7 +103,7 @@ class AbsOfflineTest {
         server.shutdown()
         val source = source(address = address)
         source.report(episode, PlayReport(PlayReport.Stage.Progress, 700_000, paused = true))
-        assertEquals(700_000L, places.all().values.single().positionMs)
+        assertEquals(700_000L, places.waiting().single().value.positionMs)
 
         server = MockWebServer().apply { start(address.port) }
         answer("Not found", 404)
@@ -105,7 +113,7 @@ class AbsOfflineTest {
         assertEquals("GET", server.takeRequest(1, TimeUnit.SECONDS)!!.method)
         assertEquals("PATCH", server.takeRequest(1, TimeUnit.SECONDS)!!.method)
         source.sendPlaces()?.join()
-        assertTrue(places.all().isEmpty())
+        assertTrue(places.waiting().isEmpty())
         source.sendWaiting()
         assertNull(server.takeRequest(200, TimeUnit.MILLISECONDS))
     }
@@ -120,12 +128,12 @@ class AbsOfflineTest {
         source.sendPlaces()?.join()
         assertEquals("GET", server.takeRequest(1, TimeUnit.SECONDS)!!.method)
         assertNull(server.takeRequest(200, TimeUnit.MILLISECONDS))
-        assertTrue(places.all().isEmpty())
+        assertTrue(places.waiting().isEmpty())
     }
 
     @Test
     fun theBooksAreListedFromWhatWasKeptWithTheirPlacesButNoTokenIsKept() = runBlocking {
-        val kept = KeptAnswers(HashedFiles(folder.newFolder("answers"), KeptAnswers.LIMIT_BYTES)) { now }
+        val kept = SavedAnswers(HashedFiles(folder.newFolder("answers"), SavedAnswers.LIMIT_BYTES)) { now }
         val withTokens = AbsCanned.authorize.replace(""""username":"owner",""", """"username":"owner","token":"secret-token","accessToken":"secret-access",""")
         answer(withTokens)
         answer(AbsCanned.libraries)
@@ -164,7 +172,7 @@ class AbsOfflineTest {
         source.sendPlaces()?.join()
         assertEquals("GET", server.takeRequest(1, TimeUnit.SECONDS)!!.method)
         assertNull(server.takeRequest(200, TimeUnit.MILLISECONDS))
-        assertTrue(places.all().isEmpty())
+        assertTrue(places.waiting().isEmpty())
     }
 
     @Test
@@ -182,6 +190,54 @@ class AbsOfflineTest {
         source.sendPlaces()?.join()
         assertEquals("GET", server.takeRequest(1, TimeUnit.SECONDS)!!.method)
         assertEquals("PATCH", server.takeRequest(1, TimeUnit.SECONDS)!!.method)
-        assertTrue(places.all().isEmpty())
+        assertTrue(places.waiting().isEmpty())
+    }
+
+    @Test
+    fun aPlaceReportedWhilePlayingIsNeverWrittenOverByAnOlderOneWaiting() = runBlocking {
+        val requests = java.util.Collections.synchronizedList(ArrayList<String>())
+        val release = java.util.concurrent.CountDownLatch(1)
+        server.dispatcher = object : okhttp3.mockwebserver.Dispatcher() {
+            override fun dispatch(request: okhttp3.mockwebserver.RecordedRequest): MockResponse {
+                val path = request.requestUrl!!.encodedPath
+                val body = request.body.readUtf8()
+                val place = runCatching { Json.parseToJsonElement(body).jsonObject["currentTime"]!!.jsonPrimitive.double.toInt() }.getOrNull()
+                requests += "${request.method} $path${place?.let { " $it" }.orEmpty()}"
+                return when {
+                    path.endsWith("/play/ep-2") -> MockResponse().setBody(AbsCanned.episodeSession).setHeader("Content-Type", "application/json")
+                    request.method == "GET" -> {
+                        // The replay's check is held until the test lets it go.
+                        release.await(5, TimeUnit.SECONDS)
+                        MockResponse().setResponseCode(404)
+                    }
+                    else -> MockResponse().setBody("{}")
+                }
+            }
+        }
+        val source = source()
+        source.stream(episode)
+        source.report(episode, PlayReport(PlayReport.Stage.Started, 0, paused = false))
+        // A report the server could not be reached for waits on the phone.
+        network.reach.value = Reach.None
+        source.report(episode, PlayReport(PlayReport.Stage.Progress, 700_000, paused = true))
+        assertEquals(700_000L, places.waiting().single().value.positionMs)
+        network.reach.value = Reach.Internet
+        // The replay starts and checks the server; playing on reports a newer place meanwhile.
+        val replay = source.sendPlaces()!!
+        waitUntil { requests.any { it.startsWith("GET") } }
+        val live = launch(Dispatchers.IO) { source.report(episode, PlayReport(PlayReport.Stage.Progress, 800_000, paused = false)) }
+        delay(300)
+        // The live report waits its turn behind the replay; nothing lands between the replay's check and its write.
+        assertTrue(requests.none { it.contains("/sync") && it.endsWith("800") })
+        release.countDown()
+        replay.join()
+        live.join()
+        val writes = requests.filter { it.startsWith("PATCH") || it.contains("/sync") }
+        assertEquals(listOf("PATCH /api/me/progress/li-p0/ep-2 700", "POST /api/session/play-2/sync 800"), writes.takeLast(2))
+        assertTrue(places.waiting().isEmpty())
+    }
+
+    private suspend fun waitUntil(what: () -> Boolean) = withTimeout(5_000) {
+        while (!what()) delay(10)
     }
 }

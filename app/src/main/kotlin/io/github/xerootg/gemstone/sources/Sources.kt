@@ -7,7 +7,9 @@ import io.github.xerootg.gemstone.media.LabelledSource
 import io.github.xerootg.gemstone.media.MarketProvider
 import io.github.xerootg.gemstone.media.MediaSource
 import io.github.xerootg.gemstone.media.Shelf
-import io.github.xerootg.gemstone.net.WaitingWrites
+import io.github.xerootg.gemstone.net.Identity
+import io.github.xerootg.gemstone.net.Outboxes
+import io.github.xerootg.gemstone.net.SavedAnswers
 import io.github.xerootg.gemstone.sources.audiobookshelf.AbsAuth
 import io.github.xerootg.gemstone.sources.audiobookshelf.AbsClient
 import io.github.xerootg.gemstone.sources.audiobookshelf.AbsDevice
@@ -15,7 +17,6 @@ import io.github.xerootg.gemstone.sources.audiobookshelf.AbsSignIn
 import io.github.xerootg.gemstone.sources.audiobookshelf.AbsSignInResult
 import io.github.xerootg.gemstone.sources.audiobookshelf.AudiobookshelfSource
 import io.github.xerootg.gemstone.sources.audiobookshelf.WaitingPlace
-import io.github.xerootg.gemstone.sources.feeds.Blobs
 import io.github.xerootg.gemstone.sources.feeds.FeedSource
 import io.github.xerootg.gemstone.sources.gpodder.GpodderAuth
 import io.github.xerootg.gemstone.sources.gpodder.GpodderClient
@@ -74,10 +75,12 @@ class Sources(
     private val clientInfo: JellyfinClientInfo,
     /** The catalogues switched on now, for pages that list where music can come from. */
     val switched: StateFlow<List<SwitchedCatalogue>> = MutableStateFlow(emptyList()),
-    /** Where changes that could not reach a server wait to be sent (places in books, say), a file per account; none kept when null. */
-    private val waiting: Blobs? = null,
+    /** The outboxes places in books wait in to be written to their server, one per account identity; none kept when null. */
+    private val placeOutboxes: Outboxes<WaitingPlace>? = null,
     /** Where each account's answers to its reads are kept, a folder per account, to show while its server cannot be reached; none kept when null. */
     private val answersDir: File? = null,
+    /** Lets every resting server be asked again ([io.github.xerootg.gemstone.net.Gate.forgive]), for when the owner asks. */
+    private val forgive: () -> Unit = {},
     /**
      * Gives each server its place in the library: by default itself; offline listening wraps it
      * so its lists show what is kept while it cannot be reached. A catalogue keeps no lists of
@@ -123,6 +126,14 @@ class Sources(
     val market: StateFlow<List<MarketProvider>> = _market
 
     private val _ready = MutableStateFlow(false)
+
+    private val _identities = MutableStateFlow<Set<Identity>>(emptySet())
+
+    /**
+     * Who each saved account is ([identityOf]), once the sources have been built: what waits to
+     * be sent is only ever sent as one of these, and whatever waited for any other is let go.
+     */
+    val identities: StateFlow<Set<Identity>> = _identities
 
     /**
      * Whether the saved accounts' sources have been built at least once, so a page laid out by
@@ -248,13 +259,12 @@ class Sources(
             }
             // The source of the sign-in before goes first, so nothing it still reads is kept after.
             forget(account.id)
-            // A new sign-in may be to another server: nothing kept from before stands for it.
+            // A new sign-in may be to another server: nothing saved from before stands for it.
             dropAnswers(account.id)
-            // Places waiting go only to the server and user they were left under; signing in
-            // again to the same one keeps them.
-            if (before != null && (before.address != account.address || before.user != account.user)) {
-                runCatching { placesOf(account.id)?.clear() }
-            }
+            // What waits goes only as the server and user it was made under; signing in again to
+            // the same one keeps it, and another identity's outbox is let go when the sources
+            // are built again.
+            if (before != null && identityOf(before) != identityOf(account)) placeOutboxes?.drop(identityOf(before))
             rebuild()
             null
         }
@@ -266,7 +276,6 @@ class Sources(
         scope.launch {
             // The source goes first, so nothing it still reads or sends is kept after.
             forget(id)
-            runCatching { placesOf(id)?.clear() }
             dropAnswers(id)
             rebuild()
             // After it is gone from the phone, so a slow server does not hold the list up.
@@ -281,6 +290,7 @@ class Sources(
 
     /** Asks every server in trouble again at once, and the feeds when none could be read; the owner tapped a line saying something could not be read. */
     fun retry() {
+        forgive()
         _servers.value.values.forEach(ServerSource::retry)
         if (feeds.access.value.trouble != null) feeds.freshen(Shelf.Podcasts, force = true)
     }
@@ -306,26 +316,28 @@ class Sources(
         entries.value = phone() + servers + catalogues.map { LabelledSource(it.source, it.label) }
         val there = entries.value.mapTo(HashSet()) { it.source }
         placed.entries.removeAll { (_, stands) -> (stands !in there).also { gone -> if (gone) (stands as? AutoCloseable)?.close() } }
+        val identities = accounts.mapTo(HashSet(), ::identityOf)
+        // Every outbox of places on the phone whose account is gone, or now someone else, goes.
+        placeOutboxes?.keepOnly(identities) { true }
+        _identities.value = identities
         _ready.value = true
     }
 
-    // One of each per account, shared by every source made for it, so their writes take turns.
-    private val answers = HashMap<String, KeptAnswers>()
-    private val places = HashMap<String, WaitingWrites<WaitingPlace>>()
+    /** Who the account that the source named [source] belongs to is, now; null for a source that is not a saved account. */
+    fun identityOf(source: String): Identity? = store.accounts.value.firstOrNull { it.id == source }?.let(::identityOf)
 
-    private fun answersOf(id: String): KeptAnswers? =
-        answersDir?.let { dir -> synchronized(answers) { answers.getOrPut(id) { KeptAnswers(HashedFiles(File(dir, id), KeptAnswers.LIMIT_BYTES)) } } }
+    // One per account, shared by every source made for it.
+    private val answers = HashMap<String, SavedAnswers>()
 
-    // Lets every answer kept for account [id] go, folder and all; the old store takes no more
-    // writes, so a read still on its way cannot put them back. The next source gets a new one.
+    private fun answersOf(id: String): SavedAnswers? =
+        answersDir?.let { dir -> synchronized(answers) { answers.getOrPut(id) { SavedAnswers(HashedFiles(File(dir, id), SavedAnswers.LIMIT_BYTES)) } } }
+
+    // Lets every answer saved for account [id] go; a read still on its way cannot put one back.
     private fun dropAnswers(id: String) {
-        val dir = answersDir ?: return
-        synchronized(answers) { answers.remove(id) }?.clear()
-        File(dir, id).deleteRecursively()
+        answersOf(id)?.clear()
     }
 
-    private fun placesOf(id: String): WaitingWrites<WaitingPlace>? =
-        waiting?.let { blobs -> synchronized(places) { places.getOrPut(id) { WaitingWrites(blobs, placesFile(id), WaitingPlace.serializer()) } } }
+    private fun placesOf(account: Account) = placeOutboxes?.of(identityOf(account))
 
     private fun place(source: MediaSource): MediaSource = placed.getOrPut(source) { inLibrary(source) }
 
@@ -370,7 +382,7 @@ class Sources(
             }
         }
         val client = AbsClient(http, base, absAuth(secret), renewed, answersOf(account.id), System::currentTimeMillis)
-        return AudiobookshelfSource(account.id, client, AbsDevice(clientInfo.version, clientInfo.device), warn = { Log.w("AudiobookshelfSource", it) }, places = placesOf(account.id))
+        return AudiobookshelfSource(account.id, client, AbsDevice(clientInfo.version, clientInfo.device), warn = { Log.w("AudiobookshelfSource", it) }, places = placesOf(account))
     }
 
     private fun gpodder(account: Account, secret: String?): ServerSource? {
@@ -418,8 +430,8 @@ class Sources(
         private const val IMMICH_LABEL = "immich"
         private const val TAG = "Sources"
 
-        // The file of an account's places waiting to be written to its server.
-        private fun placesFile(id: String) = "places-$id.json"
+        /** Who [account] is: its server, its user there, and the account itself. */
+        fun identityOf(account: Account) = Identity(account.address, account.user, account.id)
 
         /** A new account's id, which is also its source name: no colons, unique enough for one phone. */
         fun newId(kind: String, random: SecureRandom = SecureRandom()): String =

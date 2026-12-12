@@ -1,13 +1,13 @@
 package io.github.xerootg.gemstone.sources.immich
 
 import io.github.xerootg.gemstone.media.SourceTrouble
-import io.github.xerootg.gemstone.sources.KeptAnswers
+import io.github.xerootg.gemstone.net.SavedAnswers
 import io.github.xerootg.gemstone.sources.ServerException
 import io.github.xerootg.gemstone.sources.failFast
 import io.github.xerootg.gemstone.sources.fetch
 import io.github.xerootg.gemstone.sources.sameServerOnly
 import io.github.xerootg.gemstone.sources.through
-import io.github.xerootg.gemstone.sources.sourceTroubleOf
+import io.github.xerootg.gemstone.net.classify
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.json.Json
@@ -36,7 +36,7 @@ internal class ImmichException(trouble: SourceTrouble, aboutServer: Boolean = tr
  * `GET /api/assets/<id>/thumbnail?size=thumbnail|preview|fullsize`, `GET /api/assets/<id>/original`
  * and `GET /api/assets/<id>/video/playback`.
  */
-internal class ImmichClient(http: OkHttpClient, val base: HttpUrl, private val key: String?, val kept: KeptAnswers? = null) {
+internal class ImmichClient(http: OkHttpClient, val base: HttpUrl, private val key: String?, val kept: SavedAnswers? = null) {
     private val http = http.sameServerOnly()
     private val files = http.newBuilder().callTimeout(0, TimeUnit.SECONDS).readTimeout(FILE_READ_SECONDS, TimeUnit.SECONDS).build().sameServerOnly()
 
@@ -58,7 +58,7 @@ internal class ImmichClient(http: OkHttpClient, val base: HttpUrl, private val k
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
-        throw ImmichException(sourceTroubleOf(e))
+        throw ImmichException(classify(e))
     }
 
     /**
@@ -93,7 +93,7 @@ internal class ImmichClient(http: OkHttpClient, val base: HttpUrl, private val k
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            throw ImmichException(sourceTroubleOf(e))
+            throw ImmichException(classify(e))
         }
     }
 

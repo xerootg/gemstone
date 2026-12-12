@@ -13,6 +13,10 @@ import okhttp3.OkHttpClient
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.SocketPolicy
+import io.github.xerootg.gemstone.data.HashedFiles
+import io.github.xerootg.gemstone.net.FakeNetwork
+import io.github.xerootg.gemstone.net.Gate
+import io.github.xerootg.gemstone.net.SavedAnswers
 import okio.Buffer
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
@@ -40,14 +44,14 @@ class ArtworkOfflineTest {
     val folder = TemporaryFolder()
 
     private lateinit var server: MockWebServer
-    private lateinit var files: CoverFiles
+    private lateinit var files: SavedAnswers
     private val cover = LateAddress.art("subsonic-1", "al-1")
     private val step = Artwork.step(64)
 
     @Before
     fun start() {
         server = MockWebServer().apply { start() }
-        files = CoverFiles(folder.newFolder("covers"))
+        files = SavedAnswers(HashedFiles(folder.newFolder("covers"), 64L shl 20))
     }
 
     @After
@@ -58,10 +62,14 @@ class ArtworkOfflineTest {
         RuntimeEnvironment.getApplication(),
         emptyFlow(),
         emptyFlow(),
-        { _, _ -> Stream(server.url("/cover/al-1").toString()) },
+        { artwork, _ -> Stream(server.url("/cover/" + LateAddress.artKeyOf(artwork)).toString()) },
         http,
         files,
     )
+
+    private fun SavedAnswers.write(artwork: String, step: Int, bytes: ByteArray) = write("$step|$artwork", bytes)
+
+    private fun SavedAnswers.read(artwork: String, step: Int): ByteArray? = read("$step|$artwork")?.bytes
 
     private fun png(color: Int): ByteArray {
         val bitmap = Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888).apply { eraseColor(color) }
@@ -115,5 +123,25 @@ class ArtworkOfflineTest {
         server.enqueue(picture(png(Color.GREEN)))
         assertEquals(Color.GREEN, art.load(cover, 64)!!.asAndroidBitmap().getPixel(10, 10))
         assertArrayEquals(png(Color.GREEN), files.read(cover, step))
+    }
+
+    @Test
+    fun aServerThatDoesNotAnswerIsNotSentARequestForEveryCoverInView() = runBlocking {
+        // Nothing saved: every cover in view would go to the server, which takes the connection and never answers.
+        server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.NO_RESPONSE))
+        val gate = Gate(FakeNetwork())
+        val http = OkHttpClient.Builder().readTimeout(1, TimeUnit.SECONDS).addInterceptor(gate.interceptor).build()
+        val art = artwork(http)
+        assertNull(art.load(LateAddress.art("subsonic-1", "al-1"), 64))
+        // Once it has failed, the rest of the grid fails at once through the one gate, asking it nothing.
+        val began = System.nanoTime()
+        for (n in 2..6) assertNull(art.load(LateAddress.art("subsonic-1", "al-$n"), 64))
+        assertTrue((System.nanoTime() - began) / 1_000_000 < 1_000)
+        assertEquals(1, server.requestCount)
+        // Back, they are asked again.
+        gate.forgive()
+        server.enqueue(picture(png(Color.GREEN)))
+        art.reconnected()
+        assertEquals(Color.GREEN, art.load(LateAddress.art("subsonic-1", "al-2"), 64)!!.asAndroidBitmap().getPixel(10, 10))
     }
 }

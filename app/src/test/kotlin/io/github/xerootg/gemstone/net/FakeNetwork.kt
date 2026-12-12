@@ -28,8 +28,8 @@ class FakeLan(private val names: Map<String, List<InetAddress>> = emptyMap()) : 
     }
 }
 
-/** A client held to the phone's [network] as the app's own is, with short timeouts for tests. */
-fun gatedClient(network: NetworkState): OkHttpClient = OkHttpClient.Builder()
+/** A client held to the phone's [network] through a gate of its own, as the app's own is, with short timeouts for tests. */
+fun gatedClient(network: NetworkState, gate: Gate = Gate(network)): OkHttpClient = OkHttpClient.Builder()
     .callTimeout(5, TimeUnit.SECONDS)
-    .addInterceptor(NetworkGate(network, needsInternet = false))
+    .addInterceptor(gate.interceptor)
     .build()

@@ -1,11 +1,11 @@
 package io.github.xerootg.gemstone.sources.subsonic
 
 import io.github.xerootg.gemstone.media.SourceTrouble
-import io.github.xerootg.gemstone.sources.KeptAnswers
+import io.github.xerootg.gemstone.net.SavedAnswers
 import io.github.xerootg.gemstone.sources.ServerException
 import io.github.xerootg.gemstone.sources.fetch
 import io.github.xerootg.gemstone.sources.through
-import io.github.xerootg.gemstone.sources.sourceTroubleOf
+import io.github.xerootg.gemstone.net.classify
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.Json
 import okhttp3.HttpUrl
@@ -26,7 +26,7 @@ internal class SubsonicException(trouble: SourceTrouble, val code: Int? = null) 
  * [SubsonicException]. The answers to reads (the API's calls named get or search; the others
  * change something) are kept in [kept], when given, to stand in while the server cannot be reached.
  */
-internal class SubsonicClient(private val http: OkHttpClient, val base: HttpUrl, val auth: SubsonicAuth?, val kept: KeptAnswers? = null) {
+internal class SubsonicClient(private val http: OkHttpClient, val base: HttpUrl, val auth: SubsonicAuth?, val kept: SavedAnswers? = null) {
     /** The address of [endpoint] with [params]; [signed] adds the sign-in, which only the extension list may go without. */
     fun url(endpoint: String, params: List<Pair<String, String>> = emptyList(), signed: Boolean = true): HttpUrl {
         val builder = base.newBuilder().addPathSegment("rest").addPathSegment("$endpoint.view")
@@ -63,7 +63,7 @@ internal class SubsonicClient(private val http: OkHttpClient, val base: HttpUrl,
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            throw SubsonicException(sourceTroubleOf(e))
+            throw SubsonicException(classify(e))
         }
     }
 

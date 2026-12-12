@@ -1,6 +1,6 @@
 package io.github.xerootg.gemstone.data
 
-import io.github.xerootg.gemstone.media.CoverFiles
+import io.github.xerootg.gemstone.net.SavedAnswers
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -37,10 +37,21 @@ class HashedFilesTest {
     }
 
     @Test
-    fun aCoverIsKeptPerSizeStep() {
-        val covers = CoverFiles(folder.root)
-        covers.write("late:subsonic:al-1", 128, byteArrayOf(9))
-        assertArrayEquals(byteArrayOf(9), covers.read("late:subsonic:al-1", 128))
-        assertNull(covers.read("late:subsonic:al-1", 256))
+    fun aSavedAnswerKeepsWhenItCameAndNothingAskedBeforeAClearComesBack() {
+        var now = 5L
+        val saved = SavedAnswers(HashedFiles(folder.root, 1_000), clock = { now })
+        val asked = saved.generation
+        saved.write("late:subsonic:al-1", byteArrayOf(9))
+        assertArrayEquals(byteArrayOf(9), saved.read("late:subsonic:al-1")!!.bytes)
+        assertEquals(5L, saved.read("late:subsonic:al-1")!!.savedAt)
+        assertNull(saved.read("late:subsonic:al-2"))
+        // Everything let go while an answer was on its way: it never brings a file back.
+        saved.clear()
+        now = 6L
+        saved.write("late:subsonic:al-1", byteArrayOf(7), asked)
+        assertNull(saved.read("late:subsonic:al-1"))
+        // Asked after the clear, it is kept.
+        saved.write("late:subsonic:al-1", byteArrayOf(7))
+        assertEquals(6L, saved.read("late:subsonic:al-1")!!.savedAt)
     }
 }

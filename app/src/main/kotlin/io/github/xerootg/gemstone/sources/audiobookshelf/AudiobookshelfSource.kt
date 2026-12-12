@@ -19,7 +19,10 @@ import io.github.xerootg.gemstone.media.SourceTrouble
 import io.github.xerootg.gemstone.media.Stream
 import io.github.xerootg.gemstone.media.StreamPart
 import io.github.xerootg.gemstone.media.Track
-import io.github.xerootg.gemstone.net.WaitingWrites
+import io.github.xerootg.gemstone.net.Outbox
+import io.github.xerootg.gemstone.net.OutboxEntry
+import io.github.xerootg.gemstone.net.Outcome
+import io.github.xerootg.gemstone.net.outOfReach
 import io.github.xerootg.gemstone.sources.ServerCalls
 import io.github.xerootg.gemstone.sources.ServerSource
 import io.github.xerootg.gemstone.sources.through
@@ -29,9 +32,11 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -69,8 +74,11 @@ class AbsDevice(val version: String, val model: String)
  * left off show anew.
  *
  * A place that could not reach the server (the phone offline, or the server out of reach) is kept
- * in [places] on the phone and written to the owner's progress once the server answers again,
- * unless the server has heard of a later place since, from this phone or another.
+ * in [places], the account's outbox, and written to the owner's progress once the server answers
+ * again, unless the server has heard of a later place since, from this phone or another. Reports
+ * made while playing take turns with those writes in the outbox's one actor, so a place waiting
+ * can never be written over a newer one reported meanwhile; a report that lands lets go of any
+ * place still waiting for the item.
  *
  * Nothing here holds a password; [client] carries the token, and the addresses that need it
  * are given out only when the player or the artwork loader asks.
@@ -80,12 +88,11 @@ class AudiobookshelfSource internal constructor(
     private val client: AbsClient,
     private val device: AbsDevice,
     private val warn: (String) -> Unit,
-    private val places: WaitingWrites<WaitingPlace>? = null,
+    private val places: Outbox<WaitingPlace>? = null,
     private val clock: () -> Long = System::currentTimeMillis,
 ) : ServerSource {
     // Sends the places left waiting; let go when the source is.
     private val sending = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val sendingLock = Mutex()
 
     init {
         // Places left waiting by an earlier run go out as soon as the source is made, off the
@@ -149,40 +156,40 @@ class AudiobookshelfSource internal constructor(
         calls.close()
     }
 
-    /** Writes each place left waiting to the owner's progress, once, unless the server knows a later one. */
+    /** Writes each place left waiting to the owner's progress, in turn, unless the server knows a later one. */
     internal fun sendPlaces(): Job? {
-        val keep = places ?: return null
+        val box = places ?: return null
         if (client.auth == null) return null
-        return sending.launch {
-            sendingLock.withLock {
-                // Storage refusing, what waits stays where it is for a later try.
-                val all = runCatching { keep.all() }.getOrNull() ?: return@withLock
-                for ((path, place) in all) {
-                    try {
-                        val heard = client.get(path, emptyList(), HeardPlace.serializer())
-                        // The server notes on its own clock: the phone's time is put on it first, so
-                        // clocks set apart cannot let an older place win or a newer one go.
-                        if (heard.lastUpdate > place.at + (client.serverAheadMs ?: 0)) {
-                            runCatching { keep.remove(path, place) }
-                            continue
-                        }
-                    } catch (e: AbsException) {
-                        // None kept there yet is no later place; anything else waits for the next try.
-                        if (e.status != 404) return@withLock
-                    }
-                    // Playing on meanwhile reports a newer place, which lets this one go: never
-                    // written over it.
-                    if (runCatching { keep.all()[path] }.getOrNull() != place) continue
-                    try {
-                        client.patch(path, placeBody(place.positionMs, place.durationMs))
-                        runCatching { keep.remove(path, place) }
-                    } catch (e: AbsException) {
-                        if (!unreached(e)) runCatching { keep.remove(path, place) }
-                        return@withLock
-                    }
-                }
-            }
+        return sending.launch { box.deliver(::sendPlace) }
+    }
+
+    // One place waiting, read again under the outbox's turn just before it goes.
+    private suspend fun sendPlace(entry: OutboxEntry<WaitingPlace>): Outcome {
+        val path = entry.target
+        val place = entry.value
+        try {
+            val heard = client.get(path, emptyList(), HeardPlace.serializer())
+            // The server notes on its own clock: the phone's time is put on it first, so clocks
+            // set apart cannot let an older place win or a newer one go. A later place there
+            // leaves nothing to write.
+            if (heard.lastUpdate > place.at + (client.serverAheadMs ?: 0)) return Outcome.Sent
+        } catch (e: AbsException) {
+            // None kept there yet is no later place; anything else says how this attempt went.
+            if (e.status != 404) return placeOutcome(e)
         }
+        return try {
+            client.patch(path, placeBody(place.positionMs, place.durationMs))
+            Outcome.Sent
+        } catch (e: AbsException) {
+            placeOutcome(e)
+        }
+    }
+
+    // Writing a place again changes nothing, and the server is asked first each time, so one the
+    // server could not be reached for simply waits; any other refusal lets it go.
+    private fun placeOutcome(e: AbsException): Outcome {
+        warn("could not keep the place: ${e.message}")
+        return if (outOfReach(e.trouble)) Outcome.NotSent else Outcome.Refused(e.message.orEmpty())
     }
 
     // Answers are kept a few minutes; pulled down, the page wants the server's word now.
@@ -296,26 +303,11 @@ class AudiobookshelfSource internal constructor(
             put("timeListened", heard)
             put("duration", play.durationMs / 1000.0)
         }
-        try {
-            client.post<Unit>("api/session/${play.session}/${if (stopped) "close" else "sync"}", body, null)
-            // The server has a newer place than any waiting for the item, which must not follow it.
-            progressPath(id)?.let { path -> runCatching { places?.remove(path) } }
-        } catch (e: AbsException) {
-            if (e.status == 404) {
-                // The server closed the session itself (it does after a long pause): keep the
-                // place anyway, and open a new session the next time the item loads.
-                synchronized(plays) {
-                    if (plays[id.key] === play) plays.remove(id.key)
-                    if (!stopped) lengths[id.key] = play.durationMs
-                }
-                keepPlace(id, report.positionMs, play.durationMs)
-            } else {
-                // A missed report only leaves the place a little behind; not worth troubling the owner.
-                warn("could not report listening: ${e.message}")
-                // Out of reach, the place waits on the phone to be written when the server is back.
-                if (unreached(e)) holdPlace(id, report.positionMs, play.durationMs)
-            }
-        }
+        val box = places
+        val path = progressPath(id)
+        // In the outbox's turn, so no place waiting is written between this report and the next.
+        val gone = if (box != null && path != null) box.turn { sync(id, play, body, stopped, report.positionMs, path, this) } else sync(id, play, body, stopped, report.positionMs, path, null)
+        if (gone) keepPlace(id, report.positionMs, play.durationMs)
         // Lists show where this play was left.
         if (stopped) calls.changed()
     }
@@ -370,27 +362,46 @@ class AudiobookshelfSource internal constructor(
         return Play(session.id, files, durationMs, startOf(AbsMapping.msOf(session.currentTime), durationMs), clock())
     }
 
-    // Where a session that went away left the item: written straight to the owner's progress.
-    // A length of zero is not known, and then only the place is sent.
-    // Out of reach, it waits on the phone instead; see [sendWaiting].
-    private suspend fun keepPlace(id: MediaId, positionMs: Long, durationMs: Long) {
-        val path = progressPath(id) ?: return
+    // Reports a play's place to its session; true when the server had closed the session, so the
+    // place must go straight to the owner's progress instead. Run in the outbox's [turn] when
+    // there is one: a report that lands lets go of any place still waiting for the item, and one
+    // the server could not be reached for waits in its place.
+    private suspend fun sync(id: MediaId, play: Play, body: JsonObject, stopped: Boolean, positionMs: Long, path: String?, turn: Outbox<WaitingPlace>.Turn?): Boolean {
         try {
-            client.patch(path, placeBody(positionMs, durationMs))
-            runCatching { places?.remove(path) }
+            client.post<Unit>("api/session/${play.session}/${if (stopped) "close" else "sync"}", body, null)
+            if (path != null) turn?.forget(path)
         } catch (e: AbsException) {
-            warn("could not keep the place: ${e.message}")
-            if (unreached(e)) holdPlace(id, positionMs, durationMs)
+            if (e.status == 404) {
+                // The server closed the session itself (it does after a long pause): keep the
+                // place anyway, and open a new session the next time the item loads.
+                synchronized(plays) {
+                    if (plays[id.key] === play) plays.remove(id.key)
+                    if (!stopped) lengths[id.key] = play.durationMs
+                }
+                return true
+            }
+            // A missed report only leaves the place a little behind; not worth troubling the owner.
+            warn("could not report listening: ${e.message}")
+            // Out of reach, the place waits on the phone to be written when the server is back.
+            if (outOfReach(e.trouble) && path != null) turn?.put(path, WaitingPlace(positionMs, play.durationMs, clock()), coalesce = true)
         }
+        return false
     }
 
-    // Keeps where [id] was left, to be written once the server can be reached.
-    private fun holdPlace(id: MediaId, positionMs: Long, durationMs: Long) {
+    // Where a session that went away left the item: written to the owner's progress through the
+    // outbox, which asks the server first and waits while it cannot be reached. A length of zero
+    // is not known, and then only the place is sent. With no outbox it is written at once.
+    private suspend fun keepPlace(id: MediaId, positionMs: Long, durationMs: Long) {
         val path = progressPath(id) ?: return
+        val box = places
+        if (box != null && withContext(Dispatchers.IO) { box.put(path, WaitingPlace(positionMs, durationMs, clock()), coalesce = true) } != null) {
+            box.deliver(::sendPlace)
+            return
+        }
         try {
-            places?.put(path, WaitingPlace(positionMs, durationMs, clock()))
-        } catch (e: Exception) {
-            warn("could not keep the place on the phone: ${e.javaClass.simpleName}")
+            client.patch(path, placeBody(positionMs, durationMs))
+        } catch (e: AbsException) {
+            warn("could not keep the place: ${e.message}")
         }
     }
 
@@ -406,8 +417,6 @@ class AudiobookshelfSource internal constructor(
             put("progress", (positionMs.toDouble() / durationMs).coerceIn(0.0, 1.0))
         }
     }
-
-    private fun unreached(e: AbsException) = e.trouble == SourceTrouble.Offline || e.trouble == SourceTrouble.Unreachable
 
     // Kept as only the places and the sorting rule: the answer itself also carries the sign-in's tokens.
     private suspend fun who(): Who = calls.call("authorize") {
