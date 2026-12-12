@@ -65,11 +65,14 @@ fun ActionRow(
     val overlay = LocalOverlay.current
     val palette = LocalPalette.current
     val feedback = app.automation.firer.feedback.collectAsState().value[action.id]
+    val detail = actionLine(action, feedback, action.blocked ?: line)
     GemRow(
         action.name,
-        detail = actionLine(action, feedback, action.blocked ?: line),
+        detail = detail,
         titleColor = if (action.blocked != null) palette.faint else Color.Unspecified,
         onLongClick = { overlay.show(action.name, menu) },
+        // A screen reader would read the dot between a state and its age aloud: a pause instead.
+        description = detail?.toString()?.takeIf { " · " in it }?.let { "${action.name}, ${it.replace(" · ", ", ")}" },
     ) {
         when (val decided = tap(action)) {
             is Tap.Fire -> app.automation.firer.fire(decided.request)

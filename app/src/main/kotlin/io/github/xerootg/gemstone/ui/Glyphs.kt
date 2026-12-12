@@ -84,6 +84,8 @@ object Glyphs {
         )
         // A chevron pointing down: there is more below.
         GemIcon.More -> Glyph(band(listOf(pt(-1f, -0.35f), pt(0f, 0.45f), pt(1f, -0.35f)), Half))
+        // A tick: a change kept, where nothing new is added.
+        GemIcon.Done -> Glyph(band(listOf(pt(-1f, 0.05f), pt(-0.35f, 0.7f), pt(1f, -0.65f)), Half))
         // A paper dart pointing right, its tail notched.
         GemIcon.Send -> Glyph(listOf(listOf(pt(-1f, -1f), pt(1f, 0f), pt(-1f, 1f), pt(-0.5f, 0f))))
         // The rating's three looks: an outline for no rating, filled for liked, and the outline

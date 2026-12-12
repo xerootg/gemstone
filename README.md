@@ -140,7 +140,8 @@ with Jetpack Compose. Licensed under the GNU GPL v3.
   that has any (scenes, locks, web hooks, tasker, app shortcuts, links), each in your order.
   Choosing and setting up are in settings, automation: the Home Assistant server (signed in
   with its address and a long-lived access token made on your Home Assistant profile page, under
-  security; it is the same account media sources lists, so there is only ever one), "choose scenes" and "choose locks", which
+  security, and optionally a second address on the home network with the home Wi-Fi names it is
+  tried on; it is the same account media sources lists, so there is only ever one), "choose scenes" and "choose locks", which
   switch each one the server reports on or off and, holding one that is on, move it, and the web
   hooks, which are added, edited, moved and removed there. With nothing chosen yet the
   automation page holds one row that opens settings, automation. Holding an action on the page
@@ -151,9 +152,12 @@ with Jetpack Compose. Licensed under the GNU GPL v3.
   runs on a tap and its row says "done", or why not, in one line. A lock shows its state in
   words (locked, unlocked, locking, unlocking, jammed, unavailable), read when the page opens,
   after any action and every few seconds while the page is in front, never in the background.
-  While the server cannot be read, and while the last read is more than a few seconds old (the
-  page just opened, or the launcher back in front), a lock row says its state is not known and
-  why, and cannot be used, rather than showing the state last read. Locking is one tap. Unlocking is never one tap:
+  The page shows its scenes and locks at once from what the server last reported, kept on the
+  phone outside backups, so it never waits on the network and works with none. While the server
+  cannot be read, and while the last read is more than a few seconds old (the page just opened,
+  or the launcher back in front), a lock row shows the state last read marked "last known" with
+  how long ago, and the line above the rows says why; it can still be used, since every action
+  reads the lock first and is not sent when the lock no longer stands as the row said. Locking is one tap. Unlocking is never one tap:
   the tap opens a confirmation that names the door, and the door unlocks only once you press and
   hold the unlock control for a full second of real time while it fills (the system's animation
   speed, even animations turned off, does not shorten it); letting go sooner does nothing. A lock
@@ -173,7 +177,22 @@ with Jetpack Compose. Licensed under the GNU GPL v3.
   once per tap or completed hold, each on a fresh connection: nothing is ever retried or sent
   again (not even when a server answers "try again"). A failure before the request left says
   the server cannot be reached; a timeout or a connection dropped after it left says the action
-  may or may not have arrived. Nothing else in the launcher can fire an action.
+  may or may not have arrived. Every action and web hook ends in "done" or a one-line failure
+  within about eight seconds, both addresses and any redirects together; with no network at all
+  it is not tried and says so at once. An action fired on the page that fails opens a menu with
+  the reason, "try again" (through the same tap rule, a guarded one through its confirmation
+  again) and, for Home Assistant, "open home assistant app", which a lock row's hold menu also
+  always offers. Nothing else in the launcher can fire an action.
+  With a home network address, Home Assistant is tried there first (given a second and a half to
+  connect), then at the outside address; whichever answered last on the same networks goes first
+  next time, and after both failed, reads ask both at once. With home Wi-Fi names given and
+  location access allowed (Android reads a Wi-Fi name only with it), the home address is tried
+  only on those networks, matched whatever their case; "use this wi-fi" in the form adds the
+  network the phone is on, spelled as the phone reads it. A VPN running over the Wi-Fi is never
+  taken for the Wi-Fi itself. On a Wi-Fi network without internet, which is how a home whose internet
+  is down looks, requests to the home address go through that Wi-Fi rather than mobile data. An
+  action goes to the second address only when it surely never left the first, and once connected
+  at home it is given the rest of its time, since a lock answers only after it has moved.
   Three more kinds start things on the phone itself, each added in settings, automation, as plain
   or guarded, and moved, edited and removed there like the web hooks. Tasker tasks are added by
   their name in Tasker and sent to it once per tap; Tasker takes them only with "allow external
@@ -237,7 +256,28 @@ with Jetpack Compose. Licensed under the GNU GPL v3.
   a reply action on its notification, a box to reply in. Send hands the typed words to that
   action once, on your tap and never otherwise; what you see after that is whatever the app's
   own notification shows. Nothing about messages is written to storage or to the log.
-- **Calendar**: after messaging on home. The phone's own calendar, so every account the phone
+- **Email**: after messaging on home, one row for each mail account across the owner's mail apps,
+  grouped by app (Gmail, K-9 Mail, Thunderbird, Proton Mail, and any other app that writes mail),
+  each with how much is new. Counts come from the mail notifications up now, with notification
+  access, so each says "new since cleared": it is what the app is notifying about, not the
+  inbox's unread count. Home says under "email", in words, how many are new. A tap opens that
+  account's inbox as closely as its app allows, and holding a row offers "write from" it, rename,
+  hide, move up or down within its app, remove and app info. Accounts the notifications name
+  (the address above the title in Gmail and Proton Mail, the account's name in K-9 and
+  Thunderbird) join by themselves; "find google accounts" picks one of the phone's Google
+  accounts from the system's list (only the one picked becomes visible to the launcher); "add
+  from k-9 mail" and "add from thunderbird" pick an account in that app's own shortcut list,
+  while the launcher is the home app, which lets the launcher open that account's inbox and write
+  from it; "add an account" takes an app, the account as it names it and a name to show. A
+  removed account is not found again by itself. What each app allows, said on the row in one line
+  where it falls short: K-9 Mail and Thunderbird open and write from an account added from their
+  shortcut list; Gmail opens an account only where it lists its own shortcut for it, otherwise on
+  its last account, and always picks the sender itself; Proton Mail opens and writes from the
+  account it has open. A contact's email row, held, offers "write from" each account, the address
+  filled in. The launcher only opens the app's compose screen; it never sends. Accounts are kept as
+  names and addresses with the other settings and go in the export; no subject, sender or text of
+  any mail is read into storage or the log.
+- **Calendar**: after email on home. The phone's own calendar, so every account the phone
   syncs (Google Calendar's included) shows here without signing in to anything; only calendars
   set to show in the calendar app are read, each event marked with its calendar's colour. A twist
   of four sections. "day" shows one day: its date (a tap goes back to today), previous day, new
@@ -590,7 +630,7 @@ with Jetpack Compose. Licensed under the GNU GPL v3.
   Android 12 and later, or one of six fixed colours), typeface, app icons, hidden apps, now playing
   controls (always shown, or on touch), tilt (on or off), contacts access, notifications,
   earbuds, youtube music (on or off), scrobbling, storage, automation, media sources, accounts
-  (vikunja, google keep), backup, updates and about. A page of choices
+  (vikunja, nextcloud, google keep), backup, updates and about. A page of choices
   marks the current one by showing it at full brightness and the others dimmed; picking one
   applies it at once. Home screen, contacts access and notifications have no page: one tap on
   the row opens the system's choice of home app, asks for contacts (or, once allowed or refused
@@ -612,13 +652,29 @@ with Jetpack Compose. Licensed under the GNU GPL v3.
   sign in again. Signed in, the page shows who you are, where new tasks go (your default project in
   Vikunja, or a project you pick) and sign out, which ends the session at the server and deletes
   the tasks kept on the phone.
+  Accounts, nextcloud signs in to your own Nextcloud server, the account later Nextcloud features
+  use. Type the server's address and tap sign in in the browser: the launcher starts Nextcloud's
+  login flow and opens the server's own sign-in page in your browser, so whatever the server signs
+  in through (its OpenID Connect provider included) works as it does on the web, and no password
+  passes through the launcher. The page waits while you grant access (up to the twenty minutes the
+  server keeps the sign-in open), with open the sign-in page again and stop signing in, then signs
+  in by itself. The server gives an app password for this phone alone, listed as gemstone under
+  devices & sessions in Nextcloud's security settings; it is kept sealed with the Android Keystore
+  and never logged or shown. Signed in, the page shows your display name, the server and its
+  Nextcloud version, read again each time it opens, and sign out, which deletes the app password
+  at the server and on the phone. An app password the server has not yet heard deleted (signed out
+  offline, or granted for a sign-in you stopped) stays listed on the page, survives the launcher
+  being closed, and is asked again each time the page opens, with ask the server again and removed
+  by hand. A sign-in waiting when the phone closes the launcher is picked up again, showing the
+  server it is asking. A server that no longer takes the app password leaves one line asking to
+  sign in again.
 - **Backup**: settings, backup, exports every setting to one file and imports it again, on this
   phone or another, into this build or one with another application id. Export asks for a
   passphrase twice (at least 12 characters, with a line on how hard it is to guess), seals the
   file, then asks where to save it through the system's file picker, under the day's date. The
   file holds the server sign-ins (Immich, Home Assistant and the media servers), the YouTube
-  Music session, the Google Keep master token, the Vikunja account and its session (the tasks are read again), the ListenBrainz token and its listens waiting, every automation action and
-  chosen scene and lock, saved places and navigation apps, pins, app names and hiding, the look,
+  Music session, the Google Keep master token, the Vikunja account and its session (the tasks are read again), the Nextcloud account and its app password, the ListenBrainz token and its listens waiting, every automation action and
+  chosen scene and lock, saved places and navigation apps, mail accounts, pins, app names and hiding, the look,
   podcast subscriptions with the places in their episodes, ratings (which match songs only on
   the phone they were made on), what is kept offline (the audio is downloaded again), the offline
   and scrobbling choices, earbuds' keys and whether your own fonts are chosen. The key is made
@@ -718,7 +774,10 @@ provider (`automation/homeassistant/`) uses the REST API: `GET /api/`, `GET /api
 this way) and `POST /api/services/<domain>/<service>`
 (scene `turn_on`, lock `lock` and `unlock`). Its server is an account like the media servers,
 its token sealed the same way; the chosen entities and their order are kept in preferences, and
-live states in memory only. Web hooks (`automation/webhooks/`) are kept as one sealed list beside
+the last full read (ids, states, names, whether a lock wants a code) in a no-backup file.
+`HaRoute` picks between the outside and home network addresses by `planRoute`, a pure rule
+over what `Networks` reports (`PhoneNetworks` on the phone), and holds every call to a
+`Deadline` shared by both addresses. Web hooks (`automation/webhooks/`) are kept as one sealed list beside
 the sign-ins, left out of backups with them.
 
 Pictures live in `pictures/`, fed by an Immich server (`sources/immich/`). Its account joins the

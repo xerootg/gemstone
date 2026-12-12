@@ -6,6 +6,7 @@
      The Google Keep tokens are sealed in sources.xml too; the notes last read with them live in the no-backup folder.
      The Vikunja session is sealed in sources.xml too; the tasks read with it live in the no-backup folder.
      Podcast feed addresses can be private ones that work as passwords: left out too.
+     The ids the mail apps gave their accounts name the apps as set up on this phone alone: left out.
      Earbuds' keys are sealed the same way as the sign-ins, and are secrets of their own: left out.
      Audio kept for offline listening and its index live in the app's no-backup folder; the downloads' list
      (exoplayer_internal.db) names what was kept and played: left out too. -->
@@ -14,6 +15,7 @@
     <exclude domain="sharedpref" path="ratings.xml" />
     <exclude domain="root" path="app_webview" />
     <exclude domain="sharedpref" path="earbuds_keys.xml" />
+    <exclude domain="sharedpref" path="mail_ids.xml" />
     <exclude domain="file" path="feeds" />
     <exclude domain="database" path="exoplayer_internal.db" />
 </full-backup-content>

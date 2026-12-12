@@ -62,6 +62,9 @@ enum class EntryKind(val options: KeyboardOptions, val oneLine: Boolean) {
      */
     Location(KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Done), oneLine = true),
 
+    /** A name kept exactly as typed, in any script, such as a Wi-Fi network's: nothing corrected. */
+    Exact(KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Next), oneLine = true),
+
     /** A name in words, such as an app's: one line, typed as it is in any script. */
     Label(KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Done), oneLine = true),
 
@@ -104,6 +107,7 @@ fun GemTextBox(
     inset: Float = 8f,
     style: TextStyle = GemType.Entry,
     onSearch: () -> Unit = {},
+    readOnly: Boolean = false,
 ) {
     val lines = if (kind.oneLine) 1 else minLines
     val secret = kind == EntryKind.Secret
@@ -124,6 +128,7 @@ fun GemTextBox(
     BasicTextField(
         value = value,
         onValueChange = onValueChange,
+        readOnly = readOnly,
         textStyle = shown.forField(),
         cursorBrush = SolidColor(palette.accent),
         minLines = lines,

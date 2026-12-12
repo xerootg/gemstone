@@ -3,17 +3,23 @@ package io.github.xerootg.gemstone.automation.webhooks
 import io.github.xerootg.gemstone.automation.ActionException
 import io.github.xerootg.gemstone.automation.ActionProvider
 import io.github.xerootg.gemstone.automation.ActionSource
+import io.github.xerootg.gemstone.automation.Deadline
 import io.github.xerootg.gemstone.automation.Failure
 import io.github.xerootg.gemstone.automation.FireRequest
 import io.github.xerootg.gemstone.automation.Fired
 import io.github.xerootg.gemstone.automation.Listing
+import io.github.xerootg.gemstone.automation.NO_NETWORK
+import io.github.xerootg.gemstone.automation.NetNow
+import io.github.xerootg.gemstone.automation.Networks
 import io.github.xerootg.gemstone.automation.Pinned
 import io.github.xerootg.gemstone.automation.Risk
 import io.github.xerootg.gemstone.automation.Section
 import io.github.xerootg.gemstone.automation.failureOf
 import io.github.xerootg.gemstone.automation.failureOfStatus
 import io.github.xerootg.gemstone.automation.fireLine
+import io.github.xerootg.gemstone.automation.privateAddress
 import io.github.xerootg.gemstone.automation.statusWords
+import io.github.xerootg.gemstone.automation.timed
 import io.github.xerootg.gemstone.sources.fetch
 import io.github.xerootg.gemstone.sources.redirectFollowable
 import kotlinx.coroutines.CancellationException
@@ -35,10 +41,19 @@ private class Answer(val status: Int, val location: String?)
  * http, is not followed and the row says so, so a hook's headers never travel anywhere it was
  * not pointed at.
  *
+ * A firing ends within [limitMillis], redirects and all, with a result either way; with no
+ * network at all it is not tried, and says so at once. A hook to an address on a private
+ * network goes through the joined Wi-Fi network, so it still works while the home's internet is down.
+ *
  * It is also the web hooks' [ActionSource]: one section while there are hooks to use, and
  * while the list is still being opened, so the page waits on it rather than saying none.
  */
-class WebHookActions(private val store: WebHookStore, private val send: OkHttpClient) : ActionProvider, ActionSource {
+class WebHookActions(
+    private val store: WebHookStore,
+    private val send: OkHttpClient,
+    private val networks: Networks = Networks.Unknown,
+    private val limitMillis: Long = LIMIT_MS,
+) : ActionProvider, ActionSource {
     override val id = HOOK_PROVIDER
 
     override val provider: ActionProvider get() = this
@@ -72,10 +87,15 @@ class WebHookActions(private val store: WebHookStore, private val send: OkHttpCl
         } catch (e: IllegalArgumentException) {
             return Fired.Failed(UNREADABLE)
         }
+        val net = networks.now()
+        if (!net.any) return Fired.Failed(NO_NETWORK)
+        val deadline = Deadline(limitMillis)
         var next = first
         repeat(MAX_HOPS + 1) {
+            // Out of time before a redirect is followed: the first request went, this one does not.
+            if (deadline.left() <= 0) return Fired.Failed(fireLine(Failure.TimedOut, null))
             val answer = try {
-                answer(next)
+                answer(next, deadline, net)
             } catch (e: ActionException) {
                 return Fired.Failed(fireLine(e.failure, e.status))
             }
@@ -92,8 +112,11 @@ class WebHookActions(private val store: WebHookStore, private val send: OkHttpCl
         return Fired.Failed(TOO_MANY)
     }
 
-        private suspend fun answer(request: Request): Answer = try {
-        send.fetch(request) { Answer(it.code, it.header("Location")) }
+    // A hook on the home network goes through the Wi-Fi, so it still arrives while the home's
+    // internet is down and Android sends everything else over mobile data or a VPN.
+    private suspend fun answer(request: Request, deadline: Deadline, net: NetNow): Answer = try {
+        val binding = net.wifi?.binding?.takeIf { privateAddress(request.url.host) }
+        timed(send, deadline, binding = binding).fetch(request) { Answer(it.code, it.header("Location")) }
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
@@ -107,6 +130,9 @@ class WebHookActions(private val store: WebHookStore, private val send: OkHttpCl
         const val TOO_MANY = "redirected too many times"
         const val NOW_GUARDED = "not sent: this web hook is guarded now; open it on the automation page"
         private const val MAX_HOPS = 5
+
+        /** How long a firing may take, every redirect included. */
+        const val LIMIT_MS = 7500L
         private val REDIRECTS = setOf(301, 302, 303, 307, 308)
     }
 }

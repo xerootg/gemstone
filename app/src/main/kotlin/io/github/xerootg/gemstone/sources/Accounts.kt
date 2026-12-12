@@ -15,9 +15,20 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
  * kept in plain preferences, and the sign-in itself only sealed, beside it (see [AccountStore]).
  * [id] is also the source name in every media id from this account, so it never changes.
  * [device] is the name this phone goes by on a sync server, for the kinds that ask for one.
+ * A Home Assistant server may also have a [homeAddress] on the home network, asked along with [address], and
+ * the [homeWifi] networks that address is tried on (none named means any).
  */
 @Serializable
-data class Account(val id: String, val kind: String, val address: String, val user: String, val label: String, val device: String = "") {
+data class Account(
+    val id: String,
+    val kind: String,
+    val address: String,
+    val user: String,
+    val label: String,
+    val device: String = "",
+    val homeAddress: String = "",
+    val homeWifi: List<String> = emptyList(),
+) {
     /** One line about the account for a list: who on which server, and any trouble. */
     fun summary(trouble: SourceTrouble?): String {
         // An account signed in with a key may have no user name.
@@ -47,10 +58,15 @@ interface KeyValues {
     fun put(key: String, value: String?)
 }
 
-class PreferenceValues(private val prefs: SharedPreferences) : KeyValues {
+/**
+ * Preferences as [KeyValues]. Writes are handed to the disk in the background unless [durable],
+ * when each write is on disk before it returns: for records whose loss on an abrupt close would
+ * lose a one-use credential. Durable writes block, so they are made off the main thread.
+ */
+class PreferenceValues(private val prefs: SharedPreferences, private val durable: Boolean = false) : KeyValues {
     override fun get(key: String): String? = prefs.getString(key, null)
 
-    override fun put(key: String, value: String?) = prefs.edit { if (value == null) remove(key) else putString(key, value) }
+    override fun put(key: String, value: String?) = prefs.edit(commit = durable) { if (value == null) remove(key) else putString(key, value) }
 }
 
 /** Seals and opens secrets with a key the app cannot read out; see KeystoreSecretBox. */

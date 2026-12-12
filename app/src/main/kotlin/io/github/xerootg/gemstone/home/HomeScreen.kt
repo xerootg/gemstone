@@ -65,6 +65,9 @@ import io.github.xerootg.gemstone.automation.Pinned
 import io.github.xerootg.gemstone.automation.actionLine
 import io.github.xerootg.gemstone.automation.pinTap
 import io.github.xerootg.gemstone.automation.pinnedLine
+import io.github.xerootg.gemstone.automation.rememberHaAppEntry
+import io.github.xerootg.gemstone.automation.homeassistant.HA_PROVIDER
+import io.github.xerootg.gemstone.automation.homeassistant.HaDomain
 import io.github.xerootg.gemstone.calendar.EventRow
 import io.github.xerootg.gemstone.calendar.rememberNow
 import io.github.xerootg.gemstone.calendar.rememberTimeSetting
@@ -89,6 +92,8 @@ import io.github.xerootg.gemstone.data.Note
 import io.github.xerootg.gemstone.data.NotesView
 import io.github.xerootg.gemstone.earbuds.EarbudsQuickRow
 import io.github.xerootg.gemstone.messaging.newConversationsLine
+import io.github.xerootg.gemstone.email.newMailLine
+import io.github.xerootg.gemstone.email.rememberMail
 import io.github.xerootg.gemstone.messaging.rememberInbox
 import io.github.xerootg.gemstone.motion.HeroOrigin
 import io.github.xerootg.gemstone.music.AlbumArt
@@ -211,6 +216,8 @@ fun HomeScreen(
     // How many conversations are new, in words, under "messaging".
     val inbox = rememberInbox(app)
     val messagingLine = if (inbox.access) newConversationsLine(inbox.conversations.size) else null
+    // How much mail is new across the accounts shown, in words, under "email".
+    val mailLine = newMailLine(rememberMail(app).total)
     // How many apps the marketplace can update, in words, under "marketplace".
     val marketLine = appUpdatesLine(rememberUpdateCount(app))
     // The default browser is changed in system settings, so it is asked for again each time the
@@ -225,7 +232,7 @@ fun HomeScreen(
     }
     val browser = remember(apps, resumes) { defaultBrowser(context, apps) }
     val appsLoaded = apps.isNotEmpty()
-    val entries = remember(musicLine, messagingLine, marketLine, browser, appsLoaded) {
+    val entries = remember(musicLine, messagingLine, mailLine, marketLine, browser, appsLoaded) {
         listOf(
             MenuEntry("music", "music", target = Screen.Music, detail = musicLine),
             MenuEntry("videos", "videos", target = Screen.Videos),
@@ -253,6 +260,7 @@ fun HomeScreen(
             MenuEntry("automation", "automation", target = Screen.Automation()),
             MenuEntry("contacts", "contacts", target = Screen.Contacts),
             MenuEntry("messaging", "messaging", target = Screen.Messaging, detail = messagingLine),
+            MenuEntry("email", "email", target = Screen.Email, detail = mailLine),
             MenuEntry("calendar", "calendar", target = Screen.Calendar),
             MenuEntry("phone", "phone", action = { app.contacts.dial(null) }),
             MenuEntry("apps", "apps", target = Screen.Apps),
@@ -710,6 +718,8 @@ private fun PinRows(
             maxLines = AllLines,
         )
     }
+    // Offered on Home Assistant lock pins, the likeliest thing tapped at the door.
+    val haApp = rememberHaAppEntry(app)
     // Each pin keeps its own state, so removing one never hands its icon to the next.
     for (pin in pins) key(pin.identity) {
         when (pin) {
@@ -768,7 +778,14 @@ private fun PinRows(
                     detail = line,
                     titleColor = if (what is Pinned.Unavailable) palette.faint else Color.Unspecified,
                     leading = { InitialTile(name) },
-                    onLongClick = { overlay.show(name, listOf(MenuAction("unpin from home") { app.prefs.togglePin(pin) })) },
+                    onLongClick = {
+                        // A firing that failed says why at the top, where the automation page
+                        // would have opened its menu; a lock offers Home Assistant's own app.
+                        val failed = fired[pin.id]?.takeIf { it.failed }
+                        val why = failed?.let { MenuAction("tried to ${it.action?.verb ?: "fire it"}", blocked = it.line, info = true) {} }
+                        val lock = pin.id.substringBefore(':') == HA_PROVIDER && pin.id.substringAfter(':').startsWith("${HaDomain.LOCK}.")
+                        overlay.show(name, listOfNotNull(why, haApp.takeIf { lock }, MenuAction("unpin from home") { app.prefs.togglePin(pin) }))
+                    },
                     onClick = {
                         // Only a plain action fires from here; anything else opens its page.
                         when (val decided = pinTap(known)) {

@@ -14,6 +14,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -22,9 +23,11 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import io.github.xerootg.gemstone.Screen
 import io.github.xerootg.gemstone.GemApp
 import io.github.xerootg.gemstone.automation.homeassistant.HA_PROVIDER
+import io.github.xerootg.gemstone.automation.homeassistant.HaApp
 import io.github.xerootg.gemstone.automation.homeassistant.HaDomain
 import io.github.xerootg.gemstone.automation.homeassistant.HaEntity
 import io.github.xerootg.gemstone.automation.homeassistant.HaSource
+import io.github.xerootg.gemstone.automation.homeassistant.Way
 import io.github.xerootg.gemstone.automation.homeassistant.HomeAssistantActions
 import io.github.xerootg.gemstone.automation.homeassistant.haActionId
 import io.github.xerootg.gemstone.motion.gemPress
@@ -37,7 +40,9 @@ import io.github.xerootg.gemstone.ui.LocalPalette
 import io.github.xerootg.gemstone.ui.MenuAction
 import io.github.xerootg.gemstone.ui.GemRow
 import io.github.xerootg.gemstone.ui.GemScreen
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 
 /** How often lock states are read again while the automation page is in front. */
 private const val LOCK_POLL_MS = 4000L
@@ -61,12 +66,13 @@ private fun plural(domain: String) = if (domain == HaDomain.LOCK) "locks" else "
 
 /**
  * One Home Assistant section, scenes or locks: the entities the owner chose in settings, by name
- * in their order. Holding one offers pin to home and the way to its choice in settings. Scenes
- * fire on a tap. A lock shows its state in words, read when the section opens, after each action, and every few seconds
- * while the launcher is in front (only the chosen locks, one by one); a tap locks it, or opens
- * the confirmation to unlock it. While the server cannot be read, and while the last read is
- * old (the page reopened, the launcher back in front), a lock row says its state is not known
- * and why, instead of the state last read.
+ * in their order, shown at once from what the server last reported, network or not. Holding one
+ * offers pin to home and the way to its choice in settings, and on a lock, Home Assistant's own
+ * app. Scenes fire on a tap. A lock shows its state in words, read when the section opens, after
+ * each action, and every few seconds while the launcher is in front (only the chosen locks, one
+ * by one); a tap locks it, or opens the confirmation to unlock it. While the server cannot be
+ * read, and while the last read is old (the page reopened, the launcher back in front), a lock
+ * row marks its state as last known, with how long ago, and the line above the rows says why.
  */
 @Composable
 private fun HaSection(app: GemApp, ha: HomeAssistantActions, domain: String, focus: String?, open: (Screen) -> Unit, onConfirm: (Confirmation) -> Unit) {
@@ -112,6 +118,8 @@ private fun HaSection(app: GemApp, ha: HomeAssistantActions, domain: String, foc
     val overlay = LocalOverlay.current
     val palette = LocalPalette.current
     val toSettings = settingsEntry(open, Screen.AutomationChoose(domain))
+    val appEntry = rememberHaAppEntry(app)
+    fun menuOf(action: AutomationAction) = listOfNotNull(pinEntry(app, action), toSettings, appEntry.takeIf { domain == HaDomain.LOCK })
     val focused = list.indexOfFirst { haActionId(it.id) == focus }
     // Past the line for a problem, which is always an item even when empty.
     val state = rememberLazyListState(initialFirstVisibleItemIndex = if (focused >= 0) focused + 1 else 0)
@@ -138,7 +146,7 @@ private fun HaSection(app: GemApp, ha: HomeAssistantActions, domain: String, foc
         if (visitingAction != null) {
             item(key = "visiting") {
                 val action = visitingAction
-                ActionRow(app, action, action.state ?: action.kind, listOf(pinEntry(app, action), toSettings), onConfirm)
+                ActionRow(app, action, action.state ?: action.kind, menuOf(action), onConfirm)
             }
         }
         items(list, key = { it.id }) { picked ->
@@ -155,12 +163,12 @@ private fun HaSection(app: GemApp, ha: HomeAssistantActions, domain: String, foc
                     picked.name,
                     detail = line,
                     titleColor = palette.faint,
-                    onLongClick = { overlay.show(picked.name, listOf(toSettings)) },
+                    onLongClick = { overlay.show(picked.name, listOfNotNull(toSettings, appEntry.takeIf { domain == HaDomain.LOCK })) },
                 ) { open(Screen.AutomationChoose(domain)) }
             } else {
                 // Every row keeps a line under it, so a short "done" coming and going moves nothing
                 // below; only a failure too long for one line makes the row taller.
-                ActionRow(app, action, action.state ?: action.kind, listOf(pinEntry(app, action), toSettings), onConfirm)
+                ActionRow(app, action, action.state ?: action.kind, menuOf(action), onConfirm)
             }
         }
     }
@@ -181,6 +189,7 @@ fun HomeAssistantSettings(app: GemApp, open: (Screen) -> Unit) {
     val overlay = LocalOverlay.current
     val server = ha
     val view = server?.view?.collectAsState()?.value
+    val lastWay = server?.lastWay?.collectAsState()?.value
     // Read once each time the page opens, so the line under the server says how it is now.
     LaunchedEffect(server) { server?.refresh() }
     val saved = accounts.firstOrNull { it.kind == Account.HOME_ASSISTANT }
@@ -195,7 +204,13 @@ fun HomeAssistantSettings(app: GemApp, open: (Screen) -> Unit) {
             server == null || view == null -> "reading…"
             view.problem != null -> view.problem
             !view.read -> "reading…"
-            else -> "signed in"
+            saved.homeAddress.isEmpty() -> "signed in"
+            // With two addresses, which one answered last.
+            else -> when (lastWay?.takeIf { !it.failed }?.way) {
+                Way.HOME -> "signed in, reached at home"
+                Way.OUTSIDE -> "signed in, reached from outside"
+                null -> "signed in"
+            }
         }
         SettingRow(
             saved.label,
@@ -221,6 +236,30 @@ fun HomeAssistantSettings(app: GemApp, open: (Screen) -> Unit) {
             },
         ) { open(Screen.AutomationChoose(domain)) }
     }
+}
+
+/**
+ * The entry that opens Home Assistant's own app, the way round when the launcher cannot reach the
+ * server; greyed, saying so, while the app is not installed.
+ */
+fun haAppEntry(app: GemApp) = MenuAction("open home assistant app", blocked = HaApp.NOT_INSTALLED.takeUnless { app.automation.haApp.installed() }) {
+    app.automation.haApp.open()
+}
+
+/**
+ * [haAppEntry] for a hold menu, looked up off the main thread rather than with every row drawn,
+ * and again each time the launcher comes back to the front, since the app may have been
+ * installed or removed meanwhile. Null for the moment before the first lookup ends.
+ */
+@Composable
+fun rememberHaAppEntry(app: GemApp): MenuAction? {
+    var resumed by remember { mutableIntStateOf(0) }
+    LifecycleResumeEffect(Unit) {
+        resumed++
+        onPauseOrDispose {}
+    }
+    val entry by produceState<MenuAction?>(null, resumed) { value = withContext(Dispatchers.IO) { haAppEntry(app) } }
+    return entry
 }
 
 /** Reads the server again in the background; for a tap on a line saying it could not be read. */
