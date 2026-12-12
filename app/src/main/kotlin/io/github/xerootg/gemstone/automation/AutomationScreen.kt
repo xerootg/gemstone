@@ -3,9 +3,11 @@ package io.github.xerootg.gemstone.automation
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -25,6 +27,8 @@ import io.github.xerootg.gemstone.ui.GemPivot
 import io.github.xerootg.gemstone.ui.rememberPivotState
 import io.github.xerootg.gemstone.ui.GemRow
 import io.github.xerootg.gemstone.ui.GemScreen
+import io.github.xerootg.gemstone.ui.LocalOverlay
+import io.github.xerootg.gemstone.ui.MenuAction
 
 /**
  * The automation page: the actions the owner chose, ready to use, as a twist with one section
@@ -35,7 +39,8 @@ import io.github.xerootg.gemstone.ui.GemScreen
  *
  * A guarded action's confirmation is drawn over the whole page; only a completed hold there
  * fires it, and it fires through the same firer as every other action. Leaving the launcher
- * cancels it.
+ * cancels it. An action fired here that fails opens a menu saying why, with the ways on from
+ * there (see [FailurePrompts]).
  */
 @Composable
 fun AutomationScreen(app: GemApp, focus: String?, open: (Screen) -> Unit) {
@@ -48,6 +53,7 @@ fun AutomationScreen(app: GemApp, focus: String?, open: (Screen) -> Unit) {
     val onConfirm: (Confirmation) -> Unit = { confirming = it }
     // A confirmation is never left waiting on screen for when the phone comes out again.
     LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { confirming = null }
+    FailurePrompts(app, onConfirm)
     Box(Modifier.fillMaxSize()) {
         GemScreen("automation", contentTop = 65f) {
             HoldTiming {
@@ -95,6 +101,33 @@ private fun NothingChosen(app: GemApp, haStatus: Automation.HaStatus, updates: L
         nothingShownLine(app.automation.unreadableList(), haStatus.cannotUse, app.automation.signedOutWithChoices())
     }
     GemRow("choose what shows here", Modifier.gemItem(0), detail = line) { open(Screen.Setting(SettingPage.Automation)) }
+}
+
+/**
+ * Opens a menu when an action fired from this page fails, titled with the action and why, so the
+ * failure cannot pass unseen and the next step is one tap away: try it again, through the same
+ * rule as a tap on its row (a guarded one opens its confirmation again; nothing is ever sent
+ * again by itself), and for Home Assistant, open its own app instead. Only firings made while the
+ * page is open ask: one from home says its result on its pin.
+ */
+@Composable
+private fun FailurePrompts(app: GemApp, onConfirm: (Confirmation) -> Unit) {
+    val overlay = LocalOverlay.current
+    val firer = app.automation.firer
+    var asked by remember { mutableLongStateOf(firer.latest) }
+    val feedback by firer.feedback.collectAsState()
+    LaunchedEffect(feedback) {
+        val failed = feedback.values.filter { it.failed && it.firing > asked && it.action != null }.maxByOrNull { it.firing } ?: return@LaunchedEffect
+        asked = failed.firing
+        val fired = failed.action ?: return@LaunchedEffect
+        val now = app.automation.current(fired)
+        val again = when (val decided = tap(now)) {
+            is Tap.Fire -> MenuAction("try again: ${now.verb}") { firer.fire(decided.request) }
+            is Confirmation -> MenuAction("try again: ${now.verb}") { onConfirm(decided) }
+            is Tap.Wait -> MenuAction("try again", blocked = decided.line) {}
+        }
+        overlay.show("${fired.name.lowercase()}: ${failed.line}", listOfNotNull(again, haAppEntry(app).takeIf { fired.provider == HA_PROVIDER }))
+    }
 }
 
 /**

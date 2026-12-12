@@ -1,0 +1,185 @@
+package io.github.xerootg.gemstone.automation.homeassistant
+
+import io.github.xerootg.gemstone.automation.ActionException
+import io.github.xerootg.gemstone.automation.Deadline
+import io.github.xerootg.gemstone.automation.Failure
+import io.github.xerootg.gemstone.automation.NetNow
+import io.github.xerootg.gemstone.automation.Networks
+import io.github.xerootg.gemstone.automation.timed
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
+import okhttp3.HttpUrl
+import okhttp3.OkHttpClient
+
+/**
+ * A server's addresses: [outside], the one that works from anywhere, and [home], an optional one
+ * on the home network that keeps working when the home's internet does not. [homeWifi] names the
+ * Wi-Fi networks [home] is tried on; empty means any network.
+ */
+data class HaAddresses(val outside: HttpUrl, val home: HttpUrl? = null, val homeWifi: List<String> = emptyList())
+
+/** Which of the two addresses a request went to. */
+enum class Way { HOME, OUTSIDE }
+
+/** One address to try, and whether to send it through the Wi-Fi network rather than the phone's default. */
+data class Attempt(val way: Way, val base: HttpUrl, val throughWifi: Boolean)
+
+/** The addresses to try, in order, and whether reads may try them all at once. None at all means no network. */
+data class Plan(val attempts: List<Attempt>, val race: Boolean)
+
+/** How the last call went: the way that worked, on which networks, or that every way failed. */
+data class LastWay(val way: Way?, val network: String, val failed: Boolean)
+
+/**
+ * The plan for the next call on [net], after [last]. With no network at all, nothing is tried.
+ * The home address is tried only while it is set, and while the phone is on one of the home
+ * Wi-Fi networks when those are named and their names can be read (when they cannot, it is
+ * tried anyway: it fails quickly where it is not). It goes through the Wi-Fi network whenever
+ * that network has no internet, since Android then sends everything else over mobile data, where
+ * the home network cannot be reached.
+ *
+ * The home address comes first, unless the outside one worked last on these same networks; and
+ * once every way failed, reads try both at once, so whichever comes back first is used.
+ */
+fun planRoute(addresses: HaAddresses, net: NetNow, last: LastWay?): Plan {
+    if (!net.any) return Plan(emptyList(), race = false)
+    val outside = Attempt(Way.OUTSIDE, addresses.outside, throughWifi = false)
+    val home = addresses.home?.takeIf { it != addresses.outside && homeAllowed(addresses.homeWifi, net) }
+        ?.let { Attempt(Way.HOME, it, throughWifi = net.wifi != null && !net.wifi.internet) }
+        ?: return Plan(listOf(outside), race = false)
+    return when {
+        last == null -> Plan(listOf(home, outside), race = false)
+        last.failed -> Plan(listOf(home, outside), race = true)
+        last.way == Way.OUTSIDE && last.network == net.key -> Plan(listOf(outside, home), race = false)
+        else -> Plan(listOf(home, outside), race = false)
+    }
+}
+
+// Named home networks limit the home address only when the phone can tell where it is.
+private fun homeAllowed(names: List<String>, net: NetNow): Boolean {
+    if (names.isEmpty()) return true
+    val wifi = net.wifi ?: return false
+    val name = wifi.name ?: return true
+    return name in names
+}
+
+/**
+ * Sends a server's requests to whichever of its addresses answers, by [planRoute], and remembers
+ * how it went. Each try connects within [homeConnect] at home, where an address that is not there
+ * should not be waited for, and every try of one call shares the call's [Deadline].
+ *
+ * A read moves on to the next address on any failure to get an answer. An action moves on only
+ * when it surely never left (no connection was made), so it never reaches the server twice; one
+ * that may have arrived is reported as such and goes nowhere else. Actions are never raced.
+ */
+internal class HaRoute(
+    val addresses: HaAddresses,
+    private val networks: Networks,
+    private val homeConnect: Long = HOME_CONNECT_MS,
+    private val homeCall: Long = HOME_CALL_MS,
+) {
+    @Volatile private var last: LastWay? = null
+
+    /** How the last call went, for the screens to say which address is in use. */
+    val lastWay: LastWay? get() = last
+
+    /** Makes a read through [base], by the plan; [call] makes it at one address with a client set up for it. */
+    suspend fun <T> read(base: OkHttpClient, deadline: Deadline, call: suspend (OkHttpClient, HttpUrl) -> T): T {
+        val net = networks.now()
+        val plan = planRoute(addresses, net, last)
+        if (plan.attempts.isEmpty()) throw ActionException(Failure.NoNetwork)
+        return if (plan.race) race(plan.attempts, base, deadline, net, call) else inTurn(plan.attempts, base, deadline, net, action = false, call)
+    }
+
+    /** Makes an action through [base]; see the class for when it tries a second address. */
+    suspend fun <T> send(base: OkHttpClient, deadline: Deadline, call: suspend (OkHttpClient, HttpUrl) -> T): T {
+        val net = networks.now()
+        val plan = planRoute(addresses, net, last)
+        if (plan.attempts.isEmpty()) throw ActionException(Failure.NoNetwork)
+        return inTurn(plan.attempts, base, deadline, net, action = true, call)
+    }
+
+    private suspend fun <T> inTurn(
+        attempts: List<Attempt>,
+        base: OkHttpClient,
+        deadline: Deadline,
+        net: NetNow,
+        action: Boolean,
+        call: suspend (OkHttpClient, HttpUrl) -> T,
+    ): T {
+        var failure: ActionException? = null
+        for (attempt in attempts) {
+            try {
+                return once(attempt, base, deadline, net, call).also { remember(attempt.way, net) }
+            } catch (e: ActionException) {
+                if (answered(e)) throw e.also { remember(attempt.way, net) }
+                if (action && !neverLeft(e.failure)) throw e.also { last = LastWay(last?.way, net.key, failed = true) }
+                failure = e
+            }
+        }
+        last = LastWay(last?.way, net.key, failed = true)
+        throw failure ?: ActionException(Failure.Unreachable)
+    }
+
+    // Both at once: the first answer wins and the other is called off; only when neither
+    // answers does the read fail, with the failure of the address tried last.
+    private suspend fun <T> race(attempts: List<Attempt>, base: OkHttpClient, deadline: Deadline, net: NetNow, call: suspend (OkHttpClient, HttpUrl) -> T): T = coroutineScope {
+        val results = Channel<Pair<Attempt, Result<T>>>(attempts.size)
+        val tries = attempts.map { attempt ->
+            launch {
+                val result = try {
+                    Result.success(once(attempt, base, deadline, net, call))
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Result.failure(e)
+                }
+                results.send(attempt to result)
+            }
+        }
+        var failure: Throwable? = null
+        repeat(attempts.size) {
+            val (attempt, result) = results.receive()
+            val error = result.exceptionOrNull()
+            if (error == null || (error is ActionException && answered(error))) {
+                tries.forEach { it.cancel() }
+                remember(attempt.way, net)
+                return@coroutineScope result.getOrThrow()
+            }
+            if (attempt == attempts.last() || failure == null) failure = error
+        }
+        last = LastWay(last?.way, net.key, failed = true)
+        throw failure ?: ActionException(Failure.Unreachable)
+    }
+
+    private suspend fun <T> once(attempt: Attempt, base: OkHttpClient, deadline: Deadline, net: NetNow, call: suspend (OkHttpClient, HttpUrl) -> T): T {
+        // Nothing left of the time: never left, so the next address may still be tried by a read.
+        if (deadline.left() <= 0) throw ActionException(Failure.Unreachable)
+        val home = attempt.way == Way.HOME
+        val limit = if (home) deadline.part(homeCall) else deadline
+        val client = timed(base, limit, if (home) homeConnect else Long.MAX_VALUE, net.wifi?.binding?.takeIf { attempt.throughWifi })
+        return call(client, attempt.base)
+    }
+
+    // The server answered, if only with an error or something that could not be read.
+    private fun answered(e: ActionException) = e.status != null
+
+    // Answered at all, by success or by an error the server sent: that way works.
+    private fun remember(way: Way, net: NetNow) {
+        last = LastWay(way, net.key, failed = false)
+    }
+
+    companion object {
+        /** How long the home address may take to connect before the outside one is tried. */
+        const val HOME_CONNECT_MS = 1500L
+
+        /** The longest one call to the home address may take, so the outside one still has time. */
+        const val HOME_CALL_MS = 3000L
+
+        // An action tries the next address only when it surely never left: no connection made, or
+        // a certificate refused before anything was written. A read tries it after any failure.
+        private fun neverLeft(failure: Failure) = failure == Failure.Unreachable || failure == Failure.Untrusted
+    }
+}

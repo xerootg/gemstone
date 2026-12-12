@@ -38,9 +38,13 @@
     <uses-permission
         android:name="android.permission.BLUETOOTH_ADMIN"
         android:maxSdkVersion="30" />
-    <uses-permission
-        android:name="android.permission.ACCESS_FINE_LOCATION"
-        android:maxSdkVersion="30" />
+    <!-- Also how a Wi-Fi network's name is read, so Home Assistant's home network address is
+         tried only on the home Wi-Fi the owner named; asked for only from that form. -->
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <!-- Android asks for both together; only precise location lets the name be read. -->
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <!-- The Wi-Fi name before Android 12, read from the Wi-Fi service. -->
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
     <uses-feature
         android:name="android.hardware.bluetooth_le"
         android:required="false" />
@@ -91,6 +95,9 @@
         <intent>
             <action android:name="android.settings.SETTINGS" />
         </intent>
+        <!-- Home Assistant's own app, offered when the launcher cannot reach the server. -->
+        <package android:name="io.homeassistant.companion.android" />
+        <package android:name="io.homeassistant.companion.android.minimal" />
         <!-- Obtainium, which takes apps to follow through its own links, is offered only when it is installed. -->
         <intent>
             <action android:name="android.intent.action.VIEW" />

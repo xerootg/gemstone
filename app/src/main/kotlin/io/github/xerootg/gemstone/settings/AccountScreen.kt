@@ -1,6 +1,15 @@
 package io.github.xerootg.gemstone.settings
 
+import android.Manifest
+import android.content.Intent
+import android.net.Uri
+import android.provider.Settings
+import androidx.activity.compose.LocalActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.ui.platform.LocalContext
+import io.github.xerootg.gemstone.automation.PhoneNetworks
 import io.github.xerootg.gemstone.ui.scrollBar
 import android.os.Build
 import androidx.compose.foundation.layout.PaddingValues
@@ -38,7 +47,8 @@ import kotlinx.coroutines.launch
  * server takes a password only, exchanged for a token. A gpodder sync server takes a password
  * only, which is kept sealed since its API has no lasting token, and the name this phone goes by
  * there. A Home Assistant server, for the automation page, takes no user name, only a long-lived
- * access token, kept sealed, and an Immich server, for the pictures page, likewise only an API key
+ * access token, kept sealed, with an optional second address on the home network and the home
+ * Wi-Fi networks it is tried on, and an Immich server, for the pictures page, likewise only an API key
  * made in Immich. A new account when [id] is null, otherwise the saved one, whose address, user name and
  * device name are filled in; the password is always typed afresh, since it is never shown.
  * Signing in proves the sign-in with the server before anything is saved, and the page says in
@@ -53,6 +63,9 @@ fun AccountScreen(app: GemApp, id: String?, kind: String) {
     var address by remember { mutableStateOf(existing?.address.orEmpty()) }
     var user by remember { mutableStateOf(existing?.user.orEmpty()) }
     var secret by remember { mutableStateOf("") }
+    // Home Assistant's address on the home network, and the Wi-Fi networks it is tried on.
+    var home by remember { mutableStateOf(existing?.homeAddress.orEmpty()) }
+    var homeWifi by remember { mutableStateOf(existing?.homeWifi?.joinToString(", ").orEmpty()) }
     val jellyfin = kind == Account.JELLYFIN
     val audiobookshelf = kind == Account.AUDIOBOOKSHELF
     val gpodder = kind == Account.GPODDER
@@ -79,8 +92,13 @@ fun AccountScreen(app: GemApp, id: String?, kind: String) {
         else -> null
     }
     val ready = !busy && missing == null
-    // The rows after the device name's box arrive one step later where it is shown.
-    val extra = if (gpodder) 1 else 0
+    // The rows after the device name's box, or Home Assistant's home network rows, arrive that
+    // many steps later where they are shown.
+    val extra = when {
+        gpodder -> 1
+        homeAssistant -> 4
+        else -> 0
+    }
 
     // Opened from the media sources, it starts where every settings page does.
     GemScreen(existing?.label ?: "add a server", contentTop = SettingsTop) {
@@ -167,6 +185,19 @@ fun AccountScreen(app: GemApp, id: String?, kind: String) {
                     GemTextBox(device, { device = it; problem = null }, "device name, as this phone shows on the server", Modifier.gemItem(6), kind = EntryKind.Name)
                 }
             }
+            if (homeAssistant) {
+                item(key = "home") {
+                    GemTextBox(home, { home = it; problem = null }, "home network address (optional)", Modifier.gemItem(6), kind = EntryKind.Address)
+                }
+                item(key = "homeNote") {
+                    // Always present, so the boxes below do not jump as the address is typed.
+                    FormNote(homeNote(home, homeWifi), Modifier.gemItem(7))
+                }
+                item(key = "homeWifi") {
+                    GemTextBox(homeWifi, { homeWifi = it; problem = null }, "home wi-fi names, between commas (optional)", Modifier.gemItem(8), kind = EntryKind.Name)
+                }
+                item(key = "wifiAccess") { WifiNameAccessRow(app, named = wifiNames(homeWifi).isNotEmpty(), Modifier.gemItem(9)) }
+            }
             item(key = "status") {
                 // Above the button, where it stays in sight with the keyboard up: why signing in
                 // failed, or what it still needs. Always present, so the button does not jump.
@@ -182,7 +213,7 @@ fun AccountScreen(app: GemApp, id: String?, kind: String) {
                             jellyfin -> app.sources.signInJellyfin(existing?.id, address, user.trim(), secret)
                             audiobookshelf -> app.sources.signInAudiobookshelf(existing?.id, address, user.trim(), secret, useKey)
                             gpodder -> app.sources.signInGpodder(existing?.id, address, user.trim(), secret, device)
-                            homeAssistant -> app.automation.signIn(existing?.id, address, secret)
+                            homeAssistant -> app.automation.signIn(existing?.id, address, secret, home, wifiNames(homeWifi))
                             immich -> app.sources.signInImmich(existing?.id, address, secret)
                             else -> app.sources.signInSubsonic(existing?.id, address, user.trim(), secret, useKey)
                         }
@@ -202,6 +233,59 @@ fun AccountScreen(app: GemApp, id: String?, kind: String) {
                     }
                 }
             }
+        }
+    }
+}
+
+/** The Wi-Fi names typed between commas, each once, without the spaces around them. */
+private fun wifiNames(typed: String): List<String> = typed.split(',').map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+
+/**
+ * The note under the home network address: what it is for, and a warning where it is plain http
+ * tried on every network, since another network can have a device at the same address.
+ */
+private fun homeNote(home: String, homeWifi: String): String = when {
+    home.isBlank() -> "tried first, so scenes and locks keep working while the home's internet is down; leave it empty to use only the address above"
+    ServerAddress.isPlain(home) && wifiNames(homeWifi).isEmpty() ->
+        "not https, and no home wi-fi named: on another network, a device at this address would be sent the token"
+    ServerAddress.isPlain(home) -> "not https: the token and every action cross the home network unencrypted"
+    else -> "tried first; the address above is used when this one does not answer"
+}
+
+/**
+ * The row that lets the launcher read the Wi-Fi name, which Android allows only with location
+ * access (and only while location is on), so the home network address is tried only on the home
+ * Wi-Fi networks named. Greyed while none is named, and once allowed. When asking can show
+ * nothing more (refused for good), it opens the launcher's page in system settings instead.
+ */
+@Composable
+private fun WifiNameAccessRow(app: GemApp, named: Boolean, modifier: Modifier) {
+    val context = LocalContext.current
+    val activity = LocalActivity.current
+    val allowed = readOnResume { PhoneNetworks.canReadNames(context) }
+    // The answer is read on coming back, as the question's own screen closes.
+    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {}
+    val permission = Manifest.permission.ACCESS_FINE_LOCATION
+    SettingRow(
+        "read the wi-fi name",
+        modifier,
+        detail = "android allows it only with location access; until then the home network address is tried on every network",
+        blocked = when {
+            !named -> "name a home wi-fi first; with none named the home network address is tried on every network"
+            allowed -> "allowed: the home network address is tried only on the wi-fi named, while location is on"
+            else -> null
+        },
+    ) {
+        val canAsk = !app.prefs.hasAsked(permission) || activity?.shouldShowRequestPermissionRationale(permission) == true
+        if (canAsk) {
+            app.prefs.noteAsked(permission)
+            // Android asks for precise location only together with approximate.
+            ask.launch(arrayOf(permission, Manifest.permission.ACCESS_COARSE_LOCATION))
+        } else {
+            context.startActivity(
+                Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null))
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            )
         }
     }
 }

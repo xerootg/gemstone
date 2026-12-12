@@ -12,8 +12,12 @@ import io.github.xerootg.gemstone.automation.commands.TASKER_PROVIDER
 import io.github.xerootg.gemstone.automation.commands.TaskerTask
 import io.github.xerootg.gemstone.automation.commands.shownLink
 import io.github.xerootg.gemstone.automation.homeassistant.HA_PROVIDER
+import io.github.xerootg.gemstone.automation.homeassistant.HaAddresses
+import io.github.xerootg.gemstone.automation.homeassistant.HaApp
+import io.github.xerootg.gemstone.automation.homeassistant.HaCache
 import io.github.xerootg.gemstone.automation.homeassistant.HaClient
 import io.github.xerootg.gemstone.automation.homeassistant.HaDomain
+import io.github.xerootg.gemstone.automation.homeassistant.HaRoute
 import io.github.xerootg.gemstone.automation.homeassistant.HaSignIn
 import io.github.xerootg.gemstone.automation.homeassistant.HaSignInResult
 import io.github.xerootg.gemstone.automation.homeassistant.HaSource
@@ -27,6 +31,7 @@ import io.github.xerootg.gemstone.sources.Account
 import io.github.xerootg.gemstone.sources.AccountStore
 import io.github.xerootg.gemstone.sources.KeyValues
 import io.github.xerootg.gemstone.sources.SecretBox
+import io.github.xerootg.gemstone.sources.feeds.Blobs
 import io.github.xerootg.gemstone.sources.Sources
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -55,6 +60,11 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
  *
  * The owner's chosen scenes and locks are kept by the server's address, so signing out and back
  * in to the same server finds them again; they are forgotten once a different server signs in.
+ *
+ * [networks] says what the phone is connected to, so a call is not tried with no network at all
+ * and a home network address is reached through Wi-Fi without internet; [kept] holds the server's
+ * last scenes and locks outside backups, so the page shows them before any network answers; and
+ * [haApp] is Home Assistant's own app, offered as the way round when the server cannot be reached.
  */
 class Automation(
     private val accounts: AccountStore,
@@ -62,12 +72,15 @@ class Automation(
     box: SecretBox,
     private val http: ActionHttp,
     openers: Openers,
+    private val networks: Networks = Networks.Unknown,
+    private val kept: Blobs? = null,
+    val haApp: HaApp = HaApp.None,
     private val dropPins: suspend ((String) -> Boolean) -> Unit,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     val hooks = WebHookStore(values, box)
-    private val hookActions = WebHookActions(hooks, http.send)
+    private val hookActions = WebHookActions(hooks, http.send, networks)
 
     /** The owner's chosen scenes and locks, and their order. */
     val choices = ChoiceStore(values)
@@ -143,6 +156,16 @@ class Automation(
         return listOf(HaDomain.SCENE, HaDomain.LOCK).any { !choices.chosen(last, it).isNullOrEmpty() }
     }
 
+    /**
+     * [action] as it stands now, for trying it again after a failure: a Home Assistant lock by
+     * the state last read, which may have changed since, and anything else as it was fired.
+     */
+    fun current(action: AutomationAction): AutomationAction {
+        if (action.provider != HA_PROVIDER) return action
+        val ha = _homeAssistant.value ?: return action
+        return ha.entity(action.key)?.let(ha::actionOf) ?: action
+    }
+
     /** What [pin] stands for now, without asking any server. */
     fun pinned(pin: Pin.Action): Pinned = pinned(pin, sources)
 
@@ -170,15 +193,25 @@ class Automation(
 
     /**
      * Signs in to a Home Assistant server with a long-lived access token and, when the server
-     * takes it, saves the account (replacing [id], or adding one) with the token sealed. Null
-     * when it worked, otherwise the one line that says why not.
+     * takes it, saves the account (replacing [id], or adding one) with the token sealed. [home]
+     * is its optional address on the home network, tried first, on the [homeWifi] networks when
+     * any are named. Null when it worked, otherwise the one line that says why not.
      */
-    suspend fun signIn(id: String?, address: String, token: String): String? {
+    suspend fun signIn(id: String?, address: String, token: String, home: String = "", homeWifi: List<String> = emptyList()): String? {
         if (id == null && accounts.accounts.value.any { it.kind == Account.HOME_ASSISTANT }) return ONE_SERVER
-        return when (val result = HaSignIn.signIn(http.read, http.send, address, token)) {
+        return when (val result = HaSignIn.signIn(http.read, http.send, address, token, home, homeWifi, networks)) {
             is HaSignInResult.Refused -> result.line
             is HaSignInResult.Done -> withContext(Dispatchers.IO) {
-                val account = Account(id ?: Sources.newId(Account.HOME_ASSISTANT), Account.HOME_ASSISTANT, result.address.toString(), "", result.label)
+                val addresses = result.addresses
+                val account = Account(
+                    id ?: Sources.newId(Account.HOME_ASSISTANT),
+                    Account.HOME_ASSISTANT,
+                    addresses.outside.toString(),
+                    "",
+                    result.label,
+                    homeAddress = addresses.home?.toString().orEmpty(),
+                    homeWifi = addresses.homeWifi,
+                )
                 try {
                     accounts.save(account, token.trim())
                 } catch (e: Exception) {
@@ -273,6 +306,8 @@ class Automation(
         if (!force && current?.accountId == account?.id) return@withLock
         failedFor.value = null
         val base = account?.address?.toHttpUrlOrNull()
+        // What was kept of a server signed out of is no longer shown anywhere.
+        if (account == null) kept?.let(HaCache::forget)
         if (account != null) {
             // Pins name entities by id alone, so another server's same-named scene must not take
             // them over: they are gone before the new server is published, and so is the choice.
@@ -287,7 +322,17 @@ class Automation(
             }
         }
         val token = account?.let { accounts.secret(it.id) }
-        val made = if (account == null || base == null || token == null) null else HomeAssistantActions(account.id, account.address, HaClient(http.read, http.send, base, token))
+        val made = if (account == null || base == null || token == null) {
+            null
+        } else {
+            val addresses = HaAddresses(base, account.homeAddress.toHttpUrlOrNull(), account.homeWifi)
+            HomeAssistantActions(
+                account.id,
+                account.address,
+                HaClient(http.read, http.send, HaRoute(addresses, networks), token),
+                cache = kept?.let { HaCache(it, account.address) },
+            )
+        }
         failedFor.value = when {
             account == null || made != null -> null
             base == null -> account.id to HaStatus.BAD_ADDRESS

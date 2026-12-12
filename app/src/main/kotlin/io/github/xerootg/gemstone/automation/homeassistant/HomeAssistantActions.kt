@@ -3,40 +3,48 @@ package io.github.xerootg.gemstone.automation.homeassistant
 import io.github.xerootg.gemstone.automation.ActionException
 import io.github.xerootg.gemstone.automation.ActionProvider
 import io.github.xerootg.gemstone.automation.AutomationAction
+import io.github.xerootg.gemstone.automation.Deadline
 import io.github.xerootg.gemstone.automation.Failure
 import io.github.xerootg.gemstone.automation.FireRequest
 import io.github.xerootg.gemstone.automation.Fired
 import io.github.xerootg.gemstone.automation.Listing
+import io.github.xerootg.gemstone.automation.NO_NETWORK
 import io.github.xerootg.gemstone.automation.Risk
 import io.github.xerootg.gemstone.automation.fireLine
 import io.github.xerootg.gemstone.automation.refusedLine
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
 /**
- * What a Home Assistant server last said: its scenes and locks, null until it first answers, the
- * line saying why it could not be read last time, if it could not, and when it was last read in
- * full ([readAt], on a monotonic clock in milliseconds). The entities from before a failure are
- * kept, so a row keeps its name; a lock's state from before is not shown while [problem] stands
- * or once it is old (see [lockStale]).
+ * What a Home Assistant server last said: its scenes and locks, null until it first answers (or
+ * a copy kept from before is there), the line saying why it could not be read last time, if it
+ * could not, and when it was last read in full ([readAt], wall clock in milliseconds). The
+ * entities from before a failure are kept, so a row keeps its name and its last known state; a
+ * lock's state from before is marked as last known, with its age, while [problem] stands or once
+ * it is old (see [lastKnown]).
  */
 data class HaView internal constructor(val entities: List<HaEntity>?, val problem: String?, val readAt: Long? = null) {
-    /** Whether the server has answered at least once. */
+    /** Whether the server has answered at least once, now or before the launcher last started. */
     val read: Boolean get() = entities != null
 }
 
 /**
- * The scenes and locks of the signed-in Home Assistant server. Everything it learns is held in
- * memory only: [view] for the screens, read again on [refresh], and the state a lock is moving
- * to while an action on it is under way.
+ * The scenes and locks of the signed-in Home Assistant server: [view] for the screens, read again
+ * on [refresh], and the state a lock is moving to while an action on it is under way. The last
+ * full read is kept in [cache] as well, and [view] starts from it, so the page shows its rows at
+ * once, network or not.
  *
- * Before an action is sent its entity is read once, so one that is gone says so instead of
- * being sent into nothing. A lock action, once the server takes it, shows the lock as locking
- * or unlocking and reads the lock again every [stepMillis] until the server reports where it
- * settled, or [followMillis] pass; then the row shows what the server reports.
+ * Before an action is sent its entity is read once, so one that is gone, or a lock that has moved
+ * since its row was drawn, says so instead of being sent; this is also what makes acting on a
+ * last known state safe. The read and the call share one [Deadline], so an action ends in a
+ * result within it, whichever address answers. A lock action, once the server takes it, shows the
+ * lock as locking or unlocking and reads the lock again every [stepMillis] until the server
+ * reports where it settled, or [followMillis] pass; then the row shows what the server reports.
  */
 class HomeAssistantActions internal constructor(
     val accountId: String,
@@ -45,12 +53,19 @@ class HomeAssistantActions internal constructor(
     private val client: HaClient,
     private val stepMillis: Long = 1000L,
     private val followMillis: Long = 30_000L,
-    private val clock: () -> Long = { System.nanoTime() / 1_000_000 },
+    private val clock: () -> Long = System::currentTimeMillis,
+    private val cache: HaCache? = null,
 ) : ActionProvider {
     override val id = HA_PROVIDER
 
-    private val _view = MutableStateFlow(HaView(null, null))
+    private val _view = MutableStateFlow(cache?.load().let { HaView(it?.entities, null, it?.at) })
     val view: StateFlow<HaView> = _view
+
+    /** Which address answered last, and on which networks, for settings to say. */
+    val lastWay: LastWay? get() = client.route.lastWay
+
+    // What was last written to the cache, so an unchanged list is not written every poll.
+    private var saved: Pair<List<HaEntity>, Long>? = null
 
     // The state each lock is shown in while an action on it is under way, by entity id.
     private val pending = MutableStateFlow<Map<String, String>>(emptyMap())
@@ -63,6 +78,7 @@ class HomeAssistantActions internal constructor(
         try {
             val offered = client.states().filter { it.domain == HaDomain.SCENE || it.domain == HaDomain.LOCK }
             _view.value = HaView(offered, null, clock())
+            keepCopy()
         } catch (e: ActionException) {
             _view.update { it.copy(problem = readLine(e)) }
         }
@@ -78,33 +94,50 @@ class HomeAssistantActions internal constructor(
         if (_view.value.entities == null) return refresh()
         // Nothing asked is nothing learned: a failure stands, and an old read stays old.
         if (entityIds.isEmpty()) return
+        // One limit for the whole poll, however many locks it reads.
+        val deadline = Deadline(HaClient.READ_MS)
         try {
             for (entityId in entityIds) {
                 try {
-                    keep(client.state(entityId))
+                    keep(client.state(entityId, deadline))
                 } catch (e: ActionException) {
                     if (e.failure != Failure.Gone) throw e
                     _view.update { view -> view.copy(entities = view.entities?.filter { it.entityId != entityId }) }
                 }
             }
             _view.update { it.copy(problem = null, readAt = clock()) }
+            keepCopy()
         } catch (e: ActionException) {
             _view.update { it.copy(problem = readLine(e)) }
         }
     }
 
+    // Writes the view to the cache when what it holds changed, or now and then so its age stays
+    // close; off the main thread, where the screens' reads end.
+    private suspend fun keepCopy() {
+        val cache = cache ?: return
+        val view = _view.value
+        val entities = view.entities ?: return
+        val at = view.readAt ?: return
+        val before = saved
+        if (before != null && before.first == entities && at - before.second < SAVE_EVERY_MS) return
+        saved = entities to at
+        withContext(Dispatchers.IO) { cache.save(entities, at) }
+    }
+
     /**
      * The action for [entity], as it stands now. While the latest read failed, or the last good
-     * one is old, a lock shows no state at all, only that its state is not known and why, and
-     * cannot be used: a state remembered from before is not the door's state now.
+     * one is old, a lock shows the state last read marked as last known, with how long ago, and
+     * can still be used: the action reads the lock before it is sent and goes only if the lock is
+     * still where the row said.
      */
     fun actionOf(entity: HaEntity): AutomationAction {
         if (entity.domain == HaDomain.SCENE) return sceneAction(entity)
         val view = _view.value
         val moving = pending.value[entity.entityId]
-        // While an action is followed its lock is read every step, so only a failed read hides it.
-        val stale = if (moving != null) view.problem else lockStale(view.problem, view.readAt, clock())
-        return lockAction(entity, moving, stale)
+        // While an action is followed its lock is read every step, so only a failed read marks it.
+        val note = if (moving != null && view.problem == null) null else lastKnown(view.problem, view.readAt, clock())
+        return lockAction(entity, moving, note)
     }
 
     /** The entity last read for [entityId], if the server reported it. */
@@ -128,10 +161,19 @@ class HomeAssistantActions internal constructor(
             domain == HaDomain.LOCK && action.verb == HaVerb.UNLOCK && action.risk == Risk.Guarded -> "unlock"
             else -> return Fired.Failed(NOT_OFFERED)
         }
+        val deadline = Deadline(HaClient.SEND_MS)
         val now = try {
-            client.state(entityId)
+            // The read may take only part of the time, so the call itself always has some left.
+            client.state(entityId, deadline.part(PRE_READ_MS))
         } catch (e: ActionException) {
-            return Fired.Failed(if (e.failure == Failure.Gone) GONE else readLine(e))
+            return Fired.Failed(
+                when (e.failure) {
+                    Failure.Gone -> GONE
+                    Failure.NoNetwork -> NO_NETWORK
+                    // Said first, so a row cut short still says nothing went.
+                    else -> "not sent: " + readLine(e)
+                },
+            )
         }
         if (domain == HaDomain.LOCK) {
             keep(now)
@@ -142,7 +184,7 @@ class HomeAssistantActions internal constructor(
             if (fresh.verb != action.verb || fresh.needsCode != action.needsCode) return Fired.Failed("not sent: the lock is ${fresh.state} now")
         }
         return try {
-            client.call(domain, service, entityId, request.code)
+            client.call(domain, service, entityId, request.code, deadline)
             if (domain == HaDomain.LOCK) pending.update { it + (entityId to lockMoving(action.verb)) }
             Fired.Done(if (domain == HaDomain.LOCK) "sent" else "done")
         } catch (e: ActionException) {
@@ -197,19 +239,35 @@ class HomeAssistantActions internal constructor(
         const val NOT_OFFERED = "not something this server can do"
         const val READING = "reading…"
 
-        /** How old a lock read may be and still be shown: a little over two polls of the page. */
+        /** How old a lock read may be and still be shown as the state now: a little over two polls of the page. */
         const val FRESH_MILLIS = 10_000L
 
+        /** The most of an action's time the read before it may take. */
+        const val PRE_READ_MS = 4000L
+
+        // How often an unchanged list is written to the cache again, to keep its age close.
+        private const val SAVE_EVERY_MS = 60_000L
+
         /**
-         * Why a lock's state last read cannot be shown, or null if it can: the read failed
-         * ([problem]), or it was never made or is older than [FRESH_MILLIS] at [now]. An old read
-         * is not shown while the next one is on its way, which on a page reopened hours later,
-         * or a server out of reach, can take until the call times out.
+         * How a lock's state last read is marked, or null when it is the state now: it is last
+         * known when the latest read failed ([problem]), or the last good one ([readAt]) is
+         * older than [FRESH_MILLIS] at [now], with how long ago it was read in words.
          */
-        fun lockStale(problem: String?, readAt: Long?, now: Long): String? = when {
-            problem != null -> problem
-            readAt == null || now - readAt > FRESH_MILLIS -> READING
-            else -> null
+        fun lastKnown(problem: String?, readAt: Long?, now: Long): String? = when {
+            readAt == null -> "not read yet"
+            problem == null && now - readAt in 0..FRESH_MILLIS -> null
+            else -> "last known " + agoWords(now - readAt)
+        }
+
+        /** How long ago in words, roughly: the rows say an age at a glance, not to the second. */
+        fun agoWords(millis: Long): String {
+            val minutes = millis / 60_000
+            return when {
+                minutes < 1 -> "just now"
+                minutes < 60 -> "$minutes min ago"
+                minutes < 48 * 60 -> "${minutes / 60} h ago"
+                else -> "${minutes / (24 * 60)} days ago"
+            }
         }
 
         const val WRONG_TOKEN = "the server turned the token down: sign in again in settings, under media sources"

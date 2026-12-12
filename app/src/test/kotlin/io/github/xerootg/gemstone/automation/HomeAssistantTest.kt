@@ -169,28 +169,27 @@ class HomeAssistantTest {
     }
 
     @Test
-    fun aLockShowsNoStateOnceTheServerCannotBeRead() {
+    fun aLockShowsItsLastKnownStateOnceTheServerCannotBeRead() {
         val ha = ha()
         listed(ha)
         server.shutdown()
         runBlocking { ha.refresh() }
+        assertTrue(ha.view.value.problem!!.startsWith("cannot be reached"))
         val lock = ha.actionOf(ha.view.value.entities!!.first { it.entityId == "lock.front_door" })
-        assertNull(lock.state)
-        assertTrue(lock.blocked!!, lock.blocked!!.startsWith("state not known: cannot be reached"))
-        assertTrue(tap(lock) is Tap.Wait)
+        assertEquals("locked · last known just now", lock.state)
+        assertNull(lock.blocked)
+        assertTrue(tap(lock) is Confirmation)
     }
 
     @Test
-    fun aLockReadLongAgoShowsNoStateUntilReadAgain() {
+    fun aLockReadLongAgoIsMarkedLastKnownUntilReadAgain() {
         val ha = ha()
         listed(ha)
         fun frontDoor() = ha.actionOf(ha.view.value.entities!!.first { it.entityId == "lock.front_door" })
         assertEquals("locked", frontDoor().state)
-        // The page reopened much later: the last read is not shown as the door's state now.
-        now += HomeAssistantActions.FRESH_MILLIS + 1
-        assertNull(frontDoor().state)
-        assertEquals("state not known: ${HomeAssistantActions.READING}", frontDoor().blocked)
-        assertTrue(tap(frontDoor()) is Tap.Wait)
+        // The page reopened much later: the last read is shown as what it is.
+        now += 20 * 60_000
+        assertEquals("locked · last known 20 min ago", frontDoor().state)
         runBlocking { ha.refreshLocks(listOf("lock.front_door")) }
         assertEquals("locked", frontDoor().state)
     }
@@ -257,7 +256,7 @@ class HomeAssistantTest {
         val listing = runBlocking { ha.actions() }
         assertEquals(Listing.Failed(HomeAssistantActions.WRONG_TOKEN), listing)
         val scene = AutomationAction("ha:scene.evening", "Evening", "scene", Risk.Plain, HaVerb.ACTIVATE)
-        assertEquals(Fired.Failed(HomeAssistantActions.WRONG_TOKEN), fireWith(ha, (tap(scene) as Tap.Fire).request))
+        assertEquals(Fired.Failed("not sent: " + HomeAssistantActions.WRONG_TOKEN), fireWith(ha, (tap(scene) as Tap.Fire).request))
         assertTrue(services().isEmpty())
     }
 
@@ -269,7 +268,7 @@ class HomeAssistantTest {
         assertTrue(listing.line, listing.line.startsWith("cannot be reached"))
         val scene = AutomationAction("ha:scene.evening", "Evening", "scene", Risk.Plain, HaVerb.ACTIVATE)
         val fired = fireWith(ha, (tap(scene) as Tap.Fire).request) as Fired.Failed
-        assertTrue(fired.line.startsWith("cannot be reached"))
+        assertTrue(fired.line, fired.line.startsWith("not sent: cannot be reached"))
     }
 
     @Test
@@ -286,7 +285,7 @@ class HomeAssistantTest {
     fun signInProvesTheToken() {
         val done = runBlocking { HaSignIn.signIn(http.read, http.send, server.url("/lovelace/0").toString(), "good-token") } as HaSignInResult.Done
         assertEquals("home", done.label)
-        assertEquals(server.url("/"), done.address)
+        assertEquals(server.url("/"), done.addresses.outside)
         val refused = runBlocking { HaSignIn.signIn(http.read, http.send, server.url("/").toString(), "wrong") } as HaSignInResult.Refused
         assertEquals(HaSignIn.WRONG_TOKEN, refused.line)
     }

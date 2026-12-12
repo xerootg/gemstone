@@ -73,6 +73,31 @@ class WebHookTest {
         return runBlocking { hooks.fire(request) }
     }
 
+    private fun fireWith(provider: WebHookActions, hook: WebHook): Fired {
+        val kept = store.add(hook)
+        val action = runBlocking { provider.actions() as Listing.Listed }.actions.first { it.key == kept.id }
+        return runBlocking { provider.fire((tap(action) as Tap.Fire).request) }
+    }
+
+    @Test
+    fun withNoNetworkAHookIsNotTried() {
+        val offline = WebHookActions(store, http.send, { NetNow(any = false, wifi = null, key = "none") })
+        assertEquals(Fired.Failed(NO_NETWORK), fireWith(offline, WebHook("", "lights", server.url("/a").toString())))
+        assertEquals(0, server.requestCount)
+    }
+
+    @Test
+    fun aHookThatGetsNoAnswerEndsWithinItsLimitAndIsSentOnce() {
+        server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.NO_RESPONSE))
+        val bounded = WebHookActions(store, http.send, limitMillis = 700)
+        val started = System.nanoTime()
+        val result = fireWith(bounded, WebHook("", "lights", server.url("/a").toString())) as Fired.Failed
+        val took = (System.nanoTime() - started) / 1_000_000
+        assertTrue(result.line, result.line.startsWith("may or may not have arrived"))
+        assertTrue("took $took ms", took < 2000)
+        assertEquals(1, server.requestCount)
+    }
+
     @Test
     fun aGetArrivesAsDefined() {
         server.enqueue(MockResponse().setResponseCode(204))
