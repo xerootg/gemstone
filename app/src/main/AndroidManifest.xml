@@ -110,6 +110,17 @@
             <action android:name="android.intent.action.VIEW" />
             <data android:scheme="obtainium" />
         </intent>
+        <!-- The email page writes through whichever apps take a mail address, so they must be visible. -->
+        <intent>
+            <action android:name="android.intent.action.SENDTO" />
+            <data android:scheme="mailto" />
+        </intent>
+        <!-- The mail apps whose accounts the email page opens by name. -->
+        <package android:name="com.google.android.gm" />
+        <package android:name="com.fsck.k9" />
+        <package android:name="net.thunderbird.android" />
+        <package android:name="net.thunderbird.android.beta" />
+        <package android:name="ch.protonmail.android" />
     </queries>
 
     <application

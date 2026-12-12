@@ -256,7 +256,28 @@ with Jetpack Compose. Licensed under the GNU GPL v3.
   a reply action on its notification, a box to reply in. Send hands the typed words to that
   action once, on your tap and never otherwise; what you see after that is whatever the app's
   own notification shows. Nothing about messages is written to storage or to the log.
-- **Calendar**: after messaging on home. The phone's own calendar, so every account the phone
+- **Email**: after messaging on home, one row for each mail account across the owner's mail apps,
+  grouped by app (Gmail, K-9 Mail, Thunderbird, Proton Mail, and any other app that writes mail),
+  each with how much is new. Counts come from the mail notifications up now, with notification
+  access, so each says "new since cleared": it is what the app is notifying about, not the
+  inbox's unread count. Home says under "email", in words, how many are new. A tap opens that
+  account's inbox as closely as its app allows, and holding a row offers "write from" it, rename,
+  hide, move up or down within its app, remove and app info. Accounts the notifications name
+  (the address above the title in Gmail and Proton Mail, the account's name in K-9 and
+  Thunderbird) join by themselves; "find google accounts" picks one of the phone's Google
+  accounts from the system's list (only the one picked becomes visible to the launcher); "add
+  from k-9 mail" and "add from thunderbird" pick an account in that app's own shortcut list,
+  while the launcher is the home app, which lets the launcher open that account's inbox and write
+  from it; "add an account" takes an app, the account as it names it and a name to show. A
+  removed account is not found again by itself. What each app allows, said on the row in one line
+  where it falls short: K-9 Mail and Thunderbird open and write from an account added from their
+  shortcut list; Gmail opens an account only where it lists its own shortcut for it, otherwise on
+  its last account, and always picks the sender itself; Proton Mail opens and writes from the
+  account it has open. A contact's email row, held, offers "write from" each account, the address
+  filled in. The launcher only opens the app's compose screen; it never sends. Accounts are kept as
+  names and addresses with the other settings and go in the export; no subject, sender or text of
+  any mail is read into storage or the log.
+- **Calendar**: after email on home. The phone's own calendar, so every account the phone
   syncs (Google Calendar's included) shows here without signing in to anything; only calendars
   set to show in the calendar app are read, each event marked with its calendar's colour. A twist
   of four sections. "day" shows one day: its date (a tap goes back to today), previous day, new
@@ -653,7 +674,7 @@ with Jetpack Compose. Licensed under the GNU GPL v3.
   file, then asks where to save it through the system's file picker, under the day's date. The
   file holds the server sign-ins (Immich, Home Assistant and the media servers), the YouTube
   Music session, the Google Keep master token, the Vikunja account and its session (the tasks are read again), the Nextcloud account and its app password, the ListenBrainz token and its listens waiting, every automation action and
-  chosen scene and lock, saved places and navigation apps, pins, app names and hiding, the look,
+  chosen scene and lock, saved places and navigation apps, mail accounts, pins, app names and hiding, the look,
   podcast subscriptions with the places in their episodes, ratings (which match songs only on
   the phone they were made on), what is kept offline (the audio is downloaded again), the offline
   and scrobbling choices, earbuds' keys and whether your own fonts are chosen. The key is made

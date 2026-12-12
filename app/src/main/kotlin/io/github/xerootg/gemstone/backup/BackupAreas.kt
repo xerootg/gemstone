@@ -42,7 +42,8 @@ internal class SettingArea(
  * release check's file,
  * which is only what the newest release was when last asked. The Google Keep notes and the
  * Vikunja tasks last read are kept in folders of their own that no area names, so they never go
- * either.
+ * either; nor do the ids the mail apps gave their accounts, kept in a file of their own (they
+ * name the apps as set up on this phone).
  */
 internal val SettingAreas = listOf(
     SettingArea(StoredFiles.SETTINGS, leftOut = { it.startsWith(Prefs.ASKED) }),
