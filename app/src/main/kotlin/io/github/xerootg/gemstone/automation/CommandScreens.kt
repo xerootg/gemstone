@@ -97,16 +97,19 @@ private fun LookWhileInFront(app: GemApp, kind: CommandActions<*>, always: Boole
  */
 @Composable
 fun <T : Command> CommandSection(app: GemApp, kind: CommandActions<T>, focus: String?, open: (Screen) -> Unit, onConfirm: (Confirmation) -> Unit) {
-    val items = kind.store.items.collectAsState().value ?: return GemList(loading = true)
+    val items = kind.store.items.collectAsState().value
     val unreadable by kind.store.unreadable.collectAsState()
     // Passed to each row, so a row greys or comes back as soon as a look says so.
     val look by kind.look.collectAsState()
-    LookWhileInFront(app, kind)
-    // Only for the moment the section takes to go: what to do about it is in settings.
-    if (unreadable) return GemList(empty = kind.unreadableLine)
-    val focused = items.indexOfFirst { "${kind.id}:${it.id}" == focus }
-    val state = rememberLazyListState(initialFirstVisibleItemIndex = focused.coerceAtLeast(0))
-    GemList(state = state) {
+    if (items != null) LookWhileInFront(app, kind)
+    // Made afresh as the commands arrive, so it opens at the focused one; the list itself stays,
+    // so what arrives fades in where the loading line stood.
+    val state = key(items == null) {
+        rememberLazyListState(initialFirstVisibleItemIndex = items?.indexOfFirst { "${kind.id}:${it.id}" == focus }?.coerceAtLeast(0) ?: 0)
+    }
+    // The unreadable line only for the moment the section takes to go: what to do about it is in settings.
+    GemList(state = state, loading = items == null, empty = kind.unreadableLine.takeIf { unreadable }) {
+        if (items == null || unreadable) return@GemList
         items(items, key = { it.id }) { command ->
             val action = kind.action(command, look)
             val menu = listOf(pinEntry(app, action), settingsEntry(open, Screen.CommandForm(kind.id, command.id)))
@@ -264,10 +267,15 @@ fun ShortcutPickerScreen(app: GemApp, open: (Screen) -> Unit) {
         }
     }
     GemScreen("add an app shortcut") {
-        val read = offered ?: return@GemScreen GemList(loading = true)
-        val list = read.list ?: return@GemScreen GemList(empty = shortcutBlockedLine(ShortcutState.NotHome, null).orEmpty())
-        if (list.isEmpty()) return@GemScreen GemList(empty = "no app on this phone offers a shortcut")
-        GemList {
+        val list = offered?.list
+        val empty = when {
+            offered == null -> null
+            list == null -> shortcutBlockedLine(ShortcutState.NotHome, null).orEmpty()
+            list.isEmpty() -> "no app on this phone offers a shortcut"
+            else -> null
+        }
+        GemList(loading = offered == null, empty = empty) {
+            if (list == null) return@GemList
             items(list, key = { (entry, info) -> "${entry.key}|${info.id}" }) { (entry, info) ->
                 val label = info.shortLabel?.toString()?.takeIf { it.isNotBlank() } ?: info.id
                 GemRow(label, detail = entry.label) {

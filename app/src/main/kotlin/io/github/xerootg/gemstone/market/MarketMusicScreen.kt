@@ -81,7 +81,7 @@ fun MarketMusicScreen(app: GemApp, open: (Screen, HeroOrigin?) -> Unit) {
 private fun CoverGrid(app: GemApp, name: String, empty: String, providers: List<MarketProvider>, actions: MarketActions, copy: Any? = null, ask: ShelfAsk<MarketAlbum>) {
     val shelf = rememberShelf(name, providers, copy = copy, ask = ask)
     val recovery = rememberRecovery(app, actions.open)
-    GemList {
+    GemList(loading = shelf.parts == null) {
         shelfParts(shelf, empty = empty, none = NoMusicCatalogue, recovery = recovery) { part ->
             items(part.items.chunked(2)) { pair ->
                 Row {
@@ -101,7 +101,7 @@ private fun CoverGrid(app: GemApp, name: String, empty: String, providers: List<
 private fun Picks(app: GemApp, providers: List<MarketProvider>, actions: MarketActions, copy: Any?) {
     val shelf = rememberShelf("picks", providers, copy = copy) { provider, page -> provider.music?.picks(page) }
     val recovery = rememberRecovery(app, actions.open)
-    GemList {
+    GemList(loading = shelf.parts == null) {
         shelfParts(shelf, empty = "no picks here", none = NoMusicCatalogue, recovery = recovery) { part ->
             items(part.items) { album ->
                 val name = rememberPlace()

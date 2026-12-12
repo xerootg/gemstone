@@ -167,7 +167,7 @@ private fun AppList(app: GemApp, all: List<Lists>, name: String, revision: List<
         list?.let { provider.apps?.apps(it, page) }
     }
     val recovery = rememberRecovery(app, open)
-    GemList {
+    GemList(loading = shelf.parts == null) {
         shelfParts(shelf, empty = "no apps on this list", none = NoAppCatalogue, recovery = recovery, pullable = true) { part -> appRows(part, open) }
     }
 }
@@ -177,7 +177,7 @@ private fun AppList(app: GemApp, all: List<Lists>, name: String, revision: List<
 private fun CategoryList(app: GemApp, providers: List<MarketProvider>, revision: List<Int>, open: (Screen, HeroOrigin?) -> Unit) {
     val shelf = rememberShelf(Categories, providers, copy = revision) { provider, page -> provider.apps?.categories(page) }
     val recovery = rememberRecovery(app, open)
-    GemList {
+    GemList(loading = shelf.parts == null) {
         shelfParts(shelf, empty = "no categories", none = NoAppCatalogue, recovery = recovery, pullable = true) { part ->
             items(part.items) { list ->
                 val place = rememberPlace()
@@ -205,13 +205,14 @@ fun MarketAppCategoryPage(app: GemApp, providerId: String, list: MarketAppList, 
     Box(Modifier.fillMaxSize()) {
         MarketBackdrop(rememberBackdropPicture(rememberProviders(app)))
         GemScreen(list.name.lowercase()) {
-            // A plain list page: its content already starts at the list's top.
-            if (provider == null) return@GemScreen if (ready) GemList(empty = NoLongerSetUp) else GemList(loading = true)
+            // A plain list page: its content already starts at the list's top. One list through
+            // every state, waiting on the sources and then on the shelf, so its apps fade in once.
+            val gone = provider == null && ready
             Column(Modifier.fillMaxSize().nestedScroll(pull)) {
                 CatalogueLines(providers)
                 HoldTiming {
-                    GemList {
-                        shelfParts(shelf, empty = "no apps in this category", none = NoAppCatalogue, recovery = recovery, pullable = true) { part -> appRows(part, open) }
+                    GemList(loading = !gone && shelf.parts == null, empty = NoLongerSetUp.takeIf { gone }) {
+                        if (!gone) shelfParts(shelf, empty = "no apps in this category", none = NoAppCatalogue, recovery = recovery, pullable = true) { part -> appRows(part, open) }
                     }
                 }
             }

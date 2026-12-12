@@ -69,39 +69,39 @@ fun PictureFolderScreen(app: GemApp, folder: PictureFolder, open: (Screen, HeroO
         )
         // The grid starts at the list line by itself.
         Box(Modifier.fillMaxSize().gemContent()) {
-            when (val built = source) {
-                null -> PictureGrid(0, line = null, loading = true) {}
-                else -> HoldTiming { FolderGrid(app, built, folder, open) }
-            }
+            HoldTiming { FolderGrid(app, source, folder, open) }
         }
     }
 }
 
+/** The folder's grid, loading while there is no [source] yet: one grid throughout, so its pictures fade in once. */
 @Composable
-private fun FolderGrid(app: GemApp, source: ImmichSource, folder: PictureFolder, open: (Screen, HeroOrigin?) -> Unit) {
+private fun FolderGrid(app: GemApp, source: ImmichSource?, folder: PictureFolder, open: (Screen, HeroOrigin?) -> Unit) {
     val palette = LocalPalette.current
     val overlay = LocalOverlay.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     // The source read again (counts refreshed), the grid reads the folder again too.
-    val revision by source.revision.collectAsState()
-    val fresh = remember(source, folder, revision) { app.pictures.list(source, folder) }
+    val revision = source?.revision?.collectAsState()?.value
+    val fresh = remember(source, folder, revision) { source?.let { app.pictures.list(it, folder) } }
     // The grid keeps drawing what it had until the fresh read's first pictures land, so coming
     // back to the app after a while does not empty it and drop the owner back to the top.
     var list by remember(source, folder) { mutableStateOf(fresh) }
     LaunchedEffect(fresh) {
+        if (fresh == null) return@LaunchedEffect
         fresh.more()
         snapshotFlow { fresh.items }.first { it != null }
         list = fresh
     }
     var shareLine by remember { mutableStateOf<String?>(null) }
-    val items = list.items.orEmpty()
+    val items = list?.items.orEmpty()
+    val done = list?.done == true
     // A fresh read that fails says so over what is still shown, and its retry is the one asked.
-    val failing = if (fresh.trouble != null) fresh else list
-    val trouble = failing.trouble
+    val failing = if (fresh?.trouble != null) fresh else list
+    val trouble = failing?.trouble
     // One share at a time: a second of the same picture would write over the first's file.
     val share: (Picture) -> Unit = { picture ->
-        if (shareLine != Sharing) {
+        if (source != null && shareLine != Sharing) {
             shareLine = Sharing
             scope.launch { shareLine = app.pictureShare.share(context, source, picture.id) }
         }
@@ -115,15 +115,15 @@ private fun FolderGrid(app: GemApp, source: ImmichSource, folder: PictureFolder,
     val line: (@Composable () -> Unit)? = when {
         shareLine == Sharing -> { { Status(waiting(Sharing)) } }
         shareLine != null -> { { Status(shareLine.orEmpty()) } }
-        trouble != null -> { { Status(troubleLine(trouble), Modifier.gemPress(highlight = palette.text) { app.sources.retry(); failing.retry() }) } }
-        items.isEmpty() && list.done -> { { Status("nothing in here") } }
+        trouble != null -> { { Status(troubleLine(trouble), Modifier.gemPress(highlight = palette.text) { app.sources.retry(); failing?.retry() }) } }
+        items.isEmpty() && done -> { { Status("nothing in here") } }
         else -> null
     }
-    PictureGrid(items.size, line, loading = list.items == null && line == null, onNearEnd = list::more) { index ->
+    PictureGrid(items.size, line, loading = list?.items == null && line == null, onNearEnd = { list?.more() }) { index ->
         val picture = items[index]
         PictureTile(
             picture.artwork,
-            description = "${if (picture.video) "video" else "picture"} ${index + 1}${if (list.done) " of ${items.size}" else ""}",
+            description = "${if (picture.video) "video" else "picture"} ${index + 1}${if (done) " of ${items.size}" else ""}",
             video = picture.video,
             onLongClick = {
                 val blocked = if (picture.video) NoVideoShare else null

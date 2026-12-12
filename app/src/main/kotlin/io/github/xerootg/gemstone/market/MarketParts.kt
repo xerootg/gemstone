@@ -128,7 +128,8 @@ internal fun <T> rememberAnswer(vararg keys: Any?, ask: suspend () -> MarketResu
  * items, and under them comes one line, whichever fits: why the last read failed (tap to ask
  * again where that can help, or to sign in again), [empty] for a provider with nothing, the loading line while a read
  * is out, or the expand button that reads the next page. [none] stands for the whole shelf when
- * no provider has it. On a [pullable] page, each app catalogue's heading also offers a screen
+ * no provider has it. Until the shelf's first read is in it lists nothing: its list is then
+ * [loading][io.github.xerootg.gemstone.ui.GemList], so the parts fade in as they arrive. On a [pullable] page, each app catalogue's heading also offers a screen
  * reader what pulling the list down does: bringing the catalogue's copy up to date. A line that
  * stands for the whole shelf comes where its first heading would.
  */
@@ -140,7 +141,7 @@ internal fun <T> LazyListScope.shelfParts(
     pullable: Boolean = false,
     body: LazyListScope.(ShelfPart<T>) -> Unit,
 ) {
-    val parts = shelf.parts ?: return item { Status("loading", busy = true) }
+    val parts = shelf.parts ?: return
     if (parts.isEmpty()) return item { Status(none) }
     for (part in parts) {
         val freshen = part.provider.apps?.takeIf { pullable }?.let { shelves -> { shelves.freshen(force = true) } }

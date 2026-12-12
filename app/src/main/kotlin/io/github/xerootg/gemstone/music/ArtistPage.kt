@@ -158,8 +158,9 @@ fun ArtistPage(app: GemApp, artist: Artist, open: (Screen, HeroOrigin?) -> Unit)
                 GemPivot(Sections, caption = artist.name) { page ->
                     when (page) {
                         // The owner's own albums and songs fade in under the toolbar as they arrive;
-                        // until then faint covers, or the loading line, stand where they will be.
-                        0 -> GemList(loading = albums == null, placeholder = LoadingLook.Covers) {
+                        // until then faint covers, or the loading line, stand where they will be:
+                        // the covers under the room of the heading that comes with the albums.
+                        0 -> GemList(loading = albums == null, placeholder = LoadingLook.Covers, standInLead = AlbumHeadingRoom) {
                             toolbar(actions, artist, mixBlocked)
                             // The catalogue's part waits on the owner's own, which it leaves out.
                             if (albums != null) {

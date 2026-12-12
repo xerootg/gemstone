@@ -60,7 +60,7 @@ fun TopAlbumsScreen(app: GemApp, open: (Screen, HeroOrigin?) -> Unit) {
             if (choice == null) provider.music?.topAlbums(page) else provider.music?.genreAlbums(choice.genre, page)
         }
         val recovery = rememberRecovery(app, open)
-        GemList {
+        GemList(loading = shelf.parts == null) {
             shelfParts(shelf, empty = "no albums here", none = NoMusicCatalogue, recovery = recovery) { part ->
                 items(part.items) { album ->
                     val name = rememberPlace()
@@ -90,7 +90,7 @@ fun TopSongsScreen(app: GemApp, open: (Screen, HeroOrigin?) -> Unit) {
         val listed = shelf.parts.orEmpty().flatMap(ShelfPart<MarketSong>::items)
         val onPhone = app.offline.rememberOnPhone()
         HoldTiming(GemMotion.SocialHoldMenu) {
-            GemList {
+            GemList(loading = shelf.parts == null) {
                 // The toolbar's gap is the one the shelf's first heading or line hangs in, so the
                 // rows start as close under it as a list's do under its top, after the list's gap.
                 item {
@@ -161,7 +161,7 @@ private fun Genres(app: GemApp, providers: List<MarketProvider>, chosen: GenreCh
     val recovery = rememberRecovery(app, open)
     val all = rememberPlace()
     // One group of which one is picked, to a screen reader.
-    GemList(Modifier.semantics { selectableGroup() }) {
+    GemList(Modifier.semantics { selectableGroup() }, loading = shelf.parts == null) {
         item { NameRow("all genres", all, selected = chosen == null) { pick(null) } }
         genreRows(shelf, chosen, recovery, pick)
     }

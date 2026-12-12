@@ -50,6 +50,17 @@ class GemListRuleTest {
     }
 
     @Test
+    fun aListThatWaitsIsOneListThroughTheWait() {
+        // A wait in a list of its own mounts a fresh list when the rows come, so they never fade in.
+        // The automation page waits before its twist is built, and a link's form for the link to
+        // edit: neither is a list whose rows arrive.
+        val early = Regex("""return\S* (GemScreen\(\w+\) \{ )?(GemList|GemGrid|PictureGrid)\((0, line = null, )?loading = true""")
+        assertEquals(emptyList<String>(), found(early, setOf("ui/GemList.kt", "automation/AutomationScreen.kt", "chats/ChatLinkScreens.kt")))
+        // Nor does a catalogue's shelf put out a loading line of its own inside the list.
+        assertEquals(emptyList<String>(), found(Regex("""parts \?: return item""")))
+    }
+
+    @Test
     fun aListThatHoldsATextBoxIsAForm() {
         val boxes = Regex("""\bGemTextBox\(""")
         val forms = Regex("""\b(GemList|SectionList)\([^{\n]*form = true|\bForm \{""")

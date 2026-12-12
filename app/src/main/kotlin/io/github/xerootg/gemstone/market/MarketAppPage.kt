@@ -323,7 +323,7 @@ internal fun sizeWords(bytes: Long): String = when {
 private fun Screenshots(app: GemApp, provider: MarketProvider, entry: MarketApp, open: (Screen, HeroOrigin?) -> Unit) {
     val shelf = rememberShelf("screenshots", listOf(provider), entry.key) { it, page -> it.apps?.screenshots(entry.key, page) }
     val recovery = rememberRecovery(app, open)
-    GemList {
+    GemList(loading = shelf.parts == null) {
         shelfParts(shelf, empty = "no screenshots", none = "no screenshots", recovery = recovery) { part ->
             items(part.items.chunked(2)) { pair ->
                 Row {

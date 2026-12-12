@@ -6,6 +6,7 @@ import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -89,6 +90,21 @@ fun Modifier.scrollBar(state: LazyListState): Modifier = composed {
             ?: return@scrollBar null
         listScrollFraction(above, below)
     }
+}
+
+/**
+ * The bar down the right edge of a lazy grid while it scrolls; see [scrollBar]. The tiles of a row
+ * share its top, so counting tiles rather than rows above and below gives the same fraction.
+ */
+fun Modifier.scrollBar(state: LazyGridState): Modifier = scrollBar({ state.isScrollInProgress }) {
+    val info = state.layoutInfo
+    if (!state.canScrollForward && !state.canScrollBackward) return@scrollBar null
+    if (!state.canScrollBackward) return@scrollBar 0f
+    if (!state.canScrollForward) return@scrollBar 1f
+    val shown = info.visibleItemsInfo.map { ListSpan(it.index, it.offset.y, it.size.height) }
+    val (above, below) = hiddenItems(shown, info.totalItemsCount, info.viewportStartOffset, info.viewportEndOffset, emptySet())
+        ?: return@scrollBar null
+    listScrollFraction(above, below)
 }
 
 /** The places of a list's items seen with no height, kept while its length stays the same. */

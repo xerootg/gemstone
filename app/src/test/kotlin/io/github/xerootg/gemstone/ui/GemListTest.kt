@@ -42,6 +42,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import io.github.xerootg.gemstone.TestRecomposer
+import io.github.xerootg.gemstone.music.AlbumHeadingRoom
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
@@ -162,6 +163,39 @@ class GemListTest {
             assertEquals((56f + at * StandInPitch) * unit, item.offset.toFloat(), 2f)
             assertEquals(StandInPitch * unit, item.size.toFloat(), 2f)
         }
+    }
+
+    @Test
+    fun coversUnderAHeadingThatComesWithTheRowsStandWhereTheFirstRowWillBe() {
+        // An artist's albums: a toolbar, then once they arrive the albums heading and the rows.
+        val state = LazyListState()
+        val loading = mutableStateOf(true)
+        var unit = 0f
+        compose {
+            unit = with(LocalDensity.current) { gemUnits(1f).toPx() }
+            CompositionLocalProvider(LocalContentStart provides ListTop) {
+                GemList(state = state, loading = loading.value, placeholder = LoadingLook.Covers, standInLead = AlbumHeadingRoom) {
+                    item { Box(Modifier.height(gemUnits(56f))) }
+                    if (!loading.value) {
+                        item { Heading("2 albums", room = AlbumHeadingRoom) }
+                        items(listOf(1, 2)) { Box(Modifier.height(gemUnits(StandInPitch))) }
+                    }
+                }
+            }
+        }
+        val cover = state.layoutInfo.visibleItemsInfo[2]
+        assertEquals((56f + AlbumHeadingRoom) * unit, cover.offset.toFloat(), 2f)
+        loading.value = false
+        frame()
+        val row = state.layoutInfo.visibleItemsInfo[2]
+        assertEquals(cover.offset.toFloat(), row.offset.toFloat(), 2f)
+    }
+
+    @Test
+    fun theCoversAreHeardAsLoadingOnce() {
+        compose { GemList(loading = true, placeholder = LoadingLook.Covers) }
+        val said = nodes().flatMap { it.config.getOrElse(SemanticsProperties.ContentDescription) { emptyList() } }
+        assertEquals(listOf("loading"), said)
     }
 
     @Test
@@ -287,6 +321,29 @@ class GemListTest {
     }
 
     @Test
+    fun onAFormAFingerDrawnFromTheTextBoxKeepsTheKeyboard() {
+        // As when it is held to select text and then drawn on to extend the selection.
+        val focused = mutableStateOf(false)
+        val ask = FocusRequester()
+        var box = 0f
+        compose {
+            GemList(form = true) {
+                item {
+                    GemTextBox("one\ntwo\nthree", {}, "body", Modifier.focusRequester(ask).onFocusChanged { focused.value = it.isFocused }.onGloballyPositioned { box = it.positionInRoot().y + it.size.height / 2f }, kind = EntryKind.Literal)
+                }
+                items((1..60).toList()) { Box(Modifier.fillMaxWidth().height(gemUnits(48f))) }
+            }
+        }
+        ask.requestFocus()
+        frame()
+        assertTrue(focused.value)
+        drag(100f, box, 200f, holdFirst = 600)
+        assertTrue(focused.value)
+        drag(100f, box, -200f)
+        assertTrue(focused.value)
+    }
+
+    @Test
     fun onAFormTheListScrollingByItselfKeepsTheKeyboard() {
         // As when it brings a focused box clear of a keyboard that has just come up.
         val focused = mutableStateOf(false)
@@ -395,16 +452,17 @@ class GemListTest {
         frame()
     }
 
-    /** A finger drawn [dy] pixels up or down from ([x], [y]) over a few frames. */
-    private fun drag(x: Float, y: Float, dy: Float) {
+    /** A finger held [holdFirst] millis and then drawn [dy] pixels up or down from ([x], [y]) over a few frames. */
+    private fun drag(x: Float, y: Float, dy: Float, holdFirst: Long = 0) {
         val down = SystemClock.uptimeMillis()
         touch(down, down, MotionEvent.ACTION_DOWN, x, y)
+        if (holdFirst > 0) shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(holdFirst))
         val steps = 10
         for (step in 1..steps) {
             shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(16))
-            touch(down, down + step * 16L, MotionEvent.ACTION_MOVE, x, y + dy * step / steps)
+            touch(down, down + holdFirst + step * 16L, MotionEvent.ACTION_MOVE, x, y + dy * step / steps)
         }
-        touch(down, down + (steps + 1) * 16L, MotionEvent.ACTION_UP, x, y + dy)
+        touch(down, down + holdFirst + (steps + 1) * 16L, MotionEvent.ACTION_UP, x, y + dy)
         frame()
     }
 

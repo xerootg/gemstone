@@ -45,13 +45,16 @@ import kotlinx.coroutines.launch
  */
 @Composable
 fun WebHookSection(app: GemApp, focus: String?, open: (Screen) -> Unit, onConfirm: (Confirmation) -> Unit) {
-    val hooks = app.automation.hooks.hooks.collectAsState().value ?: return GemList(loading = true)
+    val hooks = app.automation.hooks.hooks.collectAsState().value
     val unreadable by app.automation.hooks.unreadable.collectAsState()
-    // Only for the moment the section takes to go: what to do about it is in settings.
-    if (unreadable) return GemList(empty = WebHookStore.UNREADABLE)
-    val focused = hooks.indexOfFirst { webHookActionId(it.id) == focus }
-    val state = rememberLazyListState(initialFirstVisibleItemIndex = focused.coerceAtLeast(0))
-    GemList(state = state) {
+    // Made afresh as the hooks arrive, so it opens at the focused one; the list itself stays,
+    // so what arrives fades in where the loading line stood.
+    val state = key(hooks == null) {
+        rememberLazyListState(initialFirstVisibleItemIndex = hooks?.indexOfFirst { webHookActionId(it.id) == focus }?.coerceAtLeast(0) ?: 0)
+    }
+    // The unreadable line only for the moment the section takes to go: what to do about it is in settings.
+    GemList(state = state, loading = hooks == null, empty = WebHookStore.UNREADABLE.takeIf { unreadable }) {
+        if (hooks == null || unreadable) return@GemList
         items(hooks, key = { it.id }) { hook ->
             val action = hook.action
             val menu = listOf(pinEntry(app, action), settingsEntry(open, Screen.WebHookForm(hook.id)))

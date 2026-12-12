@@ -62,10 +62,7 @@ fun PicturesScreen(app: GemApp, open: (Screen, HeroOrigin?) -> Unit) {
         HoldTiming {
             GemPivot(Sections) { page ->
                 // The account's source is built off the main thread; until then the section is loading.
-                when (val built = source) {
-                    null -> PictureGrid(0, line = null, loading = true) {}
-                    else -> FolderSection(app, built, albums = page == 0, open)
-                }
+                FolderSection(app, source, albums = page == 0, open)
             }
         }
     }
@@ -78,14 +75,15 @@ private sealed interface Folders {
     class Failed(val trouble: SourceTrouble) : Folders
 }
 
-/** One section's grid of folders: the albums, or the months of the timeline. */
+/** One section's grid of folders: the albums, or the months of the timeline; loading while there is no [source] yet. */
 @Composable
-private fun FolderSection(app: GemApp, source: ImmichSource, albums: Boolean, open: (Screen, HeroOrigin?) -> Unit) {
+private fun FolderSection(app: GemApp, source: ImmichSource?, albums: Boolean, open: (Screen, HeroOrigin?) -> Unit) {
     val palette = LocalPalette.current
     val overlay = LocalOverlay.current
-    val revision by source.revision.collectAsState()
+    val revision = source?.revision?.collectAsState()?.value
     var attempt by remember { mutableIntStateOf(0) }
     val folders by produceState<Folders>(Folders.Loading, source, revision, attempt) {
+        if (source == null) return@produceState
         value = try {
             Folders.Shown(if (albums) source.albums() else source.months())
         } catch (e: CancellationException) {
@@ -117,7 +115,7 @@ private fun FolderSection(app: GemApp, source: ImmichSource, albums: Boolean, op
         var cover by remember(source, folder.key, folder.cover) { mutableStateOf(folder.cover) }
         LaunchedEffect(source, folder.key, folder.cover) {
             if (cover == null) cover = try {
-                source.coverOf(folder)
+                source?.coverOf(folder)
             } catch (e: ServerException) {
                 null
             }

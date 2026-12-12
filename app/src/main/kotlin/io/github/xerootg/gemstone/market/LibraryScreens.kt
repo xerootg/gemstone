@@ -109,7 +109,7 @@ fun MarketLibraryScreen(app: GemApp, shelf: LibraryShelf, open: (Screen, HeroOri
                         val listed = songs.parts.orEmpty().flatMap(ShelfPart<MarketSong>::items)
                         val onPhone = app.offline.rememberOnPhone()
                         HoldTiming(GemMotion.SocialHoldMenu) {
-                            GemList {
+                            GemList(loading = songs.parts == null) {
                                 item {
                                     GemToolbar(
                                         listOf(ToolbarAction(GemIcon.Play, "play these songs", enabled = listed.any { it.track != null }) { actions.play(listed) }),
@@ -131,7 +131,7 @@ fun MarketLibraryScreen(app: GemApp, shelf: LibraryShelf, open: (Screen, HeroOri
                         val albums = rememberShelf("library-${shelf.name}", mine, copy = libraries.revision) { provider, page ->
                             if (shelf == LibraryShelf.Playlists) provider.library?.savedPlaylists(page) else provider.library?.savedAlbums(page)
                         }
-                        GemList {
+                        GemList(loading = albums.parts == null) {
                             shelfParts(albums, empty = if (shelf == LibraryShelf.Playlists) "no playlists" else "no saved albums", none = NoLibrary, recovery = recovery) { part ->
                                 items(part.items) { album ->
                                     val name = rememberPlace()
@@ -147,7 +147,7 @@ fun MarketLibraryScreen(app: GemApp, shelf: LibraryShelf, open: (Screen, HeroOri
                         val artists = rememberShelf("library-artists", mine, copy = libraries.revision) { provider, page -> provider.library?.followedArtists(page) }
                         // A catalogue that names no artist of the owner's is matched by name, as related artists are.
                         val owned = rememberMedia(app.library) { artists() }.orEmpty()
-                        GemList {
+                        GemList(loading = artists.parts == null) {
                             shelfParts(artists, empty = "no followed artists", none = NoLibrary, recovery = recovery) { part ->
                                 items(part.items) { found ->
                                     val place = rememberPlace()

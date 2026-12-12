@@ -49,6 +49,9 @@ import io.github.xerootg.gemstone.motion.gemContent
 import io.github.xerootg.gemstone.ui.Status
 import io.github.xerootg.gemstone.ui.Explain
 
+/** Where a conversation's messages start, under who it is with, in units. */
+private const val ConversationTop = 140f
+
 /**
  * One conversation: who it is with and in which app, then the messages its notification
  * carries, oldest first. Under them, a box to reply in when the app put a reply action on the
@@ -56,9 +59,6 @@ import io.github.xerootg.gemstone.ui.Explain
  * notification goes away, or comes back for someone else, the page says it has gone, keeps what
  * it last showed, dimmed, and offers the app.
  */
-/** Where a conversation's messages start, under who it is with, in units. */
-private const val ConversationTop = 140f
-
 @Composable
 fun ConversationScreen(app: GemApp, screen: Screen.Conversation) {
     val inbox = rememberInbox(app)

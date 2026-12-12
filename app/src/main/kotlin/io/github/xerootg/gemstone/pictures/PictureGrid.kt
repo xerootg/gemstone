@@ -16,7 +16,7 @@ import androidx.compose.ui.Modifier
 import io.github.xerootg.gemstone.ui.gemUnits
 
 /** Where the grid starts under the top of its area, the line above it keeping its room. */
-private const val GridTop = 45f
+internal const val GridTop = 45f
 
 /** How near the end, in rows, the grid asks for more. */
 private const val AheadRows = 4

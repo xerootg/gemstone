@@ -8,6 +8,7 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.tappableElement
 import androidx.compose.ui.platform.LocalDensity
@@ -47,6 +48,8 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.toSize
 import io.github.xerootg.gemstone.motion.GemMotion
 import io.github.xerootg.gemstone.motion.Settle
@@ -68,13 +71,16 @@ const val RunOut = 64f
 
 /**
  * How far the foot of a list keeps clear of the bottom of the screen: the navigation bar's
- * height, or that of a taller bar the system reports only as tappable, whichever is more.
+ * height, or that of a taller bar the system reports only as tappable, whichever is more. A list
+ * already lifted [aboveKeyboard] keeps only what of that the keyboard does not cover, so the bar
+ * under an open keyboard is not counted twice.
  */
 @Composable
-fun listFoot(): Dp {
+fun listFoot(aboveKeyboard: Boolean = false): Dp {
     val density = LocalDensity.current
-    val bottom = maxOf(WindowInsets.navigationBars.getBottom(density), WindowInsets.tappableElement.getBottom(density))
-    return with(density) { bottom.toDp() }
+    val bars = maxOf(WindowInsets.navigationBars.getBottom(density), WindowInsets.tappableElement.getBottom(density))
+    val keyboard = if (aboveKeyboard) WindowInsets.ime.getBottom(density) else 0
+    return with(density) { (bars - keyboard).coerceAtLeast(0).toDp() }
 }
 
 /** How long the rows that arrive after a list has been loading take to fade in, in frames. */
@@ -122,7 +128,8 @@ val listLine: Float
  * that edge and draws no bar, as the index already tells where it is.
  *
  * While [loading] it shows, after whatever [content] already holds (a toolbar, a heading), the
- * [placeholder]: the counting loading line or faint covers where the first album rows will be.
+ * [placeholder]: the counting loading line or faint covers where the first album rows will be,
+ * [standInLead] units below it, the room of a heading that comes only with the rows.
  * When loading ends, everything that was not there meanwhile fades in as one block over
  * [ArrivalFrames] frames, whatever the page's own move is doing, if a stand-in was ever seen; rows
  * that come before the loading line has held back for its moment show at once, as does every row
@@ -138,6 +145,7 @@ fun GemList(
     top: Float = listLine,
     loading: Boolean = false,
     placeholder: LoadingLook = LoadingLook.Line,
+    standInLead: Float = 0f,
     empty: CharSequence? = null,
     form: Boolean = false,
     index: Boolean = false,
@@ -153,16 +161,17 @@ fun GemList(
                 .then(if (form) Modifier.imePadding().then(taps) else Modifier)
                 .then(if (index) Modifier.padding(end = scrubberWidth()) else Modifier.scrollBar(state)),
             state,
-            contentPadding = PaddingValues(top = gemUnits(ListLead), bottom = listFoot() + gemUnits(RunOut)),
+            contentPadding = PaddingValues(top = gemUnits(ListLead), bottom = listFoot(aboveKeyboard = form) + gemUnits(RunOut)),
         ) {
             val counted = ArrivingList(this, arrival)
             counted.content()
             if (empty != null && !loading) counted.item(key = EmptyKey) { Status(empty) }
             if (loading) {
                 arrival.held = counted.count
+                if (standInLead > 0f) item(key = "$LoadingKey-lead") { Box(Modifier.height(gemUnits(standInLead))) }
                 when (placeholder) {
                     LoadingLook.Line -> item(key = LoadingKey) { Status("loading", busy = true) }
-                    LoadingLook.Covers -> items(StandInCovers, key = { "$LoadingKey$it" }) { StandInCoverBox() }
+                    LoadingLook.Covers -> items(StandInCovers, key = { "$LoadingKey$it" }) { StandInCoverBox(spoken = it == 0) }
                 }
             }
         }
@@ -173,7 +182,8 @@ fun GemList(
  * The grid twin of [GemList]: the same start, room at the foot, loading line, late fade and empty
  * line, in [columns]. A grid shows nothing of its own while it waits, so when its tiles arrive the
  * whole grid fades in as one block. A grid whose tiles carry no inset of their own at the top
- * passes its own [lead]. It has no scroll bar, as the grids here carry the alphabet index instead.
+ * passes its own [lead]. Like the list, an [index] grid leaves room for the alphabet and any other
+ * shows the scroll bar.
  */
 @Composable
 fun GemGrid(
@@ -196,7 +206,7 @@ fun GemGrid(
         modifier
             .fillMaxSize()
             .padding(top = gemUnits(listOffset(top, start)))
-            .then(if (index) Modifier.padding(end = scrubberWidth()) else Modifier)
+            .then(if (index) Modifier.padding(end = scrubberWidth()) else Modifier.scrollBar(state))
             .graphicsLayer { alpha = if (loading) 1f else arrival.alphaOf(0) },
         state,
         contentPadding = PaddingValues(top = gemUnits(lead), bottom = listFoot() + gemUnits(RunOut)),
@@ -211,10 +221,14 @@ fun GemGrid(
 private const val EmptyKey = "gem-list-empty"
 private const val LoadingKey = "gem-list-loading"
 
-/** A faint square where an album row's cover will be, as tall as the row. */
+/**
+ * A faint square where an album row's cover will be, as tall as the row. The first is [spoken] as
+ * loading, so a screen reader hears what the loading line would have said, once for the group.
+ */
 @Composable
-private fun StandInCoverBox() {
-    Box(Modifier.height(gemUnits(StandInPitch))) {
+private fun StandInCoverBox(spoken: Boolean) {
+    val said = if (spoken) Modifier.semantics { contentDescription = "loading" } else Modifier
+    Box(Modifier.height(gemUnits(StandInPitch)).then(said)) {
         Box(Modifier.size(gemUnits(StandInCover)).background(LocalPalette.current.text.copy(alpha = FaintSquare)))
     }
 }
@@ -338,7 +352,8 @@ fun Modifier.formField(): Modifier = composed {
  * The keyboard handling of a form, for a list or any other scrolling block that holds text boxes:
  * its text boxes are made known to it, and [content] is handed the modifier to put on the block,
  * which takes the keyboard away at a tap anywhere in it but on a text box (a row, a button or the
- * empty space between them) and as soon as a finger starts to move it up or down. Only a finger
+ * empty space between them) and as soon as a finger starts to move it up or down, unless that
+ * finger came down on a text box, where it may be selecting text or moving the cursor. Only a finger
  * counts: when the block scrolls by itself, as it does to keep a focused box clear of the keyboard
  * that has just come up, the keyboard stays. It only watches, so whatever was touched still does
  * what it does. When not [enabled], [content] gets a plain modifier and the keyboard is left alone.
@@ -356,13 +371,15 @@ private fun Modifier.formTouches(fields: FormFields): Modifier = composed {
     onGloballyPositioned { holder.at = it }.pointerInput(fields) {
         awaitEachGesture {
             val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+            // Moving from a text box draws a selection or the cursor, and must not end the editing.
+            val onField = holder.at?.let { fields.hit(it, down.position) } == true
             val slop = viewConfiguration.touchSlop
             while (true) {
                 val change = awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull { it.id == down.id } ?: break
                 val moved = change.position - down.position
                 // Past the slop up or down, the finger is scrolling; sideways it is turning the page.
                 if (abs(moved.y) > slop) {
-                    focus.clearFocus()
+                    if (!onField) focus.clearFocus()
                     break
                 }
                 if (moved.getDistance() > slop) break
