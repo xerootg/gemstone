@@ -7,7 +7,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -119,18 +118,31 @@ private fun NothingChosen(app: GemApp, haStatus: Automation.HaStatus, updates: L
 private fun FailurePrompts(app: GemApp, onConfirm: (Confirmation) -> Unit) {
     val overlay = LocalOverlay.current
     val firer = app.automation.firer
-    var asked by remember { mutableLongStateOf(firer.latest) }
+    // Firings started before the page opened are not asked about; after that each failure is
+    // asked about once, by its own number, since firings can end in any order.
+    val opened = remember { firer.latest }
+    val asked = remember { HashSet<Long>() }
     val feedback by firer.feedback.collectAsState()
     LaunchedEffect(feedback) {
-        val failed = feedback.values.filter { it.failed && it.firing > asked && it.action != null }.maxByOrNull { it.firing } ?: return@LaunchedEffect
-        asked = failed.firing
+        val failures = feedback.values.filter { it.failed && it.firing > opened && it.firing !in asked && it.action != null }
+        // Several at once (rare): the latest asks, and the others say why on their own rows.
+        asked += failures.map { it.firing }
+        val failed = failures.maxByOrNull { it.firing } ?: return@LaunchedEffect
         val fired = failed.action ?: return@LaunchedEffect
         val now = app.automation.current(fired)
         val label = if (now.verb == fired.verb) "try again: ${now.verb}" else now.verb
-        val again = when (val decided = tap(now)) {
-            is Tap.Fire -> MenuAction(label) { firer.fire(decided.request) }
-            is Confirmation -> MenuAction(label) { onConfirm(decided) }
-            is Tap.Wait -> MenuAction(label, blocked = decided.line) {}
+        // Decided again when chosen, from the action as it stands then, not as it stood when
+        // the menu opened. One that has to wait by then, or has turned into another action than
+        // the entry names, does nothing: the entry never does what it does not say, and the row
+        // says where things stand.
+        val again = MenuAction(label, blocked = (tap(now) as? Tap.Wait)?.line) {
+            val then = app.automation.current(fired)
+            if (then.verb != now.verb) return@MenuAction
+            when (val decided = tap(then)) {
+                is Tap.Fire -> firer.fire(decided.request)
+                is Confirmation -> onConfirm(decided)
+                is Tap.Wait -> Unit
+            }
         }
         // Off the main thread: whether the app is there is a package lookup.
         val haApp = if (fired.provider == HA_PROVIDER) withContext(Dispatchers.IO) { haAppEntry(app) } else null

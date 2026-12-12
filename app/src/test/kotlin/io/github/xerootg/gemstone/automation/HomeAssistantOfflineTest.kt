@@ -128,6 +128,10 @@ class HomeAssistantOfflineTest {
         val plan = planRoute(HaAddresses(outsideUrl, homeUrl), net, LastWay(Way.HOME, "wifi", failed = true))
         assertTrue(plan.race)
         assertEquals(listOf(Way.HOME, Way.OUTSIDE), plan.attempts.map(Attempt::way))
+        // A failure on other networks is not this one's: home first, one at a time.
+        val elsewhere = planRoute(HaAddresses(outsideUrl, homeUrl), net, LastWay(Way.HOME, "cellular", failed = true))
+        assertFalse(elsewhere.race)
+        assertEquals(Way.HOME, elsewhere.attempts.first().way)
     }
 
     @Test
@@ -211,6 +215,40 @@ class HomeAssistantOfflineTest {
         runBlocking { client.states() }
         val took = (System.nanoTime() - started) / 1_000_000
         assertTrue("took $took ms", took < 2000)
+        assertEquals(Way.OUTSIDE, route.lastWay.value?.way)
+    }
+
+    @Test
+    fun aRaceWonAtHomeDoesNotWaitForAStalledOutsideBody() {
+        home.policy = SocketPolicy.DISCONNECT_AFTER_REQUEST
+        outside.policy = SocketPolicy.DISCONNECT_AFTER_REQUEST
+        val route = route()
+        val client = client(route)
+        runCatching { runBlocking { client.states() } }
+        assertTrue(route.lastWay.value!!.failed)
+        // Raced next: home answers a moment late, the outside sends its headers at once and then
+        // stalls in the body. The win at home ends the outside call rather than waiting it out.
+        home.server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest) = MockResponse().setBody("[$LOCK]").setHeadersDelay(300, TimeUnit.MILLISECONDS)
+        }
+        outside.server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest) = MockResponse().setBody("[$LOCK]").throttleBody(1, 10, TimeUnit.SECONDS)
+        }
+        val started = System.nanoTime()
+        runBlocking { client.states() }
+        val took = (System.nanoTime() - started) / 1_000_000
+        assertTrue("took $took ms", took < 2000)
+        assertEquals(Way.HOME, route.lastWay.value?.way)
+    }
+
+    @Test
+    fun aHomeBodyThatBreaksOffFallsBackToTheOutside() {
+        home.server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest) = MockResponse().setBody("[$LOCK]").setSocketPolicy(SocketPolicy.DISCONNECT_DURING_RESPONSE_BODY)
+        }
+        val route = route()
+        runBlocking { client(route).states() }
+        assertEquals(1, outside.seen.size)
         assertEquals(Way.OUTSIDE, route.lastWay.value?.way)
     }
 

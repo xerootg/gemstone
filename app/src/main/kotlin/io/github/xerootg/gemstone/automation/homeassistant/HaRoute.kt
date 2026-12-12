@@ -43,7 +43,8 @@ data class LastWay(val way: Way?, val network: String, val failed: Boolean)
  * the home network cannot be reached.
  *
  * The home address comes first, unless the outside one worked last on these same networks; and
- * once every way failed, reads try both at once, so whichever comes back first is used.
+ * once every way failed on these same networks, reads try both at once, so whichever comes back
+ * first is used. On other networks than last time, the home address simply comes first again.
  */
 fun planRoute(addresses: HaAddresses, net: NetNow, last: LastWay?): Plan {
     if (!net.any) return Plan(emptyList(), race = false)
@@ -53,8 +54,9 @@ fun planRoute(addresses: HaAddresses, net: NetNow, last: LastWay?): Plan {
         ?: return Plan(listOf(outside), race = false)
     return when {
         last == null -> Plan(listOf(home, outside), race = false)
+        last.network != net.key -> Plan(listOf(home, outside), race = false)
         last.failed -> Plan(listOf(home, outside), race = true)
-        last.way == Way.OUTSIDE && last.network == net.key -> Plan(listOf(outside, home), race = false)
+        last.way == Way.OUTSIDE -> Plan(listOf(outside, home), race = false)
         else -> Plan(listOf(home, outside), race = false)
     }
 }

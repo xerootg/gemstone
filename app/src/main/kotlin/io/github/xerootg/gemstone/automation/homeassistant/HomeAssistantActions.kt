@@ -73,6 +73,11 @@ class HomeAssistantActions internal constructor(
     /** The state each lock with an action under way is shown in, by entity id, for screens to follow. */
     val moving: StateFlow<Map<String, String>> = pending
 
+    /** Stops keeping copies, once this server is replaced or signed out; see [HaCache.retire]. */
+    internal fun retire() {
+        cache?.retire()
+    }
+
     /** Reads every scene and lock again. Never throws; a failure is kept in [view]. */
     suspend fun refresh() {
         try {
@@ -106,7 +111,8 @@ class HomeAssistantActions internal constructor(
                 }
             }
             _view.update { it.copy(problem = null, readAt = clock()) }
-            keepCopy()
+            // Not kept: only some locks were read, and the copy keeps one age for every entity,
+            // so only a full read is written there.
         } catch (e: ActionException) {
             _view.update { it.copy(problem = readLine(e)) }
         }

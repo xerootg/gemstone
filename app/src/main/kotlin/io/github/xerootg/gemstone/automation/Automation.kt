@@ -304,6 +304,8 @@ class Automation(
         val account = accounts.accounts.value.firstOrNull { it.kind == Account.HOME_ASSISTANT }
         val current = _homeAssistant.value
         if (!force && current?.accountId == account?.id) return@withLock
+        // Replaced from here on, whatever comes next: a read of it still under way keeps no copy.
+        current?.retire()
         failedFor.value = null
         val base = account?.address?.toHttpUrlOrNull()
         // What was kept of a server signed out of is no longer shown anywhere.

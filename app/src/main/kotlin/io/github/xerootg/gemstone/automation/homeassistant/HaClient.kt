@@ -71,8 +71,11 @@ internal class HaClient(
 
     private suspend fun <T> get(path: String, deadline: Deadline, parse: (String) -> T): T = route.read(read, deadline) { http, base ->
         make(http, false, request(base, path).get().build()) { reply ->
+            // Taken in first, outside the parse: a body that stalls or breaks off is a failure to
+            // get an answer, which lets a read move on to the other address.
+            val text = reply.body?.string().orEmpty()
             try {
-                parse(reply.body?.string().orEmpty())
+                parse(text)
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
                 // With its status: the server did answer, only not in a way that could be read.
