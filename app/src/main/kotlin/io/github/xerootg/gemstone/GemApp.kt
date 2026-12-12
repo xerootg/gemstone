@@ -366,7 +366,7 @@ class GemApp : Application() {
         // Switched off is signed out, however it came about; the settings page asks first.
         switches.launch { prefs.ytMusic.collect { on -> if (!on) withContext(Dispatchers.IO) { ytMusicAccount.signOutIfSignedIn() } } }
         // Before the sources, whose lists fall back on what it keeps; it reads the library only as things load.
-        offline = Offline(this, { sources.library }, accounts.accounts.map { list -> list.mapTo(HashSet()) { it.id } })
+        offline = Offline(this, { sources.library }, accounts.accounts.map { list -> list.mapTo(HashSet()) { it.id } }, http)
         sources = Sources(localMedia, feeds, accounts, http, JellyfinClientInfo(version, Build.MODEL), ytMusic.catalogues) {
             KeptFallback(it, offline.kept, offline.online)
         }

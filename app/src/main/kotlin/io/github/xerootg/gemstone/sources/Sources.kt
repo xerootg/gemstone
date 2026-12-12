@@ -65,7 +65,7 @@ class Sources(
     private val local: MediaSource,
     val feeds: FeedSource,
     private val store: AccountStore,
-    private val http: OkHttpClient,
+    http: OkHttpClient,
     private val clientInfo: JellyfinClientInfo,
     /** The catalogues switched on now, for pages that list where music can come from. */
     val switched: StateFlow<List<SwitchedCatalogue>> = MutableStateFlow(emptyList()),
@@ -78,6 +78,10 @@ class Sources(
     private val inLibrary: (MediaSource) -> MediaSource = { it },
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    // Every server's sign-ins and calls follow redirects with their sign-in only on the same server;
+    // a client that wants no answer from elsewhere at all narrows this further.
+    private val http = http.signInStaysHome()
 
     // How to make a source for each kind of account, from the account and its opened sign-in.
     private val makers: Map<String, (Account, String?) -> ServerSource?> = mapOf(

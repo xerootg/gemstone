@@ -81,6 +81,8 @@ dependencies {
     implementation("androidx.media3:media3-session:1.11.1")
     // A server's transcoded video comes as an adaptive (HLS) stream. Apache 2.0.
     implementation("androidx.media3:media3-exoplayer-hls:1.11.1")
+    // Streams are read through OkHttp, so the app decides where a redirect may take a sign-in. Apache 2.0.
+    implementation("androidx.media3:media3-datasource-okhttp:1.11.1")
     // Server sources: HTTP and JSON. Both Apache 2.0.
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.9.0")
