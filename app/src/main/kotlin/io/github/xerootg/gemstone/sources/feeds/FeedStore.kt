@@ -23,6 +23,9 @@ interface Blobs {
 
     /** Writes [text] whole, or removes it when null. */
     fun write(name: String, text: String?)
+
+    /** The names of every text kept; none for a store that cannot say. */
+    fun names(): List<String> = emptyList()
 }
 
 /**
@@ -54,6 +57,11 @@ class FileBlobs(private val dir: File) : Blobs {
             throw e
         }
     }
+
+    // A file being written whole leaves a backup or a new copy beside it for a moment. A backup
+    // can be all that is left of a write cut short (the old text, which a read brings back), so
+    // it counts under its file's own name; a new copy never finished does not count.
+    override fun names(): List<String> = dir.list()?.filter { !it.endsWith(".new") }?.map { it.removeSuffix(".bak") }?.distinct().orEmpty()
 
     private fun <T> locked(name: String, use: (AtomicFile) -> T): T {
         val file = File(dir, name)
