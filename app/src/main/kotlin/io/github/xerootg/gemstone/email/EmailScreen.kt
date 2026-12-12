@@ -21,6 +21,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -45,6 +46,7 @@ import io.github.xerootg.gemstone.ui.MenuAction
 import io.github.xerootg.gemstone.ui.OverlayState
 import io.github.xerootg.gemstone.ui.scrollBar
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
@@ -60,6 +62,7 @@ import kotlinx.coroutines.withContext
 fun EmailScreen(app: GemApp, open: (Screen) -> Unit) {
     val context = LocalContext.current
     val overlay = LocalOverlay.current
+    val scope = rememberCoroutineScope()
     val view = rememberMail(app)
     val gmail = MailApp.Gmail.packages.first()
     // Google accounts this launcher may already see join as Gmail's, once Gmail is known installed.
@@ -156,9 +159,13 @@ fun EmailScreen(app: GemApp, open: (Screen) -> Unit) {
                         detail = why ?: "pick an account in $label's shortcut list; it then opens that account and writes from it",
                         detailLines = AllLines,
                     ) {
-                        val fresh = shortcutList(context, pkg) ?: return@GemRow
-                        listing = pkg
-                        pickListed.launch(IntentSenderRequest.Builder(fresh).build())
+                        // Asked again for a list that answers now, off the main thread like the
+                        // first ask, since it is a call to the system.
+                        scope.launch {
+                            val fresh = withContext(Dispatchers.IO) { shortcutList(context, pkg) } ?: return@launch
+                            listing = pkg
+                            pickListed.launch(IntentSenderRequest.Builder(fresh).build())
+                        }
                     }
                 }
             }
@@ -168,14 +175,16 @@ fun EmailScreen(app: GemApp, open: (Screen) -> Unit) {
 
 /**
  * The apps the page lists by default, each once: the known mail apps installed or holding an
- * account, in their order, then any other holding an account shown or, installed, notifying
- * about mail, by name.
+ * account, in their order, then any other holding an account shown or, installed, holding only
+ * hidden accounts or notifying about mail, by name. One installed whose accounts are all hidden
+ * keeps its group, so its line that its mail is not counted and its heading stay reachable.
  */
 private fun pagePackages(view: MailView): List<String> {
     val withAccounts = view.shown.map { it.pkg }
     val known = MailApp.knownPackages.filter { it in view.installed || it in withAccounts }
-    val notifying = view.counts.keys.filter { it in view.installed && !view.allHidden(it) }
-    return known + (withAccounts + notifying).filter { it !in known }.distinct().sortedBy(view::label)
+    val allHidden = view.accounts.map { it.pkg }.filter { it in view.installed && view.allHidden(it) }
+    val notifying = view.counts.keys.filter { it in view.installed }
+    return known + (withAccounts + allHidden + notifying).filter { it !in known }.distinct().sortedBy(view::label)
 }
 
 private fun LazyListScope.heading(key: String, text: String) {

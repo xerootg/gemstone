@@ -291,7 +291,11 @@ class GemApp : Application() {
         // Beside the other settings, so the places go wherever the phone's backup takes those.
         places = PlaceStore(PreferenceValues(getSharedPreferences(StoredFiles.SETTINGS, MODE_PRIVATE)))
         // Beside them too, and in plain: account names and addresses, never a password or any mail.
-        mail = MailAccounts(PreferenceValues(getSharedPreferences(StoredFiles.SETTINGS, MODE_PRIVATE)))
+        // The apps' ids for those accounts go in a file no backup takes.
+        mail = MailAccounts(
+            PreferenceValues(getSharedPreferences(StoredFiles.SETTINGS, MODE_PRIVATE)),
+            PreferenceValues(getSharedPreferences(StoredFiles.MAIL_IDS, MODE_PRIVATE)),
+        )
         // The accounts the mail notifications name join the email page as they appear.
         CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate).launch {
             NotificationService.mail.collect { mail.discover(namedAccounts(it)) }

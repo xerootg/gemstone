@@ -17,9 +17,9 @@ class MailAccountsTest {
     private val gmail = "com.google.android.gm"
     private val k9 = "com.fsck.k9"
 
-    private fun store(values: KeyValues = MapValues()): MailAccounts {
+    private fun store(values: KeyValues = MapValues(), ids: KeyValues = MapValues()): MailAccounts {
         var next = 0
-        return MailAccounts(values) { "id${next++}" }
+        return MailAccounts(values, ids) { "id${next++}" }
     }
 
     private fun MailAccounts.names() = accounts.value.map { it.name }
@@ -89,12 +89,13 @@ class MailAccountsTest {
     @Test
     fun theAppsIdsAreKeptApartFromTheAccounts() {
         val values = MapValues()
-        val mail = store(values)
+        val ids = MapValues()
+        val mail = store(values, ids)
         mail.add(k9, "home", "personal", accountId = "uuid-1")
-        assertTrue("uuid-1" !in values.get(MailAccounts.KEY)!!)
-        assertEquals("uuid-1", store(values).accounts.value.single().accountId)
+        assertTrue(values.map.values.none { "uuid-1" in it })
+        assertEquals("uuid-1", store(values, ids).accounts.value.single().accountId)
         mail.remove("id0")
-        assertEquals(null, values.get(MailAccounts.KEY_IDS))
+        assertEquals(null, ids.get(MailAccounts.KEY_IDS))
     }
 
     @Test

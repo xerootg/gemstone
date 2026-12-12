@@ -13,13 +13,13 @@ class MailBackupTest {
     fun theAccountsTheirNamesOrderGroupsAndWhatWasRemovedComeAcrossButNotTheAppsIds() {
         val old = Install("io.github.xerootg.gemstone")
         var next = 0
-        MailAccounts(old.settings) { "id${next++}" }.apply {
+        MailAccounts(old.settings, old.mailIds) { "id${next++}" }.apply {
             discover(listOf("com.google.android.gm" to "sam@example.com", "ch.protonmail.android" to "me@proton.me", "org.example.gone" to "x"))
             add("com.fsck.k9", "home", "personal", accountId = "uuid-1")
             moveApp(listOf("com.google.android.gm", "com.fsck.k9"), "com.fsck.k9", -1)
             toggleFolded("ch.protonmail.android")
         }
-        val saved = MailAccounts(old.settings)
+        val saved = MailAccounts(old.settings, old.mailIds)
         saved.accounts.value.first { it.pkg == "org.example.gone" }.let { saved.remove(it.id) }
         saved.accounts.value.first { it.pkg == "ch.protonmail.android" }.let { saved.setHidden(it.id, true) }
         val before = saved.accounts.value
@@ -29,7 +29,7 @@ class MailBackupTest {
         new.backup.stage(restore.snapshot)
         new.backup.applyStaged()
 
-        val after = MailAccounts(new.settings)
+        val after = MailAccounts(new.settings, new.mailIds)
         // K-9's id names the app as set up on the old phone, so it stays behind: the account is
         // picked again from the app's shortcut list rather than opening another account.
         val withoutIds = before.map { it.copy(accountId = null) }

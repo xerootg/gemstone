@@ -36,10 +36,15 @@ data class MailAccount(
  * folded. Accounts the notifications name are added by themselves; the owner adds others,
  * renames, hides, moves and removes them. One removed is not
  * added again by itself, only by hand. Kept in plain beside the other settings, so they go into
- * the settings export, all but the apps' ids ([KEY_IDS]): they hold account names and addresses,
- * never a password or any mail.
+ * the settings export and the phone's backup: they hold account names and addresses, never a
+ * password or any mail. The apps' ids ([KEY_IDS]) are kept in [ids], a store of their own that
+ * neither the export nor the phone's backup carries.
  */
-class MailAccounts(private val values: KeyValues, private val newId: () -> String = { UUID.randomUUID().toString() }) {
+class MailAccounts(
+    private val values: KeyValues,
+    private val ids: KeyValues,
+    private val newId: () -> String = { UUID.randomUUID().toString() },
+) {
     private val _accounts = MutableStateFlow(read())
     val accounts: StateFlow<List<MailAccount>> = _accounts
 
@@ -168,14 +173,14 @@ class MailAccounts(private val values: KeyValues, private val newId: () -> Strin
         val list = values.get(KEY)?.let {
             runCatching { json.decodeFromString(ListSerializer(MailAccount.serializer()), it) }.getOrNull()
         }.orEmpty()
-        val ids = values.get(KEY_IDS)?.let { runCatching { json.decodeFromString(idsSerializer, it) }.getOrNull() }.orEmpty()
-        return list.map { it.copy(accountId = ids[it.id]) }
+        val byAccount = ids.get(KEY_IDS)?.let { runCatching { json.decodeFromString(idsSerializer, it) }.getOrNull() }.orEmpty()
+        return list.map { it.copy(accountId = byAccount[it.id]) }
     }
 
     private fun write(list: List<MailAccount>) {
         values.put(KEY, json.encodeToString(ListSerializer(MailAccount.serializer()), list))
-        val ids = list.mapNotNull { account -> account.accountId?.let { account.id to it } }.toMap()
-        values.put(KEY_IDS, ids.takeIf { it.isNotEmpty() }?.let { json.encodeToString(idsSerializer, it) })
+        val byAccount = list.mapNotNull { account -> account.accountId?.let { account.id to it } }.toMap()
+        ids.put(KEY_IDS, byAccount.takeIf { it.isNotEmpty() }?.let { json.encodeToString(idsSerializer, it) })
         _accounts.value = list
     }
 
@@ -185,9 +190,10 @@ class MailAccounts(private val values: KeyValues, private val newId: () -> Strin
 
         /**
          * The ids K-9 and Thunderbird handed over, by account, as a JSON object. They belong to the
-         * apps as set up on this phone, so they stay out of the export: on another phone, or after
-         * the app is set up again, an old id would open, or write from, its default account
-         * instead. Imported accounts are picked again from the app's shortcut list.
+         * apps as set up on this phone, so they stay out of the export and the phone's backup: on
+         * another phone, or after the app is set up again, an old id would open, or write from,
+         * its default account instead. Imported or restored accounts are picked again from the
+         * app's shortcut list.
          */
         const val KEY_IDS = "mailAccountIds"
 
