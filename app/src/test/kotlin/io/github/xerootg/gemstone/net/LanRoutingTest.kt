@@ -11,6 +11,7 @@ import okhttp3.mockwebserver.MockWebServer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Test
 import java.net.InetAddress
 import java.net.InetSocketAddress
@@ -74,6 +75,56 @@ class LanRoutingTest {
         assertEquals(listOf(home), names.lookup("music.example.com"))
         assertEquals(listOf(home), names.lookup("nas.local"))
         assertEquals(listOf("music.example.com", "nas.local"), lan.asked)
+    }
+
+    @Test
+    fun aLocalNameServerAnsweringTheOwnersNameWithAnAddressNotAtHomeIsPassedOver() {
+        // A name server that sends every name to a page of its own, on an address not at home.
+        val portal = InetAddress.getByAddress("portal", byteArrayOf(8, 8, 4, 4))
+        val lan = FakeLan(mapOf("example.com" to listOf(portal)))
+        network.lan = lan
+        val names = LanNames(network, home = { setOf("example.com") }, system = system)
+        assertEquals(listOf(public), names.lookup("example.com"))
+        assertFalse(names.fromLan(portal))
+    }
+
+    @Test
+    fun aLocalNameServerThatNeverAnswersCostsTheBoundAndNoMore() {
+        val lan = object : LanRoute {
+            override fun bind(socket: java.net.Socket) = Unit
+            override fun lookup(host: String): List<InetAddress> {
+                Thread.sleep(10_000)
+                return listOf(home)
+            }
+        }
+        network.lan = lan
+        val names = LanNames(network, home = { setOf("example.com") }, system = system, lanLookupMs = 200)
+        val started = System.nanoTime()
+        assertEquals(listOf(public), names.lookup("example.com"))
+        assertTrue(System.nanoTime() - started < java.util.concurrent.TimeUnit.SECONDS.toNanos(2))
+        // A name only it could know fails within the bound too, rather than hanging.
+        val again = System.nanoTime()
+        try {
+            names.lookup("nas.example.net")
+            fail("it was found")
+        } catch (e: UnknownHostException) {
+            assertTrue(System.nanoTime() - again < java.util.concurrent.TimeUnit.SECONDS.toNanos(2))
+        }
+    }
+
+    @Test
+    fun addressesFromOneLocalNetworkAreForgottenWhenThePhoneMovesToAnother() {
+        network.lan = FakeLan(mapOf("nas.local" to listOf(home)))
+        val names = LanNames(network, system = system)
+        names.lookup("nas.local")
+        assertTrue(names.fromLan(home))
+        network.lan = FakeLan()
+        assertFalse(names.fromLan(home))
+        // And with no local network at all.
+        network.lan = FakeLan(mapOf("nas.local" to listOf(home)))
+        names.lookup("nas.local")
+        network.lan = null
+        assertFalse(names.fromLan(home))
     }
 
     @Test

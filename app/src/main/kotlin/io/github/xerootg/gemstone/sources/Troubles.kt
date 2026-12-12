@@ -12,10 +12,13 @@ import java.security.cert.CertificateException
 import javax.net.ssl.SSLHandshakeException
 import javax.net.ssl.SSLPeerUnverifiedException
 
-/** What went wrong with a network call, as a kind of trouble the screens can name. */
+/**
+ * What went wrong with a network call, as a kind of trouble the screens can name. A call held
+ * back for want of a network counts as unreachable here, as every failure to get there always
+ * has, so a caller that names troubles of its own keeps working; the media sources, which say
+ * offline apart, use [sourceTroubleOf].
+ */
 fun troubleOf(error: Throwable): SourceTrouble = when {
-    // Held back before it left: the phone's network does not reach, which is no fault of the server.
-    heldBack(error) -> SourceTrouble.Offline
     error is SSLPeerUnverifiedException -> SourceTrouble.Untrusted
     // A handshake also fails when https is pointed at a plain port; only a certificate the
     // phone will not accept is "not trusted".
@@ -26,14 +29,18 @@ fun troubleOf(error: Throwable): SourceTrouble = when {
     else -> SourceTrouble.Failed
 }
 
+/** [troubleOf], but a call held back because the phone's network does not reach is [SourceTrouble.Offline], no fault of the server. */
+fun sourceTroubleOf(error: Throwable): SourceTrouble = if (heldBack(error)) SourceTrouble.Offline else troubleOf(error)
+
 private fun Throwable.causes(): Sequence<Throwable> = generateSequence(cause) { it.cause }
 
 /**
  * The one line a screen shows for [trouble] while its lists show answers kept on the phone, the
  * oldest saved at [keptAt]: "offline · showing what was saved 2 h ago". Without any kept answers
- * ([keptAt] null) it is the line for [trouble] alone.
+ * ([keptAt] null) it is the line for [trouble] alone. Screens use [io.github.xerootg.gemstone.ui.troubleLineNow],
+ * which keeps [now] current.
  */
-fun troubleLine(trouble: SourceTrouble, keptAt: Long?, now: Long = System.currentTimeMillis()): String =
+fun troubleLine(trouble: SourceTrouble, keptAt: Long?, now: Long): String =
     if (keptAt == null) troubleLine(trouble) else keptLine(if (trouble == SourceTrouble.Offline) OFFLINE else UNREACHABLE, keptAt, now)
 
 /** The one line a screen shows for [trouble]. */

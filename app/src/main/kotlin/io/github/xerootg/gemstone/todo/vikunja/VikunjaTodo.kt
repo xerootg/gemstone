@@ -198,7 +198,12 @@ class VikunjaTodo internal constructor(
     override suspend fun refresh(manual: Boolean) = within(Unit) { queue(reads) { read(manual) } }
 
     override suspend fun setChecked(item: TodoItem, checked: Boolean) = within(Unit) {
-        val id = item.id.toLongOrNull() ?: return@within
+        val id = item.id.toLongOrNull()
+        if (id == null) {
+            // A new task still waiting on the phone has no id on the server to tick yet: the line says so.
+            if (item.id.startsWith(WAITING_ITEM)) ask { change { it.copy(line = NOT_SENT_YET) } }
+            return@within
+        }
         val tick = Tick(item.copy(checked = checked))
         // Shown and handed to the change lane in one step, so the lane sends ticks in the order shown.
         // A tick of the same task still waiting is replaced by this one.
@@ -409,6 +414,9 @@ class VikunjaTodo internal constructor(
                         )
                     }
                     keep()
+                    // The server answering is the moment for what waited for it, whatever the
+                    // phone's network did meanwhile.
+                    if (model.held.isNotEmpty()) enqueue(writes) { sendHeld() }
                 }.onFailure { e ->
                     val failed = e as? VikunjaException
                     val line = if (failed?.kind == VikunjaException.Kind.Offline) {
@@ -441,7 +449,7 @@ class VikunjaTodo internal constructor(
                 if (failed == null) {
                     change { it.copy(server = place(it.server, tick.item), pending = it.pending - tick, taken = it.taken + Taken(tick.item, false), line = null) }
                     keep()
-                } else if (unreached(failed, notSent) && hold("tick:$id", tick.item, add = false)) {
+                } else if (unreached(failed, notSent) && hold("tick:$id", tick.item, add = false, offline = (failed as VikunjaException).noNetwork)) {
                     change { it.copy(pending = it.pending - tick) }
                 } else {
                     change { it.copy(pending = it.pending - tick, line = (if (checked) "could not mark it done" else "could not mark it not done") + ": " + lineOf(failed)) }
@@ -459,7 +467,7 @@ class VikunjaTodo internal constructor(
                 createNow(title, project, dueDate) { notSent = false }
             } catch (e: VikunjaException) {
                 val holding = key ?: "add:${clock()}-${(++adds)}"
-                if (unreached(e, notSent) && ask { holdAdd(holding, title, project, dueDate) }) null else "could not add it: " + lineOf(e)
+                if (unreached(e, notSent) && ask { holdAdd(holding, title, project, dueDate, e.noNetwork) }) null else "could not add it: " + lineOf(e)
             }
         }
 
@@ -496,9 +504,10 @@ class VikunjaTodo internal constructor(
             return waiting != null && e.kind == VikunjaException.Kind.Offline && (notSent || e.notSent)
         }
 
-        // A step. Keeps a change to send later under [key], shown as made; false when it cannot
-        // be kept (signed out, or storage refusing), and then it fails as before.
-        fun hold(key: String, item: TodoItem, add: Boolean, project: Long = 0, due: String? = null): Boolean {
+        // A step. Keeps a change to send later under [key], shown as made, the line saying whether
+        // the phone is [offline] or the server did not answer; false when it cannot be kept
+        // (signed out, or storage refusing), and then it fails as before.
+        fun hold(key: String, item: TodoItem, add: Boolean, project: Long = 0, due: String? = null, offline: Boolean = true): Boolean {
             val keep = waiting ?: return false
             val (server, user) = account.owner() ?: return false
             val held = Held("$server|$user", item, add, project, due)
@@ -507,17 +516,17 @@ class VikunjaTodo internal constructor(
             } catch (e: Exception) {
                 return false
             }
-            change { it.copy(held = it.held.filter { (k, _) -> k != key } + (key to held), line = WAITING) }
+            change { it.copy(held = it.held.filter { (k, _) -> k != key } + (key to held), line = if (offline) WAITING else WAITING_UNREACHABLE) }
             return true
         }
 
         // A step. Holds a new task, standing in the list it goes to until the server lists it.
-        private fun holdAdd(key: String, title: String, project: Long, due: String?): Boolean {
+        private fun holdAdd(key: String, title: String, project: Long, due: String?, offline: Boolean): Boolean {
             val target = project.takeIf { it != 0L } ?: target(model) ?: 0L
             val listName = model.projects.firstOrNull { it.id == target }?.title.orEmpty()
             val dueMillis = due?.let { runCatching { OffsetDateTime.parse(it).toInstant().toEpochMilli() }.getOrNull() }
-            val item = TodoItem("waiting-$key", target.toString(), title, checked = false, dueMillis = dueMillis, listName = listName)
-            return hold(key, item, add = true, project, due)
+            val item = TodoItem("$WAITING_ITEM$key", target.toString(), title, checked = false, dueMillis = dueMillis, listName = listName)
+            return hold(key, item, add = true, project, due, offline)
         }
 
         // In the change lane: each change waiting, in the order made, leaving the waiting list as
@@ -679,6 +688,9 @@ class VikunjaTodo internal constructor(
         const val FRESH_MS = 2 * 60 * 1000L
         const val NO_PROJECT = "no default project is set in vikunja: pick one for new tasks in settings, under accounts, vikunja"
         const val WAITING = "offline: changes made here are sent once back online"
+        const val WAITING_UNREACHABLE = "vikunja unreachable: changes made here are sent once it answers"
+        const val NOT_SENT_YET = "not sent to vikunja yet: it can be ticked once it is"
+        private const val WAITING_ITEM = "waiting-"
         private const val FILE = "tasks.json"
         private val json = Json { ignoreUnknownKeys = true }
 

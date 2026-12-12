@@ -53,6 +53,7 @@ import io.github.xerootg.gemstone.net.PhoneNetwork
 import io.github.xerootg.gemstone.net.Reach
 import io.github.xerootg.gemstone.net.WaitingWrites
 import io.github.xerootg.gemstone.net.internetOnly
+import io.github.xerootg.gemstone.net.sendWaitingNowAndThen
 import io.github.xerootg.gemstone.net.whenBack
 import io.github.xerootg.gemstone.offline.KeptFallback
 import io.github.xerootg.gemstone.offline.Offline
@@ -105,6 +106,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -402,7 +404,7 @@ class GemApp : Application() {
         switches.launch { prefs.ytMusic.collect { on -> if (!on) withContext(Dispatchers.IO) { ytMusicAccount.signOutIfSignedIn() } } }
         // Before the sources, whose lists fall back on what it keeps; it reads the library only as things load.
         offline = Offline(this, { sources.library }, accounts.accounts.map { list -> list.mapTo(HashSet()) { it.id } }, http, network.reach)
-        sources = Sources(localMedia, feeds, accounts, http, JellyfinClientInfo(version, Build.MODEL), ytMusic.catalogues, waiting, File(noBackupFilesDir, "answers")) {
+        sources = Sources(localMedia, feeds, accounts, http, JellyfinClientInfo(version, Build.MODEL), ytMusic.catalogues, waiting, File(noBackupFilesDir, StoredFiles.ANSWERS_DIR)) {
             KeptFallback(it, offline.kept, offline.online)
         }
         // The ListenBrainz token sits with the servers' sign-ins, outside backups; the listens
@@ -445,25 +447,34 @@ class GemApp : Application() {
         tilt = TiltSensor(this)
         apps.refresh()
         contacts.refresh()
-        // Changes left waiting by an earlier run go out now if there is a network, and every
-        // time the network comes back (or reaches further) everything that waited goes out,
-        // servers that failed are asked again and covers that could not load are tried anew.
-        // None of it is waited for: the start and every screen go on from what is kept.
+        // Every time the network comes back (or reaches further) servers that failed are asked
+        // again and covers that could not load are tried anew. Changes left waiting by an earlier
+        // run go out now if there is a network, then whenever it comes back, and now and then
+        // while it stays, for a server that was down while the phone was online. None of it is
+        // waited for: the start and every screen go on from what is kept.
         val main = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-        if (network.reach.value != Reach.None) sendWaiting()
         network.whenBack(main) {
             sources.retry()
             artwork.reconnected()
-            sendWaiting()
+        }
+        network.sendWaitingNowAndThen(main, SEND_WAITING_EVERY_MS, ::sendWaiting)
+        // While any server of the owner's is set up, the local network is asked to stay up even
+        // with no way out to the internet, so those servers stay in reach through it.
+        main.launch {
+            combine(accounts.accounts, vikunja.account.state) { _, _ -> homeHosts(accounts).isNotEmpty() }
+                .distinctUntilChanged()
+                .collect(network::holdLocal)
         }
     }
 
-    // Sends every change kept on the phone for want of a network; each part sends its own once.
-    // Ratings wait for the servers to be built, so a rating is never sent to a source not there yet.
+    // Sends every change kept on the phone for want of a network or of its server; each part
+    // sends what it still holds, once. Ratings and places wait for the servers to be built, so
+    // nothing is sent to a source not there yet.
     private fun sendWaiting() {
         CoroutineScope(Dispatchers.Main.immediate).launch {
             sources.ready.first { it }
             ratingSaver.sendWaiting()
+            sources.sendWaiting()
         }
         keepLists.sendWaiting()
         CoroutineScope(Dispatchers.IO).launch { vikunja.todo.sendWaiting() }
@@ -511,6 +522,9 @@ class GemApp : Application() {
     private companion object {
         /** The name every listen sent to ListenBrainz carries as its player. */
         const val PLAYER_NAME = "gemstone"
+
+        /** How often what waited is offered again while the phone stays online. */
+        const val SEND_WAITING_EVERY_MS = 3 * 60 * 1000L
     }
 
     // The catalogue's updates are worked out again whenever its copy or the apps on the phone

@@ -87,7 +87,7 @@ suspend fun <T> KeptAnswers?.through(key: String?, fetch: suspend () -> String, 
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
-        val trouble = (e as? ServerException)?.trouble ?: troubleOf(e)
+        val trouble = (e as? ServerException)?.trouble ?: sourceTroubleOf(e)
         if (trouble != SourceTrouble.Offline && trouble != SourceTrouble.Unreachable) throw e
         val kept = withContext(Dispatchers.IO) { read(key) } ?: throw e
         return parse(kept.text).also { watch?.served(kept.savedAt, trouble) }

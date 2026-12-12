@@ -277,6 +277,11 @@ class Sources(
         if (feeds.access.value.trouble != null) feeds.freshen(Shelf.Podcasts, force = true)
     }
 
+    /** Has every server send what waited on the phone for it; see [ServerSource.sendWaiting]. */
+    fun sendWaiting() {
+        _servers.value.values.forEach(ServerSource::sendWaiting)
+    }
+
     // Publishes inside the lock, so two rebuilds racing cannot leave the older list in place.
     private fun rebuild() = synchronized(built) {
         val accounts = store.accounts.value

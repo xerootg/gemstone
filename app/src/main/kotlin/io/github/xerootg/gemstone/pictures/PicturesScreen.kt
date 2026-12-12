@@ -33,6 +33,7 @@ import io.github.xerootg.gemstone.ui.MenuAction
 import io.github.xerootg.gemstone.ui.GemPivot
 import io.github.xerootg.gemstone.ui.GemRow
 import io.github.xerootg.gemstone.ui.GemScreen
+import io.github.xerootg.gemstone.ui.keptLineNow
 import kotlinx.coroutines.CancellationException
 
 private val Sections = listOf("albums", "timeline")
@@ -111,7 +112,7 @@ private fun FolderSection(app: GemApp, source: ImmichSource, albums: Boolean, op
                 else -> "no pictures on the server yet"
             }
             // Shown from what was kept, the line says so and how old it is; a tap asks again.
-            val kept = access.keptAt?.let { at -> access.trouble?.let { troubleLine(it, at) } }
+            val kept = keptLineNow(access)
             val line: (@Composable () -> Unit)? = when {
                 kept != null -> { { EmptyLine(kept, Modifier.gemPress(highlight = palette.text, onClick = retry)) } }
                 empty != null -> { { EmptyLine(empty) } }

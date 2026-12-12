@@ -69,8 +69,8 @@ class AbsDevice(val version: String, val model: String)
  * left off show anew.
  *
  * A place that could not reach the server (the phone offline, or the server out of reach) is kept
- * in [places] on the phone and written to the owner's progress when the server is next asked
- * again, unless the server has heard of a later place since, from this phone or another.
+ * in [places] on the phone and written to the owner's progress once the server answers again,
+ * unless the server has heard of a later place since, from this phone or another.
  *
  * Nothing here holds a password; [client] carries the token, and the addresses that need it
  * are given out only when the player or the artwork loader asks.
@@ -90,7 +90,7 @@ class AudiobookshelfSource internal constructor(
     init {
         // Places left waiting by an earlier run go out as soon as the source is made, off the
         // thread that made it; with no network they fail at once and wait on.
-        sendWaiting()
+        sendPlaces()
     }
 
     private val map = AbsMapping(name)
@@ -137,13 +137,17 @@ class AudiobookshelfSource internal constructor(
 
     override fun retry() {
         calls.retry()
-        sendWaiting()
+        sendPlaces()
+    }
+
+    override fun sendWaiting() {
+        sendPlaces()
     }
 
     override fun close() = sending.cancel()
 
     /** Writes each place left waiting to the owner's progress, once, unless the server knows a later one. */
-    internal fun sendWaiting(): Job? {
+    internal fun sendPlaces(): Job? {
         val keep = places ?: return null
         if (client.auth == null) return null
         return sending.launch {

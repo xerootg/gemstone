@@ -15,6 +15,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.double
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import okhttp3.HttpUrl
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import org.junit.After
@@ -47,9 +48,9 @@ class AbsOfflineTest {
     @After
     fun stop() = server.shutdown()
 
-    private fun source(kept: KeptAnswers? = null) = AudiobookshelfSource(
+    private fun source(kept: KeptAnswers? = null, address: HttpUrl = server.url("/")) = AudiobookshelfSource(
         "abs-1",
-        AbsClient(gatedClient(network), server.url("/"), AbsAuth("acc-1", "ref-1", "dev-1"), {}, kept) { now },
+        AbsClient(gatedClient(network), address, AbsAuth("acc-1", "ref-1", "dev-1"), {}, kept) { now },
         AbsDevice("1.2.3", "Test Phone"),
         {},
         places,
@@ -71,14 +72,36 @@ class AbsOfflineTest {
         // The server has no place of its own for it yet.
         answer("Not found", 404)
         answer("{}")
-        source.sendWaiting()?.join()
+        source.sendPlaces()?.join()
         assertEquals("GET", server.takeRequest(1, TimeUnit.SECONDS)!!.method)
         val written = server.takeRequest(1, TimeUnit.SECONDS)!!
         assertEquals("PATCH", written.method)
         assertEquals("/api/me/progress/li-p0/ep-2", written.requestUrl!!.encodedPath)
         assertEquals(700.0, Json.parseToJsonElement(written.body.readUtf8()).jsonObject["currentTime"]!!.jsonPrimitive.double, 0.001)
         assertTrue(places.all().isEmpty())
-        source.sendWaiting()?.join()
+        source.sendPlaces()?.join()
+        assertNull(server.takeRequest(200, TimeUnit.MILLISECONDS))
+    }
+
+    @Test
+    fun aPlaceTheServerMissedWhileThePhoneStayedOnlineIsWrittenOnceItAnswersAgain() = runBlocking {
+        val address = server.url("/")
+        // The server restarting: nothing listens on its port, while the phone's network is fine.
+        server.shutdown()
+        val source = source(address = address)
+        source.report(episode, PlayReport(PlayReport.Stage.Progress, 700_000, paused = true))
+        assertEquals(700_000L, places.all().values.single().positionMs)
+
+        server = MockWebServer().apply { start(address.port) }
+        answer("Not found", 404)
+        answer("{}")
+        // As the app offers what waited now and then while the phone stays online.
+        source.sendWaiting()
+        assertEquals("GET", server.takeRequest(1, TimeUnit.SECONDS)!!.method)
+        assertEquals("PATCH", server.takeRequest(1, TimeUnit.SECONDS)!!.method)
+        source.sendPlaces()?.join()
+        assertTrue(places.all().isEmpty())
+        source.sendWaiting()
         assertNull(server.takeRequest(200, TimeUnit.MILLISECONDS))
     }
 
@@ -89,7 +112,7 @@ class AbsOfflineTest {
         source.report(episode, PlayReport(PlayReport.Stage.Progress, 700_000, paused = true))
         network.reach.value = Reach.Internet
         answer("""{"lastUpdate":${now + 60_000},"currentTime":900}""")
-        source.sendWaiting()?.join()
+        source.sendPlaces()?.join()
         assertEquals("GET", server.takeRequest(1, TimeUnit.SECONDS)!!.method)
         assertNull(server.takeRequest(200, TimeUnit.MILLISECONDS))
         assertTrue(places.all().isEmpty())

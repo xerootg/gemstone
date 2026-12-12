@@ -1,6 +1,7 @@
 package io.github.xerootg.gemstone.sources
 
 import io.github.xerootg.gemstone.media.SourceTrouble
+import io.github.xerootg.gemstone.net.NoNetwork
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -84,6 +85,11 @@ class AccountsTest {
         assertEquals(SourceTrouble.Unreachable, troubleOf(SSLHandshakeException("not tls")))
         assertEquals(SourceTrouble.Unreachable, troubleOf(IOException("timeout")))
         assertEquals(SourceTrouble.Failed, troubleOf(IllegalStateException()))
+        // Held back for want of a network: unreachable to every caller that maps troubles itself,
+        // offline only to the sources, which say it apart.
+        assertEquals(SourceTrouble.Unreachable, troubleOf(NoNetwork()))
+        assertEquals(SourceTrouble.Offline, sourceTroubleOf(NoNetwork()))
+        assertEquals(SourceTrouble.Unreachable, sourceTroubleOf(IOException("refused")))
     }
 
     @Test

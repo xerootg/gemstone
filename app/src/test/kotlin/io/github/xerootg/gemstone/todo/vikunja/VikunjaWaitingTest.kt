@@ -93,12 +93,45 @@ class VikunjaWaitingTest {
     }
 
     @Test
+    fun aTickTheServerMissedWhileThePhoneStayedOnlineIsSentOnceItAnswersAgain() = runBlocking {
+        read()
+        // Vikunja restarting: nothing listens on its port, while the phone's network is fine.
+        val port = server.port
+        server.shutdown()
+        todo.setChecked(items().single { it.id == "11" }, true)
+        todo.idle()
+        assertEquals(true, items().single { it.id == "11" }.checked)
+        // Not "offline": the phone has its network, the server did not answer.
+        assertEquals(VikunjaTodo.WAITING_UNREACHABLE, todo.line.value)
+
+        // Back: the next read that works sends what waited, without the network changing.
+        server = MockWebServer().apply { start(port) }
+        server.enqueue(json(user))
+        server.enqueue(json(projects))
+        server.enqueue(json(tasks))
+        server.enqueue(json("""{"id":11,"title":"Bins out","done":false,"project_id":4}"""))
+        server.enqueue(json("""{"id":11,"title":"Bins out","done":true,"project_id":4}"""))
+        todo.refresh(manual = true)
+        todo.idle()
+        val sent = generateSequence { server.takeRequest(1, TimeUnit.SECONDS) }.toList()
+        assertEquals(1, sent.count { it.method == "POST" && it.path == "/api/v1/tasks/11" })
+        assertNull(blobs.read("vikunja.json"))
+        todo.sendWaiting()
+        todo.idle()
+        assertNull(server.takeRequest(200, TimeUnit.MILLISECONDS))
+    }
+
+    @Test
     fun aTaskAddedOfflineShowsAndIsAddedOnceWhenBack() = runBlocking {
         read()
         network.reach.value = Reach.None
         assertNull(todo.add("Call the plumber", dueToday = false))
         todo.idle()
         assertTrue(items().any { it.text == "Call the plumber" })
+        // Not on the server yet, it cannot be ticked, and a tap says why.
+        todo.setChecked(items().single { it.text == "Call the plumber" }, true)
+        todo.idle()
+        assertEquals(VikunjaTodo.NOT_SENT_YET, todo.line.value)
         network.reach.value = Reach.Internet
         server.enqueue(json("""{"id":20,"title":"Call the plumber","done":false,"project_id":3}"""))
         todo.sendWaiting()

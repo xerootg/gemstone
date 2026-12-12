@@ -27,7 +27,6 @@ import io.github.xerootg.gemstone.music.LoadingLine
 import io.github.xerootg.gemstone.music.letteredPages
 import io.github.xerootg.gemstone.music.rememberPages
 import io.github.xerootg.gemstone.music.rememberPlace
-import io.github.xerootg.gemstone.sources.troubleLine
 import io.github.xerootg.gemstone.ui.AllLines
 import io.github.xerootg.gemstone.ui.LetteredList
 import io.github.xerootg.gemstone.ui.LocalPalette
@@ -39,6 +38,7 @@ import io.github.xerootg.gemstone.ui.GemScreen
 import io.github.xerootg.gemstone.ui.groupLetter
 import io.github.xerootg.gemstone.ui.lettered
 import io.github.xerootg.gemstone.ui.gemUnits
+import io.github.xerootg.gemstone.ui.troubleLineNow
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -76,7 +76,7 @@ fun VideosScreen(app: GemApp, requestAccess: () -> Unit, open: (Screen, HeroOrig
                         // Tapping a server's line asks it again at once.
                         for (problem in listed) {
                             EmptyLine(
-                                "${problem.label}: ${troubleLine(problem.trouble, problem.keptAt)}",
+                                "${problem.label}: ${troubleLineNow(problem.trouble, problem.keptAt)}",
                                 Modifier.gemPress(highlight = palette.text, onClick = app.sources::retry),
                             )
                         }

@@ -1,6 +1,7 @@
 package io.github.xerootg.gemstone.net
 
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import java.net.InetAddress
@@ -53,6 +54,23 @@ fun NetworkState.whenBack(scope: CoroutineScope, action: () -> Unit) {
         reach.collect { now ->
             if (now > before) action()
             before = now
+        }
+    }
+}
+
+/**
+ * Runs [send] now if the phone has a network, each time it reaches further ([whenBack]), and every
+ * [everyMs] while it has one. The last is for a server that went down while the phone stayed
+ * online: the phone's network says nothing of it coming back, so whatever waited for it is offered
+ * again now and then. Each feature sends only what it still holds, and each change once.
+ */
+fun NetworkState.sendWaitingNowAndThen(scope: CoroutineScope, everyMs: Long, send: () -> Unit) {
+    if (reach.value != Reach.None) send()
+    whenBack(scope, send)
+    scope.launch {
+        while (true) {
+            delay(everyMs)
+            if (reach.value != Reach.None) send()
         }
     }
 }

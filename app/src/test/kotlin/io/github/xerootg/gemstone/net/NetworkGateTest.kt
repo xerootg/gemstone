@@ -6,7 +6,7 @@ import io.github.xerootg.gemstone.sources.CONNECT_SECONDS
 import io.github.xerootg.gemstone.sources.READ_SECONDS
 import io.github.xerootg.gemstone.sources.fetch
 import io.github.xerootg.gemstone.sources.sourceHttpClient
-import io.github.xerootg.gemstone.sources.troubleOf
+import io.github.xerootg.gemstone.sources.sourceTroubleOf
 import kotlinx.coroutines.runBlocking
 import okhttp3.Request
 import okhttp3.mockwebserver.MockResponse
@@ -54,7 +54,7 @@ class NetworkGateTest {
         assertEquals(0, server.requestCount)
         // At once, not after a timeout.
         assertTrue(System.nanoTime() - started < TimeUnit.SECONDS.toNanos(1))
-        assertEquals(SourceTrouble.Offline, troubleOf(error!!))
+        assertEquals(SourceTrouble.Offline, sourceTroubleOf(error!!))
         assertTrue(neverLeft(error))
     }
 
@@ -72,7 +72,7 @@ class NetworkGateTest {
             get(gatedClient(network).internetOnly(network))
             fail("it went out")
         } catch (e: NoInternet) {
-            assertEquals(SourceTrouble.Offline, troubleOf(e))
+            assertEquals(SourceTrouble.Offline, sourceTroubleOf(e))
         }
         assertEquals(0, server.requestCount)
         network.reach.value = Reach.Internet
@@ -99,7 +99,7 @@ class NetworkGateTest {
             get(client)
             fail("it answered")
         } catch (e: IOException) {
-            assertEquals(SourceTrouble.Unreachable, troubleOf(e))
+            assertEquals(SourceTrouble.Unreachable, sourceTroubleOf(e))
             // A timeout may come after the request left, so it is never counted as never sent.
             assertFalse(neverLeft(e))
         }

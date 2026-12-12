@@ -5,7 +5,7 @@ import io.github.xerootg.gemstone.sources.KeptAnswers
 import io.github.xerootg.gemstone.sources.ServerException
 import io.github.xerootg.gemstone.sources.fetch
 import io.github.xerootg.gemstone.sources.through
-import io.github.xerootg.gemstone.sources.troubleOf
+import io.github.xerootg.gemstone.sources.sourceTroubleOf
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.json.Json
@@ -72,7 +72,7 @@ internal class JellyfinClient(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            throw JellyfinException(troubleOf(e))
+            throw JellyfinException(sourceTroubleOf(e))
         }
     }
 

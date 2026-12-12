@@ -29,7 +29,8 @@ class HashedFiles(private val dir: File, private val limitBytes: Long) {
         try {
             dir.mkdirs()
             val file = fileOf(key)
-            val part = File(dir, file.name + PART)
+            // A file of its own for each write, so two writes of one key at once never mix.
+            val part = File.createTempFile(file.name, PART, dir)
             part.writeBytes(bytes)
             if (!part.renameTo(file)) part.delete()
         } catch (e: IOException) {

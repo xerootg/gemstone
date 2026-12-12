@@ -7,7 +7,11 @@ import java.net.InetSocketAddress
 import java.net.Socket
 import java.net.SocketAddress
 import java.net.UnknownHostException
-import java.util.Collections
+import java.util.concurrent.ExecutionException
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
 import javax.net.SocketFactory
 
 /**
@@ -52,32 +56,70 @@ class LanSocketFactory(
  * default route's name servers do not know is asked of the local network's, and so is first any
  * name the owner's own servers use ([home]), since a home name server may answer for it with the
  * address inside the home. The addresses found that way are remembered, so the sockets to them
- * go through the local network too.
+ * go through the local network too, until the local network changes.
+ *
+ * The local network is trusted only so far. Its answer for one of the owner's names stands only
+ * when every address in it can only be at home; any other answer (a name server sending every
+ * name somewhere of its own choosing) is passed over for the default way's. And each question to
+ * it is given [lanLookupMs] at most, so a local network whose name servers never answer (a
+ * camera's own Wi-Fi, say) costs a call that long and no more before the default way is asked.
  */
 class LanNames(
     private val network: NetworkState,
     private val home: () -> Set<String> = { emptySet() },
     private val system: Dns = Dns.SYSTEM,
+    private val lanLookupMs: Long = LAN_LOOKUP_MS,
 ) : Dns {
-    // Addresses only the local network gave, kept while the app runs; a few dozen at most.
-    private val lanAddresses: MutableSet<InetAddress> = Collections.synchronizedSet(HashSet())
+    // Addresses only the local network gave, for the network they came from; a few dozen at most.
+    // Both guarded by [lanAddresses].
+    private val lanAddresses = HashSet<InetAddress>()
+    private var cameFrom: LanRoute? = null
 
-    /** Whether [address] came from the local network's own name servers. */
-    fun fromLan(address: InetAddress): Boolean = address in lanAddresses
+    /** Whether [address] came from the local network's own name servers, the one the phone is on now. */
+    fun fromLan(address: InetAddress): Boolean = synchronized(lanAddresses) {
+        current()
+        address in lanAddresses
+    }
 
     override fun lookup(hostname: String): List<InetAddress> {
-        val route = network.lan ?: return system.lookup(hostname)
+        val route = synchronized(lanAddresses) { current() } ?: return system.lookup(hostname)
         if (homeName(hostname)) {
-            try {
-                return remembered(route.lookup(hostname))
-            } catch (e: UnknownHostException) {
-                // Not known at home after all: the default way may know it.
-            }
+            val found = ask(route, hostname)
+            if (found != null && found.all(::onlyLocal)) return remembered(route, found)
+            // Not known at home, or not with an address at home: the default way may know it.
         }
         return try {
             system.lookup(hostname)
         } catch (e: UnknownHostException) {
-            remembered(route.lookup(hostname))
+            ask(route, hostname)?.let { remembered(route, it) } ?: throw e
+        }
+    }
+
+    // Under [lanAddresses]. The local network now; what another one gave is forgotten.
+    private fun current(): LanRoute? {
+        val now = network.lan
+        if (now != cameFrom) {
+            lanAddresses.clear()
+            cameFrom = now
+        }
+        return now
+    }
+
+    // What [route]'s name servers say for [host] within [lanLookupMs]; null when they do not know
+    // it, or do not answer in time.
+    private fun ask(route: LanRoute, host: String): List<InetAddress>? {
+        val asked = lookups.submit<List<InetAddress>> { route.lookup(host) }
+        return try {
+            asked.get(lanLookupMs, TimeUnit.MILLISECONDS).takeIf { it.isNotEmpty() }
+        } catch (e: TimeoutException) {
+            asked.cancel(true)
+            null
+        } catch (e: ExecutionException) {
+            null
+        } catch (e: InterruptedException) {
+            asked.cancel(true)
+            Thread.currentThread().interrupt()
+            null
         }
     }
 
@@ -86,15 +128,22 @@ class LanNames(
         return name in home() || '.' !in name || LOCAL_SUFFIXES.any { name.endsWith(it) }
     }
 
-    private fun remembered(found: List<InetAddress>): List<InetAddress> {
-        if (found.isEmpty()) throw UnknownHostException("not found")
-        lanAddresses += found
+    // Kept only while [route] is still the local network, so an answer that arrives after a
+    // change does not join the next network's.
+    private fun remembered(route: LanRoute, found: List<InetAddress>): List<InetAddress> {
+        synchronized(lanAddresses) { if (current() == route) lanAddresses += found }
         return found
     }
 
     private companion object {
         // Names that only ever mean something inside a home network.
         val LOCAL_SUFFIXES = listOf(".local", ".lan", ".home", ".home.arpa", ".internal", ".localdomain")
+
+        const val LAN_LOOKUP_MS = 2_000L
+
+        // Lookups on the local network run here, so one that hangs can be given up on; the
+        // threads end once idle, and never hold the app open.
+        val lookups: ExecutorService = Executors.newCachedThreadPool { work -> Thread(work, "lan-names").apply { isDaemon = true } }
     }
 }
 

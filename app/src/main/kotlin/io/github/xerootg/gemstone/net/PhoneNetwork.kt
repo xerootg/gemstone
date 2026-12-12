@@ -13,9 +13,12 @@ import java.net.Socket
 /**
  * The phone's network as Android reports it: the default route, and the Wi-Fi or wired network
  * the phone is on, which Android may keep connected without routing through it when it has no
- * way out to the internet. Only listens: it never asks Android to bring a network up or keep
- * one, so it costs nothing while the phone is idle. Read at once when made, so the first
+ * way out to the internet. It listens, and asks Android for nothing but, while [holdLocal] says
+ * so, to keep a Wi-Fi network up that has no internet. Read at once when made, so the first
  * request after a start already knows where it stands.
+ *
+ * A network behind a sign-in page (a café's or a hotel's Wi-Fi) is never taken for home: its
+ * name servers answer every name with the page's own address, so nothing is sent through it.
  */
 class PhoneNetwork(context: Context) : NetworkState {
     private val connectivity = context.getSystemService(ConnectivityManager::class.java)
@@ -33,6 +36,9 @@ class PhoneNetwork(context: Context) : NetworkState {
     override var lan: LanRoute? = null
         private set
 
+    // The request keeping a Wi-Fi network up, while there is one; guarded by this object.
+    private var holding: ConnectivityManager.NetworkCallback? = null
+
     init {
         connectivity?.let { manager ->
             synchronized(this) {
@@ -46,6 +52,31 @@ class PhoneNetwork(context: Context) : NetworkState {
                 .addTransportType(NetworkCapabilities.TRANSPORT_ETHERNET)
                 .build()
             manager.registerNetworkCallback(request, Locals())
+        }
+    }
+
+    /**
+     * Asks Android to keep a Wi-Fi network up even when it has no way out to the internet, while
+     * [wanted]: Android may otherwise let it go once mobile data carries the internet and nothing
+     * else needs it, and the owner's servers at home would go with it. Asking does not turn Wi-Fi
+     * on or change which network carries the rest.
+     */
+    fun holdLocal(wanted: Boolean) {
+        val manager = connectivity ?: return
+        synchronized(this) {
+            if (wanted == (holding != null)) return
+            if (wanted) {
+                val request = NetworkRequest.Builder()
+                    .addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
+                    .removeCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                    .build()
+                val callback = object : ConnectivityManager.NetworkCallback() {}
+                // Refused (too many requests, say), the listening goes on as before.
+                if (runCatching { manager.requestNetwork(request, callback) }.isSuccess) holding = callback
+            } else {
+                holding?.let { runCatching { manager.unregisterNetworkCallback(it) } }
+                holding = null
+            }
         }
     }
 
@@ -63,7 +94,8 @@ class PhoneNetwork(context: Context) : NetworkState {
         lan = if (home != null && !vpn) Route(home) else null
     }
 
-    private class Route(private val network: Network) : LanRoute {
+    // Equal for the same network, so a route worked out again is told apart from a new one.
+    private data class Route(private val network: Network) : LanRoute {
         override fun bind(socket: Socket) = network.bindSocket(socket)
 
         override fun lookup(host: String): List<InetAddress> = network.getAllByName(host).toList()
@@ -91,7 +123,10 @@ class PhoneNetwork(context: Context) : NetworkState {
 
     private inner class Locals : ConnectivityManager.NetworkCallback() {
         override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
-            synchronized(this@PhoneNetwork) { locals[network] = caps }
+            synchronized(this@PhoneNetwork) {
+                // Behind a sign-in page it is no home network; it may become one once signed in.
+                if (caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_CAPTIVE_PORTAL)) locals.remove(network) else locals[network] = caps
+            }
             settle()
         }
 

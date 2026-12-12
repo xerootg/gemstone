@@ -71,8 +71,10 @@ class KeepLists(
     private var ticks: Map<String, Pending> = emptyMap()
     private var taps = 0L
 
-    // Set by a read that could not reach Google; under [lock].
+    // Set by a read that could not reach Google, and [offline] when that was for want of the
+    // internet rather than Google not answering; both under [lock].
     private var unreached = false
+    private var offline = false
 
     private val _view = MutableStateFlow(View())
     val view: StateFlow<View> = _view
@@ -128,7 +130,7 @@ class KeepLists(
                         // Still out of reach, nothing was sent: it goes back to wait, and so do the rest.
                         if (!send(itemId, checked)) {
                             keep.put(key, checked)
-                            say(WAITING)
+                            say(if (offline) WAITING else WAITING_UNREACHABLE)
                             return@withContext
                         }
                         synchronized(this@KeepLists) { if (ticks[itemId]?.checked == checked) ticks = ticks - itemId }
@@ -151,7 +153,7 @@ class KeepLists(
         val email = loadedFor ?: return false
         if (send(itemId, checked)) return false
         keep.put("$email|$itemId", checked)
-        say(WAITING)
+        say(if (offline) WAITING else WAITING_UNREACHABLE)
         return true
     }
 
@@ -206,9 +208,11 @@ class KeepLists(
      */
     private suspend fun read(keepLine: Boolean = false): Boolean {
         unreached = false
+        offline = false
         if (!load()) return false
         if (!online()) return false.also {
             unreached = true
+            offline = true
             say(KeepAccount.OFFLINE)
         }
         val at = generation
@@ -365,6 +369,7 @@ class KeepLists(
 
         const val CHANGE_FAILED = "that change did not go through: try it again"
         const val WAITING = "offline: the tick is sent once back online"
+        const val WAITING_UNREACHABLE = "google keep unreachable: the tick is sent once it answers"
         const val OFFLINE_UNREAD = "offline"
         const val REFUSED = "google keep answered with an error: try again later"
         const val UNFINISHED = "not every change has been read yet: try again in a moment"

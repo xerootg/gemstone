@@ -10,6 +10,7 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -74,6 +75,9 @@ class RatingSaver(
     // How many ratings have been set for each song still saving, so only the last reports.
     private val latest = HashMap<MediaId, Int>()
 
+    // Held through each round of [sendWaiting].
+    private val sending = Mutex()
+
     init {
         // Ratings left waiting when the app last closed show again, under any set since.
         if (waiting != null) {
@@ -107,14 +111,20 @@ class RatingSaver(
     fun sendWaiting() {
         val keep = waiting ?: return
         scope.launch {
-            val kept = withContext(io) { keep.all() }
-            for ((key, rating) in kept) {
-                val id = MediaId.decode(key) ?: continue
-                val mine = synchronized(latest) {
-                    if (id in latest) return@synchronized null
-                    1.also { latest[id] = it }
-                } ?: continue
-                launch { save(id, rating, mine) {} }
+            // One round at a time, each waiting for its saves to end: a second round asked for
+            // meanwhile (the network coming back in two steps) then reads only what is still waiting.
+            sending.withLock {
+                coroutineScope {
+                    val kept = withContext(io) { keep.all() }
+                    for ((key, rating) in kept) {
+                        val id = MediaId.decode(key) ?: continue
+                        val mine = synchronized(latest) {
+                            if (id in latest) return@synchronized null
+                            1.also { latest[id] = it }
+                        } ?: continue
+                        launch { save(id, rating, mine) {} }
+                    }
+                }
             }
         }
     }

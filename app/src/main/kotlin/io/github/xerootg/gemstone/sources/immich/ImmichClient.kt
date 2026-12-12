@@ -7,7 +7,7 @@ import io.github.xerootg.gemstone.sources.failFast
 import io.github.xerootg.gemstone.sources.fetch
 import io.github.xerootg.gemstone.sources.sameServerOnly
 import io.github.xerootg.gemstone.sources.through
-import io.github.xerootg.gemstone.sources.troubleOf
+import io.github.xerootg.gemstone.sources.sourceTroubleOf
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.json.Json
@@ -58,7 +58,7 @@ internal class ImmichClient(http: OkHttpClient, val base: HttpUrl, private val k
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
-        throw ImmichException(troubleOf(e))
+        throw ImmichException(sourceTroubleOf(e))
     }
 
     /**
@@ -93,7 +93,7 @@ internal class ImmichClient(http: OkHttpClient, val base: HttpUrl, private val k
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            throw ImmichException(troubleOf(e))
+            throw ImmichException(sourceTroubleOf(e))
         }
     }
 

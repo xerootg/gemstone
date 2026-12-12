@@ -1,6 +1,11 @@
 package io.github.xerootg.gemstone.net
 
 import io.github.xerootg.gemstone.backup.MapBlobs
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.builtins.serializer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -38,5 +43,25 @@ class WaitingWritesTest {
         assertEquals(emptyMap<String, Int>(), waiting.all())
         blobs.write("w.json", "not json")
         assertEquals(emptyMap<String, Int>(), waiting.all())
+    }
+
+    @Test
+    fun whatWaitedIsOfferedAtTheStartWhenBackAndNowAndThenWhileOnlineButNeverWithNoNetwork() = runTest {
+        val network = FakeNetwork(Reach.Internet)
+        var offered = 0
+        val watching = CoroutineScope(coroutineContext + Job())
+        network.sendWaitingNowAndThen(watching, everyMs = 60_000) { offered++ }
+        runCurrent()
+        assertEquals(1, offered)
+        // A server down while the phone stays online: offered again after a while all the same.
+        advanceTimeBy(60_001)
+        assertEquals(2, offered)
+        network.reach.value = Reach.None
+        advanceTimeBy(180_000)
+        assertEquals(2, offered)
+        network.reach.value = Reach.Local
+        runCurrent()
+        assertEquals(3, offered)
+        watching.coroutineContext[Job]!!.cancel()
     }
 }

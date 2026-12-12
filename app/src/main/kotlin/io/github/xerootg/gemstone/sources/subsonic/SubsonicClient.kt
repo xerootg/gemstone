@@ -5,7 +5,7 @@ import io.github.xerootg.gemstone.sources.KeptAnswers
 import io.github.xerootg.gemstone.sources.ServerException
 import io.github.xerootg.gemstone.sources.fetch
 import io.github.xerootg.gemstone.sources.through
-import io.github.xerootg.gemstone.sources.troubleOf
+import io.github.xerootg.gemstone.sources.sourceTroubleOf
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.Json
 import okhttp3.HttpUrl
@@ -63,7 +63,7 @@ internal class SubsonicClient(private val http: OkHttpClient, val base: HttpUrl,
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            throw SubsonicException(troubleOf(e))
+            throw SubsonicException(sourceTroubleOf(e))
         }
     }
 
