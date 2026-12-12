@@ -96,7 +96,8 @@ private fun SignedIn(nextcloud: Nextcloud, snapshot: Nextcloud.Snapshot, state: 
     val host = hostOf(state.server)
     val who = if (state.displayName.isBlank() || state.displayName == state.loginName) state.loginName else "${state.displayName} (${state.loginName})"
     FormNote("signed in as $who at $host.")
-    FormNote(if (state.version.isBlank()) "reading the server's version…" else "nextcloud ${state.version}")
+    // Not read, and the read failed: the line below says why, with nothing said to be under way.
+    if (state.version.isNotBlank() || snapshot.trouble == null) FormNote(if (state.version.isBlank()) "reading the server's version…" else "nextcloud ${state.version}")
     snapshot.trouble?.let { FormNote(it, Modifier.announced()) }
     Spacer(Modifier.height(gemUnits(16f)))
     SettingRow("sign out", detail = "deletes this phone's app password at the server and here") { nextcloud.signOut() }
@@ -119,6 +120,12 @@ private fun SignedOut(nextcloud: Nextcloud, snapshot: Nextcloud.Snapshot) {
     LaunchedEffect(waiting?.server ?: finishing?.server) {
         val server = waiting?.server ?: finishing?.server ?: return@LaunchedEffect
         if (NextcloudLoginFlow.server(address)?.toString() != server) address = server
+    }
+    // The server to sign in again at, once the launcher has said it (it may start after the page
+    // is drawn); into an empty field only, so nothing the owner typed is replaced.
+    LaunchedEffect(signedOut?.server) {
+        val server = signedOut?.server ?: return@LaunchedEffect
+        if (address.isBlank()) address = server
     }
     // Why the account was signed out; not while a sign-in is under way, as that is already the answer to it.
     signedOut?.line?.let { FormNote(it, Modifier.announced()) }

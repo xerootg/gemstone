@@ -293,6 +293,22 @@ class NextcloudSignInTest {
     }
 
     @Test
+    fun aWaitFoundBesideTheAccountItGrantedSaysNothingWasLost(): TestResult = play {
+        // Closed after the account was kept but before its wait was let go.
+        val kept = NextcloudWaiting(values, box)
+        kept.save(Started(home, "page", "poll-token"), WALL + 60_000L, id = "a")
+        kept.collected("a")
+        val account = NextcloudAccount(values, box)
+        account.save(account.seal(grant), "a")
+        val nextcloud = rig()
+        advanceUntilIdle()
+        assertNull(values.map[NextcloudWaiting.KEY])
+        assertNull(nextcloud.state.value.ended)
+        assertTrue(nextcloud.state.value.phase is Nextcloud.Phase.SignedIn)
+        assertTrue(fake.deletes.isEmpty())
+    }
+
+    @Test
     fun aWaitFoundBesideItsOwnRemovalLineAddsNoSecond(): TestResult = play {
         // Closed after the line was written but before its wait was let go.
         val kept = NextcloudWaiting(values, box)

@@ -13,7 +13,8 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
  * store, and missing once the server has turned it down, while the address stays for signing in
  * again; [keysReset] says it went because this phone's key store could no longer open it, not
  * because of the server. [userId], [displayName] and [version] are what the server last said,
- * blank until read.
+ * blank until read. [wait] is the id of the sign-in's wait it came from, so that wait, still found
+ * beside it after a restart, is known to be kept.
  */
 @Serializable
 private data class StoredAccount(
@@ -24,6 +25,7 @@ private data class StoredAccount(
     val displayName: String = "",
     val version: String = "",
     val keysReset: Boolean = false,
+    val wait: String? = null,
 )
 
 /**
@@ -73,9 +75,12 @@ class NextcloudAccount(private val values: KeyValues, private val box: SecretBox
     /** Keeps a new sign-in, sealed, in place of anything kept before. */
     fun save(login: NextcloudLogin) = save(seal(login))
 
-    /** Keeps a sign-in already sealed, in place of anything kept before. */
+    /** Keeps a sign-in already sealed, in place of anything kept before; granted for wait [wait], if given. */
     @Synchronized
-    fun save(sealed: Sealed) = write(StoredAccount(sealed.server, sealed.loginName, sealed.appPassword))
+    fun save(sealed: Sealed, wait: String? = null) = write(StoredAccount(sealed.server, sealed.loginName, sealed.appPassword, wait = wait))
+
+    /** Whether the sign-in kept was granted for wait [id]. */
+    fun cameFrom(id: String): Boolean = stored?.let { it.appPassword != null && it.wait == id } == true
 
     /** Keeps what the server said of [read]'s user and itself, while [read] is still the sign-in kept. */
     @Synchronized

@@ -288,8 +288,9 @@ class Nextcloud(
     // password, stopped or not, so the page says where to remove one.
     private fun lost(id: String, server: String?, draining: Boolean) {
         when {
-            // Its grant is on the cleanup list already: the launcher closed before the wait was let go.
-            owed.any { it.wait == id } -> {}
+            // Its grant is kept already, as the account or on the cleanup list: the launcher closed
+            // before the wait was let go.
+            account.cameFrom(id) || owed.any { it.wait == id } -> {}
             // A sign-in stopped or replaced: a line on the cleanup list names the server and stays until dismissed.
             draining && server != null -> remind(server, id)
             else -> {
@@ -483,7 +484,7 @@ class Nextcloud(
             current && sealed != null -> {
                 // One somehow still kept would be held by no one once replaced, so it is deleted.
                 account.sealed()?.let { old -> oblige(old.server, old.loginName, old.appPassword, null) }
-                account.save(sealed)
+                account.save(sealed, event.id)
                 ended = null
                 trouble = null
                 read()
