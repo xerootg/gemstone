@@ -153,14 +153,18 @@ fun GemList(
 ) {
     val arrival = rememberArrivalFade(loading, seenAtOnce = placeholder == LoadingLook.Covers)
     val start = LocalContentStart.current
+    // While it waits the list lays out on a place of its own, so a place the caller brought back
+    // (after a rotation) is not cut back to the stand-ins before the rows it points into arrive.
+    val waiting = rememberLazyListState()
+    val shown = if (loading) waiting else state
     Form(form) { taps ->
         LazyColumn(
             modifier
                 .fillMaxSize()
                 .padding(top = gemUnits(listOffset(top, start)))
                 .then(if (form) Modifier.imePadding().then(taps) else Modifier)
-                .then(if (index) Modifier.padding(end = scrubberWidth()) else Modifier.scrollBar(state)),
-            state,
+                .then(if (index) Modifier.padding(end = scrubberWidth()) else Modifier.scrollBar(shown)),
+            shown,
             contentPadding = PaddingValues(top = gemUnits(ListLead), bottom = listFoot(aboveKeyboard = form) + gemUnits(RunOut)),
         ) {
             val counted = ArrivingList(this, arrival)
@@ -199,6 +203,9 @@ fun GemGrid(
 ) {
     val arrival = rememberArrivalFade(loading, seenAtOnce = false)
     val start = LocalContentStart.current
+    // A place of its own while it waits, as the list's.
+    val waiting = rememberLazyGridState()
+    val shown = if (loading) waiting else state
     // Nothing of the grid's own is held while it waits, so all of it is what arrives.
     if (loading) arrival.held = 0
     LazyVerticalGrid(
@@ -206,9 +213,9 @@ fun GemGrid(
         modifier
             .fillMaxSize()
             .padding(top = gemUnits(listOffset(top, start)))
-            .then(if (index) Modifier.padding(end = scrubberWidth()) else Modifier.scrollBar(state))
+            .then(if (index) Modifier.padding(end = scrubberWidth()) else Modifier.scrollBar(shown))
             .graphicsLayer { alpha = if (loading) 1f else arrival.alphaOf(0) },
-        state,
+        shown,
         contentPadding = PaddingValues(top = gemUnits(lead), bottom = listFoot() + gemUnits(RunOut)),
     ) {
         content()

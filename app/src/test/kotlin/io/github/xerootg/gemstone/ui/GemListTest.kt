@@ -148,47 +148,58 @@ class GemListTest {
 
     @Test
     fun whileLoadingFaintCoversStandWhereTheFirstAlbumRowsWillBe() {
-        val state = LazyListState()
         var unit = 0f
         compose {
             unit = with(LocalDensity.current) { gemUnits(1f).toPx() }
             CompositionLocalProvider(LocalContentStart provides ListTop) {
-                GemList(state = state, loading = true, placeholder = LoadingLook.Covers) { item { Box(Modifier.height(gemUnits(56f))) } }
+                GemList(loading = true, placeholder = LoadingLook.Covers) { item { Box(Modifier.height(gemUnits(56f))) } }
             }
         }
-        val items = state.layoutInfo.visibleItemsInfo
-        assertEquals(1 + StandInCovers, items.size)
-        // After what the list already holds (a toolbar), one cover to each album row's place.
-        for ((at, item) in items.drop(1).withIndex()) {
-            assertEquals((56f + at * StandInPitch) * unit, item.offset.toFloat(), 2f)
-            assertEquals(StandInPitch * unit, item.size.toFloat(), 2f)
-        }
+        // After the list's gap and what it already holds (a toolbar), the first cover in the first
+        // album row's place, as tall as the row, so the rest follow at the rows' pitch.
+        val cover = firstCover()
+        assertEquals((ListLead + 56f) * unit, cover.top, 2f)
+        assertEquals(StandInPitch * unit, cover.height, 2f)
     }
 
     @Test
     fun coversUnderAHeadingThatComesWithTheRowsStandWhereTheFirstRowWillBe() {
         // An artist's albums: a toolbar, then once they arrive the albums heading and the rows.
-        val state = LazyListState()
         val loading = mutableStateOf(true)
-        var unit = 0f
+        var row = -1f
         compose {
-            unit = with(LocalDensity.current) { gemUnits(1f).toPx() }
             CompositionLocalProvider(LocalContentStart provides ListTop) {
-                GemList(state = state, loading = loading.value, placeholder = LoadingLook.Covers, standInLead = AlbumHeadingRoom) {
+                GemList(loading = loading.value, placeholder = LoadingLook.Covers, standInLead = AlbumHeadingRoom) {
                     item { Box(Modifier.height(gemUnits(56f))) }
                     if (!loading.value) {
                         item { Heading("2 albums", room = AlbumHeadingRoom) }
-                        items(listOf(1, 2)) { Box(Modifier.height(gemUnits(StandInPitch))) }
+                        items(listOf(1, 2)) { at ->
+                            Box(Modifier.fillMaxWidth().height(gemUnits(StandInPitch)).onGloballyPositioned { if (at == 1) row = it.positionInRoot().y })
+                        }
                     }
                 }
             }
         }
-        val cover = state.layoutInfo.visibleItemsInfo[2]
-        assertEquals((56f + AlbumHeadingRoom) * unit, cover.offset.toFloat(), 2f)
+        val cover = firstCover().top
         loading.value = false
         frame()
-        val row = state.layoutInfo.visibleItemsInfo[2]
-        assertEquals(cover.offset.toFloat(), row.offset.toFloat(), 2f)
+        assertEquals(cover, row, 2f)
+    }
+
+    @Test
+    fun aPlaceBroughtBackOutlastsTheWait() {
+        // After a rotation the list's place comes back before its rows do.
+        val state = LazyListState(firstVisibleItemIndex = 30)
+        val loading = mutableStateOf(true)
+        compose {
+            GemList(state = state, loading = loading.value) {
+                if (!loading.value) items((1..60).toList()) { Box(Modifier.fillMaxWidth().height(gemUnits(48f))) }
+            }
+        }
+        pass(500)
+        loading.value = false
+        frame()
+        assertEquals(30, state.firstVisibleItemIndex)
     }
 
     @Test
@@ -411,6 +422,9 @@ class GemListTest {
         built.get().setContent(screen.recomposer, content)
         frame()
     }
+
+    /** Where the first stand-in cover, the one heard as loading, stands in the window. */
+    private fun firstCover() = nodes().first { it.config.getOrElse(SemanticsProperties.ContentDescription) { emptyList() } == listOf("loading") }.boundsInRoot
 
     private fun texts(): List<String> = nodes().flatMap { it.config.getOrElse(SemanticsProperties.Text) { emptyList() }.map { text -> text.text } }
 
