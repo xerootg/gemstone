@@ -34,6 +34,7 @@ import io.github.xerootg.gemstone.data.Pin
 import io.github.xerootg.gemstone.data.PinQueue
 import io.github.xerootg.gemstone.data.Prefs
 import io.github.xerootg.gemstone.data.StoredFiles
+import io.github.xerootg.gemstone.audiodev.AudioDevices
 import io.github.xerootg.gemstone.earbuds.Earbuds
 import io.github.xerootg.gemstone.earbuds.EarbudsKeys
 import io.github.xerootg.gemstone.keep.GoogleAuth
@@ -290,6 +291,7 @@ class GemApp : Application() {
 
     /** AirPods and Beats while one is connected; nothing listens otherwise. */
     lateinit var earbuds: Earbuds
+    lateinit var audioDevices: AudioDevices
         private set
 
     /** Exporting every setting to a file sealed with a passphrase, and importing one. */
@@ -581,6 +583,7 @@ class GemApp : Application() {
         // Earbuds' keys go in a file of their own, so the backup rules can leave them out.
         val earbudsKeys = EarbudsKeys(PreferenceValues(getSharedPreferences(StoredFiles.EARBUDS_KEYS, MODE_PRIVATE)), secrets)
         earbuds = Earbuds(this, playback, prefs, earbudsKeys).also { it.start() }
+        audioDevices = AudioDevices(this).also { it.start() }
         tilt = TiltSensor(this)
         apps.refresh()
         contacts.refresh()

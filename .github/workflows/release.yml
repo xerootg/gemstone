@@ -81,6 +81,11 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android
+      - name: Build shared audiodev UniFFI library
+        run: ./scripts/build-audiodev.sh
       - uses: gradle/actions/setup-gradle@v6
         with:
           # A release build should not write a cache that pull request builds then trust.

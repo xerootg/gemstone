@@ -25,6 +25,9 @@ android {
         // these are the local defaults.
         versionCode = providers.gradleProperty("versionCode").orNull?.toInt() ?: 1
         versionName = providers.gradleProperty("versionName").orNull ?: "0.1.0"
+        ndk {
+            abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64")
+        }
     }
     signingConfigs {
         if (canSignRelease) {
@@ -103,7 +106,10 @@ dependencies {
     // Argon2id, which makes the key that seals a settings export from the owner's passphrase. Pure
     // Java, so it runs the same on every phone and page size. The Bouncy Castle licence (MIT-style).
     implementation("org.bouncycastle:bcprov-jdk18on:1.87")
+    // JNA loads the shared Rust audiodev UniFFI library on Android and in JVM unit tests. Apache 2.0 / LGPL 2.1.
+    implementation("net.java.dev.jna:jna:5.17.0@aar")
 
+    testImplementation("net.java.dev.jna:jna:5.17.0")
     testImplementation("junit:junit:4.13.2")
     testImplementation("com.squareup.okhttp3:mockwebserver:4.12.0")
     // Test certificates for local TLS servers. Apache 2.0.
@@ -127,9 +133,14 @@ dependencies {
 // mismatch fails at once with "Unable to locate dependency" naming the jar it wanted).
 tasks.withType<Test>().configureEach {
     val framework = robolectricAndroid
+    val hostAudiodevDir = layout.projectDirectory.dir("audiodev-host-jni")
     inputs.files(framework).withPropertyName("robolectricAndroid").withPathSensitivity(PathSensitivity.NAME_ONLY)
+    inputs.dir(hostAudiodevDir).withPropertyName("audiodevHostJni").withPathSensitivity(PathSensitivity.NAME_ONLY).optional()
     systemProperty("robolectric.offline", "true")
     jvmArgumentProviders.add(CommandLineArgumentProvider {
-        listOf("-Drobolectric.dependency.dir=${framework.singleFile.parentFile.absolutePath}")
+        listOf(
+            "-Drobolectric.dependency.dir=${framework.singleFile.parentFile.absolutePath}",
+            "-Djna.library.path=${hostAudiodevDir.asFile.absolutePath}",
+        )
     })
 }

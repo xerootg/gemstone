@@ -102,15 +102,19 @@ private fun publicL2cap(device: BluetoothDevice): BluetoothSocket {
 // The exemption replaces the process's whole list, so this must stay its only caller.
 private val bluetoothExempt = lazy { HiddenApiBypass.setExemptions("Landroid/bluetooth/") }
 
-// Lint warns this lookup throws for apps; the exemption above is what lets it through. When the
-// exemption cannot be set the call is still tried, as some older versions allow it without one.
-@SuppressLint("MissingPermission", "SoonBlockedPrivateApi")
-private fun hiddenL2cap(device: BluetoothDevice, log: (String) -> Unit): BluetoothSocket {
+internal fun ensureBluetoothHiddenApiExempt(log: (String) -> Unit = {}) {
     try {
         bluetoothExempt.value
     } catch (e: Exception) {
         log("exemption failed: ${e.describe()}")
     }
+}
+
+// Lint warns this lookup throws for apps; the exemption above is what lets it through. When the
+// exemption cannot be set the call is still tried, as some older versions allow it without one.
+@SuppressLint("MissingPermission", "SoonBlockedPrivateApi")
+private fun hiddenL2cap(device: BluetoothDevice, log: (String) -> Unit): BluetoothSocket {
+    ensureBluetoothHiddenApiExempt(log)
     val create = BluetoothDevice::class.java.getDeclaredMethod("createInsecureL2capSocket", Int::class.javaPrimitiveType)
     return create.invoke(device, Aap.PSM) as BluetoothSocket
 }

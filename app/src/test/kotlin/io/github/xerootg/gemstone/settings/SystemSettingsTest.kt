@@ -13,6 +13,10 @@ class SystemSettingsTest {
     fun homeScreenAndNotificationsOpenTheirSystemScreenWhateverTheState() {
         assertEquals(Settings.ACTION_HOME_SETTINGS, SystemSetting.HomeScreen.systemScreen)
         assertEquals(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS, SystemSetting.Notifications.systemScreen)
+        assertEquals(Settings.ACTION_BLUETOOTH_SETTINGS, SystemSetting.Bluetooth.systemScreen)
+        assertEquals(Settings.ACTION_WIFI_SETTINGS, SystemSetting.Wifi.systemScreen)
+        assertEquals(Settings.ACTION_SOUND_SETTINGS, SystemSetting.Sound.systemScreen)
+        assertEquals(Settings.ACTION_DISPLAY_SETTINGS, SystemSetting.Display.systemScreen)
         // Contacts opens no screen of its own: a tap asks, or goes to this app's page.
         assertNull(SystemSetting.Contacts.systemScreen)
     }

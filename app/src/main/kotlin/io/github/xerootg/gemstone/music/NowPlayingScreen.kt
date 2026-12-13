@@ -66,10 +66,12 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.util.lerp
 import io.github.xerootg.gemstone.Screen
 import io.github.xerootg.gemstone.GemApp
+import io.github.xerootg.gemstone.audiodev.AudioDeviceMark
+import io.github.xerootg.gemstone.audiodev.AudioDevices
+import io.github.xerootg.gemstone.audiodev.AudioNoiseToggle
+import io.github.xerootg.gemstone.audiodev.rememberAudioNoiseBlocked
+import io.github.xerootg.gemstone.audiodev.rememberAudioNoiseConnected
 import io.github.xerootg.gemstone.earbuds.Earbuds
-import io.github.xerootg.gemstone.earbuds.EarbudsMark
-import io.github.xerootg.gemstone.earbuds.EarbudsNoiseToggle
-import io.github.xerootg.gemstone.earbuds.rememberNoiseSetConnected
 import io.github.xerootg.gemstone.earbuds.rememberNoiseToggle
 import io.github.xerootg.gemstone.media.CombinedSource
 import io.github.xerootg.gemstone.media.PlayState
@@ -211,7 +213,7 @@ fun NowPlayingScreen(app: GemApp, open: (Screen, HeroOrigin?) -> Unit) {
     val actions = rememberMusicActions(app, open)
     Box(Modifier.fillMaxSize().pointerInput(Unit) { watchHeld { held = it } }) {
         ArtistBackdrop(rememberArtistPicture(app, current), Modifier.gemMotion(BackdropMoves))
-        NowPlayingPage(playback, app.library, actions, app.ratingSaver, app.earbuds, app.prefs.transportAlways, app.prefs.spokenSpeed, { speed ->
+        NowPlayingPage(playback, app.library, actions, app.ratingSaver, app.earbuds, app.audioDevices, app.prefs.transportAlways, app.prefs.spokenSpeed, { speed ->
             app.prefs.chooseSpokenSpeed(speed)
             playback.setSpokenSpeed(speed)
         }, open) { transport = true }
@@ -251,6 +253,7 @@ private fun NowPlayingPage(
     actions: MusicActions,
     saver: RatingSaver,
     earbuds: Earbuds,
+    audioDevices: AudioDevices,
     transportAlways: Boolean,
     spokenSpeed: Float,
     setSpokenSpeed: (Float) -> Unit,
@@ -301,15 +304,16 @@ private fun NowPlayingPage(
             )
         }
         PlayStateMark(state, Modifier.offset(x = gemUnits(MarkLeft), y = gemUnits(MarkTop)).size(gemUnits(MarkWidth), gemUnits(MarkHeight)))
-        // The strip's last place, after the play mark, holds the earbuds' lower battery while they are connected.
-        EarbudsMark(earbuds, Modifier.offset(x = gemUnits(237f), y = gemUnits(2f)).size(gemUnits(22f), gemUnits(16f)))
+        // The strip's last place, after the play mark, holds the active audio device's battery while connected.
+        AudioDeviceMark(audioDevices, earbuds, Modifier.offset(x = gemUnits(237f), y = gemUnits(2f)).size(gemUnits(22f), gemUnits(16f)))
         // Noise control stands under the strip's right end, on the rating's column, in the corner
         // the back button leaves free across from it: above a one-line artist's name, and clear of
         // the cover, the title and the controls, whose touches it never takes. Why it is greyed is
         // said in the reason line over the controls, so the top keeps to the button and the strip.
         val noise = rememberNoiseToggle(earbuds)
-        val noiseSet = rememberNoiseSetConnected(earbuds)
-        EarbudsNoiseToggle(earbuds, noise, Modifier.offset(x = gemUnits(ToggleLeft), y = gemUnits(ToggleTop)).gemMotion(ToggleMoves))
+        val noiseSet = rememberAudioNoiseConnected(audioDevices, earbuds)
+        val noiseBlocked = rememberAudioNoiseBlocked(audioDevices, earbuds, noise)
+        AudioNoiseToggle(audioDevices, earbuds, noise, Modifier.offset(x = gemUnits(ToggleLeft), y = gemUnits(ToggleTop)).gemMotion(ToggleMoves))
         val item = current
         if (item == null) {
             // Just after a play command the player has not reported its item yet: say nothing.
@@ -391,7 +395,7 @@ private fun NowPlayingPage(
             item.spoken -> null
             else -> unratable?.let(::unratableLine)
         }
-        val reason = artistLine ?: notice?.line ?: passedOver?.let(::passedOverLine) ?: noise?.blocked ?: why
+        val reason = artistLine ?: notice?.line ?: passedOver?.let(::passedOverLine) ?: noiseBlocked ?: why
         val title = rememberPlace()
         TitleBlock(
             item,

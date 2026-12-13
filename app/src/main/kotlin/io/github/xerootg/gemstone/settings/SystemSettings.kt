@@ -1,10 +1,12 @@
 package io.github.xerootg.gemstone.settings
 
 import android.app.role.RoleManager
+import android.bluetooth.BluetoothManager
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.wifi.WifiManager
 import android.os.Build
 import android.provider.Settings
 import android.util.Log
@@ -40,6 +42,30 @@ enum class SystemSetting(val title: String, val onLine: String, val offLine: Str
         "each app's row shows its newest notification.",
         "with access, each app's row shows its newest notification.",
         Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS,
+    ),
+    Bluetooth(
+        "bluetooth",
+        "bluetooth is on. open system bluetooth settings.",
+        "bluetooth is off. open system bluetooth settings.",
+        Settings.ACTION_BLUETOOTH_SETTINGS,
+    ),
+    Wifi(
+        "wi-fi",
+        "wi-fi is on. open system wi-fi settings.",
+        "wi-fi is off. open system wi-fi settings.",
+        Settings.ACTION_WIFI_SETTINGS,
+    ),
+    Sound(
+        "sound",
+        "volume, vibration and do not disturb in system settings.",
+        "open system sound settings.",
+        Settings.ACTION_SOUND_SETTINGS,
+    ),
+    Display(
+        "display",
+        "brightness, screen timeout and refresh rate in system settings.",
+        "open system display settings.",
+        Settings.ACTION_DISPLAY_SETTINGS,
     ),
     ;
 
@@ -99,6 +125,20 @@ internal fun isDefaultHome(context: Context): Boolean =
 /** Whether this launcher may read notifications, which the notification access screen decides. */
 internal fun hasNotificationAccess(context: Context): Boolean =
     NotificationManagerCompat.getEnabledListenerPackages(context).contains(context.packageName)
+
+/** Whether the Bluetooth radio is currently turned on. */
+internal fun isBluetoothOn(context: Context): Boolean = try {
+    context.getSystemService(BluetoothManager::class.java)?.adapter?.isEnabled == true
+} catch (_: SecurityException) {
+    false
+}
+
+/** Whether Wi-Fi is currently turned on. */
+internal fun isWifiOn(context: Context): Boolean = try {
+    context.applicationContext.getSystemService(WifiManager::class.java)?.isWifiEnabled == true
+} catch (_: SecurityException) {
+    false
+}
 
 /**
  * [read] now and again each time the launcher comes back to the front, for facts that a
