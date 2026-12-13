@@ -268,9 +268,11 @@ class AudioDevices(private val context: Context) {
                 packets to session.state()
             }
         } catch (e: AudioDevException) {
+            Log.d(Tag, "command rejected: ${e.message}")
             _lastError.value = e.message ?: "command rejected"
             return false
         } catch (e: Exception) {
+            Log.d(Tag, "command failed: ${e.message}")
             _lastError.value = e.message ?: "command failed"
             return false
         } ?: return false
@@ -546,6 +548,12 @@ class AudioDevices(private val context: Context) {
                                 if (!isActive || currentToken != token) break
                                 openChan.write(reply.bytes)
                             }
+                        }
+                    }
+                    outcome.error?.let { err ->
+                        if (isActive && currentToken == token) {
+                            Log.d(Tag, "device error: $err")
+                            _lastError.value = err
                         }
                     }
                     if (outcome.stateChanged && isActive && currentToken == token) {
