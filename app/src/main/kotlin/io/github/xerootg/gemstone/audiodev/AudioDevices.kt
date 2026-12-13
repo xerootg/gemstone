@@ -61,7 +61,7 @@ data class ConnectedAudioDevice(
 /** Live state of the control session for the currently selected [ConnectedAudioDevice]. */
 sealed class DeviceLinkState {
     data object Idle : DeviceLinkState()
-    data class Connecting(val deviceId: String) : DeviceLinkState()
+    data class Connecting(val deviceId: String, val initialState: FfiDeviceState) : DeviceLinkState()
     data class Open(val deviceId: String, val state: FfiDeviceState) : DeviceLinkState()
     data class Failed(val deviceId: String, val reason: String, val fallbackState: FfiDeviceState) : DeviceLinkState()
 }
@@ -364,7 +364,8 @@ class AudioDevices(private val context: Context) {
         }
 
         activeHasIo = true
-        _linkState.value = DeviceLinkState.Connecting(target.id)
+        _linkState.value = DeviceLinkState.Connecting(target.id, initialState)
+        Log.d(Tag, "opening session protocol=${target.match.protocol} candidates=${candidates.map { it.label }}")
         sessionJob = scope.launch(Dispatchers.IO) {
             var connectedChan: ByteChannel? = null
             try {
@@ -399,31 +400,69 @@ class AudioDevices(private val context: Context) {
                             return@launch
                         }
 
-                        try {
-                            candidate.connect()
-                            val promoted = synchronized(channelLock) {
-                                if (pendingChannel === candidate) pendingChannel = null
-                                if (currentToken != token || !isActive) {
-                                    false
-                                } else {
-                                    activeChannel = candidate
+                        // Interrupt a stalled BluetoothSocket.connect() so fallback candidates get a turn.
+                        val timedOut = java.util.concurrent.atomic.AtomicBoolean(false)
+                        val connectTimer = launch {
+                            delay(ConnectTimeoutMs)
+                            val stalled = synchronized(channelLock) {
+                                if (pendingChannel === candidate) {
+                                    pendingChannel = null
                                     true
+                                } else {
+                                    false
                                 }
                             }
-                            if (!promoted) {
+                            if (stalled) {
+                                timedOut.set(true)
+                                Log.d(Tag, "${candidateSpec.label} connect timed out")
                                 candidate.close()
-                                return@launch
                             }
-                            connectedChan = candidate
-                            Log.d(Tag, "connected via ${candidateSpec.label}")
-                            break@attemptLoop
+                        }
+                        try {
+                            candidate.connect()
+                            val promotion = synchronized(channelLock) {
+                                when {
+                                    currentToken != token || !isActive -> {
+                                        if (pendingChannel === candidate) pendingChannel = null
+                                        0
+                                    }
+                                    pendingChannel !== candidate -> 1
+                                    else -> {
+                                        pendingChannel = null
+                                        activeChannel = candidate
+                                        2
+                                    }
+                                }
+                            }
+                            when (promotion) {
+                                0 -> {
+                                    candidate.close()
+                                    return@launch
+                                }
+                                1 -> {
+                                    candidate.close()
+                                    lastErr = "timed out connecting to the control channel."
+                                    continue
+                                }
+                                else -> {
+                                    connectedChan = candidate
+                                    Log.d(Tag, "connected protocol=${target.match.protocol} via ${candidateSpec.label}")
+                                    break@attemptLoop
+                                }
+                            }
                         } catch (e: IOException) {
                             synchronized(channelLock) {
                                 if (pendingChannel === candidate) pendingChannel = null
                             }
                             candidate.close()
                             Log.d(Tag, "${candidateSpec.label} connect failed: ${e.message}")
-                            lastErr = "the device refused the control channel."
+                            lastErr = if (timedOut.get()) {
+                                "timed out connecting to the control channel."
+                            } else {
+                                "the device refused the control channel."
+                            }
+                        } finally {
+                            connectTimer.cancel()
                         }
                     }
                 }
@@ -662,5 +701,6 @@ class AudioDevices(private val context: Context) {
     private companion object {
         const val Tag = "AudioDevices"
         const val ActionBatteryLevelChanged = "android.bluetooth.device.action.BATTERY_LEVEL_CHANGED"
+        const val ConnectTimeoutMs = 4000L
     }
 }

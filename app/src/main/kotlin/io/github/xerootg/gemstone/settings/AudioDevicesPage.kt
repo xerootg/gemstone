@@ -168,6 +168,7 @@ private fun VendorDeviceContent(
     val facts = Modifier.padding(horizontal = gemUnits(8f))
     val state: FfiDeviceState? = when (linkState) {
         is DeviceLinkState.Open -> linkState.takeIf { it.deviceId == device.id }?.state
+        is DeviceLinkState.Connecting -> linkState.takeIf { it.deviceId == device.id }?.initialState
         is DeviceLinkState.Failed -> linkState.takeIf { it.deviceId == device.id }?.fallbackState
         else -> null
     }
