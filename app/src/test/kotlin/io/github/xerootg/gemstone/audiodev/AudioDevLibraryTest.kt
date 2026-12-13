@@ -41,13 +41,15 @@ class AudioDevLibraryTest {
         val match = detectDevice(desc)
         assertEquals(FfiProtocolId.BOSE_BMAP, match.protocol)
         assertTrue(match.verified)
-        assertTrue(match.channel is FfiChannelSpec.Rfcomm)
+        val boseChan = match.channel as FfiChannelSpec.Rfcomm
+        assertEquals("00001101-0000-1000-8000-00805f9b34fb", boseChan.uuid)
 
         val session = AudioDeviceSession(match.protocol, desc)
         try {
-            assertTrue(session.initialPackets().size >= 10)
-            val wire = bmapPacket(2, 2, 3, byteArrayOf(84, 0x03, 0x20, 0)) +
-                bmapPacket(0, 5, 3, "10.12.1".toByteArray()) +
+            assertEquals(1, session.initialPackets().size)
+            val batOutcome = session.feedBytes(bmapPacket(2, 2, 3, byteArrayOf(84, 0x03, 0x20, 0)))
+            assertEquals(1, batOutcome.outgoing.size)
+            val wire = bmapPacket(0, 5, 3, "10.12.1".toByteArray()) +
                 bmapPacket(1, 2, 3, byteArrayOf(0) + "QC Ultra 2".toByteArray()) +
                 bmapPacket(31, 3, 3, byteArrayOf(0)) +
                 bmapPacket(1, 5, 3, byteArrayOf(11, 2, 3)) +

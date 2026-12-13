@@ -7,7 +7,7 @@ set -euo pipefail
 
 GEM_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 AUDIODEV_REPO="${AUDIODEV_REPO:-https://github.com/xerootg/btaudioctl.git}"
-AUDIODEV_REF="${AUDIODEV_REF:-0152fa6dafeced02982b0a99e1d5c04083de5cf8}"
+AUDIODEV_REF="${AUDIODEV_REF:-a000f7c62cc7195594e91bed33e1aed0927b63b7}"
 
 if [[ -n "${AUDIODEV_DIR:-}" && -d "$AUDIODEV_DIR/crates/audiodev-uniffi" ]]; then
   SRC="$AUDIODEV_DIR"
