@@ -37,6 +37,7 @@ import uniffi.audiodev_uniffi.FfiProtocolId
 private val NoiseProtocols = setOf(
     FfiProtocolId.BOSE_BMAP,
     FfiProtocolId.QUALCOMM_GAIA,
+    FfiProtocolId.SENNHEISER_NAUTILUS,
     FfiProtocolId.MICROSOFT_SURFACE,
 )
 
@@ -104,6 +105,7 @@ internal fun protocolShortLabel(protocol: FfiProtocolId): String = when (protoco
     FfiProtocolId.BOSE_BMAP -> "bose"
     FfiProtocolId.APPLE_AAP -> "airpods"
     FfiProtocolId.QUALCOMM_GAIA -> "gaia"
+    FfiProtocolId.SENNHEISER_NAUTILUS -> "sennheiser"
     FfiProtocolId.QUDELIX_QX -> "qudelix dac"
     FfiProtocolId.FIIO_CONTROL -> "fiio dac"
     FfiProtocolId.MICROSOFT_SURFACE -> "surface"

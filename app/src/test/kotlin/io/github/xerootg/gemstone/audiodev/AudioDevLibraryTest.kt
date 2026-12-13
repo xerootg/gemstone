@@ -115,13 +115,39 @@ class AudioDevLibraryTest {
 
     @Test
     fun sennheiserSurfaceAndGenericUsbDacAllResolveAndRenderDocs() {
+        val m3 = FfiDeviceDescriptor(
+            name = "MOMENTUM 3",
+            address = "44:55:66:77:88:99",
+            transports = listOf(FfiTransportKind.BLUETOOTH_CLASSIC),
+            vendorId = null,
+            productId = null,
+            serviceUuids = listOf(
+                "00000000-deca-fade-deca-deafdecacaff",
+                "1ddce62a-ecb1-4455-8153-0743c87aec9f",
+                "931c7e8a-540f-4686-b798-e8df0a2ad9f7",
+            ),
+            standardBattery = 80u.toUByte(),
+            activeCodec = "aptX",
+            sampleRateHz = null,
+            bitDepth = null,
+        )
+        val m3Match = detectDevice(m3)
+        assertEquals(FfiProtocolId.SENNHEISER_NAUTILUS, m3Match.protocol)
+        val m3Chan = m3Match.channel as FfiChannelSpec.Rfcomm
+        assertEquals("1ddce62a-ecb1-4455-8153-0743c87aec9f", m3Chan.uuid)
+        AudioDeviceSession(m3Match.protocol, m3).use { sess ->
+            assertEquals(1, sess.initialPackets().size)
+            assertEquals(FfiProtocolId.SENNHEISER_NAUTILUS, sess.state().protocol)
+            assertEquals(3, sess.state().eq!!.bands.size)
+        }
+
         val gaia = FfiDeviceDescriptor(
             name = "MOMENTUM 4",
             address = "22:33:44:55:66:77",
             transports = listOf(FfiTransportKind.BLUETOOTH_CLASSIC),
             vendorId = 0x0495u.toUShort(),
             productId = null,
-            serviceUuids = listOf("00001107-d102-11e1-9b23-00025b00a5a5"),
+            serviceUuids = listOf("a2129ff3-081b-4c45-8afe-469d9c4842ec"),
             standardBattery = 95u.toUByte(),
             activeCodec = "aptX Adaptive",
             sampleRateHz = null,
@@ -130,18 +156,26 @@ class AudioDevLibraryTest {
         assertEquals(FfiProtocolId.QUALCOMM_GAIA, detectDevice(gaia).protocol)
 
         val surface = FfiDeviceDescriptor(
-            name = "Surface Headphones 2",
+            name = "Surface Headphones",
             address = "33:44:55:66:77:88",
             transports = listOf(FfiTransportKind.BLUETOOTH_CLASSIC),
-            vendorId = 0x0006u.toUShort(),
+            vendorId = null,
             productId = null,
-            serviceUuids = emptyList(),
+            serviceUuids = listOf("00001107-d102-11e1-9b23-00025b00a5a5"),
             standardBattery = 60u.toUByte(),
-            activeCodec = "aptX",
+            activeCodec = "SBC",
             sampleRateHz = null,
             bitDepth = null,
         )
-        assertEquals(FfiProtocolId.MICROSOFT_SURFACE, detectDevice(surface).protocol)
+        val surfaceMatch = detectDevice(surface)
+        assertEquals(FfiProtocolId.MICROSOFT_SURFACE, surfaceMatch.protocol)
+        val surfaceChan = surfaceMatch.channel as FfiChannelSpec.Rfcomm
+        assertEquals("00001107-d102-11e1-9b23-00025b00a5a5", surfaceChan.uuid)
+        AudioDeviceSession(surfaceMatch.protocol, surface).use { sess ->
+            assertEquals(2, sess.initialPackets().size)
+            assertEquals(FfiProtocolId.MICROSOFT_SURFACE, sess.state().protocol)
+            assertEquals(5, sess.state().eq!!.bands.size)
+        }
 
         val usb = FfiDeviceDescriptor(
             name = "Apple USB-C Audio",
@@ -161,7 +195,8 @@ class AudioDevLibraryTest {
         val catalog = allProtocolsMarkdown()
         assertTrue(catalog.contains("Bose BMAP"))
         assertTrue(catalog.contains("Apple AAP"))
-        assertTrue(catalog.contains("Qualcomm GAIA v3"))
+        assertTrue(catalog.contains("Qualcomm GAIA"))
+        assertTrue(catalog.contains("Sennheiser Nautilus"))
         assertTrue(catalog.contains("Qudelix QX"))
         assertTrue(catalog.contains("FiiO Control"))
         assertTrue(catalog.contains("Microsoft Surface"))
