@@ -359,6 +359,7 @@ class MainActivity : ComponentActivity() {
         // Every permission the earbuds need is kept, so a later tap can tell any one refused for good.
         answersFor(app.earbuds.permissions, answers, ::grantedNow).forEach { (permission, granted) -> markAnswer(permission, granted) }
         app.earbuds.refresh()
+        app.audioDevices.refresh()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {

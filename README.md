@@ -510,7 +510,14 @@ with Jetpack Compose. Licensed under the GNU GPL v3.
   repository as its source has "add to obtainium" on its marketplace page and in its hold menu
   on the apps list, greyed with the reason while Obtainium is not installed.
 - **Phone**: opens the dialer.
-- **Earbuds**: AirPods and Beats, while a set is the connected audio device (or was within the
+- **Audio devices**: AirPods and Beats (with proximity broadcasts, sealed keys and ear-pause), Bose
+  headsets over BMAP (modes, noise cancelling level, ActiveSense, wind block, immersive audio,
+  sidetone, multipoint, auto-pause and 3-band EQ), Sennheiser / Qualcomm GAIA v3 headsets,
+  Microsoft Surface Headphones, Bluetooth DACs (Qudelix QX and FiiO Control codec flags, 10-band
+  EQ, gain and filters), and generic Bluetooth or USB Audio Class DACs — powered by the shared
+  Rust `audiodev` library over UniFFI. Multi-band equalizers render as vertical sliders on a
+  horizontal plane, and settings also links directly to system Bluetooth, Wi-Fi, Sound and Display.
+- **Earbuds** (Apple-specific notes): AirPods and Beats, while a set is the connected audio device (or was within the
   last minute, so the case can be seen as it closes). The quick list then starts with a row naming
   the set and the battery of left, right and case, a part with no reading named alone and dimmed;
   tapping it opens the earbuds page. Now playing shows the lower of the two buds' batteries at the

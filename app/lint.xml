@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<lint>
+    <!-- UniFFI guards java.lang.ref.Cleaner with Class.forName at runtime before instantiating it,
+         falling back to JNA's cleaner on API 28..32 even though the generated code omits @RequiresApi. -->
+    <issue id="NewApi">
+        <ignore path="src/main/kotlin/uniffi/audiodev_uniffi/audiodev_uniffi.kt" />
+    </issue>
+</lint>

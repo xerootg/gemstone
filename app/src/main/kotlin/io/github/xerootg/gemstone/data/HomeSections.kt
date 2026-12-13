@@ -6,7 +6,7 @@ package io.github.xerootg.gemstone.data
  * [label] is its name on the settings page.
  */
 enum class HomeSection(val id: String, val label: String) {
-    Earbuds("earbuds", "earbuds"),
+    Earbuds("earbuds", "audio devices"),
     Playing("playing", "now playing"),
     New("new", "new"),
     Pins("pins", "pins"),

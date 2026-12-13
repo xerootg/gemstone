@@ -48,6 +48,10 @@
     <uses-feature
         android:name="android.hardware.bluetooth_le"
         android:required="false" />
+    <!-- Optional USB host support for discovering connected USB audio DACs. -->
+    <uses-feature
+        android:name="android.hardware.usb.host"
+        android:required="false" />
 
     <!-- Music servers the owner signs in to, and the marketplace's app catalogue. -->
     <uses-permission android:name="android.permission.INTERNET" />

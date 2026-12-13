@@ -40,6 +40,8 @@ class ChoiceRuleTest {
             "ui/AlphabetScrubber.kt#AlphabetScrubber", // the letter under the finger
             "ui/Sheet.kt#SheetPanel", // a sheet's palette, turned over
             "ui/HoldSheet.kt#HoldButton", // the hold button's line filling while held
+            "audiodev/MetroEqControl.kt#EqBandSlider", // equalizer slider fill bar
+            "audiodev/MetroEqControl.kt#MetroRangeSlider", // range slider fill bar
         )
         val read = Regex("""\b(?:palette|LocalPalette\.current|outer)\.accent\b""")
         val found = sources.flatMap { (path, text) ->

@@ -36,6 +36,10 @@ internal val SettingsEntries: List<SettingsEntry> = listOf(
     SettingsEntry.Acts(SystemSetting.Contacts),
     SettingsEntry.Acts(SystemSetting.Notifications),
     page(SettingPage.Earbuds),
+    SettingsEntry.Acts(SystemSetting.Bluetooth),
+    SettingsEntry.Acts(SystemSetting.Wifi),
+    SettingsEntry.Acts(SystemSetting.Sound),
+    SettingsEntry.Acts(SystemSetting.Display),
     page(SettingPage.YtMusic),
     page(SettingPage.Scrobbling),
     page(SettingPage.Storage),
@@ -83,8 +87,22 @@ private fun SystemSettingRow(app: GemApp, setting: SystemSetting, requestContact
         SystemSetting.HomeScreen -> readOnResume { isDefaultHome(context) }
         SystemSetting.Contacts -> app.contacts.granted.collectAsState().value
         SystemSetting.Notifications -> readOnResume { hasNotificationAccess(context) }
+        SystemSetting.Bluetooth -> readOnResume { isBluetoothOn(context) }
+        SystemSetting.Wifi -> readOnResume { isWifiOn(context) }
+        SystemSetting.Sound, SystemSetting.Display -> true
     }
-    SettingRow(setting.title, nameLines = 1, detail = setting.line(on)) {
+    val connectedCount = if (setting == SystemSetting.Bluetooth) {
+        app.audioDevices.devices.collectAsState().value.count { it.bluetoothDevice != null }
+    } else {
+        0
+    }
+    val detail = if (setting == SystemSetting.Bluetooth && on && connectedCount > 0) {
+        val noun = if (connectedCount == 1) "audio device" else "audio devices"
+        "bluetooth is on · $connectedCount $noun connected."
+    } else {
+        setting.line(on)
+    }
+    SettingRow(setting.title, nameLines = 1, detail = detail) {
         setting.systemScreen?.let { context.openSystem(it) } ?: requestContacts()
     }
 }

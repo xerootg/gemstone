@@ -95,7 +95,7 @@ import io.github.xerootg.gemstone.data.AppEntry
 import io.github.xerootg.gemstone.data.HomeSection
 import io.github.xerootg.gemstone.data.Note
 import io.github.xerootg.gemstone.data.NotesView
-import io.github.xerootg.gemstone.earbuds.EarbudsQuickRow
+import io.github.xerootg.gemstone.audiodev.AudioDevicesQuickRow
 import io.github.xerootg.gemstone.messaging.newConversationsLine
 import io.github.xerootg.gemstone.email.newMailLine
 import io.github.xerootg.gemstone.email.rememberMail
@@ -629,6 +629,7 @@ private fun QuickList(
             },
         )
         val earbudsOn by app.earbuds.connected.collectAsState()
+        val connectedAudio by app.audioDevices.devices.collectAsState()
         val now = playing?.takeIf { queued.isNotEmpty() }
         // Apps with something new, the newest first, each carrying its own notifications.
         val groups = remember(notes, byOwner) { noteGroups(notes).mapNotNull { g -> byOwner[g.owner]?.let { it to g } } }
@@ -648,9 +649,11 @@ private fun QuickList(
             val fold = section in folded
             val toggle = { app.prefs.toggleHomeFolded(section) }
             when (section) {
-                // The connected earbuds, only while connected.
-                HomeSection.Earbuds -> if (earbudsOn) {
-                    QuickSection("earbuds", fold, null, toggle) { EarbudsQuickRow(app.earbuds, onOpenEarbuds) }
+                // Connected audio devices (AirPods, Bose, Sennheiser, Surface, Bluetooth/USB DACs).
+                HomeSection.Earbuds -> if (earbudsOn || connectedAudio.isNotEmpty()) {
+                    QuickSection("audio devices", fold, null, toggle) {
+                        AudioDevicesQuickRow(app.audioDevices, app.earbuds, onOpenEarbuds)
+                    }
                 }
                 HomeSection.Playing -> if (now != null) {
                     val going = playState == PlayState.Playing || playState == PlayState.Buffering

@@ -48,6 +48,7 @@ fun SettingPageScreen(
 ) {
     if (page == SettingPage.About) return AboutPage()
     if (page == SettingPage.Automation) return AutomationPage(app, open)
+    if (page == SettingPage.Earbuds) return AudioDevicesPage(app, requestEarbuds)
     val prefs = app.prefs
     SettingPageFrame(page.title) {
         when (page) {
@@ -71,7 +72,6 @@ fun SettingPageScreen(
                 )
                 Choices(TiltChoices, prefs.tilt, prefs::chooseTilt)
             }
-            SettingPage.Earbuds -> EarbudsPage(app, requestEarbuds)
             SettingPage.YtMusic -> YtMusicSettings(app, open)
             SettingPage.Scrobbling -> ScrobblingSettings(app, open)
             SettingPage.Storage -> StorageSettings(app)
@@ -79,7 +79,7 @@ fun SettingPageScreen(
             SettingPage.Conversations -> ChatLinkSettings(app, open)
             SettingPage.Backup -> BackupSettings(app, open)
             SettingPage.Updates -> UpdatesSettings(app)
-            SettingPage.About, SettingPage.Automation -> Unit
+            SettingPage.About, SettingPage.Automation, SettingPage.Earbuds -> Unit
         }
     }
 }
