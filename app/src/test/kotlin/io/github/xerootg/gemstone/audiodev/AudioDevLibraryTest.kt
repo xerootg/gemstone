@@ -215,4 +215,57 @@ class AudioDevLibraryTest {
         assertEquals("-2.5", formatDb(-2.5f))
         assertEquals(5L, xToRangeValue(50f, 100f, 0L, 10L, 1L))
     }
+
+    @Test
+    fun boseBleSegmentationEncodesAndReassemblesFrames() {
+        assertTrue(encodeBoseBleSegments(ByteArray(0), 19).isEmpty())
+
+        val shortPkt = byteArrayOf(2, 2, 1, 0)
+        val singleSeg = encodeBoseBleSegments(shortPkt, 19)
+        assertEquals(1, singleSeg.size)
+        assertEquals(0x00.toByte(), singleSeg[0][0])
+
+        val reassembler = BoseBleReassembler()
+        assertTrue(shortPkt.contentEquals(reassembler.feed(singleSeg[0])))
+
+        // Exact chunk-size multiple (38 bytes / 19 = 2 segments).
+        val exactMulti = ByteArray(38) { it.toByte() }
+        val exactSegs = encodeBoseBleSegments(exactMulti, 19)
+        assertEquals(2, exactSegs.size)
+        assertEquals(null, reassembler.feed(exactSegs[0]))
+        assertTrue(exactMulti.contentEquals(reassembler.feed(exactSegs[1])))
+
+        // 48-byte MODE_CONFIG frame split across 3 segments of 19 bytes.
+        val longPkt = ByteArray(48) { (it + 1).toByte() }
+        val segs = encodeBoseBleSegments(longPkt, 19)
+        assertEquals(3, segs.size)
+        assertEquals(0x20.toByte(), segs[0][0])
+        assertEquals(0x21.toByte(), segs[1][0])
+        assertEquals(0x22.toByte(), segs[2][0])
+        assertEquals(null, reassembler.feed(segs[0]))
+        assertEquals(null, reassembler.feed(segs[1]))
+        val assembled = reassembler.feed(segs[2])
+        assertNotNull(assembled)
+        assertTrue(longPkt.contentEquals(assembled!!))
+
+        // Max 16 segments succeeds; 17 segments throws IOException.
+        assertEquals(16, encodeBoseBleSegments(ByteArray(16 * 19), 19).size)
+        var threw = false
+        try {
+            encodeBoseBleSegments(ByteArray(16 * 19 + 1), 19)
+        } catch (_: java.io.IOException) {
+            threw = true
+        }
+        assertTrue(threw)
+
+        // Malformed inputs: < 2 bytes, segIdx > maxIdx (0x01), mismatched maxIdx, out-of-order.
+        assertEquals(null, reassembler.feed(byteArrayOf(0x00)))
+        assertEquals(null, reassembler.feed(byteArrayOf(0x01, 1, 2, 3)))
+        assertEquals(null, reassembler.feed(segs[0]))
+        assertEquals(null, reassembler.feed(byteArrayOf(0x31, 9, 9))) // mismatched maxIdx resets
+        assertEquals(null, reassembler.feed(segs[2])) // out-of-order after reset dropped
+        // Recovery: single-segment frame interrupting an incomplete multi-segment frame succeeds.
+        assertEquals(null, reassembler.feed(segs[0]))
+        assertTrue(shortPkt.contentEquals(reassembler.feed(singleSeg[0])))
+    }
 }

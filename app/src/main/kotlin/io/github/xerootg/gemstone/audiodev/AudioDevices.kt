@@ -6,6 +6,7 @@ import android.bluetooth.BluetoothA2dp
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothHeadset
+import android.bluetooth.BluetoothLeAudio
 import android.bluetooth.BluetoothManager
 import android.bluetooth.BluetoothProfile
 import android.content.BroadcastReceiver
@@ -54,6 +55,7 @@ data class ConnectedAudioDevice(
     val match: FfiProtocolMatch,
     val bluetoothDevice: BluetoothDevice? = null,
     val usbDevice: UsbDevice? = null,
+    val preferBle: Boolean = false,
 ) {
     val hasVendorChannel: Boolean get() = match.channel !is FfiChannelSpec.None
 }
@@ -69,10 +71,11 @@ sealed class DeviceLinkState {
 /**
  * Multi-vendor audio device manager backed by the shared Rust `audiodev` library (via UniFFI).
  *
- * Discovers every connected Bluetooth A2DP/HFP device and USB Audio Class DAC, matches each
- * against the Rust protocol registry (Bose BMAP, Apple AAP, Qualcomm GAIA v3 / Sennheiser,
+ * Discovers every connected Bluetooth A2DP/HFP/LE Audio device and USB Audio Class DAC, matches
+ * each against the Rust protocol registry (Bose BMAP, Apple AAP, Qualcomm GAIA v3 / Sennheiser,
  * Qudelix QX, FiiO Control, Microsoft Surface Headphones, or generic audio), and drives the
- * sans-IO protocol state machine over Android RFCOMM sockets while a screen holds a link.
+ * sans-IO protocol state machine over Android RFCOMM or BLE GATT channels while a screen holds a
+ * link.
  *
  * Apple AAP devices are discovered here for unified device listing, while their L2CAP PSM 0x1001
  * socket remains exclusively owned by `Earbuds` so the two never contend for Apple's single slot.
@@ -108,6 +111,9 @@ class AudioDevices(private val context: Context) {
 
     private var a2dp: BluetoothProfile? = null
     private var headset: BluetoothProfile? = null
+    private var leAudio: BluetoothProfile? = null
+    private var proxiesRequested = false
+    private var userPinnedId: String? = null
     private val linkUsers = mutableMapOf<LinkUser, Int>()
 
     private var sessionCounter = 0L
@@ -151,12 +157,22 @@ class AudioDevices(private val context: Context) {
 
     private val proxyListener = object : BluetoothProfile.ServiceListener {
         override fun onServiceConnected(profile: Int, proxy: BluetoothProfile) {
-            if (profile == BluetoothProfile.A2DP) a2dp = proxy else headset = proxy
+            when {
+                profile == BluetoothProfile.A2DP -> a2dp = proxy
+                profile == BluetoothProfile.HEADSET -> headset = proxy
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && profile == BluetoothProfile.LE_AUDIO ->
+                    leAudio = proxy
+            }
             refresh()
         }
 
         override fun onServiceDisconnected(profile: Int) {
-            if (profile == BluetoothProfile.A2DP) a2dp = null else headset = null
+            when {
+                profile == BluetoothProfile.A2DP -> a2dp = null
+                profile == BluetoothProfile.HEADSET -> headset = null
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && profile == BluetoothProfile.LE_AUDIO ->
+                    leAudio = null
+            }
             refresh()
         }
     }
@@ -166,6 +182,9 @@ class AudioDevices(private val context: Context) {
             addAction(BluetoothAdapter.ACTION_STATE_CHANGED)
             addAction(BluetoothA2dp.ACTION_CONNECTION_STATE_CHANGED)
             addAction(BluetoothHeadset.ACTION_CONNECTION_STATE_CHANGED)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                addAction(BluetoothLeAudio.ACTION_LE_AUDIO_CONNECTION_STATE_CHANGED)
+            }
             addAction(BluetoothDevice.ACTION_UUID)
             addAction(ActionBatteryLevelChanged)
             addAction(UsbManager.ACTION_USB_DEVICE_ATTACHED)
@@ -183,25 +202,34 @@ class AudioDevices(private val context: Context) {
         }
         val currentAccess = readAccess()
         _access.value = currentAccess
-        if (a2dp == null && headset == null && currentAccess == EarbudsAccess.Granted) {
+        if (currentAccess != EarbudsAccess.Granted) {
+            proxiesRequested = false
+        } else if (!proxiesRequested && a2dp == null && headset == null && leAudio == null) {
             requestProxies()
         }
         val found = discoverAll(currentAccess)
         _devices.value = found
 
+        if (userPinnedId != null && found.none { it.id == userPinnedId }) {
+            userPinnedId = null
+        }
         val currentSel = _selectedId.value
         val nextSel = when {
-            currentSel != null && found.any { it.id == currentSel } -> currentSel
+            userPinnedId != null -> userPinnedId
+            currentSel != null && found.any { it.id == currentSel && it.hasVendorChannel } -> currentSel
             // Prefer a device with a vendor control protocol (Bose, AirPods, DAC, etc.) first.
-            else -> found.firstOrNull { it.hasVendorChannel }?.id ?: found.firstOrNull()?.id
+            else -> found.firstOrNull { it.hasVendorChannel }?.id
+                ?: currentSel?.takeIf { sel -> found.any { it.id == sel } }
+                ?: found.firstOrNull()?.id
         }
         _selectedId.value = nextSel
         reconcileSession()
     }
 
     fun selectDevice(id: String) {
-        if (_selectedId.value == id) return
         if (_devices.value.none { it.id == id }) return
+        userPinnedId = id
+        if (_selectedId.value == id) return
         _selectedId.value = id
         _lastError.value = null
         reconcileSession()
@@ -348,7 +376,13 @@ class AudioDevices(private val context: Context) {
 
         val btDevice = target.bluetoothDevice
         val candidates = if (btDevice != null) {
-            bluetoothChannelCandidates(btDevice, target.match.channel)
+            bluetoothChannelCandidates(
+                context = context,
+                device = btDevice,
+                spec = target.match.channel,
+                protocol = target.match.protocol,
+                preferBle = target.preferBle,
+            )
         } else {
             emptyList()
         }
@@ -563,9 +597,13 @@ class AudioDevices(private val context: Context) {
     }
 
     private fun requestProxies() {
+        proxiesRequested = true
         safely {
             adapter?.getProfileProxy(context, proxyListener, BluetoothProfile.A2DP)
             adapter?.getProfileProxy(context, proxyListener, BluetoothProfile.HEADSET)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                adapter?.getProfileProxy(context, proxyListener, BluetoothProfile.LE_AUDIO)
+            }
         }
     }
 
@@ -573,11 +611,20 @@ class AudioDevices(private val context: Context) {
     private fun discoverAll(currentAccess: EarbudsAccess): List<ConnectedAudioDevice> {
         val list = mutableListOf<ConnectedAudioDevice>()
         if (currentAccess == EarbudsAccess.Granted) {
-            val btDevices = safely {
-                listOfNotNull(a2dp, headset).flatMap { it.connectedDevices }.distinctBy { it.address }
+            val classicDevices = safely {
+                listOfNotNull(a2dp, headset).flatMap { it.connectedDevices }
             }.orEmpty()
+            val leDevices = safely {
+                leAudio?.connectedDevices.orEmpty()
+            }.orEmpty()
+            val classicAddrs = classicDevices.mapNotNull { safely { it.address } }.toSet()
+            val leAddrs = leDevices.mapNotNull { safely { it.address } }.toSet()
+            val btDevices = (leDevices + classicDevices).distinctBy { safely { it.address } ?: it.hashCode().toString() }
             for (dev in btDevices) {
-                val desc = describeBluetooth(dev)
+                val devAddr = safely { dev.address }
+                val onClassic = devAddr != null && devAddr in classicAddrs
+                val onLeAudio = devAddr != null && devAddr in leAddrs
+                val desc = describeBluetooth(dev, onClassic = onClassic, onLeAudio = onLeAudio)
                 val match = safeDetect(desc) ?: continue
                 val addr = desc.address ?: "bt-${list.size}"
                 list += ConnectedAudioDevice(
@@ -586,6 +633,7 @@ class AudioDevices(private val context: Context) {
                     descriptor = desc,
                     match = match,
                     bluetoothDevice = dev,
+                    preferBle = onLeAudio && !onClassic,
                 )
             }
         }
@@ -606,15 +654,23 @@ class AudioDevices(private val context: Context) {
     }
 
     @SuppressLint("MissingPermission")
-    private fun describeBluetooth(dev: BluetoothDevice): FfiDeviceDescriptor {
+    private fun describeBluetooth(
+        dev: BluetoothDevice,
+        onClassic: Boolean = true,
+        onLeAudio: Boolean = false,
+    ): FfiDeviceDescriptor {
         val name = safely { dev.name }?.takeIf { it.isNotBlank() } ?: "Bluetooth audio"
         val uuids = safely { dev.uuids }?.map { it.uuid.toString().lowercase() }.orEmpty()
         val battery = readStandardBattery(dev)
-        val codec = readActiveCodec(dev)
+        val codec = readActiveCodec(dev) ?: if (onLeAudio) "LC3" else null
+        val transports = buildList {
+            if (onLeAudio) add(FfiTransportKind.BLUETOOTH_LE)
+            if (onClassic || !onLeAudio) add(FfiTransportKind.BLUETOOTH_CLASSIC)
+        }
         return FfiDeviceDescriptor(
             name = name,
             address = safely { dev.address },
-            transports = listOf(FfiTransportKind.BLUETOOTH_CLASSIC),
+            transports = transports,
             vendorId = null,
             productId = null,
             serviceUuids = uuids,
@@ -701,6 +757,6 @@ class AudioDevices(private val context: Context) {
     private companion object {
         const val Tag = "AudioDevices"
         const val ActionBatteryLevelChanged = "android.bluetooth.device.action.BATTERY_LEVEL_CHANGED"
-        const val ConnectTimeoutMs = 4000L
+        const val ConnectTimeoutMs = 6000L
     }
 }
