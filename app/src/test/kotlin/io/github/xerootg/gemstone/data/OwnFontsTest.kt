@@ -144,6 +144,23 @@ class OwnFontsTest {
     }
 
     @Test
+    fun importZuneFirmwareReportsFailureWithoutChangingStoredFonts() = runTest {
+        val fonts = fonts()
+        fonts.add(FaceSlot.Light, TestFonts.font("Old Sans", "Light"))
+        val before = fonts.stored
+        var importedCalled = false
+        fonts.importZuneFirmware(folder.newFolder("fw-bad"), { "not firmware".toByteArray().inputStream() }) {
+            importedCalled = true
+        }
+        assertFalse(fonts.importing)
+        assertFalse(importedCalled)
+        assertEquals(before, fonts.stored)
+        assertTrue(fonts.firmwareStatus!!.contains("not a valid zune hd firmware"))
+        fonts.clearFirmwareStatus()
+        assertNull(fonts.firmwareStatus)
+    }
+
+    @Test
     fun withNoneSuppliedOrNotChosenTheBuiltInFaceIsUsed() = runTest {
         val fonts = fonts()
         assertSame(GemFace.BuiltIn, fonts.faceFor(chosen = true))

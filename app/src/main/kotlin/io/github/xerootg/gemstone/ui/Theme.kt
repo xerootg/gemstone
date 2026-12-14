@@ -245,9 +245,11 @@ const val AllLines = Int.MAX_VALUE
 
 /**
  * Draws [text] in [style], as every run of text in the launcher is drawn: the [Shaded] marker
- * becomes a real shadow, and the black weight is the bold face with its outline stroked a little
- * wider, a clear step heavier than bold. The stroke is a second copy over the first, laid out the
- * same, so the text still has one baseline to be placed by.
+ * becomes a real shadow, and when the active [GemFace] has no dedicated black face
+ * ([GemFace.hasBlack] is false), the black weight is the bold face with its outline stroked a
+ * little wider, a clear step heavier than bold. The stroke is a second copy over the first, laid
+ * out the same, so the text still has one baseline to be placed by. When [GemFace.hasBlack] is
+ * true, the black face is drawn directly without stroking.
  */
 @Composable
 fun TypeText(text: String, style: TextStyle, modifier: Modifier = Modifier, maxLines: Int = 1) {

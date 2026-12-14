@@ -1,6 +1,6 @@
 package io.github.xerootg.gemstone.firmware
 
-import io.github.xerootg.gemstone.settings.formatImportSuccess
+import io.github.xerootg.gemstone.data.formatFirmwareImportSuccess
 import io.github.xerootg.gemstone.ui.FaceSlot
 import io.github.xerootg.gemstone.ui.FontFile
 import io.github.xerootg.gemstone.ui.TestFonts
@@ -153,21 +153,90 @@ class ZuneFirmwareFontsTest {
             e.slot to ZuneFirmwareFonts.ExtractedFont(e.slot, e.fileName, ByteArray(0), e.sha256, hashMatches = true)
         }
         assertTrue(
-            formatImportSuccess(
+            formatFirmwareImportSuccess(
                 ZuneFirmwareFonts.Result.Ready(ZuneFirmwareFonts.EXPECTED_CAB_SHA256, "4.5.114 (PavoBaseline.cab)", verifiedFonts),
             ).contains("sha-256 verified"),
         )
         assertTrue(
-            formatImportSuccess(
+            formatFirmwareImportSuccess(
                 ZuneFirmwareFonts.Result.Ready("abcdef0123456789".repeat(4), null, verifiedFonts),
             ).contains("font sha-256 verified"),
         )
-        val unverifiedFonts = verifiedFonts.mapValues { (_, v) -> v.copy(hashMatches = false) }
+        val unverifiedFonts = ZuneFirmwareFonts.ExpectedFonts.associate { e ->
+            e.slot to ZuneFirmwareFonts.ExtractedFont(e.slot, e.fileName, ByteArray(0), e.sha256, hashMatches = false)
+        }
         assertTrue(
-            formatImportSuccess(
+            formatFirmwareImportSuccess(
                 ZuneFirmwareFonts.Result.Ready("abcdef0123456789".repeat(4), null, unverifiedFonts),
             ).contains("did not match 4.5.114"),
         )
+    }
+
+    @Test
+    fun rejectsZeroLengthAndOverlappingB000ffRecords() {
+        val imgStart = 0x01790000
+        // Zero-length non-terminator record (non-zero addr, length=0, csum=0).
+        val zeroRec = ByteArrayOutputStream().apply {
+            write("B000FF\n".toByteArray(Charsets.US_ASCII))
+            writeIntLE(this, imgStart)
+            writeIntLE(this, 4096)
+            writeIntLE(this, imgStart)
+            writeIntLE(this, 0)
+            writeIntLE(this, 0)
+            writeIntLE(this, 0); writeIntLE(this, 0); writeIntLE(this, 0)
+        }.toByteArray()
+        val rZero = ZuneFirmwareFonts.extract(folder.newFolder()) { zeroRec.inputStream() }
+        assertTrue("Expected InvalidFirmware for zero-length record, got $rZero", rZero is ZuneFirmwareFonts.Result.InvalidFirmware)
+
+        // Two overlapping records: [0, 16) and [8, 24).
+        val payload = ByteArray(16) { 1 }
+        val overlapRec = ByteArrayOutputStream().apply {
+            write("B000FF\n".toByteArray(Charsets.US_ASCII))
+            writeIntLE(this, imgStart)
+            writeIntLE(this, 4096)
+            writeIntLE(this, imgStart); writeIntLE(this, 16); writeIntLE(this, 16); write(payload)
+            writeIntLE(this, imgStart + 8); writeIntLE(this, 16); writeIntLE(this, 16); write(payload)
+            writeIntLE(this, 0); writeIntLE(this, 0); writeIntLE(this, 0)
+        }.toByteArray()
+        val rOverlap = ZuneFirmwareFonts.extract(folder.newFolder()) { overlapRec.inputStream() }
+        assertTrue("Expected InvalidFirmware for overlapping records, got $rOverlap", rOverlap is ZuneFirmwareFonts.Result.InvalidFirmware)
+    }
+
+    @Test
+    fun rejectsOversizedCabEntryAndReturnsUnreadableWhenWorkDirCannotBeUsed() {
+        val fontFiles = syntheticZegoeFonts()
+        val extBin = buildB000ff(buildXipRom(fontFiles))
+        val cabFile = folder.newFile("limit.cab").apply {
+            writeBytes(buildCab(listOf("EXT.bin" to extBin), CabCompress.NONE))
+        }
+        var threw = false
+        try {
+            CabReader.extractFirst(cabFile, { it.name == "EXT.bin" }, ByteArrayOutputStream(), maxBytes = 128)
+        } catch (_: FirmwareFormatException) {
+            threw = true
+        }
+        assertTrue("Expected FirmwareFormatException when CAB entry exceeds maxBytes", threw)
+
+        // Passing a regular file as workDir makes temp-file creation throw IOException -> Unreadable.
+        val notADir = folder.newFile("not-a-dir")
+        assertEquals(ZuneFirmwareFonts.Result.Unreadable, ZuneFirmwareFonts.extract(notADir) { extBin.inputStream() })
+    }
+
+    @Test
+    fun deduplicatesCaseVariantRomEntriesAndCapsTotalExtractedBytes() {
+        val fontFiles = syntheticZegoeFonts().toMutableMap()
+        fontFiles["ZEGOEUI_L.TTF"] = fontFiles.getValue("ZegoeUI_L.ttf")
+        val romFile = folder.newFile("dup.nb0").apply { writeBytes(buildXipRom(fontFiles)) }
+        val extracted = WinCeRom.extractFiles(romFile, maxTotalBytes = 1024 * 1024) { it.equals("zegoeui_l.ttf", ignoreCase = true) }
+        assertEquals("Duplicate case variants should only be extracted once", 1, extracted.size)
+
+        var threw = false
+        try {
+            WinCeRom.extractFiles(romFile, maxTotalBytes = 100) { it.endsWith(".ttf", ignoreCase = true) }
+        } catch (_: FirmwareFormatException) {
+            threw = true
+        }
+        assertTrue("Expected FirmwareFormatException when total extracted bytes exceed cap", threw)
     }
 
     @Test

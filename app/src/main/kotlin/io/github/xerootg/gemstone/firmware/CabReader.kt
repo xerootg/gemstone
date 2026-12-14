@@ -27,6 +27,7 @@ internal object CabReader {
     )
 
     private data class Archive(
+        val cabinetSize: Long,
         val folders: List<Folder>,
         val entries: List<Entry>,
         val dataReserve: Int,
@@ -50,16 +51,29 @@ internal object CabReader {
 
     /**
      * Extracts the first entry matching [predicate] into [out] and returns its [Entry], or null
-     * if no entry matches.
+     * if no entry matches. Refuses entries larger than [maxBytes] or folders whose uncompressed
+     * prefix exceeds [maxFolderBytes].
      */
-    fun extractFirst(file: File, predicate: (Entry) -> Boolean, out: OutputStream): Entry? {
+    fun extractFirst(
+        file: File,
+        predicate: (Entry) -> Boolean,
+        out: OutputStream,
+        maxBytes: Long = MAX_EXTRACT_BYTES,
+        maxFolderBytes: Long = MAX_FOLDER_BYTES,
+    ): Entry? {
         RandomAccessFile(file, "r").use { raf ->
             val archive = readArchive(raf)
             val target = archive.entries.firstOrNull(predicate) ?: return null
+            if (target.size > maxBytes) {
+                throw FirmwareFormatException("CAB entry ${target.name} exceeds size limit (${target.size} bytes)")
+            }
+            if (target.folderOffset + target.size > maxFolderBytes) {
+                throw FirmwareFormatException("CAB folder stream exceeds size limit (${target.folderOffset + target.size} bytes)")
+            }
             if (target.folderIndex !in archive.folders.indices) {
                 throw FirmwareFormatException("CAB entry ${target.name} references missing folder ${target.folderIndex}")
             }
-            extractEntry(raf, archive.folders[target.folderIndex], archive.dataReserve, target, out)
+            extractEntry(raf, archive.cabinetSize, archive.folders[target.folderIndex], archive.dataReserve, target, maxFolderBytes, out)
             return target
         }
     }
@@ -133,14 +147,16 @@ internal object CabReader {
             val name = readCString(raf, cbCabinet)
             entries += Entry(name, size, folderOffset, folderIndex)
         }
-        return Archive(folders, entries, dataReserve)
+        return Archive(cbCabinet, folders, entries, dataReserve)
     }
 
     private fun extractEntry(
         raf: RandomAccessFile,
+        cabinetSize: Long,
         folder: Folder,
         dataReserve: Int,
         entry: Entry,
+        maxFolderBytes: Long,
         out: OutputStream,
     ) {
         val method = folder.compressType and 0x000F
@@ -150,10 +166,10 @@ internal object CabReader {
             else -> throw FirmwareFormatException("Unsupported CAB compression method: 0x${folder.compressType.toString(16)}")
         }
 
-        val fileLen = raf.length()
         raf.seek(folder.dataOffset)
 
         val blockHeader = ByteArray(8)
+        val reserveBuf = if (dataReserve > 0) ByteArray(dataReserve) else null
         var compBuf = ByteArray(MAX_COMP_BLOCK)
         val uncompBuf = ByteArray(MAX_UNCOMP_BLOCK)
         var folderPos = 0L
@@ -167,7 +183,7 @@ internal object CabReader {
 
         for (block in 0 until folder.dataBlocks) {
             if (folderPos >= targetEnd) break
-            if (raf.filePointer + 8 + dataReserve > fileLen) {
+            if (raf.filePointer + 8 + dataReserve > cabinetSize) {
                 throw FirmwareFormatException("Truncated CAB CFDATA header at block $block")
             }
             raf.readFully(blockHeader)
@@ -177,17 +193,20 @@ internal object CabReader {
             if (cbUncomp == 0 || cbUncomp > MAX_UNCOMP_BLOCK) {
                 throw FirmwareFormatException("Invalid CAB block uncompressed size: $cbUncomp")
             }
-            if (dataReserve > 0) {
-                raf.skipBytes(dataReserve)
+            if (folderPos + cbUncomp > maxFolderBytes) {
+                throw FirmwareFormatException("CAB folder exceeds uncompressed size limit")
             }
-            if (raf.filePointer + cbData > fileLen) {
+            if (reserveBuf != null) {
+                raf.readFully(reserveBuf)
+            }
+            if (raf.filePointer + cbData > cabinetSize) {
                 throw FirmwareFormatException("Truncated CAB CFDATA payload at block $block")
             }
             if (cbData > compBuf.size) compBuf = ByteArray(cbData)
             raf.readFully(compBuf, 0, cbData)
 
             if (csum != 0) {
-                val actual = computeChecksum(blockHeader, compBuf, cbData)
+                val actual = computeChecksum(blockHeader, compBuf, cbData, reserveBuf)
                 if (actual != csum) {
                     throw FirmwareFormatException("CAB block $block checksum mismatch")
                 }
@@ -264,9 +283,12 @@ internal object CabReader {
         }
     }
 
-    /** Microsoft Cabinet CFDATA XOR checksum (includes cbData + cbUncomp + payload). */
-    internal fun computeChecksum(blockHeader: ByteArray, data: ByteArray, len: Int): Int {
+    /** Microsoft Cabinet CFDATA XOR checksum (includes cbData, cbUncomp, optional abReserve and payload). */
+    internal fun computeChecksum(blockHeader: ByteArray, data: ByteArray, len: Int, reserve: ByteArray? = null): Int {
         var csum = csumPartial(data, 0, len, 0)
+        if (reserve != null && reserve.isNotEmpty()) {
+            csum = csumPartial(reserve, 0, reserve.size, csum)
+        }
         csum = csumPartial(blockHeader, 4, 4, csum)
         return csum
     }
@@ -333,4 +355,6 @@ internal object CabReader {
 
     private const val MAX_UNCOMP_BLOCK = 32768
     private const val MAX_COMP_BLOCK = 32768 + 6144
+    private const val MAX_EXTRACT_BYTES = 64L * 1024 * 1024
+    private const val MAX_FOLDER_BYTES = 128L * 1024 * 1024
 }

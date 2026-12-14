@@ -46,7 +46,7 @@ object ZuneFirmwareFonts {
     )
 
     /** One font extracted from a firmware file, with its measured SHA-256 digest. */
-    data class ExtractedFont(
+    class ExtractedFont(
         val slot: FaceSlot,
         val fileName: String,
         val bytes: ByteArray,
@@ -80,20 +80,27 @@ object ZuneFirmwareFonts {
      * (all removed before returning).
      */
     fun extract(workDir: File, source: () -> InputStream?): Result {
-        workDir.mkdirs()
-        val inputFile = File.createTempFile("zune-fw-in-", ".tmp", workDir)
+        var inputFile: File? = null
         var romFile: File? = null
         try {
-            val firmwareSha256 = copyAndHash(source, inputFile) ?: return Result.Unreadable
+            workDir.mkdirs()
+            val copied = File.createTempFile("zune-fw-in-", ".tmp", workDir)
+            inputFile = copied
+            val firmwareSha256 = copyAndHash(source, copied) ?: return Result.Unreadable
             val matchedVersion = knownVersionFor(firmwareSha256)
 
             val targetRom = when {
-                CabReader.isCabinet(inputFile) -> {
+                CabReader.isCabinet(copied) -> {
                     val extracted = File.createTempFile("zune-fw-ext-", ".bin", workDir)
                     romFile = extracted
                     val entry = try {
                         extracted.outputStream().buffered().use { out ->
-                            CabReader.extractFirst(inputFile, { it.name.equals(EXPECTED_EXT_NAME, ignoreCase = true) }, out)
+                            CabReader.extractFirst(
+                                copied,
+                                { it.name.equals(EXPECTED_EXT_NAME, ignoreCase = true) },
+                                out,
+                                maxBytes = MAX_FIRMWARE_BYTES,
+                            )
                         }
                     } catch (e: FirmwareFormatException) {
                         return Result.InvalidFirmware(firmwareSha256, e.message ?: "corrupt cab archive")
@@ -103,13 +110,13 @@ object ZuneFirmwareFonts {
                     }
                     extracted
                 }
-                WinCeRom.isRomImage(inputFile) -> inputFile
+                WinCeRom.isRomImage(copied) -> copied
                 else -> return Result.InvalidFirmware(firmwareSha256, "not a cabinet or windows ce rom image")
             }
 
             val wantedNames = ExpectedFonts.map { it.fileName.lowercase() }.toSet()
             val rawFiles = try {
-                WinCeRom.extractFiles(targetRom) { it.lowercase() in wantedNames }
+                WinCeRom.extractFiles(targetRom, maxTotalBytes = MAX_EXTRACTED_FONTS_BYTES) { it.lowercase() in wantedNames }
             } catch (e: FirmwareFormatException) {
                 return Result.InvalidFirmware(firmwareSha256, e.message ?: "corrupt rom image")
             }
@@ -141,7 +148,7 @@ object ZuneFirmwareFonts {
         } catch (_: SecurityException) {
             return Result.Unreadable
         } finally {
-            inputFile.delete()
+            inputFile?.delete()
             romFile?.delete()
         }
     }
@@ -190,4 +197,7 @@ object ZuneFirmwareFonts {
 
     /** Cap user-selected firmware files at 64 MiB (`PavoBaseline.cab` is 28 MiB, `EXT.bin` is 39 MiB). */
     private const val MAX_FIRMWARE_BYTES = 64L * 1024 * 1024
+
+    /** Cap total extracted UI font bytes from a ROM (the six Zune HD UI fonts total ~224 KiB). */
+    private const val MAX_EXTRACTED_FONTS_BYTES = 4L * 1024 * 1024
 }

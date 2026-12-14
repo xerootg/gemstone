@@ -37,21 +37,31 @@ internal object WinCeRom {
     }
 
     /**
-     * Opens [file], parses its XIP ROM `FILESentry` table, and extracts every uncompressed file
-     * whose name matches [want] (case-insensitive) into a map keyed by the matching ROM filename.
+     * Opens [file], parses its XIP ROM `FILESentry` table, and extracts every distinct
+     * uncompressed file (deduplicated case-insensitively) whose name matches [want], capped at
+     * [maxTotalBytes] across all extracted files.
      */
-    fun extractFiles(file: File, want: (String) -> Boolean): Map<String, ByteArray> {
+    fun extractFiles(
+        file: File,
+        maxTotalBytes: Long = MAX_TOTAL_EXTRACTED,
+        want: (String) -> Boolean,
+    ): Map<String, ByteArray> {
         RandomAccessFile(file, "r").use { raf ->
             val image = openImage(raf)
             val entries = readFileTable(image)
             val result = LinkedHashMap<String, ByteArray>()
+            val seenLower = HashSet<String>()
+            var totalBytes = 0L
             for (entry in entries) {
                 if (!want(entry.name)) continue
                 if (!entry.isUncompressed) continue
-                if (entry.realSize > MAX_EXTRACTED_FILE) {
-                    throw FirmwareFormatException("ROM file ${entry.name} is too large (${entry.realSize} bytes)")
+                val key = entry.name.lowercase()
+                if (!seenLower.add(key)) continue
+                if (entry.realSize > MAX_EXTRACTED_FILE || totalBytes + entry.realSize > maxTotalBytes) {
+                    throw FirmwareFormatException("ROM file ${entry.name} exceeds extraction limit")
                 }
                 result[entry.name] = image.readBytes(entry.loadOffset, entry.realSize.toInt())
+                totalBytes += entry.realSize
             }
             return result
         }
@@ -96,6 +106,12 @@ internal object WinCeRom {
                 sawEnd = true
                 break
             }
+            if (length == 0L) {
+                throw FirmwareFormatException("Empty B000FF record at 0x${addr.toString(16)}")
+            }
+            if (spans.size >= MAX_B000FF_RECORDS) {
+                throw FirmwareFormatException("Too many B000FF records (limit $MAX_B000FF_RECORDS)")
+            }
             if (length > fileLen - pos) {
                 throw FirmwareFormatException("Truncated B000FF record at $pos")
             }
@@ -122,6 +138,11 @@ internal object WinCeRom {
             throw FirmwareFormatException("Missing B000FF terminator record")
         }
         spans.sortBy { it.offset }
+        for (i in 1 until spans.size) {
+            if (spans[i].offset < spans[i - 1].offset + spans[i - 1].length) {
+                throw FirmwareFormatException("Overlapping B000FF records at offset 0x${spans[i].offset.toString(16)}")
+            }
+        }
         return SparseImage(raf, imgLen, spans)
     }
 
@@ -251,5 +272,7 @@ internal object WinCeRom {
     private const val FILE_ENTRY_SIZE = 28
     private const val MAX_ROM_IMAGE = 128L * 1024 * 1024
     private const val MAX_ROM_ENTRIES = 8192L
+    private const val MAX_B000FF_RECORDS = 16384
     private const val MAX_EXTRACTED_FILE = 16L * 1024 * 1024
+    private const val MAX_TOTAL_EXTRACTED = 16L * 1024 * 1024
 }

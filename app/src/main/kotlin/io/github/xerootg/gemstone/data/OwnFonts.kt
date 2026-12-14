@@ -11,6 +11,7 @@ import androidx.compose.ui.text.font.FontLoadingStrategy
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
+import io.github.xerootg.gemstone.firmware.ZuneFirmwareFonts
 import io.github.xerootg.gemstone.ui.FaceSlot
 import io.github.xerootg.gemstone.ui.FontFile
 import io.github.xerootg.gemstone.ui.FontFileInfo
@@ -53,6 +54,18 @@ class OwnFonts(private val dir: File, private val load: (File) -> Typeface? = ::
     /** Whether the stored files have been read, so [stored] and [face] say what is on the phone. */
     var ready by mutableStateOf(false)
         private set
+
+    /** Whether a firmware font import is currently running. */
+    var importing by mutableStateOf(false)
+        private set
+
+    /** The result line of the most recent firmware font import, or null before one has run or after clearing. */
+    var firmwareStatus by mutableStateOf<String?>(null)
+        private set
+
+    fun clearFirmwareStatus() {
+        firmwareStatus = null
+    }
 
     /** Whether a stored file can no longer be loaded, in which case none of them are used. */
     val broken: Boolean get() = stored.isNotEmpty() && face == null
@@ -100,6 +113,57 @@ class OwnFonts(private val dir: File, private val load: (File) -> Typeface? = ::
             val keptFiles = outcome.opened.stored.values.map { it.file }.toSet()
             withContext(Dispatchers.IO) { (oldFiles - keptFiles).forEach { it.delete() } }
             Added.Kept
+        }
+    }
+
+    /**
+     * Extracts all six UI fonts from a Zune HD firmware stream, stores them atomically, and calls
+     * [onImported] on the main thread once they are active. Runs non-cancellably under [lock] so
+     * leaving the settings page mid-import never splits font storage from selecting them.
+     */
+    suspend fun importZuneFirmware(
+        workDir: File,
+        source: () -> InputStream?,
+        onImported: () -> Unit = {},
+    ) = withContext(NonCancellable) {
+        lock.withLock {
+            withContext(Dispatchers.Main.immediate) {
+                importing = true
+                firmwareStatus = null
+            }
+            val status = try {
+                readOnce()
+                when (val extracted = withContext(Dispatchers.IO) { ZuneFirmwareFonts.extract(workDir, source) }) {
+                    ZuneFirmwareFonts.Result.Unreadable ->
+                        "that file could not be read or is too large, so nothing changed."
+                    is ZuneFirmwareFonts.Result.InvalidFirmware ->
+                        "not a valid zune hd firmware (${extracted.reason}; sha-256 ${extracted.sha256.take(16)}…), so nothing changed."
+                    is ZuneFirmwareFonts.Result.MissingFonts ->
+                        "missing fonts (${extracted.missing.joinToString(", ")}; sha-256 ${extracted.sha256.take(16)}…), so nothing changed."
+                    is ZuneFirmwareFonts.Result.Ready -> {
+                        val oldFiles = stored.values.map { it.file }.toSet()
+                        val outcome = withContext(Dispatchers.IO) {
+                            keepAll(extracted.fonts.mapValues { it.value.bytes })
+                        }
+                        val opened = outcome.opened
+                        if (opened == null) {
+                            when (outcome.added) {
+                                Added.NotAFont -> "extracted fonts could not be loaded by android, so nothing changed."
+                                Added.Unreadable, Added.Kept -> "extracted fonts could not be saved, so nothing changed."
+                            }
+                        } else {
+                            publish(opened)
+                            val keptFiles = opened.stored.values.map { it.file }.toSet()
+                            withContext(Dispatchers.IO) { (oldFiles - keptFiles).forEach { it.delete() } }
+                            withContext(Dispatchers.Main.immediate) { onImported() }
+                            formatFirmwareImportSuccess(extracted)
+                        }
+                    }
+                }
+            } finally {
+                withContext(Dispatchers.Main.immediate) { importing = false }
+            }
+            withContext(Dispatchers.Main.immediate) { firmwareStatus = status }
         }
     }
 
@@ -258,6 +322,19 @@ class OwnFonts(private val dir: File, private val load: (File) -> Typeface? = ::
                 hasBlack = bySlot[FaceSlot.Black] != null,
             )
         }
+    }
+}
+
+/** Formats the user-visible verification status after a successful Zune HD firmware font import. */
+internal fun formatFirmwareImportSuccess(result: ZuneFirmwareFonts.Result.Ready): String {
+    val short = result.firmwareSha256.take(16)
+    return when {
+        result.matchedVersion != null && result.allFontHashesMatch ->
+            "imported 6 fonts from zune hd ${result.matchedVersion} (sha-256 verified)."
+        result.allFontHashesMatch ->
+            "imported 6 fonts (font sha-256 verified; file sha-256 $short…)."
+        else ->
+            "imported 6 fonts (sha-256 did not match ${ZuneFirmwareFonts.EXPECTED_VERSION}; file sha-256 $short…)."
     }
 }
 
