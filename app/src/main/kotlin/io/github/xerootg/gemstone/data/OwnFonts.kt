@@ -86,6 +86,23 @@ class OwnFonts(private val dir: File, private val load: (File) -> Typeface? = ::
         }
     }
 
+    /**
+     * Replaces every stored font atomically with [entries] once every entry is verified as a
+     * single font Android can load; if any entry fails, nothing changes and no partial files remain.
+     */
+    suspend fun replaceAll(entries: Map<FaceSlot, ByteArray>): Added = withContext(NonCancellable) {
+        lock.withLock {
+            readOnce()
+            if (entries.isEmpty()) return@withLock Added.NotAFont
+            val oldFiles = stored.values.map { it.file }.toSet()
+            val outcome = withContext(Dispatchers.IO) { keepAll(entries) }
+            publish(outcome.opened ?: return@withLock outcome.added)
+            val keptFiles = outcome.opened.stored.values.map { it.file }.toSet()
+            withContext(Dispatchers.IO) { (oldFiles - keptFiles).forEach { it.delete() } }
+            Added.Kept
+        }
+    }
+
     /** Deletes every stored file; the launcher is back on its own typeface. */
     suspend fun removeAll() = withContext(NonCancellable) {
         lock.withLock {
@@ -111,6 +128,42 @@ class OwnFonts(private val dir: File, private val load: (File) -> Typeface? = ::
 
     /** What [keep] came to, and, when the file is kept, the stored files with it in. */
     private class Outcome(val added: Added, val opened: Opened? = null)
+
+    /** Writes, checks and loads all [entries] together; removes every written file if any fails. */
+    private fun keepAll(entries: Map<FaceSlot, ByteArray>): Outcome {
+        dir.mkdirs()
+        for ((_, bytes) in entries) {
+            if (bytes.size > MAX_FONT_BYTES) return Outcome(Added.Unreadable)
+            if (FontFile.read(bytes) == null) return Outcome(Added.NotAFont)
+        }
+        val written = LinkedHashMap<FaceSlot, File>()
+        var committed = false
+        try {
+            var stamp = System.currentTimeMillis()
+            for ((slot, bytes) in entries) {
+                val part = File(dir, "${slot.name}$PART")
+                try {
+                    part.writeBytes(bytes)
+                    while (File(dir, "${slot.name}-$stamp$SUFFIX").exists()) stamp++
+                    val file = File(dir, "${slot.name}-$stamp$SUFFIX")
+                    if (!part.renameTo(file)) return Outcome(Added.Unreadable)
+                    written[slot] = file
+                } finally {
+                    part.delete()
+                }
+            }
+            val opened = open(written)
+            if (opened.face == null || opened.stored.values.any { it.info == null }) {
+                return Outcome(Added.NotAFont)
+            }
+            committed = true
+            return Outcome(Added.Kept, opened)
+        } catch (_: IOException) {
+            return Outcome(Added.Unreadable)
+        } finally {
+            if (!committed) written.values.forEach { it.delete() }
+        }
+    }
 
     /** Copies, checks and stores the font [source] gives for [slot]. */
     private fun keep(slot: FaceSlot, source: () -> InputStream?): Outcome {
@@ -192,15 +245,18 @@ class OwnFonts(private val dir: File, private val load: (File) -> Typeface? = ::
         const val MAX_FONT_BYTES = 48L * 1024 * 1024
 
         /**
-         * Every slot drawn from the nearest stored face; the black weight from the bold slot's,
-         * as with the bundled faces. None when nothing is stored or one does not load.
+         * Every slot drawn from the nearest stored face; [GemFace.hasBlack] is true when the owner
+         * supplied a dedicated black face. None when nothing is stored or one does not load.
          */
         fun faceOf(bySlot: Map<FaceSlot, OwnFace?>): GemFace? {
             if (bySlot.isEmpty() || bySlot.values.any { it == null }) return null
             val pick = FaceSlot.entries.associateWith { bySlot.getValue(FaceSlot.nearest(it, bySlot.keys)!!)!! }
-            val fonts = FaceSlot.entries.map { LoadedFont(pick.getValue(it).typeface, it.weight) } +
-                LoadedFont(pick.getValue(FaceSlot.Bold).typeface, FontWeight.Black)
-            return GemFace(FontFamily(fonts), pick.mapValues { it.value.info.ascent })
+            val fonts = FaceSlot.entries.map { LoadedFont(pick.getValue(it).typeface, it.weight) }
+            return GemFace(
+                FontFamily(fonts),
+                pick.mapValues { it.value.info.ascent },
+                hasBlack = bySlot[FaceSlot.Black] != null,
+            )
         }
     }
 }

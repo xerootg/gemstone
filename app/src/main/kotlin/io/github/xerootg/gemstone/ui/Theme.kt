@@ -272,8 +272,9 @@ fun TypeText(text: AnnotatedString, style: TextStyle, modifier: Modifier = Modif
 private fun TypeRun(style: TextStyle, modifier: Modifier, draw: @Composable (Modifier, TextStyle) -> Unit) {
     // The stroke is sized from the ramp's own size, the one the text draws at through onCanvas.
     val stroke = with(LocalDensity.current) { style.fontSize.toPx() * BlackStroke }
+    val face = LocalGemFace.current
     val shown = (if (style.shadow == Shaded) style.copy(shadow = shade(LocalPalette.current)) else style).onCanvas()
-    if (shown.fontWeight != FontWeight.Black) {
+    if (shown.fontWeight != FontWeight.Black || face.hasBlack) {
         draw(modifier, shown)
         return
     }
