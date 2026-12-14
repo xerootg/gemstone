@@ -18,20 +18,21 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import io.github.xerootg.gemstone.GemApp
 import io.github.xerootg.gemstone.data.OwnFonts
-import io.github.xerootg.gemstone.ui.FaceSlot
+import io.github.xerootg.gemstone.firmware.ZuneFirmwareFonts
 import io.github.xerootg.gemstone.ui.Explain
+import io.github.xerootg.gemstone.ui.FaceSlot
 import io.github.xerootg.gemstone.ui.GroupGap
 import io.github.xerootg.gemstone.ui.Heading
-import kotlinx.coroutines.launch
 import io.github.xerootg.gemstone.ui.SettingRow
+import io.github.xerootg.gemstone.ui.waiting
+import kotlinx.coroutines.launch
 
 /**
- * The typeface page: the bundled typeface or the owner's own font files, then a row for each
- * weight the launcher draws with, naming the file picked for it, and a row that deletes them.
- * A weight left empty is drawn from the nearest one picked. Picking a file copies it into the
- * launcher's own storage once it is known to be a font Android can load; anything else is
- * refused with a line, and nothing changes. Picking a file does not by itself switch to the
- * owner's fonts: that stays the choice at the top.
+ * The typeface page: the bundled typeface or the owner's own font files, a direct importer for
+ * the Zune HD firmware package, then a row for each weight the launcher draws with, naming the
+ * file picked for it, and a row that deletes them. A weight left empty is drawn from the nearest
+ * one picked. Importing from a Zune HD firmware extracts all six weights, verifies their SHA-256
+ * hashes, stores them privately and switches to them immediately.
  */
 @Composable
 internal fun ColumnScope.TypefaceSettings(app: GemApp) {
@@ -55,8 +56,14 @@ internal fun ColumnScope.TypefaceSettings(app: GemApp) {
             }
         }
     }
+    val pickFirmware = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        refused = null
+        app.importZuneFirmware(uri)
+    }
 
     val stored = fonts.stored
+    val importing = fonts.importing
     if (prefs.ownFonts && fonts.ready) {
         when {
             fonts.broken -> Explain("one of your fonts can no longer be loaded, so selawik is in use. pick it again or remove these fonts.")
@@ -64,6 +71,24 @@ internal fun ColumnScope.TypefaceSettings(app: GemApp) {
         }
     }
     Choices(TypefaceChoices, prefs.ownFonts, prefs::chooseOwnFonts)
+
+    Heading("zune hd firmware", gap = GroupGap)
+    SettingRow(
+        "import from zune hd firmware",
+        blocked = if (importing) waiting("reading firmware and extracting fonts…") else null,
+        detail = "${ZuneFirmwareFonts.EXPECTED_CAB_NAME} (${ZuneFirmwareFonts.EXPECTED_VERSION}) or ${ZuneFirmwareFonts.EXPECTED_EXT_NAME}",
+        clickLabel = "pick a zune hd firmware file",
+    ) {
+        pickFirmware.launch(FirmwareTypes)
+    }
+    fonts.firmwareStatus?.let { Explain(it, Modifier.semantics { liveRegion = LiveRegionMode.Polite }, top = 4f) }
+    Explain(
+        "${ZuneFirmwareFonts.EXPECTED_VERSION} ${ZuneFirmwareFonts.EXPECTED_CAB_NAME}\n" +
+            "${ZuneFirmwareFonts.EXPECTED_CAB_SHA256}\n" +
+            "${ZuneFirmwareFonts.EXPECTED_VERSION} ${ZuneFirmwareFonts.EXPECTED_EXT_NAME}\n" +
+            "${ZuneFirmwareFonts.EXPECTED_EXT_SHA256}",
+        top = 4f,
+    )
 
     Heading("your fonts", gap = GroupGap)
     Explain("a truetype or opentype file for each weight, from your phone. a weight left empty uses the nearest one picked.", top = 4f)
@@ -76,17 +101,27 @@ internal fun ColumnScope.TypefaceSettings(app: GemApp) {
             font.info == null -> "this file can no longer be loaded."
             else -> font.info.label
         }
-        SettingRow(slot.label, detail = line, clickLabel = "pick a font file") {
+        SettingRow(
+            slot.label,
+            blocked = if (importing) "waiting for firmware import." else null,
+            detail = line,
+            clickLabel = "pick a font file",
+        ) {
             picking = slot
             pick.launch(FontTypes)
         }
     }
     SettingRow(
         "remove these fonts",
-        blocked = if (stored.isEmpty()) "no fonts are stored." else null,
+        blocked = when {
+            importing -> "waiting for firmware import."
+            stored.isEmpty() -> "no fonts are stored."
+            else -> null
+        },
         clickLabel = "delete the copies of your fonts",
     ) {
         refused = null
+        fonts.clearFirmwareStatus()
         scope.launch { fonts.removeAll() }
     }
 }
@@ -105,3 +140,6 @@ private val FontTypes = arrayOf(
     "application/vnd.ms-opentype",
     "application/octet-stream",
 )
+
+/** Firmware packages (`.cab`, `.bin`) are labelled inconsistently across Android file providers. */
+private val FirmwareTypes = arrayOf("*/*")

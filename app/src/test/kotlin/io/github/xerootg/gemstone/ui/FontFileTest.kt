@@ -86,8 +86,10 @@ class FontFileTest {
     }
 
     @Test
-    fun theBlackWeightIsDrawnFromTheBoldFace() {
-        assertEquals(FaceSlot.Bold, FaceSlot.of(FontWeight.Black))
+    fun theBlackWeightHasItsOwnSlotAndFallsBackToBoldWhenMissing() {
+        assertEquals(FaceSlot.Black, FaceSlot.of(FontWeight.Black))
+        assertEquals(FaceSlot.Bold, FaceSlot.nearest(FaceSlot.Black, setOf(FaceSlot.Light, FaceSlot.Bold)))
+        assertEquals(FaceSlot.Black, FaceSlot.nearest(FaceSlot.Black, setOf(FaceSlot.Bold, FaceSlot.Black)))
         assertEquals(FaceSlot.Regular, FaceSlot.of(FontWeight.Medium))
     }
 }

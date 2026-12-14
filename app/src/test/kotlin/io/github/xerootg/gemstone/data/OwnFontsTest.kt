@@ -91,6 +91,73 @@ class OwnFontsTest {
         assertEquals(0.9f, face.ascent(FontWeight.Medium), 1e-6f)
         assertEquals(0.95f, face.ascent(FontWeight.SemiBold), 1e-6f)
         assertEquals(0.95f, face.ascent(FontWeight.Black), 1e-6f)
+        assertFalse(face.hasBlack)
+    }
+
+    @Test
+    fun supplyingABlackFaceUsesItDirectlyWithoutFallback() = runTest {
+        val fonts = fonts()
+        fonts.add(FaceSlot.Light, TestFonts.font("Plain Sans", "Light", windowsAscent = 900))
+        fonts.add(FaceSlot.Bold, TestFonts.font("Plain Sans", "Bold", windowsAscent = 950))
+        fonts.add(FaceSlot.Black, TestFonts.font("Plain Sans", "Black", windowsAscent = 1050))
+        val face = fonts.faceFor(chosen = true)
+        assertTrue(face.hasBlack)
+        assertEquals(0.95f, face.ascent(FontWeight.Bold), 1e-6f)
+        assertEquals(1.05f, face.ascent(FontWeight.Black), 1e-6f)
+    }
+
+    @Test
+    fun replaceAllReplacesEverySlotAtomicallyAndRemovesOldFiles() = runTest {
+        val fonts = fonts()
+        fonts.add(FaceSlot.Light, TestFonts.font("Old Sans", "Light"))
+        val batch = mapOf(
+            FaceSlot.Light to TestFonts.font("New Sans", "Light"),
+            FaceSlot.SemiLight to TestFonts.font("New Sans", "SemiLight"),
+            FaceSlot.Regular to TestFonts.font("New Sans", "Regular"),
+            FaceSlot.SemiBold to TestFonts.font("New Sans", "SemiBold"),
+            FaceSlot.Bold to TestFonts.font("New Sans", "Bold"),
+            FaceSlot.Black to TestFonts.font("New Sans", "Black", windowsAscent = 1100),
+        )
+        assertEquals(OwnFonts.Added.Kept, fonts.replaceAll(batch))
+        assertEquals(6, fonts.stored.size)
+        assertEquals(6, dir.listFiles()!!.size)
+        assertEquals("New Sans Black", fonts.stored.getValue(FaceSlot.Black).info!!.label)
+        val face = fonts.faceFor(chosen = true)
+        assertTrue(face.hasBlack)
+        assertEquals(1.1f, face.ascent(FontWeight.Black), 1e-6f)
+    }
+
+    @Test
+    fun replaceAllLeavesExistingFontsUnchangedIfAnyEntryIsInvalid() = runTest {
+        val fonts = fonts()
+        fonts.add(FaceSlot.Light, TestFonts.font("Old Sans", "Light"))
+        val before = fonts.stored
+        val faceBefore = fonts.face
+        val brokenBatch = mapOf(
+            FaceSlot.Light to TestFonts.font("New Sans", "Light"),
+            FaceSlot.Bold to "not a font".toByteArray(),
+        )
+        assertEquals(OwnFonts.Added.NotAFont, fonts.replaceAll(brokenBatch))
+        assertEquals(before, fonts.stored)
+        assertSame(faceBefore, fonts.face)
+        assertEquals(1, dir.listFiles()!!.size)
+    }
+
+    @Test
+    fun importZuneFirmwareReportsFailureWithoutChangingStoredFonts() = runTest {
+        val fonts = fonts()
+        fonts.add(FaceSlot.Light, TestFonts.font("Old Sans", "Light"))
+        val before = fonts.stored
+        var importedCalled = false
+        fonts.importZuneFirmware(folder.newFolder("fw-bad"), { "not firmware".toByteArray().inputStream() }) {
+            importedCalled = true
+        }
+        assertFalse(fonts.importing)
+        assertFalse(importedCalled)
+        assertEquals(before, fonts.stored)
+        assertTrue(fonts.firmwareStatus!!.contains("not a valid zune hd firmware"))
+        fonts.clearFirmwareStatus()
+        assertNull(fonts.firmwareStatus)
     }
 
     @Test

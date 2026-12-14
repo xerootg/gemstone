@@ -11,6 +11,7 @@ import androidx.compose.ui.text.font.FontLoadingStrategy
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
+import io.github.xerootg.gemstone.firmware.ZuneFirmwareFonts
 import io.github.xerootg.gemstone.ui.FaceSlot
 import io.github.xerootg.gemstone.ui.FontFile
 import io.github.xerootg.gemstone.ui.FontFileInfo
@@ -54,6 +55,18 @@ class OwnFonts(private val dir: File, private val load: (File) -> Typeface? = ::
     var ready by mutableStateOf(false)
         private set
 
+    /** Whether a firmware font import is currently running. */
+    var importing by mutableStateOf(false)
+        private set
+
+    /** The result line of the most recent firmware font import, or null before one has run or after clearing. */
+    var firmwareStatus by mutableStateOf<String?>(null)
+        private set
+
+    fun clearFirmwareStatus() {
+        firmwareStatus = null
+    }
+
     /** Whether a stored file can no longer be loaded, in which case none of them are used. */
     val broken: Boolean get() = stored.isNotEmpty() && face == null
 
@@ -86,6 +99,74 @@ class OwnFonts(private val dir: File, private val load: (File) -> Typeface? = ::
         }
     }
 
+    /**
+     * Replaces every stored font atomically with [entries] once every entry is verified as a
+     * single font Android can load; if any entry fails, nothing changes and no partial files remain.
+     */
+    suspend fun replaceAll(entries: Map<FaceSlot, ByteArray>): Added = withContext(NonCancellable) {
+        lock.withLock {
+            readOnce()
+            if (entries.isEmpty()) return@withLock Added.NotAFont
+            val oldFiles = stored.values.map { it.file }.toSet()
+            val outcome = withContext(Dispatchers.IO) { keepAll(entries) }
+            publish(outcome.opened ?: return@withLock outcome.added)
+            val keptFiles = outcome.opened.stored.values.map { it.file }.toSet()
+            withContext(Dispatchers.IO) { (oldFiles - keptFiles).forEach { it.delete() } }
+            Added.Kept
+        }
+    }
+
+    /**
+     * Extracts all six UI fonts from a Zune HD firmware stream, stores them atomically, and calls
+     * [onImported] on the main thread once they are active. Runs non-cancellably under [lock] so
+     * leaving the settings page mid-import never splits font storage from selecting them.
+     */
+    suspend fun importZuneFirmware(
+        workDir: File,
+        source: () -> InputStream?,
+        onImported: () -> Unit = {},
+    ) = withContext(NonCancellable) {
+        lock.withLock {
+            withContext(Dispatchers.Main.immediate) {
+                importing = true
+                firmwareStatus = null
+            }
+            val status = try {
+                readOnce()
+                when (val extracted = withContext(Dispatchers.IO) { ZuneFirmwareFonts.extract(workDir, source) }) {
+                    ZuneFirmwareFonts.Result.Unreadable ->
+                        "that file could not be read or is too large, so nothing changed."
+                    is ZuneFirmwareFonts.Result.InvalidFirmware ->
+                        "not a valid zune hd firmware (${extracted.reason}; sha-256 ${extracted.sha256.take(16)}…), so nothing changed."
+                    is ZuneFirmwareFonts.Result.MissingFonts ->
+                        "missing fonts (${extracted.missing.joinToString(", ")}; sha-256 ${extracted.sha256.take(16)}…), so nothing changed."
+                    is ZuneFirmwareFonts.Result.Ready -> {
+                        val oldFiles = stored.values.map { it.file }.toSet()
+                        val outcome = withContext(Dispatchers.IO) {
+                            keepAll(extracted.fonts.mapValues { it.value.bytes })
+                        }
+                        val opened = outcome.opened
+                        if (opened == null) {
+                            when (outcome.added) {
+                                Added.NotAFont -> "extracted fonts could not be loaded by android, so nothing changed."
+                                Added.Unreadable, Added.Kept -> "extracted fonts could not be saved, so nothing changed."
+                            }
+                        } else {
+                            publish(opened)
+                            val keptFiles = opened.stored.values.map { it.file }.toSet()
+                            withContext(Dispatchers.IO) { (oldFiles - keptFiles).forEach { it.delete() } }
+                            withContext(Dispatchers.Main.immediate) { onImported() }
+                            formatFirmwareImportSuccess(extracted)
+                        }
+                    }
+                }
+            } finally {
+                withContext(Dispatchers.Main.immediate) { importing = false }
+            }
+            withContext(Dispatchers.Main.immediate) { firmwareStatus = status }
+        }
+    }
+
     /** Deletes every stored file; the launcher is back on its own typeface. */
     suspend fun removeAll() = withContext(NonCancellable) {
         lock.withLock {
@@ -111,6 +192,42 @@ class OwnFonts(private val dir: File, private val load: (File) -> Typeface? = ::
 
     /** What [keep] came to, and, when the file is kept, the stored files with it in. */
     private class Outcome(val added: Added, val opened: Opened? = null)
+
+    /** Writes, checks and loads all [entries] together; removes every written file if any fails. */
+    private fun keepAll(entries: Map<FaceSlot, ByteArray>): Outcome {
+        dir.mkdirs()
+        for ((_, bytes) in entries) {
+            if (bytes.size > MAX_FONT_BYTES) return Outcome(Added.Unreadable)
+            if (FontFile.read(bytes) == null) return Outcome(Added.NotAFont)
+        }
+        val written = LinkedHashMap<FaceSlot, File>()
+        var committed = false
+        try {
+            var stamp = System.currentTimeMillis()
+            for ((slot, bytes) in entries) {
+                val part = File(dir, "${slot.name}$PART")
+                try {
+                    part.writeBytes(bytes)
+                    while (File(dir, "${slot.name}-$stamp$SUFFIX").exists()) stamp++
+                    val file = File(dir, "${slot.name}-$stamp$SUFFIX")
+                    if (!part.renameTo(file)) return Outcome(Added.Unreadable)
+                    written[slot] = file
+                } finally {
+                    part.delete()
+                }
+            }
+            val opened = open(written)
+            if (opened.face == null || opened.stored.values.any { it.info == null }) {
+                return Outcome(Added.NotAFont)
+            }
+            committed = true
+            return Outcome(Added.Kept, opened)
+        } catch (_: IOException) {
+            return Outcome(Added.Unreadable)
+        } finally {
+            if (!committed) written.values.forEach { it.delete() }
+        }
+    }
 
     /** Copies, checks and stores the font [source] gives for [slot]. */
     private fun keep(slot: FaceSlot, source: () -> InputStream?): Outcome {
@@ -192,16 +309,32 @@ class OwnFonts(private val dir: File, private val load: (File) -> Typeface? = ::
         const val MAX_FONT_BYTES = 48L * 1024 * 1024
 
         /**
-         * Every slot drawn from the nearest stored face; the black weight from the bold slot's,
-         * as with the bundled faces. None when nothing is stored or one does not load.
+         * Every slot drawn from the nearest stored face; [GemFace.hasBlack] is true when the owner
+         * supplied a dedicated black face. None when nothing is stored or one does not load.
          */
         fun faceOf(bySlot: Map<FaceSlot, OwnFace?>): GemFace? {
             if (bySlot.isEmpty() || bySlot.values.any { it == null }) return null
             val pick = FaceSlot.entries.associateWith { bySlot.getValue(FaceSlot.nearest(it, bySlot.keys)!!)!! }
-            val fonts = FaceSlot.entries.map { LoadedFont(pick.getValue(it).typeface, it.weight) } +
-                LoadedFont(pick.getValue(FaceSlot.Bold).typeface, FontWeight.Black)
-            return GemFace(FontFamily(fonts), pick.mapValues { it.value.info.ascent })
+            val fonts = FaceSlot.entries.map { LoadedFont(pick.getValue(it).typeface, it.weight) }
+            return GemFace(
+                FontFamily(fonts),
+                pick.mapValues { it.value.info.ascent },
+                hasBlack = bySlot[FaceSlot.Black] != null,
+            )
         }
+    }
+}
+
+/** Formats the user-visible verification status after a successful Zune HD firmware font import. */
+internal fun formatFirmwareImportSuccess(result: ZuneFirmwareFonts.Result.Ready): String {
+    val short = result.firmwareSha256.take(16)
+    return when {
+        result.matchedVersion != null && result.allFontHashesMatch ->
+            "imported 6 fonts from zune hd ${result.matchedVersion} (sha-256 verified)."
+        result.allFontHashesMatch ->
+            "imported 6 fonts (font sha-256 verified; file sha-256 $short…)."
+        else ->
+            "imported 6 fonts (sha-256 did not match ${ZuneFirmwareFonts.EXPECTED_VERSION}; file sha-256 $short…)."
     }
 }
 

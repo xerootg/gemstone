@@ -154,6 +154,25 @@ class GemApp : Application() {
      */
     val ownFonts by lazy { OwnFonts(File(noBackupFilesDir, "fonts")) }
 
+    private val fontImportScope by lazy { CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate) }
+
+    /**
+     * Imports the six Zune HD UI fonts from [uri] in application scope, so leaving the typeface
+     * page mid-import still finishes cleanly and switches to the imported fonts.
+     */
+    fun importZuneFirmware(uri: android.net.Uri) {
+        if (ownFonts.importing) return
+        val resolver = contentResolver
+        val workDir = File(cacheDir, "firmware")
+        fontImportScope.launch {
+            ownFonts.importZuneFirmware(
+                workDir = workDir,
+                source = { resolver.openInputStream(uri) },
+                onImported = { prefs.chooseOwnFonts(true) },
+            )
+        }
+    }
+
     /** Other apps' shortcuts, which only the home app can read. */
     lateinit var shortcuts: AppShortcuts
         private set
