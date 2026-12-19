@@ -1,5 +1,6 @@
 package io.github.xerootg.gemstone.todo
 
+import io.github.xerootg.gemstone.calendar.AppHandoff
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.serialization.Serializable
 import java.time.Instant
@@ -65,6 +66,9 @@ interface TodoSource {
 
     /** The address of [item]'s own page at the source, to open in the browser; null when it has none. */
     fun pageOf(item: TodoItem): String?
+
+    /** The source's own app, or its web page where the app is not installed, for the pages' open buttons. */
+    fun app(): AppHandoff
 }
 
 /** Where an item stands against today: past its day, due today, due on a later day, or without a due date. */

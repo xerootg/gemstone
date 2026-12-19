@@ -90,6 +90,11 @@
             <action android:name="android.intent.action.INSERT" />
             <data android:mimeType="vnd.android.cursor.dir/event" />
         </intent>
+        <!-- The calendar page and home's "today" open the calendar app at its first screen. -->
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.APP_CALENDAR" />
+        </intent>
         <!-- "navigation" opens whichever app views map addresses, so the maps apps must be visible. -->
         <intent>
             <action android:name="android.intent.action.VIEW" />

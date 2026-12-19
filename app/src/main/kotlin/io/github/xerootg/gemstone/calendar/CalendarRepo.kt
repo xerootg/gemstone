@@ -93,7 +93,7 @@ class CalendarRepo(private val context: Context) {
         found
     }
 
-    /** Whether a calendar app is there to open events in and add them with. */
+    /** Whether a calendar app is there to open events in, add them with, and open at its first screen ([openApp]). */
     fun hasCalendarApp(): Boolean = Intent(Intent.ACTION_INSERT, Events.CONTENT_URI).resolveActivity(context.packageManager) != null
 
     /** Opens [event] in the calendar app, at this occurrence of it. */
@@ -109,6 +109,21 @@ class CalendarRepo(private val context: Context) {
             .putExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME, begin)
             .putExtra(CalendarContract.EXTRA_EVENT_END_TIME, begin + HOUR),
     )
+
+    /**
+     * Opens the calendar app at its own first screen: the phone's default one, or Android asks
+     * which. An app that adds events but does not say it is a calendar app is opened as its icon
+     * would be, so a button that [hasCalendarApp] lets through always opens something.
+     */
+    fun openApp() = start(appIntent())
+
+    private fun appIntent(): Intent {
+        val packages = context.packageManager
+        val selector = calendarAppIntent()
+        if (selector.resolveActivity(packages) != null) return selector
+        val adder = Intent(Intent.ACTION_INSERT, Events.CONTENT_URI).resolveActivity(packages)?.packageName
+        return adder?.let(packages::getLaunchIntentForPackage) ?: selector
+    }
 
     private fun start(intent: Intent) {
         try {
