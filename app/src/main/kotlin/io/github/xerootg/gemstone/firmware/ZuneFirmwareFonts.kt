@@ -5,15 +5,48 @@ import io.github.xerootg.gemstone.ui.FontFile
 import java.io.File
 import java.io.IOException
 import java.io.InputStream
+import java.io.OutputStream
 import java.security.DigestOutputStream
 import java.security.MessageDigest
 
 /**
- * Extracts and hashes the six UI TrueType fonts from a user-supplied Zune HD firmware package
- * (`PavoBaseline.cab` or an extracted `EXT.bin` / NB0 ROM image).
+ * Soft feathered textures from `NK.bin → skin_default.gem` that scale smoothly to high-DPI phone
+ * screens (unlike fixed-resolution 64×64/88×88 raster icons, which gemstone replaces with vectors).
+ */
+enum class FirmwareChromeAsset(val storageName: String, val skinPath: String, val sha256: String) {
+    /** Soft radial bloom at the active tip of the now-playing progress bar (`12×12`). */
+    TimelineGlow(
+        storageName = "timeline_glow.png",
+        skinPath = "images\\timelineGlow.png",
+        sha256 = "b50190e9bd3f8b5136860274431a3b8b6e8b8ffb17c5bdee5691f3343a719e83",
+    ),
+
+    /** Soft radial bloom used behind pressed round buttons and held album covers (`104×104`). */
+    StarHalo(
+        storageName = "star_halo.png",
+        skinPath = "images\\star.png",
+        sha256 = "28265d8252620374b988115df904f54f3578c7d3808d057e5bc4bf74800c35db",
+    ),
+
+    /** Soft feathered highlight behind held photo tiles (`76×76`). */
+    PhotoHighlight(
+        storageName = "photo_highlight.png",
+        skinPath = "images\\highlight_photo.png",
+        sha256 = "610ae9f03e95b5274ded473ec9aa2e3c9c1f0efa550461c503b293e389bcf8ce",
+    ),
+}
+
+/**
+ * Extracts and hashes the scale-well assets from a user-supplied Zune HD firmware package
+ * (`PavoBaseline.cab` or an extracted `EXT.bin` / NB0 ROM image):
+ * - All six UI TrueType faces (`ZegoeUI*.ttf`) from `EXT.bin` (required).
+ * - Japanese and Korean TrueType fallback faces (`MeiryoForZune.ttf`, `MalgunForZune.ttf`) from
+ *   `EXT.bin` (optional, chained behind each Zegoe UI weight on Android 10+).
+ * - Soft feathered glow textures (`timelineGlow.png`, `star.png`, `highlight_photo.png`) from
+ *   `NK.bin → skin_default.gem` when a CAB archive is supplied (optional).
  *
  * Expected hashes are for the final Zune HD firmware (4.5.114). The input file and every
- * extracted font are SHA-256 hashed so the caller can report verification status clearly.
+ * extracted asset are SHA-256 hashed so the caller can report verification status clearly.
  */
 object ZuneFirmwareFonts {
     /** Final Zune HD firmware version string. */
@@ -24,6 +57,9 @@ object ZuneFirmwareFonts {
     const val EXPECTED_CAB_SHA256 = "f674a79af0db514aa934e4a630ee385f0445f9fab33bfe632da328fe55fd1702"
     const val EXPECTED_EXT_NAME = "EXT.bin"
     const val EXPECTED_EXT_SHA256 = "c2255daab91fbf013a0dd615da6ebb52865de511910e57a1700514b123821b63"
+    const val EXPECTED_NK_NAME = "NK.bin"
+    const val EXPECTED_NK_SHA256 = "43b4efcc5718e123d929873f3951e6500564c0733e422d8ec7bfad4d39dc2963"
+    const val SKIN_PACKAGE_NAME = "skin_default.gem"
 
     /** Earlier Zune HD 4.5.109 `PavoBaseline.cab` SHA-256, also recognized if supplied. */
     const val KNOWN_45109_CAB_SHA256 = "d6f7f7587845a321f86d1c7df641fb020201c7788666b05d7f74af8c69420cb1"
@@ -31,6 +67,13 @@ object ZuneFirmwareFonts {
     /** One expected UI font inside the Zune HD firmware's `EXT.bin` ROM image. */
     data class ExpectedFont(
         val slot: FaceSlot,
+        val fileName: String,
+        val sha256: String,
+    )
+
+    /** One expected CJK fallback font inside the Zune HD firmware's `EXT.bin` ROM image. */
+    data class ExpectedFallbackFont(
+        val key: String,
         val fileName: String,
         val sha256: String,
     )
@@ -45,10 +88,33 @@ object ZuneFirmwareFonts {
         ExpectedFont(FaceSlot.Black, "ZegoeUI_Blk.ttf", "bf8fce3dad05c6cf3ceefaebddfcb45f05cc19daf93f16a5c04d08cb0a0bf094"),
     )
 
+    /** CJK TrueType fallback faces in `EXT.bin`, with their 4.5.114 SHA-256 digests. */
+    val ExpectedFallbackFonts: List<ExpectedFallbackFont> = listOf(
+        ExpectedFallbackFont("ja", "MeiryoForZune.ttf", "31eaa6728655ba4889c0ff4abcc7b77bb6bb9006f6c37ac6721f857ec821c131"),
+        ExpectedFallbackFont("ko", "MalgunForZune.ttf", "999b98ccb5ddf8f0f881de156a242e9363ce82eeac86465d499709b4c2cbf01c"),
+    )
+
     /** One font extracted from a firmware file, with its measured SHA-256 digest. */
     class ExtractedFont(
         val slot: FaceSlot,
         val fileName: String,
+        val bytes: ByteArray,
+        val sha256: String,
+        val hashMatches: Boolean,
+    )
+
+    /** One CJK fallback font extracted from `EXT.bin`, with its measured SHA-256 digest. */
+    class ExtractedFallbackFont(
+        val key: String,
+        val fileName: String,
+        val bytes: ByteArray,
+        val sha256: String,
+        val hashMatches: Boolean,
+    )
+
+    /** One soft glow/highlight PNG extracted from `NK.bin → skin_default.gem`. */
+    class ExtractedChrome(
+        val asset: FirmwareChromeAsset,
         val bytes: ByteArray,
         val sha256: String,
         val hashMatches: Boolean,
@@ -65,13 +131,18 @@ object ZuneFirmwareFonts {
         /** The ROM opened, but one or more of the six UI fonts were missing or invalid. */
         data class MissingFonts(val sha256: String, val missing: List<String>) : Result()
 
-        /** All six UI fonts were extracted and validated as single TrueType faces. */
+        /** All six UI fonts (plus any CJK fallback fonts and glow chrome) were extracted and validated. */
         data class Ready(
             val firmwareSha256: String,
             val matchedVersion: String?,
             val fonts: Map<FaceSlot, ExtractedFont>,
+            val fallbackFonts: List<ExtractedFallbackFont> = emptyList(),
+            val chrome: Map<FirmwareChromeAsset, ExtractedChrome> = emptyMap(),
         ) : Result() {
-            val allFontHashesMatch: Boolean get() = fonts.values.all { it.hashMatches }
+            val allFontHashesMatch: Boolean
+                get() = fonts.values.all { it.hashMatches } &&
+                    fallbackFonts.all { it.hashMatches } &&
+                    chrome.values.all { it.hashMatches }
         }
     }
 
@@ -81,7 +152,8 @@ object ZuneFirmwareFonts {
      */
     fun extract(workDir: File, source: () -> InputStream?): Result {
         var inputFile: File? = null
-        var romFile: File? = null
+        var extFile: File? = null
+        var nkFile: File? = null
         try {
             workDir.mkdirs()
             val copied = File.createTempFile("zune-fw-in-", ".tmp", workDir)
@@ -89,39 +161,57 @@ object ZuneFirmwareFonts {
             val firmwareSha256 = copyAndHash(source, copied) ?: return Result.Unreadable
             val matchedVersion = knownVersionFor(firmwareSha256)
 
-            val targetRom = when {
+            val targetExt: File
+            var extractedNk: File? = null
+            when {
                 CabReader.isCabinet(copied) -> {
-                    val extracted = File.createTempFile("zune-fw-ext-", ".bin", workDir)
-                    romFile = extracted
-                    val entry = try {
-                        extracted.outputStream().buffered().use { out ->
-                            CabReader.extractFirst(
-                                copied,
-                                { it.name.equals(EXPECTED_EXT_NAME, ignoreCase = true) },
-                                out,
-                                maxBytes = MAX_FIRMWARE_BYTES,
-                            )
+                    val extTmp = File.createTempFile("zune-fw-ext-", ".bin", workDir)
+                    val nkTmp = File.createTempFile("zune-fw-nk-", ".bin", workDir)
+                    extFile = extTmp
+                    nkFile = nkTmp
+                    var extOut: OutputStream? = null
+                    var nkOut: OutputStream? = null
+                    val extractedEntries = try {
+                        extOut = extTmp.outputStream().buffered()
+                        nkOut = nkTmp.outputStream().buffered()
+                        CabReader.extractMatching(copied, maxBytesPerEntry = MAX_FIRMWARE_BYTES) { entry ->
+                            when {
+                                entry.name.equals(EXPECTED_EXT_NAME, ignoreCase = true) -> extOut
+                                entry.name.equals(EXPECTED_NK_NAME, ignoreCase = true) -> nkOut
+                                else -> null
+                            }
                         }
                     } catch (e: FirmwareFormatException) {
                         return Result.InvalidFirmware(firmwareSha256, e.message ?: "corrupt cab archive")
+                    } finally {
+                        extOut?.close()
+                        nkOut?.close()
                     }
-                    if (entry == null) {
+                    if (extractedEntries.none { it.name.equals(EXPECTED_EXT_NAME, ignoreCase = true) }) {
                         return Result.InvalidFirmware(firmwareSha256, "no $EXPECTED_EXT_NAME inside cab archive")
                     }
-                    extracted
+                    targetExt = extTmp
+                    if (extractedEntries.any { it.name.equals(EXPECTED_NK_NAME, ignoreCase = true) }) {
+                        extractedNk = nkTmp
+                    }
                 }
-                WinCeRom.isRomImage(copied) -> copied
+                WinCeRom.isRomImage(copied) -> targetExt = copied
                 else -> return Result.InvalidFirmware(firmwareSha256, "not a cabinet or windows ce rom image")
             }
 
-            val wantedNames = ExpectedFonts.map { it.fileName.lowercase() }.toSet()
-            val rawFiles = try {
-                WinCeRom.extractFiles(targetRom, maxTotalBytes = MAX_EXTRACTED_FONTS_BYTES) { it.lowercase() in wantedNames }
+            val wantedFontNames = (
+                ExpectedFonts.map { it.fileName.lowercase() } +
+                    ExpectedFallbackFonts.map { it.fileName.lowercase() }
+                ).toSet()
+            val rawFontFiles = try {
+                WinCeRom.extractFiles(targetExt, maxTotalBytes = MAX_EXTRACTED_FONTS_BYTES) {
+                    it.lowercase() in wantedFontNames
+                }
             } catch (e: FirmwareFormatException) {
                 return Result.InvalidFirmware(firmwareSha256, e.message ?: "corrupt rom image")
             }
 
-            val byLowerName = rawFiles.entries.associate { (k, v) -> k.lowercase() to v }
+            val byLowerName = rawFontFiles.entries.associate { (k, v) -> k.lowercase() to v }
             val missing = ArrayList<String>()
             val extracted = LinkedHashMap<FaceSlot, ExtractedFont>()
             for (expected in ExpectedFonts) {
@@ -142,15 +232,61 @@ object ZuneFirmwareFonts {
             if (missing.isNotEmpty()) {
                 return Result.MissingFonts(firmwareSha256, missing)
             }
-            return Result.Ready(firmwareSha256, matchedVersion, extracted)
+
+            val fallbacks = ArrayList<ExtractedFallbackFont>()
+            for (expected in ExpectedFallbackFonts) {
+                val bytes = byLowerName[expected.fileName.lowercase()] ?: continue
+                if (FontFile.read(bytes) == null) continue
+                val digest = sha256Hex(bytes)
+                fallbacks += ExtractedFallbackFont(
+                    key = expected.key,
+                    fileName = expected.fileName,
+                    bytes = bytes,
+                    sha256 = digest,
+                    hashMatches = digest == expected.sha256,
+                )
+            }
+
+            val chrome = extractedNk?.let(::extractChromeFromNk).orEmpty()
+            return Result.Ready(firmwareSha256, matchedVersion, extracted, fallbacks, chrome)
         } catch (_: IOException) {
             return Result.Unreadable
         } catch (_: SecurityException) {
             return Result.Unreadable
         } finally {
             inputFile?.delete()
-            romFile?.delete()
+            extFile?.delete()
+            nkFile?.delete()
         }
+    }
+
+    /** Extracts the soft glow PNG textures from `NK.bin → skin_default.gem`, ignoring failures cleanly. */
+    private fun extractChromeFromNk(nkFile: File): Map<FirmwareChromeAsset, ExtractedChrome> {
+        val skinBytes = try {
+            WinCeRom.extractFiles(nkFile, maxTotalBytes = MAX_SKIN_PACKAGE_BYTES) {
+                it.equals(SKIN_PACKAGE_NAME, ignoreCase = true)
+            }.values.firstOrNull()
+        } catch (_: FirmwareFormatException) {
+            null
+        } ?: return emptyMap()
+
+        val wantedPaths = FirmwareChromeAsset.entries.map { it.skinPath.lowercase() }.toSet()
+        val pngs = try {
+            XuizReader.extractEntries(skinBytes, maxTotalBytes = MAX_CHROME_BYTES) {
+                it.lowercase() in wantedPaths
+            }
+        } catch (_: FirmwareFormatException) {
+            return emptyMap()
+        }
+        val byLower = pngs.entries.associate { (k, v) -> k.lowercase() to v }
+        val result = LinkedHashMap<FirmwareChromeAsset, ExtractedChrome>()
+        for (asset in FirmwareChromeAsset.entries) {
+            val bytes = byLower[asset.skinPath.lowercase()] ?: continue
+            if (!XuizReader.isPng(bytes)) continue
+            val digest = sha256Hex(bytes)
+            result[asset] = ExtractedChrome(asset, bytes, digest, hashMatches = digest == asset.sha256)
+        }
+        return result
     }
 
     internal fun knownVersionFor(sha256: String): String? = when (sha256) {
@@ -198,6 +334,12 @@ object ZuneFirmwareFonts {
     /** Cap user-selected firmware files at 64 MiB (`PavoBaseline.cab` is 28 MiB, `EXT.bin` is 39 MiB). */
     private const val MAX_FIRMWARE_BYTES = 64L * 1024 * 1024
 
-    /** Cap total extracted UI font bytes from a ROM (the six Zune HD UI fonts total ~224 KiB). */
-    private const val MAX_EXTRACTED_FONTS_BYTES = 4L * 1024 * 1024
+    /** Cap total extracted font bytes from `EXT.bin` (6 UI fonts + Japanese + Korean fallbacks ≈ 12.4 MiB). */
+    private const val MAX_EXTRACTED_FONTS_BYTES = 16L * 1024 * 1024
+
+    /** Cap `skin_default.gem` extraction from `NK.bin` (real file is 570 KiB). */
+    private const val MAX_SKIN_PACKAGE_BYTES = 4L * 1024 * 1024
+
+    /** Cap total extracted glow/highlight PNG bytes from `skin_default.gem` (real files total ~13 KiB). */
+    private const val MAX_CHROME_BYTES = 512L * 1024
 }

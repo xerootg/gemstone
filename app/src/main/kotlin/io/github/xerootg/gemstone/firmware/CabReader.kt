@@ -61,20 +61,62 @@ internal object CabReader {
         maxBytes: Long = MAX_EXTRACT_BYTES,
         maxFolderBytes: Long = MAX_FOLDER_BYTES,
     ): Entry? {
+        var matched: Entry? = null
+        extractMatching(
+            file = file,
+            maxBytesPerEntry = maxBytes,
+            maxFolderBytes = maxFolderBytes,
+            select = { entry ->
+                if (matched == null && predicate(entry)) {
+                    matched = entry
+                    out
+                } else {
+                    null
+                }
+            },
+        )
+        return matched
+    }
+
+    /**
+     * Extracts every entry for which [select] returns a non-null [OutputStream] in a single pass
+     * per Cabinet folder, stopping each folder as soon as its last selected entry finishes.
+     */
+    fun extractMatching(
+        file: File,
+        maxBytesPerEntry: Long = MAX_EXTRACT_BYTES,
+        maxFolderBytes: Long = MAX_FOLDER_BYTES,
+        select: (Entry) -> OutputStream?,
+    ): List<Entry> {
         RandomAccessFile(file, "r").use { raf ->
             val archive = readArchive(raf)
-            val target = archive.entries.firstOrNull(predicate) ?: return null
-            if (target.size > maxBytes) {
-                throw FirmwareFormatException("CAB entry ${target.name} exceeds size limit (${target.size} bytes)")
+            val targetsByFolder = LinkedHashMap<Int, ArrayList<Pair<Entry, OutputStream>>>()
+            val selected = ArrayList<Entry>()
+            for (entry in archive.entries) {
+                val out = select(entry) ?: continue
+                if (entry.size > maxBytesPerEntry) {
+                    throw FirmwareFormatException("CAB entry ${entry.name} exceeds size limit (${entry.size} bytes)")
+                }
+                if (entry.folderOffset + entry.size > maxFolderBytes) {
+                    throw FirmwareFormatException("CAB folder stream exceeds size limit (${entry.folderOffset + entry.size} bytes)")
+                }
+                if (entry.folderIndex !in archive.folders.indices) {
+                    throw FirmwareFormatException("CAB entry ${entry.name} references missing folder ${entry.folderIndex}")
+                }
+                targetsByFolder.getOrPut(entry.folderIndex) { ArrayList() } += entry to out
+                selected += entry
             }
-            if (target.folderOffset + target.size > maxFolderBytes) {
-                throw FirmwareFormatException("CAB folder stream exceeds size limit (${target.folderOffset + target.size} bytes)")
+            for ((folderIndex, targets) in targetsByFolder) {
+                extractFolderTargets(
+                    raf = raf,
+                    cabinetSize = archive.cabinetSize,
+                    folder = archive.folders[folderIndex],
+                    dataReserve = archive.dataReserve,
+                    targets = targets,
+                    maxFolderBytes = maxFolderBytes,
+                )
             }
-            if (target.folderIndex !in archive.folders.indices) {
-                throw FirmwareFormatException("CAB entry ${target.name} references missing folder ${target.folderIndex}")
-            }
-            extractEntry(raf, archive.cabinetSize, archive.folders[target.folderIndex], archive.dataReserve, target, maxFolderBytes, out)
-            return target
+            return selected
         }
     }
 
@@ -150,14 +192,13 @@ internal object CabReader {
         return Archive(cbCabinet, folders, entries, dataReserve)
     }
 
-    private fun extractEntry(
+    private fun extractFolderTargets(
         raf: RandomAccessFile,
         cabinetSize: Long,
         folder: Folder,
         dataReserve: Int,
-        entry: Entry,
+        targets: List<Pair<Entry, OutputStream>>,
         maxFolderBytes: Long,
-        out: OutputStream,
     ) {
         val method = folder.compressType and 0x000F
         val lzx = when (method) {
@@ -173,16 +214,15 @@ internal object CabReader {
         var compBuf = ByteArray(MAX_COMP_BLOCK)
         val uncompBuf = ByteArray(MAX_UNCOMP_BLOCK)
         var folderPos = 0L
-        val targetStart = entry.folderOffset
-        val targetEnd = entry.folderOffset + entry.size
-        var written = 0L
+        val lastTargetEnd = targets.maxOf { (entry, _) -> entry.folderOffset + entry.size }
+        val written = LongArray(targets.size)
 
         // For MSZIP, retain the previous uncompressed block as preset dictionary when needed.
         var prevUncomp: ByteArray? = null
         var prevUncompLen = 0
 
         for (block in 0 until folder.dataBlocks) {
-            if (folderPos >= targetEnd) break
+            if (folderPos >= lastTargetEnd) break
             if (raf.filePointer + 8 + dataReserve > cabinetSize) {
                 throw FirmwareFormatException("Truncated CAB CFDATA header at block $block")
             }
@@ -230,18 +270,26 @@ internal object CabReader {
 
             val blockStart = folderPos
             val blockEnd = folderPos + cbUncomp
-            if (blockEnd > targetStart && blockStart < targetEnd) {
-                val sliceStart = (maxOf(blockStart, targetStart) - blockStart).toInt()
-                val sliceEnd = (minOf(blockEnd, targetEnd) - blockStart).toInt()
-                val count = sliceEnd - sliceStart
-                out.write(uncompBuf, sliceStart, count)
-                written += count
+            for (i in targets.indices) {
+                val (entry, out) = targets[i]
+                val targetStart = entry.folderOffset
+                val targetEnd = targetStart + entry.size
+                if (blockEnd > targetStart && blockStart < targetEnd) {
+                    val sliceStart = (maxOf(blockStart, targetStart) - blockStart).toInt()
+                    val sliceEnd = (minOf(blockEnd, targetEnd) - blockStart).toInt()
+                    val count = sliceEnd - sliceStart
+                    out.write(uncompBuf, sliceStart, count)
+                    written[i] += count
+                }
             }
             folderPos = blockEnd
         }
 
-        if (written != entry.size) {
-            throw FirmwareFormatException("Truncated CAB entry ${entry.name}: got $written of ${entry.size} bytes")
+        for (i in targets.indices) {
+            val (entry, _) = targets[i]
+            if (written[i] != entry.size) {
+                throw FirmwareFormatException("Truncated CAB entry ${entry.name}: got ${written[i]} of ${entry.size} bytes")
+            }
         }
     }
 

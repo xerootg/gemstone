@@ -160,7 +160,7 @@ class ZuneFirmwareFontsTest {
         assertTrue(
             formatFirmwareImportSuccess(
                 ZuneFirmwareFonts.Result.Ready("abcdef0123456789".repeat(4), null, verifiedFonts),
-            ).contains("font sha-256 verified"),
+            ).contains("asset sha-256 verified"),
         )
         val unverifiedFonts = ZuneFirmwareFonts.ExpectedFonts.associate { e ->
             e.slot to ZuneFirmwareFonts.ExtractedFont(e.slot, e.fileName, ByteArray(0), e.sha256, hashMatches = false)
@@ -252,7 +252,7 @@ class ZuneFirmwareFontsTest {
         result as ZuneFirmwareFonts.Result.Ready
         assertEquals("4.5.114 (PavoBaseline.cab)", result.matchedVersion)
         assertEquals(ZuneFirmwareFonts.EXPECTED_CAB_SHA256, result.firmwareSha256)
-        assertTrue("Every extracted font hash must match 4.5.114", result.allFontHashesMatch)
+        assertTrue("Every extracted font and chrome hash must match 4.5.114", result.allFontHashesMatch)
         assertEquals(6, result.fonts.size)
         for (expected in ZuneFirmwareFonts.ExpectedFonts) {
             val got = result.fonts.getValue(expected.slot)
@@ -260,6 +260,113 @@ class ZuneFirmwareFontsTest {
             val info = FontFile.read(got.bytes)!!
             assertTrue("Unexpected family: ${info.family}", info.family.startsWith("Zegoe UI"))
         }
+        assertEquals(2, result.fallbackFonts.size)
+        for (expected in ZuneFirmwareFonts.ExpectedFallbackFonts) {
+            val got = result.fallbackFonts.single { it.key == expected.key }
+            assertEquals(expected.sha256, got.sha256)
+            assertTrue(got.hashMatches)
+            assertTrue(FontFile.read(got.bytes) != null)
+        }
+        assertEquals(3, result.chrome.size)
+        for (asset in FirmwareChromeAsset.entries) {
+            val got = result.chrome.getValue(asset)
+            assertEquals(asset.sha256, got.sha256)
+            assertTrue(got.hashMatches)
+            assertTrue(XuizReader.isPng(got.bytes))
+        }
+    }
+
+    @Test
+    fun extractsCjkFallbacksAndSkinGlowChromeFromSyntheticCab() {
+        val extFonts = syntheticZegoeFonts() + mapOf(
+            "MeiryoForZune.ttf" to TestFonts.font("Meiryo", "Regular"),
+            "MalgunForZune.ttf" to TestFonts.font("Malgun Gothic", "Regular"),
+        )
+        val extBin = buildB000ff(buildXipRom(extFonts))
+        val fakePng = byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 1, 2, 3, 4)
+        val skinGem = buildXuiz(
+            FirmwareChromeAsset.entries.associate { it.skinPath to (fakePng + it.ordinal.toByte()) },
+        )
+        val nkBin = buildB000ff(buildXipRom(mapOf("skin_default.gem" to skinGem)))
+        val cab = buildCab(
+            entries = listOf("NK.bin" to nkBin, "EXT.bin" to extBin),
+            compress = CabCompress.NONE,
+        )
+
+        val result = ZuneFirmwareFonts.extract(folder.newFolder("work-full")) { cab.inputStream() }
+        assertTrue("Expected Ready, got $result", result is ZuneFirmwareFonts.Result.Ready)
+        result as ZuneFirmwareFonts.Result.Ready
+        assertEquals(6, result.fonts.size)
+        assertEquals(listOf("ja", "ko"), result.fallbackFonts.map { it.key })
+        assertEquals(FirmwareChromeAsset.entries.toSet(), result.chrome.keys)
+        for (asset in FirmwareChromeAsset.entries) {
+            assertArrayEquals(fakePng + asset.ordinal.toByte(), result.chrome.getValue(asset).bytes)
+        }
+        val status = formatFirmwareImportSuccess(result)
+        assertTrue("Status should name all extracted groups: $status", status.contains("6 fonts, 2 cjk fallbacks and 3 glow textures"))
+    }
+
+    @Test
+    fun xuizReaderValidatesBoundsAndDeduplicatesCaseVariants() {
+        val valid = buildXuiz(
+            linkedMapOf(
+                "images\\star.png" to byteArrayOf(1, 2, 3),
+                "IMAGES\\STAR.PNG" to byteArrayOf(4, 5, 6),
+            ),
+        )
+        val extracted = XuizReader.extractEntries(valid) { it.equals("images\\star.png", ignoreCase = true) }
+        assertEquals(1, extracted.size)
+        assertArrayEquals(byteArrayOf(1, 2, 3), extracted.values.single())
+
+        var threwBadMagic = false
+        try {
+            XuizReader.extractEntries("NOPE".toByteArray() + ByteArray(32)) { true }
+        } catch (_: FirmwareFormatException) {
+            threwBadMagic = true
+        }
+        assertTrue(threwBadMagic)
+
+        var threwCap = false
+        try {
+            XuizReader.extractEntries(valid, maxTotalBytes = 2) { true }
+        } catch (_: FirmwareFormatException) {
+            threwCap = true
+        }
+        assertTrue(threwCap)
+    }
+
+    private fun buildXuiz(entries: Map<String, ByteArray>): ByteArray {
+        val table = ByteArrayOutputStream()
+        val data = ByteArrayOutputStream()
+        for ((name, payload) in entries) {
+            val offset = data.size()
+            data.write(payload)
+            writeIntBE(table, payload.size)
+            writeIntBE(table, offset)
+            table.write(name.length)
+            table.write(name.toByteArray(Charsets.UTF_16BE))
+        }
+        val tableBytes = table.toByteArray()
+        val dataBytes = data.toByteArray()
+        val total = 22 + tableBytes.size + dataBytes.size
+        val out = ByteArrayOutputStream(total)
+        out.write("XUIZ".toByteArray(Charsets.US_ASCII))
+        writeIntBE(out, 1)
+        writeIntBE(out, total)
+        writeIntBE(out, 0)
+        writeIntBE(out, tableBytes.size)
+        out.write((entries.size ushr 8) and 0xFF)
+        out.write(entries.size and 0xFF)
+        out.write(tableBytes)
+        out.write(dataBytes)
+        return out.toByteArray()
+    }
+
+    private fun writeIntBE(out: ByteArrayOutputStream, v: Int) {
+        out.write((v ushr 24) and 0xFF)
+        out.write((v ushr 16) and 0xFF)
+        out.write((v ushr 8) and 0xFF)
+        out.write(v and 0xFF)
     }
 
     @Test

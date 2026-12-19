@@ -44,10 +44,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.unit.DpOffset
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
+import io.github.xerootg.gemstone.ui.LocalFirmwareChrome
+import kotlin.math.roundToInt
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.pointerInput
@@ -731,6 +737,7 @@ private fun ArtStrip(
 @Composable
 private fun Progress(playback: Playback, playing: Boolean, modifier: Modifier) {
     val palette = LocalPalette.current
+    val timelineGlow = LocalFirmwareChrome.current.timelineGlow
     val position by playback.positionMs.collectAsState()
     val duration by playback.durationMs.collectAsState()
     var dragging by remember { mutableStateOf<Float?>(null) }
@@ -785,8 +792,19 @@ private fun Progress(playback: Playback, playing: Boolean, modifier: Modifier) {
             val unit = size.width / 168f
             val y = 3f * unit
             val thickness = 2f * unit
+            val tipX = size.width * fraction
             drawLine(palette.faint, Offset(0f, y), Offset(size.width, y), thickness, StrokeCap.Butt)
-            drawLine(palette.text.copy(alpha = fill), Offset(0f, y), Offset(size.width * fraction, y), thickness, StrokeCap.Butt)
+            drawLine(palette.text.copy(alpha = fill), Offset(0f, y), Offset(tipX, y), thickness, StrokeCap.Butt)
+            if (timelineGlow != null && active && fraction > 0f) {
+                val glowPx = (12f * unit).roundToInt().coerceAtLeast(1)
+                drawImage(
+                    image = timelineGlow,
+                    dstOffset = IntOffset((tipX - glowPx / 2f).roundToInt(), (y - glowPx / 2f).roundToInt()),
+                    dstSize = IntSize(glowPx, glowPx),
+                    alpha = fill,
+                    colorFilter = ColorFilter.tint(palette.text, BlendMode.SrcIn),
+                )
+            }
         }
         // The times' line boxes start 4 below the top, just under the line, placed by baseline.
         Row(Modifier.fillMaxWidth()) {

@@ -14,12 +14,18 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.zIndex
+import io.github.xerootg.gemstone.ui.LocalFirmwareChrome
+import kotlin.math.roundToInt
 import io.github.xerootg.gemstone.motion.GemMotion
 import io.github.xerootg.gemstone.motion.rememberHold
 import io.github.xerootg.gemstone.motion.gemHold
@@ -107,6 +113,7 @@ fun PictureTile(
     onClick: () -> Unit,
 ) {
     val palette = LocalPalette.current
+    val photoHighlight = LocalFirmwareChrome.current.photoHighlight
     val hold = rememberHold(GemMotion.SocialHoldSelect, settle = 0)
     val photo = Modifier.offset(x = gemUnits(PhotoLeft)).size(gemUnits(PhotoWidth), gemUnits(PhotoHeight))
     Box(
@@ -122,11 +129,22 @@ fun PictureTile(
         Box(
             photo.drawBehind {
                 if (hold.level <= 0f) return@drawBehind
-                // A soft glow: nested rectangles growing out from the photo, fainter as they go.
                 val unit = size.width / PhotoWidth
-                for (step in 1..GlowSteps) {
-                    val out = GlowReach * unit * step / GlowSteps
-                    drawRect(palette.text, Offset(-out, -out), Size(size.width + 2 * out, size.height + 2 * out), alpha = GlowStepAlpha)
+                val reach = GlowReach * unit
+                if (photoHighlight != null) {
+                    drawImage(
+                        image = photoHighlight,
+                        dstOffset = IntOffset((-reach).roundToInt(), (-reach).roundToInt()),
+                        dstSize = IntSize((size.width + 2f * reach).roundToInt(), (size.height + 2f * reach).roundToInt()),
+                        alpha = GlowAlpha,
+                        colorFilter = ColorFilter.tint(palette.text, BlendMode.SrcIn),
+                    )
+                } else {
+                    // A soft glow: nested rectangles growing out from the photo, fainter as they go.
+                    for (step in 1..GlowSteps) {
+                        val out = reach * step / GlowSteps
+                        drawRect(palette.text, Offset(-out, -out), Size(size.width + 2 * out, size.height + 2 * out), alpha = GlowStepAlpha)
+                    }
                 }
             }.background(palette.text.copy(alpha = 0.1f)).clipToBounds(),
         ) {

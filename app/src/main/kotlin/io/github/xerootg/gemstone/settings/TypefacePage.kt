@@ -64,6 +64,7 @@ internal fun ColumnScope.TypefaceSettings(app: GemApp) {
 
     val stored = fonts.stored
     val importing = fonts.importing
+    val hasAnyAssets = stored.isNotEmpty() || fonts.fallbackCount > 0 || fonts.chrome.count > 0
     if (prefs.ownFonts && fonts.ready) {
         when {
             fonts.broken -> Explain("one of your fonts can no longer be loaded, so selawik is in use. pick it again or remove these fonts.")
@@ -82,6 +83,13 @@ internal fun ColumnScope.TypefaceSettings(app: GemApp) {
         pickFirmware.launch(FirmwareTypes)
     }
     fonts.firmwareStatus?.let { Explain(it, Modifier.semantics { liveRegion = LiveRegionMode.Polite }, top = 4f) }
+    val extras = buildList {
+        if (fonts.fallbackCount > 0) add("${fonts.fallbackCount} cjk fallbacks")
+        if (fonts.chrome.count > 0) add("${fonts.chrome.count} glow textures")
+    }
+    if (extras.isNotEmpty()) {
+        Explain("stored: ${extras.joinToString(", ")}.", top = 4f)
+    }
     Explain(
         "${ZuneFirmwareFonts.EXPECTED_VERSION} ${ZuneFirmwareFonts.EXPECTED_CAB_NAME}\n" +
             "${ZuneFirmwareFonts.EXPECTED_CAB_SHA256}\n" +
@@ -115,7 +123,7 @@ internal fun ColumnScope.TypefaceSettings(app: GemApp) {
         "remove these fonts",
         blocked = when {
             importing -> "waiting for firmware import."
-            stored.isEmpty() -> "no fonts are stored."
+            !hasAnyAssets -> "no fonts are stored."
             else -> null
         },
         clickLabel = "delete the copies of your fonts",

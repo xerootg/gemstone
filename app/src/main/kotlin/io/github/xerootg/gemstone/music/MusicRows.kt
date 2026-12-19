@@ -29,8 +29,14 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
+import io.github.xerootg.gemstone.ui.LocalFirmwareChrome
+import kotlin.math.roundToInt
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.layout
@@ -338,14 +344,27 @@ private const val CoverLight = 158f
  */
 private fun Modifier.coverHighlight(hold: HoldState): Modifier = composed {
     val palette = LocalPalette.current
+    val starHalo = LocalFirmwareChrome.current.starHalo
     val colour = palette.text
     val unit = gemUnits(1f)
     drawBehind {
         val level = hold.level
         if (level <= 0f || !palette.isDark) return@drawBehind
         val u = unit.toPx()
-        val radius = CoverLight * u / 2f
-        drawCircle(Brush.radialGradient(listOf(colour.copy(alpha = 0.3f * level), colour.copy(alpha = 0f)), center, radius), radius, center)
+        val diameter = CoverLight * u
+        if (starHalo != null) {
+            val px = diameter.roundToInt().coerceAtLeast(1)
+            drawImage(
+                image = starHalo,
+                dstOffset = IntOffset((center.x - px / 2f).roundToInt(), (center.y - px / 2f).roundToInt()),
+                dstSize = IntSize(px, px),
+                alpha = (0.45f * level).coerceIn(0f, 1f),
+                colorFilter = ColorFilter.tint(colour, BlendMode.SrcIn),
+            )
+        } else {
+            val radius = diameter / 2f
+            drawCircle(Brush.radialGradient(listOf(colour.copy(alpha = 0.3f * level), colour.copy(alpha = 0f)), center, radius), radius, center)
+        }
     }.drawWithContent {
         drawContent()
         val level = hold.level
