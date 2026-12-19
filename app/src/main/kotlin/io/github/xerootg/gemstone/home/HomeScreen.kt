@@ -78,6 +78,9 @@ import io.github.xerootg.gemstone.calendar.rememberNow
 import io.github.xerootg.gemstone.calendar.rememberTimeSetting
 import io.github.xerootg.gemstone.calendar.TodayTaskRow
 import io.github.xerootg.gemstone.calendar.dateOf
+import io.github.xerootg.gemstone.calendar.openCalendarAction
+import io.github.xerootg.gemstone.calendar.openTodoAction
+import io.github.xerootg.gemstone.calendar.rememberHasCalendarApp
 import io.github.xerootg.gemstone.calendar.rememberTodayAhead
 import io.github.xerootg.gemstone.calendar.rememberTodayTasks
 import io.github.xerootg.gemstone.apps.Internet
@@ -147,6 +150,7 @@ import io.github.xerootg.gemstone.ui.RoundSpec
 import io.github.xerootg.gemstone.ui.RowText
 import io.github.xerootg.gemstone.ui.RunOut
 import io.github.xerootg.gemstone.ui.GemIcon
+import io.github.xerootg.gemstone.ui.GemToolbar
 import io.github.xerootg.gemstone.ui.TitleTone
 import kotlin.math.roundToInt
 
@@ -684,7 +688,8 @@ private fun QuickList(
                     }
                 }
                 // The next few events still ahead today, then the first few tasks due today or
-                // overdue, which open the calendar; folded, it counts all of both.
+                // overdue, which open the calendar; under them, buttons that open the calendar
+                // app and the to-do source's app. Folded, it counts all the events and tasks.
                 HomeSection.Today -> if (todayAhead.isNotEmpty() || todayTasks.isNotEmpty()) {
                     QuickSection("today", fold, todayAhead.size + todayTasks.size, toggle) {
                         for (event in todayAhead.take(TodayRows)) key(event.event.key) {
@@ -694,6 +699,16 @@ private fun QuickList(
                         for (task in todayTasks.take(TodayRows)) key("task/" + task.id) {
                             TodayTaskRow(task, timeSetting, today) { onOpenScreen(Screen.Calendar) }
                         }
+                        val hasCalendarApp = rememberHasCalendarApp(app.calendar)
+                        val context = LocalContext.current
+                        val source = todo
+                        GemToolbar(
+                            listOfNotNull(
+                                openCalendarAction(app, hasCalendarApp),
+                                source?.let { openTodoAction(context, it) },
+                            ),
+                            gap = 0f,
+                        )
                     }
                 }
             }

@@ -1,5 +1,6 @@
 package io.github.xerootg.gemstone.todo.vikunja
 
+import io.github.xerootg.gemstone.calendar.AppHandoff
 import io.github.xerootg.gemstone.media.SourceTrouble
 import io.github.xerootg.gemstone.net.EntryState
 import io.github.xerootg.gemstone.net.Identity
@@ -111,6 +112,9 @@ private fun withTaken(lists: List<TodoList>, taken: List<Taken>): List<TodoList>
 
 /** The session that asked has ended: an account change, not a failure. */
 private class Ended : CancellationException("the vikunja account changed")
+
+/** Vikunja's Android app, which the to-do pages open; without it, the frontend in the browser. */
+private val VikunjaApp = listOf("io.vikunja.app")
 
 /**
  * The owner's Vikunja as the calendar's to-do: every project that is not archived as a list of its
@@ -246,6 +250,8 @@ class VikunjaTodo internal constructor(
             }
         }
     }
+
+    override fun app() = AppHandoff(name, VikunjaApp, account.addresses()?.second)
 
     override fun pageOf(item: TodoItem): String? =
         account.addresses()?.second?.toHttpUrlOrNull()?.newBuilder()?.addPathSegment("tasks")?.addPathSegment(item.id)?.build()?.toString()

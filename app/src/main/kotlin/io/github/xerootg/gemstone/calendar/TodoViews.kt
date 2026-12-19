@@ -52,6 +52,8 @@ import io.github.xerootg.gemstone.ui.busyLabel
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import java.time.LocalDate
+import io.github.xerootg.gemstone.ui.GemToolbar
+import io.github.xerootg.gemstone.ui.ToolbarAction
 
 /**
  * Reads [todo] again when the page showing it opens, and each time the launcher comes back to the
@@ -118,7 +120,9 @@ internal fun TodoSection(todo: TodoSource?, setting: TimeSetting, now: Long) {
         Todos.grouped(ticked.keep(all.filter { !it.checked }, all), today, setting.zone)
     }
     val pull = rememberPullDown { scope.launch { todo.refresh(manual = true) } }
+    val context = LocalContext.current
     SectionList(Modifier.nestedScroll(pull), form = true) {
+        item(key = "toolbar") { GemToolbar(listOf(openTodoAction(context, todo))) }
         line?.let { text ->
             item(key = "line") { Status(text) }
         }
@@ -146,6 +150,9 @@ internal fun TodoSection(todo: TodoSource?, setting: TimeSetting, now: Long) {
         }
     }
 }
+
+/** Opens the to-do source's own app, or its web page without the app. */
+internal fun openTodoAction(context: Context, todo: TodoSource) = ToolbarAction(GemIcon.Open, "open ${todo.name}") { todo.app().open(context) }
 
 /**
  * A task being written, held by the section rather than its row, so an add on its way still

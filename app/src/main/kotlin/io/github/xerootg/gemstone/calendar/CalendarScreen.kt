@@ -40,8 +40,10 @@ internal const val NoTodoSource = "to-do comes from vikunja: sign in to it in se
  * The calendar: a twist of "day", one day's events with that day's to-do under them, "agenda",
  * what is coming up day by day, "to-do", every open task from the to-do source, and "lists", the
  * owner's Google Keep notes and checklists ([openKeep] opens its sign-in). Events come from the
- * phone's calendar and open in the calendar app; the launcher never writes them. The to-do source
- * is read when the page comes to the front, never in the background.
+ * phone's calendar and open in the calendar app; the launcher never writes them. Each section can
+ * open the app behind it: the calendar app (on "day", a tap on today's caption), the to-do
+ * source's app, or Google Keep. The to-do source is read when the page comes to the front, never
+ * in the background.
  */
 @Composable
 fun CalendarScreen(app: GemApp, requestAccess: () -> Unit, openKeep: () -> Unit) {
@@ -72,13 +74,21 @@ fun CalendarScreen(app: GemApp, requestAccess: () -> Unit, openKeep: () -> Unit)
         val step = { by: Long -> picked = day.plusDays(by).takeIf { it != today }?.toEpochDay() }
         val tabs = listOf("day", "agenda", "to-do", "lists")
         val pivot = rememberPivotState { tabs.size }
-        // The day section's subject goes in the strip's line, which a tap takes back to today.
+        // The day section's subject goes in the strip's line. A tap takes a day stepped to back
+        // to today, and on today opens the calendar app, while there is one.
         val onDay = pivot.section == DaySectionIndex
+        val hasApp = rememberHasCalendarApp(app.calendar)
+        val backToToday = day != today
         GemPivot(
             tabs,
             caption = if (onDay) CalendarDays.caption(day, today, setting.locale) else null,
-            onCaption = if (onDay && day != today) ({ picked = null }) else null,
-            captionLabel = "go to today",
+            onCaption = when {
+                !onDay -> null
+                backToToday -> ({ picked = null })
+                hasApp != false -> app.calendar::openApp
+                else -> null
+            },
+            captionLabel = if (backToToday) "go to today" else "open calendar",
             pivot = pivot,
         ) { page ->
             when (page) {
@@ -134,7 +144,7 @@ private fun DaySection(app: GemApp, setting: TimeSetting, now: Long, day: LocalD
                         GemIcon.Add,
                         "new event",
                         enabled = hasApp != false,
-                        why = "no calendar app is installed, so events cannot be opened or added",
+                        why = NoCalendarApp,
                     ) { app.calendar.add(CalendarDays.newEventStart(day, now, setting.zone)) },
                     ToolbarAction(GemIcon.Forward, "next day") { step(1) },
                 ),
@@ -188,7 +198,9 @@ private fun AgendaSection(app: GemApp, setting: TimeSetting, now: Long) {
     LaunchedEffect(nearEnd, complete, weeks) {
         if (nearEnd && complete && weeks < AgendaMostWeeks) weeks = minOf(weeks + AgendaWeeks, AgendaMostWeeks)
     }
+    val hasApp = rememberHasCalendarApp(app.calendar)
     GemList(state = state) {
+        item(key = "toolbar") { GemToolbar(listOf(openCalendarAction(app, hasApp))) }
         for (plan in days.orEmpty()) {
             item(key = "day" + plan.date) {
                 Heading(CalendarDays.heading(plan.date, today, setting.locale))
@@ -203,6 +215,17 @@ private fun AgendaSection(app: GemApp, setting: TimeSetting, now: Long) {
         }
     }
 }
+
+/** Opens the calendar app; greyed, with the reason, once it is known there is none. */
+internal fun openCalendarAction(app: GemApp, hasApp: Boolean?) = ToolbarAction(
+    GemIcon.Open,
+    "open calendar",
+    enabled = hasApp != false,
+    why = NoCalendarApp,
+) { app.calendar.openApp() }
+
+/** Why the calendar's buttons that hand over to the calendar app are greyed. */
+internal const val NoCalendarApp = "no calendar app is installed, so events cannot be opened or added"
 
 /** The days a span read by [readSpan] from [today] covers, up to its end at [to]: the day it reads past the last is left off. */
 private fun spanDays(today: LocalDate, to: Long, setting: TimeSetting): Int =

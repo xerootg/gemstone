@@ -110,6 +110,9 @@ class CalendarRepo(private val context: Context) {
             .putExtra(CalendarContract.EXTRA_EVENT_END_TIME, begin + HOUR),
     )
 
+    /** Opens the calendar app at its own first screen: the phone's default one, or Android asks which. */
+    fun openApp() = start(calendarAppIntent())
+
     private fun start(intent: Intent) {
         try {
             context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))

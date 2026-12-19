@@ -34,6 +34,10 @@ import io.github.xerootg.gemstone.ui.gemUnits
 import io.github.xerootg.gemstone.ui.rememberPullDown
 import io.github.xerootg.gemstone.ui.Status
 import io.github.xerootg.gemstone.ui.TitleTone
+import androidx.compose.ui.platform.LocalContext
+import io.github.xerootg.gemstone.ui.GemIcon
+import io.github.xerootg.gemstone.ui.GemToolbar
+import io.github.xerootg.gemstone.ui.ToolbarAction
 
 // How far a line indented under another in its checklist stands in, in units.
 private const val IndentUnits = 16f
@@ -54,6 +58,7 @@ internal fun KeepSection(app: GemApp, shown: Boolean, openKeep: () -> Unit) {
         KeepAccount.State.Opening -> return
         is KeepAccount.State.SignedOut -> {
             SectionList {
+                item(key = "toolbar") { KeepToolbar() }
                 item {
                     GemRow(
                         title = "sign in to google keep",
@@ -77,6 +82,7 @@ internal fun KeepSection(app: GemApp, shown: Boolean, openKeep: () -> Unit) {
     var opened by remember { mutableStateOf(emptySet<String>()) }
     val pull = rememberPullDown(lists::refresh)
     SectionList(Modifier.nestedScroll(pull)) {
+        item(key = "toolbar") { KeepToolbar() }
         view.line?.let { line -> item(key = "line") { Status(line, Modifier.semantics { liveRegion = LiveRegionMode.Polite }) } }
         val notes = view.notes
         when {
@@ -98,6 +104,13 @@ internal fun KeepSection(app: GemApp, shown: Boolean, openKeep: () -> Unit) {
             }
         }
     }
+}
+
+/** The lists' toolbar: Google Keep's own app, or keep.google.com without it. */
+@Composable
+private fun KeepToolbar() {
+    val context = LocalContext.current
+    GemToolbar(listOf(ToolbarAction(GemIcon.Open, "open google keep") { AppHandoff.Keep.open(context) }))
 }
 
 /**
