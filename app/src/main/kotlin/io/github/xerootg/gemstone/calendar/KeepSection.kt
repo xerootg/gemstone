@@ -48,7 +48,8 @@ private const val IndentUnits = 16f
  * top, what changed since the last read is read; never otherwise. A note opens with a tap: a
  * checklist to its lines, those still to do first and the ticked ones dimmed below, each ticked or
  * unticked with a tap; a note to its words. Without a sign-in it is one row that opens the sign-in
- * page ([openKeep]). The notes are shown on screen only.
+ * page ([openKeep]). Signed in or not, a toolbar at the top opens Google Keep itself. The notes are
+ * shown on screen only.
  */
 @Composable
 internal fun KeepSection(app: GemApp, shown: Boolean, openKeep: () -> Unit) {

@@ -151,6 +151,7 @@ import io.github.xerootg.gemstone.ui.RowText
 import io.github.xerootg.gemstone.ui.RunOut
 import io.github.xerootg.gemstone.ui.GemIcon
 import io.github.xerootg.gemstone.ui.GemToolbar
+import io.github.xerootg.gemstone.ui.ToolbarLeft
 import io.github.xerootg.gemstone.ui.TitleTone
 import kotlin.math.roundToInt
 
@@ -702,13 +703,13 @@ private fun QuickList(
                         val hasCalendarApp = rememberHasCalendarApp(app.calendar)
                         val context = LocalContext.current
                         val source = todo
-                        GemToolbar(
-                            listOfNotNull(
-                                openCalendarAction(app, hasCalendarApp),
-                                source?.let { openTodoAction(context, it) },
-                            ),
-                            gap = 0f,
+                        val opens = listOfNotNull(
+                            openCalendarAction(app, hasCalendarApp),
+                            source?.let { openTodoAction(context, it) },
                         )
+                        // The quick list is narrower than a page: the last cell ends inside it.
+                        val left = minOf(ToolbarLeft, HomeLayers.QuickWidth - opens.size * RoundSpec.Toolbar.cellWidth)
+                        GemToolbar(opens, gap = 0f, left = left)
                     }
                 }
             }

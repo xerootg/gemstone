@@ -100,7 +100,8 @@ internal class Ticked {
 internal fun rememberTicked(vararg keys: Any?): Ticked = remember(*keys) { Ticked() }
 
 /**
- * The to-do section: a line about the source when something stands in the way, adding a task,
+ * The to-do section: a toolbar that opens the source's own app, a line about the source when
+ * something stands in the way, adding a task,
  * then every open task grouped as the source's own overview groups them (overdue, today, each
  * later day, then without a due date). Pulled down past its top, it reads the source again.
  */
