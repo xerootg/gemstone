@@ -143,6 +143,7 @@ import io.github.xerootg.gemstone.settings.contactsTap
 import io.github.xerootg.gemstone.settings.permissionsTap
 import io.github.xerootg.gemstone.ui.LocalOverlay
 import io.github.xerootg.gemstone.ui.LocalPalette
+import io.github.xerootg.gemstone.ui.LocalFirmwareChrome
 import io.github.xerootg.gemstone.ui.LocalGemFace
 import io.github.xerootg.gemstone.ui.OverlayState
 import io.github.xerootg.gemstone.ui.GemAccents
@@ -577,6 +578,7 @@ private fun GemRoot(
     )
     SideEffect { applyBars(dark, palette.background.toArgb()) }
     val face = app.ownFonts.faceFor(prefs.ownFonts)
+    val chrome = app.ownFonts.chromeFor(prefs.ownFonts)
     LaunchedEffect(prefs.tilt) { app.tilt.wanted = prefs.tilt }
     // Chosen while the launcher runs, the owner's fonts are read then; a second read returns at once.
     LaunchedEffect(prefs.ownFonts) { if (prefs.ownFonts) app.ownFonts.load() }
@@ -607,6 +609,7 @@ private fun GemRoot(
     CompositionLocalProvider(
         LocalPalette provides palette,
         LocalGemFace provides face,
+        LocalFirmwareChrome provides chrome,
         LocalOverlay provides overlay,
         LocalBack provides { navigator.pop() },
         LocalFinish provides { navigator.finish() },

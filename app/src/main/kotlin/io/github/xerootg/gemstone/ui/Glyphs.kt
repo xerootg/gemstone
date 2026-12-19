@@ -52,19 +52,19 @@ object Glyphs {
     private val cache = HashMap<GemIcon, Glyph>()
 
     private fun make(icon: GemIcon): Glyph = when (icon) {
-        GemIcon.Play -> Glyph(listOf(listOf(pt(-0.7f, -1f), pt(1f, 0f), pt(-0.7f, 1f))))
-        GemIcon.Pause -> Glyph(listOf(rect(-0.8f, -1f, -0.25f, 1f), rect(0.25f, -1f, 0.8f, 1f)))
-        GemIcon.Add, GemIcon.VolumeUp, GemIcon.ZoomIn -> Glyph(listOf(plus(1f, Half)))
-        GemIcon.VolumeDown, GemIcon.ZoomOut -> Glyph(band(listOf(pt(-1f, 0f), pt(1f, 0f)), Half))
-        // An arrow pointing left, and one pointing right: its head and shaft one outline.
-        GemIcon.Back -> Glyph(listOf(arrow(listOf(pt(1f, 0f), pt(-1f, 0f)), back = 0.7f, spread = 0.7f, half = Half)))
-        GemIcon.Forward -> Glyph(listOf(arrow(listOf(pt(-1f, 0f), pt(1f, 0f)), back = 0.7f, spread = 0.7f, half = Half)))
+        GemIcon.Play -> Glyph(listOf(listOf(pt(-0.62f, -0.96f), pt(0.96f, 0f), pt(-0.62f, 0.96f))))
+        GemIcon.Pause -> Glyph(listOf(rect(-0.76f, -0.96f, -0.24f, 0.96f), rect(0.24f, -0.96f, 0.76f, 0.96f)))
+        GemIcon.Add, GemIcon.VolumeUp, GemIcon.ZoomIn -> Glyph(listOf(flatPlus(1f, BarHalf)))
+        GemIcon.VolumeDown, GemIcon.ZoomOut -> Glyph(listOf(rect(-1f, -BarHalf, 1f, BarHalf)))
+        // Bold flat-ended Metro arrows pointing left and right: head and shaft one outline.
+        GemIcon.Back -> Glyph(listOf(flatBackArrow()))
+        GemIcon.Forward -> Glyph(listOf(flatBackArrow())).mirrored()
         GemIcon.Shuffle -> shuffle()
         GemIcon.Repeat -> repeat()
         GemIcon.Previous -> next().mirrored()
         GemIcon.Next -> next()
         // A bar, then a play triangle clear of it: play from the very start.
-        GemIcon.FromStart -> Glyph(listOf(rect(-1f, -1f, -0.7f, 1f), listOf(pt(-0.45f, -1f), pt(1f, 0f), pt(-0.45f, 1f))))
+        GemIcon.FromStart -> Glyph(listOf(rect(-1f, -0.96f, -0.68f, 0.96f), listOf(pt(-0.44f, -0.96f), pt(0.96f, 0f), pt(-0.44f, 0.96f))))
         GemIcon.JumpAhead -> jumpAhead()
         GemIcon.JumpBack -> jumpAhead().mirrored()
         // An arrow down, clear of the line it points at: put it on the phone.
@@ -82,20 +82,22 @@ object Glyphs {
             band(listOf(pt(0.05f, -1f), pt(-1f, -1f), pt(-1f, 1f), pt(1f, 1f), pt(1f, 0.05f)), Half) +
                 listOf(arrow(listOf(pt(-0.1f, 0.1f), pt(1f, -1f)), back = 0.39f, spread = 0.39f, half = Half)),
         )
-        // A chevron pointing down: there is more below.
-        GemIcon.More -> Glyph(band(listOf(pt(-1f, -0.35f), pt(0f, 0.45f), pt(1f, -0.35f)), Half))
-        // A tick: a change kept, where nothing new is added.
-        GemIcon.Done -> Glyph(band(listOf(pt(-1f, 0.05f), pt(-0.35f, 0.7f), pt(1f, -0.65f)), Half))
+        // Two stacked downward triangles: expand / show more below.
+        GemIcon.More -> Glyph(
+            listOf(
+                listOf(pt(-0.78f, -0.82f), pt(0.78f, -0.82f), pt(0f, -0.06f)),
+                listOf(pt(-0.78f, 0.10f), pt(0.78f, 0.10f), pt(0f, 0.86f)),
+            ),
+        )
+        // A bold square-ended tick: a change kept, where nothing new is added.
+        GemIcon.Done -> Glyph(listOf(flatCheck()))
         // A paper dart pointing right, its tail notched.
         GemIcon.Send -> Glyph(listOf(listOf(pt(-1f, -1f), pt(1f, 0f), pt(-1f, 1f), pt(-0.5f, 0f))))
-        // The rating's three looks: an outline for no rating, filled for liked, and the outline
-        // cracked for disliked, the crack standing clear inside it.
+        // The rating's three looks: an outline for no rating, a solid heart for liked, and two
+        // cleanly split solid halves for disliked.
         GemIcon.Heart -> Glyph(band(heartLine(), Half, closed = true))
         GemIcon.HeartFull -> Glyph(listOf(heartLine()))
-        GemIcon.HeartBroken -> Glyph(
-            band(heartLine(), Half, closed = true) +
-                band(listOf(pt(0.05f, 0f), pt(-0.13f, 0.18f), pt(0.1f, 0.32f), pt(0f, 0.44f)), Half * 0.75f),
-        )
+        GemIcon.HeartBroken -> brokenHeart()
         GemIcon.Mix -> mix()
         GemIcon.NoiseOff -> noiseOff()
         // The listener walled in by a closed ring: sound kept out.
@@ -148,46 +150,48 @@ object Glyphs {
     // How far above and below the level each arc of the mix icon reaches, in degrees.
     private const val MixSpread = 42f
 
-    /** A triangle pointing right with a bar beyond its point, clear of it. */
-    private fun next() = Glyph(listOf(listOf(pt(-0.7f, -1f), pt(0.42f, 0f), pt(-0.7f, 1f)), rect(0.55f, -1f, 0.85f, 1f)))
+    /** Two right-pointing triangles followed by a vertical bar, clear of one another. */
+    private fun next() = Glyph(
+        listOf(
+            listOf(pt(-1.18f, -0.82f), pt(-0.34f, 0f), pt(-1.18f, 0.82f)),
+            listOf(pt(-0.20f, -0.82f), pt(0.64f, 0f), pt(-0.20f, 0.82f)),
+            rect(0.78f, -0.82f, 1.06f, 0.82f),
+        ),
+    )
 
     /**
-     * Two strands crossing, each ending in an arrowhead at the right. The strand from the lower
-     * left passes under the other: it stops short either side of the crossing, so no line lies
-     * over another.
+     * Two curved strands sweeping upward and crossing into bold upward-pointing arrowheads (the
+     * Zune HD twin-arrow shuffle). The under strand breaks cleanly around the crossing point,
+     * keeping all three outlines non-overlapping and visually balanced.
      */
     private fun shuffle(): Glyph {
-        val over = cubic(pt(-1f, -0.6f), pt(0f, -0.6f), pt(0f, 0.6f), pt(1f, 0.6f))
-        val under = cubic(pt(-1f, 0.6f), pt(0f, 0.6f), pt(0f, -0.6f), pt(1f, -0.6f))
-        val before = under.takeWhile { it.x < -ShuffleGap }
-        val after = under.dropWhile { it.x <= ShuffleGap }
+        val over = cubic(pt(-1.06f, 0.66f), pt(-0.18f, 0.66f), pt(0.54f, 0.22f), pt(0.54f, -0.46f), steps = 32)
+        val under = over.map { pt(-it.x, it.y) }
+        val crossY = over.minBy { abs(it.x) }.y
+        val before = under.takeWhile { p -> p.x > 0f && hypot(p.x, p.y - crossY) > ShuffleGap }
+        val after = under.dropWhile { p -> p.x > 0f || hypot(p.x, p.y - crossY) <= ShuffleGap }
         return Glyph(
-            listOf(arrow(over, back = 0.35f, spread = 0.35f, half = Half)) +
-                band(before, Half) +
-                listOf(arrow(after, back = 0.35f, spread = 0.35f, half = Half)),
+            listOf(
+                flatHeadedStroke(over, headLen = 0.52f, headHalf = 0.42f, half = BarHalf),
+                flatBand(before, BarHalf),
+                flatHeadedStroke(after, headLen = 0.52f, headHalf = 0.42f, half = BarHalf),
+            ),
         )
     }
 
-    // How far either side of the middle the lower strand of shuffle stops.
-    private const val ShuffleGap = 0.42f
+    private fun hypot(x: Float, y: Float): Float = sqrt(x * x + y * y)
+
+    // Radial gap around the crossing point where the lower strand of shuffle stops.
+    private const val ShuffleGap = 0.45f
 
     /**
-     * A loop with rounded corners, travelled from the top round the left, the bottom and the
-     * right, and back along the top to an arrowhead that stops short of where it began.
+     * An open circular loop sweeping counter-clockwise from upper-left around the bottom to a
+     * bold triangular arrowhead at upper-right pointing back across the top gap.
      */
     private fun repeat(): Glyph {
-        val w = 1.1f
-        val h = 0.65f
-        val bend = 0.45f
-        val loop = buildList {
-            add(pt(-0.5f, -h))
-            addAll(arc(pt(-w + bend, -h + bend), bend, 270f, 180f))
-            addAll(arc(pt(-w + bend, h - bend), bend, 180f, 90f))
-            addAll(arc(pt(w - bend, h - bend), bend, 90f, 0f))
-            addAll(arc(pt(w - bend, -h + bend), bend, 0f, -90f))
-            add(pt(0f, -h))
-        }
-        return Glyph(listOf(arrow(loop, back = 0.32f, spread = 0.32f, half = Half)))
+        val radius = 0.80f
+        val loop = arc(pt(0f, 0.12f), radius, 224f, -58f, steps = 36)
+        return Glyph(listOf(flatHeadedStroke(loop, headLen = 0.48f, headHalf = 0.38f, half = BarHalf)))
     }
 
     /** Three quarters of a circle from its right, round the bottom and up to an arrowhead at the top pointing right. */
@@ -196,29 +200,107 @@ object Glyphs {
         return Glyph(listOf(arrow(line, back = 0.32f, spread = 0.36f, half = Half)))
     }
 
-    /** The middle line of a heart about one unit across each way, its point at the bottom, as one closed run. */
+    /** The middle line of a plump heart about one unit across each way, its point at the bottom, as one closed run. */
     private fun heartLine(): GlyphOutline {
-        val left = cubic(pt(0f, 0.9f), pt(-1.6f, -0.1f), pt(-0.8f, -1.3f), pt(0f, -0.45f))
-        val right = cubic(pt(0f, -0.45f), pt(0.8f, -1.3f), pt(1.6f, -0.1f), pt(0f, 0.9f))
+        val left = cubic(pt(0f, 0.92f), pt(-1.68f, -0.08f), pt(-0.88f, -1.32f), pt(0f, -0.44f))
+        val right = cubic(pt(0f, -0.44f), pt(0.88f, -1.32f), pt(1.68f, -0.08f), pt(0f, 0.92f))
         return left + right.drop(1).dropLast(1)
+    }
+
+    /** Two cleanly separated solid heart halves split down the centre by a jagged lightning gap. */
+    private fun brokenHeart(): Glyph {
+        val gap = 0.11f
+        val leftOuter = cubic(pt(-gap, 0.92f), pt(-1.68f - gap, -0.08f), pt(-0.88f - gap, -1.32f), pt(-gap, -0.44f))
+        val leftHalf = leftOuter + listOf(
+            pt(-0.22f, -0.14f),
+            pt(-0.02f, 0.10f),
+            pt(-0.24f, 0.40f),
+        )
+        val rightOuter = cubic(pt(gap, -0.44f), pt(0.88f + gap, -1.32f), pt(1.68f + gap, -0.08f), pt(gap, 0.92f))
+        val rightHalf = rightOuter + listOf(
+            pt(0.02f, 0.40f),
+            pt(0.24f, 0.10f),
+            pt(0.04f, -0.14f),
+        )
+        return Glyph(listOf(leftHalf, rightHalf))
+    }
+
+    /** Half-thickness of bold square-ended Metro icons (back, plus, minus, shuffle, repeat, check). */
+    private const val BarHalf = 0.19f
+
+    /** Bold flat-ended Metro back arrow pointing left, head and shaft as one closed outline. */
+    private fun flatBackArrow(): GlyphOutline {
+        val h = BarHalf
+        val d = h * sqrt(2f)
+        val tipX = -1.06f
+        val wingX = -0.22f
+        val wingY = wingX - tipX
+        val joinX = tipX + h + d
+        return listOf(
+            pt(tipX, 0f),
+            pt(wingX, -wingY),
+            pt(wingX + d, -wingY + d),
+            pt(joinX, -h),
+            pt(1.06f, -h),
+            pt(1.06f, h),
+            pt(joinX, h),
+            pt(wingX + d, wingY - d),
+            pt(wingX, wingY),
+        )
+    }
+
+    /** Bold square-ended plus sign as a single 12-vertex orthogonal outline. */
+    private fun flatPlus(reach: Float, half: Float): GlyphOutline = listOf(
+        pt(-half, -reach),
+        pt(half, -reach),
+        pt(half, -half),
+        pt(reach, -half),
+        pt(reach, half),
+        pt(half, half),
+        pt(half, reach),
+        pt(-half, reach),
+        pt(-half, half),
+        pt(-reach, half),
+        pt(-reach, -half),
+        pt(-half, -half),
+    )
+
+    /** Bold square-ended checkmark as a single closed outline. */
+    private fun flatCheck(): GlyphOutline = flatBand(listOf(pt(-1.0f, 0.04f), pt(-0.28f, 0.76f), pt(1.02f, -0.68f)), BarHalf)
+
+    /** A flat-ended (square-capped) stroke of width `2 * half` along [line]. */
+    private fun flatBand(line: List<GlyphPoint>, half: Float): GlyphOutline {
+        val left = offset(line, half, 1f, closed = false)
+        val right = offset(line, half, -1f, closed = false)
+        return left + right.reversed()
+    }
+
+    /**
+     * A flat-tailed stroke along [line] ending in a solid triangular arrowhead extending [headLen]
+     * ahead of the final centerline point, with wings [headHalf] to each side.
+     */
+    private fun flatHeadedStroke(line: List<GlyphPoint>, headLen: Float, headHalf: Float, half: Float): GlyphOutline {
+        val base = line.last()
+        val heading = (base - line[line.size - 2]).unit()
+        val n = heading.normal()
+        val left = offset(line, half, 1f, closed = false)
+        val right = offset(line, half, -1f, closed = false)
+        val tip = base + heading * headLen
+        val wingLeft = base + n * headHalf
+        val wingRight = base - n * headHalf
+        return buildList {
+            addAll(left)
+            add(wingLeft)
+            add(tip)
+            add(wingRight)
+            addAll(right.reversed())
+        }
     }
 
     private fun Glyph.mirrored() = Glyph(outlines.map { o -> o.map { pt(-it.x, it.y) }.reversed() })
 
     private fun rect(left: Float, top: Float, right: Float, bottom: Float) =
         listOf(pt(left, top), pt(right, top), pt(right, bottom), pt(left, bottom))
-
-    /** A plus whose arms reach [reach] from the middle, [half] thick to either side, with round ends: one outline. */
-    private fun plus(reach: Float, half: Float): GlyphOutline = buildList {
-        add(pt(-half, -half))
-        addAll(arc(pt(0f, -reach), half, 180f, 360f))
-        add(pt(half, -half))
-        addAll(arc(pt(reach, 0f), half, 270f, 450f))
-        add(pt(half, half))
-        addAll(arc(pt(0f, reach), half, 0f, 180f))
-        add(pt(-half, half))
-        addAll(arc(pt(-reach, 0f), half, 90f, 270f))
-    }
 
     /** Points along a circle about [centre] from [from] to [to] degrees (y down, so increasing turns clockwise). */
     fun arc(centre: GlyphPoint, radius: Float, from: Float, to: Float, steps: Int = CurveSteps): List<GlyphPoint> {

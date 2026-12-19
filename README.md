@@ -674,17 +674,25 @@ with Jetpack Compose. Licensed under the GNU GPL v3.
   for good, opens this app's page in system settings) or opens notification access, and a line
   under each name says how it stands now, read again on coming back.
   The typeface page lets the launcher use font files you supply on your own phone instead of
-  its built-in typeface, or extract them directly from a Zune HD firmware package you supply
-  (`PavoBaseline.cab` or `EXT.bin`); only Selawik is included with the launcher.
+  its built-in typeface, or extract fonts, CJK fallbacks, and soft glow textures directly from
+  a Zune HD firmware package you supply (`PavoBaseline.cab` or `EXT.bin`); only Selawik is
+  included with the launcher. See [docs/ZUNE_FIRMWARE_ASSETS.md](docs/ZUNE_FIRMWARE_ASSETS.md)
+  for the full asset audit and vector replacements.
   Expected Zune HD 4.5.114 SHA-256 hashes:
   - `PavoBaseline.cab` (4.5.114): `f674a79af0db514aa934e4a630ee385f0445f9fab33bfe632da328fe55fd1702`
   - `EXT.bin` (4.5.114): `c2255daab91fbf013a0dd615da6ebb52865de511910e57a1700514b123821b63`
+  - `NK.bin` (4.5.114): `43b4efcc5718e123d929873f3951e6500564c0733e422d8ec7bfad4d39dc2963`
   - `ZegoeUI_L.ttf`: `a216022d5a70fbe347c04b1d5632fa85233e2acbb1f21fc1126519aeee1c6a7f`
   - `ZegoeUI_SL.ttf`: `e3b170f9031d8a1341542e85d5750b7c5f4614df6a2992843b7b8f7692f2b415`
   - `ZegoeUI.ttf`: `6a734695a90df66872a87bbfa79282e7743d6492994be11cba78dcd006634e9c`
   - `ZegoeUI_SB.ttf`: `848335ad57e411d47a158f4951c969e274dd492b1d51bb741a7eb6431a18a166`
   - `ZegoeUI_B.ttf`: `5457469876cdef7c00135030963adbdc12e64b89f5a255dd5260d44e36fe21d0`
   - `ZegoeUI_Blk.ttf`: `bf8fce3dad05c6cf3ceefaebddfcb45f05cc19daf93f16a5c04d08cb0a0bf094`
+  - `MeiryoForZune.ttf`: `31eaa6728655ba4889c0ff4abcc7b77bb6bb9006f6c37ac6721f857ec821c131`
+  - `MalgunForZune.ttf`: `999b98ccb5ddf8f0f881de156a242e9363ce82eeac86465d499709b4c2cbf01c`
+  - `timelineGlow.png`: `b50190e9bd3f8b5136860274431a3b8b6e8b8ffb17c5bdee5691f3343a719e83`
+  - `star.png`: `28265d8252620374b988115df904f54f3578c7d3808d057e5bc4bf74800c35db`
+  - `highlight_photo.png`: `610ae9f03e95b5274ded473ec9aa2e3c9c1f0efa550461c503b293e389bcf8ce`
 - **Accounts**: settings, accounts, vikunja signs in to your own Vikunja server for the calendar's
   to-do. Type the server's address and tap find how to sign in: the launcher asks the server and
   offers "sign in with" each OpenID Connect provider it lists (and, only where the server allows

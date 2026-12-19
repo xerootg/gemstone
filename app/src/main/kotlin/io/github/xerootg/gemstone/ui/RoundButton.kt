@@ -24,8 +24,13 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
+import kotlin.math.roundToInt
 import android.graphics.BlurMaskFilter
 import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.Path
@@ -249,6 +254,7 @@ fun RoundButton(
 @Composable
 fun RoundGlyph(icon: GemIcon?, spec: RoundSpec, color: Color, glow: () -> Float, iconAlpha: Float = 1f, ringAlpha: Float = 1f) {
     val shade = LocalPalette.current.background
+    val starHalo = LocalFirmwareChrome.current.starHalo
     val oneUnit = gemUnits(1f)
     val iconSize = gemUnits(spec.icon)
     val ring = gemUnits(spec.ring)
@@ -261,10 +267,21 @@ fun RoundGlyph(icon: GemIcon?, spec: RoundSpec, color: Color, glow: () -> Float,
             val box = iconSize.toPx()
             val outline = icon?.let { iconPath(it, box) }
             val blurred = if (spec.ring == 0f && outline != null) BlurredIcon(outline, GlowBlur * unit) else null
+            val haloPx = size.minDimension.roundToInt()
+            val haloOffset = IntOffset(((size.width - haloPx) / 2f).roundToInt(), ((size.height - haloPx) / 2f).roundToInt())
+            val haloSize = IntSize(haloPx, haloPx)
             onDrawBehind {
                 val g = glow()
                 if (g > 0f && blurred != null) {
                     translate(center.x - box / 2f, center.y - box / 2f) { blurred.draw(this, color.copy(alpha = GlowAlpha * g)) }
+                } else if (g > 0f && starHalo != null && haloPx > 0) {
+                    drawImage(
+                        image = starHalo,
+                        dstOffset = haloOffset,
+                        dstSize = haloSize,
+                        alpha = (g * 0.9f).coerceIn(0f, 1f),
+                        colorFilter = ColorFilter.tint(color, BlendMode.SrcIn),
+                    )
                 } else if (g > 0f) {
                     val stops = spec.look.halo.map { (at, alpha) -> at to color.copy(alpha = alpha * g) }.toTypedArray()
                     drawCircle(Brush.radialGradient(*stops, center = center, radius = size.minDimension / 2f), radius = size.minDimension / 2f)

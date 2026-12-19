@@ -1,7 +1,9 @@
 package io.github.xerootg.gemstone.data
 
 import android.app.Application
+import android.graphics.Bitmap
 import android.graphics.Typeface
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.text.font.FontWeight
 import io.github.xerootg.gemstone.ui.FaceSlot
 import io.github.xerootg.gemstone.ui.TestFonts
@@ -158,6 +160,48 @@ class OwnFontsTest {
         assertTrue(fonts.firmwareStatus!!.contains("not a valid zune hd firmware"))
         fonts.clearFirmwareStatus()
         assertNull(fonts.firmwareStatus)
+    }
+
+    @Test
+    fun chromeIsHiddenWhenBundledFaceIsChosenAndClearedOnRemoveAll() = runTest {
+        val fakeBitmap = Bitmap.createBitmap(4, 4, Bitmap.Config.ARGB_8888).asImageBitmap()
+        val seenFallbacks = mutableListOf<Int>()
+        val own = OwnFonts(
+            dir = dir,
+            loadWithFallbacks = { _, fb -> seenFallbacks += fb.size; Typeface.DEFAULT },
+            decodeImage = { fakeBitmap },
+        )
+        // Seed stored slot, fallback and chrome files directly as importZuneFirmware writes them.
+        dir.mkdirs()
+        File(dir, "Light-100.font").writeBytes(TestFonts.font("Plain Sans", "Light"))
+        File(dir, "fallback-ja-101.font").writeBytes(TestFonts.font("Meiryo", "Regular"))
+        File(dir, "chrome-StarHalo-102.png").writeBytes(byteArrayOf(1, 2, 3, 4))
+
+        own.load()
+        assertEquals(1, own.fallbackCount)
+        assertEquals(listOf(1), seenFallbacks)
+        assertEquals(1, own.chrome.count)
+        assertSame(fakeBitmap, own.chromeFor(chosen = true).starHalo)
+        assertNull(own.chromeFor(chosen = false).starHalo)
+
+        own.removeAll()
+        assertEquals(0, own.fallbackCount)
+        assertEquals(0, own.chrome.count)
+        assertTrue(dir.listFiles().orEmpty().isEmpty())
+    }
+
+    @Test
+    fun replaceAllDeletesCorruptFallbackAndStaleChromeFiles() = runTest {
+        dir.mkdirs()
+        File(dir, "Light-100.font").writeBytes(TestFonts.font("Old Sans", "Light"))
+        File(dir, "fallback-ja-101.font").writeBytes("corrupt".toByteArray())
+        File(dir, "chrome-StarHalo-102.png").writeBytes(byteArrayOf(1, 2, 3, 4))
+
+        val own = fonts()
+        own.load()
+        assertEquals(0, own.fallbackCount)
+        assertEquals(OwnFonts.Added.Kept, own.replaceAll(mapOf(FaceSlot.Light to TestFonts.font("New Sans", "Light"))))
+        assertEquals(1, dir.listFiles()!!.size)
     }
 
     @Test

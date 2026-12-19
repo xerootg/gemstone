@@ -119,14 +119,16 @@ class TypeRuleTest {
     }
 
     @Test
-    fun theRampPairsHeavyWithLight() {
+    fun theRampUsesAllSixFaceWeights() {
         val ramp = GemType::class.java.declaredFields
             .filter { it.type == TextStyle::class.java }
             .map { field -> field.isAccessible = true; field.name to field.get(GemType) as TextStyle }
         assertTrue(ramp.size > 40)
-        val allowed = setOf(FontWeight.Light, FontWeight.SemiBold, FontWeight.Bold, FontWeight.Black)
+        val allowed = FaceSlot.entries.map { it.weight }.toSet()
         for ((name, style) in ramp) {
             assertTrue("$name is set in ${style.fontWeight}", style.fontWeight in allowed)
         }
+        val used = ramp.map { it.second.fontWeight }.toSet()
+        assertEquals("Every FaceSlot weight should be used in GemType", allowed, used)
     }
 }
