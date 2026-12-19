@@ -283,7 +283,7 @@ class ZuneFirmwareFontsTest {
             "MalgunForZune.ttf" to TestFonts.font("Malgun Gothic", "Regular"),
         )
         val extBin = buildB000ff(buildXipRom(extFonts))
-        val fakePng = byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 1, 2, 3, 4)
+        val fakePng = fakePng(16, 16)
         val skinGem = buildXuiz(
             FirmwareChromeAsset.entries.associate { it.skinPath to (fakePng + it.ordinal.toByte()) },
         )
@@ -304,6 +304,45 @@ class ZuneFirmwareFontsTest {
         }
         val status = formatFirmwareImportSuccess(result)
         assertTrue("Status should name all extracted groups: $status", status.contains("6 fonts, 2 cjk fallbacks and 3 glow textures"))
+    }
+
+    @Test
+    fun rejectsDuplicateCabOutputStreamsAndOversizedPngDimensions() {
+        val extFonts = syntheticZegoeFonts()
+        val extBin = buildB000ff(buildXipRom(extFonts))
+        // Duplicate EXT.bin entries in one CAB: ZuneFirmwareFonts extracts only the first cleanly,
+        // while CabReader refuses binding the same OutputStream twice.
+        val dupCab = buildCab(
+            entries = listOf("EXT.bin" to extBin, "EXT.bin" to "junk".toByteArray()),
+            compress = CabCompress.NONE,
+        )
+        val result = ZuneFirmwareFonts.extract(folder.newFolder("work-dup")) { dupCab.inputStream() }
+        assertTrue("Expected Ready from first EXT.bin, got $result", result is ZuneFirmwareFonts.Result.Ready)
+
+        val dupCabFile = folder.newFile("dup.cab").apply { writeBytes(dupCab) }
+        val sharedOut = ByteArrayOutputStream()
+        var threwDup = false
+        try {
+            CabReader.extractMatching(dupCabFile) { sharedOut }
+        } catch (_: FirmwareFormatException) {
+            threwDup = true
+        }
+        assertTrue("CabReader must reject duplicate OutputStream bindings", threwDup)
+
+        assertTrue(XuizReader.isPng(fakePng(64, 64)))
+        assertFalse("16384x16384 PNG bomb must be rejected", XuizReader.isPng(fakePng(16384, 16384)))
+        assertFalse("Zero-dimension PNG must be rejected", XuizReader.isPng(fakePng(0, 16)))
+    }
+
+    private fun fakePng(width: Int, height: Int): ByteArray {
+        val out = ByteArrayOutputStream()
+        out.write(byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A))
+        writeIntBE(out, 13) // IHDR length
+        out.write("IHDR".toByteArray(Charsets.US_ASCII))
+        writeIntBE(out, width)
+        writeIntBE(out, height)
+        out.write(ByteArray(5)) // remaining IHDR bytes
+        return out.toByteArray()
     }
 
     @Test

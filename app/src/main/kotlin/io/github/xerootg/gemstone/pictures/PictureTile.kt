@@ -132,13 +132,17 @@ fun PictureTile(
                 val unit = size.width / PhotoWidth
                 val reach = GlowReach * unit
                 if (photoHighlight != null) {
-                    drawImage(
-                        image = photoHighlight,
-                        dstOffset = IntOffset((-reach).roundToInt(), (-reach).roundToInt()),
-                        dstSize = IntSize((size.width + 2f * reach).roundToInt(), (size.height + 2f * reach).roundToInt()),
-                        alpha = GlowAlpha,
-                        colorFilter = ColorFilter.tint(palette.text, BlendMode.SrcIn),
-                    )
+                    val dstW = (size.width + 2f * reach).roundToInt()
+                    val dstH = (size.height + 2f * reach).roundToInt()
+                    if (dstW > 0 && dstH > 0) {
+                        drawImage(
+                            image = photoHighlight,
+                            dstOffset = IntOffset((-reach).roundToInt(), (-reach).roundToInt()),
+                            dstSize = IntSize(dstW, dstH),
+                            alpha = GlowAlpha,
+                            colorFilter = ColorFilter.tint(palette.text, BlendMode.SrcIn),
+                        )
+                    }
                 } else {
                     // A soft glow: nested rectangles growing out from the photo, fainter as they go.
                     for (step in 1..GlowSteps) {

@@ -3,6 +3,7 @@ package io.github.xerootg.gemstone.firmware
 import java.io.File
 import java.io.OutputStream
 import java.io.RandomAccessFile
+import java.util.IdentityHashMap
 import java.util.zip.DataFormatException
 import java.util.zip.Inflater
 
@@ -92,10 +93,18 @@ internal object CabReader {
             val archive = readArchive(raf)
             val targetsByFolder = LinkedHashMap<Int, ArrayList<Pair<Entry, OutputStream>>>()
             val selected = ArrayList<Entry>()
+            val seenStreams = IdentityHashMap<OutputStream, Boolean>()
+            var totalSelectedBytes = 0L
             for (entry in archive.entries) {
                 val out = select(entry) ?: continue
+                if (seenStreams.put(out, true) != null) {
+                    throw FirmwareFormatException("Duplicate output stream bound for CAB entry ${entry.name}")
+                }
                 if (entry.size > maxBytesPerEntry) {
                     throw FirmwareFormatException("CAB entry ${entry.name} exceeds size limit (${entry.size} bytes)")
+                }
+                if (totalSelectedBytes + entry.size > maxFolderBytes) {
+                    throw FirmwareFormatException("Total CAB extraction size exceeds limit")
                 }
                 if (entry.folderOffset + entry.size > maxFolderBytes) {
                     throw FirmwareFormatException("CAB folder stream exceeds size limit (${entry.folderOffset + entry.size} bytes)")
@@ -105,6 +114,7 @@ internal object CabReader {
                 }
                 targetsByFolder.getOrPut(entry.folderIndex) { ArrayList() } += entry to out
                 selected += entry
+                totalSelectedBytes += entry.size
             }
             for ((folderIndex, targets) in targetsByFolder) {
                 extractFolderTargets(

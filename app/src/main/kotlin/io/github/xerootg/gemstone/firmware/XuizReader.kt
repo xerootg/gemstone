@@ -1,5 +1,7 @@
 package io.github.xerootg.gemstone.firmware
 
+import java.util.Locale
+
 /**
  * Reads entries out of a Microsoft XUIZ archive (`.gem` skin/scene packages inside Zune HD
  * firmware's `NK.bin`), validating every header and entry bound before copying bytes.
@@ -66,7 +68,7 @@ internal object XuizReader {
                 throw FirmwareFormatException("XUIZ entry $name points outside archive bounds")
             }
             if (!want(name)) continue
-            val key = name.lowercase()
+            val key = name.lowercase(Locale.ROOT)
             if (!seenLower.add(key)) continue
             if (size > maxTotalBytes || totalBytes + size > maxTotalBytes) {
                 throw FirmwareFormatException("XUIZ extraction exceeds size limit")
@@ -77,9 +79,18 @@ internal object XuizReader {
         return result
     }
 
-    /** True when [bytes] begins with the 8-byte PNG signature. */
-    fun isPng(bytes: ByteArray): Boolean =
-        bytes.size >= PNG_MAGIC.size && PNG_MAGIC.indices.all { bytes[it] == PNG_MAGIC[it] }
+    /** True when [bytes] starts with a valid PNG IHDR whose dimensions are within `1..maxDimension`. */
+    fun isPng(bytes: ByteArray, maxDimension: Int = MAX_PNG_DIMENSION): Boolean {
+        if (bytes.size < 24 || !PNG_MAGIC.indices.all { bytes[it] == PNG_MAGIC[it] }) return false
+        // First chunk must be IHDR (length 13, type "IHDR", 4-byte width, 4-byte height).
+        if (uint32BE(bytes, 8) != 13L) return false
+        if (bytes[12] != 'I'.code.toByte() || bytes[13] != 'H'.code.toByte() ||
+            bytes[14] != 'D'.code.toByte() || bytes[15] != 'R'.code.toByte()
+        ) return false
+        val width = uint32BE(bytes, 16)
+        val height = uint32BE(bytes, 20)
+        return width in 1L..maxDimension.toLong() && height in 1L..maxDimension.toLong()
+    }
 
     private fun uint16BE(b: ByteArray, off: Int): Int =
         ((b[off].toInt() and 0xFF) shl 8) or (b[off + 1].toInt() and 0xFF)
@@ -93,6 +104,7 @@ internal object XuizReader {
     private const val HEADER_SIZE = 22
     private const val MAX_ENTRIES = 1024
     private const val MAX_TOTAL_EXTRACTED = 4L * 1024 * 1024
+    private const val MAX_PNG_DIMENSION = 512
 
     private val PNG_MAGIC = byteArrayOf(
         0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A,

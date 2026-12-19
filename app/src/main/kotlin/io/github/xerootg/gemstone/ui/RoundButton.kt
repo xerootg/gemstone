@@ -274,7 +274,7 @@ fun RoundGlyph(icon: GemIcon?, spec: RoundSpec, color: Color, glow: () -> Float,
                 val g = glow()
                 if (g > 0f && blurred != null) {
                     translate(center.x - box / 2f, center.y - box / 2f) { blurred.draw(this, color.copy(alpha = GlowAlpha * g)) }
-                } else if (g > 0f && starHalo != null) {
+                } else if (g > 0f && starHalo != null && haloPx > 0) {
                     drawImage(
                         image = starHalo,
                         dstOffset = haloOffset,

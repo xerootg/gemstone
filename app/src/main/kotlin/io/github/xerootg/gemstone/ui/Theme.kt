@@ -184,8 +184,9 @@ object GemType {
     val Status = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.SemiBold, fontSize = 24.sp, lineHeight = 28.sp)
     val StoreArtist = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.Bold, fontSize = 36.sp, lineHeight = 36.sp)
 
-    // The settings pages. Row names and their dimmed lines take regular weight so details never
-    // read heavier than the row name above them. Information pages put their main facts larger and bold.
+    // The settings pages. Row names ([Setting]) and body/detail copy ([InfoBody]) take regular
+    // weight so details never read heavier than the row name above them; [SettingLine] carries
+    // semibold emphasis for inline status rows, and [InfoMain] puts main facts larger and bold.
     val Setting = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.Medium, fontSize = 28.sp, lineHeight = 28.sp)
     val SettingLine = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.SemiBold, fontSize = 28.sp, lineHeight = 28.sp)
     val InfoMain = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.Bold, fontSize = 36.sp, lineHeight = 36.sp)

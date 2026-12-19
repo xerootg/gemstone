@@ -39,7 +39,7 @@ Chained behind every Zegoe UI face via `Typeface.CustomFallbackBuilder` (Android
 
 ### 3. Soft feathered glow textures (`NK.bin → skin_default.gem`)
 
-Pure white-on-transparent alpha gradients with no sharp edges; bilinear upscaling stays smooth at any DPI and tints cleanly to both dark and light themes via `BlendMode.SrcIn`.
+Pure white-on-transparent alpha gradients with no sharp edges; bilinear upscaling stays smooth at any DPI and tints via `BlendMode.SrcIn` (`timelineGlow.png` and album-cover `star.png` light up on dark surfaces only, avoiding a dark smudge on light backgrounds).
 
 | Asset | Package Path | Native Size | Used In | SHA-256 |
 |---|---|---|---|---|

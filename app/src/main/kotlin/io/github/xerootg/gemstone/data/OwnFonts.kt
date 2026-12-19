@@ -106,8 +106,14 @@ class OwnFonts internal constructor(
     /** The typeface made of each stored file that loads, so a later change does not load it again. */
     private var faces = emptyMap<File, OwnFace>()
 
-    /** Stored CJK fallback font files currently chained behind every primary face. */
+    /** Stored valid CJK fallback font files currently chained behind every primary face. */
     private var fallbackFiles = emptyList<File>()
+
+    /** All tracked fallback files on disk (including corrupt ones) so replaceAll cleans them up off-main. */
+    private var trackedFallbackFiles = emptyList<File>()
+
+    /** All tracked firmware chrome files on disk, held in memory so main-thread code never calls listFiles(). */
+    private var trackedChromeFiles = emptyMap<FirmwareChromeAsset, File>()
 
     /** Reads the stored files once; later calls return at once. */
     suspend fun load() = lock.withLock { readOnce() }
@@ -204,7 +210,7 @@ class OwnFonts internal constructor(
     /** Deletes every stored font, fallback and firmware glow texture; the launcher returns to Selawik. */
     suspend fun removeAll() = withContext(NonCancellable) {
         lock.withLock {
-            publish(Opened(emptyMap(), null, emptyMap(), emptyList(), emptyMap(), FirmwareChrome.None))
+            publish(Opened(emptyMap(), null, emptyMap(), emptyList(), emptyList(), emptyMap(), FirmwareChrome.None))
             withContext(Dispatchers.IO) {
                 dir.listFiles()?.forEach { file ->
                     if (file.isDirectory) file.deleteRecursively() else file.delete()
@@ -214,7 +220,7 @@ class OwnFonts internal constructor(
     }
 
     private fun allTrackedFiles(): Set<File> =
-        stored.values.map { it.file }.toSet() + fallbackFiles + scanChrome().values
+        stored.values.map { it.file }.toSet() + trackedFallbackFiles + trackedChromeFiles.values
 
     private suspend fun readOnce() {
         if (ready) return
@@ -222,13 +228,15 @@ class OwnFonts internal constructor(
             val scanned = scan()
             val fallbacks = scanFallbacks()
             val chromeFiles = scanChrome()
-            open(scanned, fallbacks, chromeFiles, reuseCache = false)
+            open(scanned, fallbacks, chromeFiles, reuseCache = false, existingChrome = null)
         })
     }
 
     private suspend fun publish(opened: Opened) {
         faces = opened.faces
         fallbackFiles = opened.fallbacks
+        trackedFallbackFiles = opened.allFallbackFiles
+        trackedChromeFiles = opened.chromeFiles
         withContext(Dispatchers.Main.immediate) {
             stored = opened.stored
             face = opened.face
@@ -293,7 +301,7 @@ class OwnFonts internal constructor(
                     part.delete()
                 }
             }
-            val opened = open(writtenSlots, writtenFallbacks, writtenChrome, reuseCache = false)
+            val opened = open(writtenSlots, writtenFallbacks, writtenChrome, reuseCache = false, existingChrome = null)
             if (opened.face == null || opened.stored.values.any { it.info == null }) {
                 return Outcome(Added.NotAFont)
             }
@@ -323,9 +331,10 @@ class OwnFonts internal constructor(
             if (!part.renameTo(file)) return Outcome(Added.Unreadable)
             val opened = open(
                 files = stored.mapValues { it.value.file } + (slot to file),
-                fallbacks = fallbackFiles,
-                chromeFiles = scanChrome(),
+                fallbacks = trackedFallbackFiles,
+                chromeFiles = trackedChromeFiles,
                 reuseCache = true,
+                existingChrome = chrome,
             )
             if (opened.stored[slot]?.info == null) {
                 file.delete()
@@ -405,20 +414,34 @@ class OwnFonts internal constructor(
         fallbacks: List<File>,
         chromeFiles: Map<FirmwareChromeAsset, File>,
         reuseCache: Boolean,
+        existingChrome: FirmwareChrome?,
     ): Opened {
         val validFallbacks = fallbacks.filter { it.isFile && FontFile.read(it) != null }
+        // Pre-build platform fallback FontFamilies once per open() instead of re-parsing 12 MiB of CJK tables per slot.
+        val prebuiltFallbacks = if (loadWithFallbacks === ::androidLoadWithFallbacks && validFallbacks.isNotEmpty()) {
+            buildPlatformFallbacks(validFallbacks)
+        } else {
+            null
+        }
         val loaded = files.values.toSet().associateWith { file ->
             (if (reuseCache) faces[file] else null)
                 ?: FontFile.read(file)?.let { info ->
-                    runCatching { loadWithFallbacks(file, validFallbacks) }.getOrNull()?.let { OwnFace(info, it) }
+                    val tf = runCatching {
+                        if (prebuiltFallbacks != null) {
+                            androidLoadWithPrebuiltFallbacks(file, prebuiltFallbacks)
+                        } else {
+                            loadWithFallbacks(file, validFallbacks)
+                        }
+                    }.getOrNull()
+                    tf?.let { OwnFace(info, it) }
                 }
         }
         val stored = files.mapValues { (_, file) -> Stored(file, loaded[file]?.info) }
         val bySlot = files.mapValues { loaded[it.value] }
-        val decodedChrome = if (chromeFiles.isEmpty()) {
-            FirmwareChrome.None
-        } else {
-            FirmwareChrome(
+        val decodedChrome = when {
+            existingChrome != null -> existingChrome
+            chromeFiles.isEmpty() -> FirmwareChrome.None
+            else -> FirmwareChrome(
                 timelineGlow = chromeFiles[FirmwareChromeAsset.TimelineGlow]?.let { runCatching { decodeImage(it) }.getOrNull() },
                 starHalo = chromeFiles[FirmwareChromeAsset.StarHalo]?.let { runCatching { decodeImage(it) }.getOrNull() },
                 photoHighlight = chromeFiles[FirmwareChromeAsset.PhotoHighlight]?.let { runCatching { decodeImage(it) }.getOrNull() },
@@ -429,6 +452,7 @@ class OwnFonts internal constructor(
             face = faceOf(bySlot),
             faces = loaded.mapNotNull { (file, face) -> face?.let { file to it } }.toMap(),
             fallbacks = validFallbacks,
+            allFallbackFiles = fallbacks,
             chromeFiles = chromeFiles,
             chrome = decodedChrome,
         )
@@ -439,10 +463,11 @@ class OwnFonts internal constructor(
         val face: GemFace?,
         val faces: Map<File, OwnFace>,
         val fallbacks: List<File>,
+        val allFallbackFiles: List<File>,
         val chromeFiles: Map<FirmwareChromeAsset, File>,
         val chrome: FirmwareChrome,
     ) {
-        fun allFiles(): Set<File> = stored.values.map { it.file }.toSet() + fallbacks + chromeFiles.values
+        fun allFiles(): Set<File> = stored.values.map { it.file }.toSet() + allFallbackFiles + chromeFiles.values
     }
 
     private companion object {
@@ -514,20 +539,20 @@ private object LoadedFontLoader : AndroidFont.TypefaceLoader {
     override suspend fun awaitLoad(context: Context, font: AndroidFont): Typeface = (font as LoadedFont).typeface
 }
 
-/**
- * The typeface Android makes of [file], chaining [fallbacks] behind it on Android 10+ so
- * Japanese and Korean glyphs render in the firmware's own fallback faces.
- */
-private fun androidLoadWithFallbacks(file: File, fallbacks: List<File>): Typeface? {
+/** Pre-builds Android 10+ platform fallback [PlatformFontFamily] instances once per batch. */
+private fun buildPlatformFallbacks(fallbacks: List<File>): List<PlatformFontFamily> {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return emptyList()
+    return fallbacks.mapNotNull { fallback ->
+        runCatching { PlatformFontFamily.Builder(Font.Builder(fallback).build()).build() }.getOrNull()
+    }
+}
+
+private fun androidLoadWithPrebuiltFallbacks(file: File, fallbacks: List<PlatformFontFamily>): Typeface? {
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && fallbacks.isNotEmpty()) {
         val chained = runCatching {
             val primaryFamily = PlatformFontFamily.Builder(Font.Builder(file).build()).build()
             val builder = Typeface.CustomFallbackBuilder(primaryFamily)
-            for (fallback in fallbacks) {
-                runCatching {
-                    builder.addCustomFallback(PlatformFontFamily.Builder(Font.Builder(fallback).build()).build())
-                }
-            }
+            for (fallback in fallbacks) builder.addCustomFallback(fallback)
             builder.build()
         }.getOrNull()
         if (chained != null) return chained
@@ -535,6 +560,22 @@ private fun androidLoadWithFallbacks(file: File, fallbacks: List<File>): Typefac
     return runCatching { Typeface.Builder(file).build() }.getOrNull()
 }
 
-/** Decodes a firmware glow PNG into an [ImageBitmap], or null if unreadable. */
-private fun androidDecodeImage(file: File): ImageBitmap? =
-    runCatching { BitmapFactory.decodeFile(file.path)?.asImageBitmap() }.getOrNull()
+/**
+ * The typeface Android makes of [file], chaining [fallbacks] behind it on Android 10+ so
+ * Japanese and Korean glyphs render in the firmware's own fallback faces.
+ */
+private fun androidLoadWithFallbacks(file: File, fallbacks: List<File>): Typeface? =
+    androidLoadWithPrebuiltFallbacks(file, buildPlatformFallbacks(fallbacks))
+
+/** Maximum decoded width or height accepted for a firmware glow PNG (real assets are <= 104 px). */
+private const val MAX_CHROME_DIMENSION = 512
+
+/** Decodes a bounded firmware glow PNG into an [ImageBitmap], refusing oversized or unreadable images. */
+private fun androidDecodeImage(file: File): ImageBitmap? = runCatching {
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeFile(file.path, bounds)
+    if (bounds.outWidth !in 1..MAX_CHROME_DIMENSION || bounds.outHeight !in 1..MAX_CHROME_DIMENSION) {
+        return null
+    }
+    BitmapFactory.decodeFile(file.path)?.asImageBitmap()
+}.getOrNull()

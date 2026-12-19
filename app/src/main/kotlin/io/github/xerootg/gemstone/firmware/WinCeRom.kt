@@ -2,6 +2,7 @@ package io.github.xerootg.gemstone.firmware
 
 import java.io.File
 import java.io.RandomAccessFile
+import java.util.Locale
 
 /**
  * Reads uncompressed files out of a Windows CE XIP ROM image, either wrapped in the sparse
@@ -55,7 +56,7 @@ internal object WinCeRom {
             for (entry in entries) {
                 if (!want(entry.name)) continue
                 if (!entry.isUncompressed) continue
-                val key = entry.name.lowercase()
+                val key = entry.name.lowercase(Locale.ROOT)
                 if (!seenLower.add(key)) continue
                 if (entry.realSize > MAX_EXTRACTED_FILE || totalBytes + entry.realSize > maxTotalBytes) {
                     throw FirmwareFormatException("ROM file ${entry.name} exceeds extraction limit")

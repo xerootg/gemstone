@@ -5,9 +5,9 @@ import io.github.xerootg.gemstone.ui.FontFile
 import java.io.File
 import java.io.IOException
 import java.io.InputStream
-import java.io.OutputStream
 import java.security.DigestOutputStream
 import java.security.MessageDigest
+import java.util.Locale
 
 /**
  * Soft feathered textures from `NK.bin → skin_default.gem` that scale smoothly to high-DPI phone
@@ -166,56 +166,59 @@ object ZuneFirmwareFonts {
             when {
                 CabReader.isCabinet(copied) -> {
                     val extTmp = File.createTempFile("zune-fw-ext-", ".bin", workDir)
-                    val nkTmp = File.createTempFile("zune-fw-nk-", ".bin", workDir)
                     extFile = extTmp
+                    val nkTmp = File.createTempFile("zune-fw-nk-", ".bin", workDir)
                     nkFile = nkTmp
-                    var extOut: OutputStream? = null
-                    var nkOut: OutputStream? = null
-                    val extractedEntries = try {
-                        extOut = extTmp.outputStream().buffered()
-                        nkOut = nkTmp.outputStream().buffered()
-                        CabReader.extractMatching(copied, maxBytesPerEntry = MAX_FIRMWARE_BYTES) { entry ->
-                            when {
-                                entry.name.equals(EXPECTED_EXT_NAME, ignoreCase = true) -> extOut
-                                entry.name.equals(EXPECTED_NK_NAME, ignoreCase = true) -> nkOut
-                                else -> null
+                    var matchedExt = false
+                    var matchedNk = false
+                    try {
+                        extTmp.outputStream().buffered().use { extOut ->
+                            nkTmp.outputStream().buffered().use { nkOut ->
+                                CabReader.extractMatching(copied, maxBytesPerEntry = MAX_FIRMWARE_BYTES) { entry ->
+                                    when {
+                                        !matchedExt && entry.name.equals(EXPECTED_EXT_NAME, ignoreCase = true) -> {
+                                            matchedExt = true
+                                            extOut
+                                        }
+                                        !matchedNk && entry.name.equals(EXPECTED_NK_NAME, ignoreCase = true) -> {
+                                            matchedNk = true
+                                            nkOut
+                                        }
+                                        else -> null
+                                    }
+                                }
                             }
                         }
                     } catch (e: FirmwareFormatException) {
                         return Result.InvalidFirmware(firmwareSha256, e.message ?: "corrupt cab archive")
-                    } finally {
-                        extOut?.close()
-                        nkOut?.close()
                     }
-                    if (extractedEntries.none { it.name.equals(EXPECTED_EXT_NAME, ignoreCase = true) }) {
+                    if (!matchedExt) {
                         return Result.InvalidFirmware(firmwareSha256, "no $EXPECTED_EXT_NAME inside cab archive")
                     }
                     targetExt = extTmp
-                    if (extractedEntries.any { it.name.equals(EXPECTED_NK_NAME, ignoreCase = true) }) {
-                        extractedNk = nkTmp
-                    }
+                    if (matchedNk) extractedNk = nkTmp
                 }
                 WinCeRom.isRomImage(copied) -> targetExt = copied
                 else -> return Result.InvalidFirmware(firmwareSha256, "not a cabinet or windows ce rom image")
             }
 
             val wantedFontNames = (
-                ExpectedFonts.map { it.fileName.lowercase() } +
-                    ExpectedFallbackFonts.map { it.fileName.lowercase() }
+                ExpectedFonts.map { it.fileName.lowercase(Locale.ROOT) } +
+                    ExpectedFallbackFonts.map { it.fileName.lowercase(Locale.ROOT) }
                 ).toSet()
             val rawFontFiles = try {
                 WinCeRom.extractFiles(targetExt, maxTotalBytes = MAX_EXTRACTED_FONTS_BYTES) {
-                    it.lowercase() in wantedFontNames
+                    it.lowercase(Locale.ROOT) in wantedFontNames
                 }
             } catch (e: FirmwareFormatException) {
                 return Result.InvalidFirmware(firmwareSha256, e.message ?: "corrupt rom image")
             }
 
-            val byLowerName = rawFontFiles.entries.associate { (k, v) -> k.lowercase() to v }
+            val byLowerName = rawFontFiles.entries.associate { (k, v) -> k.lowercase(Locale.ROOT) to v }
             val missing = ArrayList<String>()
             val extracted = LinkedHashMap<FaceSlot, ExtractedFont>()
             for (expected in ExpectedFonts) {
-                val bytes = byLowerName[expected.fileName.lowercase()]
+                val bytes = byLowerName[expected.fileName.lowercase(Locale.ROOT)]
                 if (bytes == null || FontFile.read(bytes) == null) {
                     missing += expected.fileName
                     continue
@@ -235,7 +238,7 @@ object ZuneFirmwareFonts {
 
             val fallbacks = ArrayList<ExtractedFallbackFont>()
             for (expected in ExpectedFallbackFonts) {
-                val bytes = byLowerName[expected.fileName.lowercase()] ?: continue
+                val bytes = byLowerName[expected.fileName.lowercase(Locale.ROOT)] ?: continue
                 if (FontFile.read(bytes) == null) continue
                 val digest = sha256Hex(bytes)
                 fallbacks += ExtractedFallbackFont(
@@ -270,18 +273,18 @@ object ZuneFirmwareFonts {
             null
         } ?: return emptyMap()
 
-        val wantedPaths = FirmwareChromeAsset.entries.map { it.skinPath.lowercase() }.toSet()
+        val wantedPaths = FirmwareChromeAsset.entries.map { it.skinPath.lowercase(Locale.ROOT) }.toSet()
         val pngs = try {
             XuizReader.extractEntries(skinBytes, maxTotalBytes = MAX_CHROME_BYTES) {
-                it.lowercase() in wantedPaths
+                it.lowercase(Locale.ROOT) in wantedPaths
             }
         } catch (_: FirmwareFormatException) {
             return emptyMap()
         }
-        val byLower = pngs.entries.associate { (k, v) -> k.lowercase() to v }
+        val byLower = pngs.entries.associate { (k, v) -> k.lowercase(Locale.ROOT) to v }
         val result = LinkedHashMap<FirmwareChromeAsset, ExtractedChrome>()
         for (asset in FirmwareChromeAsset.entries) {
-            val bytes = byLower[asset.skinPath.lowercase()] ?: continue
+            val bytes = byLower[asset.skinPath.lowercase(Locale.ROOT)] ?: continue
             if (!XuizReader.isPng(bytes)) continue
             val digest = sha256Hex(bytes)
             result[asset] = ExtractedChrome(asset, bytes, digest, hashMatches = digest == asset.sha256)

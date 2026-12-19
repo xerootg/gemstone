@@ -302,18 +302,6 @@ object Glyphs {
     private fun rect(left: Float, top: Float, right: Float, bottom: Float) =
         listOf(pt(left, top), pt(right, top), pt(right, bottom), pt(left, bottom))
 
-    /** A plus whose arms reach [reach] from the middle, [half] thick to either side, with round ends: one outline. */
-    private fun plus(reach: Float, half: Float): GlyphOutline = buildList {
-        add(pt(-half, -half))
-        addAll(arc(pt(0f, -reach), half, 180f, 360f))
-        add(pt(half, -half))
-        addAll(arc(pt(reach, 0f), half, 270f, 450f))
-        add(pt(half, half))
-        addAll(arc(pt(0f, reach), half, 0f, 180f))
-        add(pt(-half, half))
-        addAll(arc(pt(-reach, 0f), half, 90f, 270f))
-    }
-
     /** Points along a circle about [centre] from [from] to [to] degrees (y down, so increasing turns clockwise). */
     fun arc(centre: GlyphPoint, radius: Float, from: Float, to: Float, steps: Int = CurveSteps): List<GlyphPoint> {
         val n = maxOf(2, (steps * abs(to - from) / 90f).toInt())

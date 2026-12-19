@@ -795,7 +795,7 @@ private fun Progress(playback: Playback, playing: Boolean, modifier: Modifier) {
             val tipX = size.width * fraction
             drawLine(palette.faint, Offset(0f, y), Offset(size.width, y), thickness, StrokeCap.Butt)
             drawLine(palette.text.copy(alpha = fill), Offset(0f, y), Offset(tipX, y), thickness, StrokeCap.Butt)
-            if (timelineGlow != null && active && fraction > 0f) {
+            if (timelineGlow != null && palette.isDark && active && fraction > 0f) {
                 val glowPx = (12f * unit).roundToInt().coerceAtLeast(1)
                 drawImage(
                     image = timelineGlow,

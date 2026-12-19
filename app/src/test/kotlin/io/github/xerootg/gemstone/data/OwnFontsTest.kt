@@ -191,6 +191,20 @@ class OwnFontsTest {
     }
 
     @Test
+    fun replaceAllDeletesCorruptFallbackAndStaleChromeFiles() = runTest {
+        dir.mkdirs()
+        File(dir, "Light-100.font").writeBytes(TestFonts.font("Old Sans", "Light"))
+        File(dir, "fallback-ja-101.font").writeBytes("corrupt".toByteArray())
+        File(dir, "chrome-StarHalo-102.png").writeBytes(byteArrayOf(1, 2, 3, 4))
+
+        val own = fonts()
+        own.load()
+        assertEquals(0, own.fallbackCount)
+        assertEquals(OwnFonts.Added.Kept, own.replaceAll(mapOf(FaceSlot.Light to TestFonts.font("New Sans", "Light"))))
+        assertEquals(1, dir.listFiles()!!.size)
+    }
+
+    @Test
     fun withNoneSuppliedOrNotChosenTheBuiltInFaceIsUsed() = runTest {
         val fonts = fonts()
         assertSame(GemFace.BuiltIn, fonts.faceFor(chosen = true))
