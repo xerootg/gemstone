@@ -50,6 +50,7 @@ import io.github.xerootg.gemstone.media.LocalMediaSource
 import io.github.xerootg.gemstone.media.MarketProvider
 import io.github.xerootg.gemstone.media.Mixes
 import io.github.xerootg.gemstone.media.Playback
+import io.github.xerootg.gemstone.media.SleepTimer
 import io.github.xerootg.gemstone.media.Rating
 import io.github.xerootg.gemstone.motion.TiltSensor
 import io.github.xerootg.gemstone.music.RatingSaver
@@ -303,6 +304,10 @@ class GemApp : Application() {
     /** Connects to the playback service on first use, not at startup. */
     lateinit var playback: Playback
         private set
+
+    /** The one sleep timer, for music, podcasts and audiobooks alike; the playback service acts on it. */
+    val sleepTimer = SleepTimer(SystemClock::elapsedRealtime)
+
 
     /** Starts mixes on the owner's tap, and keeps the one playing going as its end nears. */
     lateinit var mixes: Mixes

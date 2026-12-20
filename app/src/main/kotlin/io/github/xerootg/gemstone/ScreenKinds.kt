@@ -10,7 +10,7 @@ val Screen.motion: ScreenMotion
     get() = when (this) {
         Screen.Home -> ScreenMotion.Home
         Screen.Settings -> ScreenMotion.SettingsList
-        is Screen.Setting, Screen.Sources, Screen.YtMusicWarning, Screen.KeepAccount -> ScreenMotion.SettingPage
+        is Screen.Setting, Screen.Sources, Screen.YtMusicWarning, Screen.KeepAccount, Screen.Playback -> ScreenMotion.SettingPage
         is Screen.Form -> ScreenMotion.Form
         is Screen.MusicAlbum, is Screen.VideoShow, is Screen.VideoSeason, is Screen.VideoDetail,
         is Screen.YouTubeChannel, is Screen.YouTubePlaylist, is Screen.PodcastShow, is Screen.PodcastEpisode, is Screen.Audiobook,

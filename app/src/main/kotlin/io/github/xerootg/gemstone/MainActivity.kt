@@ -103,6 +103,7 @@ import io.github.xerootg.gemstone.music.GenrePage
 import io.github.xerootg.gemstone.music.LocalArtwork
 import io.github.xerootg.gemstone.music.MusicScreen
 import io.github.xerootg.gemstone.music.NowPlayingListScreen
+import io.github.xerootg.gemstone.music.PlaybackPage
 import io.github.xerootg.gemstone.music.NowPlayingScreen
 import io.github.xerootg.gemstone.motion.GemNavHost
 import io.github.xerootg.gemstone.motion.GemNavigator
@@ -234,6 +235,9 @@ sealed interface Screen {
     data class MusicGenre(val genre: Genre) : Screen
     data object NowPlaying : Screen
     data object NowPlayingList : Screen
+
+    /** The sleep timer, noise control and listening speed, opened from now playing. */
+    data object Playback : Screen
     data object Videos : Screen
     data class VideoShow(val show: Series) : Screen
     data class VideoSeason(val season: Series, val show: Series) : Screen
@@ -683,6 +687,7 @@ private fun GemRoot(
                             is Screen.MusicGenre -> GenrePage(app, screen.genre, open)
                             Screen.NowPlaying -> NowPlayingScreen(app, open)
                             Screen.NowPlayingList -> NowPlayingListScreen(app)
+                            Screen.Playback -> PlaybackPage(app)
                             Screen.Videos -> VideosScreen(app, requestVideo, open)
                             is Screen.VideoShow -> ShowPage(app, screen.show, open)
                             is Screen.VideoSeason -> SeasonPage(app, screen.season, screen.show, open)

@@ -57,6 +57,7 @@ class PlaybackService : MediaSessionService() {
     private val outbox = Channel<Pair<MediaId, PlayReport>>(Channel.UNLIMITED)
     private var watching: Job? = null
     private var scrobbling: PlayerScrobbling? = null
+    private var sleep: SleepWatch? = null
 
     @OptIn(UnstableApi::class)
     override fun onCreate() {
@@ -132,6 +133,7 @@ class PlaybackService : MediaSessionService() {
         stopWhenSourceLeaves(player, app.library)
         scrobbling = PlayerScrobbling(this, player, app.scrobbling, scope)
         watchProgress(player, app.library)
+        sleep = SleepWatch(player, app.sleepTimer).also { it.start() }
         val pictures = LateArtworkLoader(DataSourceBitmapLoader.Builder(this).build(), app.artwork)
         artworkLoader = pictures
         session = MediaSession.Builder(this, SpokenPlayer(player))
@@ -301,6 +303,9 @@ class PlaybackService : MediaSessionService() {
 
     override fun onDestroy() {
         watching?.cancel()
+        sleep?.stop()
+        // A timer outlives nothing it could stop.
+        (application as GemApp).sleepTimer.cancel()
         reports?.stop()
         scrobbling?.close()
         outbox.close()

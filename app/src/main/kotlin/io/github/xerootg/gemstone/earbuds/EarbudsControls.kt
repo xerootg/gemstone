@@ -21,8 +21,8 @@ fun accessLine(access: EarbudsAccess, sdk: Int): String? = when (access) {
     EarbudsAccess.NoBluetooth -> "this phone has no bluetooth."
 }
 
-/** The screens that open the direct connection while they are up: the earbuds page, and now playing for its noise control. */
-enum class LinkUser { Page, NowPlaying }
+/** The screens that open the direct connection while they are up: the earbuds page, now playing for its noise control, and the playback page. */
+enum class LinkUser { Page, NowPlaying, Playback }
 
 /** The direct connection that noise control needs, as the earbuds page and now playing see it. */
 sealed interface LinkState {

@@ -115,6 +115,20 @@ with Jetpack Compose. Licensed under the GNU GPL v3.
   long-press moves a song, takes it out of the queue or starts a mix from it. By default previous, play or pause
   and next also stand in a row above shuffle and repeat; settings can leave them to the cover
   tap alone. On a tall phone the controls sit at the foot of the screen.
+  The top right corner holds one round control. With a set that has noise control connected
+  (AirPods, Beats, Bose, GAIA, Sennheiser or Surface) it shows the mode the set is in, as the
+  listener (head and shoulders) with sound arriving from both sides: off is the listener alone,
+  noise cancelling walls the sound outside a ring, transparency lets it reach the listener, and
+  adaptive walls one side and lets the other in. A tap moves to the next mode, and any change of
+  mode, from here or the earbuds themselves, is said in words for a moment over the controls.
+  Without such a set the corner holds the sleep timer's moon. Holding noise control, or tapping
+  the moon, opens the **playback** page: the sleep timer (off, 15, 30 or 45 minutes, 1 hour,
+  1 hour 30 minutes, or the end of the song, episode or book playing), the set's noise control
+  with each mode's icon beside its name, and, while a book or episode plays, its listening speed.
+  The sleep timer works the same for music, podcasts and audiobooks: its minutes count only while
+  something plays, it fades out over the last half minute and pauses, and then it is off again.
+  While it is set the corner control carries the minutes left (or "end"). It is kept in memory
+  only, so a launcher started afresh has none.
 - **Internet**: opens the phone's default web browser where it was left. Change the default in
   the phone's settings and the launcher follows it the next time it comes to the front. With no
   browser installed the entry stays, greyed, and says so.
@@ -523,7 +537,8 @@ with Jetpack Compose. Licensed under the GNU GPL v3.
   tapping it opens the earbuds page. Now playing shows the lower of the two buds' batteries at the
   end of the strip at its top. The earbuds page, also under settings, shows the model, each part's
   battery and whether it is charging, whether each bud is in the ear, noise control (off, noise
-  cancelling, transparency, and adaptive where the model has it; on a model with press-and-hold
+  cancelling, transparency, and adaptive where the model has it, each with its icon as now
+  playing shows it; on a model with press-and-hold
   modes, a mode left out of them is greyed, as the set will not sit in it), one choice of the
   launcher's own: pause this launcher's own music when a bud comes out of the ear and play it
   again when it goes back in, off by default, then the set's keys, with a row to forget them, and

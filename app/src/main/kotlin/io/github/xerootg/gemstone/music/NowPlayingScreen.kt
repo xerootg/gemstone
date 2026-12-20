@@ -76,7 +76,7 @@ import io.github.xerootg.gemstone.audiodev.AudioDeviceMark
 import io.github.xerootg.gemstone.audiodev.AudioDevices
 import io.github.xerootg.gemstone.audiodev.AudioNoiseToggle
 import io.github.xerootg.gemstone.audiodev.rememberAudioNoiseBlocked
-import io.github.xerootg.gemstone.audiodev.rememberAudioNoiseConnected
+import io.github.xerootg.gemstone.audiodev.rememberAudioNoiseModeName
 import io.github.xerootg.gemstone.earbuds.Earbuds
 import io.github.xerootg.gemstone.earbuds.rememberNoiseToggle
 import io.github.xerootg.gemstone.media.CombinedSource
@@ -85,6 +85,8 @@ import io.github.xerootg.gemstone.media.Playable
 import io.github.xerootg.gemstone.media.Playback
 import io.github.xerootg.gemstone.media.PlaybackRules
 import io.github.xerootg.gemstone.media.RepeatMode
+import io.github.xerootg.gemstone.media.SleepState
+import io.github.xerootg.gemstone.media.SleepTimer
 import io.github.xerootg.gemstone.motion.Accel
 import io.github.xerootg.gemstone.motion.Away
 import io.github.xerootg.gemstone.motion.HeroOrigin
@@ -219,7 +221,7 @@ fun NowPlayingScreen(app: GemApp, open: (Screen, HeroOrigin?) -> Unit) {
     val actions = rememberMusicActions(app, open)
     Box(Modifier.fillMaxSize().pointerInput(Unit) { watchHeld { held = it } }) {
         ArtistBackdrop(rememberArtistPicture(app, current), Modifier.gemMotion(BackdropMoves))
-        NowPlayingPage(playback, app.library, actions, app.ratingSaver, app.earbuds, app.audioDevices, app.prefs.transportAlways, app.prefs.spokenSpeed, { speed ->
+        NowPlayingPage(playback, app.library, actions, app.ratingSaver, app.earbuds, app.audioDevices, app.sleepTimer, app.prefs.transportAlways, app.prefs.spokenSpeed, { speed ->
             app.prefs.chooseSpokenSpeed(speed)
             playback.setSpokenSpeed(speed)
         }, open) { transport = true }
@@ -260,6 +262,7 @@ private fun NowPlayingPage(
     saver: RatingSaver,
     earbuds: Earbuds,
     audioDevices: AudioDevices,
+    sleepTimer: SleepTimer,
     transportAlways: Boolean,
     spokenSpeed: Float,
     setSpokenSpeed: (Float) -> Unit,
@@ -312,14 +315,45 @@ private fun NowPlayingPage(
         PlayStateMark(state, Modifier.offset(x = gemUnits(MarkLeft), y = gemUnits(MarkTop)).size(gemUnits(MarkWidth), gemUnits(MarkHeight)))
         // The strip's last place, after the play mark, holds the active audio device's battery while connected.
         AudioDeviceMark(audioDevices, earbuds, Modifier.offset(x = gemUnits(237f), y = gemUnits(2f)).size(gemUnits(22f), gemUnits(16f)))
-        // Noise control stands under the strip's right end, on the rating's column, in the corner
-        // the back button leaves free across from it: above a one-line artist's name, and clear of
-        // the cover, the title and the controls, whose touches it never takes. Why it is greyed is
-        // said in the reason line over the controls, so the top keeps to the button and the strip.
+        // The corner control stands under the strip's right end, on the rating's column, in the
+        // corner the back button leaves free across from it: above a one-line artist's name, and
+        // clear of the cover, the title and the controls, whose touches it never takes. With a set
+        // that has noise control connected it is noise control: a tap moves to the next mode, a
+        // hold opens the playback page. Otherwise it is the sleep timer's moon, which opens the
+        // page with a tap. Either way it carries the timer's minutes left while one is set. Why
+        // noise control is greyed is said in the reason line over the controls, so the top keeps
+        // to the button and the strip.
         val noise = rememberNoiseToggle(earbuds)
-        val noiseSet = rememberAudioNoiseConnected(audioDevices, earbuds)
         val noiseBlocked = rememberAudioNoiseBlocked(audioDevices, earbuds, noise)
-        AudioNoiseToggle(audioDevices, earbuds, noise, Modifier.offset(x = gemUnits(ToggleLeft), y = gemUnits(ToggleTop)).gemMotion(ToggleMoves))
+        val sleep by sleepTimer.state.collectAsState()
+        val sleepBadge = rememberSleepBadge(sleepTimer, sleep)
+        val openPlayback = { open(Screen.Playback, null) }
+        val corner = Modifier.offset(x = gemUnits(ToggleLeft), y = gemUnits(ToggleTop)).gemMotion(ToggleMoves)
+        AudioNoiseToggle(audioDevices, earbuds, noise, corner, badge = sleepBadge, onHold = openPlayback) {
+            RoundButton(
+                GemIcon.Sleep,
+                RoundSpec.Control,
+                corner,
+                iconAlpha = if (sleep == SleepState.Off) 0.25f else 1f,
+                ringAlpha = 0.6f,
+                badge = sleepBadge,
+                description = "playback settings; " + sleepStateWords(sleep, sleepTimer.leftMs()),
+                onClick = openPlayback,
+            )
+        }
+        // A change of mode, from the control or the earbuds' own stems, is said in words for a
+        // moment in the reason line, so the icon never has to be read alone.
+        val modeName = rememberAudioNoiseModeName(audioDevices, earbuds, noise)
+        var modeLine by remember { mutableStateOf<String?>(null) }
+        var lastMode by remember { mutableStateOf(modeName) }
+        LaunchedEffect(modeName) {
+            val before = lastMode
+            lastMode = modeName
+            if (modeName == null || before == null || before == modeName) return@LaunchedEffect
+            modeLine = modeName
+            delay(ModeLineMs)
+            modeLine = null
+        }
         val item = current
         if (item == null) {
             // Just after a play command the player has not reported its item yet: say nothing.
@@ -329,16 +363,12 @@ private fun NowPlayingPage(
         }
         // The artist's name wraps to a second line and then scrolls; the album's line keeps its
         // place clear of the cover and the name stands directly above it (see [topLines]).
-        // A two-line name grows up toward noise control; where it would reach it, its first line
-        // wraps short of the control's column instead, and the second keeps the whole width.
-        // Whether it makes room is settled once for each song, from whether a set that may offer
-        // the control is connected as the song comes up, so the name does not wrap again as the
-        // control fades in or out while the song plays. A set that turns out not to show it (a
-        // model not yet known, one whose link never opens, or one with a single mode) keeps the
-        // room all the same until the next song comes up with it gone.
-        val makesRoom = remember(item.id) { noiseSet }
+        // A two-line name grows up toward the corner control; where it would reach it, its first
+        // line wraps short of the control's column instead, and the second keeps the whole width.
+        // The corner always holds a control (noise control or the sleep timer's moon), so the name
+        // makes that room whatever is connected, and never wraps again as a set comes or goes.
         val wide = rememberWrapLines(item.subtitle, GemType.BigHeavy, gemUnits(256f), maxLines = 2)
-        val short = makesRoom && artistMeetsToggle(wide.lines.size, top, ToggleBottom)
+        val short = artistMeetsToggle(wide.lines.size, top, ToggleBottom)
         val firstRoom = if (short) ArtistShortEnd - 16f else 256f
         val artist = if (short) rememberWrapLines(item.subtitle, GemType.BigHeavy, gemUnits(256f), maxLines = 2, firstWidth = gemUnits(firstRoom)) else wide
         val lines = topLines(artist.lines.size)
@@ -401,7 +431,7 @@ private fun NowPlayingPage(
             item.spoken -> null
             else -> unratable?.let(::unratableLine)
         }
-        val reason = artistLine ?: notice?.line ?: passedOver?.let(::passedOverLine) ?: noiseBlocked ?: why
+        val reason = artistLine ?: notice?.line ?: passedOver?.let(::passedOverLine) ?: modeLine ?: noiseBlocked ?: why
         val title = rememberPlace()
         TitleBlock(
             item,
@@ -524,6 +554,9 @@ private const val TitleGlowOut = 7
 // How long an up-next line takes to step aside for the reason line, or back, in frames.
 private const val UpNextFade = 8
 private const val ArtistLineMs = 4000L
+
+// How long the name of a mode just changed to stays in the reason line.
+private const val ModeLineMs = 2500L
 
 // Where the halo noise control lights on press ends below, and where an artist's first line that
 // has to keep clear of it ends, 4 short of that halo's left side, in units.

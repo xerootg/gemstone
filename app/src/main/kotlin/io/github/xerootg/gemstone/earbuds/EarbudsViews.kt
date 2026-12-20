@@ -1,5 +1,6 @@
 package io.github.xerootg.gemstone.earbuds
 
+import io.github.xerootg.gemstone.audiodev.PlaybackHoldLabel
 import android.os.Build
 import android.os.SystemClock
 import androidx.compose.animation.core.LinearEasing
@@ -154,7 +155,14 @@ fun rememberNoiseSetConnected(earbuds: Earbuds): Boolean {
  * the wait runs out.
  */
 @Composable
-fun EarbudsNoiseToggle(earbuds: Earbuds, toggle: NoiseToggle?, modifier: Modifier) {
+fun EarbudsNoiseToggle(
+    earbuds: Earbuds,
+    toggle: NoiseToggle?,
+    modifier: Modifier,
+    badge: String? = null,
+    onHold: (() -> Unit)? = null,
+    orElse: @Composable () -> Unit = {},
+) {
     val reported = toggle?.mode
     var pending by remember { mutableStateOf<ModeTap?>(null) }
     // A tap settles when the set reports a change or the control goes; failing that, when the
@@ -172,7 +180,7 @@ fun EarbudsNoiseToggle(earbuds: Earbuds, toggle: NoiseToggle?, modifier: Modifie
         tween(GemMotion.frames(NoiseToggleFade), easing = LinearEasing),
         label = "noise control",
     )
-    val drawn = toggle ?: last?.takeIf { presence > 0f } ?: return
+    val drawn = toggle ?: last?.takeIf { presence > 0f } ?: return orElse()
     val shown = shownMode(pending, drawn.mode, SystemClock.uptimeMillis())
     val changing = pending != null && shown != drawn.mode
     RoundButton(
@@ -185,7 +193,10 @@ fun EarbudsNoiseToggle(earbuds: Earbuds, toggle: NoiseToggle?, modifier: Modifie
             .semantics { stateDescription = noiseToggleState(shown, changing) },
         enabled = drawn.blocked == null,
         ringAlpha = 0.6f,
+        badge = badge,
         description = noiseToggleLabel(drawn),
+        onHold = onHold?.takeIf { toggle != null },
+        holdLabel = PlaybackHoldLabel,
     ) {
         toggle?.let { tapMode(pending, it, SystemClock.uptimeMillis()) }?.let { tap ->
             if (earbuds.setMode(tap.target)) pending = tap
