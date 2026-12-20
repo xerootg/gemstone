@@ -349,10 +349,15 @@ private fun NowPlayingPage(
         LaunchedEffect(modeName) {
             val before = lastMode
             lastMode = modeName
-            if (modeName == null || before == null || before == modeName) return@LaunchedEffect
-            modeLine = modeName
-            delay(ModeLineMs)
+            // Cleared first, so a set that goes quiet while a name shows never leaves it stuck there.
             modeLine = null
+            if (modeName == null || before == null || before == modeName) return@LaunchedEffect
+            try {
+                modeLine = modeName
+                delay(ModeLineMs)
+            } finally {
+                modeLine = null
+            }
         }
         val item = current
         if (item == null) {

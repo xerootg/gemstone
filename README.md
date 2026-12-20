@@ -123,7 +123,7 @@ with Jetpack Compose. Licensed under the GNU GPL v3.
   mode, from here or the earbuds themselves, is said in words for a moment over the controls.
   Without such a set the corner holds the sleep timer's moon. Holding noise control, or tapping
   the moon, opens the **playback** page: the sleep timer (off, 15, 30 or 45 minutes, 1 hour,
-  1 hour 30 minutes, or the end of the song, episode or book playing), the set's noise control
+  1 hour 30 minutes, or the end of the song, episode or book playing, or of the one skipped to), the set's noise control
   with each mode's icon beside its name, and, while a book or episode plays, its listening speed.
   The sleep timer works the same for music, podcasts and audiobooks: its minutes count only while
   something plays, it fades out over the last half minute and pauses, and then it is off again.

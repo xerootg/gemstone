@@ -48,12 +48,15 @@ class SleepWatch(private val player: ExoPlayer, private val timer: SleepTimer) {
                     player.volume = 1f
                     return@collectLatest
                 }
+                // The player, not the screen that set the timer, says whether minutes count.
+                timer.playing(player.isPlaying)
                 count()
             }
         }
     }
 
-    // Looks at the timer often enough near the end for the fade to be smooth, and seldom before it.
+    // Looks at the timer each second, and often near the end so the fade is smooth. While paused
+    // nothing can change until playback starts again, which starts this afresh.
     private suspend fun count() {
         while (true) {
             val left = timer.leftMs() ?: return
@@ -64,6 +67,7 @@ class SleepWatch(private val player: ExoPlayer, private val timer: SleepTimer) {
                 return
             }
             player.volume = sleepVolume(left)
+            if ((timer.state.value as? SleepState.Counting)?.since == null) return
             delay(if (left > SleepFadeMs + LookMs) minOf(left - SleepFadeMs, LookMs) else FadeStepMs)
         }
     }

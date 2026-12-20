@@ -217,7 +217,14 @@ fun RoundButton(
                                 Modifier.clickable(source, indication = null, enabled = enabled, onClick = onClick)
                             } else {
                                 // A hold works even while a tap cannot: it opens somewhere else, not the button's own action.
-                                Modifier.combinedClickable(source, indication = null, onLongClickLabel = holdLabel, onLongClick = onHold) { if (enabled) onClick() }
+                                // Greyed, a press lights nothing (its own source) and a screen reader hears the tap as unavailable.
+                                Modifier.combinedClickable(
+                                    if (enabled) source else backSource,
+                                    indication = null,
+                                    onClickLabel = if (enabled) null else "unavailable",
+                                    onLongClickLabel = holdLabel,
+                                    onLongClick = onHold,
+                                ) { if (enabled) onClick() }
                             },
                         )
                         .semantics { if (description != null) contentDescription = description }

@@ -8,10 +8,6 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.liveRegion
-import androidx.compose.ui.semantics.semantics
 import io.github.xerootg.gemstone.GemApp
 import io.github.xerootg.gemstone.audiodev.PlaybackNoiseSection
 import io.github.xerootg.gemstone.media.MediaId
@@ -73,7 +69,7 @@ private fun SleepTimerSection(app: GemApp, current: Playable?, playing: Boolean)
     val timer = app.sleepTimer
     val state by timer.state.collectAsState()
     // What is left, looked at again each second while it counts so the line keeps up.
-    var left by remember { mutableLongStateOf(0L) }
+    var left by remember(state) { mutableLongStateOf(timer.leftMs() ?: 0L) }
     LaunchedEffect(state) {
         while (true) {
             left = timer.leftMs() ?: return@LaunchedEffect
@@ -82,6 +78,7 @@ private fun SleepTimerSection(app: GemApp, current: Playable?, playing: Boolean)
     }
     Heading("sleep timer")
     val what = itemWord(current)
+    // Not a live region: it would be read out again each minute; choosing a row is heard as the choice.
     Explain(
         when (val s = state) {
             SleepState.Off -> "pauses what plays after a while, fading out over the last half minute. minutes count only while something plays."
@@ -92,7 +89,6 @@ private fun SleepTimerSection(app: GemApp, current: Playable?, playing: Boolean)
             }
             SleepState.AtEnd -> "pauses at the end of this $what."
         },
-        Modifier.semantics { liveRegion = LiveRegionMode.Polite },
         top = 4f,
     )
     val rows = listOf(ChoiceOption<SleepRow>(SleepRow.Off, "off")) +
