@@ -52,7 +52,7 @@ import androidx.compose.ui.unit.DpSize
 import io.github.xerootg.gemstone.motion.GemMotion
 import kotlinx.coroutines.delay
 
-enum class GemIcon { Play, Pause, Add, Back, Forward, Shuffle, Repeat, Previous, Next, Send, VolumeUp, VolumeDown, Heart, HeartFull, HeartBroken, FromStart, JumpBack, JumpAhead, Install, Remove, Open, More, ZoomIn, ZoomOut, Mix, NoiseOff, NoiseCancelling, NoiseTransparency, NoiseAdaptive, Sleep, Done }
+enum class GemIcon { Play, Pause, Add, Back, Forward, Shuffle, Repeat, Previous, Next, Send, VolumeUp, VolumeDown, Heart, HeartFull, HeartBroken, FromStart, JumpBack, JumpAhead, Install, Remove, Open, More, ZoomIn, ZoomOut, Mix, NoiseOff, NoiseCancelling, NoiseTransparency, NoiseAdaptive, Sleep, Done, Flag }
 
 /**
  * Sizes of one kind of round button, in units: the touch cell, the icon's box, the hairline

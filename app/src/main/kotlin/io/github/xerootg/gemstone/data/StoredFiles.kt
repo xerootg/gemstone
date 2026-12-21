@@ -40,6 +40,13 @@ object StoredFiles {
     /** When the launcher's own release was last asked about; asked again whenever it is missing. */
     const val UPDATES = "updates"
 
+    /**
+     * What the clock has rung and still waits for, and what Android was last asked to ring for it.
+     * Both belong to this phone alone, so they go in no backup or export: a copy restored on
+     * another phone would wait for an alarm that never rang there.
+     */
+    const val CLOCK_STATE = "clock_state"
+
     /** The folder in the app's files of the podcast subscriptions and places; the episode lists have one of the same name outside backups. */
     const val FEEDS_DIR = "feeds"
 

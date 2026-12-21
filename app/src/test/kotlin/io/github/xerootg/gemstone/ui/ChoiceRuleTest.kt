@@ -74,6 +74,8 @@ class ChoiceRuleTest {
             "automation/ActionRows.kt",
             "automation/WebHookScreens.kt",
             "calendar/TodoViews.kt",
+            "clock/AlarmFormScreen.kt",
+            "clock/ClockScreen.kt",
             "email/MailAccountForm.kt",
             "settings/AccountScreen.kt",
             "settings/EarbudsPage.kt",
@@ -84,6 +86,7 @@ class ChoiceRuleTest {
         for (page in groups) assertTrue(page, "ChoiceGroup(" in sources.getValue(page))
         val several = listOf(
             "automation/HaSections.kt",
+            "clock/AlarmFormScreen.kt",
             "messaging/AppPickerScreen.kt",
             "navigation/NavigationAppsScreen.kt",
             "settings/EarbudsPage.kt",

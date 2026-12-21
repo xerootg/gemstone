@@ -27,6 +27,8 @@ import io.github.xerootg.gemstone.backup.settingsBackup
 import io.github.xerootg.gemstone.calendar.CalendarRepo
 import io.github.xerootg.gemstone.chats.ChatLinks
 import io.github.xerootg.gemstone.chats.HomeChatPins
+import io.github.xerootg.gemstone.clock.Clock
+import io.github.xerootg.gemstone.clock.ClockStore
 import io.github.xerootg.gemstone.data.AppsRepo
 import io.github.xerootg.gemstone.data.ContactsRepo
 import io.github.xerootg.gemstone.data.OwnFonts
@@ -212,6 +214,10 @@ class GemApp : Application() {
     lateinit var places: PlaceStore
         private set
 
+    /** The clock: the owner's alarms, the timer and the stopwatch, and what rings them. */
+    lateinit var clock: Clock
+        private set
+
     /** The mail accounts on the email page. */
     lateinit var mail: MailAccounts
         private set
@@ -363,6 +369,17 @@ class GemApp : Application() {
             Applied.Retrying
         }
         prefs = Prefs(this)
+        // The alarms, the timer and the stopwatch beside the other settings, so they go wherever
+        // those do; what waits for the owner and what Android was asked to ring stay on this phone.
+        clock = Clock(
+            this,
+            ClockStore(
+                PreferenceValues(getSharedPreferences(StoredFiles.SETTINGS, MODE_PRIVATE)),
+                PreferenceValues(getSharedPreferences(StoredFiles.CLOCK_STATE, MODE_PRIVATE)),
+            ),
+        // A start loses what Android was told to ring (the phone restarted, the launcher was
+        // stopped or updated), so what was due since is dealt with and the rest asked for again.
+        ).also { it.caughtUp() }
         // An app uninstalled from the owner's own profile takes its accounts' ids with it too.
         apps = AppsRepo(this, prefs.appNames) { pkg, serial ->
             prefs.forgetApp(pkg, serial)

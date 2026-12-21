@@ -49,6 +49,7 @@ class PageIdiomRuleTest {
     fun pagesWithActionsUseTheToolbar() {
         val pages = listOf(
             "calendar/CalendarScreen.kt",
+            "clock/ClockScreen.kt",
             "contacts/ContactsScreen.kt",
             "messaging/ConversationScreen.kt",
             "navigation/NavigationScreen.kt",
