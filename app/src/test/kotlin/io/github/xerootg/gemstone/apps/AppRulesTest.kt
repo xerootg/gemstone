@@ -125,21 +125,33 @@ class AppRulesTest {
     @Test
     fun theLauncherAndTheSettingsAppCannotBeHidden() {
         val launcher = "io.github.xerootg.gemstone"
+        val home = "$launcher.MainActivity"
         val settings = setOf("com.android.settings")
-        assertEquals("this launcher cannot be hidden", hideBlocked(launcher, launcher, settings))
+        assertEquals("this launcher cannot be hidden", hideBlocked(launcher, home, launcher, settings))
         // The second copy that installs beside the everyday one is the launcher too.
-        assertEquals("this launcher cannot be hidden", hideBlocked("$launcher.bench", launcher, settings))
+        assertEquals("this launcher cannot be hidden", hideBlocked("$launcher.bench", home, launcher, settings))
+        // The launcher's own apps can be hidden like any other.
+        assertNull(hideBlocked(launcher, "$launcher.calculator.CalculatorActivity", launcher, settings))
         assertEquals(
             "the phone's settings stay within reach",
-            hideBlocked("com.android.settings", launcher, settings),
+            hideBlocked("com.android.settings", "com.android.settings.Settings", launcher, settings),
         )
-        assertNull(hideBlocked("com.example.maps", launcher, settings))
+        assertNull(hideBlocked("com.example.maps", "com.example.maps.Main", launcher, settings))
         // Where two apps open the phone's settings, neither can be hidden.
         assertEquals(
             "the phone's settings stay within reach",
-            hideBlocked("com.example.settings", launcher, settings + "com.example.settings"),
+            hideBlocked("com.example.settings", "com.example.settings.Main", launcher, settings + "com.example.settings"),
         )
-        assertNull(hideBlocked("io.github.xerootg.gemstoneish", launcher, emptySet()))
+        assertNull(hideBlocked("io.github.xerootg.gemstoneish", "io.github.xerootg.gemstoneish.MainActivity", launcher, emptySet()))
+    }
+
+    @Test
+    fun theLaunchersOwnAppsCannotBeUninstalledAlone() {
+        val own = "io.github.xerootg.gemstone"
+        assertEquals("part of this launcher", uninstallBlocked(own, own))
+        // The other copy is another app, and can go.
+        assertNull(uninstallBlocked("$own.bench", own))
+        assertNull(uninstallBlocked("com.example.maps", own))
     }
 
     @Test

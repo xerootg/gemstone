@@ -174,6 +174,26 @@
             </intent-filter>
         </activity>
 
+        <!-- The calculator, an app of its own in the launcher's look: its own entry in the apps
+             list and its own place in recent apps, and the app Android opens as the calculator. -->
+        <activity
+            android:name=".calculator.CalculatorActivity"
+            android:exported="true"
+            android:icon="@drawable/ic_calculator"
+            android:label="@string/calculator"
+            android:taskAffinity="${applicationId}.calculator"
+            android:windowSoftInputMode="stateAlwaysHidden">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.APP_CALCULATOR" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
+
         <service
             android:name=".data.NotificationService"
             android:exported="true"
