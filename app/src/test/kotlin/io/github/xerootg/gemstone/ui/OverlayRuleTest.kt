@@ -85,9 +85,11 @@ class OverlayRuleTest {
         val found = sources.filter { (_, text) -> dropped.containsMatchIn(text) }.keys
         assertEquals(emptySet<String>(), found)
         assertTrue("GemOverlayHost(" in sources.getValue("automation/AutomationScreen.kt"))
-        // Every window of the launcher (the launcher's own and the calculator's) draws inside the shell.
+        // Every window of the launcher (the launcher's own, the calculator's and the clock's two) draws inside the shell.
         assertTrue("GemOverlays(overlay)" in sources.getValue("GemShell.kt"))
         assertTrue("GemShell(" in sources.getValue("MainActivity.kt"))
         assertTrue("GemShell(" in sources.getValue("calculator/CalculatorActivity.kt"))
+        assertTrue("GemShell(" in sources.getValue("clock/ClockActivity.kt"))
+        assertTrue("GemShell(" in sources.getValue("clock/RingActivity.kt"))
     }
 }

@@ -76,6 +76,9 @@ enum class EntryKind(val options: KeyboardOptions, val oneLine: Boolean) {
 
     /** A password or key: shown as dots, kept out of the keyboard's suggestions, and never glowing. */
     Secret(KeyboardOptions(autoCorrectEnabled = false, keyboardType = KeyboardType.Password, imeAction = ImeAction.Done), oneLine = true),
+
+    /** A whole number: an hour, a minute, or how many. */
+    Number(KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Next), oneLine = true),
 }
 
 /**

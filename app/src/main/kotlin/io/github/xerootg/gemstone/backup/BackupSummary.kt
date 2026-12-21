@@ -4,6 +4,7 @@ import io.github.xerootg.gemstone.automation.Automation
 import io.github.xerootg.gemstone.automation.ChoiceStore
 import io.github.xerootg.gemstone.automation.webhooks.WebHookStore
 import io.github.xerootg.gemstone.chats.ChatLinks
+import io.github.xerootg.gemstone.clock.ClockStore
 import io.github.xerootg.gemstone.data.AppChoices
 import io.github.xerootg.gemstone.data.Prefs
 import io.github.xerootg.gemstone.data.SettingValues
@@ -85,6 +86,8 @@ object BackupSummary {
             "youtube music: " + (if (ytOn) "on" else "off") + (if (ytVideosOn) ", videos: on" else "") + if (ytSignedIn) ", signed in" else "",
             "listenbrainz: $scrobbling",
             countOf(listSize(settings, PlaceStore.KEY), "saved place", "saved places"),
+            // Said only when the file has some.
+            listSize(settings, ClockStore.KEY_ALARMS).takeIf { it > 0 }?.let { countOf(it, "alarm", "alarms") },
             // Said only when the file has some.
             listSize(settings, MailAccounts.KEY).takeIf { it > 0 }?.let { countOf(it, "mail account", "mail accounts") },
             listOf(

@@ -10,6 +10,18 @@
     <!-- Apps from the marketplace's catalogue go to the phone's installer, which asks the owner each time. -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
+    <!-- The clock. Its alarms ring at the very minute, waking the phone from doze: USE_EXACT_ALARM
+         is the one for an alarm clock (Android 13 and later, granted at once), and SCHEDULE_EXACT_ALARM
+         is Android 12's, which those versions grant by default. An alarm vibrates and its ringing
+         screen shows over a locked phone; and what rings goes on ringing as a service of a use of
+         its own, as no other kind fits an alarm. -->
+    <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
+    <uses-permission
+        android:name="android.permission.SCHEDULE_EXACT_ALARM"
+        android:maxSdkVersion="32" />
+    <uses-permission android:name="android.permission.VIBRATE" />
+    <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
+
     <!-- Local music and video. Android 13 split storage access by media type. -->
     <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />
     <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />
@@ -110,6 +122,10 @@
         <package android:name="org.telegram.messenger.web" />
         <package android:name="com.whatsapp" />
         <package android:name="com.whatsapp.w4b" />
+        <!-- The alarm form chooses a sound through whichever app picks ringtones, so it must be visible. -->
+        <intent>
+            <action android:name="android.intent.action.RINGTONE_PICKER" />
+        </intent>
         <!-- The phone's settings app is never hidden, so it has to be known. -->
         <intent>
             <action android:name="android.settings.SETTINGS" />
@@ -193,6 +209,100 @@
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
         </activity>
+
+        <!-- The clock, an app of its own in the launcher's look: alarms, a timer and a stopwatch.
+             Android opens it to show the alarms or the timers. -->
+        <activity
+            android:name=".clock.ClockActivity"
+            android:configChanges="orientation|screenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode|density|fontScale"
+            android:exported="true"
+            android:icon="@drawable/ic_clock"
+            android:label="@string/clock"
+            android:launchMode="singleTask"
+            android:taskAffinity="${applicationId}.clock"
+            android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SHOW_ALARMS" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SHOW_TIMERS" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
+
+        <!-- What rings, over whatever is on the screen and waking a locked phone. Only the clock's
+             own notice and the clock itself reach it. -->
+        <activity
+            android:name=".clock.RingActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:launchMode="singleTop"
+            android:showWhenLocked="true"
+            android:taskAffinity="${applicationId}.clock"
+            android:turnScreenOn="true" />
+
+        <!-- What other apps ask of the clock (SET_ALARM, SET_TIMER and the like), behind no screen
+             of its own. It asks the caller for Android's SET_ALARM permission, an ordinary one that
+             any app may hold, which keeps out stray intents. -->
+        <activity
+            android:name=".clock.ClockApiActivity"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:permission="com.alarm.permission.SET_ALARM"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar">
+            <intent-filter>
+                <action android:name="android.intent.action.SET_ALARM" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SET_TIMER" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.DISMISS_ALARM" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SNOOZE_ALARM" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.DISMISS_TIMER" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
+
+        <!-- What rings an alarm or the timer until the owner dismisses it or it has rung its whole
+             length. Known as a service that plays sound, which is what it does. -->
+        <service
+            android:name=".clock.RingService"
+            android:exported="false"
+            android:foregroundServiceType="mediaPlayback" />
+
+        <!-- The clock asks Android to send these back to it: an alarm due, the timer run out, a
+             snooze over, and its notice's buttons. Only this app sends them. -->
+        <receiver
+            android:name=".clock.AlarmReceiver"
+            android:exported="false" />
+
+        <!-- The phone's restart, a change of its clock, its date or its zone, and the exact-alarm
+             permission coming back: each moves the alarms on. Only the system sends any of them. -->
+        <receiver
+            android:name=".clock.ClockEvents"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+                <action android:name="android.intent.action.TIME_SET" />
+                <action android:name="android.intent.action.DATE_CHANGED" />
+                <action android:name="android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED" />
+            </intent-filter>
+        </receiver>
 
         <service
             android:name=".data.NotificationService"

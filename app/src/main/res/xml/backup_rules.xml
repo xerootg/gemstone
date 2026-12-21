@@ -10,7 +10,8 @@
      How permission questions were answered holds for this install, as the permissions do: left out.
      Earbuds' keys are sealed the same way as the sign-ins, and are secrets of their own: left out.
      Audio kept for offline listening and its index live in the app's no-backup folder; the downloads' list
-     (exoplayer_internal.db) names what was kept and played: left out too. -->
+     (exoplayer_internal.db) names what was kept and played: left out too.
+     What the clock is still waiting for and what Android was asked to ring belong to this phone alone: left out too. -->
 <full-backup-content>
     <exclude domain="sharedpref" path="sources.xml" />
     <exclude domain="sharedpref" path="ratings.xml" />
@@ -18,6 +19,7 @@
     <exclude domain="sharedpref" path="earbuds_keys.xml" />
     <exclude domain="sharedpref" path="mail_ids.xml" />
     <exclude domain="sharedpref" path="permission_answers.xml" />
+    <exclude domain="sharedpref" path="clock_state.xml" />
     <exclude domain="file" path="feeds" />
     <exclude domain="database" path="exoplayer_internal.db" />
 </full-backup-content>

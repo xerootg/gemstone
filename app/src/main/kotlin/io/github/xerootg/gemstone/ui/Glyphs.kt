@@ -108,6 +108,8 @@ object Glyphs {
         GemIcon.NoiseTransparency -> Glyph(listener() + waves(Inner) + waves(Outer))
         // Adaptive: walled on one side and open on the other, as it lets in what matters.
         GemIcon.NoiseAdaptive -> Glyph(listener() + wall(180f - WallSpan, 180f + WallSpan) + waves(Outer) + wave(Inner, 1f))
+        // A pole, then a pennant clear of it: a lap of a race.
+        GemIcon.Flag -> Glyph(listOf(rect(-1f, -1f, -0.62f, 1f), listOf(pt(-0.44f, -1f), pt(1f, -0.59f), pt(-0.44f, -0.18f))))
         GemIcon.Sleep -> moon()
     }
 
