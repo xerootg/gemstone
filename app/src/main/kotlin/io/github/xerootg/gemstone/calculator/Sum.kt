@@ -142,9 +142,9 @@ data class Sum(
     }
 }
 
-/** Every sum is worked out to this many significant digits, then shown to [Shown] of them. */
+/** Every sum is worked out to this many significant digits, then shown to [Shown] of them, as many as can be typed. */
 private val Working = MathContext(34, RoundingMode.HALF_EVEN)
-private val Shown = MathContext(12, RoundingMode.HALF_EVEN)
+private val Shown = MathContext(Sum.MaxDigits, RoundingMode.HALF_EVEN)
 
 /** Beyond this the answer is too large to be worth showing. */
 private val Largest = BigDecimal("1e1000")
@@ -194,16 +194,19 @@ fun shown(value: BigDecimal): String {
     val rounded = value.round(Shown).stripTrailingZeros()
     if (rounded.signum() == 0) return "0"
     val magnitude = rounded.precision() - rounded.scale() - 1
-    if (magnitude in -6 until 12) return rounded.toPlainString().replace('-', '−')
+    if (magnitude in -6 until Sum.MaxDigits) return rounded.toPlainString().replace('-', '−')
     // Scientific: one digit before the point, the rest after it, and the power of ten.
     val digits = rounded.unscaledValue().abs().toString().trimEnd('0').ifEmpty { "0" }
     val mantissa = if (digits.length == 1) digits else digits[0] + "." + digits.drop(1)
     val sign = if (rounded.signum() < 0) "−" else ""
-    return "${sign}${mantissa}e$magnitude"
+    return "${sign}${mantissa}e${magnitude.toString().replace('-', '−')}"
 }
 
-/** An answer as a number to carry on typing from: what [shown] gives, in the form typing makes. */
-internal fun typedFrom(value: BigDecimal): String {
+/**
+ * An answer as a number to carry on typing from, and as it is copied: what [shown] gives,
+ * written out in full, so another app can read it.
+ */
+fun typedFrom(value: BigDecimal): String {
     val rounded = value.round(Shown).stripTrailingZeros()
     return if (rounded.signum() == 0) "0" else rounded.toPlainString()
 }
@@ -211,6 +214,6 @@ internal fun typedFrom(value: BigDecimal): String {
 /** A part as it is shown in the sum line. */
 fun Part.shown(): String = when (this) {
     is Part.Operator -> op.sign
-    // An answer too long to type is shown as answers are; a number as typed is shown as typed.
-    is Part.Number -> if (text.count { it.isDigit() } > Sum.MaxDigits) parse(this)?.let(::shown) ?: text else text.replace('-', '−')
+    // An answer is shown as answers are, from its exact value; a number as typed is shown as typed.
+    is Part.Number -> exact?.let { if (text.endsWith('%')) shown(it.movePointRight(2)) + "%" else shown(it) } ?: text.replace('-', '−')
 }

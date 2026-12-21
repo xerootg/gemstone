@@ -54,17 +54,32 @@ class SumTest {
     }
 
     @Test
-    fun aThirdIsShownToTwelveDigits() {
-        assertEquals("0.333333333333", answer("1/3"))
+    fun aThirdIsShownToFifteenDigits() {
+        assertEquals("0.333333333333333", answer("1/3"))
         // and carried on from as shown, as a phone's calculator does
         assertEquals("1", answer("1/3=x3"))
     }
 
     @Test
     fun signAndPercentKeepAnAnswersExactValue() {
-        assertEquals("−0.333333333333", keys("1/3=s").line())
+        assertEquals("−0.333333333333333", keys("1/3=s").line())
         assertEquals("−1", answer("1/3=sx3"))
         assertEquals("1", answer("1/3=%x300"))
+        // A percent taken of an answer shows as the answer with its sign.
+        assertEquals("50%", keys("100/2=%").line())
+    }
+
+    @Test
+    fun answersAsLongAsCanBeTypedShowWhole() {
+        assertEquals("123456789012345", answer("123456789012345"))
+        assertEquals("1000000001233", answer("999999999999+1234"))
+        assertEquals("123456789012345 +", keys("123456789012345=+").line())
+    }
+
+    @Test
+    fun answersAreCopiedWrittenOut() {
+        assertEquals("1000000000000000", typedFrom(BigDecimal("1e15")))
+        assertEquals("0.333333333333333", typedFrom(BigDecimal.ONE.divide(BigDecimal(3), java.math.MathContext(34))))
     }
 
     @Test
@@ -151,9 +166,9 @@ class SumTest {
     @Test
     fun largeAndSmallAnswersAreScientific() {
         assertEquals("1e15", answer("100000000x10000000"))
-        assertEquals("1.5e−7".replace('−', '-'), shown(BigDecimal("0.00000015")))
-        assertEquals("123456789012", shown(BigDecimal("123456789012")))
-        assertEquals("1.23456789012e12", shown(BigDecimal("1234567890123")))
+        assertEquals("1.5e−7", shown(BigDecimal("0.00000015")))
+        assertEquals("123456789012345", shown(BigDecimal("123456789012345")))
+        assertEquals("1.23456789012346e15", shown(BigDecimal("1234567890123456")))
         assertEquals("−2.5e20", shown(BigDecimal("-2.5e20")))
     }
 

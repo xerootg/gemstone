@@ -148,10 +148,11 @@ class AppRulesTest {
     @Test
     fun theLaunchersOwnAppsCannotBeUninstalledAlone() {
         val own = "io.github.xerootg.gemstone"
-        assertEquals("part of this launcher", uninstallBlocked(own, own))
-        // The other copy is another app, and can go.
-        assertNull(uninstallBlocked("$own.bench", own))
-        assertNull(uninstallBlocked("com.example.maps", own))
+        assertEquals("part of this launcher", uninstallBlocked(own, true, own))
+        // The other copy, and a copy in another profile, are other installs, and can go.
+        assertNull(uninstallBlocked("$own.bench", true, own))
+        assertNull(uninstallBlocked(own, false, own))
+        assertNull(uninstallBlocked("com.example.maps", true, own))
     }
 
     @Test

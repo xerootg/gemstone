@@ -514,9 +514,10 @@ with Jetpack Compose. Licensed under the GNU GPL v3.
   in the apps list and its own place in recent apps, and the app Android opens as the calculator.
   The sum as typed stands under the giant word, what it comes to below it in large light figures,
   and the keys under that. Multiplication and division come before addition and subtraction,
-  numbers are decimal (0.1 + 0.2 is 0.3), and answers show to twelve digits while keeping their
-  full value, so a third times three is one. Percent takes a hundredth, ± changes the sign, del
-  takes off the last character and c clears. Holding the answer copies it. Back leaves it. It can
+  numbers are decimal (0.1 + 0.2 is 0.3), and answers show to fifteen digits, as many as can be
+  typed, while keeping their full value, so a third times three is one. Percent takes a hundredth,
+  ± changes the sign, del takes off the last character and c clears. Holding the answer copies it
+  as shown, written out in full rather than as a power of ten. Back leaves it. It can
   be hidden from the lists like any app, but not uninstalled on its own, as it is the launcher.
 - **Audio devices**: AirPods and Beats (with proximity broadcasts, sealed keys and ear-pause), Bose
   headsets over BMAP (modes, noise cancelling level, ActiveSense, wind block, immersive audio,

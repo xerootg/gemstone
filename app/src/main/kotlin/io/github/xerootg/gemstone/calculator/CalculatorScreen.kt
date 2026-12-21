@@ -145,6 +145,13 @@ private fun Answer(sum: Sum, copied: Boolean, onCopy: (String) -> Unit) {
         value != null -> shown(value)
         else -> sum.parts.lastOrNull()?.shown() ?: "0"
     }
+    // Copied written out in full, never in scientific form, so another app can read it.
+    val shownValue = when {
+        sum.answered -> (sum.parts.single() as? Part.Number)?.let(::parse)
+        value != null -> value
+        else -> (sum.parts.lastOrNull() as? Part.Number)?.let(::parse)
+    }
+    val copyText = shownValue?.let(::typedFrom) ?: text.replace('−', '-')
     val size = if (reason != null) GemType.Big.fontSize.value else answerSize(text)
     Column(Modifier.fillMaxWidth().padding(horizontal = gemUnits(Side))) {
         TypeText(
@@ -160,7 +167,7 @@ private fun Answer(sum: Sum, copied: Boolean, onCopy: (String) -> Unit) {
                 .semantics { liveRegion = LiveRegionMode.Polite }
                 .gemPress(
                     enabled = reason == null,
-                    onLongClick = { onCopy(text.replace('−', '-')) },
+                    onLongClick = { onCopy(copyText) },
                     onLongClickLabel = "copy",
                     onClick = {},
                 ),

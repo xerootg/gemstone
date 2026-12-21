@@ -5,6 +5,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.remember
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
 import io.github.xerootg.gemstone.GemApp
 import io.github.xerootg.gemstone.GemShell
@@ -40,5 +41,21 @@ class CalculatorActivity : ComponentActivity() {
                 CalculatorScreen()
             }
         }
+    }
+
+    // The tilt follows whichever window of the launcher is in front, as the launcher's own does.
+    override fun onResume() {
+        super.onResume()
+        app.tilt.resume(ContextCompat.getDisplayOrDefault(this))
+    }
+
+    override fun onPause() {
+        app.tilt.pause()
+        super.onPause()
+    }
+
+    override fun onStop() {
+        app.tilt.stop()
+        super.onStop()
     }
 }

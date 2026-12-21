@@ -97,10 +97,12 @@ fun hideBlocked(pkg: String, cls: String, launcher: String, settings: Set<String
 
 /**
  * Why the app [pkg] cannot be uninstalled from its hold menu, or null when it can: an app of
- * this launcher's own ([own], the running copy's id), such as the calculator, is the launcher
- * itself, and uninstalling it would take the launcher too.
+ * this launcher's own ([own], the running copy's id) in the launcher's own profile ([ownProfile]),
+ * such as the calculator, is the launcher itself, and uninstalling it would take the launcher too.
+ * A copy in another profile is another install, and can go.
  */
-fun uninstallBlocked(pkg: String, own: String): String? = if (pkg == own) "part of this launcher" else null
+fun uninstallBlocked(pkg: String, ownProfile: Boolean, own: String): String? =
+    if (pkg == own && ownProfile) "part of this launcher" else null
 
 /** Whether a pinned shortcut can be started now, and if not why. */
 enum class ShortcutState { Ready, NotHome, Unreadable, Gone }

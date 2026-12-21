@@ -93,7 +93,7 @@ suspend fun showAppMenu(app: GemApp, overlay: OverlayState, open: (Screen) -> Un
         actions += MenuAction("add to obtainium", blocked = blocked) { Obtainium.add(app, repository) }
     }
     actions += MenuAction("app info") { app.apps.openInfo(entry) }
-    actions += MenuAction("uninstall", blocked = uninstallBlocked(entry.component.packageName, app.packageName)) { app.apps.uninstall(entry) }
+    actions += MenuAction("uninstall", blocked = uninstallBlocked(entry.component.packageName, entry.user == Process.myUserHandle(), app.packageName)) { app.apps.uninstall(entry) }
     overlay.show(entry.label, actions)
 }
 
