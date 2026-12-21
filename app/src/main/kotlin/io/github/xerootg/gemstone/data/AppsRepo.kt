@@ -1,6 +1,7 @@
 package io.github.xerootg.gemstone.data
 
 import android.content.ComponentName
+import io.github.xerootg.gemstone.MainActivity
 import android.content.Context
 import android.content.Intent
 import android.content.pm.LauncherActivityInfo
@@ -98,7 +99,8 @@ class AppsRepo(private val context: Context, names: StateFlow<Map<String, String
                     continue
                 }
                 for (info in activities) {
-                    if (info.componentName.packageName == context.packageName) continue
+                    // The launcher does not list itself, but does list its own apps (the calculator).
+                    if (info.componentName == ComponentName(context, MainActivity::class.java)) continue
                     val key = "${info.componentName.flattenToString()}#$serial"
                     infos[key] = info
                     found += AppEntry(info.label.toString(), info.componentName, user, key)

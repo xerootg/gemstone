@@ -15,7 +15,10 @@ import io.github.xerootg.gemstone.ui.GemList
 import androidx.compose.foundation.layout.padding
 import io.github.xerootg.gemstone.ui.AllLines
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
+import io.github.xerootg.gemstone.chats.ChatApp
+import io.github.xerootg.gemstone.chats.ChatLinkRow
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -92,15 +95,68 @@ fun ContactsScreen(app: GemApp, requestAccess: () -> Unit, onOpen: (Contact) -> 
             return@GemScreen
         }
         val favourites = remember(contacts) { contacts.filter { it.starred } }
-        GemPivot(listOf("all", "favorites")) { page ->
-            val shown = if (page == 0) contacts else favourites
-            ContactList(app, shown, grouped = page == 0, empty = if (page == 0) "no contacts on this phone" else "star a contact to see it here", onOpen = onOpen)
+        val sections = rememberAppSections(app)
+        val apps by app.apps.apps.collectAsState()
+        GemPivot(listOf("all", "favorites") + sections.map { it.label.lowercase() }) { page ->
+            when {
+                page == 0 -> ContactList(app, contacts, grouped = true, empty = "no contacts on this phone", onOpen = onOpen)
+                page == 1 -> ContactList(app, favourites, grouped = false, empty = "star a contact to see it here", onOpen = onOpen)
+                else -> sections.getOrNull(page - 2)?.let { section ->
+                    val people = remember(contacts, section) { contacts.filter { it.id in section.contactIds } }
+                    ContactList(app, people, grouped = people.isNotEmpty(), empty = "nobody here yet".takeIf { section.links.isEmpty() }, onOpen = onOpen) {
+                        if (section.links.isNotEmpty()) {
+                            val entry = entryOf(apps, section.pkg)
+                            if (entry != null) items(section.links, key = { "l${it.id}" }) { ChatLinkRow(app, it, entry) }
+                        }
+                    }
+                }
+            }
         }
     }
 }
 
+/**
+ * The apps with a page among the contacts (see [appSections]), read again whenever the launcher
+ * comes back to the front, as an app may have synced its people meanwhile, and when the contacts,
+ * the apps or the saved conversation links change.
+ */
 @Composable
-private fun ContactList(app: GemApp, contacts: List<Contact>, grouped: Boolean, empty: String, onOpen: (Contact) -> Unit) {
+private fun rememberAppSections(app: GemApp): List<AppSection> {
+    val contacts by app.contacts.contacts.collectAsState()
+    val apps by app.apps.apps.collectAsState()
+    val links by app.chatLinks.store.items.collectAsState()
+    val unreadable by app.chatLinks.store.unreadable.collectAsState()
+    val returns = rememberReturns()
+    // Starts from what was last found, never from nothing: a pivot shown a shorter list of pages
+    // would forget which one the owner was on. Not keyed on the contacts, which reload on every
+    // return and would scan twice.
+    val reached by produceState(app.contactApps.reached, apps, returns) {
+        val reach = app.contactApps.reach()
+        val pkgs = (ChatApp.entries.flatMap { it.packages } + reach.keys).distinct()
+        value = ContactApps.Reached(reach, pkgs.associateWith { app.contactApps.presence(it) }).also { app.contactApps.reached = it }
+    }
+    return remember(reached, contacts, links, unreadable, apps) {
+        appSections(
+            reached.reach,
+            if (unreadable) emptyList() else links.orEmpty(),
+            nameOf = { pkg -> entryOf(apps, pkg)?.label },
+            installed = { pkg -> reached.presence[pkg] == AppPresence.Ready && entryOf(apps, pkg) != null },
+            // Until the contacts are read there is nothing to hold the pages against.
+            known = contacts.takeIf { it.isNotEmpty() }?.mapTo(HashSet()) { it.id },
+        )
+    }
+}
+
+@Composable
+private fun ContactList(
+    app: GemApp,
+    contacts: List<Contact>,
+    grouped: Boolean,
+    empty: String?,
+    onOpen: (Contact) -> Unit,
+    // Rows after the people, so the letter index's places stay where they are.
+    after: LazyListScope.() -> Unit = {},
+) {
     val overlay = LocalOverlay.current
     val listState = rememberLazyListState()
     // Gathered by letter as the library lists are, so names the system sorts after Z (other
@@ -114,7 +170,7 @@ private fun ContactList(app: GemApp, contacts: List<Contact>, grouped: Boolean, 
     }
     val jump = rememberLetterJump(list, null, listState::requestScrollToItem)
     Box(Modifier.fillMaxSize()) {
-        GemList(state = listState, empty = empty.takeIf { contacts.isEmpty() }, index = grouped) {
+        GemList(state = listState, empty = empty?.takeIf { contacts.isEmpty() }, index = grouped) {
             items(list.rows, key = { it.key }) { row ->
                 when (row) {
                     is LetterRow.Header -> JumpMarker(row.letter, MarkerShape.Row, jump)
@@ -132,6 +188,7 @@ private fun ContactList(app: GemApp, contacts: List<Contact>, grouped: Boolean, 
                     }
                 }
             }
+            after()
         }
         // The same index the library lists use, kept clear of the bottom bar as they are.
         if (grouped) LetterIndex(jump, Modifier.align(Alignment.CenterEnd).padding(bottom = listFoot()))

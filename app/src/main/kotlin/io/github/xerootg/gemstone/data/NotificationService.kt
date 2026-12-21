@@ -113,9 +113,14 @@ class NotificationService : NotificationListenerService() {
         grouped.getOrPut(owner) { ArrayList() } += Note(sbn.key, title, text, sbn.postTime)
     }
 
-    /** False for the things that are not news: playback and other ongoing status, group wrappers. */
+    /**
+     * False for the things that are not news: playback and other ongoing status, group wrappers,
+     * and the launcher's own (paused playback, keeping items), which would otherwise be counted
+     * against its own apps, such as the calculator, in the lists.
+     */
     private fun isNews(sbn: StatusBarNotification): Boolean =
-        !sbn.isOngoing && sbn.notification.flags and Notification.FLAG_GROUP_SUMMARY == 0
+        !sbn.isOngoing && sbn.notification.flags and Notification.FLAG_GROUP_SUMMARY == 0 &&
+            !(sbn.packageName == packageName && sbn.user == Process.myUserHandle())
 
     private fun ownerOf(sbn: StatusBarNotification, users: UserManager): String =
         "${sbn.packageName}#${users.getSerialNumberForUser(sbn.user)}"

@@ -63,11 +63,21 @@ class FakeContacts : ContentProvider() {
         return when {
             path.take(2) == listOf("contacts", "lookup") ->
                 MatrixCursor(arrayOf("_id")).apply { lookups[path[2]]?.let { addRow(arrayOf(it)) } }
-            path.firstOrNull() == "raw_contacts" -> MatrixCursor(arrayOf("_id", "account_type")).apply {
-                rows.filter { it.contact.toString() == args?.firstOrNull() }.distinctBy { it.raw }.forEach { addRow(arrayOf(it.raw, it.account)) }
+            path.firstOrNull() == "raw_contacts" -> MatrixCursor(projection ?: arrayOf("_id", "account_type")).apply {
+                // One contact's raw contacts when asked for one, else everyone's.
+                rows.filter { args == null || it.contact.toString() == args.firstOrNull() }.distinctBy { it.raw }.forEach { row ->
+                    addRow((projection ?: arrayOf("_id", "account_type")).map { column ->
+                        when (column) {
+                            "_id" -> row.raw
+                            "contact_id" -> row.contact
+                            "account_type" -> row.account
+                            else -> null
+                        }
+                    }.toTypedArray())
+                }
             }
             path.firstOrNull() == "data" -> MatrixCursor(projection!!).apply {
-                rows.filter { it.contact.toString() == args?.firstOrNull() }.forEach { row ->
+                rows.filter { args == null || it.contact.toString() == args.firstOrNull() }.forEach { row ->
                     addRow(
                         projection.map { column ->
                             when (column) {
