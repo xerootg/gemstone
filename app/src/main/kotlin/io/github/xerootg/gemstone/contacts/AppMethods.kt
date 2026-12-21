@@ -49,7 +49,7 @@ interface AppLook {
 enum class AppPresence { Ready, Off, Missing }
 
 /** The kinds of row every contact can carry, which the contact page shows in its own way or not at all. */
-private val CommonKinds = setOf(
+internal val CommonKinds = setOf(
     "name", "phone_v2", "email_v2", "photo", "organization", "nickname", "note", "postal-address_v2",
     "group_membership", "website", "im", "sip_address", "contact_event", "relation", "identity",
 ).mapTo(HashSet()) { "vnd.android.cursor.item/$it" }
@@ -119,6 +119,33 @@ fun openIntent(dataId: Long, mime: String, pkg: String): Intent =
     Intent(Intent.ACTION_VIEW)
         .setDataAndType(ContentUris.withAppendedId(ContactsContract.Data.CONTENT_URI, dataId), mime)
         .setPackage(pkg)
+
+/** One raw contact as the provider gives it: its id, the contact it is part of, and the account type that added it. */
+class RawRow(val id: Long, val contactId: Long, val accountType: String?)
+
+/**
+ * The contacts each installed app reaches: app package to contact ids, from every raw contact
+ * ([raws]) and the kinds of row ([kinds], raw contact id to MIME type) that are not common to all
+ * contacts. A contact counts for an app when an account the app owns gave it a kind of row the app's
+ * own screen opens for this launcher (one that needs a permission it lacks does not count, so
+ * nobody is listed who cannot be opened); the app is asked once per kind. Apps come in the order
+ * first met; an app turned off or not installed reaches nobody.
+ */
+fun reachFrom(raws: List<RawRow>, kinds: List<Pair<Long, String>>, phone: AppLook): Map<String, Set<Long>> {
+    val look = Remembered(phone)
+    val byRaw = raws.associateBy { it.id }
+    val opened = HashMap<String, Boolean>()
+    val found = LinkedHashMap<String, MutableSet<Long>>()
+    for ((rawId, mime) in kinds) {
+        if (mime in CommonKinds) continue
+        val raw = byRaw[rawId] ?: continue
+        val pkg = raw.accountType?.let(look::ownerOf) ?: continue
+        if (look.presence(pkg) != AppPresence.Ready) continue
+        if (!opened.getOrPut("$pkg|$mime") { look.opens(openIntent(0, mime, pkg)) == Opens.Yes }) continue
+        found.getOrPut(pkg) { LinkedHashSet() } += raw.contactId
+    }
+    return found
+}
 
 /** The pin for [method] on [contact]'s page. */
 fun methodPin(lookup: String, name: String, method: AppMethod) =

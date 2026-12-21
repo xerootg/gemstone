@@ -38,6 +38,30 @@ class ContactApps(private val context: Context, private val look: AppLook = Phon
         }
     }
 
+    /**
+     * The contacts each installed app reaches, by app package (see [reachFrom]); empty without
+     * access or when the contacts cannot be read. One pass over the raw contacts and the kinds of
+     * row that are not common to all, so it costs the same however many people there are.
+     */
+    suspend fun reach(): Map<String, Set<Long>> = withContext(Dispatchers.IO) {
+        if (!granted) return@withContext emptyMap()
+        try {
+            val raws = ArrayList<RawRow>()
+            ask(RawContacts.CONTENT_URI, arrayOf(RawContacts._ID, RawContacts.CONTACT_ID, RawContacts.ACCOUNT_TYPE), "${RawContacts.DELETED} = 0").use { cursor ->
+                while (cursor.moveToNext()) raws += RawRow(cursor.getLong(0), cursor.getLong(1), cursor.getString(2))
+            }
+            val kinds = ArrayList<Pair<Long, String>>()
+            val common = CommonKinds.joinToString(",") { "'$it'" }
+            ask(Data.CONTENT_URI, arrayOf(Data.RAW_CONTACT_ID, Data.MIMETYPE), "${Data.MIMETYPE} NOT IN ($common)").use { cursor ->
+                while (cursor.moveToNext()) kinds += cursor.getLong(0) to (cursor.getString(1) ?: continue)
+            }
+            reachFrom(raws, kinds, look)
+        } catch (e: Exception) {
+            Log.w(TAG, "contacts unreadable (${e.javaClass.simpleName})")
+            emptyMap()
+        }
+    }
+
     /** Whether [pkg] is on the phone and on, turned off, or not there; asked off the main thread. */
     suspend fun presence(pkg: String): AppPresence = withContext(Dispatchers.IO) { look.presence(pkg) }
 
