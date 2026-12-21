@@ -103,7 +103,7 @@ fun ContactsScreen(app: GemApp, requestAccess: () -> Unit, onOpen: (Contact) -> 
                 page == 1 -> ContactList(app, favourites, grouped = false, empty = "star a contact to see it here", onOpen = onOpen)
                 else -> sections.getOrNull(page - 2)?.let { section ->
                     val people = remember(contacts, section) { contacts.filter { it.id in section.contactIds } }
-                    ContactList(app, people, grouped = true, empty = "nobody here yet".takeIf { section.links.isEmpty() }, onOpen = onOpen) {
+                    ContactList(app, people, grouped = people.isNotEmpty(), empty = "nobody here yet".takeIf { section.links.isEmpty() }, onOpen = onOpen) {
                         if (section.links.isNotEmpty()) {
                             val entry = entryOf(apps, section.pkg)
                             if (entry != null) items(section.links, key = { "l${it.id}" }) { ChatLinkRow(app, it, entry) }
@@ -127,17 +127,22 @@ private fun rememberAppSections(app: GemApp): List<AppSection> {
     val links by app.chatLinks.store.items.collectAsState()
     val unreadable by app.chatLinks.store.unreadable.collectAsState()
     val returns = rememberReturns()
-    val reach by produceState<Map<String, Set<Long>>>(emptyMap(), contacts, apps, returns) { value = app.contactApps.reach() }
-    val presence by produceState<Map<String, AppPresence>>(emptyMap(), apps, returns) {
-        val pkgs = (ChatApp.entries.flatMap { it.packages } + apps.map { it.component.packageName }).distinct()
-        value = pkgs.associateWith { app.contactApps.presence(it) }
+    // Starts from what was last found, never from nothing: a pivot shown a shorter list of pages
+    // would forget which one the owner was on. Not keyed on the contacts, which reload on every
+    // return and would scan twice.
+    val reached by produceState(app.contactApps.reached, apps, returns) {
+        val reach = app.contactApps.reach()
+        val pkgs = (ChatApp.entries.flatMap { it.packages } + reach.keys).distinct()
+        value = ContactApps.Reached(reach, pkgs.associateWith { app.contactApps.presence(it) }).also { app.contactApps.reached = it }
     }
-    return remember(reach, links, unreadable, apps, presence) {
+    return remember(reached, contacts, links, unreadable, apps) {
         appSections(
-            reach,
+            reached.reach,
             if (unreadable) emptyList() else links.orEmpty(),
             nameOf = { pkg -> entryOf(apps, pkg)?.label },
-            installed = { pkg -> presence[pkg] == AppPresence.Ready && entryOf(apps, pkg) != null },
+            installed = { pkg -> reached.presence[pkg] == AppPresence.Ready && entryOf(apps, pkg) != null },
+            // Until the contacts are read there is nothing to hold the pages against.
+            known = contacts.takeIf { it.isNotEmpty() }?.mapTo(HashSet()) { it.id },
         )
     }
 }

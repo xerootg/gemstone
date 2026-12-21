@@ -25,6 +25,16 @@ import kotlinx.coroutines.withContext
  * row ever reaches the log.
  */
 class ContactApps(private val context: Context, private val look: AppLook = PhoneAppLook(context)) {
+    /**
+     * What the apps' pages last found (see [reach] and [presence]), kept for the launcher's life so
+     * the contacts page comes back with its pages in place: a page that starts with fewer would let
+     * the pivot forget which one the owner was on.
+     */
+    @Volatile var reached: Reached = Reached(emptyMap(), emptyMap())
+
+    /** Which contacts each app reaches, and which of its packages are on and which are not. */
+    data class Reached(val reach: Map<String, Set<Long>>, val presence: Map<String, AppPresence>)
+
     private val granted get() = context.checkSelfPermission(Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED
 
     /** The contact [contactId]'s ways to reach them through apps; empty without access or when the contacts cannot be read. */
@@ -48,7 +58,8 @@ class ContactApps(private val context: Context, private val look: AppLook = Phon
         try {
             val raws = ArrayList<RawRow>()
             ask(RawContacts.CONTENT_URI, arrayOf(RawContacts._ID, RawContacts.CONTACT_ID, RawContacts.ACCOUNT_TYPE), "${RawContacts.DELETED} = 0").use { cursor ->
-                while (cursor.moveToNext()) raws += RawRow(cursor.getLong(0), cursor.getLong(1), cursor.getString(2))
+                // A raw contact not yet joined to a contact has no contact id, and reaches nobody.
+                while (cursor.moveToNext()) if (!cursor.isNull(1)) raws += RawRow(cursor.getLong(0), cursor.getLong(1), cursor.getString(2))
             }
             val kinds = ArrayList<Pair<Long, String>>()
             val common = CommonKinds.joinToString(",") { "'$it'" }

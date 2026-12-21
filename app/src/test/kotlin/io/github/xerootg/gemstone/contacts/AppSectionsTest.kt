@@ -78,8 +78,8 @@ class AppSectionsTest {
     }
 
     private val names = mapOf(SignalPkg to "Signal", WhatsAppPkg to "WhatsApp", DiscordPkg to "Discord")
-    private fun sections(reach: Map<String, Set<Long>>, links: List<ChatLink>, installed: Set<String>) =
-        appSections(reach, links, names::get) { it in installed }
+    private fun sections(reach: Map<String, Set<Long>>, links: List<ChatLink>, installed: Set<String>, known: Set<Long>? = null) =
+        appSections(reach, links, names::get, { it in installed }, known)
 
     private val discordLink = ChatLink("d1", "ana", "discord", "https://discord.com/channels/@me/123")
 
@@ -101,5 +101,22 @@ class AppSectionsTest {
     @Test
     fun anAppWithNothingToShowHasNoPage() {
         assertEquals(emptyList<AppSection>(), sections(emptyMap(), emptyList(), setOf(SignalPkg, DiscordPkg)))
+    }
+
+    @Test
+    fun peopleTheListDoesNotHoldLeaveNoPage() {
+        val reach = mapOf(SignalPkg to setOf(7L), WhatsAppPkg to setOf(99L))
+        val found = sections(reach, emptyList(), setOf(SignalPkg, WhatsAppPkg), known = setOf(7L, 8L))
+        assertEquals(listOf("Signal"), found.map { it.label })
+        assertEquals(setOf(7L), found[0].contactIds)
+    }
+
+    @Test
+    fun aLinkShowsOnThePageOfThePackageItWasAddedFrom() {
+        val business = "com.whatsapp.w4b"
+        val link = ChatLink("w1", "shop", "whatsapp", "https://wa.me/15550100", business)
+        val found = sections(emptyMap(), listOf(link), setOf(WhatsAppPkg, business))
+        assertEquals(listOf(business), found.map { it.pkg })
+        assertEquals(listOf(link), found[0].links)
     }
 }
