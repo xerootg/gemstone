@@ -2,6 +2,10 @@ package io.github.xerootg.gemstone.settings
 
 import android.os.Build
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.requiredSize
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.Alignment
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -31,7 +35,12 @@ import io.github.xerootg.gemstone.earbuds.capod.ListeningMode
 import io.github.xerootg.gemstone.earbuds.earLines
 import io.github.xerootg.gemstone.earbuds.earPauseRowBlocked
 import io.github.xerootg.gemstone.earbuds.earbudsName
+import io.github.xerootg.gemstone.earbuds.modeIcon
 import io.github.xerootg.gemstone.earbuds.modeLabel
+import io.github.xerootg.gemstone.earbuds.capod.EarbudModel
+import io.github.xerootg.gemstone.ui.GemIcon
+import io.github.xerootg.gemstone.ui.GlyphMark
+import io.github.xerootg.gemstone.ui.RowPicture
 import io.github.xerootg.gemstone.earbuds.modeRows
 import io.github.xerootg.gemstone.earbuds.partLines
 import io.github.xerootg.gemstone.earbuds.settingGroups
@@ -139,46 +148,7 @@ internal fun EarbudsPage(app: GemApp, requestAccess: () -> Unit) {
     }
 
     Heading("noise control", gap = GroupGap)
-    val rows = modeRows(model, access, present, link, sdk)
-    val reported = (link as? LinkState.Open)?.mode
-    // The mode last tapped, until the set reports it; whether it has waited too long; and a count
-    // of taps, so tapping the same mode again starts the wait again.
-    var asked by remember { mutableStateOf<ListeningMode?>(null) }
-    var unanswered by remember { mutableStateOf(false) }
-    var taps by remember { mutableIntStateOf(0) }
-    val linkOpen = link is LinkState.Open
-    // Taken, the connection gone, or the set reporting some other mode after the wait ran out:
-    // the tap is settled and the set's own report stands.
-    LaunchedEffect(taps, reported, linkOpen) {
-        if (asked != null && (asked == reported || !linkOpen || unanswered)) {
-            asked = null
-            unanswered = false
-        }
-    }
-    // The wait runs from the tap alone, so a report of another mode meanwhile does not extend it.
-    LaunchedEffect(taps) {
-        if (asked == null) return@LaunchedEffect
-        delay(ModeAnswerMs)
-        if (asked != null) unanswered = true
-    }
-    // Until the set says its mode none is marked, so none looks chosen; a tapped mode is marked at
-    // once, so the tap is seen while the set changes, and once the set has not taken it in time the
-    // mode it reports is marked again.
-    ChoiceGroup(
-        rows.map { ChoiceOption(it.mode, it.label, blocked = shownReason(it.blocked)) },
-        chosen = if (asked != null && !unanswered) asked else reported,
-    ) { mode ->
-        asked = mode
-        unanswered = false
-        taps++
-        earbuds.setMode(mode)
-    }
-    asked?.let { mode ->
-        Explain(
-            if (unanswered) "the earbuds did not change to ${modeLabel(mode)}. try again." else waiting("changing to ${modeLabel(mode)}…"),
-            Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-        )
-    }
+    NoiseModeChoices(earbuds, model, access, present, link, sdk)
 
     Heading("pause when an earbud comes out", gap = GroupGap)
     Explain("this launcher's music pauses, and plays again when the earbud goes back in.", top = 4f)
@@ -290,3 +260,71 @@ private fun batteryLine(line: PartLine): String {
     val battery = line.battery ?: return "${line.name}, no reading"
     return "${line.name} ${battery.percent}%" + if (battery.charging == true) ", charging" else ""
 }
+
+/**
+ * A set's noise control modes as rows, each with its icon before its name, so the round control
+ * on now playing can be read from them; a tap asks the set for that mode. Used on the earbuds page
+ * and on the playback page, each of which holds the set's direct connection open while it is up.
+ */
+@Composable
+internal fun NoiseModeChoices(earbuds: Earbuds, model: EarbudModel?, access: EarbudsAccess, present: Boolean, link: LinkState, sdk: Int) {
+    val rows = modeRows(model, access, present, link, sdk)
+    val reported = (link as? LinkState.Open)?.mode
+    // The mode last tapped, until the set reports it; whether it has waited too long; and a count
+    // of taps, so tapping the same mode again starts the wait again.
+    var asked by remember { mutableStateOf<ListeningMode?>(null) }
+    var unanswered by remember { mutableStateOf(false) }
+    var taps by remember { mutableIntStateOf(0) }
+    val linkOpen = link is LinkState.Open
+    // Taken, the connection gone, or the set reporting some other mode after the wait ran out:
+    // the tap is settled and the set's own report stands.
+    LaunchedEffect(taps, reported, linkOpen) {
+        if (asked != null && (asked == reported || !linkOpen || unanswered)) {
+            asked = null
+            unanswered = false
+        }
+    }
+    // The wait runs from the tap alone, so a report of another mode meanwhile does not extend it.
+    LaunchedEffect(taps) {
+        if (asked == null) return@LaunchedEffect
+        delay(ModeAnswerMs)
+        if (asked != null) unanswered = true
+    }
+    // Until the set says its mode none is marked, so none looks chosen; a tapped mode is marked at
+    // once, so the tap is seen while the set changes, and once the set has not taken it in time the
+    // mode it reports is marked again.
+    ChoiceGroup(
+        rows.map { ChoiceOption(it.mode, it.label, blocked = shownReason(it.blocked), leading = { ModeMark(it.mode) }) },
+        chosen = if (asked != null && !unanswered) asked else reported,
+    ) { mode ->
+        asked = mode
+        unanswered = false
+        taps++
+        earbuds.setMode(mode)
+    }
+    asked?.let { mode ->
+        Explain(
+            if (unanswered) "the earbuds did not change to ${modeLabel(mode)}. try again." else waiting("changing to ${modeLabel(mode)}…"),
+            Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+        )
+    }
+}
+
+/** A mode's icon as a row shows it before the name. */
+@Composable
+internal fun ModeMark(mode: ListeningMode) = NoiseMark(modeIcon(mode))
+
+/**
+ * A noise control icon in a row picture's room. Drawn larger than the room, overflowing it evenly,
+ * since an icon fills only the middle of its box (its radius is 0.17 of it, made for a ring round
+ * it) and these icons' waves reach 1.6 radii out, so they end up just inside the room.
+ */
+@Composable
+internal fun NoiseMark(icon: GemIcon) {
+    val drawn = gemUnits(RowPicture * NoiseMarkScale)
+    Box(Modifier.size(gemUnits(RowPicture)), contentAlignment = Alignment.Center) {
+        GlyphMark(icon, drawn, LocalPalette.current.text, Modifier.requiredSize(drawn))
+    }
+}
+
+private const val NoiseMarkScale = 1.8f

@@ -99,40 +99,81 @@ object Glyphs {
         GemIcon.HeartFull -> Glyph(listOf(heartLine()))
         GemIcon.HeartBroken -> brokenHeart()
         GemIcon.Mix -> mix()
-        GemIcon.NoiseOff -> noiseOff()
-        // The listener walled in by a closed ring: sound kept out.
-        GemIcon.NoiseCancelling -> Glyph(listOf(listener()) + band(arc(pt(0f, 0f), NoiseRing, 0f, 360f).dropLast(1), Half, closed = true))
-        // The ring broken all round, so sound passes through.
-        GemIcon.NoiseTransparency -> Glyph(listOf(listener()) + dashes((0 until 8).map { 22.5f + 45f * it }))
-        // Half of each: closed on the left, broken on the right, as the mode moves between the two.
-        GemIcon.NoiseAdaptive -> Glyph(listOf(listener()) + band(arc(pt(0f, 0f), NoiseRing, 90f, 270f), Half) + dashes(listOf(-45f, 0f, 45f)))
+        // Noise control: the listener, head and shoulders, with sound beside them, and what the
+        // earbuds put between the two. Off: the listener alone, nothing done to what they hear.
+        GemIcon.NoiseOff -> Glyph(listener())
+        // Cancelling: a closed wall round the listener, the sound kept outside it.
+        GemIcon.NoiseCancelling -> Glyph(listener() + wall(0f, 360f) + waves(Outer))
+        // Transparency: no wall, the sound coming right in to the listener.
+        GemIcon.NoiseTransparency -> Glyph(listener() + waves(Inner) + waves(Outer))
+        // Adaptive: walled on one side and open on the other, as it lets in what matters.
+        GemIcon.NoiseAdaptive -> Glyph(listener() + wall(180f - WallSpan, 180f + WallSpan) + waves(Outer) + wave(Inner, 1f))
+        GemIcon.Sleep -> moon()
     }
 
-    // Noise control's four icons share one picture: a dot for the listener inside a ring for what
-    // stands between them and the world, its radius [NoiseRing]. The ring is broken into dashes of
-    // [DashSpan] degrees each where sound comes through.
-    private const val NoiseRing = 1f
-    private const val DashSpan = 18f
+    // Noise control's icons share one picture: the listener in the middle, head and shoulders; the
+    // wall at [WallRing] where the earbuds keep sound out; and sound as waves arriving from either
+    // side, curved toward the listener (the other way from mix's waves, which go out). Waves stand
+    // at [Inner], reaching the listener, and at [Outer], outside the wall.
+    private const val WallRing = 1.07f
+    private const val Inner = 0.98f
+    private const val Outer = 1.47f
+    private const val WaveBend = 1f
+    private const val WaveSpan = 24f
+    private const val WallSpan = 62f
 
-    private fun listener(): GlyphOutline = arc(pt(0f, 0f), 0.32f, 0f, 360f).dropLast(1)
+    /** Head and shoulders, filled, clear of the wall all round. */
+    private fun listener(): List<GlyphOutline> = listOf(
+        arc(pt(0f, -0.4f), 0.32f, 0f, 360f).dropLast(1),
+        arc(pt(0f, 0.6f), 0.54f, 180f, 360f),
+    )
 
-    /** Short pieces of the noise ring, one centred on each of [centres] degrees. */
-    private fun dashes(centres: List<Float>): List<GlyphOutline> =
-        centres.flatMap { c -> band(arc(pt(0f, 0f), NoiseRing, c - DashSpan / 2f, c + DashSpan / 2f, steps = 8), Half) }
+    /** The wall from [from] to [to] degrees; all the way round it is a ring. */
+    private fun wall(from: Float, to: Float): List<GlyphOutline> =
+        if (to - from >= 360f) band(arc(pt(0f, 0f), WallRing, 0f, 360f).dropLast(1), Half, closed = true) else band(arc(pt(0f, 0f), WallRing, from, to), Half)
 
     /**
-     * Off: the ring struck through by a slash from upper left to lower right, with no listener
-     * inside. The ring stops short either side of the slash, so no line lies over another.
+     * One wave of sound [reach] out from the middle, on the left for a negative [side] and the
+     * right for a positive one: part of a circle whose centre lies further out, so it bows in.
      */
-    private fun noiseOff(): Glyph {
-        val gap = 30f
-        val reach = 1.15f
-        val d = reach / sqrt(2f)
-        return Glyph(
-            band(arc(pt(0f, 0f), NoiseRing, 45f + gap, 225f - gap), Half) +
-                band(arc(pt(0f, 0f), NoiseRing, 225f + gap, 405f - gap), Half) +
-                band(listOf(pt(-d, -d), pt(d, d)), Half),
-        )
+    private fun wave(reach: Float, side: Float): List<GlyphOutline> {
+        val centre = pt(side * (reach + WaveBend), 0f)
+        val facing = if (side < 0f) 0f else 180f
+        return band(arc(centre, WaveBend, facing - WaveSpan, facing + WaveSpan), Half)
+    }
+
+    /** Waves at [reach] on both sides. */
+    private fun waves(reach: Float): List<GlyphOutline> = wave(reach, -1f) + wave(reach, 1f)
+
+    /**
+     * Sleep: a crescent moon, its horns to the upper right. The outline runs round the outside of
+     * the full circle away from the bite, then back along the bite's edge.
+     */
+    private fun moon(): Glyph {
+        val r = 0.95f
+        val bite = pt(0.48f, -0.4f)
+        val br = 0.74f
+        val d = bite.length
+        val u = bite.unit()
+        val n = u.normal()
+        val along = (r * r - br * br + d * d) / (2f * d)
+        val h = sqrt(r * r - along * along)
+        val p1 = u * along + n * h
+        val p2 = u * along - n * h
+        val origin = pt(0f, 0f)
+        val outer = arcThrough(origin, r, p1, p2, u * -1f)
+        val inner = arcThrough(bite, br, p2, p1, origin - bite)
+        return Glyph(listOf(outer.dropLast(1) + inner.dropLast(1)))
+    }
+
+    /** The arc about [centre] of [radius] from [from] to [to] that passes the side [toward] points at. */
+    private fun arcThrough(centre: GlyphPoint, radius: Float, from: GlyphPoint, to: GlyphPoint, toward: GlyphPoint): List<GlyphPoint> {
+        fun deg(v: GlyphPoint) = (kotlin.math.atan2(v.y, v.x) * 180f / PI.toFloat())
+        val a = deg(from - centre)
+        fun after(x: Float): Float = a + ((x - a) % 360f + 360f) % 360f
+        val b = after(deg(to - centre))
+        val way = after(deg(toward))
+        return if (way <= b) arc(centre, radius, a, b) else arc(centre, radius, a, b - 360f)
     }
 
     /**

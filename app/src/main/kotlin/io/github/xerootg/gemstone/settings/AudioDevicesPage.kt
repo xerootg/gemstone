@@ -20,6 +20,7 @@ import io.github.xerootg.gemstone.audiodev.ConnectedAudioDevice
 import io.github.xerootg.gemstone.audiodev.DeviceLinkState
 import io.github.xerootg.gemstone.audiodev.MetroEqPlane
 import io.github.xerootg.gemstone.audiodev.MetroRangeSlider
+import io.github.xerootg.gemstone.audiodev.vendorModeIcon
 import io.github.xerootg.gemstone.earbuds.EarbudsAccess
 import io.github.xerootg.gemstone.earbuds.LinkUser
 import io.github.xerootg.gemstone.ui.AllLines
@@ -238,6 +239,7 @@ private fun VendorDeviceContent(
                     name = mode.name.lowercase(),
                     blocked = linkBlockedReason,
                     showReason = false,
+                    leading = { NoiseMark(vendorModeIcon(mode.iconKind)) },
                 )
             },
             chosen = if (activeState.modeCustom) null else activeState.activeModeId,

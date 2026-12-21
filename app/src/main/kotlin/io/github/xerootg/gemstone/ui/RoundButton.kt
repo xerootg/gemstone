@@ -4,6 +4,7 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
@@ -51,7 +52,7 @@ import androidx.compose.ui.unit.DpSize
 import io.github.xerootg.gemstone.motion.GemMotion
 import kotlinx.coroutines.delay
 
-enum class GemIcon { Play, Pause, Add, Back, Forward, Shuffle, Repeat, Previous, Next, Send, VolumeUp, VolumeDown, Heart, HeartFull, HeartBroken, FromStart, JumpBack, JumpAhead, Install, Remove, Open, More, ZoomIn, ZoomOut, Mix, NoiseOff, NoiseCancelling, NoiseTransparency, NoiseAdaptive, Done }
+enum class GemIcon { Play, Pause, Add, Back, Forward, Shuffle, Repeat, Previous, Next, Send, VolumeUp, VolumeDown, Heart, HeartFull, HeartBroken, FromStart, JumpBack, JumpAhead, Install, Remove, Open, More, ZoomIn, ZoomOut, Mix, NoiseOff, NoiseCancelling, NoiseTransparency, NoiseAdaptive, Sleep, Done }
 
 /**
  * Sizes of one kind of round button, in units: the touch cell, the icon's box, the hairline
@@ -167,6 +168,8 @@ class RoundSpec(
  * [enabled] says, and a tap on its ring (or, with none, its icon's box) calls [backTap] instead of
  * [onClick], with no halo and nothing for a screen reader, as a tap anywhere else drawn on a layer
  * at the back would; a tap on the rest of its cell, where nothing is drawn, passes to what is under it.
+ * [onHold], with [holdLabel] for a screen reader, is what a long press does; it works while the
+ * button is greyed too.
  */
 @Composable
 fun RoundButton(
@@ -184,6 +187,8 @@ fun RoundButton(
     caption: String? = null,
     iconOffset: DpOffset = DpOffset.Zero,
     backTap: (() -> Unit)? = null,
+    onHold: (() -> Unit)? = null,
+    holdLabel: String? = null,
     onClick: () -> Unit,
 ) {
     val palette = LocalPalette.current
@@ -207,7 +212,21 @@ fun RoundButton(
             .then(
                 if (backTap == null) {
                     Modifier
-                        .clickable(source, indication = null, enabled = enabled, onClick = onClick)
+                        .then(
+                            if (onHold == null) {
+                                Modifier.clickable(source, indication = null, enabled = enabled, onClick = onClick)
+                            } else {
+                                // A hold works even while a tap cannot: it opens somewhere else, not the button's own action.
+                                // Greyed, a press lights nothing (its own source) and a screen reader hears the tap as unavailable.
+                                Modifier.combinedClickable(
+                                    if (enabled) source else backSource,
+                                    indication = null,
+                                    onClickLabel = if (enabled) null else "unavailable",
+                                    onLongClickLabel = holdLabel,
+                                    onLongClick = onHold,
+                                ) { if (enabled) onClick() }
+                            },
+                        )
                         .semantics { if (description != null) contentDescription = description }
                 } else {
                     // Nothing for a screen reader; the tap is taken by the drawn button below.
