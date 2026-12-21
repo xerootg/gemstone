@@ -10,6 +10,8 @@ import kotlinx.serialization.json.Json
 /**
  * What has rung and waits for the owner: an alarm ([alarmId]) or the timer (null), ringing from
  * [since] by the phone's clock, or after a snooze sleeping until [againAt], when it rings again.
+ * One waits in front at a time ([ClockStore.waiting]); an alarm sleeping after a snooze that
+ * something else overtakes waits behind it ([ClockStore.sleepers]).
  */
 @Serializable
 data class Waiting(val alarmId: String?, val since: Long, val againAt: Long? = null) {
@@ -20,7 +22,7 @@ data class Waiting(val alarmId: String?, val since: Long, val againAt: Long? = n
     val limitMs: Long get() = if (alarmId == null) 5 * 60 * 1000L else 10 * 60 * 1000L
 }
 
-/** The alarm Android was last asked to ring, and the minute it was due. */
+/** An alarm Android was asked to ring, and the minute it was due. */
 @Serializable
 data class Planned(val alarmId: String, val at: Long)
 
@@ -53,10 +55,15 @@ class ClockStore(private val settings: KeyValues, private val state: KeyValues) 
     val stopwatch: StateFlow<Stopwatch> = _stopwatch
 
     private val _waiting = MutableStateFlow(read<Waiting>(state, KEY_WAITING))
+
+    /** What waits for the owner now: ringing, or sleeping after a snooze. Null while nothing does. */
     val waiting: StateFlow<Waiting?> = _waiting
 
-    private val _due = MutableStateFlow(read<Planned>(state, KEY_DUE))
-    val due: StateFlow<Planned?> = _due
+    private val _sleepers = MutableStateFlow(readSleepers())
+    val sleepers: StateFlow<List<Waiting>> = _sleepers
+
+    private val _due = MutableStateFlow(readDue())
+    val due: StateFlow<List<Planned>> = _due
 
     /** The alarms read again from what is saved now. */
     fun reload() {
@@ -86,10 +93,20 @@ class ClockStore(private val settings: KeyValues, private val state: KeyValues) 
         _waiting.value = waiting
     }
 
-    internal fun due(due: Planned?) {
-        state.put(KEY_DUE, due?.let { json.encodeToString(it) })
+    internal fun sleepers(sleepers: List<Waiting>) {
+        state.put(KEY_SLEEPERS, sleepers.takeIf { it.isNotEmpty() }?.let { json.encodeToString(it) })
+        _sleepers.value = sleepers
+    }
+
+    /** Every alarm Android is asked to ring, the first due first; see [Planned]. */
+    internal fun due(due: List<Planned>) {
+        state.put(KEY_DUE, due.takeIf { it.isNotEmpty() }?.let { json.encodeToString(it) })
         _due.value = due
     }
+
+    private fun readSleepers(): List<Waiting> = read<List<Waiting>>(state, KEY_SLEEPERS).orEmpty()
+
+    private fun readDue(): List<Planned> = read<List<Planned>>(state, KEY_DUE).orEmpty()
 
     // Alarms saved twice under one id, as a hand-edited file can hold, read once: the list keys
     // its rows by id, and a repeated key would fail it.
@@ -119,6 +136,7 @@ class ClockStore(private val settings: KeyValues, private val state: KeyValues) 
 
         /** What waits for the owner and what Android was asked to ring, kept apart from the settings. */
         const val KEY_WAITING = "waiting"
+        const val KEY_SLEEPERS = "sleepers"
         const val KEY_DUE = "due"
     }
 }

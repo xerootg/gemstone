@@ -82,6 +82,28 @@ class ClockWordsTest {
     }
 
     @Test
+    fun anAlarmAsleepBehindSomethingElseIsStillNamed() {
+        val asleep = Waiting("a", 0L, againAt = whenIs(7, 40))
+        // The timer waiting in front: the strip names the sleep behind it, not the timer.
+        val timer = Timer(1L)
+        assertEquals("rings again at 7:40 am", ClockLines.caption(ClockSection.Alarms, due, Waiting(null, 0L), timer, now, false, us, sleeping = listOf(asleep)))
+        assertEquals("time is up", ClockLines.caption(ClockSection.Timer, due, Waiting(null, 0L), timer, now, false, us, sleeping = listOf(asleep)))
+        // With nothing in front, the one asleep is in front itself.
+        assertEquals("rings again at 7:40 am", ClockLines.caption(ClockSection.Alarms, due, asleep, timer, now, false, us))
+        assertEquals("snoozed, rings again at 7:40 am · wake up", ClockLines.alarm(alarm, null, york, false, us, sleeping = listOf(asleep)))
+        // An alarm asleep behind another's ring is not mistaken for the other.
+        assertEquals("on · weekdays · wake up", ClockLines.alarm(alarm.copy(id = "other"), null, york, false, us, sleeping = listOf(asleep)))
+    }
+
+    @Test
+    fun severalAlarmsMissedAtOnceAreNamedInOneLine() {
+        assertEquals(Words("", ""), RingWords.missedMany(emptyList()))
+        val one = RingWords.missed("a", alarm, "", false, us)
+        assertEquals(one, RingWords.missedMany(listOf(one)))
+        assertEquals(Words("2 alarms missed", "wake up · 7:30 am, 8:00 am"), RingWords.missedMany(listOf(one, Words("alarm missed", "8:00 am"))))
+    }
+
+    @Test
     fun anAlarmRowSaysOnOrOffThenItsDaysThenItsName() {
         assertEquals("on · weekdays · wake up", ClockLines.alarm(alarm, null, york, is24 = false, locale = us))
         assertEquals("off · weekdays", ClockLines.alarm(alarm.copy(on = false, name = " "), null, york, is24 = false, locale = us))

@@ -64,11 +64,25 @@ internal fun rememberWhile(moving: Boolean, read: () -> Long): Long {
 
 /** The lines the clock writes under its strip and under its rows. Pure, so they can be checked without a phone. */
 object ClockLines {
-    /** The strip's line on [section]: what is ringing or sleeping after a snooze, what is due next, or where the timer stands. Null where there is nothing to say. */
-    fun caption(section: ClockSection, due: Due?, waiting: Waiting?, timer: Timer, now: ZonedDateTime, is24: Boolean, locale: Locale): String? {
+    /**
+     * The strip's line on [section]: what is ringing or sleeping after a snooze (in front, or
+     * behind what waits in front), what is due next, or where the timer stands. Null where there
+     * is nothing to say.
+     */
+    fun caption(
+        section: ClockSection,
+        due: Due?,
+        waiting: Waiting?,
+        timer: Timer,
+        now: ZonedDateTime,
+        is24: Boolean,
+        locale: Locale,
+        sleeping: List<Waiting> = emptyList(),
+    ): String? {
         if (section == ClockSection.Alarms) {
-            if (waiting?.alarmId != null) {
-                val againAt = waiting.againAt
+            val ring = waiting?.takeIf { it.alarmId != null } ?: sleeping.firstOrNull()
+            if (ring != null) {
+                val againAt = ring.againAt
                 return if (againAt == null) "ringing" else "rings again at ${clock(againAt, now.zone, is24, locale)}"
             }
             return due?.let { "next: ${AlarmRules.dueLine(it, now, is24, locale)}" }
@@ -84,12 +98,13 @@ object ClockLines {
 
     /**
      * An alarm row's line: on or off first, then its days, then its name. Ringing, or sleeping
-     * after a snooze, it says that in place of its days and its state: a one-time alarm is
-     * switched off as it rings, which its line should not say while it does.
+     * after a snooze (in front or behind), it says that in place of its days and its state: a
+     * one-time alarm is switched off as it rings, which its line should not say while it does.
      */
-    fun alarm(alarm: Alarm, waiting: Waiting?, zone: ZoneId, is24: Boolean, locale: Locale): String {
-        val rings = waiting?.alarmId == alarm.id
-        val againAt = waiting?.takeIf { it.alarmId == alarm.id }?.againAt
+    fun alarm(alarm: Alarm, waiting: Waiting?, zone: ZoneId, is24: Boolean, locale: Locale, sleeping: List<Waiting> = emptyList()): String {
+        val ring = (listOfNotNull(waiting) + sleeping).firstOrNull { it.alarmId == alarm.id }
+        val rings = ring != null
+        val againAt = ring?.againAt
         val state = when {
             !rings -> AlarmRules.days(alarm.days, locale)
             againAt == null -> "ringing"

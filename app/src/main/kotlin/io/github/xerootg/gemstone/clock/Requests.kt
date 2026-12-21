@@ -22,7 +22,17 @@ data class AlarmRequest(
 /** What another app asked with SET_TIMER: [lengthMs], or null for the clock's own page. */
 data class TimerRequest(val lengthMs: Long?, val name: String, val skipUi: Boolean)
 
-/** Reads the requests above from Android's intents (see [AlarmClock]). */
+/** How much of what another app asks for is kept: a name, and a ringtone's address, far longer than any address needs. */
+internal object Asked {
+    const val MOST_NAME = 60
+    const val MOST_ADDRESS = 2048
+}
+
+/**
+ * Reads the requests above from Android's intents (see [AlarmClock]). Any installed app can send
+ * them, as the permission their activity asks for is an ordinary one, so nothing in them is
+ * trusted: an extra of the wrong shape reads as not there, and a long name or address is cut.
+ */
 object Requests {
     /**
      * SET_ALARM. An hour outside the day is no time at all, and minutes outside the hour are
@@ -35,11 +45,11 @@ object Requests {
         return AlarmRequest(
             minuteOfDay = hour?.let { it * 60 + minute },
             days = days(intent),
-            name = intent.getStringExtra(AlarmClock.EXTRA_MESSAGE).orEmpty().trim(),
+            name = intent.getStringExtra(AlarmClock.EXTRA_MESSAGE).orEmpty().trim().take(Asked.MOST_NAME),
             sound = when {
                 ringtone == null || ringtone.isBlank() -> null
                 ringtone == AlarmClock.VALUE_RINGTONE_SILENT -> SILENT
-                else -> ringtone
+                else -> ringtone.take(Asked.MOST_ADDRESS)
             },
             vibrate = intent.getBooleanExtra(AlarmClock.EXTRA_VIBRATE, true),
             skipUi = intent.getBooleanExtra(AlarmClock.EXTRA_SKIP_UI, false),
@@ -49,12 +59,13 @@ object Requests {
     /** SET_TIMER. A length outside a day is no length at all. */
     fun timer(intent: Intent): TimerRequest = TimerRequest(
         lengthMs = intent.getIntExtra(AlarmClock.EXTRA_LENGTH, 0).takeIf { it in 1..24 * 60 * 60 }?.let { it * 1000L },
-        name = intent.getStringExtra(AlarmClock.EXTRA_MESSAGE).orEmpty().trim(),
+        name = intent.getStringExtra(AlarmClock.EXTRA_MESSAGE).orEmpty().trim().take(Asked.MOST_NAME),
         skipUi = intent.getBooleanExtra(AlarmClock.EXTRA_SKIP_UI, false),
     )
 
     private fun days(intent: Intent): Set<Int> {
-        val asked = intent.getIntegerArrayListExtra(AlarmClock.EXTRA_DAYS)?.toList()
+        // A list extra is handed back as it was put in, whatever it holds: only whole numbers are days.
+        val asked: List<Int> = intent.getIntegerArrayListExtra(AlarmClock.EXTRA_DAYS)?.filterIsInstance<Int>()
             ?: intent.getIntArrayExtra(AlarmClock.EXTRA_DAYS)?.toList().orEmpty()
         // Calendar counts the week from sunday and java.time from monday: five days lie between their first days.
         return asked.filter { it in Calendar.SUNDAY..Calendar.SATURDAY }.mapTo(HashSet()) { (it + 5) % 7 + 1 }

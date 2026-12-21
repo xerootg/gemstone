@@ -8,6 +8,7 @@ import android.content.pm.ServiceInfo
 import android.provider.AlarmClock
 import android.text.format.DateFormat
 import io.github.xerootg.gemstone.GemApp
+import io.github.xerootg.gemstone.data.StoredFiles
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -22,6 +23,7 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.android.controller.ActivityController
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowToast
+import java.time.ZonedDateTime
 import java.util.Calendar
 import java.util.Locale
 
@@ -54,10 +56,11 @@ class ClockApiTest {
     }
 
     @Test
-    fun whatRingsIsAServiceOfItsOwnUseThatNothingOutsideTheAppReaches() {
+    fun whatRingsIsAServiceThatPlaysSoundWhichNothingOutsideTheAppReaches() {
         val manager = context.packageManager
         val service = manager.getServiceInfo(ComponentName(context, RingService::class.java), PackageManager.GET_META_DATA)
-        assertTrue(service.foregroundServiceType and ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE != 0)
+        // Known as a service that plays sound, which is what it does.
+        assertEquals(ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK, service.foregroundServiceType)
         assertFalse(service.exported)
         // What the clock asks Android to send back is the clock's own.
         assertFalse(manager.getReceiverInfo(ComponentName(context, AlarmReceiver::class.java), 0).exported)
@@ -99,7 +102,29 @@ class ClockApiTest {
     fun anAlarmAskedForWithNoTimeOpensTheClocksFormAtTheNextHalfHour() {
         asked(Intent(AlarmClock.ACTION_SET_ALARM).putExtra(AlarmClock.EXTRA_SKIP_UI, true))
         val page = clock.takePage() as ClockPage.AlarmForm
-        assertEquals(AlarmRules.nextHalfHour(java.time.ZonedDateTime.now()), page.start?.minuteOfDay)
+        // The next half hour from when it was asked: one of those from a moment either side of now.
+        val now = ZonedDateTime.now()
+        val minute = page.start?.minuteOfDay
+        assertTrue("$minute", listOf(AlarmRules.nextHalfHour(now.minusSeconds(5)), AlarmRules.nextHalfHour(now.plusSeconds(5))).contains(minute))
+    }
+
+    @Test
+    fun withTheSavedAlarmsNotToBeReadAnAskedAlarmOpensTheAlarmsNotTheForm() {
+        // The form would save over them, so it is not opened.
+        val saved = context.getSharedPreferences(StoredFiles.SETTINGS, Context.MODE_PRIVATE)
+        saved.edit().putString(ClockStore.KEY_ALARMS, "{").commit()
+        clock.store.reload()
+        try {
+            assertTrue(clock.store.unreadable.value)
+            val controller = asked(Intent(AlarmClock.ACTION_SET_ALARM).putExtra(AlarmClock.EXTRA_HOUR, 7))
+            assertNull(clock.takePage())
+            val opened = shadowOf(controller.get()).nextStartedActivity
+            assertEquals(ComponentName(context, ClockActivity::class.java), opened.component)
+            assertEquals(ClockSection.Alarms.ordinal, opened.getIntExtra(ClockActivity.SECTION, -1))
+        } finally {
+            saved.edit().remove(ClockStore.KEY_ALARMS).commit()
+            clock.store.reload()
+        }
     }
 
     @Test
@@ -119,6 +144,19 @@ class ClockApiTest {
         val opened = shadowOf(controller.get()).nextStartedActivity
         assertEquals(ComponentName(context, ClockActivity::class.java), opened.component)
         assertEquals(ClockSection.Timer.ordinal, opened.getIntExtra(ClockActivity.SECTION, -1))
+    }
+
+    @Test
+    fun aTimerAskedForWithItsUILeavesOneRunningAsItIs() {
+        // Nothing is confirmed by the owner, so the timer running is not replaced.
+        clock.startTimer()
+        val running = clock.timer.value
+        assertNotNull(running.endsAt)
+        asked(Intent(AlarmClock.ACTION_SET_TIMER).putExtra(AlarmClock.EXTRA_LENGTH, 90))
+        assertEquals(running, clock.timer.value)
+        clock.cancelTimer()
+        asked(Intent(AlarmClock.ACTION_SET_TIMER).putExtra(AlarmClock.EXTRA_LENGTH, 90).putExtra(AlarmClock.EXTRA_MESSAGE, "tea"))
+        assertEquals(Timer(90_000L, "tea"), clock.timer.value)
     }
 
     @Test

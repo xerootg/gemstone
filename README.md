@@ -544,22 +544,28 @@ with Jetpack Compose. Licensed under the GNU GPL v3.
   to show the alarms or the timers. A twist of three. **Alarms** lists the alarms, the time of the
   next one under the strip. A tap switches one on or off; a hold changes or deletes it. An alarm
   has a time typed as an hour and a minute (and am or pm on a 12-hour clock), the days it repeats
-  on or one time only, a name, the phone's own alarm sound, silence or a sound chosen from the
-  phone's, and whether it vibrates. Android is asked to ring each at the very minute, waking the
-  phone from doze, and asked again whenever the launcher starts, the phone restarts, or its clock,
-  date or zone changes. One that rings plays on the alarm volume, vibrates, and pauses whatever
-  else was playing until it is dismissed; a notice offers "snooze for 10 minutes" and "dismiss",
-  and over a locked phone the ringing screen shows with the same two buttons, while back leaves it
-  ringing. It rings ten minutes at the most (five for the timer), then counts as missed. An alarm
-  brought within the hour of its time, after the phone was off or asleep, rings then; past that it
-  is missed, and a notice says so. **Timer** is one timer: a ready-made length or one typed as
-  hours and minutes, held, resumed or cancelled while it runs, ringing when it runs out. **Stopwatch**
-  goes on counting while the app is away and takes laps, latest first. Other apps reach it through
-  Android's alarm intents: an alarm or timer asked for with no screen of its own is set at once,
-  one asked for with a screen opens here with what was asked filled in, and a dismiss or a snooze
-  acts on what is ringing. What stands in an alarm's way is a row at the top of the alarms with the
-  way to change it: notices switched off, no ringing screen over the lock screen, Android not
-  letting alarms ring at the very minute, or the alarm volume off.
+  on (once, every day, weekdays or weekends, or its own days picked one by one under "certain
+  days"), a name, the phone's own alarm sound, silence or a sound chosen from the phone's, and
+  whether it vibrates. Android is asked to ring each at the very minute, waking the phone from
+  doze, and asked again whenever the launcher starts, the phone restarts, or its clock, date or
+  zone changes. One that rings plays on the alarm volume, vibrates as an alarm, and, where Android
+  lets it, has whatever else was playing stand back until it is dismissed (from Android 15, only
+  once its ringing screen has been in front); a notice offers "snooze for 10 minutes" and
+  "dismiss", and over a locked phone the ringing screen shows with the same two buttons, while back
+  leaves it ringing. It rings ten minutes at the most (five for the timer), then counts as missed.
+  A snoozed alarm keeps its time even if another alarm or the timer rings before it: it waits
+  behind, and rings as soon as that is let go. An alarm brought within the hour of its time, after
+  the phone was off or asleep, rings then; past that it is missed, and a notice says so, for every
+  alarm missed while the phone was off and not the first alone. **Timer** is one timer: a
+  ready-made length or one typed as hours and minutes, held, resumed or cancelled while it runs,
+  ringing when it runs out. **Stopwatch** goes on counting while the app is away and takes laps,
+  latest first. Other apps reach it through Android's alarm intents: an alarm or timer asked for
+  with no screen of its own is set at once, one asked for with a screen opens here with what was
+  asked filled in (leaving a timer that is running as it is), and a dismiss or a snooze acts on
+  what is ringing. The permission those intents ask for is an ordinary one that any app may hold,
+  so what they carry is read as untrusted. What stands in an alarm's way is a row at the top of
+  the alarms with the way to change it: notices switched off, no ringing screen over the lock
+  screen, Android not letting alarms ring at the very minute, or the alarm volume off.
 - **Audio devices**: AirPods and Beats (with proximity broadcasts, sealed keys and ear-pause), Bose
   headsets over BMAP (modes, noise cancelling level, ActiveSense, wind block, immersive audio,
   sidetone, multipoint, auto-pause and 3-band EQ), Sennheiser / Qualcomm GAIA v3 headsets,

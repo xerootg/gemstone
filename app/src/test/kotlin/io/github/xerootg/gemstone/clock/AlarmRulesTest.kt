@@ -172,15 +172,25 @@ class AlarmRulesTest {
 
     @Test
     fun theDaysOneByOneAreForAChoiceOfTheOwnersOwn() {
-        // Each ready-made set is chosen by its place, and any other choice by the place after them.
-        assertEquals(AlarmRules.Days.ONCE.ordinal, AlarmRules.setOf(emptySet()))
-        assertEquals(AlarmRules.Days.WEEKDAYS.ordinal, AlarmRules.setOf(setOf(1, 2, 3, 4, 5)))
-        assertEquals(AlarmRules.OWN_DAYS, AlarmRules.setOf(setOf(1, 3)))
-        // Choosing a ready-made set makes its days.
-        assertEquals(setOf(6, 7), AlarmRules.daysOfSet(AlarmRules.Days.WEEKENDS.ordinal, setOf(1, 3)))
-        // Choosing the owner's own keeps what is there if that is one already, and starts from none otherwise.
-        assertEquals(setOf(1, 3), AlarmRules.daysOfSet(AlarmRules.OWN_DAYS, setOf(1, 3)))
-        assertEquals(emptySet<Int>(), AlarmRules.daysOfSet(AlarmRules.OWN_DAYS, everyDay))
+        // A ready-made set is chosen by its place, unless the days are being picked one by one:
+        // then the owner's own choice stands chosen, whatever the days are, so that it can be
+        // reached from a ready-made set and keep those days to start from.
+        assertEquals(AlarmRules.Days.ONCE.ordinal, AlarmRules.chosenSet(emptySet(), own = false))
+        assertEquals(AlarmRules.Days.WEEKDAYS.ordinal, AlarmRules.chosenSet(setOf(1, 2, 3, 4, 5), own = false))
+        assertEquals(AlarmRules.OWN_DAYS, AlarmRules.chosenSet(setOf(1, 3), own = false))
+        assertEquals(AlarmRules.OWN_DAYS, AlarmRules.chosenSet(setOf(1, 2, 3, 4, 5), own = true))
+    }
+
+    @Test
+    fun everyAlarmOnIsAskedForWithItsNextMinuteTheFirstDueFirst() {
+        val eight = alarm(8, 0, everyDay, id = "eight")
+        val seven = alarm(7, 0, everyDay, id = "seven")
+        val off = alarm(6, 0, everyDay, id = "off", on = false)
+        assertEquals(
+            listOf(Planned("seven", ring(7, 0).toEpochMilli()), Planned("eight", ring(8, 0).toEpochMilli())),
+            AlarmRules.planned(listOf(eight, off, seven), at(6, 0)),
+        )
+        assertEquals(emptyList<Planned>(), AlarmRules.planned(emptyList(), at(6, 0)))
     }
 
     @Test

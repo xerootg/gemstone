@@ -76,13 +76,14 @@ internal fun ClockScreen(app: GemApp, pivot: PivotState, open: (ClockPage) -> Un
     val alarms by clock.alarms.collectAsState()
     val timer by clock.timer.collectAsState()
     val waiting by clock.waiting.collectAsState()
+    val sleeping by clock.sleeping.collectAsState()
     val today = remember(now, setting.zone) { Instant.ofEpochMilli(now).atZone(setting.zone) }
     val due = remember(alarms, today) { AlarmRules.next(alarms, today) }
     val section = ClockSection.entries[pivot.section.coerceIn(0, Tabs.lastIndex)]
     GemScreen("clock", contentTop = StripTop) {
         GemPivot(
             Tabs,
-            caption = ClockLines.caption(section, due, waiting, timer, today, setting.is24, setting.locale),
+            caption = ClockLines.caption(section, due, waiting, timer, today, setting.is24, setting.locale, sleeping = sleeping),
             pivot = pivot,
         ) { page ->
             when (ClockSection.entries[page]) {
@@ -108,6 +109,7 @@ private fun AlarmsSection(app: GemApp, setting: TimeSetting, open: (ClockPage) -
     val alarms by clock.alarms.collectAsState()
     val unreadable by clock.store.unreadable.collectAsState()
     val waiting by clock.waiting.collectAsState()
+    val sleeping by clock.sleeping.collectAsState()
     // Read again each time the clock comes back, as each is changed on a system screen.
     val notices = readOnResume { ClockNotifications.shown(context) }
     val overLock = readOnResume { canRingOverLock(context) }
@@ -134,8 +136,8 @@ private fun AlarmsSection(app: GemApp, setting: TimeSetting, open: (ClockPage) -
                 UnreadableList(
                     CannotRead,
                     "add an alarm",
-                    reload = { clock.store.reload() },
-                    startOver = { clock.store.keep(emptyList()) },
+                    reload = { clock.readAlarmsAgain() },
+                    startOver = { clock.startAlarmsOver() },
                     lost = "the alarms saved before are lost.",
                 )
             }
@@ -179,7 +181,7 @@ private fun AlarmsSection(app: GemApp, setting: TimeSetting, open: (ClockPage) -
             val time = AlarmRules.clock(alarm.minuteOfDay, setting.is24, setting.locale)
             GemRow(
                 title = time,
-                detail = ClockLines.alarm(alarm, waiting, setting.zone, setting.is24, setting.locale),
+                detail = ClockLines.alarm(alarm, waiting, setting.zone, setting.is24, setting.locale, sleeping = sleeping),
                 checked = alarm.on,
                 onLongClick = {
                     overlay.show(

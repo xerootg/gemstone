@@ -27,5 +27,13 @@ object RingWords {
         return Words("alarm missed", line)
     }
 
+    /** Several gone unheard at once, as after a night the phone was off: one notice naming each, by its own line. */
+    fun missedMany(missed: List<Words>): Words {
+        val first = missed.firstOrNull() ?: return Words("", "")
+        if (missed.size == 1) return first
+        val lines = missed.map { it.text }.filter { it.isNotBlank() }
+        return Words("${missed.size} alarms missed", lines.joinToString(", "))
+    }
+
     private fun named(name: String, plain: String): String = name.ifBlank { plain }
 }

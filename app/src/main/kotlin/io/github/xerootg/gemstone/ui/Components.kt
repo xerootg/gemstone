@@ -196,7 +196,9 @@ const val StripTop = 65f
  * as the screen's kind declares (see [gemContent]); a page whose content moves differently for
  * the section in view passes [adjustContent], which is read as the content is drawn. A twist in
  * the content takes that move onto its sections alone, so its strip moves on its own. Lists on
- * the page start at its list line (see [listLineFor] and [GemList]).
+ * the page start at its list line (see [listLineFor] and [GemList]). The strip across the top
+ * goes back; a page with no way back ([back] false, as a screen that must be answered) draws the
+ * word alone.
  */
 @Composable
 fun GemScreen(
@@ -204,10 +206,11 @@ fun GemScreen(
     contentTop: Float = ListTop,
     adjustContent: (Moves) -> Moves = { it },
     titleSlot: (@Composable () -> Unit)? = null,
+    back: Boolean = true,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     Box(Modifier.fillMaxSize()) {
-        PageHeader(title)
+        PageHeader(title, back)
         // The slot rides in the same column as the content, so both rise in together.
         val top = if (titleSlot != null) minOf(TitleSlotTop, contentTop) else contentTop
         val layer = rememberContentLayer(adjustContent)
@@ -240,20 +243,22 @@ private const val HeaderBaseline = 59f
  * The giant header in its resting place, and the strip across the top that goes back. The
  * word's baseline rests just above the title line, so the tops of its letters are cropped by
  * the screen and nothing of it reaches the lines below. Holding the strip lights the word, so a
- * back press is seen before the page moves.
+ * back press is seen before the page moves. With [back] false there is no strip and the word
+ * lights for nothing: for a page that is no way out of, as a screen that must be answered.
  */
 @Composable
-fun PageHeader(title: String) {
-    val back = LocalBack.current
+fun PageHeader(title: String, back: Boolean = true) {
+    val handler = LocalBack.current.takeIf { back }
     val press = rememberHold(GemMotion.HeaderHold, GemMotion.HeaderSettle)
-    GiantHeader(title, Modifier.offset(x = gemUnits(HeaderLeft)).baselineAt(HeaderBaseline), press)
+    GiantHeader(title, Modifier.offset(x = gemUnits(HeaderLeft)).baselineAt(HeaderBaseline), if (back) press else null)
+    if (!back) return
     // The strip has no text of its own, so a screen reader is told what it is.
     Box(
         Modifier
             .fillMaxWidth()
             .height(gemUnits(65f))
             .semantics { contentDescription = "back" }
-            .gemHold(press, onLongClick = null, onClick = back, role = Role.Button),
+            .gemHold(press, onLongClick = null, onClick = { handler?.invoke() }, role = Role.Button),
     )
 }
 

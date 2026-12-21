@@ -120,7 +120,9 @@ class ClockActivity : ComponentActivity() {
         val overlay = remember { OverlayState() }
         // The twist's own state, kept here so the clock, coming back from one of its forms, can be sent to a section.
         val pivot = rememberPivotState(initialSection = (first as? ClockPage.Clock)?.section?.ordinal ?: 0) { Tabs.size }
-        LaunchedEffect(Unit) { follow(navigator, pivot, first) }
+        // Only the page asked for last is followed: one still being followed when another arrives
+        // is dropped for the new one's.
+        LaunchedEffect(arrived == null) { if (arrived == null) follow(navigator, pivot, first) }
         LaunchedEffect(arrived) { if (arrived != null) follow(navigator, pivot, arrived.page) }
 
         // In front when something starts to ring, the ringing screen comes up over the clock.
@@ -181,6 +183,10 @@ private suspend fun follow(navigator: GemNavigator<ClockPage>, pivot: PivotState
             navigator.popToRoot()
             pivot.scrollTo(page.section.ordinal)
         }
-        else -> navigator.push(page)
+        else -> {
+            // A form already open gives way to this one, rather than standing under it.
+            if (navigator.top.screen !is ClockPage.Clock) navigator.popToRoot()
+            navigator.push(page)
+        }
     }
 }

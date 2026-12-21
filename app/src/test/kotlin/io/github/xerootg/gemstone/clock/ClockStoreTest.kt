@@ -22,7 +22,8 @@ class ClockStoreTest {
         assertEquals(Timer(TimerRules.FIRST_MS), store.timer.value)
         assertEquals(Stopwatch(), store.stopwatch.value)
         assertNull(store.waiting.value)
-        assertNull(store.due.value)
+        assertTrue(store.sleepers.value.isEmpty())
+        assertTrue(store.due.value.isEmpty())
     }
 
     @Test
@@ -32,18 +33,20 @@ class ClockStoreTest {
         store.keep(Timer(90_000L, "tea", endsAt = 10L))
         store.keep(Stopwatch(5L, 10L, 20L, 3, listOf(5L)))
         store.waiting(Waiting("a", 1L, againAt = 2L))
-        store.due(Planned("a", 3L))
+        store.sleepers(listOf(Waiting("b", 4L, againAt = 5L)))
+        store.due(listOf(Planned("a", 3L)))
 
         val again = store()
         assertEquals(listOf(Alarm("a", 450, setOf(1))), again.alarms.value)
         assertEquals(Timer(90_000L, "tea", endsAt = 10L), again.timer.value)
         assertEquals(Stopwatch(5L, 10L, 20L, 3, listOf(5L)), again.stopwatch.value)
         assertEquals(Waiting("a", 1L, againAt = 2L), again.waiting.value)
-        assertEquals(Planned("a", 3L), again.due.value)
+        assertEquals(listOf(Waiting("b", 4L, againAt = 5L)), again.sleepers.value)
+        assertEquals(listOf(Planned("a", 3L)), again.due.value)
         // The alarms, the timer and the stopwatch go with the launcher's settings; what waits for
         // the owner and what Android was asked to ring stay in a file of their own.
         assertEquals(setOf(ClockStore.KEY_ALARMS, ClockStore.KEY_TIMER, ClockStore.KEY_STOPWATCH), settings.map.keys)
-        assertEquals(setOf(ClockStore.KEY_WAITING, ClockStore.KEY_DUE), state.map.keys)
+        assertEquals(setOf(ClockStore.KEY_WAITING, ClockStore.KEY_SLEEPERS, ClockStore.KEY_DUE), state.map.keys)
         assertFalse(again.unreadable.value)
     }
 
@@ -51,11 +54,14 @@ class ClockStoreTest {
     fun clearedWaitingAndDueAreNotKept() {
         val store = store()
         store.waiting(Waiting("a", 1L))
-        store.due(Planned("a", 3L))
+        store.sleepers(listOf(Waiting("b", 1L, againAt = 2L)))
+        store.due(listOf(Planned("a", 3L)))
         store.waiting(null)
-        store.due(null)
+        store.sleepers(emptyList())
+        store.due(emptyList())
         assertNull(store().waiting.value)
-        assertNull(store().due.value)
+        assertTrue(store().sleepers.value.isEmpty())
+        assertTrue(store().due.value.isEmpty())
         assertTrue(state.map.isEmpty())
     }
 

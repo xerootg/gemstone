@@ -68,7 +68,7 @@ class RingActivity : ComponentActivity() {
                 app,
                 remember { OverlayState() },
                 ::applyGemBars,
-                // The strip over the giant word is no way back here.
+                // No way back lies on this screen: only its buttons end it.
                 LocalBack provides {},
                 LocalFinish provides { finish() },
             ) {
@@ -77,10 +77,12 @@ class RingActivity : ComponentActivity() {
         }
     }
 
-    // In front, whatever else is playing stands back again, as Android refused the request made from the background.
+    // In front, whatever else is playing stands back, as from Android 15 Android grants the request to an app in
+    // front alone. Asked only while something rings: brought back for a moment as another screen closes over a
+    // ring that ended, there is nothing to hold, and a request then would never be let go.
     override fun onResume() {
         super.onResume()
-        RingService.holdOtherAudio(application)
+        if (app.clock.waiting.value?.sounding == true) RingService.holdOtherAudio(application)
     }
 
     override fun onDestroy() {
@@ -105,7 +107,8 @@ internal fun RingScreen(clock: Clock, waiting: Waiting?) {
     // Under the figures, the name; an alarm with none is called an alarm, a timer with none says its time is up.
     val under = if (rung) timer.name.ifBlank { "time is up" } else alarm?.name.orEmpty().ifBlank { "alarm" }
     GemCanvas(RingHeight, alignment = Alignment.Center, fillHeight = true) {
-        GemScreen(if (rung) "timer" else "alarm") {
+        // With no back strip over the giant word: it would be heard as a way back that does nothing.
+        GemScreen(if (rung) "timer" else "alarm", back = false) {
             Column(Modifier.fillMaxSize()) {
                 Spacer(Modifier.weight(1f))
                 BigTime(figures, figures)

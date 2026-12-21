@@ -176,10 +176,10 @@ class ClockScreensTest {
         settleScreen(controller)
     }
 
-    /** Scrolls the page's list to its end, where a long form keeps its save button. */
-    private fun scrollToEnd(controller: ActivityController<ComponentActivity>) {
+    /** Scrolls the page's list down by [by] pixels; far past its end, to its end, where a long form keeps its save button. */
+    private fun scroll(controller: ActivityController<ComponentActivity>, by: Float) {
         val list = nodes(controller).filter { SemanticsActions.ScrollBy in it.config }.maxBy { it.boundsInRoot.height }
-        list.config[SemanticsActions.ScrollBy].action?.invoke(0f, 10_000f)
+        list.config[SemanticsActions.ScrollBy].action?.invoke(0f, by)
         settleScreen(controller)
     }
 
@@ -323,11 +323,43 @@ class ClockScreensTest {
         assertTrue(nodes(controller).any { it.words() == time(saved) })
         // The rest of the form (its days, its name, its sound) is below the fold of the list.
         assertTrue(nodes(controller).any { it.words() == "weekdays" })
-        scrollToEnd(controller)
+        scroll(controller, 10_000f)
         tap(controller, control(controller, "save"))
         assertEquals(Alarm(draft.id, saved), app.clock.alarms.value.single())
         // Back at the clock, the new alarm is listed.
         assertTrue(nodes(controller).any { it.words().startsWith(time(saved)) })
+    }
+
+    @Test
+    fun theDaysOneByOneShowForCertainDaysAndGoAgainForAReadyMadeSet() {
+        val (controller, app, shown) = compose()
+        open(controller, shown, ClockPage.AlarmForm(start = app.clock.draft()))
+        val first = AlarmRules.dayName(AlarmRules.week(Locale.getDefault()).first(), Locale.getDefault())
+        // Only the ready-made sets, to begin with.
+        assertTrue(nodes(controller).any { it.words() == "once" })
+        assertFalse(nodes(controller).any { it.words().startsWith(first) })
+        tap(controller, control(controller, "certain days"))
+        // The days one by one follow under the sets, the week's first day among them.
+        scroll(controller, 500f)
+        assertTrue(nodes(controller).any { it.words().startsWith(first) })
+        assertTrue(nodes(controller).any { it.words() == "certain days" })
+        // A ready-made set takes their place again.
+        tap(controller, control(controller, "weekdays"))
+        assertFalse(nodes(controller).any { it.words().startsWith(first) })
+        assertTrue(nodes(controller).any { it.words() == "weekdays" })
+    }
+
+    @Test
+    fun anAlarmAsleepBehindTheTimerIsNamedOnTheAlarms() {
+        val (controller, app, _) = compose()
+        val now = System.currentTimeMillis()
+        app.clock.save(Alarm("a", 450, name = "wake up"))
+        app.clock.store.waiting(Waiting(null, now))
+        app.clock.store.sleepers(listOf(Waiting("a", now, againAt = now + 10 * 60_000L)))
+        settleScreen(controller)
+        val again = time(app.clock.minuteOfDay(now + 10 * 60_000L))
+        assertTrue(nodes(controller).any { it.words() == "rings again at $again" })
+        assertTrue(control(controller, time(450)).words().contains("snoozed, rings again at $again · wake up"))
     }
 
     @Test
@@ -349,6 +381,8 @@ class ClockScreensTest {
         assertTrue(nodes(controller).any { it.words() == "wake up" })
         // The figures are spoken for, as "07:30" would read badly aloud.
         assertEquals(time(450), nodes(controller).single { it.said() == time(450) }.said())
+        // No strip over the giant word: it would be heard as a way back that does nothing.
+        assertFalse(nodes(controller).any { it.said() == "back" })
         tap(controller, control(controller, "dismiss"))
         assertNull(app.clock.waiting.value)
     }

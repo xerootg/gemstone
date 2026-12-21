@@ -167,18 +167,22 @@ object AlarmRules {
     /** The set [days] makes exactly, or null for any other choice of days. */
     fun preset(days: Set<Int>): Days? = Days.entries.firstOrNull { it.days == days }
 
-    /** Where, among the [Days] and after them, a choice of days that is none of those stands. */
+    /** Where, among the [Days] and after them, the owner's own choice of days stands. */
     val OWN_DAYS: Int get() = Days.entries.size
 
-    /** Which set stands chosen for [days]: a ready-made one's place among the [Days], or [OWN_DAYS] for any other choice. */
-    fun setOf(days: Set<Int>): Int = preset(days)?.ordinal ?: OWN_DAYS
+    /**
+     * Which set stands chosen: the owner's own while [own] says the days are being picked one by
+     * one (whatever they are, as a ready-made set can be reached that way too), otherwise a
+     * ready-made one's place among the [Days], or the owner's own for any other set of days.
+     */
+    fun chosenSet(days: Set<Int>, own: Boolean): Int = if (own) OWN_DAYS else preset(days)?.ordinal ?: OWN_DAYS
 
     /**
-     * The days that come of choosing the set at [which]: the set's own, or, for the owner's own
-     * choice, what is already there if that is one, and none to begin with otherwise.
+     * Every alarm on and when it next rings after [now], the first due first: what Android is
+     * asked to ring, kept so that a start can tell which were missed while the app was away.
      */
-    fun daysOfSet(which: Int, days: Set<Int>): Set<Int> =
-        if (which == OWN_DAYS) days.takeIf { preset(it) == null } ?: emptySet() else Days.entries[which].days
+    fun planned(alarms: List<Alarm>, now: ZonedDateTime): List<Planned> =
+        alarms.mapNotNull { alarm -> next(alarm, now)?.let { Planned(alarm.id, it.toInstant().toEpochMilli()) } }.sortedBy { it.at }
 
     fun dayName(day: Int, locale: Locale): String = DayOfWeek.of(day).getDisplayName(TextStyle.FULL, locale).lowercase(locale)
 

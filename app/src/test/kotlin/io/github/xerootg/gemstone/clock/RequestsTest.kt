@@ -57,6 +57,24 @@ class RequestsTest {
     }
 
     @Test
+    fun anExtraOfTheWrongShapeIsReadAsNotThere() {
+        // The permission these intents ask for is an ordinary one, so any app can send them.
+        val days = alarm().putExtra(AlarmClock.EXTRA_DAYS, arrayListOf("monday", "tuesday"))
+        assertEquals(emptySet<Int>(), Requests.alarm(days).days)
+        val mixed = alarm().putExtra(AlarmClock.EXTRA_DAYS, arrayListOf<Any>(Calendar.MONDAY, "friday", 2.5f, Calendar.FRIDAY))
+        assertEquals(setOf(1, 5), Requests.alarm(mixed).days)
+    }
+
+    @Test
+    fun aLongNameOrAddressIsCut() {
+        val long = "x".repeat(5000)
+        val request = Requests.alarm(alarm().putExtra(AlarmClock.EXTRA_MESSAGE, long).putExtra(AlarmClock.EXTRA_RINGTONE, "content://media/$long"))
+        assertEquals(Asked.MOST_NAME, request.name.length)
+        assertEquals(Asked.MOST_ADDRESS, request.sound?.length)
+        assertEquals(Asked.MOST_NAME, Requests.timer(Intent(AlarmClock.ACTION_SET_TIMER).putExtra(AlarmClock.EXTRA_MESSAGE, long)).name.length)
+    }
+
+    @Test
     fun theDaysComeAsTheWeekCountsThemInAListOrAnArray() {
         // Calendar counts the week from sunday, the clock from monday.
         val list = Requests.alarm(alarm().putIntegerArrayListExtra(AlarmClock.EXTRA_DAYS, arrayListOf(Calendar.SATURDAY, Calendar.TUESDAY)))

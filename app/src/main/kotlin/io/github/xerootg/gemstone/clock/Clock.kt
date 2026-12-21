@@ -23,7 +23,7 @@ internal object Fired {
     /** An alarm on the list is due: [ID] names it and [WHEN] is the minute it was due, by the phone's clock. */
     const val ALARM = "io.github.xerootg.gemstone.clock.ALARM"
 
-    /** An alarm sleeping after a snooze is to ring again. */
+    /** An alarm sleeping after a snooze is to ring again: [ID] names it. */
     const val SNOOZE = "io.github.xerootg.gemstone.clock.SNOOZE"
 
     /** The timer has run out. */
@@ -60,8 +60,11 @@ class Clock(
     val timer: StateFlow<Timer> get() = store.timer
     val stopwatch: StateFlow<Stopwatch> get() = store.stopwatch
 
-    /** What has rung and waits for the owner, or null while nothing does. */
+    /** What has rung and waits for the owner now, or null while nothing does. */
     val waiting: StateFlow<Waiting?> get() = store.waiting
+
+    /** Alarms sleeping after a snooze behind what waits now, each until its time to ring again. */
+    val sleeping: StateFlow<List<Waiting>> get() = store.sleepers
 
     fun alarm(id: String?): Alarm? = id?.let { wanted -> store.alarms.value.firstOrNull { it.id == wanted } }
 
@@ -82,32 +85,56 @@ class Clock(
 
     // The alarms.
 
-    /** Saves [alarm]: one already on the list in its place, a new one at the end. Then Android is asked what to ring next. */
+    /**
+     * Saves [alarm]: one already on the list in its place, a new one at the end. Then Android is
+     * asked what to ring next. Nothing is saved over alarms this version cannot read (see
+     * [ClockStore.unreadable]): until they are read again or dropped, none can be on the list.
+     */
     fun save(alarm: Alarm, now: ZonedDateTime = timeNow()) {
         val saved = alarm.tidy()
         val before = store.alarms.value
-        store.keep(if (before.any { it.id == saved.id }) before.map { if (it.id == saved.id) saved else it } else before + saved)
+        val known = before.any { it.id == saved.id }
+        if (store.unreadable.value && !known) return
+        store.keep(if (known) before.map { if (it.id == saved.id) saved else it } else before + saved)
         plan(now)
     }
 
-    /** Takes the alarm [id] off the list; ringing, it is stopped first. */
+    /** Takes the alarm [id] off the list; ringing, or sleeping after a snooze, it is let go first. */
     fun remove(id: String, now: ZonedDateTime = timeNow()) {
-        if (store.waiting.value?.alarmId == id) store.waiting(null)
+        store.sleepers(store.sleepers.value.filterNot { it.alarmId == id })
+        if (store.waiting.value?.alarmId == id) {
+            store.waiting(null)
+            next()
+        }
         store.keep(store.alarms.value.filterNot { it.id == id })
         plan(now)
     }
 
-    /** Switches the alarm [id] on or off. One switched off while it rings is left to be dismissed. */
+    /** Switches the alarm [id] on or off. One switched off while it sleeps after a snooze does not ring again; one ringing is left to be dismissed. */
     fun setOn(id: String, on: Boolean, now: ZonedDateTime = timeNow()) {
         store.keep(store.alarms.value.map { if (it.id == id) it.copy(on = on) else it })
+        if (!on) wake(id)
+        plan(now)
+    }
+
+    /** The saved alarms read again, as they are saved now, and Android asked what to ring from what they say. */
+    fun readAlarmsAgain(now: ZonedDateTime = timeNow()) {
+        store.reload()
+        plan(now)
+    }
+
+    /** A new, empty list of alarms in place of one this version cannot read; Android is asked what to ring from it. */
+    fun startAlarmsOver(now: ZonedDateTime = timeNow()) {
+        store.keep(emptyList())
         plan(now)
     }
 
     /**
      * Asks Android to ring what is due next after [now]: the first alarm, the timer's end, and
-     * an alarm sleeping after a snooze. Each replaces what was asked for before it, so nothing
-     * rings twice; a time that is no longer due is taken back. Where Android will not ring at the
-     * very minute (see [exact]) it rings as near as it can bring it.
+     * the alarm sleeping after a snooze that rings again first. Each replaces what was asked for
+     * before it, so nothing rings twice; a time that is no longer due is taken back. Where
+     * Android will not ring at the very minute (see [exact]) it rings as near as it can bring
+     * it. When every alarm is next due is kept too, so that a start can tell what was missed.
      */
     fun plan(now: ZonedDateTime = timeNow()) {
         val manager = manager() ?: return
@@ -117,8 +144,22 @@ class Clock(
             it.putExtra(Fired.ID, due?.alarm?.id).putExtra(Fired.WHEN, dueAt ?: 0L)
         }
         ask(manager, Fired.TIMER, ClockSection.Timer, store.timer.value.endsAt)
-        ask(manager, Fired.SNOOZE, ClockSection.Alarms, store.waiting.value?.againAt)
-        store.due(if (due != null && dueAt != null) Planned(due.alarm.id, dueAt) else null)
+        val sleep = nextSleep()
+        ask(manager, Fired.SNOOZE, ClockSection.Alarms, sleep?.second) { it.putExtra(Fired.ID, sleep?.first?.alarmId) }
+        store.due(AlarmRules.planned(store.alarms.value, now))
+    }
+
+    /**
+     * The sleep Android is asked to bring back, and when: the first due among the one sleeping
+     * in front and those sleeping behind. While something rings in front, nothing is asked: those
+     * behind take their turn as it is let go.
+     */
+    private fun nextSleep(): Pair<Waiting, Long>? {
+        val head = store.waiting.value
+        if (head != null && head.sounding) return null
+        return (listOfNotNull(head) + store.sleepers.value)
+            .mapNotNull { waiting -> waiting.againAt?.let { waiting to it } }
+            .minByOrNull { it.second }
     }
 
     private fun ask(manager: AlarmManager, which: String, section: ClockSection, at: Long?, fill: (Intent) -> Unit = {}) {
@@ -154,15 +195,21 @@ class Clock(
         if (now.toInstant().toEpochMilli() - plannedAt > AlarmRules.LATE_MS) missed(rung) else rings(Waiting(alarm.id, now.toInstant().toEpochMilli()), rung, now)
     }
 
-    /** An alarm sleeping after a snooze is to ring again. */
-    fun snoozeFired(nowMs: Long = nowMs()) {
-        val waiting = store.waiting.value
-        if (waiting == null) return plan()
-        val againAt = waiting.againAt ?: return
-        store.waiting(null)
-        // The phone was off through the rest of its sleep: ringing now would be an hour or more late.
-        if (nowMs - againAt > AlarmRules.LATE_MS) return unheard(waiting)
-        rings(waiting.copy(since = nowMs, againAt = null), emptyList(), Instant.ofEpochMilli(nowMs).atZone(ZoneId.systemDefault()))
+    /**
+     * The alarm [id], sleeping after a snooze, is to ring again. It rings now, taking the place
+     * of whatever waited in front; brought more than an hour past its time (the phone was off
+     * through the rest of its sleep) it was missed instead. Without an [id], the one sleeping
+     * that rings again first is meant.
+     */
+    fun snoozeFired(id: String?, nowMs: Long = nowMs()) {
+        val sleeping = (listOfNotNull(store.waiting.value) + store.sleepers.value).mapNotNull { waiting ->
+            if (waiting.alarmId != null) waiting.againAt?.let { waiting to it } else null
+        }
+        val sleeper = (sleeping.firstOrNull { it.first.alarmId == id } ?: sleeping.minByOrNull { it.second })?.first ?: return plan()
+        val againAt = sleeper.againAt ?: return plan()
+        if (store.waiting.value == sleeper) store.waiting(null) else store.sleepers(store.sleepers.value.filterNot { it.alarmId == sleeper.alarmId })
+        if (nowMs - againAt > AlarmRules.LATE_MS) return unheard(sleeper)
+        rings(sleeper.copy(since = nowMs, againAt = null), emptyList(), Instant.ofEpochMilli(nowMs).atZone(ZoneId.systemDefault()))
     }
 
     /** The timer has run out. One that did while the phone was off is over and done with, not worth ringing now. */
@@ -181,12 +228,12 @@ class Clock(
         plan()
     }
 
-    /** Stops what rings, and lets nothing ring again for it. */
-    fun dismiss() {
+    /** Stops what waits in front, and lets nothing ring again for it. An alarm sleeping behind takes its turn, from [nowMs]. */
+    fun dismiss(nowMs: Long = nowMs()) {
         val waiting = store.waiting.value ?: return
         store.waiting(null)
         retire(waiting.alarmId)
-        plan()
+        next(nowMs)
     }
 
     /** It rang its whole length and went unheard. */
@@ -202,34 +249,72 @@ class Clock(
 
     /**
      * Called when the launcher starts and when the phone does, as neither keeps what Android was
-     * asked to ring: an alarm due since is rung if it is still within the hour and missed if
-     * not, a timer that ran out rings, what was ringing when the app stopped rings again while
-     * its length lasts, and Android is asked afresh what to ring next.
+     * asked to ring: an alarm due since rings if it is still within the hour and is missed if
+     * not, and so for every alarm due since, not the first alone; a timer that ran out rings; a
+     * sleep that ended rings again; what was ringing when the app stopped rings again while its
+     * length lasts; and Android is asked afresh what to ring next.
      */
     fun caughtUp(now: ZonedDateTime = timeNow()) {
         val nowMs = now.toInstant().toEpochMilli()
-        // Read before anything is dealt with below, each of which may start something waiting.
-        val waiting = store.waiting.value
-        val planned = store.due.value
-        if (planned != null && nowMs >= planned.at) {
-            store.alarms.value.firstOrNull { it.id == planned.alarmId && it.on }?.let { alarmFired(it.id, planned.at, now) }
+        // Read before anything is dealt with below, as each step may start something else waiting.
+        val wasWaiting = store.waiting.value
+        val wasSleeping = store.sleepers.value
+
+        // Everything due since the app last asked Android, in the order it was due: sleeps that
+        // ended and alarms. The first rings; one due within the hour with it waits behind, to
+        // ring as soon as that is let go; one due more than an hour ago was missed.
+        val ended = (wasSleeping + listOfNotNull(wasWaiting)).mapNotNull { waiting -> waiting.againAt?.let { it to waiting } }
+        val dueAlarms = store.due.value.filter { nowMs >= it.at }.sortedBy { it.at }.mapNotNull { planned ->
+            store.alarms.value.firstOrNull { it.id == planned.alarmId && it.on }?.let { planned.at to it }
+        }
+        val overdue = ArrayList<Alarm>()
+        val behind = ArrayList<Pair<Alarm, Long>>()
+        for ((at, due) in (ended + dueAlarms).sortedBy { it.first }) {
+            if (due is Waiting) {
+                // A sleep that ended while the app was away rings again now, within the hour of
+                // its time. While something else already rings, it sleeps on behind, and takes
+                // its turn as that is let go.
+                if (store.waiting.value?.sounding != true) snoozeFired(due.alarmId, nowMs)
+            } else {
+                val alarm = due as Alarm
+                when {
+                    nowMs - at > AlarmRules.LATE_MS -> overdue += alarm
+                    store.waiting.value?.sounding == true -> behind += alarm to at
+                    else -> alarmFired(alarm.id, at, now)
+                }
+            }
         }
         val endsAt = store.timer.value.endsAt
         if (endsAt != null && endsAt <= nowMs) timerFired(nowMs)
-        val againAt = waiting?.againAt
-        when {
-            waiting == null -> Unit
-            againAt == null && nowMs - waiting.since < waiting.limitMs -> if (!ring()) unheard(waiting)
-            againAt == null -> unheard(waiting)
-            nowMs >= againAt -> snoozeFired(nowMs)
-            // A sleep still ahead of now is asked for again with the rest.
-            else -> Unit
+        if (behind.isNotEmpty()) {
+            // Done with as having rung, but kept on the list to be named when they ring.
+            store.keep(AlarmRules.afterRinging(store.alarms.value, behind.map { it.first }))
+            store.sleepers(store.sleepers.value + behind.map { (alarm, at) -> Waiting(alarm.id, at, at) })
+        }
+        if (overdue.isNotEmpty()) missed(overdue)
+
+        // What was ringing when the app stopped goes on ringing while its length lasts; past that, it went unheard.
+        val stillWaiting = store.waiting.value
+        if (stillWaiting != null && stillWaiting == wasWaiting) {
+            if (nowMs - stillWaiting.since < stillWaiting.limitMs) {
+                if (!ring()) unheard(stillWaiting)
+            } else {
+                unheard(stillWaiting)
+            }
         }
         plan(now)
     }
 
-    /** [waiting] rings from [now]: [rung] are done with as having rung, and Android is asked what comes next. */
+    /**
+     * [waiting] rings from [now]: [rung] are done with as having rung, and Android is asked what
+     * comes next. An alarm sleeping after a snooze that this one overtakes is not lost: it
+     * waits behind, for when this one is let go.
+     */
     private fun rings(waiting: Waiting, rung: List<Alarm>, now: ZonedDateTime) {
+        val before = store.waiting.value
+        if (before != null && before.alarmId != null && before.againAt != null && before.alarmId != waiting.alarmId) {
+            store.sleepers(store.sleepers.value.filterNot { it.alarmId == before.alarmId } + before)
+        }
         doneRinging(rung, waiting.alarmId)
         store.waiting(waiting)
         plan(now)
@@ -237,10 +322,40 @@ class Clock(
         if (!ring()) unheard(waiting)
     }
 
-    /** Alarms [rung] whose minute passed while the phone was off: done with as having rung, and said to be missed. */
+    /**
+     * What waited in front has been let go. The alarm sleeping behind it, if any, takes its
+     * turn: ringing now if its time came within the hour, missed past that, or asleep until its
+     * time if that is still ahead.
+     */
+    private fun next(nowMs: Long = nowMs()) {
+        val first = store.sleepers.value.firstOrNull() ?: return plan()
+        store.sleepers(store.sleepers.value.drop(1))
+        val againAt = first.againAt ?: return plan()
+        when {
+            nowMs < againAt -> {
+                store.waiting(first)
+                plan()
+            }
+            nowMs - againAt <= AlarmRules.LATE_MS -> rings(first.copy(since = nowMs, againAt = null), emptyList(), Instant.ofEpochMilli(nowMs).atZone(ZoneId.systemDefault()))
+            else -> unheard(first)
+        }
+    }
+
+    /** Ends the sleep after a snooze of the alarm [id], in front or behind, so that it does not ring again. */
+    private fun wake(id: String) {
+        store.sleepers(store.sleepers.value.filterNot { it.alarmId == id })
+        val waiting = store.waiting.value ?: return
+        if (waiting.alarmId == id && waiting.againAt != null) {
+            store.waiting(null)
+            next()
+        }
+    }
+
+    /** Alarms [rung] whose minutes passed while the phone was off: done with as having rung, and said to be missed in one notice. */
     private fun missed(rung: List<Alarm>) {
-        doneRinging(rung, rung.first().id)
-        unheard(rung.first().id)
+        doneRinging(rung, null)
+        plan()
+        ClockNotifications.missed(context, RingWords.missedMany(rung.map { RingWords.missed(it.id, it, "", is24(), Locale.getDefault()) }), ClockSection.Alarms)
     }
 
     /**
@@ -252,16 +367,19 @@ class Clock(
         store.keep(AlarmRules.afterRinging(store.alarms.value, alarms).filterNot { it.asked && it.id != shown })
     }
 
-    /** Nothing rings for [waiting] any more: it is let go, and the owner is told it went unheard. */
-    private fun unheard(waiting: Waiting) = unheard(waiting.alarmId)
-
-    private fun unheard(alarmId: String?) {
+    /**
+     * Nothing rings for [waiting] any more: it is let go from wherever it waits, the owner is
+     * told it went unheard, and what slept behind takes its turn.
+     */
+    private fun unheard(waiting: Waiting) {
         // Named while it is still on the list: an alarm asked for goes from it below.
-        val words = RingWords.missed(alarmId, alarm(alarmId), store.timer.value.name, is24(), Locale.getDefault())
-        store.waiting(null)
-        retire(alarmId)
+        val words = RingWords.missed(waiting.alarmId, alarm(waiting.alarmId), store.timer.value.name, is24(), Locale.getDefault())
+        if (store.waiting.value == waiting) store.waiting(null)
+        store.sleepers(store.sleepers.value.filterNot { it == waiting })
+        retire(waiting.alarmId)
         plan()
-        ClockNotifications.missed(context, words, if (alarmId == null) ClockSection.Timer else ClockSection.Alarms)
+        ClockNotifications.missed(context, words, if (waiting.alarmId == null) ClockSection.Timer else ClockSection.Alarms)
+        next()
     }
 
     /**
@@ -278,7 +396,8 @@ class Clock(
     /**
      * Another app's SET_ALARM. With a time and its own UI to be skipped, the alarm is switched on
      * or added at once and returned; anything else is for the clock's form, and there is none to
-     * return. An alarm already on the list set just so is switched on rather than copied.
+     * return. An alarm already on the list set just so is switched on rather than copied. Nothing
+     * is done while the saved alarms cannot be read.
      */
     fun setAlarm(request: AlarmRequest, now: ZonedDateTime = timeNow()): Alarm? {
         val minute = request.minuteOfDay ?: return null
@@ -300,6 +419,18 @@ class Clock(
         if (!request.skipUi) return false
         startTimer(TimerRules.ofLength(length, request.name), nowMs)
         return true
+    }
+
+    /**
+     * Another app's SET_TIMER with its UI to be shown: a timer idle is laid out [lengthMs] long
+     * and named [name], ready to start. One running or held is left as it stands, as nothing has
+     * been confirmed by the owner.
+     */
+    fun offerTimerLength(lengthMs: Long, name: String) {
+        val timer = store.timer.value
+        if (timer.endsAt != null || timer.leftMs != null) return
+        store.keep(TimerRules.ofLength(lengthMs, name))
+        plan()
     }
 
     // The timer.
@@ -351,16 +482,19 @@ class Clock(
     /** Where the stopwatch stands now, in millis. It goes on counting while the app is away. */
     fun reading(): Long = StopwatchRules.reading(store.stopwatch.value, moment())
 
-    private fun moment() = Now(SystemClock.elapsedRealtime(), System.currentTimeMillis(), boot())
+    private fun moment() = Now(SystemClock.elapsedRealtime(), System.currentTimeMillis(), boot)
+
+    // Which start-up of the phone this is, as the uptime starts again at each. Read once: the
+    // stopwatch asks with every frame it shows.
+    private val boot: Int by lazy {
+        try {
+            Settings.Global.getInt(context.contentResolver, Settings.Global.BOOT_COUNT)
+        } catch (e: Settings.SettingNotFoundException) {
+            0
+        }
+    }
 
     private fun nowMs(): Long = timeNow().toInstant().toEpochMilli()
-
-    // Which start-up of the phone this is: the uptime starts again at each.
-    private fun boot(): Int = try {
-        Settings.Global.getInt(context.contentResolver, Settings.Global.BOOT_COUNT)
-    } catch (e: Settings.SettingNotFoundException) {
-        0
-    }
 
     private fun is24(): Boolean = DateFormat.is24HourFormat(context)
 

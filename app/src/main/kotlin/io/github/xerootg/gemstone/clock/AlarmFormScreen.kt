@@ -69,6 +69,9 @@ internal fun AlarmFormScreen(app: GemApp, id: String?, start: Alarm?) {
     var minute by remember(alarm) { mutableStateOf(two(alarm.minute)) }
     var pm by remember(alarm) { mutableStateOf(afternoon) }
     var days by remember(alarm) { mutableStateOf(alarm.days) }
+    // Whether the days are being picked one by one: so for any set that is none of the ready-made
+    // ones, and from the moment "certain days" is chosen, whatever the days are then.
+    var ownDays by remember(alarm) { mutableStateOf(AlarmRules.preset(alarm.days) == null) }
     var name by remember(alarm) { mutableStateOf(alarm.name) }
     var sound by remember(alarm) { mutableStateOf(alarm.sound) }
     var vibrate by remember(alarm) { mutableStateOf(alarm.vibrate) }
@@ -113,12 +116,20 @@ internal fun AlarmFormScreen(app: GemApp, id: String?, start: Alarm?) {
                 // The ready-made sets, then "certain days", the owner's own choice among the days one by one.
                 ChoiceGroup(
                     AlarmRules.Days.entries.map { ChoiceOption(it.ordinal, it.word) } + ChoiceOption(AlarmRules.OWN_DAYS, "certain days"),
-                    AlarmRules.setOf(days),
+                    AlarmRules.chosenSet(days, ownDays),
                     context = "days",
-                ) { days = AlarmRules.daysOfSet(it, days) }
+                ) { chosen ->
+                    // The owner's own choice starts from the days as they stand, to be changed from there.
+                    if (chosen == AlarmRules.OWN_DAYS) {
+                        ownDays = true
+                    } else {
+                        ownDays = false
+                        days = AlarmRules.Days.entries[chosen].days
+                    }
+                }
             }
             // The days one by one show only for that choice, so the rest of the form stays near.
-            if (AlarmRules.setOf(days) == AlarmRules.OWN_DAYS) {
+            if (ownDays) {
                 items(AlarmRules.week(locale), key = { it }) { day ->
                     val on = day in days
                     SettingRow(AlarmRules.dayName(day, locale), checked = on, detail = onOffLine(on)) { days = if (on) days - day else days + day }

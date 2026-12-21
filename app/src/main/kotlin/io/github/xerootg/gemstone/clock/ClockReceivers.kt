@@ -11,7 +11,7 @@ class AlarmReceiver : BroadcastReceiver() {
         val clock = (context.applicationContext as? GemApp)?.clock ?: return
         when (intent.action) {
             Fired.ALARM -> clock.alarmFired(intent.getStringExtra(Fired.ID).orEmpty(), intent.getLongExtra(Fired.WHEN, 0L))
-            Fired.SNOOZE -> clock.snoozeFired()
+            Fired.SNOOZE -> clock.snoozeFired(intent.getStringExtra(Fired.ID))
             Fired.TIMER -> clock.timerFired()
             Fired.SLEEP -> clock.snooze(intent.getIntExtra(Fired.MINUTES, AlarmRules.SNOOZE_MINUTES))
             Fired.WAKE -> clock.dismiss()

@@ -99,8 +99,9 @@ class RingService : Service() {
 
     private fun place(waiting: Waiting?) {
         val notice = ClockNotifications.ringing(this, clock, waiting)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            startForeground(ClockNotifications.RINGING_ID, notice, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+        // Its kind, as the manifest declares it, goes with the call from Android 10 on, where kinds are.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            startForeground(ClockNotifications.RINGING_ID, notice, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
         } else {
             startForeground(ClockNotifications.RINGING_ID, notice)
         }
@@ -122,7 +123,8 @@ class RingService : Service() {
             else -> start(chosen.toUri(), standIn = own)
         }
         if (alarm?.vibrate != false) {
-            shake = vibrator()?.takeIf { it.hasVibrator() }?.also { it.vibrate(VibrationEffect.createWaveform(Pulse, 0)) }
+            // On the alarm's own attributes, so that it is an alarm vibrating: silent mode and "alarms only" keep it.
+            shake = vibrator()?.takeIf { it.hasVibrator() }?.also { it.vibrate(VibrationEffect.createWaveform(Pulse, 0), Sound) }
         }
     }
 
@@ -138,7 +140,10 @@ class RingService : Service() {
             delay(800)
             // Stopped meanwhile (dismissed, snoozed), there is nothing to stand in for.
             val ringing = sound ?: return@launch
-            if (!ringing.isPlaying) start(standIn)
+            if (!ringing.isPlaying) {
+                Log.i(Tag, "the chosen sound does not play: the phone's own alarm sound stands in")
+                start(standIn)
+            }
         }
     }
 
@@ -172,19 +177,22 @@ class RingService : Service() {
         private val Focus = AudioManager.OnAudioFocusChangeListener { }
 
         /**
-         * Whatever else is playing stands back while it rings and comes back after. Asked again as
-         * the ringing screen comes to the front: from the background Android refuses it. The older
-         * form of the request, as it needs no audio-attribute class of Android's own.
+         * Whatever else is playing stands back while it rings and comes back after. From Android 15
+         * Android grants this to an app in front, not always to a service that started from the
+         * background as what rings does, so it is asked again as the ringing screen comes to the
+         * front. Both ask as one client, through the application's own audio manager: asked from
+         * each on its own, the screen's request would outlive the screen and never be let go.
+         * The older form of the request, as it needs no audio-attribute class of Android's own.
          */
         fun holdOtherAudio(context: Context) {
-            val audio = context.getSystemService(AudioManager::class.java) ?: return
+            val audio = context.applicationContext.getSystemService(AudioManager::class.java) ?: return
             @Suppress("DEPRECATION")
             audio.requestAudioFocus(Focus, AudioManager.STREAM_ALARM, AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_EXCLUSIVE)
         }
 
         @Suppress("DEPRECATION")
         fun letOtherAudioBack(context: Context) {
-            context.getSystemService(AudioManager::class.java)?.abandonAudioFocus(Focus)
+            context.applicationContext.getSystemService(AudioManager::class.java)?.abandonAudioFocus(Focus)
         }
 
         /** Starts what rings. False where Android will not let it start from there (the phone has just started, say). */

@@ -6,6 +6,7 @@ import android.app.Notification
 import android.app.NotificationManager
 import android.content.Context
 import android.app.Application
+import android.text.format.DateFormat
 import io.github.xerootg.gemstone.backup.MapFile
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -21,8 +22,11 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowAlarmManager
+import org.robolectric.shadows.ShadowSystemClock
+import java.time.Duration
 import java.time.ZoneId
 import java.time.ZonedDateTime
+import java.util.Locale
 
 /**
  * The clock's workings against Android's own services: what it asks to be rung, what happens
@@ -66,6 +70,8 @@ class ClockTest {
 
     private fun grantNotices() = shadowOf(RuntimeEnvironment.getApplication()).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
 
+    private fun time(minuteOfDay: Int) = AlarmRules.clock(minuteOfDay, DateFormat.is24HourFormat(context), Locale.getDefault())
+
     @Before
     fun androidRingsAtTheVeryMinute() = ShadowAlarmManager.setCanScheduleExactAlarms(true)
 
@@ -77,7 +83,7 @@ class ClockTest {
         val clock = clock()
         clock.save(daily, monday)
         assertEquals(tuesday(7, 30), nextRung())
-        assertEquals(Planned("daily", tuesday(7, 30)), clock.store.due.value)
+        assertEquals(listOf(Planned("daily", tuesday(7, 30))), clock.store.due.value)
         // Asked again, the same time replaces itself: one alarm is set, not two.
         clock.plan(monday)
         assertEquals(1, shadowOf(manager).scheduledAlarms.size)
@@ -89,7 +95,7 @@ class ClockTest {
         clock.save(daily, monday)
         clock.setOn("daily", false, monday)
         assertNull(nextRung())
-        assertNull(clock.store.due.value)
+        assertTrue(clock.store.due.value.isEmpty())
         clock.setOn("daily", true, monday)
         assertEquals(tuesday(7, 30), nextRung())
         clock.remove("daily", monday)
@@ -130,7 +136,7 @@ class ClockTest {
         clock.save(once, monday)
         clock.save(Alarm("asked", 450, asked = true), monday)
         // Two set for one minute: the one higher on the list is what Android was asked for.
-        assertEquals(Planned("once", tuesday(7, 30)), clock.store.due.value)
+        assertEquals(listOf(Planned("once", tuesday(7, 30)), Planned("asked", tuesday(7, 30))), clock.store.due.value)
         clock.alarmFired("once", nextRung()!!, ringAt)
         assertEquals("once", clock.waiting.value?.alarmId)
         // The other rang with it. Only the first is named while it rings, so one another app asked for goes at once.
@@ -204,7 +210,7 @@ class ClockTest {
         assertEquals(Waiting("daily", since = at.toInstant().toEpochMilli(), againAt = at.toInstant().toEpochMilli() + 10 * 60_000L), clock.waiting.value)
         assertEquals(at.toInstant().toEpochMilli() + 10 * 60_000L, nextRung())
         this.at = at.plusMinutes(10)
-        clock.snoozeFired()
+        clock.snoozeFired("daily")
         assertEquals(listOf("ring", "ring"), rings)
         assertEquals(Waiting("daily", since = at.toInstant().toEpochMilli() + 10 * 60_000L), clock.waiting.value)
         // With nothing ringing there is nothing to snooze.
@@ -236,7 +242,7 @@ class ClockTest {
     }
 
     @Test
-    fun itRingsItsWholeLengthAndNoLonger() {
+    fun whatRingsItsWholeLengthGoesUnheard() {
         grantNotices()
         val clock = clock()
         clock.save(once, monday)
@@ -445,6 +451,151 @@ class ClockTest {
         assertEquals(14 * 60 + 30, draft.minuteOfDay)
         assertTrue(draft.on)
         assertTrue(draft.id != clock.draft(monday).id)
+    }
+
+    @Test
+    fun anAlarmSleepingAfterASnoozeOutlivesAnotherAlarmThatRingsInFront() {
+        val clock = clock()
+        clock.save(Alarm("seven", 420), monday)
+        clock.save(Alarm("fivePast", 425), monday)
+        // Seven o'clock rings, and is slept until eleven minutes past.
+        clock.alarmFired("seven", tuesday(7, 0), ZonedDateTime.of(2026, 12, 22, 7, 0, 3, 0, zone))
+        val slept = tuesday(7, 1)
+        clock.snooze(10, nowMs = slept)
+        // Five past rings in front of it. The one asleep goes behind, and keeps its time.
+        clock.alarmFired("fivePast", tuesday(7, 5), ZonedDateTime.of(2026, 12, 22, 7, 5, 2, 0, zone))
+        assertEquals(Waiting("fivePast", tuesday(7, 5, 2)), clock.waiting.value)
+        assertEquals(listOf(Waiting("seven", slept, slept + 10 * 60_000L)), clock.sleeping.value)
+        // While something rings in front, nothing is asked for the sleep: it takes its turn as that is let go.
+        assertNull(nextRung())
+        clock.dismiss(nowMs = tuesday(7, 6))
+        assertEquals(Waiting("seven", slept, slept + 10 * 60_000L), clock.waiting.value)
+        assertTrue(clock.sleeping.value.isEmpty())
+        assertEquals(slept + 10 * 60_000L, nextRung())
+        clock.snoozeFired("seven", nowMs = slept + 10 * 60_000L)
+        assertEquals(Waiting("seven", slept + 10 * 60_000L), clock.waiting.value)
+        assertEquals(listOf("ring", "ring", "ring"), rings)
+    }
+
+    @Test
+    fun aSleepThatEndedWhileSomethingElseRangIsTakenUpWhenThatIsLetGo() {
+        grantNotices()
+        val clock = clock()
+        clock.save(Alarm("seven", 450), monday)
+        clock.alarmFired("seven", tuesday(7, 0), ZonedDateTime.of(2026, 12, 22, 7, 0, 3, 0, zone))
+        val againAt = tuesday(7, 0, 30) + 10 * 60_000L
+        clock.snooze(10, nowMs = againAt - 10 * 60_000L)
+        // The timer runs out a minute after the sleep was to end, and rings in front of it.
+        clock.startTimer(nowMs = againAt + 60_000L - 5 * 60_000L)
+        clock.timerFired(nowMs = againAt + 60_000L)
+        assertEquals(Waiting(null, againAt + 60_000L), clock.waiting.value)
+        assertEquals(listOf(Waiting("seven", againAt - 10 * 60_000L, againAt)), clock.sleeping.value)
+        // Let go of the timer a minute after the sleep was to end: the alarm rings now, within the hour.
+        clock.dismiss(nowMs = againAt + 2 * 60_000L)
+        assertEquals(Waiting("seven", againAt + 2 * 60_000L), clock.waiting.value)
+        assertTrue(notices().isEmpty())
+        clock.dismiss(nowMs = againAt + 3 * 60_000L)
+        assertNull(clock.waiting.value)
+    }
+
+    @Test
+    fun aSleepLetGoMoreThanAnHourAfterItsTimeWasMissed() {
+        grantNotices()
+        val clock = clock()
+        clock.save(Alarm("seven", 450), monday)
+        clock.alarmFired("seven", tuesday(7, 0), ZonedDateTime.of(2026, 12, 22, 7, 0, 3, 0, zone))
+        val againAt = tuesday(7, 0, 30) + 10 * 60_000L
+        clock.snooze(10, nowMs = againAt - 10 * 60_000L)
+        clock.startTimer(nowMs = againAt + 60_000L - 5 * 60_000L)
+        clock.timerFired(nowMs = againAt + 60_000L)
+        // The timer is let go two hours after the alarm was to ring again.
+        clock.dismiss(nowMs = againAt + 2 * 60 * 60_000L)
+        assertNull(clock.waiting.value)
+        assertTrue(clock.sleeping.value.isEmpty())
+        assertEquals(listOf("alarm missed"), notices())
+    }
+
+    @Test
+    fun anAlarmSwitchedOffWhileItSleepsAfterASnoozeDoesNotRingAgain() {
+        val clock = clock()
+        clock.save(daily, monday)
+        clock.alarmFired("daily", nextRung()!!, ringAt)
+        clock.snooze(10, nowMs = tuesday(7, 31))
+        clock.setOn("daily", false, ringAt)
+        assertNull(clock.waiting.value)
+        assertTrue(clock.sleeping.value.isEmpty())
+        assertNull(nextRung())
+    }
+
+    @Test
+    fun everyAlarmMissedWhileThePhoneWasOffIsDealtWithNotTheFirstAlone() {
+        grantNotices()
+        clock().save(Alarm("seven", 450), monday)
+        clock().save(Alarm("eight", 480), monday)
+        // The phone was off from Monday until Tuesday at five past nine.
+        clock().caughtUp(ZonedDateTime.of(2026, 12, 22, 9, 5, 0, 0, zone))
+        // Both were due more than an hour before: switched off, and said in one notice.
+        assertTrue(rings.toString(), rings.isEmpty())
+        assertTrue(clock().alarms.value.all { !it.on })
+        assertEquals(listOf("2 alarms missed"), notices())
+        val notice = shadowOf(context.getSystemService(NotificationManager::class.java)).allNotifications.single()
+        assertEquals("${time(450)}, ${time(480)}", notice.extras.getCharSequence(Notification.EXTRA_TEXT)?.toString())
+    }
+
+    @Test
+    fun anAlarmDueWithinTheHourBehindOneRingingWaitsForItsTurn() {
+        val clock = clock()
+        clock.save(Alarm("seven", 450), monday)
+        clock.save(Alarm("eight", 480), monday)
+        // Started at nine minutes past eight: seven is thirty-nine minutes late and rings, eight
+        // is nine minutes late and waits behind it for its turn.
+        clock.caughtUp(ZonedDateTime.of(2026, 12, 22, 8, 9, 0, 0, zone))
+        assertEquals(Waiting("seven", tuesday(8, 9)), clock.waiting.value)
+        assertEquals(listOf(Waiting("eight", tuesday(8, 0), tuesday(8, 0))), clock.sleeping.value)
+        assertEquals(listOf("ring"), rings)
+        clock.dismiss(nowMs = tuesday(8, 10))
+        assertEquals(Waiting("eight", tuesday(8, 10)), clock.waiting.value)
+        assertEquals(listOf("ring", "ring"), rings)
+        assertTrue(clock.alarms.value.all { !it.on })
+    }
+
+    @Test
+    fun alarmsReadAgainAreGivenToAndroid() {
+        settings.put(ClockStore.KEY_ALARMS, "{")
+        val clock = clock()
+        assertTrue(clock.store.unreadable.value)
+        // Nothing new is saved over them meanwhile.
+        clock.save(Alarm("new", 450), monday)
+        assertNull(nextRung())
+        assertTrue(clock.alarms.value.isEmpty())
+        settings.put(ClockStore.KEY_ALARMS, """[{"id":"a","minuteOfDay":450}]""")
+        clock.readAlarmsAgain(monday)
+        assertFalse(clock.store.unreadable.value)
+        assertEquals(listOf(Alarm("a", 450)), clock.alarms.value)
+        assertEquals(tuesday(7, 30), nextRung())
+    }
+
+    @Test
+    fun aTimerAskedForWithItsUIIsLaidOutOnlyWhileTheTimerIsIdle() {
+        val clock = clock()
+        clock.startTimer(nowMs = nowMs)
+        clock.offerTimerLength(90_000L, "tea")
+        assertEquals(Timer(5 * 60_000L, endsAt = nowMs + 5 * 60_000L), clock.timer.value)
+        assertEquals(nowMs + 5 * 60_000L, nextRung())
+        clock.cancelTimer()
+        clock.offerTimerLength(90_000L, "tea")
+        assertEquals(Timer(90_000L, "tea"), clock.timer.value)
+    }
+
+    @Test
+    fun theStopwatchCountsTheTimeThatPasses() {
+        val clock = clock()
+        clock.startStopwatch()
+        ShadowSystemClock.advanceBy(Duration.ofMillis(12_345L))
+        assertEquals(12_345L, clock.reading())
+        clock.stopStopwatch()
+        ShadowSystemClock.advanceBy(Duration.ofSeconds(10))
+        assertEquals(12_345L, clock.reading())
     }
 
     @Test
