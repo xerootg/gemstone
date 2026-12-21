@@ -84,6 +84,12 @@ with Jetpack Compose. Licensed under the GNU GPL v3.
   it as pinned after the contact is joined or the row reworded. A contact, app or row that is gone
   leaves the pin greyed, saying which, until removed; an app turned off, or contacts access
   withdrawn, greys it until that is undone, a tap on the latter asking for access again. Nothing about a contact is logged.
+  Beside "all" and "favorites" the page has one section for each installed app that has something
+  to show: the people it reaches (those an account of the app gave a chat or call row that the app
+  opens for the launcher, read again each time the launcher comes back to the front) and the
+  conversation links pinned in it, so Signal, WhatsApp and Telegram list their people and Discord,
+  which adds nobody to the address book, lists its saved links alone. A person opens as on the other
+  pages; a link opens its conversation. An app with neither has no section.
 - **Music**: the phone's own music as a twist page of artists, albums, songs and genres, with
   pages for each artist, album and genre. An artist's page is a twist of their albums, songs,
   biography, pictures and related artists, with their picture dim behind it; the last three
