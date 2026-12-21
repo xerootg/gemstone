@@ -1,3 +1,5 @@
 <resources>
     <string name="app_name">gemstone bench</string>
+    <!-- Told apart from the everyday copy's calculator in the lists and in Android's chooser. -->
+    <string name="calculator">calculator bench</string>
 </resources>

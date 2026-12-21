@@ -203,7 +203,7 @@ class EdgeAdoptionTest {
     @Test
     fun theRootProvidesItAndNoScreenOptsOut() {
         val main = File("src/main/kotlin/io/github/xerootg/gemstone")
-        assertTrue(File(main, "MainActivity.kt").readText().contains("LocalOverscrollFactory provides GemOverscrollFactory()"))
+        assertTrue(File(main, "GemShell.kt").readText().contains("LocalOverscrollFactory provides GemOverscrollFactory()"))
         val optOuts = main.walkTopDown().filter { it.extension == "kt" }.filter { file ->
             val text = file.readText()
             text.contains("overscrollEffect = null") || text.contains("LocalOverscrollFactory provides null") ||

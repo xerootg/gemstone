@@ -84,7 +84,7 @@ suspend fun showAppMenu(app: GemApp, overlay: OverlayState, open: (Screen) -> Un
     } else {
         // The code's package is the everyday copy's id, which the second copy's id extends.
         val launcher = GemApp::class.java.name.substringBeforeLast('.')
-        val blocked = hideBlocked(entry.component.packageName, launcher, settings)
+        val blocked = hideBlocked(entry.component.packageName, entry.component.className, launcher, settings)
         MenuAction("hide", blocked = blocked) { app.prefs.hideApp(entry.key, true) }
     }
     // Where a catalogue knows the app is built from a GitHub repository, Obtainium can follow it.
@@ -93,7 +93,7 @@ suspend fun showAppMenu(app: GemApp, overlay: OverlayState, open: (Screen) -> Un
         actions += MenuAction("add to obtainium", blocked = blocked) { Obtainium.add(app, repository) }
     }
     actions += MenuAction("app info") { app.apps.openInfo(entry) }
-    actions += MenuAction("uninstall") { app.apps.uninstall(entry) }
+    actions += MenuAction("uninstall", blocked = uninstallBlocked(entry.component.packageName, entry.user == Process.myUserHandle(), app.packageName)) { app.apps.uninstall(entry) }
     overlay.show(entry.label, actions)
 }
 

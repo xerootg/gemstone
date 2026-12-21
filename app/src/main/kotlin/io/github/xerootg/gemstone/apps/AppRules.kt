@@ -83,16 +83,26 @@ fun drawnPins(pins: List<Pin>, apps: Set<String>, places: Set<String>, gone: (Pi
     }
 
 /**
- * Why the app [pkg] cannot be hidden, or null when it can. The launcher (either of its copies,
- * whose ids start with [launcher]) and the phone's settings app (any of [settings], the apps
- * that open the phone's settings) stay in the lists, so the way back to every choice is never
- * hidden itself.
+ * Why the app [pkg]'s entry [cls] cannot be hidden, or null when it can. The launcher (either of
+ * its copies, whose ids start with [launcher], at its home screen [cls]) and the phone's settings
+ * app (any of [settings], the apps that open the phone's settings) stay in the lists, so the way
+ * back to every choice is never hidden itself. The launcher's own apps, such as the calculator,
+ * can be hidden like any other.
  */
-fun hideBlocked(pkg: String, launcher: String, settings: Set<String>): String? = when {
-    pkg == launcher || pkg.startsWith("$launcher.") -> "this launcher cannot be hidden"
+fun hideBlocked(pkg: String, cls: String, launcher: String, settings: Set<String>): String? = when {
+    (pkg == launcher || pkg.startsWith("$launcher.")) && cls == "$launcher.MainActivity" -> "this launcher cannot be hidden"
     pkg in settings -> "the phone's settings stay within reach"
     else -> null
 }
+
+/**
+ * Why the app [pkg] cannot be uninstalled from its hold menu, or null when it can: an app of
+ * this launcher's own ([own], the running copy's id) in the launcher's own profile ([ownProfile]),
+ * such as the calculator, is the launcher itself, and uninstalling it would take the launcher too.
+ * A copy in another profile is another install, and can go.
+ */
+fun uninstallBlocked(pkg: String, ownProfile: Boolean, own: String): String? =
+    if (pkg == own && ownProfile) "part of this launcher" else null
 
 /** Whether a pinned shortcut can be started now, and if not why. */
 enum class ShortcutState { Ready, NotHome, Unreadable, Gone }
