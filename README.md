@@ -529,7 +529,20 @@ with Jetpack Compose. Licensed under the GNU GPL v3.
   own add screen opens with the address filled in. An app whose catalogue entry names a GitHub
   repository as its source has "add to obtainium" on its marketplace page and in its hold menu
   on the apps list, greyed with the reason while Obtainium is not installed.
-- **Phone**: opens the dialer.
+- **Phone**: an app of its own inside the launcher's install, like the clock, where calls live. A
+  twist of three. **History** lists every call Android logged, newest first, each row the person
+  with a line under it saying what the call was, on which number and when, and a missed call
+  drawn with the accent mark; a tap calls back, a hold offers the text and a copy of the number.
+  **Speed dial** holds nine, each one tap away, filled from the launcher's contacts and taken off
+  with a hold. **Keypad** types a number in large figures, names who it belongs to as it is
+  typed, and places the call on the accent-filled key; holding 1 calls the voicemail. Android's
+  incoming calls open the phone's own screen — answer, decline, or answer with one of three text
+  replies — and a call on shows who it is with, its clock, and the keys for hold, mute, speaker,
+  the keypad of tones and ending it. The screens ask Android to make the launcher the phone (the
+  dialer role, which brings the calls' screens with it); until then the history starts with a
+  row that asks, and where Android keeps the call log or the texts, rows ask for those too.
+  Texts themselves still open the phone's messaging app. Not yet: voicemail playback, T9
+  matching, call recording, Bluetooth picking and dual SIM.
 - **Calculator**: an app of its own inside the launcher's install, with its own "calculator" entry
   in the apps list and its own place in recent apps, and the app Android opens as the calculator.
   The sum as typed stands under the giant word, what it comes to below it in large light figures,

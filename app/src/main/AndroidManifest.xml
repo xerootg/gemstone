@@ -22,6 +22,19 @@
     <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
 
+    <!-- The phone's own: placing a call, reading the call log for its history, the calls' own
+         permission, the texts that answer a call, and the number the voicemail is on. The default
+         dialer holds the first two and the third of these without asking. -->
+    <uses-permission android:name="android.permission.CALL_PHONE" />
+    <!-- A phone without a radio still installs the launcher: nothing here demands the hardware. -->
+    <uses-feature
+        android:name="android.hardware.telephony"
+        android:required="false" />
+    <uses-permission android:name="android.permission.READ_CALL_LOG" />
+    <uses-permission android:name="android.permission.MANAGE_OWN_CALLS" />
+    <uses-permission android:name="android.permission.SEND_SMS" />
+    <uses-permission android:name="android.permission.READ_PHONE_STATE" />
+
     <!-- Local music and video. Android 13 split storage access by media type. -->
     <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />
     <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />
@@ -276,6 +289,66 @@
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
         </activity>
+
+        <!-- The phone, an app of its own in the launcher's look: history, speed dial and keypad.
+             It is the screen Android opens for a number dialed from anywhere, and its question
+             about being the phone brings the calls' screens with it. -->
+        <activity
+            android:name=".phone.PhoneActivity"
+            android:configChanges="orientation|screenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode|density|fontScale"
+            android:exported="true"
+            android:icon="@drawable/ic_phone"
+            android:label="@string/phone"
+            android:launchMode="singleTask"
+            android:taskAffinity="${applicationId}.phone"
+            android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <!-- The phone role's own check dials with no number in hand: a plain DIAL, beside the
+                 one that carries the tel number. -->
+            <intent-filter>
+                <action android:name="android.intent.action.DIAL" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.DIAL" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="tel" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.CALL" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="tel" />
+            </intent-filter>
+        </activity>
+
+        <!-- The screen an incoming call opens, and the one a call is held on: over whatever is on
+             the screen and waking a locked phone, as Telecom brings the launcher to its calls. -->
+        <activity
+            android:name=".phone.CallScreen"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:launchMode="singleTop"
+            android:showWhenLocked="true"
+            android:taskAffinity="${applicationId}.phone"
+            android:turnScreenOn="true" />
+
+        <!-- Telecom's side of the calls: it brings the launcher to each call and presses the
+             screens' keys back on Telecom's own call. Telecom binds it only while the launcher is
+             the phone, and this screen of the calls is what that asks for. -->
+        <service
+            android:name=".phone.GemInCallService"
+            android:exported="true"
+            android:permission="android.permission.BIND_INCALL_SERVICE">
+            <intent-filter>
+                <action android:name="android.telecom.InCallService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.telecom.IN_CALL_SERVICE_UI"
+                android:value="true" />
+        </service>
 
         <!-- What rings an alarm or the timer until the owner dismisses it or it has rung its whole
              length. Known as a service that plays sound, which is what it does. -->

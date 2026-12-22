@@ -2,6 +2,7 @@
     <string name="app_name">gemstone</string>
     <string name="calculator">calculator</string>
     <string name="clock">clock</string>
+    <string name="phone">phone</string>
     <!-- The clock's notification channels, as the system settings list them. -->
     <string name="ring_channel">alarm ringing</string>
     <string name="missed_channel">alarms missed</string>

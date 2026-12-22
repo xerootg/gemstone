@@ -42,6 +42,9 @@ class ChoiceRuleTest {
             "ui/HoldSheet.kt#HoldButton", // the hold button's line filling while held
             "audiodev/MetroEqControl.kt#EqBandSlider", // equalizer slider fill bar
             "audiodev/MetroEqControl.kt#MetroRangeSlider", // range slider fill bar
+            "phone/PhoneScreen.kt#HistorySection", // a missed call's mark beside its row
+            "phone/PhoneScreen.kt#KeypadSection", // the call key's fill
+            "phone/CallScreen.kt#OnCallScreen", // the end key's fill
         )
         val read = Regex("""\b(?:palette|LocalPalette\.current|outer)\.accent\b""")
         val found = sources.flatMap { (path, text) ->
