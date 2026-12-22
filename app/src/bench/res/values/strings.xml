@@ -4,4 +4,6 @@
     <string name="calculator">calculator bench</string>
     <!-- And from the everyday copy's clock, for the same reason. -->
     <string name="clock">clock bench</string>
+    <!-- And from the everyday copy's phone, for the same reason. -->
+    <string name="phone">phone bench</string>
 </resources>

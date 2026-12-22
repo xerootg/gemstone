@@ -1,0 +1,152 @@
+package io.github.xerootg.gemstone.phone
+
+import android.telephony.PhoneNumberUtils
+import java.time.ZonedDateTime
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+
+/**
+ * One call in the phone's history, as Android's call log holds it. The [name] and [label] are the
+ * ones the log cached when the call was made, so a row names its person without a contacts read;
+ * [seconds] is how long it lasted, none for one that never connected.
+ */
+data class CallEntry(
+    val id: Long,
+    val number: String,
+    val kind: CallKind,
+    val at: Long,
+    val seconds: Int,
+    val label: String?,
+    val name: String?,
+)
+
+/** What a call in the log was: who called whom, and how it went. */
+enum class CallKind { Incoming, Outgoing, Missed, Voicemail, Declined, Blocked, AnsweredElsewhere, Call }
+
+/** The words a call's line begins with, and whether it is one nobody answered. */
+object CallKinds {
+    fun word(kind: CallKind): String = when (kind) {
+        CallKind.Incoming -> "incoming"
+        CallKind.Outgoing -> "outgoing"
+        CallKind.Missed -> "missed"
+        CallKind.Voicemail -> "voicemail"
+        CallKind.Declined -> "declined"
+        CallKind.Blocked -> "blocked"
+        CallKind.AnsweredElsewhere -> "answered elsewhere"
+        CallKind.Call -> "call"
+    }
+
+    /**
+     * Whether the call is a missed one: drawn in the accent, as Windows Phone drew its own — and
+     * a call declined before it was answered is one nobody wanted to take.
+     */
+    fun missed(kind: CallKind): Boolean = kind == CallKind.Missed || kind == CallKind.Declined
+}
+
+/** What the history's rows say. */
+object PhoneLines {
+    /**
+     * A row's title: the person's name where the log knows one, else their number the way this
+     * country writes it, else a word for the call that gave no number.
+     */
+    fun title(entry: CallEntry): String {
+        entry.name?.takeIf { it.isNotBlank() }?.let { return it }
+        if (entry.number.isNotBlank()) {
+            PhoneNumberUtils.formatNumber(entry.number, Locale.getDefault().country)?.let { return it }
+            return entry.number
+        }
+        return "unknown number"
+    }
+
+    /**
+     * A row's line under the title: what the call was, then the number's kind ("mobile" and
+     * such) where the log knows it, then when. Today is the time alone, this week the day and
+     * the time, and older the day of the month.
+     */
+    fun detail(entry: CallEntry, now: ZonedDateTime, is24: Boolean, locale: Locale): String {
+        val at = java.time.Instant.ofEpochMilli(entry.at).atZone(now.zone)
+        val time = if (is24) {
+            DateTimeFormatter.ofPattern("HH:mm", locale).format(at)
+        } else {
+            DateTimeFormatter.ofPattern(if (at.minute == 0) "h a" else "h:mma", locale).format(at).lowercase(locale)
+        }
+        val day = when {
+            at.toLocalDate() == now.toLocalDate() -> ""
+            at.year == now.year && at.toLocalDate().isAfter(now.toLocalDate().minusDays(7)) ->
+                DateTimeFormatter.ofPattern("EEE", locale).format(at) + " "
+            else -> DateTimeFormatter.ofPattern("d MMM", locale).format(at) + " "
+        }
+        return listOfNotNull(
+            CallKinds.word(entry.kind),
+            entry.label?.takeIf { it.isNotBlank() && entry.kind != CallKind.Missed }?.lowercase(locale),
+            day + time,
+        ).joinToString(", ")
+    }
+
+    /** Whether the row is one nobody answered, drawn in the accent. */
+    fun missed(entry: CallEntry): Boolean = CallKinds.missed(entry.kind)
+}
+
+/** What the keypad matches what is typed against: the launcher's contacts, with their numbers. */
+data class DirectoryEntry(val name: String, val numbers: List<Pair<String, String>>)
+
+/** Who a number as typed belongs to: the match the keypad names under the number. */
+data class Match(val name: String, val number: String, val label: String)
+
+object KeypadRules {
+    /** Only the digits of a number mean anything to a match: spaces, dashes and + are writing. */
+    fun digits(number: String): String = number.filter(Char::isDigit)
+
+    /**
+     * Who [typed] belongs to: the first contact, in the directory's order, with a number whose
+     * digits begin with the digits typed. Nothing typed, or no one who begins with it, is no one.
+     */
+    fun match(typed: String, directory: List<DirectoryEntry>): Match? {
+        val want = digits(typed)
+        if (want.isEmpty()) return null
+        for (entry in directory) {
+            // The numbers come as a label and the number, as the launcher's contacts hold them.
+            for ((label, number) in entry.numbers) {
+                if (digits(number).startsWith(want)) {
+                    return Match(entry.name, number, label.ifBlank { "phone" })
+                }
+            }
+        }
+        return null
+    }
+}
+
+/** One of the nine the owner can reach with a tap. */
+data class SpeedSlot(val name: String, val label: String, val number: String)
+
+object SpeedDialRules {
+    const val MOST = 9
+
+    /** [slots] with [slot] added at the end, unless the nine are taken or the number is on one. */
+    fun add(slots: List<SpeedSlot>, slot: SpeedSlot): List<SpeedSlot> {
+        if (slots.size >= MOST) return slots
+        if (slots.any { KeypadRules.digits(it.number) == KeypadRules.digits(slot.number) }) return slots
+        return slots + slot
+    }
+
+    /** [slots] without the one of [number]. */
+    fun remove(slots: List<SpeedSlot>, number: String): List<SpeedSlot> =
+        slots.filterNot { KeypadRules.digits(it.number) == KeypadRules.digits(number) }
+}
+
+/** The replies an incoming call can be answered with, in the order they are offered. */
+object TextReplies {
+    val ALL = listOf("Can I call you back?", "On my way", "Be there in five")
+}
+
+/** What each key of the in-call screen does, on the state the screen shows. */
+object InCallRules {
+    /** Whether the key named [what] does anything on [incoming] calls: an answer and a decline do, and nothing else yet. */
+    fun worksOnIncoming(what: String): Boolean = what == "answer" || what == "decline" || what == "text reply"
+
+    /** How long a call that began [since] has run, in seconds, read now. */
+    fun seconds(since: Long, now: Long): Int = ((now - since) / 1000L).coerceAtLeast(0L).toInt()
+
+    /** The clock the call shows: its minutes and seconds, as the timer does. */
+    fun clock(seconds: Int): String = "%d:%02d".format(Locale.ROOT, seconds / 60, seconds % 60)
+}

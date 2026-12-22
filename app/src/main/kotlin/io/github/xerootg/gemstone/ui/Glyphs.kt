@@ -111,7 +111,58 @@ object Glyphs {
         // A pole, then a pennant clear of it: a lap of a race.
         GemIcon.Flag -> Glyph(listOf(rect(-1f, -1f, -0.62f, 1f), listOf(pt(-0.44f, -1f), pt(1f, -0.59f), pt(-0.44f, -0.18f))))
         GemIcon.Sleep -> moon()
+        // The phone: a handset seen from the front, its ear and mouth pieces down either side.
+        GemIcon.Phone -> phone()
+        // The handset laid down: a call let go.
+        GemIcon.PhoneDown -> phoneDown()
+        // Nine marks in three rows: the keypad's own face.
+        GemIcon.Keypad -> Glyph(keypadDots())
+        // A loudspeaker with its sound arriving beside it.
+        GemIcon.Speaker -> speaker()
+        // The microphone of a call, its key saying what it silences.
+        GemIcon.Mic -> mic()
+        // A person, and beside them the mark that adds one to the call.
+        GemIcon.PersonAdd -> personAdd()
     }
+
+    /**
+     * The phone's handset: one thick arc bowing down, with a piece standing down at either end.
+     * [laid] stands it on its back, as a call that has ended.
+     */
+    private fun phone(laid: Boolean = false): Glyph {
+        val up = if (laid) -1f else 1f
+        // One line from the left foot, over the arch, to the right foot: no piece crosses another.
+        val line = listOf(pt(-1.02f, 0.62f * up)) +
+            arc(pt(0f, -0.42f * up), 1.05f, if (laid) 215f else 145f, if (laid) 325f else 35f) +
+            listOf(pt(1.02f, 0.62f * up))
+        return Glyph(band(line, Half * 1.35f))
+    }
+
+    private fun phoneDown() = phone(laid = true)
+
+    /** The keypad's face: nine marks in three rows. */
+    private fun keypadDots(): List<GlyphOutline> =
+        (-1..1).flatMap { row -> (-1..1).map { col -> arc(pt(col * 0.68f, row * 0.68f), 0.17f, 0f, 360f).dropLast(1) } }
+
+    /** The loudspeaker: a horn, and the sound arriving beside it in two arcs. */
+    private fun speaker(): Glyph = Glyph(
+        listOf(listOf(pt(-0.9f, -0.32f), pt(-0.42f, -0.32f), pt(0.02f, -0.88f), pt(0.02f, 0.88f), pt(-0.42f, 0.32f), pt(-0.9f, 0.32f))) +
+            band(arc(pt(0.14f, 0f), 0.78f, -58f, 58f), Half) +
+            band(arc(pt(0.14f, 0f), 1.22f, -44f, 44f), Half),
+    )
+
+    /** The microphone: its capsule clear of the cup that gathers the voice round it, and the stem below. */
+    private fun mic(): Glyph = Glyph(
+        band(listOf(pt(0f, -0.72f), pt(0f, -0.14f)), 0.28f) +
+            band(arc(pt(0f, -0.16f), 0.62f, -25f, 205f), Half) +
+            band(listOf(pt(0f, 0.87f), pt(0f, 1.12f)), Half),
+    )
+
+    /** A person, and beside them the flat plus that adds another. */
+    private fun personAdd(): Glyph = Glyph(
+        listOf(arc(pt(-0.5f, -0.42f), 0.36f, 0f, 360f).dropLast(1), arc(pt(-0.5f, 0.78f), 0.72f, 180f, 360f)) +
+            listOf(flatPlus(0.5f, BarHalf).map { it + pt(0.62f, -0.44f) }),
+    )
 
     // Noise control's icons share one picture: the listener in the middle, head and shoulders; the
     // wall at [WallRing] where the earbuds keep sound out; and sound as waves arriving from either

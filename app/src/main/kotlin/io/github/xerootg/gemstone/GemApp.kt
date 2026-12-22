@@ -29,6 +29,8 @@ import io.github.xerootg.gemstone.chats.ChatLinks
 import io.github.xerootg.gemstone.chats.HomeChatPins
 import io.github.xerootg.gemstone.clock.Clock
 import io.github.xerootg.gemstone.clock.ClockStore
+import io.github.xerootg.gemstone.phone.Phone
+import io.github.xerootg.gemstone.phone.PhoneStore
 import io.github.xerootg.gemstone.data.AppsRepo
 import io.github.xerootg.gemstone.data.ContactsRepo
 import io.github.xerootg.gemstone.data.OwnFonts
@@ -218,6 +220,10 @@ class GemApp : Application() {
     lateinit var clock: Clock
         private set
 
+    /** The phone: the owner's history, speed dial and keypad, and the calls' screens. */
+    lateinit var phone: Phone
+        private set
+
     /** The mail accounts on the email page. */
     lateinit var mail: MailAccounts
         private set
@@ -380,6 +386,9 @@ class GemApp : Application() {
         // A start loses what Android was told to ring (the phone restarted, the launcher was
         // stopped or updated), so what was due since is dealt with and the rest asked for again.
         ).also { it.caughtUp() }
+        // The phone: its history is Android's call log, read fresh each time the history is seen,
+        // and its speed dial sits beside the other settings, so it goes with them in a backup.
+        phone = Phone(this, PhoneStore(PreferenceValues(getSharedPreferences(StoredFiles.SETTINGS, MODE_PRIVATE))))
         // An app uninstalled from the owner's own profile takes its accounts' ids with it too.
         apps = AppsRepo(this, prefs.appNames) { pkg, serial ->
             prefs.forgetApp(pkg, serial)
