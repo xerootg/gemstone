@@ -21,6 +21,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -64,6 +67,8 @@ class CallScreen : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
+        // Read before the replies are drawn: the screens may be the first thing a cold process shows.
+        app.phone.refreshTexts()
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         if (app.prefs.ownFonts) {
             lifecycleScope.launch { app.ownFonts.load() }
@@ -113,11 +118,13 @@ private fun Incoming(app: GemApp, on: OnCall) {
             Column(Modifier.fillMaxSize()) {
                 Spacer(Modifier.weight(1.6f))
                 GemText(who(on.number, on.name), GemType.Big)
-                GemText("incoming", GemType.Big.copy(color = LocalPalette.current.dim), Modifier.padding(start = gemUnits(8f)))
+                if (on.number.isNotBlank()) {
+                    GemText("incoming", GemType.Big.copy(color = LocalPalette.current.dim), Modifier.padding(start = gemUnits(8f)))
+                }
                 Spacer(Modifier.height(gemUnits(24f)))
                 GemWideButton(GemIcon.Phone, "answer") { InCallHub.press("answer") }
                 GemWideButton(GemIcon.PhoneDown, "decline") { InCallHub.press("decline") }
-                if (texts) {
+                if (texts && on.number.isNotBlank()) {
                     TextReplies.ALL.forEach { reply ->
                         GemWideButton(GemIcon.Send, "reply: $reply") {
                             if (app.phone.textReply(on.number, reply)) InCallHub.press("decline")
@@ -132,8 +139,15 @@ private fun Incoming(app: GemApp, on: OnCall) {
 /** A call on: who it is with, its clock, the keys, its keypad of tones, and the key that ends it. */
 @Composable
 private fun OnCallScreen(app: GemApp, on: OnCall) {
-    val now = rememberNow()
-    val seconds = InCallRules.seconds(on.since ?: now, now)
+    // The clock ticks each half second while the screen is up, not once a minute with the system's.
+    var tick by remember { mutableStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            tick = System.currentTimeMillis()
+            kotlinx.coroutines.delay(500)
+        }
+    }
+    val seconds = InCallRules.seconds(on.since ?: tick, tick)
     val palette = LocalPalette.current
     GemCanvas(CallHeight, alignment = Alignment.Center, fillHeight = true) {
         GemScreen("call", back = false) {

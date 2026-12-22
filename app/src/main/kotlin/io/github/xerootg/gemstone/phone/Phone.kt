@@ -36,8 +36,11 @@ object CallKinds {
         CallKind.Call -> "call"
     }
 
-    /** Whether the call is a missed one: drawn in the accent, as Windows Phone drew its own. */
-    fun missed(kind: CallKind): Boolean = kind == CallKind.Missed
+    /**
+     * Whether the call is a missed one: drawn in the accent, as Windows Phone drew its own — and
+     * a call declined before it was answered is one nobody wanted to take.
+     */
+    fun missed(kind: CallKind): Boolean = kind == CallKind.Missed || kind == CallKind.Declined
 }
 
 /** What the history's rows say. */

@@ -3,6 +3,8 @@ package io.github.xerootg.gemstone.phone
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.provider.ContactsContract
 import android.telecom.Call
 import android.telecom.InCallService
@@ -23,7 +25,7 @@ private class TelecomLink(private val service: GemInCallService, private val cal
     override fun decline() {
         // The plain reject of an early API level reads as the same decline to Telecom.
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            call.reject(android.telecom.Call.REJECT_REASON_UNWANTED)
+            call.reject(android.telecom.Call.REJECT_REASON_DECLINED)
         } else {
             @Suppress("DEPRECATION")
             call.reject(false, "")
@@ -42,7 +44,8 @@ private class TelecomLink(private val service: GemInCallService, private val cal
 
     override fun tone(c: Char) {
         call.playDtmfTone(c)
-        call.stopDtmfTone()
+        // Held long enough to be heard: a menu that waits for the tone needs the length.
+        Handler(Looper.getMainLooper()).postDelayed({ call.stopDtmfTone() }, 180)
     }
 }
 
@@ -54,32 +57,35 @@ private class TelecomLink(private val service: GemInCallService, private val cal
 class GemInCallService : InCallService() {
     private val scope = CoroutineScope(Dispatchers.Main.immediate + kotlinx.coroutines.SupervisorJob())
 
+    /** The calls Telecom has handed over, each with the link its keys press. */
+    private val links = LinkedHashMap<Call, TelecomLink>()
+
     override fun onCallAdded(call: Call) {
         val incoming = call.state == Call.STATE_RINGING
         val number = call.details.handle?.schemeSpecificPart.orEmpty()
-        val service = this
+        val link = TelecomLink(this, call)
+        links[call] = link
+        call.registerCallback(callback)
         scope.launch {
             val name = name(number)
-            InCallHub.begin(TelecomLink(service, call), name, incoming)
+            InCallHub.begin(link, name, incoming)
             startActivity(
                 Intent(this@GemInCallService, CallScreen::class.java)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
             )
         }
-        call.registerCallback(callback)
     }
 
     override fun onCallRemoved(call: Call) {
+        val link = links.remove(call) ?: return
         call.unregisterCallback(callback)
-        InCallHub.gone()
+        InCallHub.gone(link)
     }
 
     private val callback = object : Call.Callback() {
         override fun onStateChanged(call: Call, state: Int) {
-            when (state) {
-                Call.STATE_ACTIVE -> InCallHub.connected(System.currentTimeMillis())
-                Call.STATE_DISCONNECTED -> InCallHub.gone()
-            }
+            // A disconnected call is removed right after, and the removal is what clears the screens.
+            if (state == Call.STATE_ACTIVE) InCallHub.connected(System.currentTimeMillis())
         }
     }
 

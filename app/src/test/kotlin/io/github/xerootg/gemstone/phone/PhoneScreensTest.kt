@@ -79,7 +79,7 @@ class PhoneScreensTest {
     @After
     fun gone() {
         controller?.pause()?.stop()?.destroy()
-        InCallHub.gone()
+        InCallHub.reset()
     }
 
     /** The phone's pages in the shell, as the phone's own activity shows them. */

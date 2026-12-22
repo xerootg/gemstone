@@ -33,6 +33,9 @@ class Phone(private val context: Context, private val store: PhoneStore) {
     /** The nine on speed dial. */
     val speedDial: StateFlow<List<SpeedSlot>> = store.speedDial
 
+    /** The store behind them, for what stands in the way of reading the slots. */
+    val slots: PhoneStore = store
+
     private val _directory = MutableStateFlow<List<DirectoryEntry>>(emptyList())
 
     /** The launcher's contacts with their numbers, for the keypad's match; read on demand. */
@@ -90,31 +93,45 @@ class Phone(private val context: Context, private val store: PhoneStore) {
         _textsAllowed.value = ContextCompat.checkSelfPermission(context, Manifest.permission.SEND_SMS) == PackageManager.PERMISSION_GRANTED
     }
 
-    /** Places a call to [number]: through Telecom, so it goes out the way the phone places its own. False where Android will not let the launcher place one. */
-    fun call(number: String): Boolean = try {
-        val telecom = context.getSystemService(TelecomManager::class.java) ?: return false
-        telecom.placeCall(Uri.fromParts("tel", number, null), null)
-        true
-    } catch (e: SecurityException) {
-        Log.w("Phone", "Android will not place a call from here (${e.javaClass.simpleName})")
-        false
+    /**
+     * Places a call to [number]: through Telecom, so it goes out the way the phone places its
+     * own. Where Android keeps the launcher from placing one (the dialer role refused), the
+     * number is handed to whatever dials instead, so a tap is never silently lost. True where
+     * the call went out.
+     */
+    fun call(number: String): Boolean {
+        if (number.isBlank()) return false
+        try {
+            context.getSystemService(TelecomManager::class.java)?.placeCall(Uri.fromParts("tel", number, null), null) ?: return false
+            return true
+        } catch (e: SecurityException) {
+            Log.w("Phone", "Android will not place a call from here; handing the number to the dialer (${e.javaClass.simpleName})")
+        }
+        start(Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", number, null)))
+        return false
     }
 
-    /** The number the phone's voicemail is on, or null where Android keeps it from the launcher. */
-    fun voicemail(): String? = try {
-        context.getSystemService(TelecomManager::class.java)?.getVoiceMailNumber(null)?.takeIf { it.isNotBlank() }
+    /** The number the phone's voicemail is on, or the carrier's own hold-1 shortcut where Android keeps it from the launcher. */
+    fun voicemail(): String = try {
+        context.getSystemService(TelecomManager::class.java)?.getVoiceMailNumber(null)?.takeIf { it.isNotBlank() } ?: "1"
     } catch (e: SecurityException) {
-        null
+        "1"
     }
 
-    /** Sends [reply] to [number], answering a call with a text. False where Android keeps texts from the launcher. */
-    fun textReply(number: String, reply: String): Boolean = try {
-        @Suppress("DEPRECATION")
-        val sender = SmsManager.getDefault()
-        sender?.sendTextMessage(number, null, reply, null, null) != null
-    } catch (e: SecurityException) {
-        Log.w("Phone", "Android will not send a text from here (${e.javaClass.simpleName})")
-        false
+    /** Sends [reply] to [number], answering a call with a text. False where there is no number to text or Android keeps texts from the launcher. */
+    fun textReply(number: String, reply: String): Boolean {
+        if (number.isBlank()) return false
+        return try {
+            @Suppress("DEPRECATION")
+            SmsManager.getDefault().sendTextMessage(number, null, reply, null, null)
+            true
+        } catch (e: SecurityException) {
+            Log.w("Phone", "Android will not send a text from here (${e.javaClass.simpleName})")
+            false
+        } catch (e: IllegalArgumentException) {
+            Log.w("Phone", "Android will not send a text there")
+            false
+        }
     }
 
     /** Opens the form where a new contact is made, with [number] filled in. */

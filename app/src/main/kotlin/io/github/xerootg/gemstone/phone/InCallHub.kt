@@ -45,33 +45,24 @@ data class OnCall(
     val since: Long?,
 )
 
-/**
- * What each key of the call screens does to what the screen shows. The phone is optimistic: the
- * key turns the screen at once, and Telecom's own word, arriving after, is what stands.
- */
+/** What the keys of the on-call screen turn on the state the screen shows. */
 object OnCallRules {
-    /** [state] after the key named [what]: answer, decline, end, hold, mute, speaker or keypad. */
-    fun press(what: String, state: OnCall, now: Long): OnCall = when (what) {
-        "answer" -> if (state.incoming) state.copy(incoming = false, since = now) else state
-        "decline", "end" -> state.copy(incoming = false)
+    /** [state] after the key named [what]: hold, mute, speaker or keypad. The answer, the decline and the end live in the hub, where the link is at hand. */
+    fun turn(what: String, state: OnCall): OnCall = when (what) {
         "hold" -> state.copy(held = !state.held)
         "mute" -> state.copy(muted = !state.muted)
         "speaker" -> state.copy(speaker = !state.speaker)
         "keypad" -> state.copy(keypad = !state.keypad)
         else -> state
     }
-
-    /** Whether the call still stands after the key: an answer goes on, a decline and an end do not. */
-    fun stands(what: String, state: OnCall): Boolean = when (what) {
-        "decline", "end" -> false
-        "answer" -> true
-        else -> true
-    }
 }
 
 /**
  * The one call the phone is in at a time. Telecom hands calls to the service; the screens show
- * what this holds and press their keys on it.
+ * what this holds and press their keys on it. A second call arriving while one is on replaces it
+ * on the screens (the first is still on the line, on the phone's own screens until it goes); a
+ * call going is only taken off when it is the one the screens hold, so a live call is never left
+ * with no screen and no keys.
  */
 object InCallHub {
     private val _call = MutableStateFlow<OnCall?>(null)
@@ -96,8 +87,16 @@ object InCallHub {
         )
     }
 
-    /** The call went: Telecom said it ended, whoever ended it. */
-    fun gone() {
+    /** [link] went — Telecom said it ended. Only the call itself is taken off the screens. */
+    fun gone(link: CallLink) {
+        if (this.link === link) {
+            this.link = null
+            _call.value = null
+        }
+    }
+
+    /** Everything forgotten; the tests start here. */
+    internal fun reset() {
         link = null
         _call.value = null
     }
@@ -107,17 +106,35 @@ object InCallHub {
         _call.value = _call.value?.takeIf { it.since == null }?.copy(incoming = false, since = now) ?: _call.value
     }
 
-    /** A key pressed on a call screen: the state turns, and the link is told the same. */
+    /** A key pressed on a call screen: the screens turn at once, and the link is told the same. */
     fun press(what: String, now: Long = System.currentTimeMillis()) {
         val current = _call.value ?: return
-        _call.value = OnCallRules.press(what, current, now)
         when (what) {
-            "answer" -> if (!current.incoming) Unit else link?.answer()
-            "decline" -> if (current.incoming) link?.decline() else Unit
-            "end" -> link?.end()
-            "hold" -> link?.hold(!current.held)
-            "mute" -> link?.mute(!current.muted)
-            "speaker" -> link?.speaker(!current.speaker)
+            "answer" -> if (current.incoming) {
+                _call.value = current.copy(incoming = false, since = now)
+                link?.answer()
+            }
+            "decline" -> if (current.incoming) {
+                link?.decline()
+                gone(link!!)
+            }
+            "end" -> {
+                link?.end()
+                gone(link!!)
+            }
+            "hold" -> {
+                _call.value = current.copy(held = !current.held)
+                link?.hold(!current.held)
+            }
+            "mute" -> {
+                _call.value = current.copy(muted = !current.muted)
+                link?.mute(!current.muted)
+            }
+            "speaker" -> {
+                _call.value = current.copy(speaker = !current.speaker)
+                link?.speaker(!current.speaker)
+            }
+            "keypad" -> _call.value = current.copy(keypad = !current.keypad)
         }
     }
 

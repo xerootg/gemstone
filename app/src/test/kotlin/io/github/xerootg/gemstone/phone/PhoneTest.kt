@@ -54,9 +54,11 @@ class PhoneTest {
     }
 
     @Test
-    fun aMissedCallIsTheOnlyOneDrawnInAccent() {
+    fun aMissedOrDeclinedCallIsDrawnInAccent() {
         assertTrue(PhoneLines.missed(entry(kind = CallKind.Missed)))
-        for (kind in listOf(CallKind.Incoming, CallKind.Outgoing, CallKind.Declined, CallKind.Blocked, CallKind.Voicemail)) {
+        // A call declined before it was answered is one nobody took.
+        assertTrue(PhoneLines.missed(entry(kind = CallKind.Declined)))
+        for (kind in listOf(CallKind.Incoming, CallKind.Outgoing, CallKind.Blocked, CallKind.Voicemail)) {
             assertFalse(PhoneLines.missed(entry(kind = kind)))
         }
     }
@@ -92,24 +94,95 @@ class PhoneTest {
         assertEquals(emptyList<SpeedSlot>(), SpeedDialRules.remove(listOf(slot), "(207) 555 0100"))
     }
 
+    /** A call that writes down every key pressed on it. */
+    private class RecordingLink(private val callNumber: String) : CallLink {
+        val pressed = ArrayList<String>()
+
+        override val number: String get() = callNumber
+
+        override fun answer() {
+            pressed.add("answer")
+        }
+
+        override fun decline() {
+            pressed.add("decline")
+        }
+
+        override fun end() {
+            pressed.add("end")
+        }
+
+        override fun hold(held: Boolean) {
+            pressed.add("hold")
+        }
+
+        override fun mute(muted: Boolean) {
+            pressed.add("mute")
+        }
+
+        override fun speaker(on: Boolean) {
+            pressed.add("speaker")
+        }
+
+        override fun tone(c: Char) {
+            pressed.add(c.toString())
+        }
+    }
+
     @Test
-    fun theKeysOfACallDoWhatTheirScreensSay() {
-        val incoming = OnCall(number = "2075550123", name = "Caroline", incoming = true, held = false, muted = false, speaker = false, keypad = false, since = null)
-        // An answer takes it: the clock starts, and the call stands.
-        val answered = OnCallRules.press("answer", incoming, 1000L)
-        assertEquals(1000L, answered.since)
-        assertTrue(OnCallRules.stands("answer", incoming))
-        assertFalse(answered.incoming)
-        // An answer on a call already on does nothing.
-        assertEquals(incoming.copy(incoming = false, since = 5L), OnCallRules.press("answer", incoming.copy(incoming = false, since = 5L), 1000L))
-        // A decline and an end put the call down.
-        assertFalse(OnCallRules.stands("decline", incoming))
-        val on = answered.copy(held = false, muted = false, speaker = false, keypad = false)
-        assertEquals(on.copy(held = true), OnCallRules.press("hold", on, 1L))
-        assertEquals(on.copy(muted = true), OnCallRules.press("mute", on, 1L))
-        assertEquals(on.copy(speaker = true), OnCallRules.press("speaker", on, 1L))
-        assertEquals(on.copy(keypad = true), OnCallRules.press("keypad", on, 1L))
-        assertFalse(OnCallRules.stands("end", on))
+    fun theKeysOfACallTurnWhatTheScreenShows() {
+        val on = OnCall(number = "2075550123", name = "Caroline", incoming = false, held = false, muted = false, speaker = false, keypad = false, since = 1000L)
+        assertEquals(on.copy(held = true), OnCallRules.turn("hold", on))
+        assertEquals(on.copy(muted = true), OnCallRules.turn("mute", on))
+        assertEquals(on.copy(speaker = true), OnCallRules.turn("speaker", on))
+        assertEquals(on.copy(keypad = true), OnCallRules.turn("keypad", on))
+        assertEquals(on, OnCallRules.turn("nothing", on))
+        // The answer, the decline and the end live in the hub, where the link is at hand.
+    }
+
+    @Test
+    fun theHubAnswersDeclinesAndEndsThroughTheLinkAndTakesTheCallOffTheScreens() {
+        val link = RecordingLink("2075550123")
+        InCallHub.begin(link, "Caroline", incoming = true)
+        assertEquals("2075550123", InCallHub.call.value?.number)
+        InCallHub.press("answer", 1000L)
+        assertEquals(listOf("answer"), link.pressed)
+        assertEquals(false, InCallHub.call.value?.incoming)
+        assertEquals(1000L, InCallHub.call.value?.since)
+        // A decline after the answer is not a key the screen offers: the call stays on.
+        InCallHub.press("hold", 2000L)
+        assertEquals(listOf("answer", "hold"), link.pressed)
+        // The end key puts the call down on the link, and the screens are cleared with it.
+        InCallHub.press("end")
+        assertEquals(listOf("answer", "hold", "end"), link.pressed)
+        assertNull(InCallHub.call.value)
+    }
+
+    @Test
+    fun aDeclineOnAnIncomingCallSendsItAwayWithoutAWord() {
+        val link = RecordingLink("2075550100")
+        InCallHub.begin(link, "Mom", incoming = true)
+        InCallHub.press("decline")
+        assertEquals(listOf("decline"), link.pressed)
+        assertNull(InCallHub.call.value)
+    }
+
+    @Test
+    fun aSecondCallReplacesTheFirstOnTheScreensAndOnlyItsOwnEndingClearsThem() {
+        val first = RecordingLink("2075550100")
+        val second = RecordingLink("2075550123")
+        InCallHub.begin(first, "Mom", incoming = false)
+        InCallHub.begin(second, "Caroline", incoming = true)
+        // The screens hold the second call alone.
+        assertEquals("2075550123", InCallHub.call.value?.number)
+        // The first going (the caller gave up) leaves the second untouched, with its keys live.
+        InCallHub.gone(first)
+        assertEquals("2075550123", InCallHub.call.value?.number)
+        InCallHub.press("hold")
+        assertEquals(listOf("hold"), second.pressed)
+        // The second ending takes the screens off.
+        InCallHub.gone(second)
+        assertNull(InCallHub.call.value)
     }
 
     @Test
@@ -118,11 +191,6 @@ class PhoneTest {
         assertEquals(64, InCallRules.seconds(1000L, 65_000L))
         assertEquals("1:04", InCallRules.clock(64))
         assertEquals("12:00", InCallRules.clock(12 * 60))
-        // Only the ways an incoming call is met do anything on the incoming screen.
-        assertTrue(InCallRules.worksOnIncoming("answer"))
-        assertTrue(InCallRules.worksOnIncoming("decline"))
-        assertTrue(InCallRules.worksOnIncoming("text reply"))
-        assertFalse(InCallRules.worksOnIncoming("hold"))
     }
 
     @Test

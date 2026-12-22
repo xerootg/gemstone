@@ -3,10 +3,16 @@ package io.github.xerootg.gemstone.phone
 import android.Manifest
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.content.pm.PackageManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import android.provider.ContactsContract
+import android.provider.Settings
+import androidx.core.content.ContextCompat
+import androidx.compose.ui.unit.sp
+import io.github.xerootg.gemstone.ui.AllLines
 import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.ActivityResultLauncher
@@ -38,6 +44,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.foundation.layout.padding
 import io.github.xerootg.gemstone.GemApp
+import io.github.xerootg.gemstone.automation.UnreadableList
 import io.github.xerootg.gemstone.calendar.rememberNow
 import io.github.xerootg.gemstone.settings.readOnResume
 import io.github.xerootg.gemstone.motion.gemPress
@@ -63,6 +70,9 @@ import java.time.ZonedDateTime
 
 /** The twist's names, in [PhoneSection]'s order. */
 internal val Tabs = listOf("history", "speed dial", "keypad")
+
+/** Said while the saved speed dial cannot be read. */
+private const val CannotRead = "the saved speed dial cannot be read by this launcher"
 
 /**
  * The phone: a twist of "history", every call Android logged with the last one named under the
@@ -115,7 +125,9 @@ private fun HistorySection(app: GemApp, history: List<CallEntry>, now: ZonedDate
     val overlay = LocalOverlay.current
     val granted by phone.history.granted.collectAsState()
     val texts by phone.textsAllowed.collectAsState()
+    val activity = LocalActivity.current
     var missedOnly by rememberSaveable { mutableStateOf(false) }
+    var askedPermission by remember { mutableStateOf<String?>(null) }
 
     // Each of these is changed on a system screen, or by Android itself when the role is granted:
     // read again each time the history comes back.
@@ -123,7 +135,19 @@ private fun HistorySection(app: GemApp, history: List<CallEntry>, now: ZonedDate
     readOnResume { phone.refreshTexts(); true }
     val dialer = readOnResume { PhoneRoles.isDialer(context) }
     val askRole = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { }
-    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
+    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        // Each answer is kept, so a refusal for good opens the settings page instead of a question that says nothing.
+        val permission = askedPermission ?: return@rememberLauncherForActivityResult
+        app.prefs.noteAnswer(permission, granted, activity?.shouldShowRequestPermissionRationale(permission) == true)
+    }
+
+    /** Asks for [permission] where a question can still be answered, else this app's settings page. */
+    fun askOrSettings(permission: String) {
+        askedPermission = permission
+        val canAsk = ContextCompat.checkSelfPermission(context, permission) != PackageManager.PERMISSION_GRANTED &&
+            (!app.prefs.hasRefused(permission) || activity?.shouldShowRequestPermissionRationale(permission) == true)
+        if (canAsk) ask.launch(permission) else context.openSettings()
+    }
     val roleIntent = remember { PhoneRoles.requestIntent(context) }
 
     GemList {
@@ -135,14 +159,20 @@ private fun HistorySection(app: GemApp, history: List<CallEntry>, now: ZonedDate
                 GemRow(
                     "answer calls here",
                     detail = "make this launcher the phone, so its history, its keys and its screens are the ones calls come to",
-                    enabled = roleIntent != null,
-                ) { roleIntent?.let { askRole.launch(it) } }
+                    enabled = roleIntent != null || Build.VERSION.SDK_INT < Build.VERSION_CODES.Q,
+                    detailLines = AllLines,
+                ) {
+                    // Before Android 10 the role has no question of its own: the phone's
+                    // default-apps screen is where the dialer is chosen.
+                    val intent = roleIntent ?: Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS)
+                    askRole.launch(intent)
+                }
             }
         }
         if (!granted) {
             item(key = "call log") {
-                GemRow("read the call history", detail = "without it the history stays empty", detailLines = 3) {
-                    ask.launch(Manifest.permission.READ_CALL_LOG)
+                GemRow("read the call history", detail = "without it the history stays empty", detailLines = AllLines) {
+                    askOrSettings(Manifest.permission.READ_CALL_LOG)
                 }
             }
         }
@@ -151,8 +181,8 @@ private fun HistorySection(app: GemApp, history: List<CallEntry>, now: ZonedDate
                 GemRow(
                     "answer a call with a text",
                     detail = "a call you cannot take is sent one of three replies instead",
-                    detailLines = 3,
-                ) { ask.launch(Manifest.permission.SEND_SMS) }
+                    detailLines = AllLines,
+                ) { askOrSettings(Manifest.permission.SEND_SMS) }
             }
         }
         if (history.isNotEmpty()) {
@@ -204,11 +234,23 @@ private fun HistorySection(app: GemApp, history: List<CallEntry>, now: ZonedDate
 private fun SpeedDialSection(app: GemApp, slots: List<SpeedSlot>, open: (PhonePage) -> Unit) {
     val phone = app.phone
     val overlay = LocalOverlay.current
+    val unreadable by phone.slots.unreadable.collectAsState()
     GemList {
         item(key = "toolbar") {
-            GemToolbar(listOf(ToolbarAction(GemIcon.Add, "add to speed dial", enabled = slots.size < SpeedDialRules.MOST) { open(PhonePage.Pick) }))
+            GemToolbar(listOf(ToolbarAction(GemIcon.Add, "add to speed dial", enabled = slots.size < SpeedDialRules.MOST && !unreadable) { open(PhonePage.Pick) }))
         }
-        if (slots.isEmpty()) {
+        if (unreadable) {
+            item(key = "unreadable") {
+                UnreadableList(
+                    CannotRead,
+                    "add to speed dial",
+                    reload = { phone.slots.reload() },
+                    startOver = { phone.slots.startOver() },
+                    lost = "the slots saved before are lost.",
+                )
+            }
+        }
+        if (slots.isEmpty() && !unreadable) {
             item(key = "empty") { Status("no speed dial yet: tap the plus to add one") }
         }
         items(slots.size, key = { slots[it].number }) { i ->
@@ -216,6 +258,7 @@ private fun SpeedDialSection(app: GemApp, slots: List<SpeedSlot>, open: (PhonePa
             GemRow(
                 title = slot.name,
                 detail = "${slot.label} \u00b7 ${slot.number}",
+                enabled = !unreadable,
                 clickLabel = "call",
                 onLongClick = {
                     overlay.ask(
@@ -248,12 +291,9 @@ private fun KeypadSection(app: GemApp) {
     }
 
     fun place() {
+        // The fallback lives in the phone itself, so a refused call still reaches the dialer.
         val what = typed
-        if (KeypadRules.digits(what).isEmpty()) return
-        if (!phone.call(what)) {
-            // Android keeps the launcher from placing one: the number handed to whatever dials instead.
-            context.startActivity(Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", what, null)))
-        }
+        if (KeypadRules.digits(what).isNotEmpty()) phone.call(what)
     }
 
     GemList {
@@ -349,6 +389,12 @@ private fun Keys(typed: String, onType: (String) -> Unit) {
         }
     }
 }
+
+/** Opens this app's page in the system settings, where a refused permission can be given back. */
+private fun Context.openSettings() = startActivity(
+    Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null))
+        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+)
 
 /** Opens the phone's own contacts, where the whole of them lives. */
 private fun Context.contacts() = startActivity(

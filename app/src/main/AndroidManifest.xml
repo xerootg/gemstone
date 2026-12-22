@@ -24,7 +24,8 @@
 
     <!-- The phone's own: placing a call, reading the call log for its history, the calls' own
          permission, the texts that answer a call, and the number the voicemail is on. The default
-         dialer holds the first two and the third of these without asking. -->
+         dialer holds the call placing, the call log and the voicemail number without asking;
+         the texts stay a question. -->
     <uses-permission android:name="android.permission.CALL_PHONE" />
     <!-- A phone without a radio still installs the launcher: nothing here demands the hardware. -->
     <uses-feature
