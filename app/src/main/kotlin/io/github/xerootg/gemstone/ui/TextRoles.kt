@@ -81,7 +81,14 @@ const val SongHeadingRoom = 34f
 const val FormGap = 8f
 
 /** How bright headings and explanations are, against the text colour. */
-private const val Dimmed = 0.6f
+const val Dimmed = 0.6f
+
+/**
+ * How bright a metadata line under a dimmed one is: the quietest voice the hierarchy speaks in —
+ * a timestamp under a sender's name, the small line under a menu word, a disabled strip label.
+ * Quieter than [Dimmed], and the last step before content is merely faded by motion.
+ */
+const val Quieter = 0.4f
 
 /** How far in a status line starts, and how far down it hangs from where it stands, in units. */
 internal const val StatusInset = 9f

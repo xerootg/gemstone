@@ -1,6 +1,8 @@
 package io.github.xerootg.gemstone.messaging
 
 import androidx.compose.foundation.lazy.itemsIndexed
+import io.github.xerootg.gemstone.ui.Dimmed
+import io.github.xerootg.gemstone.ui.Quieter
 import io.github.xerootg.gemstone.ui.GemToolbar
 import io.github.xerootg.gemstone.ui.IdentityPage
 import io.github.xerootg.gemstone.ui.IdentityPicture
@@ -184,7 +186,7 @@ private fun MessageBlock(message: Message, group: Boolean, now: Long, clock: Tim
             senderLabel(message, group)?.let {
                 GemText("$it  ", GemType.Note, Modifier.hangFrom(0f, GemType.Note), color = palette.text.copy(alpha = 0.6f))
             }
-            GemText(time, GemType.Line, Modifier.hangFrom(0f, GemType.Line), color = palette.text.copy(alpha = 0.4f))
+            GemText(time, GemType.Line, Modifier.hangFrom(0f, GemType.Line), color = palette.text.copy(alpha = Quieter))
         }
         BasicText(message.text, style = GemType.Message.copy(color = palette.text).onCanvas())
     }

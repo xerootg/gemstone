@@ -46,6 +46,8 @@ import io.github.xerootg.gemstone.motion.GemMotion
 import io.github.xerootg.gemstone.motion.Settle
 import io.github.xerootg.gemstone.motion.gemHold
 import io.github.xerootg.gemstone.motion.rememberHold
+import io.github.xerootg.gemstone.ui.Dimmed
+import io.github.xerootg.gemstone.ui.Quieter
 import io.github.xerootg.gemstone.ui.GemIcon
 import io.github.xerootg.gemstone.ui.GemRow
 import io.github.xerootg.gemstone.ui.GemType
@@ -109,7 +111,7 @@ internal fun QuickSection(
 @Composable
 internal fun QuickHeading(text: String, count: Int?, folded: Boolean, onToggle: () -> Unit, modifier: Modifier = Modifier, onHold: (() -> Unit)? = null) {
     val hold = rememberHold()
-    val dim = LocalPalette.current.text.copy(alpha = 0.4f)
+    val dim = LocalPalette.current.text.copy(alpha = Quieter)
     val turn by animateFloatAsState(if (folded) -90f else 0f, tween(GemMotion.Fold, easing = Settle.Standard), label = "fold")
     // The count shares the word's baseline; the chevron stands in the middle of its small letters.
     val baseline = baselineBelow(HeadingTop, GemType.QuickHeading)

@@ -1,5 +1,7 @@
 package io.github.xerootg.gemstone.market
 
+import io.github.xerootg.gemstone.ui.Dimmed
+import io.github.xerootg.gemstone.ui.Quieter
 import io.github.xerootg.gemstone.ui.hangFrom
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -207,7 +209,7 @@ internal fun NameRow(
             },
     ) {
         val color = when {
-            !usable -> palette.text.copy(alpha = 0.4f)
+            !usable -> palette.text.copy(alpha = Quieter)
             selected != null -> palette.text.copy(alpha = chosenAlpha(selected))
             else -> palette.text
         }

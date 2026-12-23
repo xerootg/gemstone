@@ -26,7 +26,6 @@ import io.github.xerootg.gemstone.ui.Heading
 import io.github.xerootg.gemstone.ui.HeadingBelow
 import io.github.xerootg.gemstone.ui.HeadingGap
 import io.github.xerootg.gemstone.ui.SongHeadingRoom
-import androidx.compose.ui.unit.sp
 
 /** Play everything in [within], or add it all to the queue. */
 internal fun playAndQueue(actions: MusicActions, within: MediaId) = listOf(
@@ -92,7 +91,7 @@ fun GenrePage(app: GemApp, genre: Genre, open: (Screen, HeroOrigin?) -> Unit) {
 }
 
 /** A genre's title, set a size smaller than an album's. */
-private val GenreTitle = GemType.Title.copy(fontSize = 32.sp)
+private val GenreTitle = GemType.SmallTitle
 
 /** The height of the heading over a list of albums, which a list still loading keeps free. */
 internal const val AlbumHeadingRoom = HeadingGap + HeadingBelow

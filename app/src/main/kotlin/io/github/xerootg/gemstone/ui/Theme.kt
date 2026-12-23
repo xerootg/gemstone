@@ -168,6 +168,12 @@ object GemType {
     val Badge = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.Bold, fontSize = 18.sp, lineHeight = 18.sp)
     val UpNext = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.Medium, fontSize = 14.sp, lineHeight = 17.sp)
 
+    /** A section's title set a size below an item page's title: a genre's page, a picture folder's. */
+    val SmallTitle = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.Bold, fontSize = 32.sp, lineHeight = 38.sp, shadow = Shaded)
+
+    /** A small label over a control strip, in the heaviest weight: the picture viewer's strip labels. */
+    val Label = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.Black, fontSize = 24.sp, lineHeight = 26.sp)
+
     /** A song's place in the queue, beside its name in the song list: the size that lines it up with the name. */
     val TrackNumber = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.Medium, fontSize = 28.sp, lineHeight = 33.sp)
 

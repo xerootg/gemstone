@@ -1,5 +1,7 @@
 package io.github.xerootg.gemstone.home
 
+import io.github.xerootg.gemstone.ui.Dimmed
+import io.github.xerootg.gemstone.ui.Quieter
 import io.github.xerootg.gemstone.ui.heroWord
 import io.github.xerootg.gemstone.ui.rememberHeroWord
 import io.github.xerootg.gemstone.ui.AllLines
@@ -51,7 +53,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.Layout
@@ -429,7 +430,7 @@ private fun MenuWords(entries: List<MenuEntry>, onOpen: (Screen, HeroOrigin) -> 
                     glowBlur = GlowSpread,
                 )
                 if (line != null) {
-                    GemText(line, GemType.MenuLine, Modifier.hangFrom(LineTop, GemType.MenuLine), color = palette.text.copy(alpha = 0.4f))
+                    GemText(line, GemType.MenuLine, Modifier.hangFrom(LineTop, GemType.MenuLine), color = palette.text.copy(alpha = Quieter))
                 }
             },
         ) { measurables, constraints ->
@@ -828,7 +829,7 @@ private fun PinRows(
 @Composable
 fun InitialTile(name: String, size: Float = RowPicture) {
     Box(Modifier.size(gemUnits(size)).background(LocalPalette.current.accent), contentAlignment = Alignment.Center) {
-        GemText(name.trim().take(1).uppercase(), initialType(size), color = Color.White)
+        GemText(name.trim().take(1).uppercase(), initialType(size), color = LocalPalette.current.text)
     }
 }
 
