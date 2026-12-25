@@ -76,6 +76,11 @@ Rules:
 - **Accents are the six tokens** in `GemAccents` (magenta, orange, green, blue, purple,
   red), user-chosen, never tinted per-screen. Derived variants (`panelLine`) come from the
   palette wiring, not from ad-hoc `copy()` math.
+- **Ink on an accent fill** (`onAccent`) is chosen by contrast against the accent itself,
+  never by the theme: whichever neutral (background or text) contrasts harder wins, so the
+  same accent carries the same ink in dark and light. With the six accents this is dark ink
+  on magenta, orange, green and blue, light ink on purple and red. An initial on a tile and
+  a label on the call bar both take this ink.
 - **Contrast:** body text must exceed 4.5:1 against its background in **both** themes. The
   dim colors above satisfy this on their backgrounds; anything new is checked in both.
 - No black tiles on a dark canvas: a tile that carries content carries a fill (accent, or

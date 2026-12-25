@@ -3,6 +3,7 @@ package io.github.xerootg.gemstone.home
 import io.github.xerootg.gemstone.ui.Dimmed
 import io.github.xerootg.gemstone.ui.Quieter
 import io.github.xerootg.gemstone.ui.heroWord
+import io.github.xerootg.gemstone.ui.onAccent
 import io.github.xerootg.gemstone.ui.rememberHeroWord
 import io.github.xerootg.gemstone.ui.AllLines
 import io.github.xerootg.gemstone.ui.RowPicture
@@ -829,7 +830,8 @@ private fun PinRows(
 @Composable
 fun InitialTile(name: String, size: Float = RowPicture) {
     Box(Modifier.size(gemUnits(size)).background(LocalPalette.current.accent), contentAlignment = Alignment.Center) {
-        GemText(name.trim().take(1).uppercase(), initialType(size), color = LocalPalette.current.text)
+        val palette = LocalPalette.current
+        GemText(name.trim().take(1).uppercase(), initialType(size), color = onAccent(palette.accent, palette.background, palette.text))
     }
 }
 

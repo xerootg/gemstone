@@ -11,6 +11,7 @@ import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.isSpecified
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -61,6 +62,18 @@ val GemAccents = listOf(
 )
 
 val LocalPalette = staticCompositionLocalOf { gemPalette(true, GemAccents[0].second) }
+
+/**
+ * The ink that sits on an accent fill, such as an initial on a tile or a label on the call
+ * bar: whichever of the background and text colours contrasts harder against the accent
+ * itself. The ink is chosen by the accent, never by the theme — the same accent carries the
+ * same ink in dark and light. With the six accents this lands dark ink on magenta, orange,
+ * green and blue, and light ink on purple and red.
+ */
+fun onAccent(accent: Color, dark: Color, light: Color): Color {
+    val fill = accent.luminance() + 0.05f
+    return if ((fill / 0.05f) >= (1.05f / fill)) dark else light
+}
 
 /** The ramp's one family, the bundled typeface. Where the owner has chosen their own fonts, those draw in its place (see inFace). */
 val Selawik = FontFamily(
