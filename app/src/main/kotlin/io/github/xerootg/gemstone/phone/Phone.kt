@@ -97,22 +97,69 @@ object KeypadRules {
     /** Only the digits of a number mean anything to a match: spaces, dashes and + are writing. */
     fun digits(number: String): String = number.filter(Char::isDigit)
 
+    /** The letters a key stands for, as the dial reads them; 1 and 0 stand for none. */
+    private fun lettersOf(key: Char): String? = when (key) {
+        '2' -> "abc"
+        '3' -> "def"
+        '4' -> "ghi"
+        '5' -> "jkl"
+        '6' -> "mno"
+        '7' -> "pqrs"
+        '8' -> "tuv"
+        '9' -> "wxyz"
+        else -> null
+    }
+
+    /** Whether name character [c] is what typed key [key] means: one of its letters, or the digit itself. */
+    private fun keyHits(key: Char, c: Char): Boolean {
+        val low = c.lowercaseChar()
+        return low == key || lettersOf(key)?.contains(low) == true
+    }
+
     /**
-     * Who [typed] belongs to: the first contact, in the directory's order, with a number whose
-     * digits begin with the digits typed. Nothing typed, or no one who begins with it, is no one.
+     * Who [typed] belongs to: the contact whose number carries the typed digits, or whose name
+     * spells them out key by key (2 ABC, 3 DEF, ... 9 WXYZ; * and # have no part). A key meets
+     * either its digit or its letters, so a name with a figure in it is spelled the same way.
+     * The best match is a number match over a name match, then the one with the least left over
+     * after what matched, then the name, alphabetically. Nothing typed, or no one who matches,
+     * is no one.
      */
     fun match(typed: String, directory: List<DirectoryEntry>): Match? {
         val want = digits(typed)
         if (want.isEmpty()) return null
+        var best: Match? = null
+        var bestRank = Rank(Int.MAX_VALUE, Int.MAX_VALUE, "", "")
         for (entry in directory) {
             // The numbers come as a label and the number, as the launcher's contacts hold them.
             for ((label, number) in entry.numbers) {
-                if (digits(number).startsWith(want)) {
-                    return Match(entry.name, number, label.ifBlank { "phone" })
+                // A number match: the typed digits sitting in the number's, nearest its end.
+                val at = digits(number).lastIndexOf(want)
+                if (at >= 0) {
+                    val rank = Rank(0, digits(number).length - at - want.length, entry.name, number)
+                    if (rank < bestRank) {
+                        best = Match(entry.name, number, label.ifBlank { "phone" })
+                        bestRank = rank
+                    }
+                }
+            }
+            val (label, number) = entry.numbers.firstOrNull() ?: continue
+            // A name match: the typed keys spelling the name from its front, letter by letter.
+            val spelled = entry.name.filter { it.isLetterOrDigit() }.lowercase()
+            if (spelled.length >= want.length && want.indices.all { keyHits(want[it], spelled[it]) }) {
+                val rank = Rank(1, spelled.length - want.length, entry.name, number)
+                if (rank < bestRank) {
+                    best = Match(entry.name, number, label.ifBlank { "phone" })
+                    bestRank = rank
                 }
             }
         }
-        return null
+        return best
+    }
+
+    /** The order matches compete in: a number over a name, the least left over, the name, the number. */
+    private data class Rank(val kind: Int, val left: Int, val name: String, val number: String) : Comparable<Rank> {
+        override fun compareTo(other: Rank): Int =
+            compareValuesBy(this, other, { it.kind }, { it.left }, { it.name.lowercase() }, { it.number })
     }
 }
 

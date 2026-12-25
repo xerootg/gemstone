@@ -3,32 +3,30 @@ package io.github.xerootg.gemstone.phone
 import android.Manifest
 import android.content.ClipData
 import android.content.ClipboardManager
-import android.content.pm.PackageManager
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
-import android.provider.ContactsContract
 import android.provider.Settings
 import androidx.core.content.ContextCompat
-import androidx.compose.ui.unit.sp
-import io.github.xerootg.gemstone.ui.AllLines
 import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -38,16 +36,27 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.unit.sp
 import io.github.xerootg.gemstone.GemApp
 import io.github.xerootg.gemstone.automation.UnreadableList
 import io.github.xerootg.gemstone.calendar.rememberNow
-import io.github.xerootg.gemstone.settings.readOnResume
+import io.github.xerootg.gemstone.motion.HoldTiming
+import io.github.xerootg.gemstone.motion.gemHold
 import io.github.xerootg.gemstone.motion.gemPress
+import io.github.xerootg.gemstone.motion.rememberHold
+import io.github.xerootg.gemstone.settings.readOnResume
+import io.github.xerootg.gemstone.ui.AllLines
 import io.github.xerootg.gemstone.ui.GemIcon
 import io.github.xerootg.gemstone.ui.GemList
 import io.github.xerootg.gemstone.ui.GemPivot
@@ -61,11 +70,15 @@ import io.github.xerootg.gemstone.ui.LocalPalette
 import io.github.xerootg.gemstone.ui.MenuAction
 import io.github.xerootg.gemstone.ui.PivotState
 import io.github.xerootg.gemstone.ui.Question
+import io.github.xerootg.gemstone.ui.RoundButton
+import io.github.xerootg.gemstone.ui.RoundSpec
+import io.github.xerootg.gemstone.ui.RowText
 import io.github.xerootg.gemstone.ui.Status
 import io.github.xerootg.gemstone.ui.StripTop
 import io.github.xerootg.gemstone.ui.ToolbarAction
+import io.github.xerootg.gemstone.ui.brightenWith
 import io.github.xerootg.gemstone.ui.gemUnits
-import androidx.compose.ui.unit.sp
+import io.github.xerootg.gemstone.ui.hangFrom
 import java.time.ZonedDateTime
 
 /** The twist's names, in [PhoneSection]'s order. */
@@ -74,27 +87,36 @@ internal val Tabs = listOf("history", "speed dial", "keypad")
 /** Said while the saved speed dial cannot be read. */
 private const val CannotRead = "the saved speed dial cannot be read by this launcher"
 
+// The keypad's measures, from the approved mockup. The mockup drew them in pixels on a
+// 1080-wide screen, where one canvas unit is about 4 px; these are its numbers in units.
+private const val KeyAcross = 69f
+private const val KeyPitch = 76f
+private const val CallWide = 161f
+private const val CallTall = 38f
+
+/** The round call button at a row's right: a 26-unit ring in a cell as tall as the row. */
+private val RowCallButton = RoundSpec(40f, 64f, 30f, 26f, 40f)
+
+/** The round button that saves a typed number, and the one that adds to speed dial. */
+private val SaveButton = RoundSpec(48f, 48f, 42f, 37f, 52f)
+private val AddButton = RoundSpec(52f, 52f, 44f, 38f, 56f)
+
 /**
- * The phone: a twist of "history", every call Android logged with the last one named under the
- * strip, "speed dial", the nine that are one tap away, and "keypad", where a number is typed and
- * called. What stands in the phone's way (Android not making this launcher the phone, the call
- * log or the texts kept from it) is a row at the top, and goes once it is seen to on a system
- * screen.
+ * The phone: a twist of "history", every call Android logged, "speed dial", the nine that are
+ * one tap away, and "keypad", where a number is typed, who it belongs to is named under it, and
+ * the call goes out as the screen's one accent. What stands in the phone's way (Android not
+ * making this launcher the phone, the call log or the texts kept from it) is a row at the top,
+ * and goes once it is seen to on a system screen.
  */
 @Composable
 internal fun PhoneScreen(app: GemApp, pivot: PivotState, open: (PhonePage) -> Unit) {
     val phone = app.phone
     val tick = rememberNow()
     val now = remember(tick) { java.time.Instant.ofEpochMilli(tick).atZone(java.time.ZoneId.systemDefault()) }
-    val section = PhoneSection.entries[pivot.section.coerceIn(0, Tabs.lastIndex)]
     val history by phone.history.entries.collectAsState()
     val speedDial by phone.speedDial.collectAsState()
     GemScreen("phone", contentTop = StripTop) {
-        GemPivot(
-            Tabs,
-            caption = caption(section, history, now),
-            pivot = pivot,
-        ) { page ->
+        GemPivot(Tabs, pivot = pivot) { page ->
             when (PhoneSection.entries[page]) {
                 PhoneSection.History -> HistorySection(app, history, now)
                 PhoneSection.SpeedDial -> SpeedDialSection(app, speedDial, open)
@@ -104,17 +126,9 @@ internal fun PhoneScreen(app: GemApp, pivot: PivotState, open: (PhonePage) -> Un
     }
 }
 
-/** The line under the strip: the last call on the history, and how the other two sections are used. */
-private fun caption(section: PhoneSection, history: List<CallEntry>, now: ZonedDateTime): String? = when (section) {
-    PhoneSection.History -> history.firstOrNull()?.let {
-        "last: ${PhoneLines.title(it)}, ${CallKinds.word(it.kind)}"
-    } ?: "no calls yet"
-    PhoneSection.SpeedDial -> "hold a row to take it off"
-    PhoneSection.Keypad -> "hold 1 for the voicemail"
-}
-
 /**
- * The history: every call Android logged, newest first, a tap calling the number back. What
+ * The history: every call Android logged, newest first, a tap calling the number back and a
+ * missed call named in the accent. The missed-only filter is the section's toolbar button. What
  * stands in the phone's way comes first, as a row each: Android not making this launcher the
  * phone, the call log kept from it, texts kept from it.
  */
@@ -152,7 +166,18 @@ private fun HistorySection(app: GemApp, history: List<CallEntry>, now: ZonedDate
 
     GemList {
         item(key = "toolbar") {
-            GemToolbar(listOf(ToolbarAction(GemIcon.Open, "contacts") { context.contacts() }))
+            // The missed-only filter is the section's one toolbar button, and says which way it turns.
+            GemToolbar(
+                if (history.isNotEmpty()) {
+                    listOf(
+                        ToolbarAction(GemIcon.Flag, if (missedOnly) "show every call" else "show missed calls only") {
+                            missedOnly = !missedOnly
+                        },
+                    )
+                } else {
+                    emptyList()
+                },
+            )
         }
         if (!dialer) {
             item(key = "role") {
@@ -185,13 +210,6 @@ private fun HistorySection(app: GemApp, history: List<CallEntry>, now: ZonedDate
                 ) { askOrSettings(Manifest.permission.SEND_SMS) }
             }
         }
-        if (history.isNotEmpty()) {
-            item(key = "missed only") {
-                GemRow("missed calls only", checked = missedOnly, clickLabel = if (missedOnly) "show every call" else "show missed calls only") {
-                    missedOnly = !missedOnly
-                }
-            }
-        }
         val shown = if (missedOnly) history.filter { PhoneLines.missed(it) } else history
         if (shown.isEmpty()) {
             item(key = "empty") { Status(if (history.isEmpty()) "no calls yet" else "no missed calls") }
@@ -199,14 +217,10 @@ private fun HistorySection(app: GemApp, history: List<CallEntry>, now: ZonedDate
         items(shown, key = { it.id }) { entry ->
             val number = entry.number
             val title = PhoneLines.title(entry)
-            GemRow(
+            CallRow(
                 title = title,
                 detail = PhoneLines.detail(entry, now, false, java.util.Locale.getDefault()),
-                leading = if (PhoneLines.missed(entry)) {
-                    { Box(Modifier.size(gemUnits(7f)).background(LocalPalette.current.accent, CircleShape)) }
-                } else {
-                    null
-                },
+                missed = PhoneLines.missed(entry),
                 clickLabel = "call back",
                 onLongClick = {
                     overlay.show(
@@ -229,16 +243,13 @@ private fun HistorySection(app: GemApp, history: List<CallEntry>, now: ZonedDate
     }
 }
 
-/** Speed dial: the nine, each one tap away, and the row that fills the next empty slot. */
+/** Speed dial: the nine, each one tap away, the hold that takes one off, and the next empty slot. */
 @Composable
 private fun SpeedDialSection(app: GemApp, slots: List<SpeedSlot>, open: (PhonePage) -> Unit) {
     val phone = app.phone
     val overlay = LocalOverlay.current
     val unreadable by phone.slots.unreadable.collectAsState()
     GemList {
-        item(key = "toolbar") {
-            GemToolbar(listOf(ToolbarAction(GemIcon.Add, "add to speed dial", enabled = slots.size < SpeedDialRules.MOST && !unreadable) { open(PhonePage.Pick) }))
-        }
         if (unreadable) {
             item(key = "unreadable") {
                 UnreadableList(
@@ -255,7 +266,7 @@ private fun SpeedDialSection(app: GemApp, slots: List<SpeedSlot>, open: (PhonePa
         }
         items(slots.size, key = { slots[it].number }) { i ->
             val slot = slots[i]
-            GemRow(
+            CallRow(
                 title = slot.name,
                 detail = "${slot.label} \u00b7 ${slot.number}",
                 enabled = !unreadable,
@@ -267,28 +278,105 @@ private fun SpeedDialSection(app: GemApp, slots: List<SpeedSlot>, open: (PhonePa
                 },
             ) { phone.call(slot.number) }
         }
+        if (!unreadable) {
+            item(key = "hint") {
+                GemText(
+                    "hold a row to take it off speed dial",
+                    GemType.Item.copy(fontWeight = FontWeight.Normal, fontSize = 13.5f.sp, lineHeight = 13.5f.sp, color = LocalPalette.current.dim),
+                    Modifier.padding(start = gemUnits(9f), top = gemUnits(10f)),
+                )
+            }
+            item(key = "add") {
+                AddRow(enabled = slots.size < SpeedDialRules.MOST) { open(PhonePage.Pick) }
+            }
+        }
+    }
+}
+
+/** The row that fills the next empty slot: the round plus and its word, one touch together. */
+@Composable
+private fun AddRow(enabled: Boolean, add: () -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = gemUnits(8f))
+            .semantics { contentDescription = "add to speed dial" }
+            .gemPress(enabled = enabled, role = Role.Button, onClick = add),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        RoundButton(GemIcon.Add, AddButton, enabled = enabled, onClick = add)
+        GemText(
+            "add to speed dial",
+            GemType.Item.copy(fontWeight = FontWeight.SemiBold, fontSize = 18f.sp, lineHeight = 18f.sp),
+            Modifier.padding(start = gemUnits(6f)),
+        )
     }
 }
 
 /**
- * The keypad: the number typed in large figures, who it belongs to under it, the keys of the
- * calculator with the letters beside them, hold 1 for the voicemail, and call as the one
- * accent-filled key.
+ * A call row, as the mockup draws them: the name in front (a missed one in the accent, the one
+ * mark it keeps), its line under it, and the round call button at the right. A tap on the row
+ * or the button calls; a hold opens whatever [onLongClick] says. The two lines keep the
+ * framework's Item and Detail styles, and the row is held and lit the way [GemRow] holds its own.
+ */
+@Composable
+private fun CallRow(
+    title: String,
+    detail: String,
+    missed: Boolean = false,
+    enabled: Boolean = true,
+    clickLabel: String?,
+    onLongClick: (() -> Unit)? = null,
+    call: () -> Unit,
+) {
+    val palette = LocalPalette.current
+    val hold = rememberHold()
+    HoldTiming {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .heightIn(min = gemUnits(64f))
+                .gemHold(hold, onLongClick, call, enabled, onClickLabel = clickLabel)
+                .padding(horizontal = gemUnits(8f)),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(Modifier.weight(1f).padding(bottom = gemUnits(8f))) {
+                RowText(
+                    title,
+                    GemType.Item,
+                    when {
+                        !enabled -> palette.faint
+                        missed -> palette.accent
+                        else -> palette.text
+                    },
+                    Modifier.hangFrom(8f, GemType.Item),
+                    glow = hold::level,
+                )
+                RowText(
+                    detail,
+                    GemType.Detail,
+                    palette.text,
+                    Modifier.padding(start = gemUnits(1f)).hangFrom(33f, GemType.Detail).brightenWith(hold),
+                )
+            }
+            RoundButton(GemIcon.Phone, RowCallButton, enabled = enabled, description = "call", onClick = call)
+        }
+    }
+}
+
+/**
+ * The keypad: the number typed in large light figures with the backspace at its right, who it
+ * belongs to under it, the keys of the dial with their letters beside them, and call as the one
+ * accent-filled button with save next to it. The voicemail keeps its key's hold and a toolbar
+ * button of its own.
  */
 @Composable
 private fun KeypadSection(app: GemApp) {
     val phone = app.phone
-    val context = LocalContext.current
-    val activity = LocalActivity.current
-    val overlay = LocalOverlay.current
     var typed by rememberSaveable { mutableStateOf("") }
     readOnResume { phone.refreshDirectory(); phone.refreshTexts(); true }
     val directory by phone.directory.collectAsState()
     val match = remember(typed, directory) { KeypadRules.match(typed, directory) }
-    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        val permission = Manifest.permission.SEND_SMS
-        app.prefs.noteAnswer(permission, granted, activity?.shouldShowRequestPermissionRationale(permission) == true)
-    }
 
     fun place() {
         // The fallback lives in the phone itself, so a refused call still reaches the dialer.
@@ -299,94 +387,180 @@ private fun KeypadSection(app: GemApp) {
     GemList {
         item(key = "toolbar") {
             GemToolbar(
-                listOf(
-                    ToolbarAction(GemIcon.Phone, "call", enabled = KeypadRules.digits(typed).isNotEmpty()) { place() },
-                    ToolbarAction(GemIcon.PersonAdd, "save the number", enabled = KeypadRules.digits(typed).isNotEmpty()) { phone.saveContact(typed) },
-                ),
+                listOf(ToolbarAction(GemIcon.Phone, "call the voicemail") { phone.voicemail()?.let { what -> phone.call(what) } }),
+                gap = 4f,
             )
         }
-        item(key = "typed") {
-            val size = when (KeypadRules.digits(typed).length) {
-                in 0..12 -> 44f
-                in 13..16 -> 32f
-                else -> 24f
-            }
-            GemText(
-                typed,
-                GemType.Big.copy(fontSize = size.sp, fontWeight = FontWeight.Light),
-                Modifier.padding(start = gemUnits(8f)),
-            )
-            match?.let {
-                GemText(
-                    "${it.name} \u00b7 ${it.label}",
-                    GemType.MenuLine.copy(color = LocalPalette.current.dim),
-                    Modifier.padding(start = gemUnits(8f), top = gemUnits(6f)),
-                )
-            }
+        item(key = "typed") { NumberLine(typed) { typed = typed.dropLast(1) } }
+        item(key = "match") { MatchLine(match) { phone.call(it.number) } }
+        item(key = "keys") {
+            Spacer(Modifier.height(gemUnits(8f)))
+            Keys(typed) { typed = it }
         }
-        item(key = "keys") { Keys(typed) { typed = it } }
         item(key = "call") {
-            val ready = KeypadRules.digits(typed).isNotEmpty()
-            Box(
-                Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = gemUnits(8f))
-                    .height(gemUnits(26f))
-                    .background(LocalPalette.current.accent)
-                    .gemPress(enabled = ready, role = Role.Button) { place() },
-                contentAlignment = Alignment.Center,
-            ) {
-                GemText("call", GemType.MenuLine.copy(color = LocalPalette.current.background, fontWeight = FontWeight.SemiBold))
-            }
-            Spacer(Modifier.height(gemUnits(12f)))
+            CallAndSave(KeypadRules.digits(typed).isNotEmpty(), call = { place() }) { phone.saveContact(typed) }
         }
     }
 }
 
-/** The twelve keys: a digit in large light figures, the letters of a phone dial dim beside it. */
+/** The typed number in large light figures, with the backspace at its right. */
+@Composable
+private fun NumberLine(typed: String, onBack: () -> Unit) {
+    val palette = LocalPalette.current
+    val figure = when (KeypadRules.digits(typed).length) {
+        in 0..12 -> 44f
+        in 13..16 -> 32f
+        else -> 24f
+    }
+    Row(
+        Modifier.fillMaxWidth().padding(start = gemUnits(9f), end = gemUnits(8f)),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        GemText(
+            typed,
+            GemType.Big.copy(fontSize = figure.sp, lineHeight = figure.sp, fontWeight = FontWeight.Light),
+            Modifier.weight(1f),
+        )
+        Box(
+            Modifier
+                .size(gemUnits(30f))
+                .semantics { contentDescription = "backspace" }
+                .gemPress(enabled = typed.isNotEmpty(), highlight = palette.text, role = Role.Button, onClick = onBack),
+            contentAlignment = Alignment.Center,
+        ) {
+            // The backspace of the mockup: a rounded box with an x, drawn here, for no glyph of
+            // the ramp is one.
+            val ink = if (typed.isEmpty()) palette.faint else palette.text
+            Spacer(
+                Modifier
+                    .size(gemUnits(22f), gemUnits(13.5f))
+                    .drawBehind {
+                        val s = size.width / 2f
+                        val half = size.height / 2f
+                        val line = s * 0.227f
+                        drawRoundRect(
+                            ink,
+                            Offset(center.x - s, center.y - half),
+                            Size(2f * s, 2f * half),
+                            CornerRadius(s * 0.16f),
+                            style = Stroke(line),
+                        )
+                        val thin = line * 0.9f
+                        drawLine(ink, Offset(center.x - 0.4f * s, center.y - 0.26f * s), Offset(center.x + 0.15f * s, center.y + 0.26f * s), thin)
+                        drawLine(ink, Offset(center.x + 0.15f * s, center.y - 0.26f * s), Offset(center.x - 0.4f * s, center.y + 0.26f * s), thin)
+                    },
+            )
+        }
+    }
+}
+
+/** The line under the number: who it belongs to, a tap calling them; empty while no one matches. */
+@Composable
+private fun MatchLine(match: Match?, call: (Match) -> Unit) {
+    val palette = LocalPalette.current
+    Box(Modifier.fillMaxWidth().padding(start = gemUnits(9f)).height(gemUnits(12f))) {
+        match?.let {
+            GemText(
+                "${it.name} \u00b7 ${it.label}",
+                GemType.Item.copy(fontWeight = FontWeight.Normal, fontSize = 16.5f.sp, lineHeight = 16.5f.sp, color = palette.dim),
+                Modifier.gemPress(highlight = palette.text, role = Role.Button) { call(it) },
+            )
+        }
+    }
+}
+
+/** The twelve keys: a digit in large light figures, the letters of the dial dim beside it. */
 @Composable
 private fun Keys(typed: String, onType: (String) -> Unit) {
-    val palette = LocalPalette.current
-    val context = LocalContext.current
-    val phone = (context.applicationContext as GemApp).phone
-    Column(Modifier.fillMaxWidth().padding(horizontal = gemUnits(8f))) {
-        listOf(
-            listOf("1" to "", "2" to "ABC", "3" to "DEF"),
-            listOf("4" to "GHI", "5" to "JKL", "6" to "MNO"),
-            listOf("7" to "PQRS", "8" to "TUV", "9" to "WXYZ"),
-            listOf("*" to "", "0" to "+", "#" to ""),
-        ).forEach { row ->
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                row.forEach { (digit, letters) ->
-                    Box(
-                        Modifier
-                            .weight(1f)
-                            .height(gemUnits(30f))
-                            .gemPress(
-                                highlight = palette.text,
-                                role = Role.Button,
-                                onLongClickLabel = if (digit == "1") "call the voicemail" else null,
-                                onLongClick = if (digit == "1") {
-                                    { phone.voicemail()?.let { what -> phone.call(what) } }
-                                } else {
-                                    null
-                                },
-                            ) {
-                                onType(typed + digit)
-                            },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            GemText(digit, GemType.Big.copy(fontWeight = FontWeight.Light))
-                            if (letters.isNotBlank()) {
-                                Spacer(Modifier.size(gemUnits(3f)))
-                                GemText(letters, GemType.MenuLine.copy(color = palette.dim))
-                            }
-                        }
+    Box {
+        Column(Modifier.fillMaxWidth().padding(start = gemUnits(9f))) {
+            listOf(
+                listOf("1" to "", "2" to "ABC", "3" to "DEF"),
+                listOf("4" to "GHI", "5" to "JKL", "6" to "MNO"),
+                listOf("7" to "PQRS", "8" to "TUV", "9" to "WXYZ"),
+                listOf("*" to "", "0" to "+", "#" to ""),
+            ).forEach { row ->
+                Row {
+                    row.forEach { (digit, letters) ->
+                        Key(digit, letters, typed, onType, Modifier.width(gemUnits(KeyAcross)).height(gemUnits(KeyPitch)))
                     }
                 }
             }
         }
+        // Under the 1 key, where the mockup draws it; the key's own hold says it to a screen reader.
+        GemText(
+            "hold for voicemail",
+            GemType.Item.copy(fontWeight = FontWeight.Normal, fontSize = 11.5f.sp, lineHeight = 11.5f.sp, color = LocalPalette.current.dim),
+            Modifier.offset(x = gemUnits(47f), y = gemUnits(32f)).clearAndSetSemantics {},
+        )
+    }
+}
+
+/** One key: the whole cell is the touch, the digit at its upper left and its letters beside it. */
+@Composable
+private fun Key(digit: String, letters: String, typed: String, onType: (String) -> Unit, modifier: Modifier) {
+    val palette = LocalPalette.current
+    val phone = (LocalContext.current.applicationContext as GemApp).phone
+    Box(
+        modifier
+            .gemPress(
+                highlight = palette.text,
+                role = Role.Button,
+                onLongClickLabel = when (digit) {
+                    "1" -> "call the voicemail"
+                    "0" -> "insert +"
+                    else -> null
+                },
+                onLongClick = when (digit) {
+                    "1" -> ({ phone.voicemail()?.let { what -> phone.call(what) } })
+                    "0" -> ({ onType(typed + "+") })
+                    else -> null
+                },
+            ) {
+                onType(typed + digit)
+            },
+    ) {
+        GemText(
+            digit,
+            GemType.Big.copy(fontWeight = FontWeight.Light, fontSize = 48f.sp, lineHeight = 48f.sp),
+            Modifier.offset(x = gemUnits(8.5f), y = gemUnits(2.5f)),
+        )
+        if (letters.isNotBlank()) {
+            GemText(
+                letters,
+                GemType.Item.copy(fontWeight = FontWeight.Normal, fontSize = 14.5f.sp, lineHeight = 14.5f.sp, color = palette.dim),
+                Modifier.offset(x = gemUnits(37f), y = gemUnits(18.5f)),
+            )
+        }
+    }
+}
+
+/** Call as the screen's one accent, and the round button that saves the number beside it. */
+@Composable
+private fun CallAndSave(ready: Boolean, call: () -> Unit, save: () -> Unit) {
+    val palette = LocalPalette.current
+    Row(
+        Modifier.fillMaxWidth().padding(start = gemUnits(9f), end = gemUnits(8f), top = gemUnits(4f)),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            Modifier
+                .size(gemUnits(CallWide), gemUnits(CallTall))
+                .background(palette.accent, RoundedCornerShape(gemUnits(2.5f)))
+                .semantics { contentDescription = "call" }
+                .gemPress(enabled = ready, role = Role.Button, onClick = call),
+            contentAlignment = Alignment.Center,
+        ) {
+            GemText("call", GemType.Item.copy(fontWeight = FontWeight.Medium, fontSize = 24f.sp, lineHeight = 24f.sp, color = palette.background))
+        }
+        Spacer(Modifier.width(gemUnits(14f)))
+        RoundButton(GemIcon.PersonAdd, SaveButton, enabled = ready, description = "save the number", onClick = save)
+        GemText(
+            "save",
+            GemType.Item.copy(fontWeight = FontWeight.SemiBold, fontSize = 16f.sp, lineHeight = 16f.sp),
+            Modifier.padding(start = gemUnits(4f)),
+            color = if (ready) palette.text else palette.faint,
+        )
     }
 }
 
@@ -394,11 +568,6 @@ private fun Keys(typed: String, onType: (String) -> Unit) {
 private fun Context.openSettings() = startActivity(
     Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null))
         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-)
-
-/** Opens the phone's own contacts, where the whole of them lives. */
-private fun Context.contacts() = startActivity(
-    Intent(Intent.ACTION_VIEW, ContactsContract.Contacts.CONTENT_URI).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
 )
 
 private fun Context.text(number: String) = startActivity(

@@ -64,19 +64,71 @@ class PhoneTest {
     }
 
     @Test
-    fun theKeypadMatchesWhoANumberBeginsWith() {
+    fun theKeypadMatchesTheTypedDigitsAnywhereInANumber() {
         val directory = listOf(
             DirectoryEntry("Damian", listOf("home" to "2075550100", "mobile" to "2075550123")),
             DirectoryEntry("Caroline", listOf("mobile" to "2075550456")),
         )
         assertEquals("207555", KeypadRules.digits("(207) 555"))
-        // The typed digits are the beginning of a number, whatever it is written with.
-        assertEquals(Match("Damian", "2075550100", "home"), KeypadRules.match("(20", directory))
-        assertEquals(Match("Damian", "2075550100", "home"), KeypadRules.match("207555", directory))
-        assertEquals(Match("Caroline", "2075550456", "mobile"), KeypadRules.match("2075550456", directory))
-        // Nothing typed, or nobody who begins with it, is no one.
+        // The typed digits are a number's, whatever it is written with, at its front or its end.
+        assertEquals(Match("Damian", "2075550100", "home"), KeypadRules.match("2075550100", directory))
+        assertEquals(Match("Damian", "2075550100", "home"), KeypadRules.match("0100", directory))
+        assertEquals(Match("Caroline", "2075550456", "mobile"), KeypadRules.match("5550456", directory))
+        // Nothing typed, no number carrying it, or only keys that are no one's, is no one.
         assertNull(KeypadRules.match("", directory))
         assertNull(KeypadRules.match("999", directory))
+        assertNull(KeypadRules.match("*#*", directory))
+    }
+
+    @Test
+    fun theKeypadSpellsANamesLettersWithTheKeys() {
+        val directory = listOf(DirectoryEntry("Caroline", listOf("mobile" to "2075550456")))
+        // CAROLINE, read as keys.
+        assertEquals(Match("Caroline", "2075550456", "mobile"), KeypadRules.match("22765463", directory))
+        // A name's own figures are matched as themselves: STUDIO 2 ends in the key 2.
+        assertEquals(
+            Match("Studio 2", "5550110", "work"),
+            KeypadRules.match("7883462", listOf(DirectoryEntry("Studio 2", listOf("work" to "5550110")))),
+        )
+        // A name too short to spell the keys typed is no one.
+        assertNull(KeypadRules.match("22765463222", directory))
+    }
+
+    @Test
+    fun theKeypadPrefersANumberThenTheLeastLeftOverThenTheName() {
+        // A number match beats a name match: ZOE's one digit over ABE's spelled name.
+        assertEquals(
+            Match("Zoe", "2", "mobile"),
+            KeypadRules.match(
+                "2",
+                listOf(
+                    DirectoryEntry("Abe", listOf("home" to "9990000")),
+                    DirectoryEntry("Zoe", listOf("mobile" to "2")),
+                ),
+            ),
+        )
+        // Then the match with the least left over: CARA's whole number, not ADA's front.
+        assertEquals(
+            Match("Cara", "555", "mobile"),
+            KeypadRules.match(
+                "555",
+                listOf(
+                    DirectoryEntry("Ada", listOf("home" to "5551234")),
+                    DirectoryEntry("Cara", listOf("mobile" to "555")),
+                ),
+            ),
+        )
+        // Then the name, alphabetically: three numbers with as much left over each.
+        assertEquals(
+            Match("Caroline", "2075550456", "mobile"),
+            KeypadRules.match(
+                "20",
+                listOf(
+                    DirectoryEntry("Damian", listOf("home" to "2075550100")),
+                    DirectoryEntry("Caroline", listOf("mobile" to "2075550456")),
+                ),
+            ),
+        )
     }
 
     @Test

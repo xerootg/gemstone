@@ -167,7 +167,7 @@ class PhoneScreensTest {
         telecom.lastOutgoingCall?.address
 
     @Test
-    fun theHistoryListsTheLogsWithTheLastOneUnderTheStrip() {
+    fun theHistoryListsTheLogs() {
         shadowOf(RuntimeEnvironment.getApplication()).grantPermissions(Manifest.permission.READ_CALL_LOG)
         val shown = compose()
         app.phone.history.readNow()
@@ -184,7 +184,6 @@ class PhoneScreensTest {
         // A row merges its title and its line into one spoken word: look inside it.
         assertTrue(seen.any { it.contains("outgoing, mobile") })
         assertTrue(seen.any { it.contains("missed,") })
-        assertTrue(seen.any { it.startsWith("last: Caroline, outgoing") })
     }
 
     @Test
@@ -212,12 +211,13 @@ class PhoneScreensTest {
         )
         settleScreen(controller!!)
         move(shown, PhoneSection.History)
-        tap(control(controller!!, "missed calls only"))
+        // The filter is the section's toolbar button, and says which way it turns.
+        tap(button(controller!!, "show missed calls only"))
         assertTrue(nodes(controller!!).map { it.words() }.joinToString(" | "), nodes(controller!!).none { it.words() == "Caroline" })
         // Only the missed one stays, its line saying so; a tap again shows every call.
         assertTrue(nodes(controller!!).any { it.words().contains("missed,") })
         assertTrue(nodes(controller!!).none { it.words().contains("outgoing, mobile") })
-        tap(control(controller!!, "missed calls only"))
+        tap(button(controller!!, "show every call"))
         assertTrue(nodes(controller!!).any { it.words().startsWith("Caroline") })
     }
 
