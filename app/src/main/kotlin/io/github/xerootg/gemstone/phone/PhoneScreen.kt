@@ -221,6 +221,7 @@ private fun HistorySection(app: GemApp, history: List<CallEntry>, now: ZonedDate
                 title = title,
                 detail = PhoneLines.detail(entry, now, false, java.util.Locale.getDefault()),
                 missed = PhoneLines.missed(entry),
+                callable = number.isNotBlank(),
                 clickLabel = "call back",
                 onLongClick = {
                     overlay.show(
@@ -238,7 +239,7 @@ private fun HistorySection(app: GemApp, history: List<CallEntry>, now: ZonedDate
                         ),
                     )
                 },
-            ) { if (number.isNotBlank()) phone.call(number) }
+            ) { phone.call(number) }
         }
     }
 }
@@ -325,6 +326,7 @@ private fun CallRow(
     detail: String,
     missed: Boolean = false,
     enabled: Boolean = true,
+    callable: Boolean = true,
     clickLabel: String?,
     onLongClick: (() -> Unit)? = null,
     call: () -> Unit,
@@ -336,7 +338,7 @@ private fun CallRow(
             Modifier
                 .fillMaxWidth()
                 .heightIn(min = gemUnits(64f))
-                .gemHold(hold, onLongClick, call, enabled, onClickLabel = clickLabel)
+                .gemHold(hold, onLongClick, call, enabled && callable, onClickLabel = clickLabel)
                 .padding(horizontal = gemUnits(8f)),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -359,7 +361,7 @@ private fun CallRow(
                     Modifier.padding(start = gemUnits(1f)).hangFrom(33f, GemType.Detail).brightenWith(hold),
                 )
             }
-            RoundButton(GemIcon.Phone, RowCallButton, enabled = enabled, description = "call", onClick = call)
+            RoundButton(GemIcon.Phone, RowCallButton, enabled = enabled && callable, description = "call", onClick = call)
         }
     }
 }
@@ -463,7 +465,7 @@ private fun MatchLine(match: Match?, call: (Match) -> Unit) {
             GemText(
                 "${it.name} \u00b7 ${it.label}",
                 GemType.Item.copy(fontWeight = FontWeight.Normal, fontSize = 16.5f.sp, lineHeight = 16.5f.sp, color = palette.dim),
-                Modifier.gemPress(highlight = palette.text, role = Role.Button) { call(it) },
+                Modifier.gemPress(highlight = palette.text, role = Role.Button, onClickLabel = "call") { call(it) },
             )
         }
     }
@@ -551,7 +553,7 @@ private fun CallAndSave(ready: Boolean, call: () -> Unit, save: () -> Unit) {
                 .gemPress(enabled = ready, role = Role.Button, onClick = call),
             contentAlignment = Alignment.Center,
         ) {
-            GemText("call", GemType.Item.copy(fontWeight = FontWeight.Medium, fontSize = 24f.sp, lineHeight = 24f.sp, color = palette.background))
+            GemText("call", GemType.Item.copy(fontSize = 24f.sp, lineHeight = 24f.sp, color = palette.background))
         }
         Spacer(Modifier.width(gemUnits(14f)))
         RoundButton(GemIcon.PersonAdd, SaveButton, enabled = ready, description = "save the number", onClick = save)

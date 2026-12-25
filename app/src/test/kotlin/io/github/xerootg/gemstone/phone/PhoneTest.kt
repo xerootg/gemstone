@@ -132,6 +132,38 @@ class PhoneTest {
     }
 
     @Test
+    fun theKeypadPutsAMatchAtTheFrontOfANumberOverOneDeepInside() {
+        // Both carry the typed digits; the one whose match starts at the number's front wins.
+        assertEquals(
+            Match("Damian", "2075550100", "home"),
+            KeypadRules.match(
+                "207",
+                listOf(
+                    DirectoryEntry("Zack", listOf("mobile" to "5552071111")),
+                    DirectoryEntry("Damian", listOf("home" to "2075550100")),
+                ),
+            ),
+        )
+    }
+
+    @Test
+    fun aNameMatchCallsTheNumberThatSharesTheTypedDigits() {
+        // A name match names the person; the number called shares the most of what was typed.
+        assertEquals(
+            Match("Cara", "2272111", "mobile"),
+            KeypadRules.match(
+                "2272",
+                listOf(
+                    DirectoryEntry(
+                        "Cara",
+                        listOf("home" to "9999", "mobile" to "2272111"),
+                    ),
+                ),
+            ),
+        )
+    }
+
+    @Test
     fun speedDialHoldsNineAndKeepsItsNumbersOnce() {
         val slot = SpeedSlot("Mom", "home", "2075550100")
         val other = SpeedSlot("Caroline", "mobile", "2075550123")
