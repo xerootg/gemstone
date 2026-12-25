@@ -1,7 +1,6 @@
 package io.github.xerootg.gemstone.market
 
 import io.github.xerootg.gemstone.ui.Dimmed
-import io.github.xerootg.gemstone.ui.Quieter
 import io.github.xerootg.gemstone.ui.GemList
 import io.github.xerootg.gemstone.offline.keepButton
 import io.github.xerootg.gemstone.ui.hangFrom

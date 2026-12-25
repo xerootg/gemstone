@@ -187,7 +187,7 @@ private fun MenuEntry(action: MenuAction, palette: GemPalette, answers: Boolean,
             action.label,
             GemType.MenuEntry,
             Modifier.hangFrom(MenuEntryTop, GemType.MenuEntry).graphicsLayer { alpha = 1f - 0.8f * dip.value },
-            color = palette.background.copy(alpha = if (usable) 1f else 0.4f),
+            color = palette.background.copy(alpha = if (usable) 1f else Quieter),
         )
         if (action.blocked != null) {
             GemText(

@@ -1,5 +1,7 @@
 package io.github.xerootg.gemstone.music
 
+import io.github.xerootg.gemstone.ui.Quieter
+import io.github.xerootg.gemstone.ui.Dimmed
 import io.github.xerootg.gemstone.ui.GemList
 import io.github.xerootg.gemstone.ui.LoadingLook
 import io.github.xerootg.gemstone.ui.baselineAt
@@ -253,7 +255,7 @@ private fun LazyListScope.toolbar(actions: MusicActions, artist: Artist, mixBloc
             // The heading over the list follows the toolbar directly.
             GemToolbar(listOf(mix) + playAndQueue(actions, artist.id), gap = 0f)
             // The greyed button already speaks the reason; the line is for the eye only, not read twice.
-            if (mixBlocked != null) Status(mixBlocked, Modifier.clearAndSetSemantics {}, color = LocalPalette.current.text.copy(alpha = 0.4f))
+            if (mixBlocked != null) Status(mixBlocked, Modifier.clearAndSetSemantics {}, color = LocalPalette.current.text.copy(alpha = Quieter))
         }
     }
 }
@@ -293,7 +295,7 @@ private fun <T> Section(
                     is Fill.SourceFailed -> Status(fill.trouble?.let(::troubleLine) ?: CannotRead, Modifier.gemPress(highlight = palette.text, onClick = retrySource))
                     // These lines end with what to do, so they take every line they need.
                     is Fill.CatalogueFailed -> TroubleLine(fill.trouble, retryCatalogue, label = fill.name)
-                    is Fill.Missing -> Status(fill.line, color = palette.text.copy(alpha = 0.4f))
+                    is Fill.Missing -> Status(fill.line, color = palette.text.copy(alpha = Quieter))
                 }
             }
         }
@@ -312,7 +314,7 @@ private fun FromLine(from: String, top: Float = 0f, bottom: Float = 0f, partly: 
     RowText(
         if (partly) "some from $from" else "from $from",
         GemType.Note,
-        LocalPalette.current.text.copy(alpha = 0.6f),
+        LocalPalette.current.text.copy(alpha = Dimmed),
         Modifier.padding(start = gemUnits(8f)).hangFrom(top, GemType.Note).padding(bottom = gemUnits(bottom)),
     )
 }
@@ -540,7 +542,7 @@ private fun RelatedTile(actions: MusicActions, related: RelatedArtist) {
             glow = hold::level,
         )
         if (artist == null) {
-            RowText("not in your library", GemType.Line, palette.text.copy(alpha = 0.6f), Modifier.padding(start = gemUnits(6f)).baselineAt(112f))
+            RowText("not in your library", GemType.Line, palette.text.copy(alpha = Dimmed), Modifier.padding(start = gemUnits(6f)).baselineAt(112f))
         }
     }
 }

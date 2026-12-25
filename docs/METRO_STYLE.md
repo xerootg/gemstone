@@ -65,10 +65,12 @@ Rules:
   `Choice.UnchosenAlpha = 0.6`; greyed-out content takes `TitleTone.Greyed`. **No other
   alpha values.** `copy(alpha = …)` with a literal is a bug; if a new brightness is
   genuinely needed, a role is named and documented here first.
-  Two kinds of alpha are not hierarchy and stay local: a **motion fade** (a row fading out
-  as it leaves) and **over-media softening** (ink over a picture, such as the artist page's
-  0.7 tiles or the song-list texture line), which belongs to the component that owns the
-  media.
+  Two exceptions are part of this spec: `Quieter` is metadata voice, not body copy — it
+  composites to about 3.7:1 on the dark page and 2.9:1 on the light, below the contrast
+  rule below, and is never used for text that must be read as content; and the song-list
+  texture line keeps its one local 0.5 softening (`MusicRows`), a texture rather than
+  text. A **motion fade** (a row fading out as it leaves) and **over-media softening**
+  (ink or a stand-in over a picture) stay local to the component that owns the media.
 - **Accent discipline** (the one-meaning rule): the accent marks exactly one thing per
   screen — the primary affordance: an edge line, a fill behind an initial, the press
   highlight. It never colors a list row's words, never competes with chosen-state
@@ -117,8 +119,10 @@ Rules:
 
 - **Never size text outside the ramp.** A screen asks for `GemType.<name>`; it does not
   write `fontSize = …sp`. The one sanctioned exception is the **fit-shrink pattern** for
-  giant display copy that must not overflow (`Big.copy(fontSize = size.sp)` in the clock and
-  calculator), where the base style is named and only the size flexes down.
+  display copy that must not overflow (`Huge.copy(fontSize = size.sp)` in the clock and the
+  calculator's Giant), where the base style is named and only the size flexes down. The
+  phone's number line extends the pattern: `Big` flexed by its length, its weight dropped
+  to Light — a named base, size and weight flexing together, nothing else touched.
 - **Adding a style:** only when a screen needs a size/weight pair the ramp lacks, the style
   is added to `GemType` with a KDoc naming what it is for, and this document's table grows
   with it. A local `copy()` that survives one screen is a bug.
@@ -147,7 +151,9 @@ Rules:
 - Primary actions live near the **bottom edge** within thumb reach; the keypad, the
   transport controls and the call button follow this rule.
 - Never draw an on-screen Back or Close: system back is the navigation; back dismisses menus
-  and dialogs, it does not delete text.
+  and dialogs, it does not delete text. The one exception is a full-screen media overlay,
+  where system chrome is hidden: the picture viewer draws its back in the overlay's corner,
+  drawn up and out so the corner cuts its ring.
 
 ## Controls
 
@@ -157,12 +163,11 @@ Rules:
   rest/pressed/disabled, no focus state. Wide buttons use `GemWideButton` with the `Strong`
   label. Toolbar actions are round buttons at the **top** of the page (`Toolbar.kt`), at most
   four, never menu rows.
-- **Pivot** (`Pivot.kt`): the horizontal section strip. **At most six sections**; headers are
-  not a task flow; no slider, toggle or map inside a pivot; never nest a pivot inside another
-  horizontally scrollable (gesture conflict).
-- **In-call keys may form a labelled round-button grid** (a 3×2 grid of round outline
-  buttons with labels, mid-page): the four-icon cap applies to page **toolbars**, not to the
-  call screen's key grid.
+- **Pivot** (`Pivot.kt`): the horizontal section strip. **At most six sections** in a
+  hand-authored navigation pivot; a data-driven strip (the marketplace builds its sections
+  from live lists) may run longer. Headers are not a task flow; no slider, toggle or map
+  inside a pivot; never nest a pivot inside another horizontally scrollable (gesture
+  conflict).
 - **Pickers:** one value of several → `ChoiceGroup` rows (chosen at full brightness, others
   at `UnchosenAlpha`), inline. Five or fewer options never open a full-screen flyout;
   more than five may. An either-or value is two rows, never one row that flips. Several at
@@ -193,23 +198,33 @@ rules come from the Metro corpus:
 
 ## The phone app
 
-The dialer is the standard apps' reference for keypad and call UI:
+The dialer is the standard apps' reference for keypad and call UI. This section states the
+approved mockup's design; the phone PRs (#199 onward) bring the code to it:
 
-- **Keypad:** digits in `Item`-scale ink (never accent), rectangular keys, bottom-edge
-  placement, targets ≥9 mm with ≥2 mm gaps, press feedback on touch-down. The single
-  **call button is the screen's one accent**; delete/secondary keys take dim or faint ink.
-- **Call screen:** the duration is a status line (sentence case), not a title; the person's
-  name is `Big`-scale ink; in-call keys (conference, add call) are round toolbar buttons at
-  the top, max two-word labels, never menu rows.
-- **Missed-call exception:** on the history screen, and only there, a missed call's number
-  takes the accent — the attention marker is that screen's one accent use. Everywhere else
-  the rule stands: accent never colors the words of a list.
-- **Dual SIM:** a two-option picker is an inline `ChoiceGroup` or an explicit pair of rows —
-  never a dialog, never a single row that flips.
+- **Keypad:** rectangular keys from the bottom margin, digits in Light weight with their
+  letters dim beside them, "hold for voicemail" under the 1; the typed number runs in the
+  fit-shrunk `Big` (Light) with a drawn backspace glyph, and a tappable match line under it
+  names who the digits belong to. Targets ≥9 mm with ≥2 mm gaps, press feedback on
+  touch-down. Digits and letters take ink, never accent.
+- **Tabs:** history / speed dial / keypad / contacts as pivot sections — four, well under
+  the six-section limit; lowercase section names.
+- **History and speed dial:** one shared row shape — name and detail at the left, the round
+  call button at the right; no bold caption line under the strip, and the missed-only
+  filter is the history toolbar's one button.
+- **Missed-call exception:** on the history screen, and only there, the missed call is
+  named in the accent — the attention marker is that screen's one accent use. Everywhere
+  else the rule stands: accent never colors the words of a list.
+- **Call screen:** the duration draws `Big` in dim (sentence case), not a title; the
+  person's name is `Big`-scale ink. In-call keys may form a labelled round-button grid (a
+  3×2 grid of round outline buttons with labels — speaker, mute, hold, keypad, add call,
+  text reply): the four-icon cap applies to page **toolbars**, not to the call screen's key
+  grid.
 - **The bottom-edge call bar** is the exception to the toolbar shape: one accent-filled
   rectangle button (the call action) at the bottom edge, with round secondary buttons
-  beside it. The accent-filled rectangle is that screen's one accent use; everything on the
-  bar takes ink, not accent.
+  beside it. The accent-filled rectangle is that screen's one accent use; its label and
+  everything else on the bar take the `onAccent` ink, never accent.
+- **Dual SIM:** a two-option picker is an inline `ChoiceGroup` or an explicit pair of rows —
+  never a dialog, never a single row that flips.
 
 ## Extending the system
 

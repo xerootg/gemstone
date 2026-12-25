@@ -255,7 +255,7 @@ private fun Expander(open: Boolean, name: String, onToggle: () -> Unit) {
         GlyphMark(
             GemIcon.More,
             gemUnits(MarkBox),
-            palette.text.copy(alpha = if (pressed) 1f else 0.6f),
+            palette.text.copy(alpha = if (pressed) 1f else Dimmed),
             Modifier.graphicsLayer { rotationZ = turn },
         )
     }

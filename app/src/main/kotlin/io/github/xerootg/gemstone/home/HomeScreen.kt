@@ -1,6 +1,5 @@
 package io.github.xerootg.gemstone.home
 
-import io.github.xerootg.gemstone.ui.Dimmed
 import io.github.xerootg.gemstone.ui.Quieter
 import io.github.xerootg.gemstone.ui.heroWord
 import io.github.xerootg.gemstone.ui.onAccent
@@ -831,7 +830,7 @@ private fun PinRows(
 fun InitialTile(name: String, size: Float = RowPicture) {
     Box(Modifier.size(gemUnits(size)).background(LocalPalette.current.accent), contentAlignment = Alignment.Center) {
         val palette = LocalPalette.current
-        GemText(name.trim().take(1).uppercase(), initialType(size), color = onAccent(palette.accent, palette.background, palette.text))
+        GemText(name.trim().take(1).uppercase(), initialType(size), color = palette.onAccent())
     }
 }
 

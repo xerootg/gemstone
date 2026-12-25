@@ -98,7 +98,7 @@ fun GemItemPage(
                 subtitle,
                 GemType.Second,
                 inset.hangFrom(SecondTop, GemType.Second).gemHeader(),
-                color = palette.text.copy(alpha = 0.6f),
+                color = palette.text.copy(alpha = Dimmed),
             )
         }
         GemList(
@@ -129,7 +129,7 @@ fun ItemInfoBlock(modifier: Modifier = Modifier, content: @Composable () -> Unit
 @Composable
 fun ItemInfoLine(text: String, top: Float, faint: Boolean = false) {
     if (text.isEmpty()) return
-    val colour = LocalPalette.current.text.let { if (faint) it.copy(alpha = 0.6f) else it }
+    val colour = LocalPalette.current.text.let { if (faint) it.copy(alpha = Dimmed) else it }
     GemText(text, ItemInfo, Modifier.hangFrom(top, ItemInfo), color = colour)
 }
 

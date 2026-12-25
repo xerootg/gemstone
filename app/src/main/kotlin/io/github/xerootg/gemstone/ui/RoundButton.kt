@@ -256,7 +256,7 @@ fun RoundButton(
                     badge,
                     GemType.Badge.copy(fontWeight = FontWeight.Black),
                     Modifier.offset(x = -iconSize * 0.285f, y = -iconSize * 0.3f),
-                    color = palette.text.copy(alpha = 0.6f),
+                    color = palette.text.copy(alpha = Dimmed),
                 )
             }
             if (caption != null) GemText(caption, GemType.Badge, color = palette.text.copy(alpha = iconAlpha * dim))

@@ -27,6 +27,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.xerootg.gemstone.R
 import io.github.xerootg.gemstone.motion.GemRelease
+import kotlin.math.max
+import kotlin.math.min
 
 data class GemPalette(
     val background: Color,
@@ -65,14 +67,16 @@ val LocalPalette = staticCompositionLocalOf { gemPalette(true, GemAccents[0].sec
 
 /**
  * The ink that sits on an accent fill, such as an initial on a tile or a label on the call
- * bar: whichever of the background and text colours contrasts harder against the accent
- * itself. The ink is chosen by the accent, never by the theme — the same accent carries the
- * same ink in dark and light. With the six accents this lands dark ink on magenta, orange,
- * green and blue, and light ink on purple and red.
+ * bar: whichever of the palette's two neutrals (background and text) contrasts harder
+ * against the accent itself. The ink is chosen by the accent, never by the theme — the same
+ * accent carries the same ink in dark and light. With the six accents this lands dark ink
+ * on magenta, orange, green and blue, and light ink on purple and red.
  */
-fun onAccent(accent: Color, dark: Color, light: Color): Color {
+fun GemPalette.onAccent(): Color {
     val fill = accent.luminance() + 0.05f
-    return if ((fill / 0.05f) >= (1.05f / fill)) dark else light
+    val toBackground = max(fill, background.luminance() + 0.05f) / min(fill, background.luminance() + 0.05f)
+    val toText = max(fill, text.luminance() + 0.05f) / min(fill, text.luminance() + 0.05f)
+    return if (toBackground >= toText) background else text
 }
 
 /** The ramp's one family, the bundled typeface. Where the owner has chosen their own fonts, those draw in its place (see inFace). */

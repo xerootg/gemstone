@@ -1,6 +1,5 @@
 package io.github.xerootg.gemstone.market
 
-import io.github.xerootg.gemstone.ui.Dimmed
 import io.github.xerootg.gemstone.ui.Quieter
 import io.github.xerootg.gemstone.ui.hangFrom
 import androidx.compose.foundation.background

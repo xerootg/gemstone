@@ -1,6 +1,7 @@
 package io.github.xerootg.gemstone.videos
 
 import androidx.compose.ui.unit.DpOffset
+import io.github.xerootg.gemstone.ui.Dimmed
 import io.github.xerootg.gemstone.ui.GemCanvasScope
 import io.github.xerootg.gemstone.ui.hangFrom
 import androidx.compose.animation.core.LinearEasing
@@ -289,7 +290,7 @@ private fun ScrubLine(playback: Playback, onTouch: () -> Unit, length: Float, mo
             }
             drawCircle(palette.text, 6f * unit, mark)
         }
-        val faint = palette.text.copy(alpha = 0.6f)
+        val faint = palette.text.copy(alpha = Dimmed)
         Row(Modifier.fillMaxWidth()) {
             RowText(formatTime(shownPosition), GemType.PlayerTime, faint, Modifier.weight(1f))
             RowText(formatRemaining(shownPosition, duration), GemType.PlayerTime.copy(textAlign = TextAlign.End), faint)

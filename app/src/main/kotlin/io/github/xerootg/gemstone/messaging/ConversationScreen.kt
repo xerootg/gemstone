@@ -184,7 +184,7 @@ private fun MessageBlock(message: Message, group: Boolean, now: Long, clock: Tim
         // Who and when take an 18-unit slot, placed by their baseline.
         Row(Modifier.height(gemUnits(DateSlot))) {
             senderLabel(message, group)?.let {
-                GemText("$it  ", GemType.Note, Modifier.hangFrom(0f, GemType.Note), color = palette.text.copy(alpha = 0.6f))
+                GemText("$it  ", GemType.Note, Modifier.hangFrom(0f, GemType.Note), color = palette.text.copy(alpha = Dimmed))
             }
             GemText(time, GemType.Line, Modifier.hangFrom(0f, GemType.Line), color = palette.text.copy(alpha = Quieter))
         }
