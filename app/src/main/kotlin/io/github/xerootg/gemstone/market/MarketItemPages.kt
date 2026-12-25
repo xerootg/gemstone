@@ -1,5 +1,6 @@
 package io.github.xerootg.gemstone.market
 
+import io.github.xerootg.gemstone.ui.Dimmed
 import io.github.xerootg.gemstone.ui.GemList
 import io.github.xerootg.gemstone.offline.keepButton
 import io.github.xerootg.gemstone.ui.hangFrom
@@ -85,7 +86,7 @@ fun MarketAlbumPage(app: GemApp, providerId: String, opened: MarketAlbum, open: 
             listOfNotNull(album.artist.ifBlank { null }, album.year?.toString()).joinToString(" · "),
             GemType.Second,
             Modifier.padding(horizontal = gemUnits(8f)).hangFrom(AlbumArtistTop, GemType.Second).gemContent(),
-            color = LocalPalette.current.text.copy(alpha = 0.6f),
+            color = LocalPalette.current.text.copy(alpha = Dimmed),
         )
         Area(AreaTop) {
             item {
@@ -168,7 +169,7 @@ fun MarketSongPage(app: GemApp, providerId: String, opened: MarketSong, open: (S
                     RowText(
                         song.album,
                         SongAlbum,
-                        palette.text.copy(alpha = 0.6f),
+                        palette.text.copy(alpha = Dimmed),
                         Modifier.padding(start = gemUnits(8f)).hangFrom(SongAlbumTop, SongAlbum),
                     )
                 }

@@ -38,6 +38,7 @@ import io.github.xerootg.gemstone.earbuds.earbudsName
 import io.github.xerootg.gemstone.earbuds.modeIcon
 import io.github.xerootg.gemstone.earbuds.modeLabel
 import io.github.xerootg.gemstone.earbuds.capod.EarbudModel
+import io.github.xerootg.gemstone.ui.Dimmed
 import io.github.xerootg.gemstone.ui.GemIcon
 import io.github.xerootg.gemstone.ui.GlyphMark
 import io.github.xerootg.gemstone.ui.RowPicture
@@ -141,7 +142,7 @@ internal fun EarbudsPage(app: GemApp, requestAccess: () -> Unit) {
         for (line in partLines(model, shown)) {
             GemText(batteryLine(line), GemType.SettingLine, facts, color = if (line.battery == null) palette.faint else palette.text, maxLines = AllLines)
         }
-        for (line in earLines(shown)) GemText(line, GemType.SettingLine, facts, color = palette.text.copy(alpha = 0.6f), maxLines = AllLines)
+        for (line in earLines(shown)) GemText(line, GemType.SettingLine, facts, color = palette.text.copy(alpha = Dimmed), maxLines = AllLines)
     }
     if (present && unrecognised) {
         Explain("none of the broadcasts heard lately was your earbuds' own, so their batteries and whether they are worn cannot be shown. if this goes on, forget these earbuds below.")

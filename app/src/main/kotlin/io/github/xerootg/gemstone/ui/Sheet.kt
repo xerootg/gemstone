@@ -176,7 +176,7 @@ internal fun SheetButtonFace(label: String, usable: Boolean, modifier: Modifier,
         RowText(
             label,
             GemType.MenuEntry,
-            LocalPalette.current.text.copy(alpha = if (usable) 1f else 0.4f),
+            LocalPalette.current.text.copy(alpha = if (usable) 1f else Quieter),
             Modifier.padding(start = gemUnits(8f)).hangFrom(SheetLabelTop, GemType.MenuEntry),
             glow = glow,
         )

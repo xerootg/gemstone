@@ -1,5 +1,7 @@
 package io.github.xerootg.gemstone.market
 
+import io.github.xerootg.gemstone.ui.Dimmed
+import io.github.xerootg.gemstone.ui.Quieter
 import io.github.xerootg.gemstone.ui.GemList
 import io.github.xerootg.gemstone.ui.hangFrom
 import android.os.Process
@@ -158,7 +160,7 @@ private fun Details(app: GemApp, provider: MarketProvider, shelves: AppShelves, 
             GemToolbar(actions(details, step, launch != null, install) { launch?.let { launchApp(app, it) } } + listOfNotNull(follow), gap = 20f)
         }
         details?.let { blockedLine(it, launch != null) }
-        if (details?.source != null && obtainium == false) item { Status(Obtainium.NotInstalled, color = LocalPalette.current.text.copy(alpha = 0.6f)) }
+        if (details?.source != null && obtainium == false) item { Status(Obtainium.NotInstalled, color = LocalPalette.current.text.copy(alpha = Dimmed)) }
         if (obtainiumFailed) item { Status("obtainium could not be opened") }
         if (askedToAllow && !allowed) item { Status("allow this launcher to install apps on the screen that opened, then tap install again") }
         stepLine(step, details?.installed, install)
@@ -219,7 +221,7 @@ private fun LazyListScope.blockedLine(details: MarketAppDetails, opens: Boolean)
         details.installed && !opens -> "it has nothing to open from here"
         else -> null
     } ?: return
-    item { Status(why, color = LocalPalette.current.text.copy(alpha = 0.6f)) }
+    item { Status(why, color = LocalPalette.current.text.copy(alpha = Dimmed)) }
 }
 
 /**
@@ -301,7 +303,7 @@ private fun Fact(label: String, value: String) {
         buildAnnotatedString {
             // A span takes no outline stroke, so the label is plain bold.
             withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append("$label ") }
-            withStyle(SpanStyle(color = palette.text.copy(alpha = 0.6f))) { append(value) }
+            withStyle(SpanStyle(color = palette.text.copy(alpha = Dimmed))) { append(value) }
         },
         FactStyle.copy(color = palette.text),
         Modifier.padding(start = gemUnits(8f)),

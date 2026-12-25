@@ -1,5 +1,6 @@
 package io.github.xerootg.gemstone.market
 
+import io.github.xerootg.gemstone.ui.Dimmed
 import io.github.xerootg.gemstone.ui.GemList
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.items
@@ -102,7 +103,7 @@ internal fun UpdatesList(providers: List<MarketProvider>, open: (Screen, HeroOri
                 if (allowed()) all.forEach { (provider, _) -> provider.apps?.updateAll() }
             }
         }
-        why?.let { item { Status(it, color = palette.text.copy(alpha = 0.6f)) } }
+        why?.let { item { Status(it, color = palette.text.copy(alpha = Dimmed)) } }
         if (askedToAllow) item { Status("allow this launcher to install apps on the screen that opened, then tap update again") }
         for ((provider, updates) in all) {
             if (updates.isNullOrEmpty()) continue
@@ -155,6 +156,6 @@ private fun UpdateRow(provider: MarketProvider, update: MarketUpdate, refused: M
         TroubleLine(refused, install, label = provider.name)
     } else if (line != null) {
         val shown = if (update.blocked == null && step == InstallStep.Checking) waiting(line) else line
-        Status(shown, Modifier.padding(bottom = gemUnits(8f)).spokenAsStage(shown), color = if (update.blocked != null) palette.text.copy(alpha = 0.6f) else palette.text)
+        Status(shown, Modifier.padding(bottom = gemUnits(8f)).spokenAsStage(shown), color = if (update.blocked != null) palette.text.copy(alpha = Dimmed) else palette.text)
     }
 }

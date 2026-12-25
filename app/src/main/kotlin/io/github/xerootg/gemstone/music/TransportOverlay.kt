@@ -1,5 +1,6 @@
 package io.github.xerootg.gemstone.music
 
+import io.github.xerootg.gemstone.ui.Dimmed
 import io.github.xerootg.gemstone.ui.hangFrom
 import io.github.xerootg.gemstone.ui.RowText
 import androidx.compose.foundation.clickable
@@ -184,7 +185,7 @@ fun TransportOverlay(
             RowText(
                 if (volume.fixed) fixedLine else "volume",
                 GemType.TransportCaption.copy(textAlign = TextAlign.Center),
-                text.copy(alpha = 0.6f),
+                text.copy(alpha = Dimmed),
                 Modifier.width(gemUnits(272f)).hangFrom(336f, GemType.TransportCaption),
             )
             if (!volume.fixed) {

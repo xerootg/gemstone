@@ -55,7 +55,7 @@ fun IdentityRow(name: String, detail: String?, modifier: Modifier = Modifier, pi
                 detail,
                 GemType.Detail,
                 Modifier.padding(start = gemUnits(TextLeft)).hangFrom(DetailTop, GemType.Detail),
-                color = palette.text.copy(alpha = 0.6f),
+                color = palette.text.copy(alpha = Dimmed),
             )
         }
     }

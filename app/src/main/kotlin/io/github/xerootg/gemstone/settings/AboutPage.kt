@@ -1,6 +1,7 @@
 package io.github.xerootg.gemstone.settings
 
 import androidx.compose.foundation.layout.Box
+import io.github.xerootg.gemstone.ui.Dimmed
 import io.github.xerootg.gemstone.ui.hangFrom
 import io.github.xerootg.gemstone.ui.scrollBar
 import androidx.compose.foundation.layout.Column
@@ -56,7 +57,7 @@ fun AboutPage() {
             // paragraph. Set tight, the first two lines' boxes rise a little into their rows.
             Box {
                 GemText(stringResource(R.string.app_name).lowercase(), GemType.InfoMain, Modifier.hangFrom(-8f, GemType.InfoMain))
-                GemText(version, GemType.SettingLine, Modifier.hangFrom(15f, GemType.SettingLine), color = palette.text.copy(alpha = 0.6f))
+                GemText(version, GemType.SettingLine, Modifier.hangFrom(15f, GemType.SettingLine), color = palette.text.copy(alpha = Dimmed))
                 GemText(
                     "free software under the GNU GPL v3. the Selawik font is used under the SIL Open Font License. " +
                         "YouTube Music songs are played with NewPipe Extractor (GPL v3), and its client and sign-in follow InnerTune and Metrolist (both GPL v3). " +

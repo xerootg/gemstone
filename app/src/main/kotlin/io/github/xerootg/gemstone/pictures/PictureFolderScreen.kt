@@ -15,7 +15,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.unit.sp
 import io.github.xerootg.gemstone.Screen
 import io.github.xerootg.gemstone.GemApp
 import io.github.xerootg.gemstone.motion.HeroOrigin
@@ -44,7 +43,7 @@ import io.github.xerootg.gemstone.motion.gemHeader
 import io.github.xerootg.gemstone.motion.gemContent
 
 /** The folder's name under the header: a bold line a size below an item page's title. */
-private val FolderTitle = GemType.Title.copy(fontSize = 32.sp)
+private val FolderTitle = GemType.SmallTitle
 
 /** The line a hold menu's share shows while the original is fetched. */
 const val Sharing = "getting the picture to share…"

@@ -11,6 +11,7 @@ import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.isSpecified
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -26,6 +27,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.xerootg.gemstone.R
 import io.github.xerootg.gemstone.motion.GemRelease
+import kotlin.math.max
+import kotlin.math.min
 
 data class GemPalette(
     val background: Color,
@@ -61,6 +64,20 @@ val GemAccents = listOf(
 )
 
 val LocalPalette = staticCompositionLocalOf { gemPalette(true, GemAccents[0].second) }
+
+/**
+ * The ink that sits on an accent fill, such as an initial on a tile or a label on the call
+ * bar: whichever of the palette's two neutrals (background and text) contrasts harder
+ * against the accent itself. The ink is chosen by the accent, never by the theme — the same
+ * accent carries the same ink in dark and light. With the six accents this lands dark ink
+ * on magenta, orange, green and blue, and light ink on purple and red.
+ */
+fun GemPalette.onAccent(): Color {
+    val fill = accent.luminance() + 0.05f
+    val toBackground = max(fill, background.luminance() + 0.05f) / min(fill, background.luminance() + 0.05f)
+    val toText = max(fill, text.luminance() + 0.05f) / min(fill, text.luminance() + 0.05f)
+    return if (toBackground >= toText) background else text
+}
 
 /** The ramp's one family, the bundled typeface. Where the owner has chosen their own fonts, those draw in its place (see inFace). */
 val Selawik = FontFamily(
@@ -167,6 +184,12 @@ object GemType {
     val Tiny = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.Medium, fontSize = 8.sp, lineHeight = 15.sp)
     val Badge = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.Bold, fontSize = 18.sp, lineHeight = 18.sp)
     val UpNext = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.Medium, fontSize = 14.sp, lineHeight = 17.sp)
+
+    /** A section's title set a size below an item page's title: a genre's page, a picture folder's. */
+    val SmallTitle = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.Bold, fontSize = 32.sp, lineHeight = 38.sp, shadow = Shaded)
+
+    /** A small label over a control strip, in the heaviest weight: the picture viewer's strip labels. */
+    val Label = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.Black, fontSize = 24.sp, lineHeight = 26.sp)
 
     /** A song's place in the queue, beside its name in the song list: the size that lines it up with the name. */
     val TrackNumber = TextStyle(fontFamily = Selawik, fontWeight = FontWeight.Medium, fontSize = 28.sp, lineHeight = 33.sp)

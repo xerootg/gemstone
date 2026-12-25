@@ -18,11 +18,10 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.DpOffset
-import androidx.compose.ui.unit.sp
 import io.github.xerootg.gemstone.motion.LocalBack
 import io.github.xerootg.gemstone.ui.AllLines
+import io.github.xerootg.gemstone.ui.Quieter
 import io.github.xerootg.gemstone.ui.LocalPalette
 import io.github.xerootg.gemstone.ui.RoundButton
 import io.github.xerootg.gemstone.ui.RoundSpec
@@ -72,7 +71,7 @@ private const val BackShiftX = -10f
 private const val BackShiftY = -12f
 
 /** The strip's label: small, in the heaviest weight. */
-private val StripLabel = GemType.Strong.copy(fontSize = 24.sp, fontWeight = FontWeight.Black)
+private val StripLabel = GemType.Label
 
 /**
  * The viewer's controls over the picture: the theme's background at 0.4 across the whole screen,
@@ -163,7 +162,7 @@ private fun ShareStrip(enabled: Boolean, modifier: Modifier, onClick: () -> Unit
         RowText(
             "share",
             StripLabel,
-            palette.text.copy(alpha = if (enabled) 1f else 0.4f),
+            palette.text.copy(alpha = if (enabled) 1f else Quieter),
             Modifier.padding(start = gemUnits(LabelLeft)).width(gemUnits(LabelWidth)).hangFrom(LabelTop, StripLabel),
             glow = glow::level,
         )
