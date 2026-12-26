@@ -66,6 +66,7 @@ import io.github.xerootg.gemstone.ui.GemText
 import io.github.xerootg.gemstone.ui.GemToolbar
 import io.github.xerootg.gemstone.ui.GemType
 import io.github.xerootg.gemstone.ui.LocalOverlay
+import io.github.xerootg.gemstone.ui.onAccent
 import io.github.xerootg.gemstone.ui.LocalPalette
 import io.github.xerootg.gemstone.ui.MenuAction
 import io.github.xerootg.gemstone.ui.PivotState
@@ -553,7 +554,7 @@ private fun CallAndSave(ready: Boolean, call: () -> Unit, save: () -> Unit) {
                 .gemPress(enabled = ready, role = Role.Button, onClick = call),
             contentAlignment = Alignment.Center,
         ) {
-            GemText("call", GemType.Item.copy(fontSize = 24f.sp, lineHeight = 24f.sp, color = palette.background))
+            GemText("call", GemType.Item.copy(fontSize = 24f.sp, lineHeight = 24f.sp, color = palette.onAccent()))
         }
         Spacer(Modifier.width(gemUnits(14f)))
         RoundButton(GemIcon.PersonAdd, SaveButton, enabled = ready, description = "save the number", onClick = save)
