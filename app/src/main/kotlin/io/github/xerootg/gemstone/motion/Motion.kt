@@ -178,6 +178,7 @@ fun Modifier.gemPress(
     role: Role? = null,
     onLongClick: (() -> Unit)? = null,
     onLongClickLabel: String? = null,
+    onClickLabel: String? = null,
     onClick: () -> Unit,
 ): Modifier = composed {
     val source = remember { MutableInteractionSource() }
@@ -195,6 +196,7 @@ fun Modifier.gemPress(
             indication = null,
             enabled = enabled,
             role = role,
+            onClickLabel = onClickLabel,
             onLongClickLabel = onLongClickLabel,
             onLongClick = onLongClick,
             onClick = onClick,
