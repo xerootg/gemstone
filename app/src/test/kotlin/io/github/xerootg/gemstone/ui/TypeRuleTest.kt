@@ -2,6 +2,7 @@ package io.github.xerootg.gemstone.ui
 
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextMotion
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
@@ -116,6 +117,15 @@ class TypeRuleTest {
             val drawn = with(Density(density, scale)) { GemType.Entry.linearFor(density, scale).fontSize.toDp() }
             assertEquals("at $widthDp dp", drawn.value, field.value, 0.01f)
         }
+    }
+
+    @Test
+    fun lettersArePlacedToAFractionOfAPixelAndNothingElseChanges() {
+        // Whole-pixel letter widths put a line of 16sp type about one part in a hundred short.
+        val plain = GemType.MenuLine
+        val placed = plain.unrounded()
+        assertEquals(TextMotion.Animated, placed.textMotion)
+        assertEquals(plain, placed.copy(textMotion = plain.textMotion))
     }
 
     @Test

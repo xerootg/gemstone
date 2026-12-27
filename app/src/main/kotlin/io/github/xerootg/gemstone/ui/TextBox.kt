@@ -115,9 +115,9 @@ fun GemTextBox(
     val palette = LocalPalette.current
     val press = rememberPressGlow()
     val lit by remember { derivedStateOf { press.level > 0f } }
-    // The field takes the plain ramp style: it lays its text out at the density the app provides,
-    // whose sp already follow the canvas. Only text drawn directly (the prompt, the glow copy)
-    // takes the correction, so all three come out the same size.
+    // The field takes the ramp style at its own sizes: it lays its text out at the density the app
+    // provides, whose sp already follow the canvas. Only text drawn directly (the prompt, the glow
+    // copy) takes the size correction, so all three come out the same size.
     val shown = style.copy(color = palette.text)
     val corner = gemUnits(BoxCorner)
     val padding = gemUnits(8f)
