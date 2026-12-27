@@ -197,6 +197,8 @@ class PhoneTest {
         // A contact its name and a number both carry shows once.
         val studio = listOf(DirectoryEntry("Studio 2", listOf("work" to "220")))
         assertEquals(studio, ContactsRules.search(studio, "2"))
+        // Letters make it a name: the digits of a query with letters search no number.
+        assertEquals(emptyList<DirectoryEntry>(), ContactsRules.search(directory, "car 2"))
         // Nothing carries what was typed: no one.
         assertEquals(emptyList<DirectoryEntry>(), ContactsRules.search(directory, "zzz"))
         assertEquals(emptyList<DirectoryEntry>(), ContactsRules.search(directory, "999"))

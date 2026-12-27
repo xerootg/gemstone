@@ -598,7 +598,8 @@ private fun ContactsSection(app: GemApp, open: (PhonePage) -> Unit) {
     val filtered = remember(directory, query) { ContactsRules.search(directory, query) }
     val list = remember(filtered) { lettered(filtered, DirectoryEntry::name) { "c${it.name} ${it.numbers.joinToString(" ") { (_, n) -> n }}" } }
     val state = rememberLazyListState()
-    val jump = rememberLetterJump(list, null, state::requestScrollToItem)
+    // The search box is the list's first item, so a letter's row sits one further down.
+    val jump = rememberLetterJump(list, null) { state.requestScrollToItem(it + 1) }
     Box(Modifier.fillMaxSize()) {
         GemList(
             state = state,
@@ -666,7 +667,11 @@ internal fun ContactScreen(app: GemApp, entry: DirectoryEntry) {
                             listOf(
                                 MenuAction(
                                     "speed dial",
-                                    blocked = if (slots.size >= SpeedDialRules.MOST) "the nine slots are taken" else null,
+                                    blocked = when {
+                                        slots.any { KeypadRules.digits(it.number) == KeypadRules.digits(number) } -> "already on speed dial"
+                                        slots.size >= SpeedDialRules.MOST -> "the nine slots are taken"
+                                        else -> null
+                                    },
                                 ) {
                                     phone.addSpeedSlot(SpeedSlot(entry.name, label.ifBlank { "phone" }, number))
                                 },

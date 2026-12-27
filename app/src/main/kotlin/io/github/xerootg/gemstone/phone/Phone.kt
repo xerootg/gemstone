@@ -177,12 +177,14 @@ object ContactsRules {
     /**
      * The contacts of [contacts] [query] keeps: a name carrying it, case-insensitively, or a
      * number whose digits carry the typed digits, so the way a number is written has no part in
-     * it. A contact both keep shows once, where it was read. Nothing typed keeps every contact.
+     * it. A query with a letter in it is a name and only the names are searched, so the digits
+     * of "car 2" cannot find a number. A contact both keep shows once, where it was read.
+     * Nothing typed keeps every contact.
      */
     fun search(contacts: List<DirectoryEntry>, query: String): List<DirectoryEntry> {
         val typed = query.trim()
         if (typed.isEmpty()) return contacts
-        val wanted = KeypadRules.digits(typed)
+        val wanted = if (typed.any(Char::isLetter)) "" else KeypadRules.digits(typed)
         val low = typed.lowercase()
         return contacts.filter { entry ->
             low in entry.name.lowercase() ||
