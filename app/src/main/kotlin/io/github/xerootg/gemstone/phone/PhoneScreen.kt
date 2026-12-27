@@ -8,6 +8,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
+import android.provider.ContactsContract
 import android.provider.Settings
 import androidx.core.content.ContextCompat
 import androidx.activity.compose.LocalActivity
@@ -18,6 +19,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -26,6 +28,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -57,20 +60,29 @@ import io.github.xerootg.gemstone.motion.gemPress
 import io.github.xerootg.gemstone.motion.rememberHold
 import io.github.xerootg.gemstone.settings.readOnResume
 import io.github.xerootg.gemstone.ui.AllLines
+import io.github.xerootg.gemstone.ui.EntryKind
 import io.github.xerootg.gemstone.ui.GemIcon
 import io.github.xerootg.gemstone.ui.GemList
 import io.github.xerootg.gemstone.ui.GemPivot
 import io.github.xerootg.gemstone.ui.GemRow
 import io.github.xerootg.gemstone.ui.GemScreen
 import io.github.xerootg.gemstone.ui.GemText
+import io.github.xerootg.gemstone.ui.GemTextBox
 import io.github.xerootg.gemstone.ui.GemToolbar
 import io.github.xerootg.gemstone.ui.GemType
+import io.github.xerootg.gemstone.ui.JumpMarker
+import io.github.xerootg.gemstone.ui.LetterIndex
+import io.github.xerootg.gemstone.ui.LetterRow
 import io.github.xerootg.gemstone.ui.LocalOverlay
+import io.github.xerootg.gemstone.ui.MarkerShape
 import io.github.xerootg.gemstone.ui.onAccent
 import io.github.xerootg.gemstone.ui.LocalPalette
+import io.github.xerootg.gemstone.ui.listFoot
+import io.github.xerootg.gemstone.ui.lettered
 import io.github.xerootg.gemstone.ui.MenuAction
 import io.github.xerootg.gemstone.ui.PivotState
 import io.github.xerootg.gemstone.ui.Question
+import io.github.xerootg.gemstone.ui.rememberLetterJump
 import io.github.xerootg.gemstone.ui.RoundButton
 import io.github.xerootg.gemstone.ui.RoundSpec
 import io.github.xerootg.gemstone.ui.RowText
@@ -83,7 +95,7 @@ import io.github.xerootg.gemstone.ui.hangFrom
 import java.time.ZonedDateTime
 
 /** The twist's names, in [PhoneSection]'s order. */
-internal val Tabs = listOf("history", "speed dial", "keypad")
+internal val Tabs = listOf("history", "speed dial", "keypad", "contacts")
 
 /** Said while the saved speed dial cannot be read. */
 private const val CannotRead = "the saved speed dial cannot be read by this launcher"
@@ -104,10 +116,11 @@ private val AddButton = RoundSpec(52f, 52f, 44f, 38f, 56f)
 
 /**
  * The phone: a twist of "history", every call Android logged, "speed dial", the nine that are
- * one tap away, and "keypad", where a number is typed, who it belongs to is named under it, and
- * the call goes out as the screen's one accent. What stands in the phone's way (Android not
- * making this launcher the phone, the call log or the texts kept from it) is a row at the top,
- * and goes once it is seen to on a system screen.
+ * one tap away, "keypad", where a number is typed, who it belongs to is named under it, and the
+ * call goes out as the screen's one accent, and "contacts", every contact the launcher may read,
+ * alphabetical under their letters, with a search over them and a tap opening their numbers.
+ * What stands in the phone's way (Android not making this launcher the phone, the call log or
+ * the texts kept from it) is a row at the top, and goes once it is seen to on a system screen.
  */
 @Composable
 internal fun PhoneScreen(app: GemApp, pivot: PivotState, open: (PhonePage) -> Unit) {
@@ -122,6 +135,7 @@ internal fun PhoneScreen(app: GemApp, pivot: PivotState, open: (PhonePage) -> Un
                 PhoneSection.History -> HistorySection(app, history, now)
                 PhoneSection.SpeedDial -> SpeedDialSection(app, speedDial, open)
                 PhoneSection.Keypad -> KeypadSection(app)
+                PhoneSection.Contacts -> ContactsSection(app, open)
             }
         }
     }
@@ -564,6 +578,109 @@ private fun CallAndSave(ready: Boolean, call: () -> Unit, save: () -> Unit) {
             Modifier.padding(start = gemUnits(4f)),
             color = if (ready) palette.text else palette.faint,
         )
+    }
+}
+
+/**
+ * The contacts: every contact the launcher may read, alphabetical under their letter markers with
+ * the index down the right edge, and the search box over them — a name or a number carrying what
+ * was typed keeps its contact, and an empty box keeps every one. A tap opens the contact's own
+ * page. Where the launcher may not read any, the picker's own line and way out stand in their
+ * place.
+ */
+@Composable
+private fun ContactsSection(app: GemApp, open: (PhonePage) -> Unit) {
+    val phone = app.phone
+    val context = LocalContext.current
+    readOnResume { phone.refreshDirectory(); true }
+    val directory by phone.directory.collectAsState()
+    var query by rememberSaveable { mutableStateOf("") }
+    val filtered = remember(directory, query) { ContactsRules.search(directory, query) }
+    val list = remember(filtered) { lettered(filtered, DirectoryEntry::name) { "c${it.name} ${it.numbers.joinToString(" ") { (_, n) -> n }}" } }
+    val state = rememberLazyListState()
+    // The search box is the list's first item, so a letter's row sits one further down.
+    val jump = rememberLetterJump(list, null) { state.requestScrollToItem(it + 1) }
+    Box(Modifier.fillMaxSize()) {
+        GemList(
+            state = state,
+            form = true,
+            index = true,
+            empty = if (directory.isNotEmpty() && filtered.isEmpty()) "no contacts match the search" else null,
+        ) {
+            item(key = "search") {
+                GemTextBox(query, { query = it }, "search", kind = EntryKind.Search)
+            }
+            if (directory.isEmpty()) {
+                item(key = "none") {
+                    Status("no contacts to read: the launcher needs its contacts allowed to list them here")
+                }
+                item(key = "contacts app") {
+                    GemRow("open the contacts app", detail = "where the whole of them lives") {
+                        context.startActivity(
+                            Intent(Intent.ACTION_VIEW, ContactsContract.Contacts.CONTENT_URI)
+                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                        )
+                    }
+                }
+            } else {
+                items(list.rows, key = { it.key }) { row ->
+                    when (row) {
+                        is LetterRow.Header -> JumpMarker(row.letter, MarkerShape.Row, jump)
+                        is LetterRow.Item -> {
+                            val contact = row.item
+                            GemRow(
+                                title = contact.name,
+                                detail = contact.numbers.joinToString(" \u00b7 ") { (label, number) -> "$label $number" },
+                                clickLabel = "show their numbers",
+                            ) { open(PhonePage.Contact(contact)) }
+                        }
+                    }
+                }
+            }
+        }
+        LetterIndex(jump, Modifier.align(Alignment.CenterEnd).padding(bottom = listFoot()))
+    }
+}
+
+/**
+ * A contact's own page: their name, then one row per number in the shape the history and speed
+ * dial share — the label in front, the number under it, the round call button at the right. A
+ * tap calls; the hold offers the number to speed dial, which the next free slot takes the way
+ * the picker writes it.
+ */
+@Composable
+internal fun ContactScreen(app: GemApp, entry: DirectoryEntry) {
+    val phone = app.phone
+    val overlay = LocalOverlay.current
+    val slots by phone.speedDial.collectAsState()
+    GemScreen(entry.name) {
+        GemList {
+            items(entry.numbers.size) { i ->
+                val (label, number) = entry.numbers[i]
+                CallRow(
+                    title = label.ifBlank { "phone" },
+                    detail = number,
+                    clickLabel = "call",
+                    onLongClick = {
+                        overlay.show(
+                            entry.name,
+                            listOf(
+                                MenuAction(
+                                    "speed dial",
+                                    blocked = when {
+                                        slots.any { KeypadRules.digits(it.number) == KeypadRules.digits(number) } -> "already on speed dial"
+                                        slots.size >= SpeedDialRules.MOST -> "the nine slots are taken"
+                                        else -> null
+                                    },
+                                ) {
+                                    phone.addSpeedSlot(SpeedSlot(entry.name, label.ifBlank { "phone" }, number))
+                                },
+                            ),
+                        )
+                    },
+                ) { phone.call(number) }
+            }
+        }
     }
 }
 

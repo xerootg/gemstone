@@ -30,23 +30,27 @@ import io.github.xerootg.gemstone.ui.PivotState
 import io.github.xerootg.gemstone.ui.rememberPivotState
 import kotlinx.coroutines.launch
 
-/** The phone's pages: the twist itself, and the form that fills a speed dial slot. */
+/** The phone's pages: the twist itself, the form that fills a speed dial slot, and a contact's own page. */
 sealed interface PhonePage {
     /** The phone, on [section]. */
     data class Phone(val section: PhoneSection = PhoneSection.History) : PhonePage
 
     /** A contact picked for the next speed dial slot. */
     data object Pick : PhonePage
+
+    /** A contact's own page, with [entry] the contact as the launcher read them. */
+    data class Contact(val entry: DirectoryEntry) : PhonePage
 }
 
-/** The phone's twist, in order: what called last, who is one tap away, and the keys. */
-enum class PhoneSection { History, SpeedDial, Keypad }
+/** The phone's twist, in order: what called last, who is one tap away, the keys, and who the launcher may read. */
+enum class PhoneSection { History, SpeedDial, Keypad, Contacts }
 
-/** How each of the phone's pages moves: the twist as a twist page of the library does, and a form as a setting's page does. */
+/** How each of the phone's pages moves: the twist as a twist page of the library does, a form as a setting's page does, and a contact's page as an item's does. */
 internal val PhonePage.motion: ScreenMotion
     get() = when (this) {
         is PhonePage.Phone -> ScreenMotion.SectionList
         PhonePage.Pick -> ScreenMotion.Form
+        is PhonePage.Contact -> ScreenMotion.ItemPage
     }
 
 /**
@@ -131,5 +135,6 @@ internal fun PhonePageContent(page: PhonePage, app: GemApp, pivot: PivotState, o
     when (page) {
         is PhonePage.Phone -> PhoneScreen(app, pivot, open)
         PhonePage.Pick -> PickScreen(app) { open(PhonePage.Phone(PhoneSection.SpeedDial)) }
+        is PhonePage.Contact -> ContactScreen(app, page.entry)
     }
 }
