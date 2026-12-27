@@ -10,6 +10,7 @@ import androidx.compose.ui.layout.FirstBaseline
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.TextMotion
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
@@ -109,7 +110,7 @@ internal class UnitDensity(override val density: Float, override val fontScale: 
 fun TextStyle.onCanvas(): TextStyle {
     val density = LocalDensity.current
     val face = LocalGemFace.current
-    return remember(this, density.density, density.fontScale, face) { inFace(face).linearFor(density.density, density.fontScale) }
+    return remember(this, density.density, density.fontScale, face) { inFace(face).linearFor(density.density, density.fontScale).unrounded() }
 }
 
 /**
@@ -117,7 +118,17 @@ fun TextStyle.onCanvas(): TextStyle {
  * [onCanvas]), drawn in the faces in use.
  */
 @Composable
-fun TextStyle.forField(): TextStyle = inFace(LocalGemFace.current)
+fun TextStyle.forField(): TextStyle = inFace(LocalGemFace.current).unrounded()
+
+/**
+ * This style with each letter put where the face says it goes, to a fraction of a pixel. Left
+ * alone, text is laid out with every letter's width rounded to a whole pixel, so letters sit up to
+ * half a pixel from their places and a line comes out a little short or long: a line of 16sp type
+ * measured about one part in a hundred tight on a 1080-pixel screen. Every text that draws a ramp
+ * style takes this through [onCanvas] or [forField], and so does whatever measures one, so what is
+ * measured is still what is drawn.
+ */
+internal fun TextStyle.unrounded(): TextStyle = if (textMotion == TextMotion.Animated) this else copy(textMotion = TextMotion.Animated)
 
 /**
  * This style with the ramp's family drawn by [face]: the one place the faces in use are put in,

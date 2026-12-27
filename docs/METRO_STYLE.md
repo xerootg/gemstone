@@ -96,6 +96,8 @@ Rules:
 The ramp is `GemType` (`ui/Theme.kt`) — closed, named, documented. One family: Selawik
 (Segoe-metric), five faces, black weight drawn as stroked bold. Sizes are written in sp at
 twice the point size they stand for; `TypeRule` maps one point to 4/3 canvas units.
+Letters are placed where the face says, to a fraction of a pixel, not on whole pixels
+(`unrounded` in `ui/Type.kt`, which every ramp style takes through `onCanvas` or `forField`).
 
 The load-bearing sizes (sp, at 2× point):
 
