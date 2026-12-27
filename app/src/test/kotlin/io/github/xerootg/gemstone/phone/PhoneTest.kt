@@ -178,6 +178,30 @@ class PhoneTest {
         assertEquals(emptyList<SpeedSlot>(), SpeedDialRules.remove(listOf(slot), "(207) 555 0100"))
     }
 
+    @Test
+    fun theSearchKeepsTheContactsANameOrANumberCarries() {
+        val directory = listOf(
+            DirectoryEntry("Damian", listOf("home" to "2075550100", "mobile" to "2075550123")),
+            DirectoryEntry("Caroline", listOf("mobile" to "(207) 555-0456")),
+        )
+        // Nothing typed, or only spaces, keeps every contact.
+        assertEquals(directory, ContactsRules.search(directory, ""))
+        assertEquals(directory, ContactsRules.search(directory, "   "))
+        // By name, whatever case it is typed in.
+        assertEquals(listOf("Caroline"), ContactsRules.search(directory, "CAR").map(DirectoryEntry::name))
+        // By number, whatever way it is written.
+        assertEquals(listOf("Caroline"), ContactsRules.search(directory, "0456").map(DirectoryEntry::name))
+        assertEquals(listOf("Caroline"), ContactsRules.search(directory, "(207) 555-0456").map(DirectoryEntry::name))
+        // A query two contacts both carry shows each once, in the order they were read.
+        assertEquals(listOf("Damian", "Caroline"), ContactsRules.search(directory, "555").map(DirectoryEntry::name))
+        // A contact its name and a number both carry shows once.
+        val studio = listOf(DirectoryEntry("Studio 2", listOf("work" to "220")))
+        assertEquals(studio, ContactsRules.search(studio, "2"))
+        // Nothing carries what was typed: no one.
+        assertEquals(emptyList<DirectoryEntry>(), ContactsRules.search(directory, "zzz"))
+        assertEquals(emptyList<DirectoryEntry>(), ContactsRules.search(directory, "999"))
+    }
+
     /** A call that writes down every key pressed on it. */
     private class RecordingLink(private val callNumber: String) : CallLink {
         val pressed = ArrayList<String>()

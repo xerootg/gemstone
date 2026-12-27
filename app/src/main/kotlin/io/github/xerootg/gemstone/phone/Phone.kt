@@ -172,6 +172,25 @@ object KeypadRules {
     }
 }
 
+/** What the contacts' search keeps: the contacts whose name or a number carries what was typed. */
+object ContactsRules {
+    /**
+     * The contacts of [contacts] [query] keeps: a name carrying it, case-insensitively, or a
+     * number whose digits carry the typed digits, so the way a number is written has no part in
+     * it. A contact both keep shows once, where it was read. Nothing typed keeps every contact.
+     */
+    fun search(contacts: List<DirectoryEntry>, query: String): List<DirectoryEntry> {
+        val typed = query.trim()
+        if (typed.isEmpty()) return contacts
+        val wanted = KeypadRules.digits(typed)
+        val low = typed.lowercase()
+        return contacts.filter { entry ->
+            low in entry.name.lowercase() ||
+                wanted.isNotEmpty() && entry.numbers.any { KeypadRules.digits(it.second).contains(wanted) }
+        }
+    }
+}
+
 /** One of the nine the owner can reach with a tap. */
 data class SpeedSlot(val name: String, val label: String, val number: String)
 
