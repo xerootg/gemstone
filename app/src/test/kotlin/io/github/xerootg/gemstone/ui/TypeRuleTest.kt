@@ -126,8 +126,6 @@ class TypeRuleTest {
         val placed = plain.unrounded()
         assertEquals(TextMotion.Animated, placed.textMotion)
         assertEquals(plain, placed.copy(textMotion = plain.textMotion))
-        // Already placed so: handed back as it is, so a remembered style stays the same object.
-        assertTrue(placed.unrounded() === placed)
     }
 
     @Test

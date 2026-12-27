@@ -114,8 +114,9 @@ fun TextStyle.onCanvas(): TextStyle {
 }
 
 /**
- * The [style] for a text field: the plain ramp style, as a field's sp are already linear (see
- * [onCanvas]), drawn in the faces in use.
+ * The [style] for a text field: the ramp style at its own sizes, as a field's sp are already
+ * linear (see [onCanvas]), drawn in the faces in use with its letters placed as drawn text's are
+ * ([unrounded]).
  */
 @Composable
 fun TextStyle.forField(): TextStyle = inFace(LocalGemFace.current).unrounded()
@@ -126,9 +127,11 @@ fun TextStyle.forField(): TextStyle = inFace(LocalGemFace.current).unrounded()
  * half a pixel from their places and a line comes out a little short or long: a line of 16sp type
  * measured about one part in a hundred tight on a 1080-pixel screen. Every text that draws a ramp
  * style takes this through [onCanvas] or [forField], and so does whatever measures one, so what is
- * measured is still what is drawn.
+ * measured is still what is drawn. It also asks for no hinting, the bending of a letter's outline
+ * to the pixel grid: the bundled faces carry none, and a supplied face that does is drawn from its
+ * plain outline.
  */
-internal fun TextStyle.unrounded(): TextStyle = if (textMotion == TextMotion.Animated) this else copy(textMotion = TextMotion.Animated)
+internal fun TextStyle.unrounded(): TextStyle = copy(textMotion = TextMotion.Animated)
 
 /**
  * This style with the ramp's family drawn by [face]: the one place the faces in use are put in,
