@@ -21,7 +21,6 @@ import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -236,12 +235,14 @@ object GemType {
 val LocalGemUnit = staticCompositionLocalOf<Dp?> { null }
 
 /**
- * Canvas units as dp: the Zune HD canvas is 272 units wide, whatever the screen. Inside a
- * fitted canvas a unit can be smaller, so a fixed layout fits a short or turned screen.
+ * Canvas units as dp: the Zune HD canvas is 272 units across the phone held upright, whatever
+ * the screen. The unit is the narrow side over 272 ([uprightUnit]), so a turned phone keeps the
+ * sizes it shows upright and gains room, rather than counting its long side and growing
+ * everything past the screen. Inside a fitted canvas a unit can be smaller, so a fixed layout
+ * fits a short or turned screen.
  */
 @Composable
-fun gemUnits(count: Float): Dp =
-    LocalGemUnit.current?.let { it * count } ?: (LocalConfiguration.current.screenWidthDp * count / 272f).dp
+fun gemUnits(count: Float): Dp = (LocalGemUnit.current ?: uprightUnit()) * count
 
 /** How fast a let-go drag must move to carry on to the next item, in pixels a second. */
 @Composable

@@ -178,6 +178,7 @@
 
         <activity
             android:name=".MainActivity"
+            android:screenOrientation="userPortrait"
             android:clearTaskOnLaunch="true"
             android:configChanges="orientation|screenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode|density|fontScale"
             android:excludeFromRecents="true"
@@ -208,6 +209,7 @@
              list and its own place in recent apps, and the app Android opens as the calculator. -->
         <activity
             android:name=".calculator.CalculatorActivity"
+            android:screenOrientation="userPortrait"
             android:exported="true"
             android:icon="@drawable/ic_calculator"
             android:label="@string/calculator"
@@ -228,6 +230,7 @@
              Android opens it to show the alarms or the timers. -->
         <activity
             android:name=".clock.ClockActivity"
+            android:screenOrientation="userPortrait"
             android:configChanges="orientation|screenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode|density|fontScale"
             android:exported="true"
             android:icon="@drawable/ic_clock"
@@ -253,6 +256,7 @@
              own notice and the clock itself reach it. -->
         <activity
             android:name=".clock.RingActivity"
+            android:screenOrientation="userPortrait"
             android:excludeFromRecents="true"
             android:exported="false"
             android:launchMode="singleTop"
@@ -296,6 +300,7 @@
              about being the phone brings the calls' screens with it. -->
         <activity
             android:name=".phone.PhoneActivity"
+            android:screenOrientation="userPortrait"
             android:configChanges="orientation|screenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode|density|fontScale"
             android:exported="true"
             android:icon="@drawable/ic_phone"
@@ -329,6 +334,7 @@
              the screen and waking a locked phone, as Telecom brings the launcher to its calls. -->
         <activity
             android:name=".phone.CallScreen"
+            android:screenOrientation="userPortrait"
             android:excludeFromRecents="true"
             android:exported="false"
             android:launchMode="singleTop"
