@@ -55,22 +55,34 @@ private const val KeyRow = 62f
 
 /**
  * The turned page's canvas: as wide as the two key blocks and the gap of one key between them
- * (nine keys of the upright width, plus the sides), and as tall as the keys and the word, sum
- * and answer over them. On the reference phone turned this leaves a key about 45 dp tall.
+ * (nine keys of the upright width, plus the sides), and as tall as the keys and the smaller
+ * word, sum and answer over them. A turned phone is short, so the word and strip are drawn at
+ * [TurnedHeaderScale] of the unit, the answer is at most [TurnedAnswerSize], the gap over the
+ * keys is halved and the "copied" room is left out where Android shows that itself: on the reference phone turned (about 356 dp of
+ * height) a key comes to about 50 dp, over the 48 dp touch guide.
  */
 private const val TurnedWidth = 588f
-private const val TurnedCanvasHeight = 491f
+private const val TurnedCanvasHeight = 447f
+private const val TurnedHeaderScale = 0.7f
 
-/** Where the turned page's content starts: under the strip, right below the giant word. */
-private const val TurnedContentTop = 65f
+/** Where the turned page's content starts: under the smaller strip. */
+private const val TurnedContentTop = 65f * TurnedHeaderScale
+
+/** The gap between the answer and the keys, in units: upright, and turned. */
+private const val KeysGap = 12f
+private const val TurnedKeysGap = 6f
 
 /** The answer's largest size, and the widest it may be, in units. */
 private const val AnswerSize = 76f
+private const val TurnedAnswerSize = 64f
 private const val AnswerWidth = 272f - 2 * Side
 private const val TurnedAnswerWidth = TurnedWidth - 2 * Side
 
 /** The room under the answer for "copied", in units. */
 private const val CopiedRoom = 24f
+
+/** From Android 13 the system shows what was copied itself. */
+private val SystemShowsCopy = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
 
 /** How long "copied" stands under the answer, in millis. */
 private const val CopiedFor = 1500L
@@ -146,12 +158,11 @@ fun CalculatorScreen() {
         Column(Modifier.fillMaxSize()) {
             Spacer(Modifier.weight(1f))
             SumLine(sum)
-            Answer(sum, copied, if (turned) TurnedAnswerWidth else AnswerWidth) { text ->
+            Answer(sum, copied, if (turned) TurnedAnswerWidth else AnswerWidth, if (turned) TurnedAnswerSize else AnswerSize, copiedRoom = !(turned && SystemShowsCopy)) { text ->
                 copy(context, text)
-                // From Android 13 the system shows what was copied itself.
-                copied = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU
+                copied = !SystemShowsCopy
             }
-            Spacer(Modifier.height(gemUnits(12f)))
+            Spacer(Modifier.height(gemUnits(if (turned) TurnedKeysGap else KeysGap)))
             if (turned) {
                 TurnedKeypad(sum.angle, memory, press)
             } else {
@@ -162,7 +173,7 @@ fun CalculatorScreen() {
     // A fixed canvas, so a turned or short phone shrinks the page to fit rather than cutting the keys off.
     if (turned) {
         GemCanvas(TurnedCanvasHeight, width = TurnedWidth, alignment = Alignment.Center, fillHeight = true) {
-            GemScreen("calculator", contentTop = TurnedContentTop) {
+            GemScreen("calculator", contentTop = TurnedContentTop, headerScale = TurnedHeaderScale) {
                 page()
             }
         }
@@ -192,7 +203,7 @@ private fun SumLine(sum: Sum) {
  * worked out. Shrinks to fit the width so a long number is never cut.
  */
 @Composable
-private fun Answer(sum: Sum, copied: Boolean, width: Float, onCopy: (String) -> Unit) {
+private fun Answer(sum: Sum, copied: Boolean, width: Float, largest: Float, copiedRoom: Boolean = true, onCopy: (String) -> Unit) {
     val palette = LocalPalette.current
     val reason = sum.error?.let(::reasonFor)
     val value: BigDecimal? = when (val preview = if (sum.answered) null else sum.preview) {
@@ -214,13 +225,13 @@ private fun Answer(sum: Sum, copied: Boolean, width: Float, onCopy: (String) -> 
         else -> (last as? Part.Number)?.let(::parse)
     }
     val copyText = shownValue?.let(::typedFrom) ?: text.replace('−', '-')
-    val size = if (reason != null) GemType.Big.fontSize.value else answerSize(text, width)
+    val size = if (reason != null) GemType.Big.fontSize.value else answerSize(text, width, largest)
     Column(Modifier.fillMaxWidth().padding(horizontal = gemUnits(Side))) {
         TypeText(
             text,
             GemType.Huge.copy(
                 fontSize = size.sp,
-                lineHeight = AnswerSize.sp,
+                lineHeight = largest.sp,
                 textAlign = TextAlign.End,
                 color = if (reason != null || sum.answered || value == null) palette.text else palette.dim,
             ),
@@ -235,14 +246,14 @@ private fun Answer(sum: Sum, copied: Boolean, width: Float, onCopy: (String) -> 
                 ),
         )
         // Kept in place while empty, so the keys do not move when it comes and goes.
-        Box(Modifier.fillMaxWidth().height(gemUnits(CopiedRoom)), contentAlignment = Alignment.CenterEnd) {
+        if (copiedRoom) Box(Modifier.fillMaxWidth().height(gemUnits(CopiedRoom)), contentAlignment = Alignment.CenterEnd) {
             if (copied) Status("copied")
         }
     }
 }
 
-/** The answer's size: the full size, or smaller so [text] fits in [width] units; a light figure is about half its size wide. */
-internal fun answerSize(text: String, width: Float = AnswerWidth): Float = minOf(AnswerSize, width / (text.length * 0.5f).coerceAtLeast(1f))
+/** The answer's size: [largest], or smaller so [text] fits in [width] units; a light figure is about half its size wide. */
+internal fun answerSize(text: String, width: Float = AnswerWidth, largest: Float = AnswerSize): Float = minOf(largest, width / (text.length * 0.5f).coerceAtLeast(1f))
 
 internal fun reasonFor(outcome: Outcome): String? = when (outcome) {
     Outcome.DivideByZero -> "can't divide by zero"
