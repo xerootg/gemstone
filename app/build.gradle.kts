@@ -108,6 +108,12 @@ dependencies {
     implementation("org.bouncycastle:bcprov-jdk18on:1.87")
     // JNA loads the shared Rust audiodev UniFFI library on Android and in JVM unit tests. Apache 2.0 / LGPL 2.1.
     implementation("net.java.dev.jna:jna:5.17.0@aar")
+    // The calculator's arithmetic: an expression evaluator that parses, orders the operators and
+    // works out the brackets, so the app writes none of that itself. Apache 2.0.
+    implementation("com.ezylang:EvalEx:3.8.0")
+    // The calculator's functions beyond the four operators: sine, cosine, tangent, logarithms,
+    // roots, powers and factorials to full decimal precision. MIT.
+    implementation("ch.obermuhlner:big-math:2.3.2")
 
     testImplementation("net.java.dev.jna:jna:5.17.0")
     testImplementation("junit:junit:4.13.2")

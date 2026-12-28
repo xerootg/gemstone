@@ -40,8 +40,9 @@ Two from the look's Zune lineage, stated as rules:
   the spec. A spacing value is written in units, as a named constant, never as a bare dp.
 - A unit is the screen's **narrow side** over 272 (`uprightUnit`), never its width: a turned
   or wide screen keeps the upright sizes and gains room instead of growing everything. The
-  apps stay upright (`userPortrait`); only the full-screen picture and video pages turn, until
-  an app has its own landscape layout.
+  apps stay upright (`userPortrait`); only the full-screen picture and video pages turn, and
+  the calculator, which follows Windows Phone 8.1's in turning to a scientific layout when
+  the phone is sideways (`fullUser`, with its own landscape layout).
 - Type and spacing snap to the **unit grid** (multiples of 1 unit; fractions only inside a
   text style's own line box). Sizes that must survive pixel rounding never use odd
   fractions of a unit.
