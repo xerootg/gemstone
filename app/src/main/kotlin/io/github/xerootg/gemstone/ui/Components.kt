@@ -198,7 +198,8 @@ const val StripTop = 65f
  * the content takes that move onto its sections alone, so its strip moves on its own. Lists on
  * the page start at its list line (see [listLineFor] and [GemList]). The strip across the top
  * goes back; a page with no way back ([back] false, as a screen that must be answered) draws the
- * word alone.
+ * word alone. A page short of height passes [headerScale] under 1 to draw word and strip at that
+ * share of the unit, and starts its content that much higher itself.
  */
 @Composable
 fun GemScreen(
@@ -207,10 +208,20 @@ fun GemScreen(
     adjustContent: (Moves) -> Moves = { it },
     titleSlot: (@Composable () -> Unit)? = null,
     back: Boolean = true,
+    headerScale: Float = 1f,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     Box(Modifier.fillMaxSize()) {
-        PageHeader(title, back)
+        if (headerScale == 1f) {
+            PageHeader(title, back)
+        } else {
+            // The header drawn at a smaller unit, word and strip together, as a fitted canvas
+            // draws a whole page: the type stays on the ramp, only the unit under it shrinks.
+            val unit = gemUnits(headerScale)
+            CompositionLocalProvider(LocalGemUnit provides unit) {
+                ProvideGemType(unit) { PageHeader(title, back) }
+            }
+        }
         // The slot rides in the same column as the content, so both rise in together.
         val top = if (titleSlot != null) minOf(TitleSlotTop, contentTop) else contentTop
         val layer = rememberContentLayer(adjustContent)
